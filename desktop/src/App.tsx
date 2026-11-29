@@ -257,7 +257,7 @@ function App() {
     setTabs((open) => keepProjects(open, alive));
     if (projectIdRef.current && !alive(projectIdRef.current)) setScreen("library");
     setProjectId((current) =>
-      current && data.projects.some((p) => p.id === current)
+      current && alive(current)
         ? current
         : data.projects[0]?.id ?? null,
     );
@@ -995,14 +995,14 @@ function App() {
       : allParts.find((p) => p.project_id === tab.projectId && !p.folder && !p.assembly);
     const folder = projects.find((p) => p.id === tab.projectId);
     const dir = dirs[tab.projectId];
-    const chat =
-      tab.part ?? (draft?.projectId === tab.projectId && folder?.folder ? NEW_PART : PROJECT_CHAT);
+    const drafting = draft?.projectId === tab.projectId;
+    const chat = tab.part ?? (drafting && folder?.folder ? NEW_PART : PROJECT_CHAT);
     return {
       key: `${tab.projectId}/${tab.part ?? ""}`,
       label:
         part && !isDraft(part)
           ? cardName(part)
-          : folder?.folder && !tab.part && draft?.projectId !== tab.projectId
+          : folder?.folder && !tab.part && !drafting
           ? folder.name
           : "New part",
       thumbnail: part?.build?.thumbnail_url ? absolute(part.build.thumbnail_url) : null,
