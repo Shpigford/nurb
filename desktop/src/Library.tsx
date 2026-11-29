@@ -38,6 +38,7 @@ import {
   type ProjectSummary,
 } from "@nurb/workbench/api";
 import { folderNamed, folders, isDraft, matchesSearch, partsIn, sortParts, titleCase, type LibrarySort } from "./parts";
+import { STAGE_TOP } from "./TabStrip";
 
 const SORTS: Record<LibrarySort, string> = { built: "Last built", name: "Name" };
 const SORT_KEY = "nurb.librarySort";
@@ -350,9 +351,6 @@ export default function Library({
       dragRegion
       start={
         <>
-          {/* The window's own buttons are painted here by macOS. */}
-          <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />
-          <HeaderDivider />
           <HeaderCell>
             <Lockup />
           </HeaderCell>
@@ -400,7 +398,7 @@ export default function Library({
   const note = error ?? failure;
 
   return (
-    <Stage className="relative" header={header} dragRegion>
+    <Stage className="relative" header={header} topInset={STAGE_TOP} dragRegion>
       <aside className="panel flex w-[220px] shrink-0 flex-col overflow-hidden">
         <div className="shrink-0 p-1.5">
           <button

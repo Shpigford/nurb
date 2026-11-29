@@ -7,7 +7,7 @@ import { ask, message, open as pickFolder } from "@tauri-apps/plugin-dialog";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { cue, duration, ease, Icon, IconButton, LiveActivity, UpdateCard, useLiveActivity } from "@nurb/ui";
+import { cue, duration, ease, IconButton, LiveActivity, UpdateCard, useLiveActivity } from "@nurb/ui";
 import {
   configure,
   createProject,
@@ -47,6 +47,8 @@ import { isDraft, messagesForPart, moveTargets, titleCase } from "./parts";
 import ProjectPicker from "./ProjectPicker";
 import SharedPartDialog from "./SharedPartDialog";
 import Setup from "./Setup";
+import TabStrip, { STAGE_TOP, type TabView } from "./TabStrip";
+import { closeTab, keepProjects, openTab, readTabs, renameInTabs, settleActive, stepTab, writeTabs, type Tab, type Tabs } from "./tabs";
 import Settings, { type AboutInfo, type SettingsSection } from "./Settings";
 import { broughtOver, importV1Folders, notBroughtOver } from "./v1Import";
 
@@ -136,6 +138,10 @@ function App() {
   const [moveError, setMoveError] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(readProject);
   const [partName, setPartName] = useState<string | null>(null);
+  // The parts open in tabs. The workspace shows the active one; the library is not a tab.
+  const [tabs, setTabs] = useState<Tabs>(readTabs);
+  const projectIdRef = useRef(projectId);
+  projectIdRef.current = projectId;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [importing, setImporting] = useState(false);
   const [libraryError, setLibraryError] = useState<string | null>(null);
@@ -247,6 +253,9 @@ function App() {
     if (library) setAllParts(library.parts);
     if (!data) return;
     setProjects(data.projects);
+    const alive = (id: string) => data.projects.some((p) => p.id === id);
+    setTabs((open) => keepProjects(open, alive));
+    if (projectIdRef.current && !alive(projectIdRef.current)) setScreen("library");
     setProjectId((current) =>
       current && data.projects.some((p) => p.id === current)
         ? current
@@ -285,6 +294,8 @@ function App() {
   // was showing has nothing left to show.
   useEffect(() => {
     if (!missing) return;
+    const gone = projectIdRef.current;
+    setTabs((open) => keepProjects(open, (id) => id !== gone));
     setProjectId(null);
     setScreen("library");
     void loadProjects();
@@ -302,6 +313,7 @@ function App() {
     const dir = dirs[renamedIn];
     if (dir) moveChat(dir, was, name);
     if (renamedIn === projectId) setPartName((open) => (open === was ? name : open));
+    setTabs((open) => renameInTabs(open, renamedIn, was, name));
   };
 
   useLive((event) => {
@@ -311,6 +323,7 @@ function App() {
   });
 
   useEffect(() => writeProject(projectId), [projectId]);
+  useEffect(() => writeTabs(tabs), [tabs]);
 
   useEffect(() => {
     if (!project) return;
@@ -381,6 +394,23 @@ function App() {
     }
   }, [allParts, screen, projectId, startActivity, activityDone, activityFailed]);
 
+  // A tab names its part only inside a folder; a part on its own is its container.
+  // Until the lists say which, the name is kept and the tab settles once they do.
+  const folderOf = useRef<(id: string) => boolean | undefined>(() => undefined);
+  folderOf.current = (id) =>
+    projects.find((p) => p.id === id)?.folder ?? allParts.find((p) => p.project_id === id)?.folder;
+  const tabFor = useCallback(
+    (id: string, part: string | null): Tab => ({ projectId: id, part: folderOf.current(id) === false ? null : part }),
+    [],
+  );
+
+  // Moving within the workspace (the part switcher, a draft getting its name, a
+  // part moved into a folder) carries the active tab along.
+  useEffect(() => {
+    if (screen !== "workspace" || !projectId) return;
+    setTabs((open) => settleActive(open, tabFor(projectId, partName)));
+  }, [screen, projectId, partName, tabFor, projects, allParts]);
+
   const selectProject = useCallback((id: string) => {
     setProjectId(id);
     setPartName(null);
@@ -390,6 +420,7 @@ function App() {
 
   // A part card is the door into the workspace, wherever the card was shown.
   const openPart = useCallback((id: string, name: string | null) => {
+    setTabs((open) => openTab(open, tabFor(id, name)));
     setProjectId(id);
     setPartName(name);
     setScreen("workspace");
@@ -552,7 +583,7 @@ function App() {
   // and still act on this render's state.
   const shortcuts = useRef<Record<string, () => void>>({});
   useEffect(() => {
-    const unlisten = ["new-part", "import-folder", "find", "library", "settings"].map((action) =>
+    const unlisten = ["new-part", "import-folder", "find", "library", "settings", "close-tab", "next-tab", "previous-tab"].map((action) =>
       listen(`menu:${action}`, () => shortcuts.current[action]?.()),
     );
     return () => {
@@ -637,6 +668,7 @@ function App() {
           setColumns((list) => list.filter((col) => !(col.path === dir && col.part === NEW_PART)));
           setDraft({ projectId: folderId, had: folder.parts.map((part) => part.name) });
         }
+        setTabs((open) => openTab(open, { projectId: folderId, part: null }));
         setProjectId(folderId);
         setPartName(null);
         setShowAll(false);
@@ -645,6 +677,7 @@ function App() {
       }
       const created = await createProject(undefined, false);
       await loadProjects();
+      setTabs((open) => openTab(open, { projectId: created.id, part: null }));
       setProjectId(created.id);
       setPartName(null);
       setShowAll(true);
@@ -943,6 +976,49 @@ function App() {
     setColumns((list) => updateChatActivity(list, path, part, agent, busy, visible, wasBusy));
   };
 
+  // Shows whichever tab the change left active, or the library when none is left.
+  const showTabs = (next: Tabs) => {
+    setTabs(next);
+    const tab = next.active === null ? null : next.open[next.active];
+    if (!tab) return setScreen("library");
+    setProjectId(tab.projectId);
+    setPartName(tab.part);
+    setShowAll(false);
+    setScreen("workspace");
+  };
+
+  // A closed tab's conversation keeps any turn it is running: the column stays
+  // mounted while busy, and the library card says the part is being designed.
+  const closeTabAt = (index: number) => {
+    const next = closeTab(tabs, index);
+    if (screen === "workspace" && index === tabs.active) showTabs(next);
+    else setTabs(next);
+  };
+
+  const tabViews: TabView[] = tabs.open.map((tab) => {
+    const part = tab.part
+      ? allParts.find((p) => p.project_id === tab.projectId && p.name === tab.part)
+      : allParts.find((p) => p.project_id === tab.projectId && !p.folder && !p.assembly);
+    const folder = projects.find((p) => p.id === tab.projectId);
+    const dir = dirs[tab.projectId];
+    const chat =
+      tab.part ?? (draft?.projectId === tab.projectId && folder?.folder ? NEW_PART : PROJECT_CHAT);
+    return {
+      key: `${tab.projectId}/${tab.part ?? ""}`,
+      label:
+        part && !isDraft(part)
+          ? part.title ?? titleCase(part.name)
+          : folder?.folder && !tab.part
+          ? draft?.projectId === tab.projectId
+            ? "New part"
+            : folder.name
+          : "New part",
+      thumbnail: part?.build?.thumbnail_url ? absolute(part.build.thumbnail_url) : null,
+      busy: Boolean(dir && busyChats[chatKey(dir, chat)]),
+      unseen: Boolean(dir && columns.some((col) => col.path === dir && col.part === chat && col.unseen)),
+    };
+  });
+
   // Three screens stand in front of the app, and each one hands over rather than
   // cutting: the window dissolves from setup, to the engine starting, to the app.
   const gate = ready === false ? "setup" : !served ? "engine" : "app";
@@ -978,6 +1054,17 @@ function App() {
           library: () => {
             leaveOverlays();
             setScreen("library");
+          },
+          "close-tab": () => {
+            if (screen === "workspace" && tabs.active !== null) closeTabAt(tabs.active);
+          },
+          "next-tab": () => {
+            leaveOverlays();
+            showTabs(stepTab(screen === "workspace" ? tabs : { ...tabs, active: null }, 1));
+          },
+          "previous-tab": () => {
+            leaveOverlays();
+            showTabs(stepTab(screen === "workspace" ? tabs : { ...tabs, active: null }, -1));
           },
           settings: () => setSettingsSection((section) => section ?? "agents"),
         };
@@ -1026,11 +1113,20 @@ function App() {
   // it rather than tearing it down.
   const app = (
     <>
+      <TabStrip
+        tabs={tabViews}
+        active={tabs.active}
+        libraryActive={screen === "library"}
+        onLibrary={() => setScreen("library")}
+        onSelect={(index) => showTabs({ ...tabs, active: index })}
+        onClose={closeTabAt}
+        onNewPart={() => void newPart(openFolder)}
+      />
       <div data-screen="workspace" hidden={screen !== "workspace"}>
         {error ? (
           <div
             role="alert"
-            className="panel fixed top-[76px] left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 px-3 py-2"
+            className="panel fixed top-[116px] left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 px-3 py-2"
           >
             <span className="mono-label text-fail">{error}</span>
             <button type="button" className="btn-label text-muted hover:text-ink" onClick={() => setError(null)}>
@@ -1065,26 +1161,8 @@ function App() {
           onCopyText={writeText}
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
           dragRegion
+          topInset={STAGE_TOP}
           header={{
-            before: (
-              <>
-                {/* The window's own buttons are painted here by macOS. */}
-                <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />
-                <div className="h-full w-px bg-line" />
-              </>
-            ),
-            nav: (
-              <button
-                type="button"
-                aria-label="Back to library"
-                title="Back to library (⌘[)"
-                onClick={() => setScreen("library")}
-                className="chrome flex h-full items-center gap-1.5 px-4 text-muted transition-colors hover:text-ink"
-              >
-                <Icon name="chevron-left" />
-                <span className="mono-label">Library</span>
-              </button>
-            ),
             end: <IconButton icon="gear" label="Settings" title="Settings (⌘,)" onClick={() => setSettingsSection("agents")} />,
           }}
           chat={

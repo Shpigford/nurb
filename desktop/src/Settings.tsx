@@ -36,6 +36,7 @@ import { readCrashReports, setCrashReports } from "./crashReports";
 import { syncWindowTheme } from "./windowTheme";
 import About from "./About";
 import { AGENT_LABEL } from "./Chat";
+import { STAGE_TOP } from "./TabStrip";
 
 type SettingsAgent = {
   id: string;
@@ -212,12 +213,11 @@ export default function Settings({
 
   return (
     <Stage
+      topInset={STAGE_TOP}
       header={
         <FloatingHeader
           cells={
             <>
-              <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />
-              <HeaderDivider />
               <HeaderCell>
                 <Lockup />
               </HeaderCell>
