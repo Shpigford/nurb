@@ -70,7 +70,7 @@ type Sortable = {
   source?: string | null;
   build?: { finished_at: string | null } | null;
 };
-const cardName = (part: Sortable) => part.title ?? titleCase(part.name);
+export const cardName = (part: Sortable) => part.title ?? titleCase(part.name);
 const builtAt = (part: Sortable) => part.build?.finished_at ?? "";
 
 /** Described and not written yet: the engine makes the row on the first prompt. */

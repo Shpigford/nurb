@@ -43,7 +43,7 @@ import { createLatestRequestGate } from "./latestRequest";
 import Library from "./Library";
 import ProjectPanel from "./ProjectPanel";
 import { openInSlicer, saveToDownloads } from "./downloads";
-import { isDraft, messagesForPart, moveTargets, titleCase } from "./parts";
+import { cardName, isDraft, messagesForPart, moveTargets, titleCase } from "./parts";
 import ProjectPicker from "./ProjectPicker";
 import SharedPartDialog from "./SharedPartDialog";
 import Setup from "./Setup";
@@ -668,26 +668,20 @@ function App() {
           setColumns((list) => list.filter((col) => !(col.path === dir && col.part === NEW_PART)));
           setDraft({ projectId: folderId, had: folder.parts.map((part) => part.name) });
         }
-        setTabs((open) => openTab(open, { projectId: folderId, part: null }));
-        setProjectId(folderId);
-        setPartName(null);
+        openPart(folderId, null);
         setShowAll(false);
-        setScreen("workspace");
         return folderId;
       }
       const created = await createProject(undefined, false);
       await loadProjects();
-      setTabs((open) => openTab(open, { projectId: created.id, part: null }));
-      setProjectId(created.id);
-      setPartName(null);
+      openPart(created.id, null);
       setShowAll(true);
-      setScreen("workspace");
       return created.id;
     } catch (e) {
       setLibraryError(e instanceof Error ? e.message : String(e));
       return null;
     }
-  }, [loadProjects, dirs]);
+  }, [loadProjects, dirs, openPart]);
 
   // The first part the folder did not have when the draft began is the one it
   // made: the row the first prompt created, or for an agent that stores no
@@ -1007,11 +1001,9 @@ function App() {
       key: `${tab.projectId}/${tab.part ?? ""}`,
       label:
         part && !isDraft(part)
-          ? part.title ?? titleCase(part.name)
-          : folder?.folder && !tab.part
-          ? draft?.projectId === tab.projectId
-            ? "New part"
-            : folder.name
+          ? cardName(part)
+          : folder?.folder && !tab.part && draft?.projectId !== tab.projectId
+          ? folder.name
           : "New part",
       thumbnail: part?.build?.thumbnail_url ? absolute(part.build.thumbnail_url) : null,
       busy: Boolean(dir && busyChats[chatKey(dir, chat)]),
@@ -1028,6 +1020,11 @@ function App() {
   const leaveOverlays = () => {
     setSettingsSection(null);
     setProjectPanel(null);
+  };
+  // From the library, stepping starts at the first tab or the last.
+  const stepTabs = (by: 1 | -1) => {
+    leaveOverlays();
+    showTabs(stepTab(screen === "workspace" ? tabs : { ...tabs, active: null }, by));
   };
   const openFolder =
     screen === "workspace"
@@ -1058,14 +1055,8 @@ function App() {
           "close-tab": () => {
             if (screen === "workspace" && tabs.active !== null) closeTabAt(tabs.active);
           },
-          "next-tab": () => {
-            leaveOverlays();
-            showTabs(stepTab(screen === "workspace" ? tabs : { ...tabs, active: null }, 1));
-          },
-          "previous-tab": () => {
-            leaveOverlays();
-            showTabs(stepTab(screen === "workspace" ? tabs : { ...tabs, active: null }, -1));
-          },
+          "next-tab": () => stepTabs(1),
+          "previous-tab": () => stepTabs(-1),
           settings: () => setSettingsSection((section) => section ?? "agents"),
         };
 

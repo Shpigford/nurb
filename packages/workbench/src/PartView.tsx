@@ -227,12 +227,8 @@ export default function PartView({
   /** Puts a part that is in no folder into one. Shown where the folder cell would be. */
   onAddToProject?: () => void
   /** What the host adds to the floating header: the project picker, its own icons.
-   * `before` sits ahead of the lockup (the desktop's traffic lights), `nav` between
-   * the lockup and the part name (the way back), `start` after it (the served page's
-   * project picker). */
+   * `start` sits after the part name (the served page's project picker). */
   header?: {
-    before?: ReactNode
-    nav?: ReactNode
     start?: ReactNode
     end?: ReactNode
   }
@@ -752,7 +748,6 @@ export default function PartView({
       dragRegion={dragRegion}
       start={
         <>
-          {header?.before}
           <div className="flex h-full items-center px-4">
             <Lockup />
           </div>
@@ -761,12 +756,6 @@ export default function PartView({
       }
       cells={
         <>
-          {header?.nav ? (
-            <>
-              {header.nav}
-              <HeaderDivider />
-            </>
-          ) : null}
           {/* The part is the unit, so it is what the header names. A part that has
            * no source yet wears its container's placeholder name until it has one. */}
           <HeaderStack

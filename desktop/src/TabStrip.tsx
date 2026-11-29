@@ -11,7 +11,9 @@ export type TabView = {
   unseen: boolean;
 };
 
-export const TAB_STRIP_HEIGHT = 40;
+// macOS centres the window's buttons in this height through trafficLightPosition
+// in tauri.conf.json, so the two change together.
+const TAB_STRIP_HEIGHT = 40;
 // Every screen under the strip keeps the stage's 16 of air below it.
 export const STAGE_TOP = TAB_STRIP_HEIGHT + 16;
 
