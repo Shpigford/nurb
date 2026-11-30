@@ -411,14 +411,12 @@ def _plate_in_process(
                 for placed in laid
             ],
         }
-    if fmt != "3mf":
-        raise ValueError(f"a plate exports as 3mf, not {fmt!r}")
     if plate is None or not 0 <= plate < len(laid) or not laid[plate]:
         raise ValueError("That plate has nothing on it. Put a part on the plate first.")
     chosen = [solid for _, solid in laid[plate]]
     if not all(builder.on_plate(s, bed) for s in chosen):
         raise ValueError(PLATE_TOO_FULL)
-    for (part_name, solid) in laid[plate]:
+    for part_name, solid in laid[plate]:
         solid.label = part_name
     by_filament, colors = builder.by_filament(chosen)
     with tempfile.TemporaryDirectory() as scratch:

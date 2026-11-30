@@ -2196,7 +2196,8 @@ def _routes(conn, lock, server, token, pid):
 
     async def plate_layout(project_id):
         settings, rows, chosen, names, database_path = await query(lambda conn: plate_inputs(conn, project_id))
-        laid = None
+        # An empty plate lays out as nothing at all, without a trip to the worker.
+        laid = {"bed": None, "needed": 0, "too_big": [], "broken": [], "pieces": {}, "plates": []}
         if chosen:
             try:
                 laid = await anyio.to_thread.run_sync(
@@ -2206,22 +2207,22 @@ def _routes(conn, lock, server, token, pid):
                 raise _Refused(409, str(exc)) from None
         version = db.new_id()
         kept = plate_glbs.setdefault(project_id, {})
-        kept[version] = [p["glb"] for p in laid["plates"]] if laid else []
+        kept[version] = [p["glb"] for p in laid["plates"]]
         for old in list(kept)[:-PLATE_VERSIONS]:
             del kept[old]
-        broken = {b["name"]: b["error"] for b in (laid or {}).get("broken", [])}
+        broken = {b["name"]: b["error"] for b in laid["broken"]}
         return {
-            "bed": laid["bed"] if laid else None,
+            "bed": laid["bed"],
             "split": settings["split"],
-            "needed": laid["needed"] if laid else 0,
+            "needed": laid["needed"],
             "items": [
                 {
                     "part_id": r["id"],
                     "name": r["name"],
                     "count": count,
                     "on": on,
-                    "pieces": (laid or {}).get("pieces", {}).get(r["name"]),
-                    "too_big": bool(laid) and r["name"] in laid["too_big"],
+                    "pieces": laid["pieces"].get(r["name"]),
+                    "too_big": r["name"] in laid["too_big"],
                     "error": broken.get(r["name"]),
                 }
                 for r in rows
@@ -2232,7 +2233,7 @@ def _routes(conn, lock, server, token, pid):
                     "pieces": p["pieces"],
                     "glb_url": f"/api/projects/{project_id}/plate/{i}.glb?v={version}" if p["glb"] else None,
                 }
-                for i, p in enumerate(laid["plates"] if laid else [])
+                for i, p in enumerate(laid["plates"])
             ],
         }
 
@@ -2254,8 +2255,9 @@ def _routes(conn, lock, server, token, pid):
                     raise _Refused(400, f"no part {part_id!r} on this plate")
                 if not isinstance(choice, dict):
                     raise _Refused(400, "each part's choice must be an object with count and on")
-                count = choice.get("count", settings["parts"].get(part_id, {}).get("count", 1))
-                on = choice.get("on", settings["parts"].get(part_id, {}).get("on", True))
+                saved = settings["parts"].get(part_id, {})
+                count = choice.get("count", saved.get("count", 1))
+                on = choice.get("on", saved.get("on", True))
                 if not isinstance(count, int) or isinstance(count, bool) or not 0 <= count <= 999:
                     raise _Refused(400, "count must be a whole number from 0 to 999")
                 if not isinstance(on, bool):
