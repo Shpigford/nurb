@@ -54,6 +54,10 @@ import { activity } from "./activity"
 import { loadCamera, saveCamera } from "./camera"
 import { LabelEditor, LabelTag } from "./Labels"
 import AssemblyStrip, { assemblyOf } from "./AssemblyStrip"
+import FolderOverview from "./FolderOverview"
+import NameField from "./NameField"
+import ProjectNav, { type FolderView } from "./ProjectNav"
+import PlateView from "./PlateView"
 import AssemblyHint, { redrawnSiblings } from "./AssemblyHint"
 import Slice from "./Slice"
 import FitTest from "./FitTest"
@@ -194,6 +198,7 @@ export default function PartView({
   onOpenInSlicer,
   onCopyText,
   onOpenLink,
+  brand = true,
 }: {
   project: Project | null
   /** A project is chosen and its read has not landed, which a running build can hold up. */
@@ -204,8 +209,9 @@ export default function PartView({
   /** Who is designing the part right now ("Claude"), while that turn runs. Only a
    * part with no design yet says so on its stage. */
   designer?: string | null
-  /** The header's part switcher changes parts, and whoever owns the selection is told. */
-  onSelectPart?: (name: string) => void
+  /** The header's part switcher changes parts, and whoever owns the selection is told.
+   * Null is a folder's own view, with no one part chosen. */
+  onSelectPart?: (name: string | null) => void
   /** A rename from the header. The host moves its selection (and any conversation) along. */
   onPartRenamed?: (was: string, name: string) => void
   /** Opens the project panel; the switcher offers it when the host can show one. */
@@ -245,6 +251,8 @@ export default function PartView({
   /** The desktop's clipboard and browser; a page in a browser uses its own. */
   onCopyText?: (text: string) => Promise<void>
   onOpenLink?: (url: string) => void
+  /** The logo at the head of the header. The desktop draws it once, in its tab bar. */
+  brand?: boolean
 }) {
   const projectId = project?.id ?? null
   const [localChatHidden, setLocalChatHidden] = useState(conversationHidden)
@@ -307,14 +315,42 @@ export default function PartView({
   // Selection is by name and a rename changes the name, so for the round trip the host
   // and the project disagree on it. The part on stage stays put until they agree.
   const shownId = useRef<string | null>(null)
+  // A folder with no part chosen shows the folder itself; anything else stands its
+  // first part in for one that was not named.
+  const inFolder = Boolean(project?.folder)
   const part =
     parts.find((p) => p.name === partName) ??
     (partName ? parts.find((p) => p.id === shownId.current) : undefined) ??
-    (starting ? null : parts.find((p) => !p.assembly) ?? parts[0] ?? null)
+    (starting || inFolder ? null : parts.find((p) => !p.assembly) ?? parts[0] ?? null)
   shownId.current = part?.id ?? null
   // A part inside an assembly is reached from the assembly's strip.
   const menuParts = parts.filter((p) => !p.assembly || p.name === part?.name)
   const partAdded = seenParts?.id === project?.id && menuParts.some((p) => !seenParts?.ids.has(p.id))
+  // The folder's own views: its overview, or its print plate. Choosing a part leaves both.
+  const [plateOpen, setPlateOpen] = useState(false)
+  useEffect(() => {
+    if (partName) setPlateOpen(false)
+  }, [partName])
+  useEffect(() => setPlateOpen(false), [projectId])
+  const folderBoard = inFolder && !part && !starting && !opening
+  const folderView: FolderView = part ? { kind: "part", name: part.name } : plateOpen ? { kind: "plate" } : { kind: "overview" }
+  const showFolderView = (view: FolderView) => {
+    setPlateOpen(view.kind === "plate")
+    onSelectPart?.(view.kind === "part" ? view.name : null)
+  }
+  // Anything a plate was laid out from changes with any part's latest run.
+  const buildKey = parts.map((p) => `${p.id}:${p.build?.finished_at ?? ""}:${p.revision ?? ""}`).join("|")
+  // What the plate last came to, for the strip: a count of plates, or that it does not
+  // fit yet. Only known once laid out, and cleared when anything rebuilds.
+  const [plateLaid, setPlateLaid] = useState<{ plates: number; hanging: number; split: boolean } | null>(null)
+  useEffect(() => setPlateLaid(null), [projectId, buildKey])
+  const plateNote = !plateLaid
+    ? null
+    : plateLaid.hanging > 0 && !plateLaid.split
+      ? { text: "Does not fit", warn: true }
+      : plateLaid.plates === 0
+        ? { text: "Nothing on it", warn: false }
+        : { text: `${plateLaid.plates} ${plateLaid.plates === 1 ? "plate" : "plates"}`, warn: false }
   const build = part?.build ?? null
   const runId = build?.id ?? null
 
@@ -484,6 +520,11 @@ export default function PartView({
       }
     },
     [part?.id, part?.params]
+  )
+
+  const save = useCallback(
+    async (filename: string, blob: Blob) => (onSaveFile ? onSaveFile(filename, blob) : browserDownload(filename, blob)),
+    [onSaveFile]
   )
 
   const runExport = useCallback(
@@ -742,36 +783,58 @@ export default function PartView({
       }
       cells={
         <>
-          {/* The part is the unit, so it is what the header names. A part that has
-           * no source yet wears its container's placeholder name until it has one. */}
-          {header?.nav ?? (
-            <>
-              <HeaderStack
-                label="PART"
-                value={
-                  part ? (
-                    <PartName
-                      name={part.title ?? part.name}
-                      onRename={(name) =>
-                        renamePart(part.id, name)
-                          .then((renamed) => onPartRenamed?.(renamed.was, renamed.name))
-                          .catch((e) => setStageError(e instanceof Error ? e.message : String(e)))
-                      }
-                    />
-                  ) : project && !project.folder ? (
-                    project.name
-                  ) : project ? (
-                    "New part"
-                  ) : opening ? (
-                    "Opening part"
-                  ) : (
-                    "No part yet"
-                  )
-                }
-              />
-              <HeaderDivider />
-            </>
+          {/* Inside a project the breadcrumb is how to move about it. */}
+          {header?.nav}
+          {inFolder && project && onSelectPart && (part || folderBoard) ? (
+            <ProjectNav
+              project={project.name}
+              parts={menuParts}
+              view={folderView}
+              onView={showFolderView}
+              onRename={
+                part
+                  ? (name) =>
+                      renamePart(part.id, name)
+                        .then((renamed) => onPartRenamed?.(renamed.was, renamed.name))
+                        .catch((e) => setStageError(e instanceof Error ? e.message : String(e)))
+                  : undefined
+              }
+              plate={plateNote}
+              onNewPart={onNewPart}
+              onSettings={onOpenProject}
+              added={partAdded}
+              onMenuOpen={() => setSeenParts({ id: project.id, ids: new Set(parts.map((p) => p.id)) })}
+            />
+          ) : header?.nav ? null : (
+          /* The part is the unit, so it is what the header names. A part that has
+           * no source yet wears its container's placeholder name until it has one. */
+          <HeaderStack
+            label={folderBoard ? (plateOpen ? "VIEW" : "PROJECT") : "PART"}
+            value={
+              folderBoard && project ? (
+                plateOpen ? "Print plate" : project.name
+              ) : part ? (
+                <PartName
+                  name={part.title ?? part.name}
+                  onRename={(name) =>
+                    renamePart(part.id, name)
+                      .then((renamed) => onPartRenamed?.(renamed.was, renamed.name))
+                      .catch((e) => setStageError(e instanceof Error ? e.message : String(e)))
+                  }
+                />
+              ) : project && !project.folder ? (
+                project.name
+              ) : project ? (
+                "New part"
+              ) : opening ? (
+                "Opening part"
+              ) : (
+                "No part yet"
+              )
+            }
+          />
           )}
+          <HeaderDivider />
           {header?.start ? (
             <>
               {header.start}
@@ -796,7 +859,8 @@ export default function PartView({
           ) : null}
           {/* One cell names the project and opens its parts, because a row of tabs
            * runs off the header once a project holds a dozen. */}
-          {project && (project.folder || parts.length > 1) ? (
+          {/* Inside a project its strip holds the parts, so the header keeps to the breadcrumb. */}
+          {project && !project.folder && parts.length > 1 ? (
             <Menu
               label={`Parts in ${project.name}`}
               portal
@@ -861,6 +925,34 @@ export default function PartView({
         </div>
       ) : null}
 
+      {folderBoard && project ? (
+        plateOpen ? (
+          <PlateView
+            projectId={project.id}
+            folder={project.name}
+            parts={menuParts}
+            buildKey={buildKey}
+            save={save}
+            slicer={slicer}
+            onOpenInSlicer={onOpenInSlicer}
+            onLayout={(laid) =>
+              setPlateLaid({
+                plates: laid.plates.length,
+                hanging: laid.plates[0]?.pieces.filter((piece) => !piece.on).length ?? 0,
+                split: laid.split,
+              })
+            }
+          />
+        ) : (
+          <StageColumn>
+            <FolderOverview
+              folder={project.name}
+              parts={menuParts}
+              onOpen={(name) => onSelectPart?.(name)}
+            />
+          </StageColumn>
+        )
+      ) : (
       <StageColumn>
         {/* The column is the package's; the geometry on it is what the tests read. */}
         <div
@@ -1007,6 +1099,7 @@ export default function PartView({
         ) : null}
         </div>
       </StageColumn>
+      )}
 
       {/* Sheet 30: an empty project has no rail; the stage runs to the edge. So does a
        * part with no design yet, which has nothing to adjust. */}
@@ -1155,45 +1248,26 @@ export default function PartView({
 // Enter. The engine turns what was typed into a part name, so "Shelf Bracket" works.
 function PartName({ name, onRename }: { name: string; onRename: (name: string) => void }) {
   const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState(name)
-  const done = useRef(false)
-  if (!editing) {
+  if (editing) {
     return (
-      <button
-        type="button"
-        title="Rename this part"
-        onClick={() => {
-          done.current = false
-          setDraft(name)
-          setEditing(true)
+      <NameField
+        name={name}
+        onDone={(next) => {
+          setEditing(false)
+          if (next) onRename(next)
         }}
-        className="chrome rounded-[2px] text-left decoration-line underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-      >
-        {name}
-      </button>
+      />
     )
   }
-  const finish = (save: boolean) => {
-    if (done.current) return
-    done.current = true
-    setEditing(false)
-    const next = draft.trim()
-    if (save && next && next !== name) onRename(next)
-  }
   return (
-    <input
-      autoFocus
-      aria-label={`Rename ${name}`}
-      value={draft}
-      onFocus={(e) => e.currentTarget.select()}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => finish(true)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") finish(true)
-        else if (e.key === "Escape") finish(false)
-      }}
-      className="mono-value -mx-1 h-[18px] w-[180px] rounded-[2px] border border-accent bg-ground px-1 text-ink focus:outline-none"
-    />
+    <button
+      type="button"
+      title="Rename this part"
+      onClick={() => setEditing(true)}
+      className="chrome rounded-[2px] text-left decoration-line underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+    >
+      {name}
+    </button>
   )
 }
 

@@ -359,6 +359,66 @@ export async function exportPart(
   return { blob: await res.blob(), note: res.headers.get("X-Nurb-Print-Settings") }
 }
 
+/** One part on a folder's print plate, and what the person chose for it. */
+export interface PlateItem {
+  part_id: string
+  name: string
+  count: number
+  on: boolean
+  /** How many pieces one of it prints as: an assembly is its parts. Null until it builds. */
+  pieces: number | null
+  /** Bigger than the bed, so no plate can hold it. */
+  too_big: boolean
+  /** Why it did not build for the plate, when it did not. */
+  error: string | null
+}
+
+export interface PlatePiece {
+  name: string
+  /** False for a piece that hangs off the bed's edge. */
+  on: boolean
+}
+
+export interface PlateLayout {
+  bed: [number, number] | null
+  split: boolean
+  /** How many plates the set takes once split. */
+  needed: number
+  items: PlateItem[]
+  plates: { pieces: PlatePiece[]; glb_url: string | null }[]
+}
+
+export function fetchPlate(projectId: string): Promise<PlateLayout> {
+  return get(projectUrl(projectId, "plate"))
+}
+
+/** Change counts, what is left off, or the split, and get the plate laid out again. */
+export function setPlate(
+  projectId: string,
+  change: { parts?: Record<string, { count?: number; on?: boolean }>; split?: boolean }
+): Promise<PlateLayout> {
+  return post(projectUrl(projectId, "plate"), change)
+}
+
+/** One plate as a 3MF, its name, and the server's line about what is in it. */
+export async function exportPlate(
+  projectId: string,
+  plate: number
+): Promise<{ blob: Blob; filename: string; note: string | null }> {
+  const res = await fetch(base + projectUrl(projectId, "plate/export"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ plate }),
+  })
+  if (!res.ok) throw await refusal(res, "The plate did not export.")
+  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
+  return {
+    blob: await res.blob(),
+    filename: named?.[1] ?? `plate_${plate + 1}.3mf`,
+    note: res.headers.get("X-Nurb-Print-Settings"),
+  }
+}
+
 export function slicePart(partId: string): Promise<SliceResult> {
   return post(partUrl(partId, "slice"), {})
 }
