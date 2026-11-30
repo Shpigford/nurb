@@ -22,8 +22,6 @@ export default function PlateView({
   onOpenInSlicer,
   onLayout,
 }: {
-  /** Told each layout, so the strip can say how many plates it came to. */
-  onLayout?: (laid: { plates: number; hanging: number }) => void
   projectId: string
   folder: string
   parts: Part[]
@@ -33,6 +31,8 @@ export default function PlateView({
   save: (filename: string, blob: Blob) => Promise<string | void>
   slicer: { name: string; app: string } | null
   onOpenInSlicer?: (filename: string, blob: Blob, app: string) => Promise<void>
+  /** Told each layout, so the strip can say how many plates it came to. */
+  onLayout?: (laid: { plates: number; hanging: number }) => void
 }) {
   const [layout, setLayout] = useState<PlateLayout | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -78,7 +78,8 @@ export default function PlateView({
   const onPlate = (layout?.items ?? []).filter((item) => item.on && item.count > 0 && !item.too_big && !item.error)
   const byName = new Map(parts.map((p) => [p.name, p]))
   const costs = onPlate.map((item) => {
-    const price = byName.get(item.name) && priced(byName.get(item.name) as Part)
+    const part = byName.get(item.name)
+    const price = part && priced(part)
     return price ? { seconds: price.seconds * item.count, grams: (price.grams ?? 0) * item.count } : null
   })
   const seconds = costs.reduce((sum, c) => sum + (c?.seconds ?? 0), 0)
