@@ -25,7 +25,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, db, engine_run, labels, raster, spec as spec_module
+from . import __version__, db, engine_run, labels, plate, raster, spec as spec_module
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -59,7 +59,7 @@ SOURCE_PAGE_CHARS = 100000
 # The engine gets the time actually left after materialization, not a fresh 240 seconds.
 TOOL_TIMEOUT_SECONDS = 240
 TOOL_SAFETY_SECONDS = 15
-BUILD_TOOLS = {"write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source", "run_build", "restore_revision"}
+BUILD_TOOLS = {"write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source", "run_build", "restore_revision", "read_plate", "set_plate"}
 
 DEFAULT_FINDINGS = 5
 MAX_FINDINGS = 20
@@ -1023,6 +1023,73 @@ def run_build(conn, args, base_url, deadline=None):
     )
 
 
+# What a plate answer leaves of the call's time, so it answers before the call does.
+PLATE_MARGIN_SECONDS = 5
+
+
+def _plate_answer(conn, project_id, deadline):
+    """The plate as the agent reads it: each part's choice, then each plate's contents.
+    A first layout that outlasts the call keeps going, and the answer says to read again."""
+    try:
+        read = plate.inputs(conn, project_id)
+        wait = None if deadline is None else max(deadline - time.monotonic() - PLATE_MARGIN_SECONDS, 1.0)
+        laid = plate.lay_out(project_id, read, wait=wait)
+    except plate.PlateError as exc:
+        raise Refused(exc.said) from None
+    settings, rows, _, _, _ = read
+    if laid is None:
+        return {
+            "parts": [
+                {"part_name": r["name"], "count": count, "on": on}
+                for r in rows
+                for count, on in [plate.choice(settings, r)]
+            ],
+            "laying_out": "Some parts are building for the first time. Call read_plate again shortly for the layout.",
+        }
+    drawn = plate.summary(read, laid)
+    parts = []
+    for item in drawn["items"]:
+        entry = {"part_name": item["name"], "count": item["count"], "on": item["on"]}
+        if item["too_big"]:
+            entry["left_off"] = "bigger than the bed"
+        elif item["error"]:
+            entry["left_off"] = f"did not build: {item['error']}"
+        parts.append(entry)
+    plates = []
+    for i, laid_plate in enumerate(drawn["plates"], 1):
+        counts = {}
+        for piece in laid_plate["pieces"]:
+            counts[piece["name"]] = counts.get(piece["name"], 0) + 1
+        hanging = sum(1 for piece in laid_plate["pieces"] if not piece["on"])
+        plates.append({"plate": i, "pieces": counts, **({"past_edge": hanging} if hanging else {})})
+    answer = {"bed_mm": drawn["bed"], "split": drawn["split"], "parts": parts, "plates": plates}
+    if not drawn["split"] and any("past_edge" in p for p in plates):
+        answer["fits"] = f"Not on one plate: splitting would take {drawn['needed']} plates. Ask the person whether to split or print fewer."
+    return answer
+
+
+def read_plate(conn, args, base_url, deadline=None):
+    project = _project(conn, args["project_id"])
+    return _ok(_plate_answer(conn, project["id"], deadline))
+
+
+def set_plate(conn, args, base_url, deadline=None):
+    project = _project(conn, args["project_id"])
+    by_name = {r["name"]: r["id"] for r in db.parts_of(conn, project["id"]) if r["kind"] == "part"}
+    changes = {}
+    for wanted in args.get("parts") or []:
+        part_id = by_name.get(wanted["part_name"])
+        if part_id is None:
+            raise Refused(f"no part called {wanted['part_name']} in this project")
+        changes[part_id] = {k: wanted[k] for k in ("count", "on") if k in wanted}
+    try:
+        plate.change(conn, project["id"], changes, args.get("split"))
+    except plate.PlateError as exc:
+        raise Refused(exc.said) from None
+    _record(conn, project["id"], "set_plate", args.get("note"), "set up the print plate")
+    return _ok(_plate_answer(conn, project["id"], deadline))
+
+
 def read_findings(conn, args, base_url):
     project = _project(conn, args["project_id"])
     row = _part(conn, project["id"], args["part_name"])
@@ -1365,6 +1432,8 @@ def restore_revision(conn, args, base_url, deadline=None):
 
 HANDLERS = {
     "list_projects": list_projects,
+    "read_plate": read_plate,
+    "set_plate": set_plate,
     "get_project": get_project,
     "create_project": create_project,
     "read_guide": read_guide,

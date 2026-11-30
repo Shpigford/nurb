@@ -942,7 +942,8 @@ export default function PartView({
             projectId={project.id}
             folder={project.name}
             parts={menuParts}
-            buildKey={buildKey}
+            // A rebuild or a change to the plate's settings, the agent's included, lays it out again.
+            buildKey={`${buildKey}#${JSON.stringify(project.plate ?? null)}`}
             save={save}
             slicer={slicer}
             onOpenInSlicer={onOpenInSlicer}

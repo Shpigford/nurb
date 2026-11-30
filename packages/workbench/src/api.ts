@@ -154,6 +154,8 @@ export interface Project {
   printers: string[]
   spec: Spec | null
   measurements: ProjectMeasurement[]
+  /** How many of each part go on the print plate, by part id, and whether it is split. */
+  plate?: { parts: Record<string, { count?: number; on?: boolean }>; split: boolean }
   parts: Part[]
   /** The family's shared files (system.py and the like) and the parts that import each. */
   shared?: { name: string; used_by: string[] }[]

@@ -717,6 +717,86 @@
   }
  },
  {
+  "name": "read_plate",
+  "title": "Read the print plate",
+  "description": "Read the project's print plate: how many of each part go on it and which are left off, the printer's bed, and how the set lays out, plate by plate, with any piece that sits past the bed's edge. The person sets the plate up in the app too, so read it before changing it. A part bigger than the bed, or one that does not build, is named with the reason. Laying out builds each part the first time, so on a large project the layout can still be working when this answers; read it again shortly.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "set_plate",
+  "title": "Set up the print plate",
+  "description": "Set how many of each part go on the project's print plate, leave a part off or put it back on, and choose whether a set too big for one plate is split across several. Name only the parts to change; the rest keep what they have (a part never set goes on once). Answers with the plate laid out, as read_plate does. When pieces sit past the bed's edge, ask the person whether to split onto more plates or print fewer before doing either. In the app the person exports the plates or opens them in their slicer.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "parts": {
+     "type": "array",
+     "description": "The parts to change.",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "part_name"
+      ],
+      "properties": {
+       "part_name": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore. For an assembly, the assembly's name; it prints as its pieces."
+       },
+       "count": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 999,
+        "description": "How many go on the plate."
+       },
+       "on": {
+        "type": "boolean",
+        "description": "false leaves the part off and keeps its count for when it goes back on."
+       }
+      }
+     }
+    },
+    "split": {
+     "type": "boolean",
+     "description": "true lays a set too big for one plate across as many plates as it needs, one file each; false keeps it on one plate, where what does not fit hangs off and cannot be exported."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
   "name": "read_findings",
   "title": "Read findings",
   "description": "Read a page of diagnostic findings from the most recent build. Use next_offset to read every page; face triangle meshes are omitted.",

@@ -139,6 +139,20 @@ describe("the print plate", () => {
     await waitFor(() => expect(posted).toEqual([{ parts: { "part-bin": { count: 4 } } }]))
   })
 
+  it("lays the plate out again when its settings change elsewhere, as the agent's do", async () => {
+    let reads = 0
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url === "/api/projects/p1/plate") reads += 1
+      return new Response(JSON.stringify(overflowing))
+    })
+    const { rerender } = render(<PartView project={shelf} partName={null} onSelectPart={() => {}} />)
+    await openPlate()
+    await waitFor(() => expect(reads).toBe(1))
+    const agentSet = { ...shelf, plate: { parts: { "part-bin": { count: 6 } }, split: false } }
+    rerender(<PartView project={agentSet} partName={null} onSelectPart={() => {}} />)
+    await waitFor(() => expect(reads).toBe(2))
+  })
+
   it("changes a count and leaves a part off from its row", async () => {
     render(<PartView project={shelf} partName={null} onSelectPart={() => {}} />)
     await openPlate()
