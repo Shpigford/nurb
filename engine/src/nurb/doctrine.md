@@ -468,6 +468,12 @@ reading of a mechanism you can only move one hand at a time. Printability rules 
 off assemblies entirely: each part already answered them alone, and overhang measured
 on an assembled scene reports confident nonsense.
 
+## Print plate
+
+A project has a print plate: its parts, as many of each as the person wants, laid out in rows on their printer's bed. The person sets it up in the app, and you can with `set_plate`; `read_plate` says what is on it now. Name only the parts to change, by part name, and an assembly by its own name: it prints as its pieces.
+
+When pieces sit past the bed's edge, the answer says how many plates splitting would take. That choice is the person's, so ask whether to split onto more plates or print fewer, and change nothing until they say. A part bigger than the bed stays off whatever you do; say so rather than trying to fit it. The person exports the plates or opens them in their slicer from the app, which can pack them tighter than the rows do, so the plate count is the most it will take.
+
 ## Verification
 
 "It built" is not verification. A build reports the solid count, runs the rules and returns the four views; the rest of this list is yours.

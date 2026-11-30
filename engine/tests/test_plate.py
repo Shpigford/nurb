@@ -183,3 +183,102 @@ def test_the_plate_lists_parts_in_the_order_people_read_numbers(conn, client):
     write(conn, project_id, "bin_30", TILE.replace("tile", "bin_30"))
     items = client.get(f"/api/projects/{project_id}/plate").json()["items"]
     assert [i["name"] for i in items] == ["bin_30", "bin_100", "tile"]
+
+
+def call(conn, name, args, deadline=None):
+    result = mcp_server.dispatch(conn, name, args, BASE, deadline=deadline)
+    return result.is_error, json.loads(result.content[0].text) if not result.is_error else result.content[0].text
+
+
+def test_the_agent_sets_counts_by_name_and_reads_the_plate_back(conn):
+    project_id = a_folder(conn)
+    failed, laid = call(conn, "set_plate", {"project_id": project_id, "parts": [{"part_name": "tile", "count": 3}]})
+    assert not failed
+    assert laid["parts"] == [{"part_name": "tile", "count": 3, "on": True}]
+    assert laid["plates"] == [{"plate": 1, "pieces": {"tile": 3}}] and laid["bed_mm"] == [100, 100]
+    # The page reads what the agent set.
+    assert db.plate_of(conn, project_id)["parts"][db.parts_of(conn, project_id)[0]["id"]]["count"] == 3
+    failed, read = call(conn, "read_plate", {"project_id": project_id})
+    assert (failed, read["plates"]) == (False, laid["plates"])
+
+
+def test_the_agent_is_told_when_the_set_does_not_fit_and_to_ask(conn):
+    project_id = a_folder(conn)
+    _, laid = call(conn, "set_plate", {"project_id": project_id, "parts": [{"part_name": "tile", "count": 6}]})
+    assert laid["plates"][0]["past_edge"] == 2
+    assert "splitting would take 2 plates" in laid["fits"] and "Ask the person" in laid["fits"]
+    _, split = call(conn, "set_plate", {"project_id": project_id, "split": True})
+    assert [p["pieces"] for p in split["plates"]] == [{"tile": 4}, {"tile": 2}] and "fits" not in split
+
+
+def test_a_part_the_project_does_not_have_is_refused_by_name(conn):
+    project_id = a_folder(conn)
+    failed, said = call(conn, "set_plate", {"project_id": project_id, "parts": [{"part_name": "lid", "count": 2}]})
+    assert failed and "no part called lid" in said
+
+
+def test_a_part_inside_an_assembly_is_refused_in_words(conn):
+    project_id = a_folder(conn)
+    write(conn, project_id, "pair", "from nurb import *\n\n\n@part\ndef pair():\n    return use(\"tile\") + Pos(50, 0, 0) * use(\"tile\")\n")
+    failed, said = call(conn, "set_plate", {"project_id": project_id, "parts": [{"part_name": "tile", "count": 2}]})
+    assert failed and "inside an assembly" in said
+
+
+def test_a_slow_first_layout_answers_in_time_and_keeps_going(conn, monkeypatch):
+    import threading
+    import time
+
+    from nurb import engine_run
+
+    project_id = a_folder(conn)
+    release = threading.Event()
+    real = engine_run.plate_geometry
+
+    def slow(*args, **kwargs):
+        release.wait(10)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(engine_run, "plate_geometry", slow)
+    monkeypatch.setattr(mcp_server, "PLATE_MARGIN_SECONDS", 0)
+    failed, said = call(conn, "read_plate", {"project_id": project_id}, deadline=time.monotonic() + 1)
+    assert not failed and "read_plate again" in said["laying_out"]
+    assert said["parts"] == [{"part_name": "tile", "count": 1, "on": True}]
+    release.set()
+    _, laid = call(conn, "read_plate", {"project_id": project_id})
+    assert laid["plates"] == [{"plate": 1, "pieces": {"tile": 1}}]
+
+
+def test_the_whole_set_goes_to_a_slicer_only_when_one_can_arrange_it(conn, client):
+    # A bed with no printer named has no slicer to embed settings, so no arranger.
+    project_id = a_folder(conn)
+    laid = client.get(f"/api/projects/{project_id}/plate").json()
+    assert laid["arranger"] is None
+    refused = client.post(f"/api/projects/{project_id}/plate/export", json={"plate": "all"})
+    assert refused.status_code == 409 and "Export the plates one at a time" in refused.json()["error"]
+
+
+def test_a_project_file_says_how_many_plates_the_slicer_made():
+    from nurb import engine_run
+
+    plain = io.BytesIO()
+    with zipfile.ZipFile(plain, "w") as bundle:
+        bundle.writestr("3D/3dmodel.model", "<model/>")
+    assert engine_run._plates_in(plain.getvalue()) is None
+    project = io.BytesIO()
+    with zipfile.ZipFile(project, "w") as bundle:
+        bundle.writestr("Metadata/model_settings.config", "<config><plate></plate><plate></plate></config>")
+    assert engine_run._plates_in(project.getvalue()) == 2
+
+
+@pytest.mark.skipif(not __import__("nurb.slicing", fromlist=["app"]).app(printer="Bambu Lab P1S"), reason="needs Bambu Studio or OrcaSlicer")
+def test_a_slicer_arranges_an_overflowing_set_onto_its_own_plates(conn, client):
+    project_id = db.create_project(conn, "Bins", folder=True)
+    db.set_printer(conn, project_id, 'profile = "bambu_p1s"\n')
+    write(conn, project_id, "tile", TILE.replace("size=40.0", "size=120.0"))
+    part_id = db.parts_of(conn, project_id)[0]["id"]
+    laid = client.post(f"/api/projects/{project_id}/plate", json={"parts": {part_id: {"count": 5}}}).json()
+    assert laid["arranger"] in ("BambuStudio", "OrcaSlicer")
+    sent = client.post(f"/api/projects/{project_id}/plate/export", json={"plate": "all"})
+    assert sent.status_code == 200, sent.text
+    assert sent.headers["content-disposition"] == 'attachment; filename="bins.3mf"'
+    assert "arranged onto 2 plates" in sent.headers["x-nurb-print-settings"]

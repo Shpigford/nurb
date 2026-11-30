@@ -24,6 +24,8 @@ const item = (name: string, count = 1) => ({ part_id: `part-${name}`, name, coun
 // Six bins on a bed that holds four: one plate, two of them past its edge.
 const overflowing: PlateLayout = {
   bed: [100, 100],
+  arranger: null,
+  settings: { parts: {}, split: false },
   split: false,
   needed: 2,
   items: [item("bin", 6), { ...item("lid"), on: false }],
@@ -137,6 +139,64 @@ describe("the print plate", () => {
     await openPlate()
     fireEvent.click(await screen.findByRole("button", { name: "Keep what fits" }))
     await waitFor(() => expect(posted).toEqual([{ parts: { "part-bin": { count: 4 } } }]))
+  })
+
+  it("lays the plate out again when its settings change elsewhere, as the agent's do", async () => {
+    let reads = 0
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url === "/api/projects/p1/plate") reads += 1
+      return new Response(JSON.stringify(overflowing))
+    })
+    const { rerender } = render(<PartView project={shelf} partName={null} onSelectPart={() => {}} />)
+    await openPlate()
+    await waitFor(() => expect(reads).toBe(1))
+    const agentSet = { ...shelf, plate: { parts: { "part-bin": { count: 6 } }, split: false } }
+    rerender(<PartView project={agentSet} partName={null} onSelectPart={() => {}} />)
+    await waitFor(() => expect(reads).toBe(2))
+  })
+
+  it("hands the whole set to a slicer that arranges it, hanging pieces and all", async () => {
+    const asked: string[] = []
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/printers")) {
+        return new Response(JSON.stringify({ printers: [], catalogue: [], slicers: [], opener: { name: "BambuStudio", path: "/Applications/BambuStudio.app" } }))
+      }
+      if (url === "/api/projects/p1/plate/export") {
+        asked.push(String(init?.body))
+        return new Response("3mf", { headers: { "Content-Disposition": 'attachment; filename="shelf.3mf"', "X-Nurb-Print-Settings": "6 parts, arranged onto 2 plates" } })
+      }
+      return new Response(JSON.stringify({ ...overflowing, arranger: "BambuStudio" }))
+    })
+    const opened = vi.fn(async () => {})
+    render(<PartView project={shelf} partName={null} onSelectPart={() => {}} onOpenInSlicer={opened} />)
+    await openPlate()
+    const open = await screen.findByRole("button", { name: "Open in Bambu Studio" })
+    // Export still waits for a choice; the slicer does not.
+    expect(screen.getByRole("button", { name: "Export 3MF" })).toBeDisabled()
+    expect(screen.getByText(/up to 2 plates/)).toBeInTheDocument()
+    fireEvent.click(open)
+    await waitFor(() => expect(opened).toHaveBeenCalledWith("shelf.3mf", expect.anything(), "BambuStudio"))
+    expect(asked).toEqual([JSON.stringify({ plate: "all" })])
+  })
+
+  it("does not lay its own change out twice when the project echoes it back", async () => {
+    let reads = 0
+    let sets = 0
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects/p1/plate") (init?.method === "POST" ? sets++ : reads++)
+      // A save answers with the layout of the settings it saved.
+      const saved = init?.method === "POST" ? { parts: { "part-bin": { count: 7 } }, split: false } : overflowing.settings
+      return new Response(JSON.stringify({ ...overflowing, settings: saved }))
+    })
+    const { rerender } = render(<PartView project={shelf} partName={null} onSelectPart={() => {}} />)
+    await openPlate()
+    await waitFor(() => expect(reads).toBe(1))
+    fireEvent.click(await screen.findByRole("button", { name: "One more Bin" }))
+    await waitFor(() => expect(sets).toBe(1))
+    const echoed = { ...shelf, plate: { parts: { "part-bin": { count: 7 } }, split: false } }
+    rerender(<PartView project={echoed} partName={null} onSelectPart={() => {}} />)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(reads).toBe(1)
   })
 
   it("changes a count and leaves a part off from its row", async () => {

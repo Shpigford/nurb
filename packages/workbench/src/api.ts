@@ -154,6 +154,8 @@ export interface Project {
   printers: string[]
   spec: Spec | null
   measurements: ProjectMeasurement[]
+  /** How many of each part go on the print plate, by part id, and whether it is split. */
+  plate?: { parts: Record<string, { count?: number; on?: boolean }>; split: boolean }
   parts: Part[]
   /** The family's shared files (system.py and the like) and the parts that import each. */
   shared?: { name: string; used_by: string[] }[]
@@ -381,7 +383,12 @@ export interface PlatePiece {
 
 export interface PlateLayout {
   bed: [number, number] | null
+  /** The slicer that can take the whole set and arrange it onto its own plates, as the
+   * engine names it ("BambuStudio"); null when the plates go out one file each. */
+  arranger: string | null
   split: boolean
+  /** The plate's settings this layout was made from, exactly as the project carries them. */
+  settings: { parts: Record<string, { count?: number; on?: boolean }>; split: boolean }
   /** How many plates the set takes once split. */
   needed: number
   items: PlateItem[]
@@ -400,10 +407,11 @@ export function setPlate(
   return post(projectUrl(projectId, "plate"), change)
 }
 
-/** One plate as a 3MF, its name, and the server's line about what is in it. */
+/** One plate as a 3MF, or "all" for the whole set as a project the slicer arranges,
+ * with its name and the server's line about what is in it. */
 export async function exportPlate(
   projectId: string,
-  plate: number
+  plate: number | "all"
 ): Promise<{ blob: Blob; filename: string; note: string | null }> {
   const res = await fetch(base + projectUrl(projectId, "plate/export"), {
     method: "POST",
@@ -414,7 +422,7 @@ export async function exportPlate(
   const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
   return {
     blob: await res.blob(),
-    filename: named?.[1] ?? `plate_${plate + 1}.3mf`,
+    filename: named?.[1] ?? (plate === "all" ? "plate.3mf" : `plate_${plate + 1}.3mf`),
     note: res.headers.get("X-Nurb-Print-Settings"),
   }
 }

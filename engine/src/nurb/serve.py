@@ -13,7 +13,6 @@ import json
 import math
 import os
 import pathlib
-import re
 import secrets
 import signal
 import sqlite3
@@ -23,7 +22,7 @@ import threading
 import time
 import urllib.parse
 
-from . import __version__, db, edit, engine_run, fit_tests, labels, materialize, mcp_server, og, share, spec
+from . import __version__, db, edit, engine_run, fit_tests, labels, materialize, mcp_server, og, plate, share, spec
 from .color import HEX
 
 STATE = "serve.json"
@@ -907,6 +906,8 @@ def _project(conn, project_id, part=None):
         "created_at": row["created_at"],
         "printer": _printer(row["printer_toml"]),
         "printers": _printers(),
+        # The print plate's settings, so a page showing the plate hears the agent change them.
+        "plate": db.plate_of(conn, project_id),
         "spec": spec.current(conn, project_id),
         "measurements": [
             {
@@ -1096,7 +1097,7 @@ def _routes(conn, lock, server, token, pid):
         async def route(request):
             try:
                 return await handler(request)
-            except _Refused as refused:
+            except (_Refused, plate.PlateError) as refused:
                 return JSONResponse({"error": refused.said}, status_code=refused.status)
 
         return route
@@ -2167,78 +2168,22 @@ def _routes(conn, lock, server, token, pid):
     plate_glbs = {}
     PLATE_VERSIONS = 4
 
-    def plate_items(conn, project_id):
-        """(settings, rows, names): what goes on the folder's plate, in the order the
-        library lists the parts, and every part the folder has. A part inside an assembly
-        prints as part of it, so only the assembly is on the list; a part with nothing
-        written yet has nothing to print."""
-        if db.get_project(conn, project_id) is None:
-            raise _Refused(404, "no project")
-        settings = db.plate_of(conn, project_id)
-        parts = db.parts_of(conn, project_id)
-        owner, _ = _grouping(conn, project_id, parts)
-        rows = [r for r in parts if r["kind"] == "part" and r["source"] and r["name"] not in owner]
-        # The order people read names in, numbers by value: bin_30x30 before bin_100x50.
-        rows.sort(key=lambda r: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", r["name"])])
-        return settings, rows, [r["name"] for r in parts if r["kind"] == "part"]
-
-    def plate_choice(settings, row):
-        saved = settings["parts"].get(row["id"], {})
-        return int(saved.get("count", 1)), bool(saved.get("on", True))
-
-    def plate_inputs(conn, project_id):
-        """(settings, rows, chosen, names, database path): what the worker needs to lay
-        the plate out, `chosen` being (part name, how many) for each part on it."""
-        settings, rows, names = plate_items(conn, project_id)
-        chosen = [(r["name"], count) for r in rows for count, on in [plate_choice(settings, r)] if on and count > 0]
-        database_path = str(conn.execute("PRAGMA database_list").fetchone()["file"])
-        return settings, rows, chosen, names, database_path
-
     async def plate_layout(project_id):
-        settings, rows, chosen, names, database_path = await query(lambda conn: plate_inputs(conn, project_id))
-        # An empty plate lays out as nothing at all, without a trip to the worker.
-        laid = {"bed": None, "needed": 0, "too_big": [], "broken": [], "pieces": {}, "plates": []}
-        if chosen:
-            try:
-                laid = await anyio.to_thread.run_sync(
-                    lambda: engine_run.plate_geometry(database_path, project_id, chosen, names, split=settings["split"])
-                )
-            except ValueError as exc:
-                raise _Refused(409, str(exc)) from None
+        """The plate as the page draws it: the summary, and a link to each plate's GLB."""
+        read = await query(lambda conn: plate.inputs(conn, project_id))
+        laid = await anyio.to_thread.run_sync(lambda: plate.lay_out(project_id, read))
         version = db.new_id()
         kept = plate_glbs.setdefault(project_id, {})
         kept[version] = [p["glb"] for p in laid["plates"]]
         for old in list(kept)[:-PLATE_VERSIONS]:
             del kept[old]
-        broken = {b["name"]: b["error"] for b in laid["broken"]}
-        return {
-            "bed": laid["bed"],
-            "split": settings["split"],
-            "needed": laid["needed"],
-            "items": [
-                {
-                    "part_id": r["id"],
-                    "name": r["name"],
-                    "count": count,
-                    "on": on,
-                    "pieces": laid["pieces"].get(r["name"]),
-                    "too_big": r["name"] in laid["too_big"],
-                    "error": broken.get(r["name"]),
-                }
-                for r in rows
-                for count, on in [plate_choice(settings, r)]
-            ],
-            "plates": [
-                {
-                    "pieces": p["pieces"],
-                    "glb_url": f"/api/projects/{project_id}/plate/{i}.glb?v={version}" if p["glb"] else None,
-                }
-                for i, p in enumerate(laid["plates"])
-            ],
-        }
+        drawn = plate.summary(read, laid)
+        for i, (shown, p) in enumerate(zip(drawn["plates"], laid["plates"])):
+            shown["glb_url"] = f"/api/projects/{project_id}/plate/{i}.glb?v={version}" if p["glb"] else None
+        return drawn
 
     async def project_plate(request):
-        """The folder's print plate: what is on it and each plate's geometry."""
+        """The project's print plate: what is on it and each plate's geometry."""
         return JSONResponse(await plate_layout(request.path_params["project_id"]))
 
     async def project_plate_set(request):
@@ -2246,30 +2191,7 @@ def _routes(conn, lock, server, token, pid):
         across plates. Answers with the plate laid out again."""
         sent = await body_of(request)
         project_id = request.path_params["project_id"]
-
-        def work(conn):
-            settings, rows, _ = plate_items(conn, project_id)
-            ids = {r["id"] for r in rows}
-            for part_id, choice in (sent.get("parts") or {}).items():
-                if part_id not in ids:
-                    raise _Refused(400, f"no part {part_id!r} on this plate")
-                if not isinstance(choice, dict):
-                    raise _Refused(400, "each part's choice must be an object with count and on")
-                saved = settings["parts"].get(part_id, {})
-                count = choice.get("count", saved.get("count", 1))
-                on = choice.get("on", saved.get("on", True))
-                if not isinstance(count, int) or isinstance(count, bool) or not 0 <= count <= 999:
-                    raise _Refused(400, "count must be a whole number from 0 to 999")
-                if not isinstance(on, bool):
-                    raise _Refused(400, "on must be true or false")
-                settings["parts"][part_id] = {"count": count, "on": on}
-            if "split" in sent:
-                if not isinstance(sent["split"], bool):
-                    raise _Refused(400, "split must be true or false")
-                settings["split"] = sent["split"]
-            db.set_plate(conn, project_id, settings)
-
-        await query(work)
+        await query(lambda conn: plate.change(conn, project_id, sent.get("parts"), sent.get("split")))
         return JSONResponse(await plate_layout(project_id))
 
     async def project_plate_glb(request):
@@ -2285,22 +2207,22 @@ def _routes(conn, lock, server, token, pid):
         """One plate as a 3MF, with print settings when the project can have them."""
         sent = await body_of(request)
         project_id = request.path_params["project_id"]
-        plate = sent.get("plate", 0)
-        if not isinstance(plate, int) or isinstance(plate, bool):
-            raise _Refused(400, "plate must be the plate's number, counting from 0")
+        index = sent.get("plate", 0)
+        if index != "all" and (not isinstance(index, int) or isinstance(index, bool)):
+            raise _Refused(400, 'plate must be the plate\'s number, counting from 0, or "all" for the slicer to arrange')
 
         def read(conn):
-            return (*plate_inputs(conn, project_id), db.get_project(conn, project_id)["name"])
+            return (*plate.inputs(conn, project_id), db.get_project(conn, project_id)["name"])
 
         settings, _, chosen, names, database_path, project_name = await query(read)
         if not chosen:
-            raise _Refused(409, "Nothing is on the plate yet. Put a part on it first.")
+            raise _Refused(409, engine_run.NOTHING_ON_PLATE)
         stem = db.part_name_from(project_name) or "plate"
-        name = f"{stem}_plate_{plate + 1}" if settings["split"] else stem
+        name = f"{stem}_plate_{index + 1}" if settings["split"] and index != "all" else stem
         try:
             body, filename, note = await anyio.to_thread.run_sync(
                 lambda: engine_run.plate_geometry(
-                    database_path, project_id, chosen, names, split=settings["split"], fmt="3mf", plate=plate, name=name
+                    database_path, project_id, chosen, names, split=settings["split"], fmt="3mf", plate=index, name=name
                 )
             )
         except ValueError as exc:

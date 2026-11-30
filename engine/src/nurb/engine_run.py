@@ -306,6 +306,7 @@ def _print_finish(root, plate, machine, colors):
     return None, _fallback_note(why, colors)
 
 
+NOTHING_ON_PLATE = "Nothing is on the plate yet. Put a part on it first."
 PLATE_TOO_FULL = (
     "Some parts run past the edge of the plate. Split them onto more plates, or keep "
     "what fits, and export again."
@@ -364,9 +365,12 @@ def _plate_in_process(
 
     As "glb", every plate with what is on it, for the page to show. As "3mf", the one
     plate numbered `plate`, as the file to print, which is refused while anything on
-    it hangs off the bed: a slicer opens that as an error.
+    it hangs off the bed: a slicer opens that as an error. `plate="all"` is the whole
+    set for a slicer that takes print settings to arrange onto its own plates.
     """
     import tempfile
+
+    from . import slicing
 
     root = _root_for(scratch_root, database_path, project_id)
     machine = checks.printer(root, profile)
@@ -393,10 +397,15 @@ def _plate_in_process(
             too_big.append(part_name)
             continue
         pieces += [(part_name, p) for _ in range(count) for p in built]
-    laid = builder.plates(pieces, bed, split=split)
+    # The whole set goes to the slicer unsplit, for it to arrange onto its own plates.
+    laid = builder.plates(pieces, bed, split=split and plate != "all")
     if fmt == "glb":
+        kit, _ = slicing.kit(root)
         return {
             "bed": [bed[0], bed[1]],
+            # The slicer that can take the whole set and arrange it onto its own plates,
+            # which packs tighter than rows; None when the plates go out one file each.
+            "arranger": slicing.label(kit[3]) if kit else None,
             "too_big": too_big,
             "broken": broken,
             # How many plates splitting would take, which the overflow offer names.
@@ -411,19 +420,32 @@ def _plate_in_process(
                 for placed in laid
             ],
         }
-    if plate is None or not 0 <= plate < len(laid) or not laid[plate]:
+    if plate == "all":
+        # Hanging pieces and all: the slicer lays them onto as many plates as they need.
+        placed = laid[0]
+        if not placed:
+            raise ValueError(NOTHING_ON_PLATE)
+    elif plate is None or not 0 <= plate < len(laid) or not laid[plate]:
         raise ValueError("That plate has nothing on it. Put a part on the plate first.")
-    chosen = [solid for _, solid in laid[plate]]
-    if not all(builder.on_plate(s, bed) for s in chosen):
-        raise ValueError(PLATE_TOO_FULL)
-    for part_name, solid in laid[plate]:
+    else:
+        placed = laid[plate]
+        if not all(builder.on_plate(s, bed) for _, s in placed):
+            raise ValueError(PLATE_TOO_FULL)
+    chosen = [solid for _, solid in placed]
+    for part_name, solid in placed:
         solid.label = part_name
     by_filament, colors = builder.by_filament(chosen)
     with tempfile.TemporaryDirectory() as scratch:
         target = pathlib.Path(scratch) / f"{name}.3mf"
         builder.write_3mf(by_filament, target, colors)
         finish, note = _print_finish(root, chosen, machine, colors)
-        count = f"{len(chosen)} {'part' if len(chosen) == 1 else 'parts'} on this plate"
+        if plate == "all" and not finish:
+            raise ValueError(
+                "Only Bambu Studio or OrcaSlicer, with the project's printer chosen, can arrange "
+                "the whole set. Export the plates one at a time instead."
+            )
+        where = "" if plate == "all" else " on this plate"
+        count = f"{len(chosen)} {'part' if len(chosen) == 1 else 'parts'}{where}"
         note = ", ".join(n for n in (count, note) if n)
         return {"bytes": target.read_bytes(), "filename": target.name, "note": note, "finish": finish, "colors": None}
 
@@ -629,7 +651,23 @@ def plate_geometry(database_path, project_id, items, part_names, *, split=False,
     if result["finish"]:
         data, said = _with_settings(data, result["filename"], result["finish"], BUILD_TIMEOUT_SECONDS)
         note = ", ".join(n for n in (note, said) if n)
+    if plate == "all":
+        arranged = _plates_in(data)
+        if arranged:
+            note = f"{note}, arranged onto {arranged} {'plate' if arranged == 1 else 'plates'}"
     return data, result["filename"], note
+
+
+def _plates_in(data):
+    """How many plates a slicer's project file holds, or None for a bare 3MF."""
+    import io
+    import zipfile
+
+    try:
+        settings = zipfile.ZipFile(io.BytesIO(data)).read("Metadata/model_settings.config").decode()
+    except KeyError:
+        return None
+    return settings.count("<plate>") or None
 
 
 def export_geometry(
