@@ -217,6 +217,13 @@ def test_a_part_the_project_does_not_have_is_refused_by_name(conn):
     assert failed and "no part called lid" in said
 
 
+def test_a_part_inside_an_assembly_is_refused_in_words(conn):
+    project_id = a_folder(conn)
+    write(conn, project_id, "pair", "from nurb import *\n\n\n@part\ndef pair():\n    return use(\"tile\") + Pos(50, 0, 0) * use(\"tile\")\n")
+    failed, said = call(conn, "set_plate", {"project_id": project_id, "parts": [{"part_name": "tile", "count": 2}]})
+    assert failed and "inside an assembly" in said
+
+
 def test_a_slow_first_layout_answers_in_time_and_keeps_going(conn, monkeypatch):
     import threading
     import time

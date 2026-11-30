@@ -7,6 +7,7 @@ and an HTTP mount without knowing which it is.
 
 import ast
 import base64
+import collections
 import io
 import json
 import math
@@ -1030,38 +1031,25 @@ PLATE_MARGIN_SECONDS = 5
 def _plate_answer(conn, project_id, deadline):
     """The plate as the agent reads it: each part's choice, then each plate's contents.
     A first layout that outlasts the call keeps going, and the answer says to read again."""
-    try:
-        read = plate.inputs(conn, project_id)
-        wait = None if deadline is None else max(deadline - time.monotonic() - PLATE_MARGIN_SECONDS, 1.0)
-        laid = plate.lay_out(project_id, read, wait=wait)
-    except plate.PlateError as exc:
-        raise Refused(exc.said) from None
+    read = plate.inputs(conn, project_id)
+    wait = None if deadline is None else max(deadline - time.monotonic() - PLATE_MARGIN_SECONDS, 1.0)
+    laid = plate.lay_out(project_id, read, wait=wait)
     settings, rows, _, _, _ = read
+    parts = [{"part_name": r["name"], "count": count, "on": on} for r in rows for count, on in [plate.choice(settings, r)]]
     if laid is None:
-        return {
-            "parts": [
-                {"part_name": r["name"], "count": count, "on": on}
-                for r in rows
-                for count, on in [plate.choice(settings, r)]
-            ],
-            "laying_out": "Some parts are building for the first time. Call read_plate again shortly for the layout.",
-        }
+        return {"parts": parts, "laying_out": "Some parts are building for the first time. Call read_plate again shortly for the layout."}
     drawn = plate.summary(read, laid)
-    parts = []
-    for item in drawn["items"]:
-        entry = {"part_name": item["name"], "count": item["count"], "on": item["on"]}
+    for entry, item in zip(parts, drawn["items"]):
         if item["too_big"]:
             entry["left_off"] = "bigger than the bed"
         elif item["error"]:
             entry["left_off"] = f"did not build: {item['error']}"
-        parts.append(entry)
     plates = []
     for i, laid_plate in enumerate(drawn["plates"], 1):
-        counts = {}
-        for piece in laid_plate["pieces"]:
-            counts[piece["name"]] = counts.get(piece["name"], 0) + 1
-        hanging = sum(1 for piece in laid_plate["pieces"] if not piece["on"])
-        plates.append({"plate": i, "pieces": counts, **({"past_edge": hanging} if hanging else {})})
+        plates.append({"plate": i, "pieces": dict(collections.Counter(piece["name"] for piece in laid_plate["pieces"]))})
+        hanging = sum(not piece["on"] for piece in laid_plate["pieces"])
+        if hanging:
+            plates[-1]["past_edge"] = hanging
     answer = {"bed_mm": drawn["bed"], "split": drawn["split"], "parts": parts, "plates": plates}
     if not drawn["split"] and any("past_edge" in p for p in plates):
         answer["fits"] = f"Not on one plate: splitting would take {drawn['needed']} plates. Ask the person whether to split or print fewer."
@@ -1075,17 +1063,17 @@ def read_plate(conn, args, base_url, deadline=None):
 
 def set_plate(conn, args, base_url, deadline=None):
     project = _project(conn, args["project_id"])
-    by_name = {r["name"]: r["id"] for r in db.parts_of(conn, project["id"]) if r["kind"] == "part"}
+    _, rows, _ = plate.items(conn, project["id"])
+    by_name = {r["name"]: r["id"] for r in rows}
     changes = {}
     for wanted in args.get("parts") or []:
-        part_id = by_name.get(wanted["part_name"])
-        if part_id is None:
-            raise Refused(f"no part called {wanted['part_name']} in this project")
-        changes[part_id] = {k: wanted[k] for k in ("count", "on") if k in wanted}
-    try:
-        plate.change(conn, project["id"], changes, args.get("split"))
-    except plate.PlateError as exc:
-        raise Refused(exc.said) from None
+        name = wanted["part_name"]
+        if name not in by_name:
+            if _part(conn, project["id"], name) is None:
+                raise Refused(f"no part called {name} in this project")
+            raise Refused(f"{name} cannot go on the plate by itself: it has nothing written yet, or it sits inside an assembly, which goes on by its own name")
+        changes[by_name[name]] = {k: wanted[k] for k in ("count", "on") if k in wanted}
+    plate.change(conn, project["id"], changes, args.get("split"))
     _record(conn, project["id"], "set_plate", args.get("note"), "set up the print plate")
     return _ok(_plate_answer(conn, project["id"], deadline))
 
@@ -1490,7 +1478,7 @@ def dispatch(conn, name, arguments, base_url, deadline=None):
             result = HANDLERS[name](conn, arguments, base_url, deadline=deadline)
         else:
             result = HANDLERS[name](conn, arguments, base_url)
-    except Refused as exc:
+    except (Refused, plate.PlateError) as exc:
         result = _error(str(exc))
     except Exception as exc:
         result = _error(f"{name} failed: {type(exc).__name__}: {exc}")
