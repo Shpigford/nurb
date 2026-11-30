@@ -306,6 +306,7 @@ def _print_finish(root, plate, machine, colors):
     return None, _fallback_note(why, colors)
 
 
+NOTHING_ON_PLATE = "Nothing is on the plate yet. Put a part on it first."
 PLATE_TOO_FULL = (
     "Some parts run past the edge of the plate. Split them onto more plates, or keep "
     "what fits, and export again."
@@ -396,7 +397,8 @@ def _plate_in_process(
             too_big.append(part_name)
             continue
         pieces += [(part_name, p) for _ in range(count) for p in built]
-    laid = builder.plates(pieces, bed, split=split)
+    # The whole set goes to the slicer unsplit, for it to arrange onto its own plates.
+    laid = builder.plates(pieces, bed, split=split and plate != "all")
     if fmt == "glb":
         kit, _ = slicing.kit(root)
         return {
@@ -419,11 +421,10 @@ def _plate_in_process(
             ],
         }
     if plate == "all":
-        # The whole set for the slicer to arrange, hanging pieces and all: it lays them
-        # onto as many of its own plates as they need.
-        placed = builder.plates(pieces, bed)[0]
+        # Hanging pieces and all: the slicer lays them onto as many plates as they need.
+        placed = laid[0]
         if not placed:
-            raise ValueError("Nothing is on the plate yet. Put a part on it first.")
+            raise ValueError(NOTHING_ON_PLATE)
     elif plate is None or not 0 <= plate < len(laid) or not laid[plate]:
         raise ValueError("That plate has nothing on it. Put a part on the plate first.")
     else:

@@ -13,7 +13,6 @@ import json
 import math
 import os
 import pathlib
-import re
 import secrets
 import signal
 import sqlite3
@@ -1098,7 +1097,7 @@ def _routes(conn, lock, server, token, pid):
         async def route(request):
             try:
                 return await handler(request)
-            except _Refused as refused:
+            except (_Refused, plate.PlateError) as refused:
                 return JSONResponse({"error": refused.said}, status_code=refused.status)
 
         return route
@@ -2171,11 +2170,8 @@ def _routes(conn, lock, server, token, pid):
 
     async def plate_layout(project_id):
         """The plate as the page draws it: the summary, and a link to each plate's GLB."""
-        try:
-            read = await query(lambda conn: plate.inputs(conn, project_id))
-            laid = await anyio.to_thread.run_sync(lambda: plate.lay_out(project_id, read))
-        except plate.PlateError as exc:
-            raise _Refused(exc.status, exc.said) from None
+        read = await query(lambda conn: plate.inputs(conn, project_id))
+        laid = await anyio.to_thread.run_sync(lambda: plate.lay_out(project_id, read))
         version = db.new_id()
         kept = plate_glbs.setdefault(project_id, {})
         kept[version] = [p["glb"] for p in laid["plates"]]
@@ -2195,10 +2191,7 @@ def _routes(conn, lock, server, token, pid):
         across plates. Answers with the plate laid out again."""
         sent = await body_of(request)
         project_id = request.path_params["project_id"]
-        try:
-            await query(lambda conn: plate.change(conn, project_id, sent.get("parts"), sent.get("split")))
-        except plate.PlateError as exc:
-            raise _Refused(exc.status, exc.said) from None
+        await query(lambda conn: plate.change(conn, project_id, sent.get("parts"), sent.get("split")))
         return JSONResponse(await plate_layout(project_id))
 
     async def project_plate_glb(request):
@@ -2221,12 +2214,9 @@ def _routes(conn, lock, server, token, pid):
         def read(conn):
             return (*plate.inputs(conn, project_id), db.get_project(conn, project_id)["name"])
 
-        try:
-            settings, _, chosen, names, database_path, project_name = await query(read)
-        except plate.PlateError as exc:
-            raise _Refused(exc.status, exc.said) from None
+        settings, _, chosen, names, database_path, project_name = await query(read)
         if not chosen:
-            raise _Refused(409, "Nothing is on the plate yet. Put a part on it first.")
+            raise _Refused(409, engine_run.NOTHING_ON_PLATE)
         stem = db.part_name_from(project_name) or "plate"
         name = f"{stem}_plate_{index + 1}" if settings["split"] and index != "all" else stem
         try:
