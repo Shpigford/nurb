@@ -229,7 +229,6 @@ def _export_in_process(
 
     from build123d import Compound, export_step
 
-    from . import slicing
     from .text import lettering
 
     root, shape, ctx = _solid(
@@ -275,18 +274,8 @@ def _export_in_process(
                     # One filament and no AMS still makes two colors: pause where the
                     # letters start and load the second one.
                     text_note += f" (with one filament, pause at {lettered.swap_mm:g}mm and swap)"
-            kit, why = slicing.kit(root)
-            if kit:
-                # The slicer runs outside the walls, on the file rather than the part's
-                # code, so this hands over what it needs and `export_geometry` runs it.
-                settings, notes = slicing.tuned(plate, ctx)
-                finish = {"kit": kit, "settings": settings, "colors": colors, "notes": notes}
-            else:
-                if "printer.toml" in why:
-                    # The CLI's reason names a file; here the picker is on the page.
-                    why = "choose a printer to embed tuned settings"
-                note = _fallback_note(why, colors)
-            note = ", ".join(n for n in (laid_out, None if kit else spill, text_note, note) if n)
+            finish, note = _print_finish(root, plate, ctx, colors)
+            note = ", ".join(n for n in (laid_out, None if finish else spill, text_note, note) if n)
         elif fmt == "stl":
             builder.write_stl(plate[0] if len(plate) == 1 else Compound(children=plate), target)
             # One STL is one mesh to a slicer, which cannot arrange it apart.
@@ -298,6 +287,23 @@ def _export_in_process(
         else:
             raise ValueError(f"nurb does not export {fmt!r}")
         return {"bytes": target.read_bytes(), "filename": target.name, "note": note, "finish": finish, "colors": None}
+
+
+def _print_finish(root, plate, machine, colors):
+    """(finish, note): the print settings to embed in a 3MF of `plate`, or, when the
+    project cannot have them, the note saying why the file is bare."""
+    from . import slicing
+
+    kit, why = slicing.kit(root)
+    if kit:
+        # The slicer runs outside the walls, on the file rather than the part's
+        # code, so this hands over what it needs and `export_geometry` runs it.
+        settings, notes = slicing.tuned(plate, machine)
+        return {"kit": kit, "settings": settings, "colors": colors, "notes": notes}, None
+    if "printer.toml" in why:
+        # The CLI's reason names a file; here the picker is on the page.
+        why = "choose a printer to embed tuned settings"
+    return None, _fallback_note(why, colors)
 
 
 PLATE_TOO_FULL = (
@@ -362,8 +368,6 @@ def _plate_in_process(
     """
     import tempfile
 
-    from . import slicing
-
     root = _root_for(scratch_root, database_path, project_id)
     machine = checks.printer(root, profile)
     bed = machine.bed
@@ -420,13 +424,7 @@ def _plate_in_process(
     with tempfile.TemporaryDirectory() as scratch:
         target = pathlib.Path(scratch) / f"{name}.3mf"
         builder.write_3mf(by_filament, target, colors)
-        note = finish = None
-        kit, why = slicing.kit(root)
-        if kit:
-            settings, notes = slicing.tuned(chosen, machine)
-            finish = {"kit": kit, "settings": settings, "colors": colors, "notes": notes}
-        else:
-            note = _fallback_note("choose a printer to embed tuned settings" if "printer.toml" in why else why, colors)
+        finish, note = _print_finish(root, chosen, machine, colors)
         count = f"{len(chosen)} {'part' if len(chosen) == 1 else 'parts'} on this plate"
         note = ", ".join(n for n in (count, note) if n)
         return {"bytes": target.read_bytes(), "filename": target.name, "note": note, "finish": finish, "colors": None}

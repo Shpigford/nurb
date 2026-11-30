@@ -364,6 +364,11 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
             nodes.setdefault(key, []).append(to_mesh(body, tolerance, up))
     if scene.obstacles:
         nodes["context"] = [to_mesh(s, tolerance, up) for s in scene.obstacles]
+    return _nodes_glb(nodes)
+
+
+def _nodes_glb(nodes):
+    """{node name: [meshes]} as a GLB, each node's meshes merged into one."""
     out = trimesh.Scene()
     for name, meshes in nodes.items():
         out.add_geometry(trimesh.util.concatenate(meshes), node_name=name, geom_name=name)
@@ -474,10 +479,7 @@ def plate_glb(placed, bed, tolerance=0.1):
         # One node per color across the plate: the viewer paints a node by its name.
         for color, body in bodies(solid) or [(None, solid)]:
             nodes.setdefault(node_name(color, 0), []).append(to_mesh(body, tolerance))
-    out = trimesh.Scene()
-    for name, meshes in nodes.items():
-        out.add_geometry(trimesh.util.concatenate(meshes), node_name=name, geom_name=name)
-    return out.export(file_type="glb")
+    return _nodes_glb(nodes)
 
 
 def off_plate(plate, bed):

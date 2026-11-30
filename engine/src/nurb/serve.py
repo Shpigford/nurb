@@ -2168,34 +2168,34 @@ def _routes(conn, lock, server, token, pid):
     PLATE_VERSIONS = 4
 
     def plate_items(conn, project_id):
-        """(settings, rows): what goes on the folder's plate, in the order the library
-        lists the parts. A part inside an assembly prints as part of it, so only the
-        assembly is on the list; a part with nothing written yet has nothing to print."""
+        """(settings, rows, names): what goes on the folder's plate, in the order the
+        library lists the parts, and every part the folder has. A part inside an assembly
+        prints as part of it, so only the assembly is on the list; a part with nothing
+        written yet has nothing to print."""
         if db.get_project(conn, project_id) is None:
             raise _Refused(404, "no project")
         settings = db.plate_of(conn, project_id)
-        owner, _ = _grouping(conn, project_id)
-        rows = [
-            r for r in db.parts_of(conn, project_id)
-            if r["kind"] == "part" and r["source"] and r["name"] not in owner
-        ]
+        parts = db.parts_of(conn, project_id)
+        owner, _ = _grouping(conn, project_id, parts)
+        rows = [r for r in parts if r["kind"] == "part" and r["source"] and r["name"] not in owner]
         # The order people read names in, numbers by value: bin_30x30 before bin_100x50.
         rows.sort(key=lambda r: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", r["name"])])
-        return settings, rows
+        return settings, rows, [r["name"] for r in parts if r["kind"] == "part"]
 
     def plate_choice(settings, row):
         saved = settings["parts"].get(row["id"], {})
         return int(saved.get("count", 1)), bool(saved.get("on", True))
 
-    async def plate_layout(project_id):
-        def read(conn):
-            settings, rows = plate_items(conn, project_id)
-            database_path = str(conn.execute("PRAGMA database_list").fetchone()["file"])
-            names = [r["name"] for r in db.parts_of(conn, project_id) if r["kind"] == "part"]
-            return settings, rows, database_path, names
-
-        settings, rows, database_path, names = await query(read)
+    def plate_inputs(conn, project_id):
+        """(settings, rows, chosen, names, database path): what the worker needs to lay
+        the plate out, `chosen` being (part name, how many) for each part on it."""
+        settings, rows, names = plate_items(conn, project_id)
         chosen = [(r["name"], count) for r in rows for count, on in [plate_choice(settings, r)] if on and count > 0]
+        database_path = str(conn.execute("PRAGMA database_list").fetchone()["file"])
+        return settings, rows, chosen, names, database_path
+
+    async def plate_layout(project_id):
+        settings, rows, chosen, names, database_path = await query(lambda conn: plate_inputs(conn, project_id))
         laid = None
         if chosen:
             try:
@@ -2247,7 +2247,7 @@ def _routes(conn, lock, server, token, pid):
         project_id = request.path_params["project_id"]
 
         def work(conn):
-            settings, rows = plate_items(conn, project_id)
+            settings, rows, _ = plate_items(conn, project_id)
             ids = {r["id"] for r in rows}
             for part_id, choice in (sent.get("parts") or {}).items():
                 if part_id not in ids:
@@ -2288,16 +2288,12 @@ def _routes(conn, lock, server, token, pid):
             raise _Refused(400, "plate must be the plate's number, counting from 0")
 
         def read(conn):
-            settings, rows = plate_items(conn, project_id)
-            database_path = str(conn.execute("PRAGMA database_list").fetchone()["file"])
-            names = [r["name"] for r in db.parts_of(conn, project_id) if r["kind"] == "part"]
-            return settings, rows, database_path, db.get_project(conn, project_id)["name"], names
+            return (*plate_inputs(conn, project_id), db.get_project(conn, project_id)["name"])
 
-        settings, rows, database_path, project_name, names = await query(read)
-        chosen = [(r["name"], count) for r in rows for count, on in [plate_choice(settings, r)] if on and count > 0]
+        settings, _, chosen, names, database_path, project_name = await query(read)
         if not chosen:
             raise _Refused(409, "Nothing is on the plate yet. Put a part on it first.")
-        stem = re.sub(r"[^a-z0-9]+", "_", project_name.lower()).strip("_") or "plate"
+        stem = db.part_name_from(project_name) or "plate"
         name = f"{stem}_plate_{plate + 1}" if settings["split"] else stem
         try:
             body, filename, note = await anyio.to_thread.run_sync(
