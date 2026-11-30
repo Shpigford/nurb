@@ -11,20 +11,18 @@ import {
   ease,
   EmptyShelf,
   FloatingHeader,
-  HeaderCell,
   HeaderDivider,
   Icon,
   IconButton,
-  Lockup,
   Menu,
   useContextMenu,
   PanelStrip,
   PartCard,
+  ProjectCard,
   ProgressBar,
   Stage,
   StageColumn,
   type MenuItem,
-  type PartCardPart,
 } from "@nurb/ui";
 import {
   absolute,
@@ -34,10 +32,10 @@ import {
   renamePart,
   renameProject,
   type LibraryPart,
-  type Part,
   type ProjectSummary,
 } from "@nurb/workbench/api";
-import { folderNamed, folders, isDraft, matchesSearch, partsIn, sortParts, titleCase, type LibrarySort } from "./parts";
+import { folderNamed, folders, libraryCards, matchesSearch, partsIn, titleCase, type LibrarySort } from "./parts";
+import { partCard } from "@nurb/workbench/cards";
 
 const SORTS: Record<LibrarySort, string> = { built: "Last built", name: "Name" };
 const SORT_KEY = "nurb.librarySort";
@@ -61,13 +59,15 @@ const FIRST_PART_KEY = "nurb-first-part";
 
 type Removal = { project: ProjectSummary } | { part: LibraryPart };
 
+
+
 type Props = {
   projects: ProjectSummary[];
-  /** Every part in the library, which is what "All parts" shows. */
+  /** Every part in the library. Everything shows the loose ones and a card per project. */
   allParts: LibraryPart[];
-  /** The ids of the parts whose agent turn is running. */
+  /** The ids of the parts, and of the projects, whose conversation has a turn running. */
   designing: Set<string>;
-  /** Whether the rail is on All parts or on the selected folder. */
+  /** Whether the rail is on Everything or on the selected project. */
   showAll: boolean;
   /** Bumped by Find Parts in the menu bar, which focuses the search. */
   findKey: number;
@@ -81,7 +81,8 @@ type Props = {
   error: string | null;
   onSelectProject: (id: string) => void;
   onSelectAll: () => void;
-  onOpenPart: (projectId: string, name: string) => void;
+  /** Opens a part, or with no name a project on its overview. */
+  onOpenPart: (projectId: string, name: string | null) => void;
   /** Starts a part, inside the folder when one is named. */
   onNewPart: (folderId?: string) => void;
   /** Makes an empty folder with this name and opens it. */
@@ -99,36 +100,6 @@ type Props = {
   tabs: ReactNode;
   onSettings: () => void;
 };
-
-// The card wants the shape of the last build, not the build itself. The folder
-// name rides along when the part is in one, because the footer says that instead
-// of the revision.
-function toCard(part: Part, folder?: string | null, designing = false, pieces = 0): PartCardPart {
-  const build = part.build;
-  const status: PartCardPart["status"] = isDraft(part)
-    ? "draft"
-    : !build
-    ? "unbuilt"
-    : !build.finished_at
-      ? "building"
-      : build.status === "ok"
-        ? "built"
-        : "failed";
-  const bbox = build?.stats?.bbox ?? null;
-  return {
-    id: part.id,
-    name: part.title ?? titleCase(part.name),
-    bbox: Array.isArray(bbox) ? bbox : null,
-    status,
-    revision: part.revision,
-    builtAt: build?.finished_at ?? null,
-    buildingSince: status === "building" ? build?.started_at ?? null : null,
-    thumbnailUrl: build?.thumbnail_url ? absolute(build.thumbnail_url) : null,
-    folder: folder ?? null,
-    designing,
-    pieces: pieces || undefined,
-  };
-}
 
 /// Sheet 21: the screen the app opens on. Every project on the left, the
 /// selected project's parts as cards, and one card away from the workspace.
@@ -233,11 +204,17 @@ export default function Library({
     return counts;
   }, [allParts]);
 
+  // Everything shows a project as one card, the way an assembly's card stands for its
+  // pieces: the loose parts beside one card per project. Inside a project, and while
+  // searching, every part is its own card, so a part in a project is still found.
+  const grouped = showAll && !query.trim();
   const shown = useMemo(() => {
     // A part inside an assembly lives in the assembly's card, but a search still finds it.
     const found = query.trim() ? parts.filter((p) => matchesSearch(p, query)) : parts.filter((p) => !p.assembly);
-    return sortParts(found, sort);
-  }, [parts, query, sort]);
+    return libraryCards(found, grouped ? rail : null, allParts, sort);
+  }, [parts, allParts, rail, grouped, query, sort]);
+  const projectCount = shown.filter((item) => item.kind === "project").length;
+  const partCount = shown.length - projectCount;
 
   // One tab stop for the whole list; the arrows walk it from there.
   const move = (from: HTMLElement, delta: number) => {
@@ -310,7 +287,8 @@ export default function Library({
   };
 
   const projectMenu = (summary: ProjectSummary): MenuItem[] => [
-    { label: "New part in this project", onSelect: () => onNewPart(summary.id) },
+    { label: "Open project", onSelect: () => onOpenPart(summary.id, null) },
+    { label: "New part in this project", separated: true, onSelect: () => onNewPart(summary.id) },
     { label: "Project settings", onSelect: () => onOpenProject(summary.id, summary.name) },
     { label: "Rename", onSelect: () => startRename(summary) },
     { label: "Export as folder…", onSelect: () => void exportFolder(summary) },
@@ -413,7 +391,7 @@ export default function Library({
             )}
           >
             <span className="mono-value min-w-0 flex-1 truncate text-left uppercase text-ink">
-              All parts
+              Everything
             </span>
             <span className="mono-caption shrink-0 text-muted">{allParts.filter((p) => !p.assembly).length}</span>
           </button>
@@ -432,6 +410,8 @@ export default function Library({
                     role="button"
                     tabIndex={selected || (showAll && index === 0) ? 0 : -1}
                     onClick={() => onSelectProject(summary.id)}
+                    // A second click goes in: the project's own tab.
+                    onDoubleClick={() => onOpenPart(summary.id, null)}
                     onContextMenu={(e) => context.open(e, renaming === summary.id ? undefined : projectMenu(summary))}
                     onKeyDown={(e) => {
                       // The actions menu is a button inside this row. Its own keys
@@ -444,6 +424,9 @@ export default function Library({
                       } else if (e.key === "ArrowUp") {
                         e.preventDefault();
                         move(e.currentTarget, -1);
+                      } else if (e.key === "Enter" && selected) {
+                        e.preventDefault();
+                        onOpenPart(summary.id, null);
                       } else if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
                         onSelectProject(summary.id);
@@ -593,15 +576,28 @@ export default function Library({
             <EmptyShelf
               caption={`No parts in ${selected?.name ?? "this project"} yet. Start one here.`}
               primary={{ label: "New part", icon: "plus", onClick: () => onNewPart(projectId ?? undefined) }}
-              secondary={{ label: "All parts", onClick: onSelectAll }}
+              secondary={{ label: "Everything", onClick: onSelectAll }}
             />
           </div>
         ) : (
           <>
+            {/* A project chosen in the rail is a step from its own tab: its overview,
+                its print plate and its one conversation. */}
+            {!showAll && selected ? (
+              <div className="flex shrink-0 items-center gap-3 pr-4 pb-1">
+                <h1 className="min-w-0 truncate text-[20px] leading-7 font-semibold tracking-[-0.01em] text-ink">{selected.name}</h1>
+                <span className="flex-1" />
+                <Button variant="accent" size="md" icon="folder" onClick={() => onOpenPart(selected.id, null)}>
+                  Open project
+                </Button>
+              </div>
+            ) : null}
             <div className="chrome flex h-[30px] shrink-0 items-center justify-between pr-4">
               <span className="mono-caption text-on-stage-muted">
-                {shown.length} {shown.length === 1 ? "part" : "parts"}
-                {showAll || !selected ? "" : ` · ${selected.name}`}
+                {grouped && projectCount
+                  ? `${projectCount} ${projectCount === 1 ? "project" : "projects"}` +
+                    (partCount ? ` · ${partCount} ${partCount === 1 ? "part" : "parts"} on their own` : "")
+                  : `${shown.length} ${shown.length === 1 ? "part" : "parts"}`}
               </span>
               <Menu
                 portal
@@ -638,27 +634,45 @@ export default function Library({
                   {/* A deleted card leaves a hole its neighbours close, so the grid
                       is the same grid before and after rather than a new one. */}
                   <AnimatePresence initial={false}>
-                    {shown.map((part) => (
+                    {shown.map((item) => (
                       <motion.div
-                        key={part.id}
+                        key={item.kind === "part" ? item.part.id : item.summary.id}
                         layout
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         transition={{ duration: reduced ? 0 : duration.settle, ease: OUT }}
                       >
-                        <PartCard
-                          part={toCard(
-                            part,
-                            part.folder ? part.project_name : null,
-                            designing.has(part.id),
-                            inside.get(`${part.project_id}/${part.name}`),
-                          )}
-                          menu={partMenu(part)}
-                          renaming={renamingPart === part.id}
-                          onRename={(name) => endPartRename(part, name)}
-                          onOpen={() => onOpenPart(part.project_id, part.name)}
-                        />
+                        {item.kind === "project" ? (
+                          <ProjectCard
+                            project={{
+                              id: item.summary.id,
+                              name: item.summary.name,
+                              parts: item.held.length,
+                              builtAt: item.build?.finished_at,
+                              pictures: item.held.map((p) => ({
+                                thumbnailUrl: p.build?.thumbnail_url ? absolute(p.build.thumbnail_url) : null,
+                                bbox: Array.isArray(p.build?.stats?.bbox) ? p.build.stats.bbox : null,
+                              })),
+                              designing: designing.has(item.summary.id),
+                            }}
+                            menu={projectMenu(item.summary)}
+                            onOpen={() => onOpenPart(item.summary.id, null)}
+                          />
+                        ) : (
+                          <PartCard
+                            part={partCard(item.part, {
+                              // Inside its own project the name would repeat on every card.
+                              folder: showAll && item.part.folder ? item.part.project_name : null,
+                              designing: designing.has(item.part.id),
+                              pieces: inside.get(`${item.part.project_id}/${item.part.name}`),
+                            })}
+                            menu={partMenu(item.part)}
+                            renaming={renamingPart === item.part.id}
+                            onRename={(name) => endPartRename(item.part, name)}
+                            onOpen={() => onOpenPart(item.part.project_id, item.part.name)}
+                          />
+                        )}
                       </motion.div>
                     ))}
                   </AnimatePresence>

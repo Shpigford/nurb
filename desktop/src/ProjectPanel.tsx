@@ -2,11 +2,9 @@ import { useEffect, useState } from "react";
 import {
   Button,
   FloatingHeader,
-  HeaderCell,
   HeaderDivider,
   HeaderStack,
   Icon,
-  Lockup,
   PanelStrip,
   ParamSlider,
   Stage,

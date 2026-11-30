@@ -132,9 +132,13 @@ The check is cheap: grep `desktop/src` for the concept you touched, and run `npm
 
 ### The part is the unit, the project is a folder
 
-Most people make one part at a time. So creation, chat, the workspace header and the library all speak in parts: "New part" opens the workspace in one click, the conversation belongs to the part, and nothing may say "project" where the person is looking at a part.
+Most people make one part at a time. So creation, chat, the workspace header and the library all speak in parts: "New part" opens the workspace in one click, a part on its own owns its conversation, and nothing may say "project" where the person is looking at a part.
 
 A project is a folder. Someone who knows several parts are coming can make one empty from the library and fill it, or add a part to one later. Either way the folder carries no code: a system, like a storage set whose bins and rails must agree, is still extracted from parts that already exist (see "Systems are extracted, never scaffolded"), never set up ahead of them.
+
+People only ever see the word "project". "Folder" is the code's name for a project someone named (`folder = true`), and it stays in the code: in a desktop app it reads as a folder in Finder, which is a different thing, the one Import reads and checkout writes.
+
+A folder is designed in one conversation, because people design a set together: one tab per folder, one conversation for all its parts, and the agent is told which part is on screen when that changes. The folder's tab opens on its overview, its strip moves between the overview, the print plate and each part, and the print plate lays the parts out in rows on the project's bed, one 3MF per plate when they need more than one. Rows rather than a tighter packing, because the slicer's own arrange packs better and rows are what a person can predict.
 
 ### Tool names stay boring
 

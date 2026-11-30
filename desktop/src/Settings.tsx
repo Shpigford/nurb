@@ -4,12 +4,10 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   Button,
   FloatingHeader,
-  HeaderCell,
   HeaderDivider,
   HeaderStack,
   Icon,
   LoadingButton,
-  Lockup,
   PanelStrip,
   Stage,
   AddPrinterDialog,
