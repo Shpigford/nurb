@@ -97,6 +97,7 @@ type Props = {
   onOpenProject: (id: string, name: string) => void;
   /** The library and the open parts, the same cells the workspace header carries. */
   tabs: ReactNode;
+  syncProblem?: boolean;
   onSettings: () => void;
 };
 
@@ -125,6 +126,7 @@ export default function Library({
   onPartRenamed,
   onOpenProject,
   tabs,
+  syncProblem = false,
   onSettings,
 }: Props) {
   const [query, setQuery] = useState("");
@@ -531,7 +533,17 @@ export default function Library({
               Update ready
             </button>
           ) : null}
-          <IconButton className="ml-auto" icon="gear" label="Settings" title="Settings (⌘,)" onClick={onSettings} />
+          <div className="relative ml-auto">
+            <IconButton
+              icon="gear"
+              label={syncProblem ? "Settings, sync needs attention" : "Settings"}
+              title={syncProblem ? "Sync needs attention (⌘,)" : "Settings (⌘,)"}
+              onClick={onSettings}
+            />
+            {syncProblem ? (
+              <span className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-fail" />
+            ) : null}
+          </div>
         </div>
       </aside>
 

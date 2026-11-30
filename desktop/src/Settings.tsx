@@ -29,12 +29,14 @@ import {
   removePrinter,
   setDefaultPrinter,
   slicerName,
+  type SyncStatus,
   type Workshop,
 } from "@nurb/workbench/api";
 import { connectCommands, maskToken } from "./connect";
 import { readCrashReports, setCrashReports } from "./crashReports";
 import { syncWindowTheme } from "./windowTheme";
 import About from "./About";
+import SyncSetting from "./SyncSetting";
 import { AGENT_LABEL } from "./Chat";
 
 type SettingsAgent = {
@@ -75,6 +77,9 @@ type Props = {
   about: AboutInfo | null;
   // Optional, so the button only appears once the shell hands it the updater.
   onCheckUpdates?: () => void;
+  // Shared sync status so General updates as soon as a window-focus sync finishes.
+  syncStatus: SyncStatus | null;
+  onSyncStatus: (status: SyncStatus) => void;
   // Which section opens first, so the printer row in the rail lands on Printers.
   initialSection?: SettingsSection;
   onSignIn: (id: string) => Promise<boolean>;
@@ -108,6 +113,8 @@ export default function Settings({
   serve,
   about,
   onCheckUpdates,
+  syncStatus,
+  onSyncStatus,
   initialSection = "agents",
   onSignIn,
   onMoreAgents,
@@ -261,6 +268,9 @@ export default function Settings({
                     <span className="mono-value min-w-0 flex-1 truncate text-left text-ink uppercase">
                       {entry.label}
                     </span>
+                    {entry.id === "general" && syncStatus?.problems.length ? (
+                      <span className="size-1.5 shrink-0 rounded-full bg-fail" aria-label="Sync needs attention" />
+                    ) : null}
                     {counts[entry.id] ? (
                       <span className="mono-caption shrink-0 text-muted">{counts[entry.id]}</span>
                     ) : null}
@@ -552,6 +562,7 @@ export default function Settings({
                         </button>
                       </div>
                     ) : null}
+                    <SyncSetting status={syncStatus} onChange={onSyncStatus} />
                   </div>
                 </section>
               ) : null}

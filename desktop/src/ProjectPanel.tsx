@@ -67,9 +67,11 @@ export default function ProjectPanel({
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
-  // An agent can change a shared file or a measurement while this is open.
+  // An agent or a sync can change a shared file or a measurement while this is open.
   useLive((event) => {
-    if (event.project_id === projectId && (event.kind === "part" || event.kind === "project")) void load();
+    if ((!event.project_id || event.project_id === projectId) && (event.kind === "part" || event.kind === "project")) {
+      void load();
+    }
   });
 
   const settled = (next: ProjectSystem) => {

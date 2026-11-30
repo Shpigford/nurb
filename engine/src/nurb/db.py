@@ -236,7 +236,94 @@ MIGRATIONS = [
     -- so a rename keeps its place on the plate.
     ALTER TABLE projects ADD COLUMN plate TEXT;
     """,
+    # Sync between a person's computers (see sync.py), kept by triggers so no write in
+    # this file has to know about it. A later migration that UPDATEs these tables
+    # restamps every row it touches, which makes those rows win the next merge.
+    lambda conn: _stamp_tables(conn),
 ]
+
+# The tables a library is made of, parents before children so a merged row finds its
+# parent already there, each with its key and the parent a change to it also changes.
+# build_runs is not here: a build follows from its source, so each computer makes its
+# own, and the geometry would be most of every snapshot.
+SYNCED = {
+    "projects": ("id", None),
+    "parts": ("id", ("projects", "project_id")),
+    "part_revisions": ("id", ("parts", "part_id")),
+    "measurements": ("id", ("projects", "project_id")),
+    "project_files": ("id", ("projects", "project_id")),
+    "messages": ("id", ("projects", "project_id")),
+    "pinned_specs": ("id", ("projects", "project_id")),
+    "attachments": ("id", ("projects", "project_id")),
+    "labels": ("id", ("parts", "part_id")),
+    "shares": ("part_id", ("parts", "part_id")),
+}
+
+# One format for every stamp, so comparing two of them as strings compares the times.
+STAMP = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+
+
+def _touch(parent, row):
+    """Mark the part and project above a changed row as worked on, so a delete on
+    another computer can tell that this one kept working on it and lose to that work.
+
+    A separate column from updated_at: a chat turn must not make this computer's copy
+    of the project's own fields, its name, look newer than a rename made elsewhere."""
+    if parent is None:
+        return ""
+    table, column = parent
+    sql = f" UPDATE {table} SET touched_at = {STAMP} WHERE id = {row}.{column};"
+    if table == "parts":
+        sql += f" UPDATE projects SET touched_at = {STAMP} WHERE id = (SELECT project_id FROM parts WHERE id = {row}.{column});"
+    return sql
+
+
+def _stamp_tables(conn):
+    # `deleted` holds one note per row a person deleted. `syncing` has a row only while
+    # a merge applies another computer's rows, which carry their own stamps and notes,
+    # so the triggers stand aside. `changes` counts this computer's own writes, which
+    # is how sync knows whether there is anything new to share.
+    conn.execute(
+        "CREATE TABLE deleted (tbl TEXT NOT NULL, id TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (tbl, id))"
+    )
+    conn.execute("CREATE TABLE syncing (since TEXT)")
+    conn.execute("CREATE TABLE changes (n INTEGER NOT NULL)")
+    conn.execute("INSERT INTO changes VALUES (0)")
+    local = "NOT EXISTS (SELECT 1 FROM syncing)"
+    count = " UPDATE changes SET n = n + 1;"
+    for table, (key, parent) in SYNCED.items():
+        # updated_at: when this row's own fields last changed. touched_at: when anything
+        # in it, or under it, last did.
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''")
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN touched_at TEXT NOT NULL DEFAULT ''")
+        # Pre-existing rows take epoch rather than now, so upgrading a second computer
+        # later cannot make its unedited rows beat real edits made after the first upgraded.
+        conn.execute(
+            f"UPDATE {table} SET updated_at = '1970-01-01T00:00:00.000Z', touched_at = '1970-01-01T00:00:00.000Z'"
+        )
+        stamp = f" UPDATE {table} SET updated_at = {STAMP}, touched_at = {STAMP} WHERE {key} = NEW.{key};"
+        conn.execute(
+            f"CREATE TRIGGER {table}_inserted AFTER INSERT ON {table} WHEN {local} BEGIN"
+            f" DELETE FROM deleted WHERE tbl = '{table}' AND id = NEW.{key};"
+            f"{stamp}{_touch(parent, 'NEW')}{count} END"
+        )
+        # Only writes to the row's own fields stamp it: a child marking its part as worked
+        # on sets touched_at alone, which must not look like an edit to the part. A later
+        # migration that adds a column recreates this trigger with it (a test checks).
+        fields = [r[1] for r in conn.execute(f"PRAGMA table_info({table})") if r[1] not in ("updated_at", "touched_at")]
+        conn.execute(
+            f"CREATE TRIGGER {table}_updated AFTER UPDATE OF {', '.join(fields)} ON {table} WHEN {local} BEGIN"
+            f"{stamp}{_touch(parent, 'NEW')}{count} END"
+        )
+        # A row whose parent is already gone went with it in a cascade. The parent's
+        # note covers it, and a note of its own would outlive an edit that brings the
+        # parent back, taking the part's history with it.
+        alive = f" AND EXISTS (SELECT 1 FROM {parent[0]} WHERE id = OLD.{parent[1]})" if parent else ""
+        conn.execute(
+            f"CREATE TRIGGER {table}_deleted AFTER DELETE ON {table} WHEN {local}{alive} BEGIN"
+            f" INSERT OR REPLACE INTO deleted (tbl, id, at) VALUES ('{table}', OLD.{key}, {STAMP});"
+            f"{_touch(parent, 'OLD')}{count} END"
+        )
 
 # What a run can carry besides its geometry: it is measured from one build, so it
 # hangs off that run and dies with it rather than outliving the shape it describes.
@@ -503,7 +590,7 @@ def move_part(conn, part_id, project_id):
         ).fetchone()[0]
         mine = "" if part["folder"] else " OR part IS NULL"
         moving = conn.execute(
-            f"SELECT id FROM messages WHERE project_id = ? AND (part = ?{mine}) ORDER BY sequence_number",
+            f"SELECT id FROM messages WHERE project_id = ? AND (part = ?{mine}) ORDER BY sequence_number, created_at",
             (was, part["name"]),
         ).fetchall()
         for offset, row in enumerate(moving, start=1):
