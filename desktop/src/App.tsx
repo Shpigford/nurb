@@ -7,7 +7,7 @@ import { ask, message, open as pickFolder } from "@tauri-apps/plugin-dialog";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { cue, duration, ease, Icon, IconButton, LiveActivity, UpdateCard, useLiveActivity } from "@nurb/ui";
+import { cue, duration, ease, HeaderDivider, IconButton, LiveActivity, UpdateCard, useLiveActivity } from "@nurb/ui";
 import {
   configure,
   createProject,
@@ -20,6 +20,7 @@ import {
   openSharedPart,
   peekSharedPart,
   promoteToFolder,
+  renamePart,
   type LibraryPart,
   type ProjectSummary,
   type SharedPeek,
@@ -47,6 +48,8 @@ import { isDraft, messagesForPart, moveTargets, titleCase } from "./parts";
 import ProjectPicker from "./ProjectPicker";
 import SharedPartDialog from "./SharedPartDialog";
 import Setup from "./Setup";
+import HeaderTabs, { type TabView } from "./HeaderTabs";
+import { closeTab, keepProjects, openTab, readTabs, renameInTabs, settleActive, stepTab, writeTabs, type Tab, type Tabs } from "./tabs";
 import Settings, { type AboutInfo, type SettingsSection } from "./Settings";
 import { broughtOver, importV1Folders, notBroughtOver } from "./v1Import";
 
@@ -136,6 +139,10 @@ function App() {
   const [moveError, setMoveError] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(readProject);
   const [partName, setPartName] = useState<string | null>(null);
+  // The parts open in tabs. The workspace shows the active one; the library is not a tab.
+  const [tabs, setTabs] = useState<Tabs>(readTabs);
+  const projectIdRef = useRef(projectId);
+  projectIdRef.current = projectId;
   const [draft, setDraft] = useState<Draft | null>(null);
   const [importing, setImporting] = useState(false);
   const [libraryError, setLibraryError] = useState<string | null>(null);
@@ -247,8 +254,11 @@ function App() {
     if (library) setAllParts(library.parts);
     if (!data) return;
     setProjects(data.projects);
+    const alive = (id: string) => data.projects.some((p) => p.id === id);
+    setTabs((open) => keepProjects(open, alive));
+    if (projectIdRef.current && !alive(projectIdRef.current)) setScreen("library");
     setProjectId((current) =>
-      current && data.projects.some((p) => p.id === current)
+      current && alive(current)
         ? current
         : data.projects[0]?.id ?? null,
     );
@@ -285,6 +295,8 @@ function App() {
   // was showing has nothing left to show.
   useEffect(() => {
     if (!missing) return;
+    const gone = projectIdRef.current;
+    setTabs((open) => keepProjects(open, (id) => id !== gone));
     setProjectId(null);
     setScreen("library");
     void loadProjects();
@@ -302,6 +314,7 @@ function App() {
     const dir = dirs[renamedIn];
     if (dir) moveChat(dir, was, name);
     if (renamedIn === projectId) setPartName((open) => (open === was ? name : open));
+    setTabs((open) => renameInTabs(open, renamedIn, was, name));
   };
 
   useLive((event) => {
@@ -311,6 +324,7 @@ function App() {
   });
 
   useEffect(() => writeProject(projectId), [projectId]);
+  useEffect(() => writeTabs(tabs), [tabs]);
 
   useEffect(() => {
     if (!project) return;
@@ -381,6 +395,23 @@ function App() {
     }
   }, [allParts, screen, projectId, startActivity, activityDone, activityFailed]);
 
+  // A tab names its part only inside a folder; a part on its own is its container.
+  // Until the lists say which, the name is kept and the tab settles once they do.
+  const folderOf = useRef<(id: string) => boolean | undefined>(() => undefined);
+  folderOf.current = (id) =>
+    projects.find((p) => p.id === id)?.folder ?? allParts.find((p) => p.project_id === id)?.folder;
+  const tabFor = useCallback(
+    (id: string, part: string | null): Tab => ({ projectId: id, part: folderOf.current(id) === false ? null : part }),
+    [],
+  );
+
+  // Moving within the workspace (the part switcher, a draft getting its name, a
+  // part moved into a folder) carries the active tab along.
+  useEffect(() => {
+    if (screen !== "workspace" || !projectId) return;
+    setTabs((open) => settleActive(open, tabFor(projectId, partName)));
+  }, [screen, projectId, partName, tabFor, projects, allParts]);
+
   const selectProject = useCallback((id: string) => {
     setProjectId(id);
     setPartName(null);
@@ -390,6 +421,7 @@ function App() {
 
   // A part card is the door into the workspace, wherever the card was shown.
   const openPart = useCallback((id: string, name: string | null) => {
+    setTabs((open) => openTab(open, tabFor(id, name)));
     setProjectId(id);
     setPartName(name);
     setScreen("workspace");
@@ -552,7 +584,7 @@ function App() {
   // and still act on this render's state.
   const shortcuts = useRef<Record<string, () => void>>({});
   useEffect(() => {
-    const unlisten = ["new-part", "import-folder", "find", "library", "settings"].map((action) =>
+    const unlisten = ["new-part", "import-folder", "find", "library", "settings", "close-tab", "next-tab", "previous-tab"].map((action) =>
       listen(`menu:${action}`, () => shortcuts.current[action]?.()),
     );
     return () => {
@@ -637,24 +669,20 @@ function App() {
           setColumns((list) => list.filter((col) => !(col.path === dir && col.part === NEW_PART)));
           setDraft({ projectId: folderId, had: folder.parts.map((part) => part.name) });
         }
-        setProjectId(folderId);
-        setPartName(null);
+        openPart(folderId, null);
         setShowAll(false);
-        setScreen("workspace");
         return folderId;
       }
       const created = await createProject(undefined, false);
       await loadProjects();
-      setProjectId(created.id);
-      setPartName(null);
+      openPart(created.id, null);
       setShowAll(true);
-      setScreen("workspace");
       return created.id;
     } catch (e) {
       setLibraryError(e instanceof Error ? e.message : String(e));
       return null;
     }
-  }, [loadProjects, dirs]);
+  }, [loadProjects, dirs, openPart]);
 
   // The first part the folder did not have when the draft began is the one it
   // made: the row the first prompt created, or for an agent that stores no
@@ -670,6 +698,8 @@ function App() {
     );
     const dir = dirs[draft.projectId];
     if (dir) moveChat(dir, NEW_PART, made.name);
+    // The draft's tab becomes the part, whether or not it is the one on screen.
+    setTabs((open) => renameInTabs(open, draft.projectId, null, made.name));
     if (projectId === draft.projectId) setPartName((open) => open ?? made.name);
   }, [draft, allParts, projectId, dirs, moveChat]);
 
@@ -943,6 +973,52 @@ function App() {
     setColumns((list) => updateChatActivity(list, path, part, agent, busy, visible, wasBusy));
   };
 
+  // Shows whichever tab the change left active, or the library when none is left.
+  const showTabs = (next: Tabs) => {
+    setTabs(next);
+    const tab = next.active === null ? null : next.open[next.active];
+    if (!tab) return setScreen("library");
+    setProjectId(tab.projectId);
+    setPartName(tab.part);
+    setShowAll(false);
+    setScreen("workspace");
+  };
+
+  // A closed tab's conversation keeps any turn it is running: the column stays
+  // mounted while busy, and the library card says the part is being designed.
+  const closeTabAt = (index: number) => {
+    const next = closeTab(tabs, index);
+    if (screen === "workspace" && index === tabs.active) showTabs(next);
+    else setTabs(next);
+  };
+
+  const tabParts = tabs.open.map((tab) =>
+    tab.part
+      ? allParts.find((p) => p.project_id === tab.projectId && p.name === tab.part)
+      : allParts.find((p) => p.project_id === tab.projectId && !p.folder && !p.assembly),
+  );
+  const tabViews: TabView[] = tabs.open.map((tab, i) => {
+    const part = tabParts[i];
+    const folder = projects.find((p) => p.id === tab.projectId);
+    const dir = dirs[tab.projectId];
+    const drafting = draft?.projectId === tab.projectId;
+    const chat = tab.part ?? (drafting && folder?.folder ? NEW_PART : PROJECT_CHAT);
+    return {
+      key: `${tab.projectId}/${tab.part ?? ""}`,
+      label:
+        // The same name the header has always shown, so a tab reads as the part.
+        part && !isDraft(part)
+          ? part.title ?? part.name
+          : folder?.folder && !tab.part && !drafting
+          ? folder.name
+          : "New part",
+      renamable: Boolean(part && !isDraft(part)),
+      thumbnail: part && !isDraft(part) && part.build?.thumbnail_url ? absolute(part.build.thumbnail_url) : null,
+      busy: Boolean(dir && busyChats[chatKey(dir, chat)]),
+      unseen: Boolean(dir && columns.some((col) => col.path === dir && col.part === chat && col.unseen)),
+    };
+  });
+
   // Three screens stand in front of the app, and each one hands over rather than
   // cutting: the window dissolves from setup, to the engine starting, to the app.
   const gate = ready === false ? "setup" : !served ? "engine" : "app";
@@ -952,6 +1028,11 @@ function App() {
   const leaveOverlays = () => {
     setSettingsSection(null);
     setProjectPanel(null);
+  };
+  // From the library, stepping starts at the first tab or the last.
+  const stepTabs = (by: 1 | -1) => {
+    leaveOverlays();
+    showTabs(stepTab(screen === "workspace" ? tabs : { ...tabs, active: null }, by));
   };
   const openFolder =
     screen === "workspace"
@@ -979,6 +1060,11 @@ function App() {
             leaveOverlays();
             setScreen("library");
           },
+          "close-tab": () => {
+            if (screen === "workspace" && tabs.active !== null) closeTabAt(tabs.active);
+          },
+          "next-tab": () => stepTabs(1),
+          "previous-tab": () => stepTabs(-1),
           settings: () => setSettingsSection((section) => section ?? "agents"),
         };
 
@@ -1019,6 +1105,25 @@ function App() {
         />
       ) : null}
     </AnimatePresence>
+  );
+
+  // The same cells head the library and the workspace, so switching reads as one bar.
+  const headerTabs = (
+    <HeaderTabs
+      tabs={tabViews}
+      active={screen === "workspace" ? tabs.active : null}
+      onLibrary={() => setScreen("library")}
+      onSelect={(index) => showTabs({ ...tabs, active: index })}
+      onClose={closeTabAt}
+      onNewPart={() => void newPart(openFolder)}
+      onRename={(index, name) => {
+        const part = tabParts[index];
+        if (!part) return;
+        renamePart(part.id, name)
+          .then((renamed) => partRenamed(part.project_id, renamed.was, renamed.name))
+          .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+      }}
+    />
   );
 
   // Every screen stays mounted. A conversation lives in its Chat component, and
@@ -1070,21 +1175,10 @@ function App() {
               <>
                 {/* The window's own buttons are painted here by macOS. */}
                 <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />
-                <div className="h-full w-px bg-line" />
+                <HeaderDivider />
               </>
             ),
-            nav: (
-              <button
-                type="button"
-                aria-label="Back to library"
-                title="Back to library (⌘[)"
-                onClick={() => setScreen("library")}
-                className="chrome flex h-full items-center gap-1.5 px-4 text-muted transition-colors hover:text-ink"
-              >
-                <Icon name="chevron-left" />
-                <span className="mono-label">Library</span>
-              </button>
-            ),
+            nav: headerTabs,
             end: <IconButton icon="gear" label="Settings" title="Settings (⌘,)" onClick={() => setSettingsSection("agents")} />,
           }}
           chat={
@@ -1200,6 +1294,7 @@ function App() {
           }}
           onSettings={() => setSettingsSection("agents")}
           onOpenProject={(id, name) => setProjectPanel({ id, name })}
+          tabs={headerTabs}
         />
       </div>
 

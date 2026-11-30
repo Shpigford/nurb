@@ -226,8 +226,7 @@ describe("history", { timeout: 15000 }, () => {
     // The revision commits and the page hears about it before the build is done.
     state = withPart({ revision_id: "r4", revision: 4 })
     act(() => FakeSocket.instances[0].emit({ kind: "part", id: "part-lid", project_id: "p2" }))
-    await waitFor(() => expect(screen.getByText("BUILDING")).toBeInTheDocument())
-    expect(banner()).toHaveTextContent("Restoring")
+    await waitFor(() => expect(banner()).toHaveTextContent("Restoring"))
     state = withPart({ revision_id: "r4", revision: 4, build: { ...base.build!, id: "b4", glb_url: "/glb/p2/lid.glb?run=b4" } })
     act(() => answer({ revision_id: "r4", revision: 4, build: state.parts[0].build }))
     act(() => FakeSocket.instances[0].emit({ kind: "build", id: "b4", project_id: "p2" }))

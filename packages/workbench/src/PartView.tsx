@@ -9,7 +9,6 @@ import {
   HeaderDivider,
   HeaderIcons,
   HeaderStack,
-  HeaderStatus,
   Icon,
   Lockup,
   Menu,
@@ -22,13 +21,11 @@ import {
   StageNotice,
   ViewerIsland,
   cue,
-  elapsedLabel,
   rev,
   type BuildStats,
   type CameraState,
   type ExportFormat,
   type ExportStatus,
-  type HeaderTone,
   type Param,
   type Params,
   type PinnedParam,
@@ -61,7 +58,7 @@ import AssemblyHint, { redrawnSiblings } from "./AssemblyHint"
 import Slice from "./Slice"
 import FitTest from "./FitTest"
 import { spotText } from "./spot"
-import { verdictOf, type Verdict } from "./verdict"
+import { verdictOf } from "./verdict"
 
 // A drag lands many values a second; one rebuild per quarter second is the most a
 // real part can keep up with.
@@ -112,15 +109,6 @@ function claimFirstBuild(): boolean {
     // A locked-down webview just never gets the greeting.
     return false
   }
-}
-
-// The header says the state in two words. The sentence belongs in the rail, where
-// there is room for it.
-const STATUS_LABEL: Record<Verdict, string> = {
-  pass: "CHECKS PASS",
-  warn: "NEEDS A LOOK",
-  fail: "FAILED",
-  none: "NOT BUILT",
 }
 
 function bedOf(project: Project | null): [number, number] | null {
@@ -227,9 +215,9 @@ export default function PartView({
   /** Puts a part that is in no folder into one. Shown where the folder cell would be. */
   onAddToProject?: () => void
   /** What the host adds to the floating header: the project picker, its own icons.
-   * `before` sits ahead of the lockup (the desktop's traffic lights), `nav` between
-   * the lockup and the part name (the way back), `start` after it (the served page's
-   * project picker). */
+   * `before` sits ahead of the lockup (the desktop's traffic lights), `nav` stands in
+   * for the part name (the desktop's tabs, which name the part themselves), `start`
+   * after it (the served page's project picker). */
   header?: {
     before?: ReactNode
     nav?: ReactNode
@@ -739,13 +727,6 @@ export default function PartView({
 
   const heightMm = stats?.size_mm?.[2] ?? null
   const seconds = buildSeconds(build)
-  const detail = [noDesign ? null : rev(part?.revision ?? 0), seconds == null ? null : elapsedLabel(seconds)]
-    .filter(Boolean)
-    .join(" · ")
-  // The header is about the part as it is now, even while an older one is on stage.
-  const liveVerdict = verdictOf(build)
-  const busy = building || history.restoring
-  const tone: HeaderTone = busy ? "building" : liveVerdict
 
   const headerEl = (
     <FloatingHeader
@@ -761,47 +742,42 @@ export default function PartView({
       }
       cells={
         <>
-          {header?.nav ? (
-            <>
-              {header.nav}
-              <HeaderDivider />
-            </>
-          ) : null}
           {/* The part is the unit, so it is what the header names. A part that has
            * no source yet wears its container's placeholder name until it has one. */}
-          <HeaderStack
-            label="PART"
-            value={
-              part ? (
-                <PartName
-                  name={part.title ?? part.name}
-                  onRename={(name) =>
-                    renamePart(part.id, name)
-                      .then((renamed) => onPartRenamed?.(renamed.was, renamed.name))
-                      .catch((e) => setStageError(e instanceof Error ? e.message : String(e)))
-                  }
-                />
-              ) : project && !project.folder ? (
-                project.name
-              ) : project ? (
-                "New part"
-              ) : opening ? (
-                "Opening part"
-              ) : (
-                "No part yet"
-              )
-            }
-          />
-          <HeaderDivider />
+          {header?.nav ?? (
+            <>
+              <HeaderStack
+                label="PART"
+                value={
+                  part ? (
+                    <PartName
+                      name={part.title ?? part.name}
+                      onRename={(name) =>
+                        renamePart(part.id, name)
+                          .then((renamed) => onPartRenamed?.(renamed.was, renamed.name))
+                          .catch((e) => setStageError(e instanceof Error ? e.message : String(e)))
+                      }
+                    />
+                  ) : project && !project.folder ? (
+                    project.name
+                  ) : project ? (
+                    "New part"
+                  ) : opening ? (
+                    "Opening part"
+                  ) : (
+                    "No part yet"
+                  )
+                }
+              />
+              <HeaderDivider />
+            </>
+          )}
           {header?.start ? (
             <>
               {header.start}
               <HeaderDivider />
             </>
           ) : null}
-          {opening ? null : (
-            <HeaderStatus tone={tone} label={busy ? "BUILDING" : STATUS_LABEL[liveVerdict]} detail={detail} />
-          )}
         </>
       }
       end={

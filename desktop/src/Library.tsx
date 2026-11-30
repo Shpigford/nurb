@@ -95,6 +95,8 @@ type Props = {
   onPartRenamed: (projectId: string, was: string, name: string) => void;
   /** The project panel: its shared settings, measurements and pieces. */
   onOpenProject: (id: string, name: string) => void;
+  /** The library and the open parts, the same cells the workspace header carries. */
+  tabs: ReactNode;
   onSettings: () => void;
 };
 
@@ -152,6 +154,7 @@ export default function Library({
   onRemoved,
   onPartRenamed,
   onOpenProject,
+  tabs,
   onSettings,
 }: Props) {
   const [query, setQuery] = useState("");
@@ -357,11 +360,7 @@ export default function Library({
             <Lockup />
           </HeaderCell>
           <HeaderDivider />
-          <div className="relative flex h-full items-center px-4">
-            <span className="mono-label text-ink">Library</span>
-            <span className="absolute inset-x-0 bottom-0 h-0.5 bg-accent" />
-          </div>
-          <HeaderDivider />
+          {tabs}
         </>
       }
       end={

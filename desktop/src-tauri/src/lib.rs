@@ -268,11 +268,22 @@ fn test_hook(app: AppHandle) {
 /// where a person finds them. Each one is forwarded to the webview, which owns
 /// the screens, as `menu:<action>`.
 fn install_menu(app: &AppHandle) -> tauri::Result<()> {
-    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, HELP_SUBMENU_ID};
+    use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, HELP_SUBMENU_ID};
     let menu = Menu::default(app)?;
     let item = |id: &str, text: &str, key: &str| MenuItem::with_id(app, id, text, true, Some(key));
     let submenus: Vec<_> = menu.items()?.iter().filter_map(|i| i.as_submenu().cloned()).collect();
     let named = |name: &str| submenus.iter().find(|s| s.text().is_ok_and(|t| t == name)).cloned();
+    // ⌘W closes the tab, the way it does in a browser, so the stock Close Window
+    // items give up the key; the window keeps ⌘⇧W.
+    for submenu in &submenus {
+        for entry in submenu.items()? {
+            if let MenuItemKind::Predefined(predefined) = &entry {
+                if predefined.text().is_ok_and(|t| t == "Close Window") {
+                    submenu.remove(predefined)?;
+                }
+            }
+        }
+    }
     if let Some(appmenu) = submenus.first() {
         appmenu.insert_items(
             &[
@@ -289,6 +300,9 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
                 &item("shortcut:new-part", "New Part", "CmdOrCtrl+N")?,
                 &item("shortcut:import-folder", "Import Folder…", "CmdOrCtrl+O")?,
                 &PredefinedMenuItem::separator(app)?,
+                &item("shortcut:close-tab", "Close Tab", "CmdOrCtrl+W")?,
+                &item("app:close-window", "Close Window", "CmdOrCtrl+Shift+W")?,
+                &PredefinedMenuItem::separator(app)?,
             ],
             0,
         )?;
@@ -303,6 +317,8 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
         view.insert_items(
             &[
                 &item("shortcut:library", "Back to Library", "CmdOrCtrl+[")?,
+                &item("shortcut:previous-tab", "Show Previous Tab", "CmdOrCtrl+Shift+[")?,
+                &item("shortcut:next-tab", "Show Next Tab", "CmdOrCtrl+Shift+]")?,
                 &PredefinedMenuItem::separator(app)?,
             ],
             0,
@@ -326,6 +342,12 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
         let url = match id {
             "app:check-updates" => {
                 let _ = app.emit("menu:check-updates", ());
+                return;
+            }
+            "app:close-window" => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.close();
+                }
                 return;
             }
             "help:github" => "https://github.com/Shpigford/nurb",

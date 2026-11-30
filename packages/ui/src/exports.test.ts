@@ -28,7 +28,6 @@ it.each([
   "StageColumn",
   "FloatingHeader",
   "HeaderStack",
-  "HeaderStatus",
   "ChatPanel",
   "ParamRail",
   "RailDisclosure",

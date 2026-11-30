@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest"
 import { render, screen, cleanup } from "@testing-library/react"
-import FloatingHeader, { HeaderCell, HeaderDivider, HeaderStack, HeaderStatus } from "./FloatingHeader"
+import FloatingHeader, { HeaderCell, HeaderDivider, HeaderStack } from "./FloatingHeader"
 
 afterEach(cleanup)
 
@@ -22,9 +22,4 @@ describe("FloatingHeader", () => {
     expect(screen.getByText("Bench shelf")).toBeTruthy()
   })
 
-  it("tints the status dot by tone", () => {
-    const { container } = render(<FloatingHeader cells={<HeaderStatus tone="pass" label="Built rev 04" detail="0:47" />} />)
-    expect(container.querySelector(".bg-pass")).toBeTruthy()
-    expect(screen.getByText("0:47")).toBeTruthy()
-  })
 })

@@ -14,7 +14,6 @@ import {
   HeaderDivider,
   HeaderIcons,
   HeaderStack,
-  HeaderStatus,
   Icon,
   IconButton,
   Lockup,
@@ -249,11 +248,9 @@ function LibraryEmptySheet() {
 const SUGGESTIONS = ["A hook for the shop vac hose", "A tray for my hex keys", "A clip that holds the spool end"]
 
 function WorkspaceHeader({
-  status,
   tabs,
   desktop = false,
 }: {
-  status: { tone: "none" | "pass" | "warn" | "fail" | "building"; label: string; detail?: string }
   tabs?: boolean
   desktop?: boolean
 }) {
@@ -272,8 +269,6 @@ function WorkspaceHeader({
           </HeaderCell>
           <HeaderDivider />
           <HeaderStack label="Project" value="Bench shelf" />
-          <HeaderDivider />
-          <HeaderStatus tone={status.tone} label={status.label} detail={status.detail} />
         </>
       }
       end={
@@ -378,7 +373,7 @@ function FirstRunSheet({ desktop = false }: { desktop?: boolean }) {
         ) : null}
       </StageEmpty>
     </>,
-    <WorkspaceHeader status={{ tone: "none", label: "Draft", detail: "no part yet" }} desktop={desktop} />
+    <WorkspaceHeader desktop={desktop} />
   )
 }
 
@@ -515,15 +510,7 @@ function BuiltSheet({ desktop, dirty, exportOpen, failed, disclosuresOpen }: Bui
         }
       />
     </>,
-    <WorkspaceHeader
-      status={
-        failed
-          ? { tone: "fail", label: "Failed", detail: "rev 05 · 0:12" }
-          : { tone: "pass", label: "Built", detail: "rev 04 · 0:47" }
-      }
-      tabs
-      desktop={desktop}
-    />
+    <WorkspaceHeader tabs desktop={desktop} />
   )
 }
 
@@ -606,7 +593,7 @@ function HeroSheet() {
         }
       />
     </>,
-    <WorkspaceHeader status={{ tone: "pass", label: "Checks pass", detail: "rev 01 · 0:06" }} tabs desktop />
+    <WorkspaceHeader tabs desktop />
   )
 }
 
