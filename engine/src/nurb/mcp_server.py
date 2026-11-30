@@ -1046,10 +1046,11 @@ def _plate_answer(conn, project_id, deadline):
             entry["left_off"] = f"did not build: {item['error']}"
     plates = []
     for i, laid_plate in enumerate(drawn["plates"], 1):
-        plates.append({"plate": i, "pieces": dict(collections.Counter(piece["name"] for piece in laid_plate["pieces"]))})
-        hanging = sum(not piece["on"] for piece in laid_plate["pieces"])
-        if hanging:
-            plates[-1]["past_edge"] = hanging
+        pieces = laid_plate["pieces"]
+        entry = {"plate": i, "pieces": dict(collections.Counter(piece["name"] for piece in pieces))}
+        if hanging := sum(not piece["on"] for piece in pieces):
+            entry["past_edge"] = hanging
+        plates.append(entry)
     answer = {"bed_mm": drawn["bed"], "split": drawn["split"], "parts": parts, "plates": plates}
     if not drawn["split"] and any("past_edge" in p for p in plates):
         answer["fits"] = f"Not on one plate: splitting would take {drawn['needed']} plates. Ask the person whether to split or print fewer."

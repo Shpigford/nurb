@@ -444,7 +444,8 @@ def _plate_in_process(
                 "Only Bambu Studio or OrcaSlicer, with the project's printer chosen, can arrange "
                 "the whole set. Export the plates one at a time instead."
             )
-        count = f"{len(chosen)} {'part' if len(chosen) == 1 else 'parts'}" + ("" if plate == "all" else " on this plate")
+        where = "" if plate == "all" else " on this plate"
+        count = f"{len(chosen)} {'part' if len(chosen) == 1 else 'parts'}{where}"
         note = ", ".join(n for n in (count, note) if n)
         return {"bytes": target.read_bytes(), "filename": target.name, "note": note, "finish": finish, "colors": None}
 
