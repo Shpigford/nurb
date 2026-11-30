@@ -5,7 +5,7 @@ import { spokenName } from "./cards"
 import NameField from "./NameField"
 
 /** What a project's tab shows: the whole project, its print plate, or one of its parts. */
-export type FolderView = { kind: "overview" } | { kind: "plate" } | { kind: "part"; name: string }
+export type FolderView = { kind: "overview" } | { kind: "plate" } | { kind: "new" } | { kind: "part"; name: string }
 
 // Inside a project the header's breadcrumb is also how to move about it: the project's
 // name goes to its overview, and the second step names what is on screen, with a menu
@@ -47,7 +47,7 @@ export default function ProjectNav({
   const items: MenuItem[] = [
     { label: "Overview", icon: "folder", checked: view.kind === "overview", onSelect: () => onView({ kind: "overview" }) },
     { label: "Print plate", icon: "box", checked: view.kind === "plate", trailing: plateNote, onSelect: () => onView({ kind: "plate" }) },
-    ...(onNewPart ? [{ label: "New part", icon: "plus" as const, separated: true, onSelect: onNewPart }] : []),
+    ...(onNewPart ? [{ label: "New part", icon: "plus" as const, separated: true, checked: view.kind === "new", onSelect: onNewPart }] : []),
     ...parts.map((part, i) => ({
       label: spokenName(part),
       section: i === 0 ? `${parts.length} ${parts.length === 1 ? "part" : "parts"}` : undefined,
@@ -111,9 +111,9 @@ export default function ProjectNav({
             trigger={() => (
               <span className="flex items-center gap-2 text-left">
                 <span className="flex flex-col gap-[3px]">
-                  <span className="mono-label text-[9px] leading-[10px] text-faint">{view.kind === "part" ? "PART" : "VIEW"}</span>
+                  <span className="mono-label text-[9px] leading-[10px] text-faint">{view.kind === "part" || view.kind === "new" ? "PART" : "VIEW"}</span>
                   <span className="mono-value flex items-center gap-1 text-ink">
-                    {current ? spokenName(current) : view.kind === "plate" ? "Print plate" : "Overview"}
+                    {current ? spokenName(current) : view.kind === "new" ? "New part" : view.kind === "plate" ? "Print plate" : "Overview"}
                     {view.kind === "plate" && plateNote ? <span className="text-muted">· {plateNote}</span> : null}
                   </span>
                 </span>

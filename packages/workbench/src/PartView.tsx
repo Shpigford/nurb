@@ -180,6 +180,7 @@ export default function PartView({
   opening,
   partName,
   designer,
+  newPart = false,
   onSelectPart,
   onPartRenamed,
   onOpenProject,
@@ -205,6 +206,8 @@ export default function PartView({
   /** Who is designing the part right now ("Claude"), while that turn runs. Only a
    * part with no design yet says so on its stage. */
   designer?: string | null
+  /** A new part was asked for in this project, and its first message has not been sent. */
+  newPart?: boolean
   /** The header's part switcher changes parts, and whoever owns the selection is told.
    * Null is a folder's own view, with no one part chosen. */
   onSelectPart?: (name: string | null) => void
@@ -326,8 +329,15 @@ export default function PartView({
     if (partName) setPlateOpen(false)
   }, [partName])
   useEffect(() => setPlateOpen(false), [projectId])
-  const folderBoard = inFolder && !part && !opening
-  const folderView: FolderView = part ? { kind: "part", name: part.name } : plateOpen ? { kind: "plate" } : { kind: "overview" }
+  const drafting = inFolder && !part && newPart
+  const folderBoard = inFolder && !part && !opening && !drafting
+  const folderView: FolderView = part
+    ? { kind: "part", name: part.name }
+    : drafting
+    ? { kind: "new" }
+    : plateOpen
+    ? { kind: "plate" }
+    : { kind: "overview" }
   const showFolderView = (view: FolderView) => {
     setPlateOpen(view.kind === "plate")
     onSelectPart?.(view.kind === "part" ? view.name : null)
@@ -780,7 +790,7 @@ export default function PartView({
           {/* The desktop's tabs come first and name what is open. */}
           {header?.nav}
           {/* Inside a project the breadcrumb is how to move about it. */}
-          {inFolder && project && onSelectPart && (part || folderBoard) ? (
+          {inFolder && project && onSelectPart && (part || folderBoard || drafting) ? (
             <>
               <ProjectNav
                 project={project.name}
@@ -987,6 +997,8 @@ export default function PartView({
                     : `${rev(viewing.revision)} was never built`
                   : noDesign
                   ? "No design yet"
+                  : drafting
+                  ? "New part"
                   : part
                   ? failedBuild
                     ? `${part.name} did not build`
@@ -1000,7 +1012,7 @@ export default function PartView({
                   ? viewing.error
                     ? `${lastLine(viewing.error)} Restore it to try again, or go back.`
                     : "Nothing was built from it, so there is no shape to show. Restore it to build it."
-                  : noDesign
+                  : noDesign || drafting
                   ? "Describe the part in the chat and it appears here."
                   : !part
                   ? opening

@@ -166,6 +166,13 @@ function App() {
   // The project panel (sheet 31), opened over whatever screen asked for it.
   const [projectPanel, setProjectPanel] = useState<{ id: string; name: string } | null>(null);
   // A request waiting in a part's composer, put there by the project panel and never sent for the person.
+  // The project whose next message starts a new part, from New part until that part exists.
+  const [newPartIn, setNewPartIn] = useState<string | null>(null);
+  // Anywhere else in the project leaves the new part unstarted.
+  const showPart = useCallback((name: string | null) => {
+    setNewPartIn(null);
+    setPartName(name);
+  }, []);
   const [composerSeed, setComposerSeed] = useState<{ projectId: string; part: string; text: string } | null>(null);
   const [chatHidden, setChatHidden] = useState(conversationHidden);
   const [showAddAgent, setShowAddAgent] = useState(false);
@@ -391,6 +398,7 @@ function App() {
   // A part card is the door into the workspace, wherever the card was shown.
   const openPart = useCallback((id: string, name: string | null) => {
     setTabs((open) => openTab(open, tabFor(id, name)));
+    setNewPartIn(null);
     setProjectId(id);
     setPartName(name);
     setScreen("workspace");
@@ -631,11 +639,10 @@ function App() {
     setLibraryError(null);
     try {
       if (folderId) {
-        const folder = projects.find((p) => p.id === folderId);
         openPart(folderId, null);
+        setNewPartIn(folderId);
         setShowAll(false);
         setChatHidden(false);
-        setComposerSeed({ projectId: folderId, part: PROJECT_CHAT, text: `A new part for ${folder?.name ?? "this project"}: ` });
         return folderId;
       }
       const created = await createProject(undefined, false);
@@ -647,7 +654,7 @@ function App() {
       setLibraryError(e instanceof Error ? e.message : String(e));
       return null;
     }
-  }, [loadProjects, projects, openPart]);
+  }, [loadProjects, openPart]);
 
   // The agent's first write names a draft. Nothing in the shell asked for that
   // rename, so the conversation and the selection follow it here. A rename the
@@ -916,6 +923,7 @@ function App() {
     setTabs(next);
     const tab = next.active === null ? null : next.open[next.active];
     if (!tab) return setScreen("library");
+    setNewPartIn(null);
     setProjectId(tab.projectId);
     setPartName(tab.part);
     setShowAll(false);
@@ -1048,7 +1056,7 @@ function App() {
       onLibrary={() => setScreen("library")}
       onSelect={(index) =>
         // A project's tab clicked again goes back to its overview, as the breadcrumb's first step did.
-        index === tabs.active && tabViews[index]?.folder ? setPartName(null) : showTabs({ ...tabs, active: index })
+        index === tabs.active && tabViews[index]?.folder ? showPart(null) : showTabs({ ...tabs, active: index })
       }
       onClose={closeTabAt}
       onNewPart={() => void newPart(openFolder)}
@@ -1086,7 +1094,8 @@ function App() {
           opening={Boolean(projectId) && !project}
           partName={partName}
           designer={designer}
-          onSelectPart={setPartName}
+          onSelectPart={showPart}
+          newPart={newPartIn === projectId}
           onOpenProject={project && projectId ? () => setProjectPanel({ id: projectId, name: project.name }) : undefined}
           onNewPart={project?.folder ? () => void newPart(project.id) : undefined}
           onAddToProject={
@@ -1167,7 +1176,9 @@ function App() {
                     onSignIn={signInAgent}
                     parts={col.path === activeDir ? chatParts : undefined}
                     onStage={stagePart}
-                    onOpenPart={col.path === activeDir ? setPartName : undefined}
+                    onOpenPart={col.path === activeDir ? showPart : undefined}
+                    newPart={visible && newPartIn === projectId}
+                    onPartStarted={showPart}
                   />
                 );
               })}

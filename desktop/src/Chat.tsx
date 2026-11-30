@@ -379,6 +379,8 @@ function Chat({
   parts,
   onStage,
   onOpenPart,
+  newPart,
+  onPartStarted,
 }: {
   path: string;
   // The project's own transcript, which outlives any one conversation. Hidden
@@ -420,6 +422,9 @@ function Chat({
   // The part on screen, which needs no card: a one-part project talks in its project column.
   onStage?: string | null;
   onOpenPart?: (name: string) => void;
+  // The person asked for a new part in this project: the next send starts its row.
+  newPart?: boolean;
+  onPartStarted?: (name: string) => void;
 }) {
   const label = AGENT_LABEL[agent] ?? agent;
   // Known signed out, not merely unknown: an unknown status stays quiet.
@@ -444,6 +449,8 @@ function Chat({
   // person is looking at whenever that changes, and once at the start of a session.
   const onStageRef = useRef(onStage ?? null);
   onStageRef.current = onStage ?? null;
+  const newPartRef = useRef(Boolean(newPart));
+  newPartRef.current = Boolean(newPart);
   const toldStage = useRef<string | null | undefined>(undefined);
   const spoken = subject ?? (isProject ? "this project" : part);
   // Claude runs through the app's own driver, which stores the conversation in
@@ -969,7 +976,9 @@ function Chat({
           unsent = true;
           return;
         }
-        const starting = isProject && !aboutProject && !startedRef.current;
+        // A new part in a project is started by the send that describes it.
+        const asNew = newPartRef.current;
+        const starting = (asNew || (isProject && !aboutProject)) && !startedRef.current;
         let started: string | null = null;
         let drafted = false;
         let turnId: string | null = null;
@@ -982,6 +991,7 @@ function Chat({
             stamp,
             files.length ? files.map(basename) : undefined,
             sentThumbnails,
+            asNew,
           );
           started = said.part ?? null;
           drafted = said.drafted;
@@ -989,11 +999,14 @@ function Chat({
           stored = true;
         } else if (starting) {
           // This agent keeps its own transcript, so the part is started on its own.
-          const draft = await startPart(projectId, text, false);
+          const draft = await startPart(projectId, text, asNew);
           ({ part: started, drafted } = draft);
           originId = draft.part_id ?? originId;
         }
-        if (starting) startedRef.current = true;
+        // A project's conversation goes on after its new part starts, so only a part's own
+        // first prompt is a one-off.
+        if (starting && !asNew) startedRef.current = true;
+        if (asNew && started) onPartStarted?.(started);
         if (drafted && text) {
           // A short name from the same agent, while the real turn thinks. Best effort:
           // without one the card keeps the prompt's opening words.
@@ -1011,9 +1024,11 @@ function Chat({
           promptedPartRef.current !== part &&
           !DRAFT_NAME.test(promptedPartRef.current);
         promptedPartRef.current = part;
-        const looking = onStageRef.current;
+        const looking = asNew ? started : onStageRef.current;
         const stageNote =
-          wholeProject && toldStage.current !== looking
+          asNew && started
+            ? `(This starts a new part in the project, filed as "${started}". Write it as that part.)`
+            : wholeProject && toldStage.current !== looking
             ? looking
               ? `(On screen: the "${looking}" part.)`
               : "(On screen: the whole project, no one part.)"
@@ -1667,7 +1682,9 @@ function Chat({
                       ? restoringRef.current
                         ? "Restoring conversation…"
                         : `Starting ${label}…`
-                      : aboutProject && onStage
+                      : newPart
+                        ? `Describe the new part for ${spoken}…`
+                        : aboutProject && onStage
                           ? `Change ${parts?.find((p) => p.name === onStage)?.title ?? titleCase(onStage)}, or anything in ${spoken}…`
                           : `Describe or change ${spoken}…`
               }
