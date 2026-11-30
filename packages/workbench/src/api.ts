@@ -387,6 +387,8 @@ export interface PlateLayout {
    * engine names it ("BambuStudio"); null when the plates go out one file each. */
   arranger: string | null
   split: boolean
+  /** The plate's settings this layout was made from, exactly as the project carries them. */
+  settings: { parts: Record<string, { count?: number; on?: boolean }>; split: boolean }
   /** How many plates the set takes once split. */
   needed: number
   items: PlateItem[]

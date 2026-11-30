@@ -110,6 +110,8 @@ def summary(read, laid):
         "bed": laid["bed"],
         "arranger": laid["arranger"],
         "split": settings["split"],
+        # As saved, so a page can tell a layout of these settings from a change since.
+        "settings": settings,
         "needed": laid["needed"],
         "items": [
             {

@@ -25,6 +25,7 @@ const item = (name: string, count = 1) => ({ part_id: `part-${name}`, name, coun
 const overflowing: PlateLayout = {
   bed: [100, 100],
   arranger: null,
+  settings: { parts: {}, split: false },
   split: false,
   needed: 2,
   items: [item("bin", 6), { ...item("lid"), on: false }],
@@ -183,7 +184,9 @@ describe("the print plate", () => {
     let sets = 0
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       if (url === "/api/projects/p1/plate") (init?.method === "POST" ? sets++ : reads++)
-      return new Response(JSON.stringify(overflowing))
+      // A save answers with the layout of the settings it saved.
+      const saved = init?.method === "POST" ? { parts: { "part-bin": { count: 7 } }, split: false } : overflowing.settings
+      return new Response(JSON.stringify({ ...overflowing, settings: saved }))
     })
     const { rerender } = render(<PartView project={shelf} partName={null} onSelectPart={() => {}} />)
     await openPlate()

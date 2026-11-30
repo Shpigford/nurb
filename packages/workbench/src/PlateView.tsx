@@ -53,21 +53,19 @@ export default function PlateView({
     Boolean(slicer && laid?.arranger && slicerName(laid.arranger) === slicer.name)
 
   const apply = (laid: PlateLayout) => {
+    laidFrom.current = JSON.stringify(laid.settings)
     setLayout(laid)
     setError(null)
     onLayout?.({ plates: laid.plates.length, hanging: hangingOff(laid), needed: laid.needed, arranges: arrangesIn(laid) })
   }
 
-  // The plate's settings change from here or from elsewhere, the agent included. A
-  // change made here already answered with its layout, so its echo is not fetched again.
+  // The plate's settings change from here or from elsewhere, the agent included. Each
+  // layout says which settings it was made from, so settings that match the one on
+  // screen are its own echo and anything else is laid out again.
   const [refresh, setRefresh] = useState(0)
-  const ownSaves = useRef(0)
-  const settingsSeen = useRef(settingsKey)
+  const laidFrom = useRef<string | null>(null)
   useEffect(() => {
-    if (settingsSeen.current === settingsKey) return
-    settingsSeen.current = settingsKey
-    if (ownSaves.current > 0) ownSaves.current -= 1
-    else setRefresh((n) => n + 1)
+    if (laidFrom.current !== null && laidFrom.current !== settingsKey) setRefresh((n) => n + 1)
   }, [settingsKey])
 
   useEffect(() => {
@@ -85,14 +83,9 @@ export default function PlateView({
   const change = useCallback(
     (what: Parameters<typeof setPlate>[1]) => {
       setPending((n) => n + 1)
-      ownSaves.current += 1
       setPlate(projectId, what)
         .then(apply)
-        .catch((e) => {
-          // Nothing was saved, so no echo is coming to skip.
-          ownSaves.current -= 1
-          setError(e instanceof Error ? e.message : String(e))
-        })
+        .catch((e) => setError(e instanceof Error ? e.message : String(e)))
         .finally(() => setPending((n) => n - 1))
     },
     [projectId]
