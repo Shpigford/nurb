@@ -406,11 +406,6 @@ function App() {
       .catch((e) => setError(String(e)));
   }, [projectId, dirs, projects]);
 
-  // Every project has one conversation. A part on its own is its project, so the
-  // conversation is the part's; a folder is designed in one conversation that covers
-  // all its parts, whichever of them is on screen.
-  const chatPart = PROJECT_CHAT;
-
   // The engine makes a part's container a folder when the agent writes a second part
   // into it. The part being designed stays on screen rather than giving way to the
   // folder's overview in the middle of the turn.
@@ -424,7 +419,9 @@ function App() {
     if (first) setPartName(first);
   }, [project, partName]);
 
-  // One chat per conversation, mounted for as long as its turn runs.
+  // Every project has one conversation, mounted for as long as its turn runs. A part
+  // on its own is its project, so the conversation is the part's; a folder is designed
+  // in one conversation that covers all its parts, whichever of them is on screen.
   useEffect(() => {
     if (!projectId || !dirs[projectId]) return;
     const dir = dirs[projectId];
@@ -432,19 +429,19 @@ function App() {
     // ran it; a part with no saved chat starts fresh with the default.
     invoke<{ sessionId: string; agent: string } | null>("saved_chat", {
       projectId,
-      part: chatPart,
+      part: PROJECT_CHAT,
     })
       .catch(() => null)
       .then((saved) =>
         setColumns((list) =>
-          list.some((col) => col.path === dir && col.part === chatPart)
+          list.some((col) => col.path === dir && col.part === PROJECT_CHAT)
             ? list
             : [
                 ...list,
                 {
                   id: ++lastColumnId.current,
                   path: dir,
-                  part: chatPart,
+                  part: PROJECT_CHAT,
                   agent: saved?.agent ?? null,
                   resume: saved?.sessionId ?? null,
                   gen: 0,
@@ -453,7 +450,7 @@ function App() {
               ],
         ),
       );
-  }, [projectId, dirs, chatPart]);
+  }, [projectId, dirs]);
 
   const activeDir = projectId ? dirs[projectId] ?? null : null;
   // The part on screen, the way the workbench picks it when none is named.
@@ -472,9 +469,9 @@ function App() {
   const chatVisible = screen === "workspace" && !chatHidden;
 
   // Who is at work on the part on screen, for the stage of a part with no design yet.
-  const activeColumn = columns.find((col) => col.path === activeDir && col.part === chatPart);
+  const activeColumn = columns.find((col) => col.path === activeDir && col.part === PROJECT_CHAT);
   const designer =
-    activeDir && busyChats[chatKey(activeDir, chatPart)]
+    activeDir && busyChats[chatKey(activeDir, PROJECT_CHAT)]
       ? AGENT_LABEL[activeColumn?.agent ?? defaultAgent] ?? null
       : null;
 
@@ -486,9 +483,9 @@ function App() {
     // A turn finished out of sight keeps its errors and replies until the
     // conversation is shown, even when its part is already on stage.
     if (activeDir && chatVisible) {
-      setColumns((list) => markChatSeen(list, activeDir, chatPart));
+      setColumns((list) => markChatSeen(list, activeDir, PROJECT_CHAT));
     }
-  }, [activeDir, chatVisible, chatPart]);
+  }, [activeDir, chatVisible]);
 
   const findUpdate = useCallback(async () => {
     if (!import.meta.env.PROD || found.current) return found.current?.update ?? null;
@@ -1097,7 +1094,7 @@ function App() {
                 }
               : undefined
           }
-          onPointAt={(text) => projectId && setComposerSeed({ projectId, part: chatPart, text })}
+          onPointAt={(text) => projectId && setComposerSeed({ projectId, part: PROJECT_CHAT, text })}
           onPartRenamed={(was, name) => projectId && partRenamed(projectId, was, name)}
           onManagePrinters={() => setSettingsSection("printers")}
           onSaveFile={saveToDownloads}
@@ -1121,7 +1118,7 @@ function App() {
               {columns.map((col) => {
                 const agent = col.agent ?? defaultAgent;
                 const visible =
-                  col.path === activeDir && col.part === chatPart && chatVisible;
+                  col.path === activeDir && col.part === PROJECT_CHAT && chatVisible;
                 return (
                   <Chat
                     key={`${col.id}:${col.gen}:${agent}`}
