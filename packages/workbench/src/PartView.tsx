@@ -348,11 +348,12 @@ export default function PartView({
   // fit yet. Only known once laid out, and cleared when anything rebuilds.
   const [plateLaid, setPlateLaid] = useState<PlateCount | null>(null)
   useEffect(() => setPlateLaid(null), [projectId, buildKey])
+  // The slicer packs the set itself, so the rows' count is the most it takes.
+  const mostPlates = plateLaid ? Math.max(plateLaid.plates, plateLaid.needed) : 0
   const plateNote = !plateLaid
     ? null
     : plateLaid.arranges && plateLaid.plates > 0
-      ? // The slicer packs the set itself, so the rows' count is the most it takes.
-        { text: `up to ${Math.max(plateLaid.plates, plateLaid.needed)} ${Math.max(plateLaid.plates, plateLaid.needed) === 1 ? "plate" : "plates"}`, warn: false }
+      ? { text: `up to ${mostPlates} ${mostPlates === 1 ? "plate" : "plates"}`, warn: false }
       : plateLaid.hanging > 0
       ? { text: "Does not fit", warn: true }
       : plateLaid.plates === 0

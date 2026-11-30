@@ -405,8 +405,8 @@ export function setPlate(
   return post(projectUrl(projectId, "plate"), change)
 }
 
-/** One plate as a 3MF, its name, and the server's line about what is in it. */
-/** One plate as a 3MF, or "all" for the whole set as a project the slicer arranges. */
+/** One plate as a 3MF, or "all" for the whole set as a project the slicer arranges,
+ * with its name and the server's line about what is in it. */
 export async function exportPlate(
   projectId: string,
   plate: number | "all"

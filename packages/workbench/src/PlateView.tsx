@@ -103,7 +103,7 @@ export default function PlateView({
   }
 
   const exportOne = async (index: number | "all", open: boolean) => {
-    const label = index === "all" ? "the plate" : plates.length > 1 ? `plate ${index + 1}` : "the plate"
+    const label = index !== "all" && plates.length > 1 ? `plate ${index + 1}` : "the plate"
     const id = `plate-${projectId}-${index}-${Date.now()}`
     const title = open && slicer ? `Opening ${label} in ${slicer.name}` : `Exporting ${label}`
     activity({ id, title, tone: "working" })
@@ -221,16 +221,15 @@ export default function PlateView({
               {plates.length > 1 ? `Export ${plates.length} plates` : "Export 3MF"}
             </Button>
             {slicer && onOpenInSlicer ? (
-              arranges ? (
-                // The whole set, hanging pieces too: the slicer finds them room.
-                <Button variant="outline" size="md" disabled={busy || plates.length === 0} onClick={() => void exportOne("all", true)}>
-                  {`Open in ${slicer.name}`}
-                </Button>
-              ) : (
-                <Button variant="outline" size="md" disabled={blocked} onClick={() => void exportOne(at, true)}>
-                  {plates.length > 1 ? `Open plate ${at + 1} in ${slicer.name}` : `Open in ${slicer.name}`}
-                </Button>
-              )
+              // Arranged, the whole set goes, hanging pieces too: the slicer finds them room.
+              <Button
+                variant="outline"
+                size="md"
+                disabled={arranges ? busy || plates.length === 0 : blocked}
+                onClick={() => void exportOne(arranges ? "all" : at, true)}
+              >
+                {!arranges && plates.length > 1 ? `Open plate ${at + 1} in ${slicer.name}` : `Open in ${slicer.name}`}
+              </Button>
             ) : null}
           </div>
           <p className="mono-caption text-muted">
