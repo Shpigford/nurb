@@ -162,7 +162,10 @@ export default function Menu({
             <Popover
               id={id}
               ref={menuRef}
-              style={portal ? anchor : undefined}
+              // Until it is measured, a portalled menu stays fixed and unseen. Left in
+              // the page's flow it would lengthen the page for a frame, and anything
+              // that scrolled meanwhile would anchor it off the top of the window.
+              style={portal ? (anchor ?? { position: "fixed", top: 0, left: 0, visibility: "hidden" }) : undefined}
               className={clsx(
                 "z-30 min-w-[168px] overflow-hidden rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]",
                 footer ? "pt-1" : "py-1",
@@ -175,7 +178,9 @@ export default function Menu({
                 <div className="sticky top-0 z-10 -mt-1 mb-1 flex h-8 items-center gap-2 border-b border-line-soft bg-ground px-3">
                   <Icon name="search" className="text-muted" />
                   <input
-                    autoFocus
+                    // Focused without scrolling: the page must not move to reach a
+                    // field in a menu that floats over it.
+                    ref={focusQuietly}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     onKeyDown={(e) => {
@@ -373,6 +378,11 @@ function Popover({
       {children}
     </motion.div>
   )
+}
+
+// Stable, so the field is focused once when it mounts rather than on every render.
+function focusQuietly(el: HTMLInputElement | null) {
+  el?.focus({ preventScroll: true })
 }
 
 function portalize(portal: boolean | undefined, node: ReactNode) {

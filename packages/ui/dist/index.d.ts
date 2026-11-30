@@ -37,6 +37,8 @@ export { default as ConfirmDialog } from './ConfirmDialog';
 export { default as Lockup } from './Lockup';
 export { default as PartCard } from './PartCard';
 export type { PartCardPart } from './PartCard';
+export { default as ProjectCard } from './ProjectCard';
+export type { ProjectCardProject } from './ProjectCard';
 export { default as EmptyShelf } from './EmptyShelf';
 export { default as EmptyProject } from './EmptyProject';
 export { relativeTime, formatBbox, initials } from './format';
