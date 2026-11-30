@@ -11417,13 +11417,14 @@ function _u({
           style: l ? v ?? { position: "fixed", top: 0, left: 0, visibility: "hidden" } : void 0,
           className: V(
             "z-30 min-w-[168px] overflow-hidden rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]",
-            a ? "pt-1" : "py-1",
+            // A sticky find field sits flush with the top, so nothing scrolls past above it.
+            h ? a ? null : "pb-1" : a ? "pt-1" : "py-1",
             !l && (i ? "absolute bottom-full mb-1" : "absolute top-full mt-1"),
             !l && (n === "right" ? "right-0" : "left-0"),
             o
           ),
           children: [
-            h ? /* @__PURE__ */ b("div", { className: "sticky top-0 z-10 -mt-1 mb-1 flex h-8 items-center gap-2 border-b border-line-soft bg-ground px-3", children: [
+            h ? /* @__PURE__ */ b("div", { className: "sticky top-0 z-10 mb-1 flex h-8 items-center gap-2 border-b border-line-soft bg-ground px-3", children: [
               /* @__PURE__ */ u(j, { name: "search", className: "text-muted" }),
               /* @__PURE__ */ u(
                 "input",
