@@ -1,5 +1,5 @@
 import clsx from "clsx"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { Button, EmptyProject, Icon, PanelStrip, StageColumn, ViewerIsland } from "@nurb/ui"
 import { absolute, exportPlate, fetchPlate, setPlate, slicerName, type Part, type PlateItem, type PlateLayout } from "./api"
 import { activity } from "./activity"
@@ -20,6 +20,7 @@ export default function PlateView({
   folder,
   parts,
   buildKey,
+  settingsKey,
   save,
   slicer,
   onOpenInSlicer,
@@ -30,6 +31,8 @@ export default function PlateView({
   parts: Part[]
   /** Changes whenever a part on the folder rebuilds, which lays the plate out again. */
   buildKey: string
+  /** The plate's saved settings, which change here or from the agent. */
+  settingsKey: string
   /** Puts a file where downloads go and says where, if anywhere. */
   save: (filename: string, blob: Blob) => Promise<string | void>
   slicer: { name: string; app: string } | null
@@ -55,6 +58,18 @@ export default function PlateView({
     onLayout?.({ plates: laid.plates.length, hanging: hangingOff(laid), needed: laid.needed, arranges: arrangesIn(laid) })
   }
 
+  // The plate's settings change from here or from elsewhere, the agent included. A
+  // change made here already answered with its layout, so its echo is not fetched again.
+  const [refresh, setRefresh] = useState(0)
+  const ownSaves = useRef(0)
+  const settingsSeen = useRef(settingsKey)
+  useEffect(() => {
+    if (settingsSeen.current === settingsKey) return
+    settingsSeen.current = settingsKey
+    if (ownSaves.current > 0) ownSaves.current -= 1
+    else setRefresh((n) => n + 1)
+  }, [settingsKey])
+
   useEffect(() => {
     let live = true
     setPending((n) => n + 1)
@@ -65,14 +80,19 @@ export default function PlateView({
     return () => {
       live = false
     }
-  }, [projectId, buildKey])
+  }, [projectId, buildKey, refresh])
 
   const change = useCallback(
     (what: Parameters<typeof setPlate>[1]) => {
       setPending((n) => n + 1)
+      ownSaves.current += 1
       setPlate(projectId, what)
         .then(apply)
-        .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+        .catch((e) => {
+          // Nothing was saved, so no echo is coming to skip.
+          ownSaves.current -= 1
+          setError(e instanceof Error ? e.message : String(e))
+        })
         .finally(() => setPending((n) => n - 1))
     },
     [projectId]

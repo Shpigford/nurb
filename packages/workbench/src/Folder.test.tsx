@@ -178,6 +178,24 @@ describe("the print plate", () => {
     expect(asked).toEqual([JSON.stringify({ plate: "all" })])
   })
 
+  it("does not lay its own change out twice when the project echoes it back", async () => {
+    let reads = 0
+    let sets = 0
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects/p1/plate") (init?.method === "POST" ? sets++ : reads++)
+      return new Response(JSON.stringify(overflowing))
+    })
+    const { rerender } = render(<PartView project={shelf} partName={null} onSelectPart={() => {}} />)
+    await openPlate()
+    await waitFor(() => expect(reads).toBe(1))
+    fireEvent.click(await screen.findByRole("button", { name: "One more Bin" }))
+    await waitFor(() => expect(sets).toBe(1))
+    const echoed = { ...shelf, plate: { parts: { "part-bin": { count: 7 } }, split: false } }
+    rerender(<PartView project={echoed} partName={null} onSelectPart={() => {}} />)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(reads).toBe(1)
+  })
+
   it("changes a count and leaves a part off from its row", async () => {
     render(<PartView project={shelf} partName={null} onSelectPart={() => {}} />)
     await openPlate()
