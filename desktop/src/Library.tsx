@@ -38,7 +38,6 @@ import {
   type ProjectSummary,
 } from "@nurb/workbench/api";
 import { folderNamed, folders, isDraft, matchesSearch, partsIn, sortParts, titleCase, type LibrarySort } from "./parts";
-import { STAGE_TOP } from "./TabStrip";
 
 const SORTS: Record<LibrarySort, string> = { built: "Last built", name: "Name" };
 const SORT_KEY = "nurb.librarySort";
@@ -96,6 +95,8 @@ type Props = {
   onPartRenamed: (projectId: string, was: string, name: string) => void;
   /** The project panel: its shared settings, measurements and pieces. */
   onOpenProject: (id: string, name: string) => void;
+  /** The library and the open parts, the same cells the workspace header carries. */
+  tabs: ReactNode;
   onSettings: () => void;
 };
 
@@ -153,6 +154,7 @@ export default function Library({
   onRemoved,
   onPartRenamed,
   onOpenProject,
+  tabs,
   onSettings,
 }: Props) {
   const [query, setQuery] = useState("");
@@ -351,15 +353,14 @@ export default function Library({
       dragRegion
       start={
         <>
+          {/* The window's own buttons are painted here by macOS. */}
+          <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />
+          <HeaderDivider />
           <HeaderCell>
             <Lockup />
           </HeaderCell>
           <HeaderDivider />
-          <div className="relative flex h-full items-center px-4">
-            <span className="mono-label text-ink">Library</span>
-            <span className="absolute inset-x-0 bottom-0 h-0.5 bg-accent" />
-          </div>
-          <HeaderDivider />
+          {tabs}
         </>
       }
       end={
@@ -398,7 +399,7 @@ export default function Library({
   const note = error ?? failure;
 
   return (
-    <Stage className="relative" header={header} topInset={STAGE_TOP} dragRegion>
+    <Stage className="relative" header={header} dragRegion>
       <aside className="panel flex w-[220px] shrink-0 flex-col overflow-hidden">
         <div className="shrink-0 p-1.5">
           <button

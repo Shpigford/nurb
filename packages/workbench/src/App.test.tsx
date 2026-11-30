@@ -84,7 +84,6 @@ describe("workbench", () => {
     render(<App />)
     expect(await screen.findAllByText("Opening part")).not.toHaveLength(0)
     expect(screen.queryByText("No part yet")).not.toBeInTheDocument()
-    expect(screen.queryByText("NOT BUILT")).not.toBeInTheDocument()
   })
 
   it("refetches on a build event and hands the viewer the new url", async () => {

@@ -50,7 +50,8 @@ export function stepTab(tabs: Tabs, by: 1 | -1): Tabs {
   return { ...tabs, active: (from + by + tabs.open.length) % tabs.open.length };
 }
 
-export function renameInTabs(tabs: Tabs, projectId: string, was: string, name: string): Tabs {
+/** Moves a tab to the part's new name. A draft's tab has no name yet, so `was` is null for it. */
+export function renameInTabs(tabs: Tabs, projectId: string, was: string | null, name: string): Tabs {
   const at = tabs.open.findIndex((tab) => same(tab, { projectId, part: was }));
   if (at < 0) return tabs;
   const dup = tabs.open.findIndex((tab) => same(tab, { projectId, part: name }));

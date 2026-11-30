@@ -58,6 +58,12 @@ test("a rename follows the part into its tab", () => {
   assert.equal(renameInTabs(three, "shelf", "lid", "top"), three);
 });
 
+test("a draft's tab takes the name the agent gives its part, even out of sight", () => {
+  const draft = { projectId: "shelf", part: null };
+  const open: Tabs = { open: [bin, draft, hook], active: 2 };
+  assert.deepEqual(renameInTabs(open, "shelf", null, "lid"), { open: [bin, { projectId: "shelf", part: "lid" }, hook], active: 2 });
+});
+
 test("a rename onto a part that has a tab merges the two", () => {
   assert.deepEqual(renameInTabs(three, "shelf", "rail", "bin"), { open: [bin, hook], active: 0 });
 });

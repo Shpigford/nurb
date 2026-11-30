@@ -7,7 +7,7 @@ import { ask, message, open as pickFolder } from "@tauri-apps/plugin-dialog";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { cue, duration, ease, IconButton, LiveActivity, UpdateCard, useLiveActivity } from "@nurb/ui";
+import { cue, duration, ease, HeaderDivider, IconButton, LiveActivity, UpdateCard, useLiveActivity } from "@nurb/ui";
 import {
   configure,
   createProject,
@@ -20,6 +20,7 @@ import {
   openSharedPart,
   peekSharedPart,
   promoteToFolder,
+  renamePart,
   type LibraryPart,
   type ProjectSummary,
   type SharedPeek,
@@ -43,11 +44,11 @@ import { createLatestRequestGate } from "./latestRequest";
 import Library from "./Library";
 import ProjectPanel from "./ProjectPanel";
 import { openInSlicer, saveToDownloads } from "./downloads";
-import { cardName, isDraft, messagesForPart, moveTargets, titleCase } from "./parts";
+import { isDraft, messagesForPart, moveTargets, titleCase } from "./parts";
 import ProjectPicker from "./ProjectPicker";
 import SharedPartDialog from "./SharedPartDialog";
 import Setup from "./Setup";
-import TabStrip, { STAGE_TOP, type TabView } from "./TabStrip";
+import HeaderTabs, { type TabView } from "./HeaderTabs";
 import { closeTab, keepProjects, openTab, readTabs, renameInTabs, settleActive, stepTab, writeTabs, type Tab, type Tabs } from "./tabs";
 import Settings, { type AboutInfo, type SettingsSection } from "./Settings";
 import { broughtOver, importV1Folders, notBroughtOver } from "./v1Import";
@@ -697,6 +698,8 @@ function App() {
     );
     const dir = dirs[draft.projectId];
     if (dir) moveChat(dir, NEW_PART, made.name);
+    // The draft's tab becomes the part, whether or not it is the one on screen.
+    setTabs((open) => renameInTabs(open, draft.projectId, null, made.name));
     if (projectId === draft.projectId) setPartName((open) => open ?? made.name);
   }, [draft, allParts, projectId, dirs, moveChat]);
 
@@ -989,10 +992,13 @@ function App() {
     else setTabs(next);
   };
 
-  const tabViews: TabView[] = tabs.open.map((tab) => {
-    const part = tab.part
+  const tabParts = tabs.open.map((tab) =>
+    tab.part
       ? allParts.find((p) => p.project_id === tab.projectId && p.name === tab.part)
-      : allParts.find((p) => p.project_id === tab.projectId && !p.folder && !p.assembly);
+      : allParts.find((p) => p.project_id === tab.projectId && !p.folder && !p.assembly),
+  );
+  const tabViews: TabView[] = tabs.open.map((tab, i) => {
+    const part = tabParts[i];
     const folder = projects.find((p) => p.id === tab.projectId);
     const dir = dirs[tab.projectId];
     const drafting = draft?.projectId === tab.projectId;
@@ -1000,12 +1006,14 @@ function App() {
     return {
       key: `${tab.projectId}/${tab.part ?? ""}`,
       label:
+        // The same name the header has always shown, so a tab reads as the part.
         part && !isDraft(part)
-          ? cardName(part)
+          ? part.title ?? part.name
           : folder?.folder && !tab.part && !drafting
           ? folder.name
           : "New part",
-      thumbnail: part?.build?.thumbnail_url ? absolute(part.build.thumbnail_url) : null,
+      renamable: Boolean(part && !isDraft(part)),
+      thumbnail: part && !isDraft(part) && part.build?.thumbnail_url ? absolute(part.build.thumbnail_url) : null,
       busy: Boolean(dir && busyChats[chatKey(dir, chat)]),
       unseen: Boolean(dir && columns.some((col) => col.path === dir && col.part === chat && col.unseen)),
     };
@@ -1099,25 +1107,35 @@ function App() {
     </AnimatePresence>
   );
 
+  // The same cells head the library and the workspace, so switching reads as one bar.
+  const headerTabs = (
+    <HeaderTabs
+      tabs={tabViews}
+      active={screen === "workspace" ? tabs.active : null}
+      onLibrary={() => setScreen("library")}
+      onSelect={(index) => showTabs({ ...tabs, active: index })}
+      onClose={closeTabAt}
+      onNewPart={() => void newPart(openFolder)}
+      onRename={(index, name) => {
+        const part = tabParts[index];
+        if (!part) return;
+        renamePart(part.id, name)
+          .then((renamed) => partRenamed(part.project_id, renamed.was, renamed.name))
+          .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+      }}
+    />
+  );
+
   // Every screen stays mounted. A conversation lives in its Chat component, and
   // unmounting one ends the turn it is running, so leaving the workspace hides
   // it rather than tearing it down.
   const app = (
     <>
-      <TabStrip
-        tabs={tabViews}
-        active={tabs.active}
-        libraryActive={screen === "library"}
-        onLibrary={() => setScreen("library")}
-        onSelect={(index) => showTabs({ ...tabs, active: index })}
-        onClose={closeTabAt}
-        onNewPart={() => void newPart(openFolder)}
-      />
       <div data-screen="workspace" hidden={screen !== "workspace"}>
         {error ? (
           <div
             role="alert"
-            className="panel fixed top-[116px] left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 px-3 py-2"
+            className="panel fixed top-[76px] left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 px-3 py-2"
           >
             <span className="mono-label text-fail">{error}</span>
             <button type="button" className="btn-label text-muted hover:text-ink" onClick={() => setError(null)}>
@@ -1152,8 +1170,15 @@ function App() {
           onCopyText={writeText}
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
           dragRegion
-          topInset={STAGE_TOP}
           header={{
+            before: (
+              <>
+                {/* The window's own buttons are painted here by macOS. */}
+                <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />
+                <HeaderDivider />
+              </>
+            ),
+            nav: headerTabs,
             end: <IconButton icon="gear" label="Settings" title="Settings (⌘,)" onClick={() => setSettingsSection("agents")} />,
           }}
           chat={
@@ -1269,6 +1294,7 @@ function App() {
           }}
           onSettings={() => setSettingsSection("agents")}
           onOpenProject={(id, name) => setProjectPanel({ id, name })}
+          tabs={headerTabs}
         />
       </div>
 
