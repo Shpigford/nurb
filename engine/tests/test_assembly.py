@@ -303,6 +303,27 @@ def test_a_print_set_wraps_onto_a_new_row_at_the_bed_edge(project):
     assert a.max.Y < b.min.Y  # 10 + 5 gap + 20 is past 25, so the second starts a row
 
 
+def test_a_print_set_deeper_than_the_bed_counts_what_hangs_off(project):
+    write(project, "plate", PLATE)
+    shape, _, _ = builder.build(write(project, "pair", THREADED_ASM))
+    # Two rows of 10, 5 apart: 25 deep, so they fit 25 exactly and the second hangs off 20.
+    assert builder.off_plate(builder.print_set(shape, bed=(25, 25, 25)), (25, 25, 25)) == 0
+    assert builder.off_plate(builder.print_set(shape, bed=(25, 20, 25)), (25, 20, 25)) == 1
+
+
+@pytest.mark.parametrize("fmt", ["3mf", "stl"])
+def test_a_bare_export_says_when_parts_hang_off_the_plate(project, fmt):
+    from nurb import engine_run
+
+    write(project, "plate", PLATE)
+    write(project, "pair", THREADED_ASM)
+    (project / "printer.toml").write_text("bed = [25, 20, 25]\n")
+    note = engine_run._export_in_process(project, "pair", fmt)["note"]
+    assert "2 parts laid out to print, 1 is past the edge of the 25 x 20mm plate, so it needs a second plate" in note
+    (project / "printer.toml").write_text("bed = [25, 25, 25]\n")
+    assert "past the edge" not in engine_run._export_in_process(project, "pair", fmt)["note"]
+
+
 def test_a_print_set_3mf_keeps_one_named_object_per_part(project, tmp_path):
     import re
     import zipfile

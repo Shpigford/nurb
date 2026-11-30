@@ -403,34 +403,91 @@ def print_set(shape, bed=(256.0, 256.0, 256.0), gap=5.0):
     slicer handed that scene prints the pose instead of the parts. Repeats print as
     many times as they were placed; obstacles were never use()d, so they never print.
 
-    Rows run along X and wrap at the bed's width, centred on the origin the way a
-    single part is. A slicer that arranges on load will repack them, and one that
-    does not still opens a plate with nothing overlapping.
+    Laid out by `plates`, on one plate. A slicer that arranges on load will repack
+    them, and one that does not still opens a plate with nothing overlapping.
     """
-    from build123d import Pos
-
     scene = getattr(shape, "_nurb_scene", None)
     if scene is None:
         return [shape]
-    out, x, y, row, width = [], 0.0, 0.0, 0.0, 0.0
-    for instance in scene.instances:
-        solid = instance.solid
+    (placed,) = plates([(pathlib.Path(i.path).stem, i.solid) for i in scene.instances], bed, gap)
+    for name, solid in placed:
+        solid.label = name
+    return [solid for _, solid in placed]
+
+
+def plates(pieces, bed=(256.0, 256.0, 256.0), gap=5.0, split=False):
+    """`pieces`, (key, solid) pairs, laid out flat: [[(key, moved solid), ...], ...].
+
+    Rows run along X in the order given and wrap at the bed's width; each plate is
+    centred on the origin the way a single part is. Unsplit, the rows keep going past
+    the bed's edge and `off_plate` counts what hangs off. Split, a row that would
+    run past it starts the next plate. Rows and not a tighter packing, because the
+    slicer's own arrange packs better than anything here would, and rows are what a
+    person can predict.
+    """
+    from build123d import Pos
+
+    from .color import moved as carried
+
+    layout, x, y, row = [[]], 0.0, 0.0, 0.0
+    for key, solid in pieces:
         box = solid.bounding_box()
         if x and x + box.size.X > bed[0]:
             x, y, row = 0.0, y + row + gap, 0.0
-        out.append((instance.path, (x - box.min.X, y - box.min.Y, -box.min.Z), solid))
-        width = max(width, x + box.size.X)
+        if split and y and y + box.size.Y > bed[1]:
+            layout.append([])
+            x, y, row = 0.0, 0.0, 0.0
+        layout[-1].append((key, solid, box, x, y))
         x += box.size.X + gap
         row = max(row, box.size.Y)
-    depth = y + row
-    from .color import moved as carried
+    out = []
+    for placed in layout:
+        width = max((px + box.size.X for _, _, box, px, _ in placed), default=0.0)
+        depth = max((py + box.size.Y for _, _, box, _, py in placed), default=0.0)
+        # A set deeper than the bed starts at its edge, so the rows that do not fit
+        # are the last ones rather than half at each end.
+        start = min(depth, bed[1]) / 2
+        out.append([
+            (key, carried(solid, Pos(px - box.min.X - width / 2, py - box.min.Y - start, -box.min.Z)))
+            for key, solid, box, px, py in placed
+        ])
+    return out
 
-    placed = []
-    for path, (dx, dy, dz), solid in out:
-        moved = carried(solid, Pos(dx - width / 2, dy - depth / 2, dz))
-        moved.label = pathlib.Path(path).stem
-        placed.append(moved)
-    return placed
+
+def on_plate(solid, bed):
+    """Whether a laid-out solid sits inside the bed's front and back edges."""
+    half = bed[1] / 2 + 1e-6
+    box = solid.bounding_box()
+    return box.min.Y >= -half and box.max.Y <= half
+
+
+def plate_glb(placed, bed, tolerance=0.1):
+    """One plate as a GLB: each piece in its own colors, and what hangs off the bed as
+    scenery, the node the viewer draws as a stand-in rather than as the part."""
+    from .color import bodies
+
+    nodes = {}
+    for solid in placed:
+        if not on_plate(solid, bed):
+            nodes.setdefault("context", []).append(to_mesh(solid, tolerance))
+            continue
+        # One node per color across the plate: the viewer paints a node by its name.
+        for color, body in bodies(solid) or [(None, solid)]:
+            nodes.setdefault(node_name(color, 0), []).append(to_mesh(body, tolerance))
+    out = trimesh.Scene()
+    for name, meshes in nodes.items():
+        out.add_geometry(trimesh.util.concatenate(meshes), node_name=name, geom_name=name)
+    return out.export(file_type="glb")
+
+
+def off_plate(plate, bed):
+    """How many of a laid-out plate's solids reach past the bed's front or back edge.
+
+    print_set wraps rows at the bed's width but keeps adding rows, so enough parts run
+    deeper than the bed. A slicer given print settings arranges them onto more plates
+    itself; a bare file opens with them hanging off the edge.
+    """
+    return sum(1 for solid in plate if not on_plate(solid, bed))
 
 
 def by_filament(plate):

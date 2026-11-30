@@ -230,6 +230,12 @@ MIGRATIONS = [
     );
     """,
     "ALTER TABLE build_runs ADD COLUMN fit_export TEXT;",
+    """
+    -- A folder's print plate: how many of each part go on it, which are left off, and
+    -- whether a set too big for one plate is split across several. Keyed by part id,
+    -- so a rename keeps its place on the plate.
+    ALTER TABLE projects ADD COLUMN plate TEXT;
+    """,
 ]
 
 # What a run can carry besides its geometry: it is measured from one build, so it
@@ -877,6 +883,26 @@ def set_printer(conn, project_id, printer_toml):
     with transaction(conn):
         updated = conn.execute(
             "UPDATE projects SET printer_toml = ? WHERE id = ?", (printer_toml, project_id)
+        ).rowcount
+    if not updated:
+        raise ValueError(f"no project {project_id!r}")
+    changed("project", project_id, project_id)
+
+
+def plate_of(conn, project_id):
+    """The folder's plate settings: {"parts": {part id: {"count", "on"}}, "split"}.
+    A part with no entry goes on the plate once."""
+    row = conn.execute("SELECT plate FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"no project {project_id!r}")
+    saved = json.loads(row["plate"]) if row["plate"] else {}
+    return {"parts": saved.get("parts", {}), "split": bool(saved.get("split", False))}
+
+
+def set_plate(conn, project_id, plate):
+    with transaction(conn):
+        updated = conn.execute(
+            "UPDATE projects SET plate = ? WHERE id = ?", (json.dumps(plate), project_id)
         ).rowcount
     if not updated:
         raise ValueError(f"no project {project_id!r}")
