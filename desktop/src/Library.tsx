@@ -25,7 +25,6 @@ import {
   type MenuItem,
 } from "@nurb/ui";
 import {
-  absolute,
   deletePart,
   deleteProject,
   exportProject,
@@ -35,7 +34,7 @@ import {
   type ProjectSummary,
 } from "@nurb/workbench/api";
 import { folderNamed, folders, libraryCards, matchesSearch, partsIn, titleCase, type LibrarySort } from "./parts";
-import { partCard } from "@nurb/workbench/cards";
+import { cardPicture, partCard } from "@nurb/workbench/cards";
 
 const SORTS: Record<LibrarySort, string> = { built: "Last built", name: "Name" };
 const SORT_KEY = "nurb.librarySort";
@@ -58,8 +57,6 @@ const OUT = ease.out as [number, number, number, number];
 const FIRST_PART_KEY = "nurb-first-part";
 
 type Removal = { project: ProjectSummary } | { part: LibraryPart };
-
-
 
 type Props = {
   projects: ProjectSummary[];
@@ -650,10 +647,7 @@ export default function Library({
                               name: item.summary.name,
                               parts: item.held.length,
                               builtAt: item.build?.finished_at,
-                              pictures: item.held.map((p) => ({
-                                thumbnailUrl: p.build?.thumbnail_url ? absolute(p.build.thumbnail_url) : null,
-                                bbox: Array.isArray(p.build?.stats?.bbox) ? p.build.stats.bbox : null,
-                              })),
+                              pictures: item.held.map(cardPicture),
                               designing: designing.has(item.summary.id),
                             }}
                             menu={projectMenu(item.summary)}

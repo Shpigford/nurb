@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { Button, Icon, words } from "@nurb/ui"
 import { confirmFit, type Part, type ProjectMeasurement } from "./api"
+import { spokenName as title } from "./cards"
 import { fitTestFor, isFitTest, LONG_PRINT_S, parentOf, untested } from "./fits"
 
 function hours(seconds: number): string {
@@ -14,8 +15,6 @@ function list(names: string[]): string {
   const said = names.map((name) => words(name).toLowerCase())
   return said.length < 2 ? said.join("") : `${said.slice(0, -1).join(", ")} and ${said[said.length - 1]}`
 }
-
-const title = (part: Part) => part.title ?? words(part.name)
 
 // Sits above Download. A long print that fits a real object gets a fit test first,
 // because finding out a fit is loose after five hours of printing is the expensive way.

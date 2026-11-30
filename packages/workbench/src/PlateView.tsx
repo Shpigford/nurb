@@ -5,6 +5,10 @@ import { absolute, exportPlate, fetchPlate, setPlate, type Part, type PlateItem,
 import { activity } from "./activity"
 import { priced, printTime, spokenName } from "./cards"
 
+/** How many pieces hang off the bed: none once the set is split across plates. */
+const hangingOff = (laid: PlateLayout | null) =>
+  laid && !laid.split ? (laid.plates[0]?.pieces.filter((p) => !p.on).length ?? 0) : 0
+
 // Board C: the folder's parts as they would go on the printer's bed, in rows, the way
 // the file will hold them. The slicer packs tighter on its own; this is for seeing
 // what goes on, how many, and whether one plate is enough.
@@ -19,7 +23,7 @@ export default function PlateView({
   onLayout,
 }: {
   /** Told each layout, so the strip can say how many plates it came to. */
-  onLayout?: (layout: PlateLayout) => void
+  onLayout?: (laid: { plates: number; hanging: number }) => void
   projectId: string
   folder: string
   parts: Part[]
@@ -37,11 +41,17 @@ export default function PlateView({
   const busy = pending > 0
   const [shown, setShown] = useState(0)
 
+  const apply = (laid: PlateLayout) => {
+    setLayout(laid)
+    setError(null)
+    onLayout?.({ plates: laid.plates.length, hanging: hangingOff(laid) })
+  }
+
   useEffect(() => {
     let live = true
     setPending((n) => n + 1)
     fetchPlate(projectId)
-      .then((laid) => live && (setLayout(laid), setError(null), onLayout?.(laid)))
+      .then((laid) => live && apply(laid))
       .catch((e) => live && setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setPending((n) => n - 1))
     return () => {
@@ -53,11 +63,7 @@ export default function PlateView({
     (what: Parameters<typeof setPlate>[1]) => {
       setPending((n) => n + 1)
       setPlate(projectId, what)
-        .then((laid) => {
-          setLayout(laid)
-          setError(null)
-          onLayout?.(laid)
-        })
+        .then(apply)
         .catch((e) => setError(e instanceof Error ? e.message : String(e)))
         .finally(() => setPending((n) => n - 1))
     },
@@ -68,7 +74,7 @@ export default function PlateView({
   // A newer layout can have fewer plates than the one a tab was picked on.
   const at = Math.max(0, Math.min(shown, plates.length - 1))
   const plate = plates[at] ?? null
-  const hanging = !layout?.split ? (plates[0]?.pieces.filter((p) => !p.on).length ?? 0) : 0
+  const hanging = hangingOff(layout)
   const onPlate = (layout?.items ?? []).filter((item) => item.on && item.count > 0 && !item.too_big && !item.error)
   const byName = new Map(parts.map((p) => [p.name, p]))
   const costs = onPlate.map((item) => {

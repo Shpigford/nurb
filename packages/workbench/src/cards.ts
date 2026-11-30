@@ -1,9 +1,8 @@
-import type { PartCardPart } from "@nurb/ui"
+import { words, type PartCardPart } from "@nurb/ui"
 import { absolute, type Part } from "./api"
 
 /** rail_bracket is Rail bracket wherever a part is spoken of. */
-export const spokenName = (part: { name: string; title?: string | null }) =>
-  part.title ?? part.name.charAt(0).toUpperCase() + part.name.slice(1).replace(/_/g, " ")
+export const spokenName = (part: { name: string; title?: string | null }) => part.title ?? words(part.name)
 
 /** Print time as people say it: "2 h 10 min", "35 min". */
 export function printTime(seconds: number): string {
@@ -16,6 +15,16 @@ export function printTime(seconds: number): string {
 export function priced(part: Part): { seconds: number; grams: number | null } | null {
   const slice = part.build?.slice
   return slice?.kind === "slice" && slice.seconds != null ? { seconds: slice.seconds, grams: slice.grams ?? null } : null
+}
+
+/** A part's picture on a card: its thumbnail, or its size to draw one from. */
+export function cardPicture(part: Part): { thumbnailUrl: string | null; bbox: number[] | null } {
+  const build = part.build
+  const bbox = build?.stats?.bbox ?? null
+  return {
+    thumbnailUrl: build?.thumbnail_url ? absolute(build.thumbnail_url) : null,
+    bbox: Array.isArray(bbox) ? bbox : null,
+  }
 }
 
 /** A part as a card draws it, in the library and on a folder's overview. */
@@ -34,16 +43,14 @@ export function partCard(
           : build.status === "ok"
             ? "built"
             : "failed"
-  const bbox = build?.stats?.bbox ?? null
   return {
+    ...cardPicture(part),
     id: part.id,
     name: spokenName(part),
-    bbox: Array.isArray(bbox) ? bbox : null,
     status,
     revision: part.revision,
     builtAt: build?.finished_at ?? null,
     buildingSince: status === "building" ? (build?.started_at ?? null) : null,
-    thumbnailUrl: build?.thumbnail_url ? absolute(build.thumbnail_url) : null,
     folder,
     designing,
     pieces: pieces || undefined,

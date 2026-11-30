@@ -179,7 +179,6 @@ export default function PartView({
   project,
   opening,
   partName,
-  starting,
   designer,
   onSelectPart,
   onPartRenamed,
@@ -204,8 +203,6 @@ export default function PartView({
   /** A project is chosen and its read has not landed, which a running build can hold up. */
   opening?: boolean
   partName: string | null
-  /** A new part is being described, so no sibling stands in for it until it exists. */
-  starting?: boolean
   /** Who is designing the part right now ("Claude"), while that turn runs. Only a
    * part with no design yet says so on its stage. */
   designer?: string | null
@@ -321,7 +318,7 @@ export default function PartView({
   const part =
     parts.find((p) => p.name === partName) ??
     (partName ? parts.find((p) => p.id === shownId.current) : undefined) ??
-    (starting || inFolder ? null : parts.find((p) => !p.assembly) ?? parts[0] ?? null)
+    (inFolder ? null : parts.find((p) => !p.assembly) ?? parts[0] ?? null)
   shownId.current = part?.id ?? null
   // A part inside an assembly is reached from the assembly's strip.
   const menuParts = parts.filter((p) => !p.assembly || p.name === part?.name)
@@ -332,7 +329,7 @@ export default function PartView({
     if (partName) setPlateOpen(false)
   }, [partName])
   useEffect(() => setPlateOpen(false), [projectId])
-  const folderBoard = inFolder && !part && !starting && !opening
+  const folderBoard = inFolder && !part && !opening
   const folderView: FolderView = part ? { kind: "part", name: part.name } : plateOpen ? { kind: "plate" } : { kind: "overview" }
   const showFolderView = (view: FolderView) => {
     setPlateOpen(view.kind === "plate")
@@ -342,11 +339,11 @@ export default function PartView({
   const buildKey = parts.map((p) => `${p.id}:${p.build?.finished_at ?? ""}:${p.revision ?? ""}`).join("|")
   // What the plate last came to, for the strip: a count of plates, or that it does not
   // fit yet. Only known once laid out, and cleared when anything rebuilds.
-  const [plateLaid, setPlateLaid] = useState<{ plates: number; hanging: number; split: boolean } | null>(null)
+  const [plateLaid, setPlateLaid] = useState<{ plates: number; hanging: number } | null>(null)
   useEffect(() => setPlateLaid(null), [projectId, buildKey])
   const plateNote = !plateLaid
     ? null
-    : plateLaid.hanging > 0 && !plateLaid.split
+    : plateLaid.hanging > 0
       ? { text: "Does not fit", warn: true }
       : plateLaid.plates === 0
         ? { text: "Nothing on it", warn: false }
@@ -535,7 +532,7 @@ export default function PartView({
       activity({ id, title: `Exporting ${filename}`, tone: "working" })
       try {
         const { blob, note } = await exportPart(part.id, format, values)
-        const where = onSaveFile ? await onSaveFile(filename, blob) : browserDownload(filename, blob)
+        const where = await save(filename, blob)
         const saved = where ? `Saved to ${where}` : "Saved"
         activity({ id, title: `Exporting ${filename}`, detail: note ? `${saved}. ${note}` : saved, tone: "done" })
       } catch (failure) {
@@ -548,7 +545,7 @@ export default function PartView({
         throw failure
       }
     },
-    [part?.id, part?.name, values, onSaveFile]
+    [part?.id, part?.name, values, save]
   )
 
   // One click on the part, then back to orbiting: pointing is a single question.
@@ -935,13 +932,7 @@ export default function PartView({
             save={save}
             slicer={slicer}
             onOpenInSlicer={onOpenInSlicer}
-            onLayout={(laid) =>
-              setPlateLaid({
-                plates: laid.plates.length,
-                hanging: laid.plates[0]?.pieces.filter((piece) => !piece.on).length ?? 0,
-                split: laid.split,
-              })
-            }
+            onLayout={setPlateLaid}
           />
         ) : (
           <StageColumn>
