@@ -239,3 +239,39 @@ def test_a_slow_first_layout_answers_in_time_and_keeps_going(conn, monkeypatch):
     release.set()
     _, laid = call(conn, "read_plate", {"project_id": project_id})
     assert laid["plates"] == [{"plate": 1, "pieces": {"tile": 1}}]
+
+
+def test_the_whole_set_goes_to_a_slicer_only_when_one_can_arrange_it(conn, client):
+    # A bed with no printer named has no slicer to embed settings, so no arranger.
+    project_id = a_folder(conn)
+    laid = client.get(f"/api/projects/{project_id}/plate").json()
+    assert laid["arranger"] is None
+    refused = client.post(f"/api/projects/{project_id}/plate/export", json={"plate": "all"})
+    assert refused.status_code == 409 and "Export the plates one at a time" in refused.json()["error"]
+
+
+def test_a_project_file_says_how_many_plates_the_slicer_made():
+    from nurb import engine_run
+
+    plain = io.BytesIO()
+    with zipfile.ZipFile(plain, "w") as bundle:
+        bundle.writestr("3D/3dmodel.model", "<model/>")
+    assert engine_run._plates_in(plain.getvalue()) is None
+    project = io.BytesIO()
+    with zipfile.ZipFile(project, "w") as bundle:
+        bundle.writestr("Metadata/model_settings.config", "<config><plate></plate><plate></plate></config>")
+    assert engine_run._plates_in(project.getvalue()) == 2
+
+
+@pytest.mark.skipif(not __import__("nurb.slicing", fromlist=["app"]).app(printer="Bambu Lab P1S"), reason="needs Bambu Studio or OrcaSlicer")
+def test_a_slicer_arranges_an_overflowing_set_onto_its_own_plates(conn, client):
+    project_id = db.create_project(conn, "Bins", folder=True)
+    db.set_printer(conn, project_id, 'profile = "bambu_p1s"\n')
+    write(conn, project_id, "tile", TILE.replace("size=40.0", "size=120.0"))
+    part_id = db.parts_of(conn, project_id)[0]["id"]
+    laid = client.post(f"/api/projects/{project_id}/plate", json={"parts": {part_id: {"count": 5}}}).json()
+    assert laid["arranger"] in ("BambuStudio", "OrcaSlicer")
+    sent = client.post(f"/api/projects/{project_id}/plate/export", json={"plate": "all"})
+    assert sent.status_code == 200, sent.text
+    assert sent.headers["content-disposition"] == 'attachment; filename="bins.3mf"'
+    assert "arranged onto 2 plates" in sent.headers["x-nurb-print-settings"]

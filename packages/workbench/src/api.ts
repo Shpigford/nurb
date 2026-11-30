@@ -383,6 +383,9 @@ export interface PlatePiece {
 
 export interface PlateLayout {
   bed: [number, number] | null
+  /** The slicer that can take the whole set and arrange it onto its own plates, as the
+   * engine names it ("BambuStudio"); null when the plates go out one file each. */
+  arranger: string | null
   split: boolean
   /** How many plates the set takes once split. */
   needed: number
@@ -403,9 +406,10 @@ export function setPlate(
 }
 
 /** One plate as a 3MF, its name, and the server's line about what is in it. */
+/** One plate as a 3MF, or "all" for the whole set as a project the slicer arranges. */
 export async function exportPlate(
   projectId: string,
-  plate: number
+  plate: number | "all"
 ): Promise<{ blob: Blob; filename: string; note: string | null }> {
   const res = await fetch(base + projectUrl(projectId, "plate/export"), {
     method: "POST",
@@ -416,7 +420,7 @@ export async function exportPlate(
   const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
   return {
     blob: await res.blob(),
-    filename: named?.[1] ?? `plate_${plate + 1}.3mf`,
+    filename: named?.[1] ?? (plate === "all" ? "plate.3mf" : `plate_${plate + 1}.3mf`),
     note: res.headers.get("X-Nurb-Print-Settings"),
   }
 }

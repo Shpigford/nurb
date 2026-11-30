@@ -57,7 +57,7 @@ import AssemblyStrip, { assemblyOf } from "./AssemblyStrip"
 import FolderOverview from "./FolderOverview"
 import NameField from "./NameField"
 import ProjectNav, { type FolderView } from "./ProjectNav"
-import PlateView from "./PlateView"
+import PlateView, { type PlateCount } from "./PlateView"
 import AssemblyHint, { redrawnSiblings } from "./AssemblyHint"
 import Slice from "./Slice"
 import FitTest from "./FitTest"
@@ -346,11 +346,14 @@ export default function PartView({
   const buildKey = parts.map((p) => `${p.id}:${p.build?.finished_at ?? ""}:${p.revision ?? ""}`).join("|")
   // What the plate last came to, for the strip: a count of plates, or that it does not
   // fit yet. Only known once laid out, and cleared when anything rebuilds.
-  const [plateLaid, setPlateLaid] = useState<{ plates: number; hanging: number } | null>(null)
+  const [plateLaid, setPlateLaid] = useState<PlateCount | null>(null)
   useEffect(() => setPlateLaid(null), [projectId, buildKey])
   const plateNote = !plateLaid
     ? null
-    : plateLaid.hanging > 0
+    : plateLaid.arranges && plateLaid.plates > 0
+      ? // The slicer packs the set itself, so the rows' count is the most it takes.
+        { text: `up to ${Math.max(plateLaid.plates, plateLaid.needed)} ${Math.max(plateLaid.plates, plateLaid.needed) === 1 ? "plate" : "plates"}`, warn: false }
+      : plateLaid.hanging > 0
       ? { text: "Does not fit", warn: true }
       : plateLaid.plates === 0
         ? { text: "Nothing on it", warn: false }

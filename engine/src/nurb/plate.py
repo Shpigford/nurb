@@ -77,7 +77,7 @@ def change(conn, project_id, parts=None, split=None):
     db.set_plate(conn, project_id, settings)
 
 
-EMPTY = {"bed": None, "needed": 0, "too_big": [], "broken": [], "pieces": {}, "plates": []}
+EMPTY = {"bed": None, "arranger": None, "needed": 0, "too_big": [], "broken": [], "pieces": {}, "plates": []}
 
 # One layout at a time runs off the caller's thread, so a caller with a deadline (an
 # agent's tool call) can stop waiting without stopping the layout. The worker keeps
@@ -108,6 +108,7 @@ def summary(read, laid):
     broken = {b["name"]: b["error"] for b in laid["broken"]}
     return {
         "bed": laid["bed"],
+        "arranger": laid["arranger"],
         "split": settings["split"],
         "needed": laid["needed"],
         "items": [

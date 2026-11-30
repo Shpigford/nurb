@@ -24,6 +24,7 @@ const item = (name: string, count = 1) => ({ part_id: `part-${name}`, name, coun
 // Six bins on a bed that holds four: one plate, two of them past its edge.
 const overflowing: PlateLayout = {
   bed: [100, 100],
+  arranger: null,
   split: false,
   needed: 2,
   items: [item("bin", 6), { ...item("lid"), on: false }],
@@ -151,6 +152,30 @@ describe("the print plate", () => {
     const agentSet = { ...shelf, plate: { parts: { "part-bin": { count: 6 } }, split: false } }
     rerender(<PartView project={agentSet} partName={null} onSelectPart={() => {}} />)
     await waitFor(() => expect(reads).toBe(2))
+  })
+
+  it("hands the whole set to a slicer that arranges it, hanging pieces and all", async () => {
+    const asked: string[] = []
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/printers")) {
+        return new Response(JSON.stringify({ printers: [], catalogue: [], slicers: [], opener: { name: "BambuStudio", path: "/Applications/BambuStudio.app" } }))
+      }
+      if (url === "/api/projects/p1/plate/export") {
+        asked.push(String(init?.body))
+        return new Response("3mf", { headers: { "Content-Disposition": 'attachment; filename="shelf.3mf"', "X-Nurb-Print-Settings": "6 parts, arranged onto 2 plates" } })
+      }
+      return new Response(JSON.stringify({ ...overflowing, arranger: "BambuStudio" }))
+    })
+    const opened = vi.fn(async () => {})
+    render(<PartView project={shelf} partName={null} onSelectPart={() => {}} onOpenInSlicer={opened} />)
+    await openPlate()
+    const open = await screen.findByRole("button", { name: "Open in Bambu Studio" })
+    // Export still waits for a choice; the slicer does not.
+    expect(screen.getByRole("button", { name: "Export 3MF" })).toBeDisabled()
+    expect(screen.getByText(/up to 2 plates/)).toBeInTheDocument()
+    fireEvent.click(open)
+    await waitFor(() => expect(opened).toHaveBeenCalledWith("shelf.3mf", expect.anything(), "BambuStudio"))
+    expect(asked).toEqual([JSON.stringify({ plate: "all" })])
   })
 
   it("changes a count and leaves a part off from its row", async () => {

@@ -2215,8 +2215,8 @@ def _routes(conn, lock, server, token, pid):
         sent = await body_of(request)
         project_id = request.path_params["project_id"]
         index = sent.get("plate", 0)
-        if not isinstance(index, int) or isinstance(index, bool):
-            raise _Refused(400, "plate must be the plate's number, counting from 0")
+        if index != "all" and (not isinstance(index, int) or isinstance(index, bool)):
+            raise _Refused(400, 'plate must be the plate\'s number, counting from 0, or "all" for the slicer to arrange')
 
         def read(conn):
             return (*plate.inputs(conn, project_id), db.get_project(conn, project_id)["name"])
@@ -2228,7 +2228,7 @@ def _routes(conn, lock, server, token, pid):
         if not chosen:
             raise _Refused(409, "Nothing is on the plate yet. Put a part on it first.")
         stem = db.part_name_from(project_name) or "plate"
-        name = f"{stem}_plate_{index + 1}" if settings["split"] else stem
+        name = f"{stem}_plate_{index + 1}" if settings["split"] and index != "all" else stem
         try:
             body, filename, note = await anyio.to_thread.run_sync(
                 lambda: engine_run.plate_geometry(

@@ -1,9 +1,12 @@
 import clsx from "clsx"
 import { useCallback, useEffect, useState } from "react"
 import { Button, EmptyProject, Icon, PanelStrip, StageColumn, ViewerIsland } from "@nurb/ui"
-import { absolute, exportPlate, fetchPlate, setPlate, type Part, type PlateItem, type PlateLayout } from "./api"
+import { absolute, exportPlate, fetchPlate, setPlate, slicerName, type Part, type PlateItem, type PlateLayout } from "./api"
 import { activity } from "./activity"
 import { priced, printTime, spokenName } from "./cards"
+
+/** What a layout came to, for the breadcrumb's count. */
+export type PlateCount = { plates: number; hanging: number; needed: number; arranges: boolean }
 
 /** How many pieces hang off the bed: none once the set is split across plates. */
 const hangingOff = (laid: PlateLayout | null) =>
@@ -31,8 +34,8 @@ export default function PlateView({
   save: (filename: string, blob: Blob) => Promise<string | void>
   slicer: { name: string; app: string } | null
   onOpenInSlicer?: (filename: string, blob: Blob, app: string) => Promise<void>
-  /** Told each layout, so the strip can say how many plates it came to. */
-  onLayout?: (laid: { plates: number; hanging: number }) => void
+  /** Told each layout, so the breadcrumb can say how many plates it came to. */
+  onLayout?: (laid: PlateCount) => void
 }) {
   const [layout, setLayout] = useState<PlateLayout | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -41,10 +44,15 @@ export default function PlateView({
   const busy = pending > 0
   const [shown, setShown] = useState(0)
 
+  // The slicer the plates open in can take the whole set and pack it onto its own
+  // plates, tighter than rows, so the count on screen is the most it will take.
+  const arrangesIn = (laid: PlateLayout | null) =>
+    Boolean(slicer && laid?.arranger && slicerName(laid.arranger) === slicer.name)
+
   const apply = (laid: PlateLayout) => {
     setLayout(laid)
     setError(null)
-    onLayout?.({ plates: laid.plates.length, hanging: hangingOff(laid) })
+    onLayout?.({ plates: laid.plates.length, hanging: hangingOff(laid), needed: laid.needed, arranges: arrangesIn(laid) })
   }
 
   useEffect(() => {
@@ -94,8 +102,8 @@ export default function PlateView({
     change({ parts: keep })
   }
 
-  const exportOne = async (index: number, open: boolean) => {
-    const label = plates.length > 1 ? `plate ${index + 1}` : "the plate"
+  const exportOne = async (index: number | "all", open: boolean) => {
+    const label = index === "all" ? "the plate" : plates.length > 1 ? `plate ${index + 1}` : "the plate"
     const id = `plate-${projectId}-${index}-${Date.now()}`
     const title = open && slicer ? `Opening ${label} in ${slicer.name}` : `Exporting ${label}`
     activity({ id, title, tone: "working" })
@@ -119,6 +127,7 @@ export default function PlateView({
   }
 
   const blocked = busy || hanging > 0 || plates.length === 0
+  const arranges = arrangesIn(layout)
   const bed = layout?.bed
 
   return (
@@ -212,13 +221,24 @@ export default function PlateView({
               {plates.length > 1 ? `Export ${plates.length} plates` : "Export 3MF"}
             </Button>
             {slicer && onOpenInSlicer ? (
-              <Button variant="outline" size="md" disabled={blocked} onClick={() => void exportOne(at, true)}>
-                {plates.length > 1 ? `Open plate ${at + 1} in ${slicer.name}` : `Open in ${slicer.name}`}
-              </Button>
+              arranges ? (
+                // The whole set, hanging pieces too: the slicer finds them room.
+                <Button variant="outline" size="md" disabled={busy || plates.length === 0} onClick={() => void exportOne("all", true)}>
+                  {`Open in ${slicer.name}`}
+                </Button>
+              ) : (
+                <Button variant="outline" size="md" disabled={blocked} onClick={() => void exportOne(at, true)}>
+                  {plates.length > 1 ? `Open plate ${at + 1} in ${slicer.name}` : `Open in ${slicer.name}`}
+                </Button>
+              )
             ) : null}
           </div>
           <p className="mono-caption text-muted">
-            {plates.length > 1 ? `${folder}, one 3MF per plate.` : `${folder} on one plate.`}
+            {arranges && slicer
+              ? `${slicer.name} arranges the whole set onto its own plates, often fewer.`
+              : plates.length > 1
+                ? `${folder}, one 3MF per plate.`
+                : `${folder} on one plate.`}
           </p>
         </div>
       </aside>
