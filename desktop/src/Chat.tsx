@@ -1668,7 +1668,7 @@ function Chat({
                         ? "Restoring conversation…"
                         : `Starting ${label}…`
                       : aboutProject && onStage
-                          ? `Change ${parts?.find((p) => p.name === onStage)?.title ?? onStage}, or anything in ${spoken}…`
+                          ? `Change ${parts?.find((p) => p.name === onStage)?.title ?? titleCase(onStage)}, or anything in ${spoken}…`
                           : `Describe or change ${spoken}…`
               }
               rows={2}

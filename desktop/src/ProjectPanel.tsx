@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import {
   Button,
   FloatingHeader,
+  HeaderCell,
   HeaderDivider,
   HeaderStack,
   Icon,
   PanelStrip,
   ParamSlider,
   Stage,
+  Lockup,
 } from "@nurb/ui";
 import { useLive } from "@nurb/workbench/live";
 import { getSystem, setMeasurement, setSetting, type ProjectSystem } from "@nurb/workbench/api";

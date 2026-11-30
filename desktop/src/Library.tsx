@@ -11,6 +11,7 @@ import {
   ease,
   EmptyShelf,
   FloatingHeader,
+  HeaderCell,
   HeaderDivider,
   Icon,
   IconButton,
@@ -23,6 +24,7 @@ import {
   Stage,
   StageColumn,
   type MenuItem,
+  Lockup,
 } from "@nurb/ui";
 import {
   deletePart,
@@ -584,7 +586,7 @@ export default function Library({
               <div className="flex shrink-0 items-center gap-3 pr-4 pb-1">
                 <h1 className="min-w-0 truncate text-[20px] leading-7 font-semibold tracking-[-0.01em] text-ink">{selected.name}</h1>
                 <span className="flex-1" />
-                <Button variant="accent" size="md" icon="folder" onClick={() => onOpenPart(selected.id, null)}>
+                <Button size="md" icon="folder" onClick={() => onOpenPart(selected.id, null)}>
                   Open project
                 </Button>
               </div>

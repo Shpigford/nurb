@@ -4,6 +4,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   Button,
   FloatingHeader,
+  HeaderCell,
   HeaderDivider,
   HeaderStack,
   Icon,
@@ -20,6 +21,7 @@ import {
   setSoundVolume,
   setThemeChoice,
   type ThemeChoice,
+  Lockup,
 } from "@nurb/ui";
 import {
   addPrinter,

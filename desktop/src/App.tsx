@@ -1046,7 +1046,10 @@ function App() {
       tabs={tabViews}
       active={screen === "workspace" ? tabs.active : null}
       onLibrary={() => setScreen("library")}
-      onSelect={(index) => showTabs({ ...tabs, active: index })}
+      onSelect={(index) =>
+        // A project's tab clicked again goes back to its overview, as the breadcrumb's first step did.
+        index === tabs.active && tabViews[index]?.folder ? setPartName(null) : showTabs({ ...tabs, active: index })
+      }
       onClose={closeTabAt}
       onNewPart={() => void newPart(openFolder)}
       onRename={(index, name) => {

@@ -22,6 +22,7 @@ export default function ProjectNav({
   onSettings,
   added,
   onMenuOpen,
+  showProject = true,
 }: {
   project: string
   /** The parts the project lists: a part inside an assembly is reached from the assembly. */
@@ -37,6 +38,8 @@ export default function ProjectNav({
   /** A part arrived since the menu was last opened: the agent added one. */
   added?: boolean
   onMenuOpen?: () => void
+  /** False where the host's own tab already names the project, so only the second step shows. */
+  showProject?: boolean
 }) {
   const [renaming, setRenaming] = useState(false)
   const current = view.kind === "part" ? parts.find((p) => p.name === view.name) : undefined
@@ -60,22 +63,26 @@ export default function ProjectNav({
   const here = view.kind === "overview"
   return (
     <>
-      <HeaderStack
-        label="PROJECT"
-        value={
-          <button
-            type="button"
-            title={here ? undefined : `Back to ${project}`}
-            aria-current={here ? "page" : undefined}
-            onClick={() => onView({ kind: "overview" })}
-            className="chrome -mx-1 flex max-w-[220px] items-center gap-1.5 rounded-[2px] px-1 text-ink-soft transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
-          >
-            <Icon name="folder" />
-            <span className="truncate">{project}</span>
-          </button>
-        }
-      />
-      <span aria-hidden="true" className="mono-value self-center text-faint">/</span>
+      {showProject ? (
+        <>
+          <HeaderStack
+            label="PROJECT"
+            value={
+              <button
+                type="button"
+                title={here ? undefined : `Back to ${project}`}
+                aria-current={here ? "page" : undefined}
+                onClick={() => onView({ kind: "overview" })}
+                className="chrome -mx-1 flex max-w-[220px] items-center gap-1.5 rounded-[2px] px-1 text-ink-soft transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                <Icon name="folder" />
+                <span className="truncate">{project}</span>
+              </button>
+            }
+          />
+          <span aria-hidden="true" className="mono-value self-center text-faint">/</span>
+        </>
+      ) : null}
       {/* The whole step is the menu's button: what is on screen, and everything else. */}
       {renaming && current ? (
         <HeaderStack

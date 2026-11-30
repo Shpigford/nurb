@@ -197,7 +197,6 @@ export default function PartView({
   onOpenInSlicer,
   onCopyText,
   onOpenLink,
-  brand = true,
 }: {
   project: Project | null
   /** A project is chosen and its read has not landed, which a running build can hold up. */
@@ -248,8 +247,6 @@ export default function PartView({
   /** The desktop's clipboard and browser; a page in a browser uses its own. */
   onCopyText?: (text: string) => Promise<void>
   onOpenLink?: (url: string) => void
-  /** The logo at the head of the header. The desktop draws it once, in its tab bar. */
-  brand?: boolean
 }) {
   const projectId = project?.id ?? null
   const [localChatHidden, setLocalChatHidden] = useState(conversationHidden)
@@ -780,58 +777,65 @@ export default function PartView({
       }
       cells={
         <>
-          {/* Inside a project the breadcrumb is how to move about it. */}
+          {/* The desktop's tabs come first and name what is open. */}
           {header?.nav}
+          {/* Inside a project the breadcrumb is how to move about it. */}
           {inFolder && project && onSelectPart && (part || folderBoard) ? (
-            <ProjectNav
-              project={project.name}
-              parts={menuParts}
-              view={folderView}
-              onView={showFolderView}
-              onRename={
-                part
-                  ? (name) =>
-                      renamePart(part.id, name)
-                        .then((renamed) => onPartRenamed?.(renamed.was, renamed.name))
-                        .catch((e) => setStageError(e instanceof Error ? e.message : String(e)))
-                  : undefined
-              }
-              plate={plateNote}
-              onNewPart={onNewPart}
-              onSettings={onOpenProject}
-              added={partAdded}
-              onMenuOpen={() => setSeenParts({ id: project.id, ids: new Set(parts.map((p) => p.id)) })}
-            />
+            <>
+              <ProjectNav
+                project={project.name}
+                parts={menuParts}
+                view={folderView}
+                onView={showFolderView}
+                onRename={
+                  part
+                    ? (name) =>
+                        renamePart(part.id, name)
+                          .then((renamed) => onPartRenamed?.(renamed.was, renamed.name))
+                          .catch((e) => setStageError(e instanceof Error ? e.message : String(e)))
+                    : undefined
+                }
+                plate={plateNote}
+                onNewPart={onNewPart}
+                onSettings={onOpenProject}
+                added={partAdded}
+                onMenuOpen={() => setSeenParts({ id: project.id, ids: new Set(parts.map((p) => p.id)) })}
+                showProject={!header?.nav}
+              />
+              <HeaderDivider />
+            </>
           ) : header?.nav ? null : (
-          /* The part is the unit, so it is what the header names. A part that has
-           * no source yet wears its container's placeholder name until it has one. */
-          <HeaderStack
-            label={folderBoard ? (plateOpen ? "VIEW" : "PROJECT") : "PART"}
-            value={
-              folderBoard && project ? (
-                plateOpen ? "Print plate" : project.name
-              ) : part ? (
-                <PartName
-                  name={part.title ?? part.name}
-                  onRename={(name) =>
-                    renamePart(part.id, name)
-                      .then((renamed) => onPartRenamed?.(renamed.was, renamed.name))
-                      .catch((e) => setStageError(e instanceof Error ? e.message : String(e)))
-                  }
-                />
-              ) : project && !project.folder ? (
-                project.name
-              ) : project ? (
-                "New part"
-              ) : opening ? (
-                "Opening part"
-              ) : (
-                "No part yet"
-              )
-            }
-          />
+            <>
+              {/* The part is the unit, so it is what the header names. A part that has
+               * no source yet wears its container's placeholder name until it has one. */}
+              <HeaderStack
+                label={folderBoard ? (plateOpen ? "VIEW" : "PROJECT") : "PART"}
+                value={
+                  folderBoard && project ? (
+                    plateOpen ? "Print plate" : project.name
+                  ) : part ? (
+                    <PartName
+                      name={part.title ?? part.name}
+                      onRename={(name) =>
+                        renamePart(part.id, name)
+                          .then((renamed) => onPartRenamed?.(renamed.was, renamed.name))
+                          .catch((e) => setStageError(e instanceof Error ? e.message : String(e)))
+                      }
+                    />
+                  ) : project && !project.folder ? (
+                    project.name
+                  ) : project ? (
+                    "New part"
+                  ) : opening ? (
+                    "Opening part"
+                  ) : (
+                    "No part yet"
+                  )
+                }
+              />
+              <HeaderDivider />
+            </>
           )}
-          <HeaderDivider />
           {header?.start ? (
             <>
               {header.start}
