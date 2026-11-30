@@ -201,7 +201,11 @@ fn write_pasted_image(mime: Option<&str>, bytes: &[u8]) -> Result<PathBuf, Strin
 fn test_hook(app: AppHandle) {
     use std::io::Read;
     std::thread::spawn(move || {
-        let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", 7399)) else {
+        // NURB_TEST_HOOK_PORT lets a second debug app, from another worktree, take
+        // its own port instead of silently losing 7399 to the first.
+        let port = std::env::var("NURB_TEST_HOOK_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(7399u16);
+        let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", port)) else {
+            eprintln!("test hook: 127.0.0.1:{port} is taken, so this app has no hook; set NURB_TEST_HOOK_PORT");
             return;
         };
         for stream in listener.incoming().flatten() {
@@ -243,6 +247,17 @@ fn test_hook(app: AppHandle) {
                     match app.get_webview_window("main") {
                         Some(window) => window.eval(&wrapped).map_err(Into::into),
                         None => Ok(()),
+                    }
+                } else if let Some(size) = text.strip_prefix("size:") {
+                    // "size:1440x900" sets the window's logical size, for screenshots
+                    // at the site's frame without touching the saved window state.
+                    use tauri::Manager;
+                    match (size.split_once('x'), app.get_webview_window("main")) {
+                        (Some((w, h)), Some(window)) => match (w.parse::<f64>(), h.parse::<f64>()) {
+                            (Ok(w), Ok(h)) => window.set_size(tauri::LogicalSize::new(w, h)).map_err(Into::into),
+                            _ => Ok(()),
+                        },
+                        _ => Ok(()),
                     }
                 } else if let Some(assignment) = text.strip_prefix("param:") {
                     // "param:<name>=<value>" moves a slider through the range
