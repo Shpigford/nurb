@@ -229,7 +229,6 @@ def _export_in_process(
 
     from build123d import Compound, export_step
 
-    from . import slicing
     from .text import lettering
 
     root, shape, ctx = _solid(
@@ -239,6 +238,14 @@ def _export_in_process(
     # STEP is for CAD and keeps an assembly assembled; the print formats get the parts.
     plate = builder.print_set(shape, ctx.bed) if fmt in ("3mf", "stl") else [shape]
     laid_out = f"{len(plate)} parts laid out to print" if len(plate) > 1 else None
+    off = builder.off_plate(plate, ctx.bed) if len(plate) > 1 else 0
+    # Only a bare file keeps them there: with print settings the slicer arranges the
+    # set onto as many plates as it needs (Bambu Studio, checked with 40 parts on a P1S).
+    spill = (
+        f"{off} {'is' if off == 1 else 'are'} past the edge of the {ctx.bed[0]:g} x {ctx.bed[1]:g}mm plate, "
+        f"so {'it needs' if off == 1 else 'they need'} a second plate"
+        if off else None
+    )
     if fmt == "3mf" or for_slice:
         plate_by_filament, colors = builder.by_filament(plate)
     # One filament slices from the STL. PrusaSlicer is only ever handed the STL, so a
@@ -267,20 +274,14 @@ def _export_in_process(
                     # One filament and no AMS still makes two colors: pause where the
                     # letters start and load the second one.
                     text_note += f" (with one filament, pause at {lettered.swap_mm:g}mm and swap)"
-            kit, why = slicing.kit(root)
-            if kit:
-                # The slicer runs outside the walls, on the file rather than the part's
-                # code, so this hands over what it needs and `export_geometry` runs it.
-                settings, notes = slicing.tuned(plate, ctx)
-                finish = {"kit": kit, "settings": settings, "colors": colors, "notes": notes}
-            else:
-                if "printer.toml" in why:
-                    # The CLI's reason names a file; here the picker is on the page.
-                    why = "choose a printer to embed tuned settings"
-                note = _fallback_note(why, colors)
-            note = ", ".join(n for n in (laid_out, text_note, note) if n)
+            finish, note = _print_finish(root, plate, ctx, colors)
+            note = ", ".join(n for n in (laid_out, None if finish else spill, text_note, note) if n)
         elif fmt == "stl":
             builder.write_stl(plate[0] if len(plate) == 1 else Compound(children=plate), target)
+            # One STL is one mesh to a slicer, which cannot arrange it apart.
+            if spill:
+                spill += "; a 3MF keeps each part separate for the slicer to move"
+            note = ", ".join(n for n in (laid_out, spill) if n) or None
         elif fmt == "step":
             export_step(shape, str(target))
         else:
@@ -288,7 +289,151 @@ def _export_in_process(
         return {"bytes": target.read_bytes(), "filename": target.name, "note": note, "finish": finish, "colors": None}
 
 
-OPS = {"build": _build_in_process, "export": _export_in_process}
+def _print_finish(root, plate, machine, colors):
+    """(finish, note): the print settings to embed in a 3MF of `plate`, or, when the
+    project cannot have them, the note saying why the file is bare."""
+    from . import slicing
+
+    kit, why = slicing.kit(root)
+    if kit:
+        # The slicer runs outside the walls, on the file rather than the part's
+        # code, so this hands over what it needs and `export_geometry` runs it.
+        settings, notes = slicing.tuned(plate, machine)
+        return {"kit": kit, "settings": settings, "colors": colors, "notes": notes}, None
+    if "printer.toml" in why:
+        # The CLI's reason names a file; here the picker is on the page.
+        why = "choose a printer to embed tuned settings"
+    return None, _fallback_note(why, colors)
+
+
+PLATE_TOO_FULL = (
+    "Some parts run past the edge of the plate. Split them onto more plates, or keep "
+    "what fits, and export again."
+)
+
+# Each part as last built for a plate, or why it did not build, so changing how many
+# of each goes on it lays the plate out again without building every part again, and
+# an edit to one part rebuilds that part alone. Bounded, because a plate is a few
+# dozen parts and a long session would otherwise keep every revision of each.
+_plate_shapes = {}
+PLATE_CACHE_LIMIT = 256
+
+
+def _part_digest(root, part_name, part_names):
+    """Everything one part's build reads: the folder's files, less the other parts'
+    sources, except those it places (and those they place) when it is an assembly."""
+    from . import shared
+
+    parts = root / "parts"
+    others = set(part_names)
+    need, todo = set(), [part_name]
+    while todo:
+        name = todo.pop()
+        path = parts / f"{name}.py"
+        if name in need or not path.is_file():
+            continue
+        need.add(name)
+        todo += shared.placed(path.read_text())
+    digest = hashlib.blake2b(digest_size=16)
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or "__pycache__" in path.parts:
+            continue
+        if path.parent == parts and path.suffix == ".py" and path.stem in others and path.stem not in need:
+            continue
+        digest.update(str(path.relative_to(root)).encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def _plate_in_process(
+    scratch_root,
+    items,
+    part_names=(),
+    split=False,
+    fmt="glb",
+    plate=None,
+    name="plate",
+    profile=None,
+    tolerance=0.1,
+    database_path=None,
+    project_id=None,
+):
+    """A folder's print plate. `items` is (part name, how many) for each part on it,
+    and `part_names` every part the folder has, which tells a part's source from a
+    shared file it imports.
+
+    As "glb", every plate with what is on it, for the page to show. As "3mf", the one
+    plate numbered `plate`, as the file to print, which is refused while anything on
+    it hangs off the bed: a slicer opens that as an error.
+    """
+    import tempfile
+
+    root = _root_for(scratch_root, database_path, project_id)
+    machine = checks.printer(root, profile)
+    bed = machine.bed
+    if len(_plate_shapes) > PLATE_CACHE_LIMIT:
+        _plate_shapes.clear()
+    shapes, pieces, too_big, broken = {}, [], [], []
+    for part_name, count in items:
+        key = (str(root), profile, tuple(bed), part_name, _part_digest(root, part_name, part_names))
+        if key not in _plate_shapes:
+            try:
+                _plate_shapes[key] = builder.print_set(_solid(root, part_name, None, profile, None, None)[1], bed)
+            except Exception as exc:
+                _plate_shapes[key] = _last_line(exc)
+        built = _plate_shapes[key]
+        if isinstance(built, str):
+            broken.append({"name": part_name, "error": built})
+            continue
+        shapes[part_name] = built
+        # Splitting onto more plates cannot help a piece bigger than the bed itself;
+        # its own checks already say so, so it stays off, and an assembly with such a
+        # piece stays off whole rather than going on as a partial set.
+        if any(p.bounding_box().size.X > bed[0] + 1e-6 or p.bounding_box().size.Y > bed[1] + 1e-6 for p in built):
+            too_big.append(part_name)
+            continue
+        pieces += [(part_name, p) for _ in range(count) for p in built]
+    laid = builder.plates(pieces, bed, split=split)
+    if fmt == "glb":
+        return {
+            "bed": [bed[0], bed[1]],
+            "too_big": too_big,
+            "broken": broken,
+            # How many plates splitting would take, which the overflow offer names.
+            "needed": len(laid) if split else len(builder.plates(pieces, bed, split=True)),
+            # Pieces per part, so keeping what fits can count whole sets of an assembly.
+            "pieces": {part_name: len(shapes[part_name]) for part_name, _ in items if part_name in shapes},
+            "plates": [
+                {
+                    "pieces": [{"name": k, "on": builder.on_plate(s, bed)} for k, s in placed],
+                    "glb": builder.plate_glb([s for _, s in placed], bed, tolerance) if placed else None,
+                }
+                for placed in laid
+            ],
+        }
+    if plate is None or not 0 <= plate < len(laid) or not laid[plate]:
+        raise ValueError("That plate has nothing on it. Put a part on the plate first.")
+    chosen = [solid for _, solid in laid[plate]]
+    if not all(builder.on_plate(s, bed) for s in chosen):
+        raise ValueError(PLATE_TOO_FULL)
+    for part_name, solid in laid[plate]:
+        solid.label = part_name
+    by_filament, colors = builder.by_filament(chosen)
+    with tempfile.TemporaryDirectory() as scratch:
+        target = pathlib.Path(scratch) / f"{name}.3mf"
+        builder.write_3mf(by_filament, target, colors)
+        finish, note = _print_finish(root, chosen, machine, colors)
+        count = f"{len(chosen)} {'part' if len(chosen) == 1 else 'parts'} on this plate"
+        note = ", ".join(n for n in (count, note) if n)
+        return {"bytes": target.read_bytes(), "filename": target.name, "note": note, "finish": finish, "colors": None}
+
+
+def _last_line(exc):
+    lines = str(exc).strip().splitlines()
+    return lines[-1] if lines else type(exc).__name__
+
+
+OPS = {"build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process}
 
 
 def _worker_main(connection, walls=None):
@@ -451,6 +596,40 @@ def part_identity(conn, part_id):
     row = _part_row(conn, part_id)
     database_path = str(conn.execute("PRAGMA database_list").fetchone()["file"])
     return database_path, row["project_id"], row["name"]
+
+
+def plate_geometry(database_path, project_id, items, part_names, *, split=False, fmt="glb", plate=None, name="plate"):
+    """A folder's print plate, laid out in the worker; see `_plate_in_process`.
+
+    As "3mf", (bytes, filename, note) with print settings embedded when the project can
+    have them. As "glb", the plates for the page. Raises ValueError with a sentence when
+    there is nothing to hand over.
+    """
+    request = {
+        "op": "plate",
+        "scratch_root": None,
+        "database_path": database_path,
+        "project_id": project_id,
+        "items": [list(item) for item in items],
+        "part_names": list(part_names),
+        "split": split,
+        "fmt": fmt,
+        "plate": plate,
+        "name": name,
+    }
+    # Each part on the plate is a build of its own the first time it is laid out.
+    timeout = BUILD_TIMEOUT_SECONDS * max(1, len(items))
+    with _WORKER_LOCK:
+        result = _WORKER.run(request, timeout)
+    if result.get("error"):
+        raise ValueError(result["error"])
+    if fmt == "glb":
+        return result
+    data, note = result["bytes"], result["note"]
+    if result["finish"]:
+        data, said = _with_settings(data, result["filename"], result["finish"], BUILD_TIMEOUT_SECONDS)
+        note = ", ".join(n for n in (note, said) if n)
+    return data, result["filename"], note
 
 
 def export_geometry(

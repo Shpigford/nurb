@@ -69,9 +69,6 @@ import { titleCase } from "./parts";
 // The whole-project conversation rides the per-part plumbing under a name no part
 // file can have. Twins live in App.tsx's mount and acp.rs's context line.
 export const PROJECT_CHAT = "//project";
-// A part being started inside a folder has no name yet. Its turns are stored
-// unnamed and handed to the part once the agent writes it. Twin in acp.rs.
-export const NEW_PART = "//new";
 // The engine's name for a part before the agent names it.
 const DRAFT_NAME = /^new_part(_\d+)?$/;
 
@@ -382,6 +379,8 @@ function Chat({
   parts,
   onStage,
   onOpenPart,
+  newPart,
+  onPartStarted,
 }: {
   path: string;
   // The project's own transcript, which outlives any one conversation. Hidden
@@ -423,6 +422,9 @@ function Chat({
   // The part on screen, which needs no card: a one-part project talks in its project column.
   onStage?: string | null;
   onOpenPart?: (name: string) => void;
+  // The person asked for a new part in this project: the next send starts its row.
+  newPart?: boolean;
+  onPartStarted?: (name: string) => void;
 }) {
   const label = AGENT_LABEL[agent] ?? agent;
   // Known signed out, not merely unknown: an unknown status stays quiet.
@@ -430,9 +432,8 @@ function Chat({
   // The sentinel never reaches copy: everywhere the column says its name, it
   // says the name the owner gave it.
   const isProject = part === PROJECT_CHAT;
-  const isNew = part === NEW_PART;
   // The transcript names a part only once it exists.
-  const stamp = isProject || isNew ? null : part;
+  const stamp = isProject ? null : part;
   // A rename can land mid-turn, and the session's event handler outlives the render
   // that made it, so a reply reads the name at the moment it arrives.
   const stampRef = useRef(stamp);
@@ -444,6 +445,13 @@ function Chat({
   // later, and a second send before it does must not start another.
   const startedRef = useRef(false);
   const aboutProject = wholeProject ?? isProject;
+  // A folder's conversation covers all its parts, so the agent is told which one the
+  // person is looking at whenever that changes, and once at the start of a session.
+  const onStageRef = useRef(onStage ?? null);
+  onStageRef.current = onStage ?? null;
+  const newPartRef = useRef(Boolean(newPart));
+  newPartRef.current = Boolean(newPart);
+  const toldStage = useRef<string | null | undefined>(undefined);
   const spoken = subject ?? (isProject ? "this project" : part);
   // Claude runs through the app's own driver, which stores the conversation in
   // the project rather than replaying one of its own.
@@ -968,7 +976,9 @@ function Chat({
           unsent = true;
           return;
         }
-        const starting = (isNew || (isProject && !aboutProject)) && !startedRef.current;
+        // A new part in a project is started by the send that describes it.
+        const asNew = newPartRef.current;
+        const starting = (asNew || (isProject && !aboutProject)) && !startedRef.current;
         let started: string | null = null;
         let drafted = false;
         let turnId: string | null = null;
@@ -981,7 +991,7 @@ function Chat({
             stamp,
             files.length ? files.map(basename) : undefined,
             sentThumbnails,
-            isNew && starting,
+            asNew,
           );
           started = said.part ?? null;
           drafted = said.drafted;
@@ -989,11 +999,14 @@ function Chat({
           stored = true;
         } else if (starting) {
           // This agent keeps its own transcript, so the part is started on its own.
-          const draft = await startPart(projectId, text, isNew);
+          const draft = await startPart(projectId, text, asNew);
           ({ part: started, drafted } = draft);
           originId = draft.part_id ?? originId;
         }
-        if (starting) startedRef.current = true;
+        // A project's conversation goes on after its new part starts, so only a part's own
+        // first prompt is a one-off.
+        if (starting && !asNew) startedRef.current = true;
+        if (asNew && started) onPartStarted?.(started);
         if (drafted && text) {
           // A short name from the same agent, while the real turn thinks. Best effort:
           // without one the card keeps the prompt's opening words.
@@ -1009,16 +1022,26 @@ function Chat({
         const renamed =
           isClaude &&
           promptedPartRef.current !== part &&
-          promptedPartRef.current !== NEW_PART &&
           !DRAFT_NAME.test(promptedPartRef.current);
         promptedPartRef.current = part;
+        const looking = asNew ? started : onStageRef.current;
+        const stageNote =
+          asNew && started
+            ? `(This starts a new part in the project, filed as "${started}". Write it as that part.)`
+            : wholeProject && toldStage.current !== looking
+            ? looking
+              ? `(On screen: the "${looking}" part.)`
+              : "(On screen: the whole project, no one part.)"
+            : null;
+        toldStage.current = wholeProject ? looking : undefined;
+        const notes = [renamed ? `(This part is now called "${part}". Use that name from here on.)` : null, stageNote].filter(Boolean);
         await invoke<string>("send_prompt", {
           sessionId: session,
           // For the agent only: the transcript already holds what the person typed.
-          text: renamed ? `${text}\n\n(This part is now called "${part}". Use that name from here on.)` : text,
+          text: notes.length ? `${text}\n\n${notes.join("\n")}` : text,
           // Claude's part rides in its system prompt, and this only says where the
           // session is filed: under the new part's row once the first prompt made one.
-          part: (isClaude && isNew && started) || part || null,
+          part: part || null,
           attachments: files,
         });
         completed = true;
@@ -1451,7 +1474,7 @@ function Chat({
   // the agent referred to without writing.
   const offered = (parts ?? []).filter((p) => p.name !== part && p.name !== onStage);
   const cardsAt = new Map<number, string[]>();
-  if (onOpenPart && !isNew && offered.length > 0) {
+  if (onOpenPart && offered.length > 0) {
     const last = new Map<string, number>();
     const written = new Map<string, number>();
     const names = new Map(offered.map((p) => [p.id, p.name]));
@@ -1659,9 +1682,11 @@ function Chat({
                       ? restoringRef.current
                         ? "Restoring conversation…"
                         : `Starting ${label}…`
-                      : isNew
-                        ? "Describe the new part…"
-                        : `Describe or change ${spoken}…`
+                      : newPart
+                        ? `Describe the new part for ${spoken}…`
+                        : aboutProject && onStage
+                          ? `Change ${parts?.find((p) => p.name === onStage)?.title ?? titleCase(onStage)}, or anything in ${spoken}…`
+                          : `Describe or change ${spoken}…`
               }
               rows={2}
               disabled={starting}
@@ -1708,9 +1733,7 @@ function Chat({
       <div ref={scrollRef} className="flex flex-col gap-4 px-4 pt-3.5 pb-3">
         {!said && !busy && (
           <p className="text-chat text-muted">
-            {isNew
-              ? `Describe the new part for ${spoken}, and ${label} will model it here. It can use the sizes the other parts in ${spoken} share.`
-              : aboutProject
+            {aboutProject
               ? `This conversation covers every part in ${spoken}. Ask ${label} for a new part, or for a change they should all share.`
               : `You're chatting with ${spoken}. Describe it or ask for changes, and ${label} will model it in the viewer.`}
           </p>

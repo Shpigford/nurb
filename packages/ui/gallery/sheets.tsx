@@ -23,6 +23,7 @@ import {
   ParamsPanel,
   RailDisclosure,
   PartCard,
+  ProjectCard,
   SpecCard,
   Stage,
   StageColumn,
@@ -218,10 +219,23 @@ function LibrarySheet({ desktop = false, update = false }: { desktop?: boolean; 
           <p className="mono-label text-on-stage-muted">12 parts · Bench shelf</p>
           <p className="mono-caption text-on-stage-muted [letter-spacing:0.11em]">Sort ▾ last built</p>
         </div>
-        <div className="grid min-h-0 grid-cols-4 gap-3 overflow-hidden">
-          {libraryParts.map((part) => (
+        <div className="grid min-h-0 grid-cols-4 gap-3 overflow-hidden pt-2">
+          {/* A project is one card for its parts, among the parts that stand alone. */}
+          <ProjectCard
+            project={{ id: "bench", name: "Bench shelf", parts: 4, builtAt: libraryParts[0].builtAt, designing: true, pictures: libraryParts.slice(3, 7) }}
+            onOpen={noop}
+          />
+          {libraryParts.slice(0, 3).map((part) => (
             <PartCard key={part.id} part={part} onOpen={noop} />
           ))}
+          <ProjectCard
+            project={{ id: "notch", name: "Notch", parts: 13, builtAt: libraryParts[3].builtAt, pictures: libraryParts.slice(7, 10) }}
+            onOpen={noop}
+          />
+          {libraryParts.slice(10).map((part) => (
+            <PartCard key={part.id} part={part} onOpen={noop} />
+          ))}
+          <ProjectCard project={{ id: "empty", name: "Desk set", parts: 0, pictures: [] }} onOpen={noop} />
         </div>
       </main>
     </>,

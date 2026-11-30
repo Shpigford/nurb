@@ -6,10 +6,10 @@ import {
   HeaderDivider,
   HeaderStack,
   Icon,
-  Lockup,
   PanelStrip,
   ParamSlider,
   Stage,
+  Lockup,
 } from "@nurb/ui";
 import { useLive } from "@nurb/workbench/live";
 import { getSystem, setMeasurement, setSetting, type ProjectSystem } from "@nurb/workbench/api";

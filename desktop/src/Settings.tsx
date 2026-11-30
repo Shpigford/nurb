@@ -9,7 +9,6 @@ import {
   HeaderStack,
   Icon,
   LoadingButton,
-  Lockup,
   PanelStrip,
   Stage,
   AddPrinterDialog,
@@ -22,6 +21,7 @@ import {
   setSoundVolume,
   setThemeChoice,
   type ThemeChoice,
+  Lockup,
 } from "@nurb/ui";
 import {
   addPrinter,

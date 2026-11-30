@@ -7,6 +7,8 @@ export type TabView = {
   label: string;
   // The part exists, so its name can change.
   renamable: boolean;
+  // A project's tab, which holds all its parts and shows whichever is on screen.
+  folder: boolean;
   // The part's last render, or null until it has one.
   thumbnail: string | null;
   // A turn is running in this part's conversation.
@@ -30,8 +32,8 @@ export type HeaderTabsProps = {
 const Rule = () => <span className="absolute inset-x-0 bottom-0 h-0.5 bg-accent" />;
 
 /**
- * The open parts as cells of the floating header: the library, one cell per part,
- * then a new part. Each cell ends in a divider, like every other header cell. Tabs
+ * What is open, as cells of the floating header: the library, one cell per part on
+ * its own or per project, then a new part. Each cell ends in a divider, like every other header cell. Tabs
  * past the bar's width scroll, and a fade marks each side that has more.
  */
 export default function HeaderTabs({ tabs, active, onLibrary, onSelect, onClose, onNewPart, onRename }: HeaderTabsProps) {
@@ -70,7 +72,7 @@ export default function HeaderTabs({ tabs, active, onLibrary, onSelect, onClose,
       : undefined;
 
   return (
-    <div role="tablist" aria-label="Open parts" className="flex h-full min-w-0 shrink items-stretch">
+    <div role="tablist" aria-label="Open parts and projects" className="flex h-full min-w-0 shrink items-stretch">
       <button
         type="button"
         role="tab"
@@ -124,7 +126,8 @@ export default function HeaderTabs({ tabs, active, onLibrary, onSelect, onClose,
                   role="tab"
                   aria-selected={selected}
                   // The active tab is where the part's name lives, so clicking it renames.
-                  title={selected && tab.renamable ? "Rename this part" : tab.label}
+                  // A project's tab goes back to its overview instead.
+                  title={selected && tab.renamable ? "Rename this part" : selected && tab.folder ? `Overview of ${tab.label}` : tab.label}
                   onClick={() => (selected && tab.renamable ? setRenaming(tab.key) : onSelect(i))}
                   onAuxClick={(e) => {
                     if (e.button === 1) onClose(i);
@@ -143,6 +146,10 @@ export default function HeaderTabs({ tabs, active, onLibrary, onSelect, onClose,
                       alt=""
                       className={clsx("size-5 shrink-0 object-contain", !selected && "opacity-80 group-hover:opacity-100")}
                     />
+                  ) : tab.folder ? (
+                    <span className={clsx("grid size-5 shrink-0 place-items-center", !selected && "opacity-80 group-hover:opacity-100")}>
+                      <Icon name="folder" />
+                    </span>
                   ) : null}
                   <span
                     className={clsx(

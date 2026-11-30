@@ -1,5 +1,4 @@
-import type { Message } from "@nurb/ui";
-import type { ProjectSummary } from "@nurb/workbench/api";
+import type { LibraryPart, ProjectSummary } from "@nurb/workbench/api";
 
 // The part is the unit and the project is a folder. A project the person never
 // named is invisible: it holds one part, and the library shows the part alone.
@@ -48,20 +47,6 @@ export function moveTargets(
     .map((project) => ({ id: project.id, name: project.name, parts: project.parts }));
 }
 
-/**
- * The lines one chat column owns. A folder keeps a conversation per part plus
- * its own, so the rows are filtered; a project holding a single part has one
- * conversation, and every line in it belongs to that part.
- */
-export function messagesForPart(
-  messages: Message[],
-  part: string | null,
-  folder: boolean,
-): Message[] {
-  if (!folder) return messages;
-  return messages.filter((message) => (message.part ?? null) === part);
-}
-
 export type LibrarySort = "built" | "name";
 
 type Sortable = {
@@ -94,4 +79,35 @@ export function sortParts<T extends Sortable>(parts: T[], sort: LibrarySort): T[
         ? builtAt(b).localeCompare(builtAt(a))
         : cardName(a).localeCompare(cardName(b)),
   );
+}
+
+/** A card in the library's grid: a part, or a project standing for its parts. */
+export type LibraryCard = Sortable &
+  ({ kind: "part"; part: LibraryPart } | { kind: "project"; summary: ProjectSummary; held: LibraryPart[] });
+
+/**
+ * The grid's cards. Given the projects to group, each is one card in place of its
+ * parts, the way an assembly's card stands for its pieces, and sorts by its newest
+ * build so the one being worked on comes first. Without them every part is a card.
+ */
+export function libraryCards(
+  found: LibraryPart[],
+  projects: ProjectSummary[] | null,
+  allParts: LibraryPart[],
+  sort: LibrarySort,
+): LibraryCard[] {
+  const cards: LibraryCard[] = (projects ? found.filter((p) => !p.folder) : found).map((part) => ({
+    kind: "part",
+    part,
+    name: part.name,
+    title: part.title,
+    source: part.source,
+    build: part.build,
+  }));
+  for (const summary of projects ?? []) {
+    const held = sortParts(allParts.filter((p) => p.project_id === summary.id && !p.assembly), "built");
+    const newest = held.map((p) => p.build?.finished_at ?? "").sort().at(-1) || null;
+    cards.push({ kind: "project", summary, held, name: summary.name, title: summary.name, source: "", build: { finished_at: newest } });
+  }
+  return sortParts(cards, sort);
 }

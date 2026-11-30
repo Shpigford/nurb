@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { folderNamed, folders, matchesSearch, messagesForPart, moveTargets, partsIn, sortParts } from "../src/parts.ts";
-import type { Message } from "@nurb/ui";
+import { folderNamed, folders, libraryCards, matchesSearch, moveTargets, partsIn, sortParts } from "../src/parts.ts";
 import type { LibraryPart, ProjectSummary } from "@nurb/workbench/api";
 
 const project = (id: string, name: string, folder: boolean, parts = 1): ProjectSummary => ({
@@ -15,14 +14,6 @@ const project = (id: string, name: string, folder: boolean, parts = 1): ProjectS
 
 const held = (id: string, projectId: string): LibraryPart =>
   ({ id, name: id, project_id: projectId, project_name: projectId, folder: true }) as LibraryPart;
-
-const line = (id: string, part: string | null): Message => ({
-  id,
-  role: "user",
-  content: id,
-  created_at: "2026-09-18T00:00:00Z",
-  part,
-});
 
 test("the rail lists folders and hides the containers", () => {
   const list = [project("a", "Shelf", true, 3), project("b", "bracket", false)];
@@ -68,26 +59,6 @@ test("a folder's cards come from the library, with no project read to wait on", 
   assert.deepEqual(partsIn(library, null), []);
 });
 
-test("a folder keeps one conversation per part and its own", () => {
-  const all = [line("1", null), line("2", "lip"), line("3", "base")];
-  assert.deepEqual(
-    messagesForPart(all, "lip", true).map((m) => m.id),
-    ["2"],
-  );
-  assert.deepEqual(
-    messagesForPart(all, null, true).map((m) => m.id),
-    ["1"],
-  );
-});
-
-test("a project holding one part shows every line", () => {
-  const all = [line("1", null), line("2", "lip")];
-  assert.deepEqual(
-    messagesForPart(all, null, false).map((m) => m.id),
-    ["1", "2"],
-  );
-});
-
 test("the library sorts by newest build, or by the name on the card", () => {
   const parts = [
     { name: "zeta", build: { finished_at: "2026-11-01T10:00:00Z" } },
@@ -107,4 +78,23 @@ test("search matches the name on the card as well as the slug", () => {
   const named = { name: "part_3", title: "Sticker sheet" };
   assert.ok(matchesSearch(named, "sticker"));
   assert.ok(matchesSearch(named, "part_3"));
+});
+
+test("Everything shows a project as one card among the loose parts, newest build first", () => {
+  const built = (id: string, projectId: string, folder: boolean, at: string | null) =>
+    ({ id, name: id, project_id: projectId, project_name: projectId, folder, source: "x", build: at ? { finished_at: at } : null }) as LibraryPart;
+  const all = [
+    built("hook", "c1", false, "2026-11-01T00:00:00Z"),
+    built("bin", "shelf", true, "2026-11-03T00:00:00Z"),
+    built("rail", "shelf", true, "2026-10-01T00:00:00Z"),
+    built("clip", "c2", false, "2026-11-02T00:00:00Z"),
+  ];
+  const shelf = project("shelf", "Shelf", true, 2);
+  const cards = libraryCards(all, [shelf], all, "built");
+  assert.deepEqual(
+    cards.map((c) => (c.kind === "project" ? `project:${c.summary.name}:${c.held.map((p) => p.name)}` : c.part.name)),
+    ["project:Shelf:bin,rail", "clip", "hook"],
+  );
+  // Without projects to group, as inside one or while searching, every part is a card.
+  assert.deepEqual(libraryCards(all, null, all, "built").map((c) => c.kind), ["part", "part", "part", "part"]);
 });

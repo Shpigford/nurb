@@ -1,0 +1,150 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import PartView from "./PartView"
+import ProjectNav from "./ProjectNav"
+import type { PlateLayout } from "./api"
+import { part, project } from "./fixtures"
+
+vi.mock("@nurb/ui", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@nurb/ui")>()
+  return {
+    ...actual,
+    ViewerIsland: ({ glbUrl, bed }: { glbUrl: string; bed?: [number, number] | null }) => (
+      <div data-testid="viewer" data-glb={glbUrl} data-bed={bed ? bed.join("x") : ""} />
+    ),
+  }
+})
+
+const bin = { ...part("bin", "/glb/bin.glb"), id: "part-bin" }
+const lid = { ...part("lid", "/glb/lid.glb"), id: "part-lid" }
+const shelf = project("p1", "Shelf", [bin, lid])
+
+const item = (name: string, count = 1) => ({ part_id: `part-${name}`, name, count, on: true, pieces: 1, too_big: false, error: null })
+
+// Six bins on a bed that holds four: one plate, two of them past its edge.
+const overflowing: PlateLayout = {
+  bed: [100, 100],
+  split: false,
+  needed: 2,
+  items: [item("bin", 6), { ...item("lid"), on: false }],
+  plates: [
+    {
+      pieces: [...Array(4).fill({ name: "bin", on: true }), { name: "bin", on: false }, { name: "bin", on: false }],
+      glb_url: "/api/projects/p1/plate/0.glb?v=1",
+    },
+  ],
+}
+const split: PlateLayout = {
+  ...overflowing,
+  split: true,
+  plates: [
+    { pieces: Array(4).fill({ name: "bin", on: true }), glb_url: "/api/projects/p1/plate/0.glb?v=2" },
+    { pieces: Array(2).fill({ name: "bin", on: true }), glb_url: "/api/projects/p1/plate/1.glb?v=2" },
+  ],
+}
+
+let posted: Record<string, unknown>[] = []
+
+beforeEach(() => {
+  posted = []
+  const values = new Map<string, string>()
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  })
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url === "/api/projects/p1/plate" && init?.method === "POST") {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>
+      posted.push(body)
+      return new Response(JSON.stringify(body.split ? split : overflowing))
+    }
+    if (url === "/api/projects/p1/plate") return new Response(JSON.stringify(overflowing))
+    return new Response("{}", { status: 404 })
+  })
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+describe("a folder", () => {
+  it("opens on its overview, and a card opens that part", () => {
+    const onSelectPart = vi.fn()
+    render(<PartView project={shelf} partName={null} onSelectPart={onSelectPart} />)
+    expect(screen.queryByTestId("viewer")).toBeNull()
+    expect(screen.getByRole("heading", { name: "Shelf" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Open Lid" }))
+    expect(onSelectPart).toHaveBeenCalledWith("lid")
+  })
+
+  it("moves about the project from the header's menu", async () => {
+    const onSelectPart = vi.fn()
+    render(<PartView project={shelf} partName="bin" onSelectPart={onSelectPart} />)
+    fireEvent.click(screen.getByRole("button", { name: "Everything in Shelf" }))
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Lid" }))
+    expect(onSelectPart).toHaveBeenLastCalledWith("lid")
+  })
+
+  it("renames the part from the header's menu", async () => {
+    const onRename = vi.fn()
+    render(<ProjectNav project="Shelf" parts={shelf.parts} view={{ kind: "part", name: "bin" }} onView={() => {}} onRename={onRename} />)
+    fireEvent.click(screen.getByRole("button", { name: "Everything in Shelf" }))
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Rename part…" }))
+    const field = await screen.findByRole("textbox", { name: "Rename Bin" })
+    fireEvent.change(field, { target: { value: "Tray" } })
+    fireEvent.keyDown(field, { key: "Enter" })
+    expect(onRename).toHaveBeenCalledWith("Tray")
+  })
+
+  it("names the project in the header, and the name goes back to it", () => {
+    const onSelectPart = vi.fn()
+    render(<PartView project={shelf} partName="bin" onSelectPart={onSelectPart} />)
+    fireEvent.click(screen.getByRole("button", { name: "Shelf" }))
+    expect(onSelectPart).toHaveBeenCalledWith(null)
+  })
+
+  it("a part on its own still opens on the part", () => {
+    render(<PartView project={{ ...shelf, folder: false, parts: [bin] }} partName={null} onSelectPart={() => {}} />)
+    expect(screen.getByTestId("viewer")).toHaveAttribute("data-glb", expect.stringContaining("/glb/bin.glb"))
+    expect(screen.queryByRole("navigation", { name: "Parts in Shelf" })).toBeNull()
+  })
+})
+
+// The print plate is one pick in the header's menu.
+async function openPlate() {
+  fireEvent.click(screen.getByRole("button", { name: "Everything in Shelf" }))
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /Print plate/ }))
+}
+
+describe("the print plate", () => {
+  it("says what hangs off and holds the export until the set is split or trimmed", async () => {
+    render(<PartView project={shelf} partName={null} onSelectPart={() => {}} />)
+    await openPlate()
+    expect(await screen.findByText("2 pieces sit")).toBeInTheDocument()
+    expect(screen.getByTestId("viewer")).toHaveAttribute("data-bed", "100x100")
+    expect(screen.getByRole("button", { name: "Export 3MF" })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Split onto 2 plates" }))
+    await waitFor(() => expect(posted).toEqual([{ split: true }]))
+    expect(await screen.findByRole("tab", { name: "Plate 2" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Export 2 plates" })).toBeEnabled()
+    fireEvent.click(screen.getByRole("tab", { name: "Plate 2" }))
+    expect(screen.getByTestId("viewer")).toHaveAttribute("data-glb", expect.stringContaining("/plate/1.glb"))
+  })
+
+  it("keeps what fits by counting the pieces still on the plate", async () => {
+    render(<PartView project={shelf} partName={null} onSelectPart={() => {}} />)
+    await openPlate()
+    fireEvent.click(await screen.findByRole("button", { name: "Keep what fits" }))
+    await waitFor(() => expect(posted).toEqual([{ parts: { "part-bin": { count: 4 } } }]))
+  })
+
+  it("changes a count and leaves a part off from its row", async () => {
+    render(<PartView project={shelf} partName={null} onSelectPart={() => {}} />)
+    await openPlate()
+    fireEvent.click(await screen.findByRole("button", { name: "One more Bin" }))
+    await waitFor(() => expect(posted).toEqual([{ parts: { "part-bin": { count: 7 } } }]))
+    fireEvent.click(screen.getByRole("checkbox", { name: /Lid/ }))
+    await waitFor(() => expect(posted.at(-1)).toEqual({ parts: { "part-lid": { on: true } } }))
+  })
+})
