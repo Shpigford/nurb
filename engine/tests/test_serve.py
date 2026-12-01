@@ -1472,10 +1472,11 @@ def test_the_first_prompt_puts_a_new_part_in_the_library(home):
         post(route, {"role": "user", "content": "make it 30 tall"})
 
         parts = [p for p in json.loads(get(f"{url}/api/parts")[2])["parts"] if p["project_id"] == loose]
-        assert [(p["name"], p["title"], p["source"], p["build"]) for p in parts] == [
-            ("new_part", "I want to create a door stopper for…", None, None)
+        assert [(p["title"], p["source"], p["build"]) for p in parts] == [
+            ("I want to create a door stopper for…", None, None)
         ]
-        detail = json.loads(get(f"{url}/api/projects/{loose}?part=new_part")[2])
+        assert db.DRAFT_NAMES.match(parts[0]["name"])
+        detail = json.loads(get(f"{url}/api/projects/{loose}?part={parts[0]['name']}")[2])
         assert detail["parts"][0]["revision"] is None
 
 
@@ -1491,25 +1492,27 @@ def test_a_new_part_in_a_folder_is_asked_for_and_files_its_turns(home):
         # The folder's own conversation starts no part.
         assert json.loads(post(route, {"role": "user", "content": "about the whole set"})[2])["part"] is None
         said = json.loads(post(route, {"role": "user", "content": "a bin, 40 wide", "new_part": True})[2])
-        assert said["part"] == "new_part_2"
+        bin_ = said["part"]
+        assert db.DRAFT_NAMES.match(bin_)
         assert said["drafted"] is True
         parts = {p["name"]: p for p in json.loads(get(f"{url}/api/projects/{shelves}")[2])["parts"]}
-        assert parts["new_part_2"]["title"] == "a bin, 40 wide"
-        assert parts["new_part_2"]["source"] is None
+        assert parts[bin_]["title"] == "a bin, 40 wide"
+        assert parts[bin_]["source"] is None
         # An agent whose turns the app does not store starts its part the same way.
         draft = f"{url}/api/projects/{shelves}/draft"
-        assert json.loads(post(draft, {"content": "a lid", "new_part": True})[2]) == {"part": "new_part_3", "drafted": True}
+        lid = json.loads(post(draft, {"content": "a lid", "new_part": True})[2])
+        assert lid["drafted"] is True and lid["part"] not in (bin_, "new_part")
         assert json.loads(post(draft, {"content": "more about the set"})[2]) == {"part": None, "drafted": False}
         with_id = json.loads(post(draft, {"content": "a latch", "new_part": True, "include_part_id": True})[2])
         parts = {p["name"]: p for p in json.loads(get(f"{url}/api/projects/{shelves}")[2])["parts"]}
-        assert with_id == {"part": "new_part_4", "drafted": True, "part_id": parts["new_part_4"]["id"]}
+        assert with_id == {"part": with_id["part"], "drafted": True, "part_id": parts[with_id["part"]]["id"]}
 
         # A quick model's short name replaces the prompt's opening words, but only on a draft.
         titled = f"{url}/api/projects/{shelves}/draft/title"
-        assert json.loads(post(titled, {"part": "new_part_2", "title": "Storage Bin"})[2]) == {"named": True}
+        assert json.loads(post(titled, {"part": bin_, "title": "Storage Bin"})[2]) == {"named": True}
         assert json.loads(post(titled, {"part": "new_part", "title": "Not A Draft"})[2]) == {"named": False}
         parts = {p["name"]: p for p in json.loads(get(f"{url}/api/projects/{shelves}")[2])["parts"]}
-        assert parts["new_part_2"]["title"] == "Storage Bin"
+        assert parts[bin_]["title"] == "Storage Bin"
         assert parts["new_part"]["title"] is None
 
 

@@ -11,6 +11,7 @@ import datetime
 import json
 import os
 import pathlib
+import random
 import re
 import sqlite3
 import threading
@@ -712,10 +713,11 @@ def create_draft_part(conn, project_id, title=None):
                 (project_id, project_id),
             )
         }
-        name, count = DRAFT_NAME, 1
-        while name in taken:
-            count += 1
-            name = f"{DRAFT_NAME}_{count}"
+        # A random number rather than the next free one: two computers syncing a folder
+        # would each start at new_part, and the turns of one would land in the other's.
+        name = None
+        while name is None or name in taken:
+            name = f"{DRAFT_NAME}_{random.randrange(10**6)}"
         conn.execute(
             "INSERT INTO parts (id, project_id, name, kind, title, created_at) VALUES (?, ?, ?, 'part', ?, ?)",
             (part_id, project_id, name, title, now()),

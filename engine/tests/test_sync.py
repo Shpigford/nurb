@@ -1,5 +1,6 @@
 """Computers syncing through one folder: both cases of every merge rule."""
 
+import os
 import sqlite3
 import threading
 import time
@@ -386,6 +387,48 @@ def test_another_nurb_version_waits_for_an_update(pair, ahead):
         else f"{name} runs an older nurb. Update nurb there, or remove {snapshot.name} from the sync folder."
     ]
     assert count(laptop.conn, "projects") == 0
+
+
+def test_parts_started_on_two_computers_in_one_project_both_arrive(pair):
+    studio, laptop, _ = pair
+    shelf = db.create_project(studio.conn, "Shelf", folder=True)
+    both_ways(studio, laptop)
+    _, here = db.create_draft_part(studio.conn, shelf, "a bin")
+    db.add_message(studio.conn, shelf, "user", "a bin", {}, part=here)
+    _, there = db.create_draft_part(laptop.conn, shelf, "a lid")
+    db.add_message(laptop.conn, shelf, "user", "a lid", {}, part=there)
+
+    both_ways(studio, laptop)
+
+    assert studio.sync()["problems"] == [] and laptop.sync()["problems"] == []
+    for conn in (studio.conn, laptop.conn):
+        turns = dict(conn.execute("SELECT part, content FROM messages WHERE project_id = ?", (shelf,)).fetchall())
+        assert turns == {here: "a bin", there: "a lid"}
+
+
+def test_a_computer_gone_quiet_for_a_month_stops_asking_for_attention(pair):
+    studio, laptop, folder = pair
+    db.create_project(studio.conn, "Shelf", folder=True)
+    studio.sync()
+    snapshot = next(folder.glob("*.nurblib"))
+    with sqlite3.connect(snapshot) as raw:
+        raw.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 1}")
+
+    assert len(laptop.sync()["problems"]) == 1
+
+    # The same file, last written long ago: a Mac that was replaced, never updated.
+    old = time.time() - sync.RETIRED - 60
+    os.utime(snapshot, (old, old))
+    said = laptop.sync()
+    assert (said["problems"], said["computers"]) == ([], [])
+
+    # Its copy still merges when it can, it just is not named.
+    with sqlite3.connect(snapshot) as raw:
+        raw.execute(f"PRAGMA user_version = {len(db.MIGRATIONS)}")
+    os.utime(snapshot, (old - 1, old - 1))
+    said = laptop.sync()
+    assert (said["problems"], said["computers"]) == ([], [])
+    assert count(laptop.conn, "projects") == 1
 
 
 def test_a_missing_folder_says_so(pair, tmp_path):

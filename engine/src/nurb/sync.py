@@ -26,12 +26,16 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 from . import db, engine_run
 
 SUFFIX = ".nurblib"
 SNAPSHOT = re.compile(r"^[0-9a-f]{32}\.nurblib\Z")
 ICLOUD = re.compile(r"^\.([0-9a-f]{32})\.nurblib\.icloud\Z")
+# A computer that has not written its copy in this long was most likely replaced. Its
+# copy still merges, but it is not named as synced and never asks for attention.
+RETIRED = 30 * 24 * 3600
 
 # Rows that share one of these with a row of another id are the same thing made on two
 # computers. Parts are named by a person, so a clash there is theirs to settle; the
@@ -202,8 +206,11 @@ def sync(conn, lock=None):
                 continue
             present.add(snapshot.name)
             mark = (stat.st_mtime_ns, stat.st_size)
+            retired = time.time() - stat.st_mtime > RETIRED
             seen = state["seen"].get(snapshot.name)
             if seen and seen["mark"] == mark:
+                if retired:
+                    seen.update(name=None, problems=[])
                 continue
             try:
                 try:
@@ -216,13 +223,17 @@ def sync(conn, lock=None):
             except Waiting as waiting:
                 state["seen"][snapshot.name] = {
                     "mark": None if waiting.again else mark,
-                    "name": seen and seen["name"],
-                    "problems": [str(waiting)],
+                    "name": None if retired else seen and seen["name"],
+                    "problems": [] if retired and not waiting.again else [str(waiting)],
                 }
                 continue
             # A snapshot that left a problem is read again next time: the fix may be made
             # here, and the other computer has no reason to write a new copy.
-            state["seen"][snapshot.name] = {"mark": None if problems else mark, "name": name, "problems": problems}
+            state["seen"][snapshot.name] = {
+                "mark": None if problems else mark,
+                "name": None if retired else name,
+                "problems": problems,
+            }
             changed += count
             stale_projects |= stale
         for gone in set(state["seen"]) - present:
