@@ -11781,12 +11781,12 @@ function t2({
   size: e = "header",
   onNavigate: t
 }) {
-  const i = /* @__PURE__ */ u(
+  const n = { header: "h-[18px] w-[65px]", panel: "h-6 w-[87px]", about: "h-9 w-[130px]" }[e], i = /* @__PURE__ */ u(
     "span",
     {
       role: "img",
       "aria-label": "nurb",
-      className: `${e === "panel" ? "h-6 w-[87px]" : "h-[18px] w-[65px]"} shrink-0 text-ink`,
+      className: `${n} shrink-0 text-ink`,
       dangerouslySetInnerHTML: { __html: Ib }
     }
   );
