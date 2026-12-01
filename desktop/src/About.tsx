@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { brand, Button, Icon } from "@nurb/ui";
+import { Button, Icon, Lockup } from "@nurb/ui";
 import lgpl from "./licenses/OCCT_LICENSE_LGPL_21.txt?raw";
 import occtException from "./licenses/OCCT_LGPL_EXCEPTION.txt?raw";
 import uvMit from "./licenses/UV_LICENSE_MIT.txt?raw";
@@ -92,7 +92,7 @@ export default function About({
   return (
     <>
       <section className="flex flex-col gap-4.5 px-7 pt-5.5 pb-7">
-        <img src={brand.lockup} alt="nurb" className="h-9 w-[130px] shrink-0" />
+        <Lockup size="about" />
         <div className="font-mono text-[11px] leading-4 tracking-[0.02em] text-muted uppercase">
           {versionLine}
         </div>
