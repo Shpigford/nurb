@@ -627,24 +627,26 @@ def test_a_draft_part_has_no_revision_and_a_free_name(tmp_path):
     conn = db.connect(tmp_path / "x.db")
     project_id = db.create_project(conn, "shelves", folder=True)
     first, name = db.create_draft_part(conn, project_id, "a bin")
-    assert name == "new_part"
+    assert db.DRAFT_NAMES.match(name)
     _, second = db.create_draft_part(conn, project_id, None)
-    assert second == "new_part_2"
+    assert db.DRAFT_NAMES.match(second) and second != name
     row = conn.execute("SELECT current_revision_id, title FROM parts WHERE id = ?", (first,)).fetchone()
     assert (row["current_revision_id"], row["title"]) == (None, "a bin")
     # The newest draft is the one being described; an older one was walked away from.
-    assert db.draft_of(conn, project_id)["name"] == "new_part_2"
+    assert db.draft_of(conn, project_id)["name"] == second
     conn.close()
 
 
-def test_a_draft_never_takes_a_deleted_parts_name(tmp_path):
+def test_a_draft_never_takes_a_deleted_parts_name(tmp_path, monkeypatch):
     conn = db.connect(tmp_path / "x.db")
     project_id = db.create_project(conn, "shelves", folder=True)
-    gone, _ = db.create_draft_part(conn, project_id, "a bin")
-    db.add_message(conn, project_id, "user", "a bin", {}, part="new_part")
+    draws = iter([7, 7, 8])
+    monkeypatch.setattr(db.random, "randrange", lambda _: next(draws))
+    gone, was = db.create_draft_part(conn, project_id, "a bin")
+    db.add_message(conn, project_id, "user", "a bin", {}, part=was)
     db.delete_part(conn, gone)
     _, name = db.create_draft_part(conn, project_id, "a lid")
-    assert name == "new_part_2"
+    assert (was, name) == ("new_part_7", "new_part_8")
     conn.close()
 
 

@@ -95,6 +95,7 @@ engine/src/nurb/serve.py         HTTP, websocket and MCP on one port, the one pr
 engine/src/nurb/mcp_server.py    the tool dispatcher: tools.json is the contract, this is its only implementation
 engine/src/nurb/tools.json       the tool contract an agent sees
 engine/src/nurb/db.py            the SQLite store: projects, parts, revisions, build runs
+engine/src/nurb/sync.py          the library kept the same across a person's computers, through a folder they already sync
 engine/src/nurb/materialize.py   rows written back out as the folder the engine can build
 engine/src/nurb/folder.py        import_folder and checkout, the two doors between a folder and the store
 engine/src/nurb/guide.py         doctrine, vocabulary and kernel notes as the one document a model reads

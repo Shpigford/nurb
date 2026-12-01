@@ -450,6 +450,27 @@ export async function removePrinter(profile: string): Promise<Workshop> {
   return (await res.json()) as Workshop
 }
 
+/** Sync with the person's other computers through a folder they already sync. */
+export interface SyncStatus {
+  folder: string | null
+  synced_at: string | null
+  /** The other computers whose copies this one has read. */
+  computers: string[]
+  problems: string[]
+}
+
+export function fetchSync(): Promise<SyncStatus> {
+  return get("/api/sync")
+}
+
+export function syncNow(): Promise<SyncStatus> {
+  return post("/api/sync", {})
+}
+
+export function setSyncFolder(folder: string | null): Promise<SyncStatus> {
+  return post("/api/sync/folder", { folder })
+}
+
 export function setPrinter(projectId: string, profile: string): Promise<{ printer: Printer }> {
   return post(`/api/projects/${encodeURIComponent(projectId)}/printer`, { profile })
 }

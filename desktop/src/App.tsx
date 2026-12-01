@@ -20,9 +20,11 @@ import {
   peekSharedPart,
   promoteToFolder,
   renamePart,
+  syncNow,
   type LibraryPart,
   type ProjectSummary,
   type SharedPeek,
+  type SyncStatus,
 } from "@nurb/workbench/api";
 import { reconnect, useLive } from "@nurb/workbench/live";
 import { useProject } from "@nurb/workbench/useProject";
@@ -163,6 +165,7 @@ function App() {
 
   const [about, setAbout] = useState<AboutInfo | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   // The project panel (sheet 31), opened over whatever screen asked for it.
   const [projectPanel, setProjectPanel] = useState<{ id: string; name: string } | null>(null);
   // A request waiting in a part's composer, put there by the project panel and never sent for the person.
@@ -258,6 +261,22 @@ function App() {
   useEffect(() => {
     if (served) void loadProjects();
   }, [served, loadProjects]);
+
+  // Coming to the window is when a person may have just left another computer, and
+  // leaving it is when they may be about to. The serve merges the other computers'
+  // copies and writes this one's; with no sync folder chosen it does nothing, and the
+  // merge's own change event redraws the library.
+  useEffect(() => {
+    if (!served) return;
+    const sync = () => void syncNow().then(setSyncStatus).catch(() => {});
+    sync();
+    window.addEventListener("focus", sync);
+    window.addEventListener("blur", sync);
+    return () => {
+      window.removeEventListener("focus", sync);
+      window.removeEventListener("blur", sync);
+    };
+  }, [served]);
 
   // nurb 0.x listed its folders in a file the database never read. The shell
   // hands that list over once, so this does its work on the first launch after
@@ -1123,7 +1142,19 @@ function App() {
               </>
             ),
             nav: headerTabs,
-            end: <IconButton icon="gear" label="Settings" title="Settings (⌘,)" onClick={() => setSettingsSection("agents")} />,
+            end: (
+              <div className="relative">
+                <IconButton
+                  icon="gear"
+                  label={syncStatus?.problems.length ? "Settings, sync needs attention" : "Settings"}
+                  title={syncStatus?.problems.length ? "Sync needs attention (⌘,)" : "Settings (⌘,)"}
+                  onClick={() => setSettingsSection(syncStatus?.problems.length ? "general" : "agents")}
+                />
+                {syncStatus?.problems.length ? (
+                  <span className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-fail" />
+                ) : null}
+              </div>
+            ),
           }}
           chat={
             <>
@@ -1215,7 +1246,8 @@ function App() {
             if (id === projectId) setProjectId(null);
             void loadProjects();
           }}
-          onSettings={() => setSettingsSection("agents")}
+          syncProblem={Boolean(syncStatus?.problems.length)}
+          onSettings={() => setSettingsSection(syncStatus?.problems.length ? "general" : "agents")}
           onOpenProject={(id, name) => setProjectPanel({ id, name })}
           tabs={headerTabs}
         />
@@ -1246,6 +1278,8 @@ function App() {
             serve={serveInfo}
             about={about}
             onCheckUpdates={import.meta.env.PROD ? () => void checkUpdatesNow() : undefined}
+            syncStatus={syncStatus}
+            onSyncStatus={setSyncStatus}
             initialSection={settingsSection}
             onSignIn={signInAgent}
             onMoreAgents={() => setShowAddAgent(true)}

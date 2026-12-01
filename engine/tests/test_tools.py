@@ -119,8 +119,8 @@ def test_a_part_that_raises_is_a_result_not_a_tool_failure(conn):
 
 def test_the_first_write_names_the_part_the_person_started(conn):
     project_id = new_project(conn)
-    draft_id, _ = db.create_draft_part(conn, project_id, "a cube for the desk")
-    db.add_message(conn, project_id, "user", "a cube for the desk", {}, part="new_part")
+    draft_id, draft = db.create_draft_part(conn, project_id, "a cube for the desk")
+    db.add_message(conn, project_id, "user", "a cube for the desk", {}, part=draft)
     shown = payload(call(conn, "get_project", {"project_id": project_id}))["parts"]
     assert shown[0]["source"] is None and "write_part_source" in shown[0]["note"]
 
@@ -143,8 +143,8 @@ def test_the_first_write_names_the_part_the_person_started(conn):
 def test_in_a_folder_the_steps_before_the_first_write_join_the_new_part(conn):
     project_id = db.create_project(conn, "desk", folder=True)
     db.add_message(conn, project_id, "user", "about the whole desk", {})
-    db.create_draft_part(conn, project_id, "a cube")
-    db.add_message(conn, project_id, "user", "a cube", {}, part="new_part")
+    _, draft = db.create_draft_part(conn, project_id, "a cube")
+    db.add_message(conn, project_id, "user", "a cube", {}, part=draft)
     call(conn, "get_project", {"project_id": project_id})
     call(conn, "write_part_source", {"project_id": project_id, "part_name": "cube", "source": CUBE})
     rows = conn.execute("SELECT content, part FROM messages ORDER BY sequence_number").fetchall()
@@ -155,8 +155,8 @@ def test_in_a_folder_the_steps_before_the_first_write_join_the_new_part(conn):
 
 def test_the_placeholder_name_is_refused(conn):
     project_id = new_project(conn)
-    db.create_draft_part(conn, project_id, "a cube")
-    said = message(call(conn, "write_part_source", {"project_id": project_id, "part_name": "new_part", "source": CUBE}))
+    _, draft = db.create_draft_part(conn, project_id, "a cube")
+    said = message(call(conn, "write_part_source", {"project_id": project_id, "part_name": draft, "source": CUBE}))
     assert "placeholder" in said
 
 

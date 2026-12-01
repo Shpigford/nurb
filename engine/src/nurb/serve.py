@@ -22,7 +22,7 @@ import threading
 import time
 import urllib.parse
 
-from . import __version__, db, edit, engine_run, fit_tests, labels, materialize, mcp_server, og, plate, share, spec
+from . import __version__, db, edit, engine_run, fit_tests, labels, materialize, mcp_server, og, plate, share, spec, sync
 from .color import HEX
 
 STATE = "serve.json"
@@ -836,10 +836,21 @@ def _share_of(conn, part_id, run):
     row = conn.execute("SELECT * FROM shares WHERE part_id = ?", (part_id,)).fetchone()
     if row is None:
         return None
+    current = run is not None and run["id"] == row["run_id"]
+    if (
+        not current
+        and run is not None
+        and row["run_id"]
+        and not conn.execute("SELECT 1 FROM build_runs WHERE id = ?", (row["run_id"],)).fetchone()
+    ):
+        # A share synced from another computer carries that computer's run id, which
+        # does not exist here; compare against the revision time instead.
+        rev = conn.execute("SELECT created_at FROM part_revisions WHERE id = ?", (run["revision_id"],)).fetchone()
+        current = rev is not None and rev["created_at"] <= row["shared_at"]
     return {
         "url": share.url_of(row["share_id"]),
         "shared_at": row["shared_at"],
-        "current": run is not None and run["id"] == row["run_id"],
+        "current": current,
     }
 
 
@@ -892,11 +903,11 @@ def _project(conn, project_id, part=None):
     ]
     if part is None:
         messages = conn.execute(
-            "SELECT * FROM messages WHERE project_id = ? ORDER BY sequence_number", (project_id,)
+            "SELECT * FROM messages WHERE project_id = ? ORDER BY sequence_number, created_at", (project_id,)
         ).fetchall()
     else:
         messages = conn.execute(
-            "SELECT * FROM messages WHERE project_id = ? AND part = ? ORDER BY sequence_number",
+            "SELECT * FROM messages WHERE project_id = ? AND part = ? ORDER BY sequence_number, created_at",
             (project_id, part),
         ).fetchall()
     return {
@@ -2083,6 +2094,31 @@ def _routes(conn, lock, server, token, pid):
 
         return await acted(save)
 
+    async def sync_read(request):
+        """Where this computer syncs, when it last did, and anything that needs the person."""
+        return JSONResponse(await anyio.to_thread.run_sync(sync.status))
+
+    async def sync_now(request):
+        """Merge the other computers' changes, then share this one's. The app calls it
+        when its window gains or loses focus, which is when a person changes computers."""
+        return JSONResponse(await anyio.to_thread.run_sync(sync.sync, conn, lock))
+
+    async def sync_folder(request):
+        """Choose the folder to sync through, or stop syncing with null."""
+        sent = await body_of(request)
+        folder = sent.get("folder")
+        if folder is not None and (not isinstance(folder, str) or not folder.strip()):
+            raise _Refused(400, "folder must be the folder to sync through, or null to stop")
+
+        def work():
+            try:
+                sync.set_folder(folder.strip() if folder else None)
+            except ValueError as exc:
+                raise _Refused(400, str(exc)) from None
+            return sync.sync(conn, lock)
+
+        return JSONResponse(await anyio.to_thread.run_sync(work))
+
     async def printers_read(request):
         """The workshop: the machines here, everything that could be, and the slicers."""
         return JSONResponse(_workshop(request.query_params.get("printer")))
@@ -2470,6 +2506,9 @@ def _routes(conn, lock, server, token, pid):
         Route("/api/projects/{project_id}/settings", endpoint=answering(project_setting), methods=["POST"]),
         Route("/api/projects/{project_id}/measurements/{name}", endpoint=answering(project_measurement), methods=["PATCH"]),
         Route("/api/projects/{project_id}/part-links", endpoint=answering(project_part_link), methods=["POST"]),
+        Route("/api/sync", endpoint=answering(sync_read)),
+        Route("/api/sync", endpoint=answering(sync_now), methods=["POST"]),
+        Route("/api/sync/folder", endpoint=answering(sync_folder), methods=["POST"]),
         Route("/api/printers", endpoint=answering(printers_read)),
         Route("/api/printers", endpoint=answering(printers_add), methods=["POST"]),
         Route("/api/printers/default", endpoint=answering(printers_default), methods=["POST"]),
@@ -2603,6 +2642,12 @@ def run(port=None):
         # Without manager.run() every request answers "Task group is not initialized".
         async with events(), manager.run():
             yield
+        # Quitting with the window focused never blurs it, so the page's last sync
+        # may predate the last edit. A failure here must not hold up the exit.
+        try:
+            sync.push(conn, lock=lock)
+        except (OSError, sqlite3.Error) as exc:
+            print(f"sync: could not write this computer's copy on the way out: {exc}", file=sys.stderr, flush=True)
 
     app = Starlette(
         routes=routes,
