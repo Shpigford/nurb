@@ -26,6 +26,8 @@ const HEALTH_TIMEOUT: Duration = Duration::from_millis(500);
 // probe there is far more often a loaded machine than a wedged serve, and
 // replacing it throws away whatever it was building (NURB-DESKTOP-3).
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
+// A serve on its way out takes 0.75s from SIGTERM to exit on an idle machine.
+const EXIT_GRACE: Duration = Duration::from_secs(3);
 /// How much of the engine's stderr a crash report carries.
 const TAIL_LINES: usize = 80;
 
@@ -128,11 +130,16 @@ impl Supervisor {
                     };
                     drop(state);
                     if let Some(child) = dead.child {
-                        let title = match exited(&child) {
-                            Some(status) => format!("The engine exited unexpectedly ({status})"),
-                            None => "The engine stopped answering".to_string(),
-                        };
-                        crash::engine_error(&title, &self.tail_text(), probe.err().as_deref());
+                        match failure(&child) {
+                            Some(title) => crash::engine_error(
+                                &title,
+                                &self.tail_text(),
+                                probe.err().as_deref(),
+                            ),
+                            None => eprintln!(
+                                "the engine was stopped from outside the app; starting another"
+                            ),
+                        }
                         kill_tree(&child);
                     }
                 }
@@ -593,6 +600,25 @@ fn exited(child: &ManagedChild) -> Option<ExitStatus> {
     child.state.lock().unwrap().process.try_wait().ok().flatten()
 }
 
+/// What to report for a serve of ours that failed its probe, or `None` when it
+/// exited cleanly. A serve told to stop (macOS logging out, a `kill`) closes its
+/// port first and exits under a second later, so a probe in that gap finds it
+/// running with nothing listening. It gets that second to finish exiting, and a
+/// clean exit was asked for by someone, not a failure (NURB-DESKTOP-3).
+fn failure(child: &ManagedChild) -> Option<String> {
+    let deadline = Instant::now() + EXIT_GRACE;
+    loop {
+        match exited(child) {
+            Some(status) if status.success() => return None,
+            Some(status) => return Some(format!("The engine exited unexpectedly ({status})")),
+            None if Instant::now() >= deadline => {
+                return Some("The engine stopped answering".into())
+            }
+            None => thread::sleep(Duration::from_millis(50)),
+        }
+    }
+}
+
 fn kill_tree(child: &ManagedChild) {
     let mut state = child.state.lock().unwrap();
     if state.stopped {
@@ -902,6 +928,39 @@ server.serve_forever()
         assert!(!child.state.lock().unwrap().stopped);
         kill_tree(&child);
         let _ = std::fs::remove_dir_all(home);
+    }
+
+    fn managed(script: &str) -> Arc<ManagedChild> {
+        let process = Command::new("sh")
+            .args(["-c", script])
+            .stdin(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        Arc::new(ManagedChild {
+            state: Mutex::new(ChildState {
+                process,
+                stopped: false,
+            }),
+        })
+    }
+
+    #[test]
+    fn a_serve_caught_shutting_down_is_reported_by_how_it_ended() {
+        // A serve told to stop closes its port first and exits a moment later, so
+        // a probe in between finds it running with nothing listening
+        // (NURB-DESKTOP-3). A clean exit was asked for by someone, not a failure.
+        assert_eq!(failure(&managed("sleep 0.5; exit 0")), None);
+        assert_eq!(
+            failure(&managed("sleep 0.5; exit 3")).as_deref(),
+            Some("The engine exited unexpectedly (exit status: 3)")
+        );
+        let wedged = managed("sleep 60");
+        assert_eq!(
+            failure(&wedged).as_deref(),
+            Some("The engine stopped answering")
+        );
+        kill_tree(&wedged);
     }
 
     #[test]
