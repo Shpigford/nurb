@@ -7,7 +7,7 @@ import { ask, message, open as pickFolder } from "@tauri-apps/plugin-dialog";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { cue, duration, ease, HeaderDivider, IconButton, LiveActivity, UpdateCard, useLiveActivity } from "@nurb/ui";
+import { cue, duration, ease, HeaderDivider, IconButton, LiveActivity, UpdateCard, useLiveActivity, type Message } from "@nurb/ui";
 import {
   configure,
   createProject,
@@ -30,16 +30,8 @@ import { reconnect, useLive } from "@nurb/workbench/live";
 import { useProject } from "@nurb/workbench/useProject";
 import PartView, { conversationHidden } from "@nurb/workbench/PartView";
 import AddAgent from "./AddAgent";
-import Chat, { AGENT_LABEL, PROJECT_CHAT } from "./Chat";
-import {
-  chatKey,
-  markChatSeen,
-  renameChatColumn,
-  renameChatKey,
-  retainChatColumns,
-  updateChatActivity,
-  type ChatColumn,
-} from "./chatColumns";
+import Chat, { AGENT_LABEL } from "./Chat";
+import type { TurnActivity } from "./turns";
 import EngineStarting from "./EngineStarting";
 import { createLatestRequestGate } from "./latestRequest";
 import Library from "./Library";
@@ -76,6 +68,10 @@ type AgentStatus = {
 };
 
 const PROJECT_KEY = "nurb.project";
+
+// One empty list, so a project still loading does not look like a new transcript on
+// every render.
+const NO_MESSAGES: Message[] = [];
 
 // motion's types want a tuple; ease.out is a plain number[].
 const OUT = ease.out as [number, number, number, number];
@@ -147,11 +143,13 @@ function App() {
   // a chat column cannot mount before it has one.
   const [dirs, setDirs] = useState<Record<string, string>>({});
 
-  const [columns, setColumns] = useState<ChatColumn[]>([]);
-  const lastColumnId = useRef(0);
-  const [busyChats, setBusyChats] = useState<Record<string, boolean>>({});
+  // The agent at work in each project that has a turn running. Turns run in the app
+  // itself (src-tauri/src/turns.rs), so this holds whether or not one is on screen.
+  const [busyChats, setBusyChats] = useState<Record<string, string>>({});
   const busyRef = useRef(busyChats);
   busyRef.current = busyChats;
+  // Projects whose turn ended while nobody was looking.
+  const [unseenChats, setUnseenChats] = useState<ReadonlySet<string>>(new Set());
 
   const [agentStatuses, setAgentStatuses] = useState<AgentStatus[]>([]);
   const [agentStatusState, setAgentStatusState] = useState<"loading" | "ready" | "error">("loading");
@@ -176,7 +174,7 @@ function App() {
     setNewPartIn(null);
     setPartName(name);
   }, []);
-  const [composerSeed, setComposerSeed] = useState<{ projectId: string; part: string; text: string } | null>(null);
+  const [composerSeed, setComposerSeed] = useState<{ projectId: string; text: string } | null>(null);
   const [chatHidden, setChatHidden] = useState(conversationHidden);
   const [showAddAgent, setShowAddAgent] = useState(false);
   const [showGeminiKey, setShowGeminiKey] = useState(false);
@@ -250,6 +248,10 @@ function App() {
     setProjects(data.projects);
     const alive = (id: string) => data.projects.some((p) => p.id === id);
     setTabs((open) => keepProjects(open, alive));
+    // A deleted project's turn has nowhere to put what it makes.
+    for (const id of Object.keys(busyRef.current)) {
+      if (!alive(id)) void invoke("turn_forget", { projectId: id }).catch(() => {});
+    }
     if (projectIdRef.current && !alive(projectIdRef.current)) setScreen("library");
     setProjectId((current) =>
       current && alive(current)
@@ -312,17 +314,8 @@ function App() {
     void loadProjects();
   }, [missing, loadProjects]);
 
-  // The mounted column is the conversation, so it goes along, running turn and all.
-  const moveChat = useCallback((dir: string, was: string, name: string) => {
-    setColumns((list) => renameChatColumn(list, dir, was, name));
-    setBusyChats((map) => renameChatKey(map, chatKey(dir, was), chatKey(dir, name)));
-  }, []);
-
-  // A rename moves the part's conversation and, when it is the open part, the selection.
+  // A rename carries the selection and the tab. The conversation is the project's.
   const partRenamed = (renamedIn: string, was: string, name: string) => {
-    invoke("rename_part_chat", { projectId: renamedIn, was, name }).catch((e) => setError(String(e)));
-    const dir = dirs[renamedIn];
-    if (dir) moveChat(dir, was, name);
     if (renamedIn === projectId) setPartName((open) => (open === was ? name : open));
     setTabs((open) => renameInTabs(open, renamedIn, was, name));
   };
@@ -446,39 +439,6 @@ function App() {
     if (first) setPartName(first);
   }, [project, partName]);
 
-  // Every project has one conversation, mounted for as long as its turn runs. A part
-  // on its own is its project, so the conversation is the part's; a folder is designed
-  // in one conversation that covers all its parts, whichever of them is on screen.
-  useEffect(() => {
-    if (!projectId || !dirs[projectId]) return;
-    const dir = dirs[projectId];
-    // The last conversation picks up where it left off, under the agent that
-    // ran it; a part with no saved chat starts fresh with the default.
-    invoke<{ sessionId: string; agent: string } | null>("saved_chat", {
-      projectId,
-      part: PROJECT_CHAT,
-    })
-      .catch(() => null)
-      .then((saved) =>
-        setColumns((list) =>
-          list.some((col) => col.path === dir && col.part === PROJECT_CHAT)
-            ? list
-            : [
-                ...list,
-                {
-                  id: ++lastColumnId.current,
-                  path: dir,
-                  part: PROJECT_CHAT,
-                  agent: saved?.agent ?? null,
-                  resume: saved?.sessionId ?? null,
-                  gen: 0,
-                  unseen: false,
-                },
-              ],
-        ),
-      );
-  }, [projectId, dirs]);
-
   const activeDir = projectId ? dirs[projectId] ?? null : null;
   // The part on screen, the way the workbench picks it when none is named.
   // A folder with no part chosen has the whole folder on screen.
@@ -496,23 +456,40 @@ function App() {
   const chatVisible = screen === "workspace" && !chatHidden;
 
   // Who is at work on the part on screen, for the stage of a part with no design yet.
-  const activeColumn = columns.find((col) => col.path === activeDir && col.part === PROJECT_CHAT);
-  const designer =
-    activeDir && busyChats[chatKey(activeDir, PROJECT_CHAT)]
-      ? AGENT_LABEL[activeColumn?.agent ?? defaultAgent] ?? null
-      : null;
+  const designer = projectId ? AGENT_LABEL[busyChats[projectId] ?? ""] ?? null : null;
+
+  // What a turn's end means for this window, read when it ends.
+  const watchedChat = useRef<string | null>(null);
+  watchedChat.current = chatVisible ? projectId : null;
+  useEffect(() => {
+    const heard = listen<TurnActivity>("turn-activity", ({ payload: { projectId: id, agent, busy, completed } }) => {
+      setBusyChats((map) => {
+        const { [id]: _, ...rest } = map;
+        return busy ? { ...rest, [id]: agent } : rest;
+      });
+      if (busy) return;
+      if (watchedChat.current !== id) setUnseenChats((seen) => new Set(seen).add(id));
+      // Every completed turn gets a cue: "ready" is for someone watching the part,
+      // "arrival" carries to another window, where the reply is news.
+      if (completed) cue(document.hasFocus() ? "ready" : "arrival");
+    });
+    void invoke<TurnActivity[]>("turn_list")
+      .then((list) => setBusyChats((map) => ({ ...Object.fromEntries(list.map((a) => [a.projectId, a.agent])), ...map })))
+      .catch(() => {});
+    return () => {
+      heard.then((off) => off()).catch(() => {});
+    };
+  }, []);
 
   useEffect(() => {
-    setColumns((list) => retainChatColumns(list, activeDir, busyRef.current));
-  }, [activeDir]);
-
-  useEffect(() => {
-    // A turn finished out of sight keeps its errors and replies until the
-    // conversation is shown, even when its part is already on stage.
-    if (activeDir && chatVisible) {
-      setColumns((list) => markChatSeen(list, activeDir, PROJECT_CHAT));
-    }
-  }, [activeDir, chatVisible]);
+    if (!projectId || !chatVisible) return;
+    setUnseenChats((seen) => {
+      if (!seen.has(projectId)) return seen;
+      const rest = new Set(seen);
+      rest.delete(projectId);
+      return rest;
+    });
+  }, [projectId, chatVisible]);
 
   const findUpdate = useCallback(async () => {
     if (!import.meta.env.PROD || found.current) return found.current?.update ?? null;
@@ -693,12 +670,12 @@ function App() {
   // A card says its part is being designed while that part's conversation has a turn
   // running. A project's conversation covers all its parts, so its own card says so.
   const designing = useMemo(() => {
-    const busy = (projectId: string) => Boolean(dirs[projectId] && busyChats[chatKey(dirs[projectId], PROJECT_CHAT)]);
+    const busy = (projectId: string) => projectId in busyChats;
     return new Set([
       ...allParts.filter((part) => !part.folder && busy(part.project_id)).map((part) => part.id),
       ...projects.filter((project) => project.folder && busy(project.id)).map((project) => project.id),
     ]);
-  }, [allParts, projects, dirs, busyChats]);
+  }, [allParts, projects, busyChats]);
 
   // The part's own container becomes the folder when it has no project yet;
   // otherwise the folder is made and the part moves into it.
@@ -732,7 +709,7 @@ function App() {
         setMoving(false);
       }
     },
-    [loadProjects, dirs, moveChat],
+    [loadProjects],
   );
 
   // A named project is a folder; a part's own container is never named.
@@ -889,54 +866,6 @@ function App() {
     };
   }, [served, selectProject, runImport, openPart, createFolder]);
 
-  const startFresh = async (path: string, part: string, agent: string | null = null) => {
-    if (!projectId) return;
-    try {
-      await invoke("select_part_chat", { projectId, part, sessionId: null });
-    } catch (e) {
-      setError(String(e));
-      return;
-    }
-    setColumns((list) =>
-      list.map((col) =>
-        col.path === path && col.part === part
-          ? { ...col, resume: null, agent, gen: col.gen + 1 }
-          : col,
-      ),
-    );
-  };
-
-  const chatStarted = (path: string, part: string, id: string, agent: string) => {
-    if (projectId) {
-      invoke("select_part_chat", { projectId, part, sessionId: id }).catch((e) =>
-        setError(String(e)),
-      );
-    }
-    setColumns((list) =>
-      list.map((col) =>
-        col.path === path && col.part === part ? { ...col, resume: id, agent } : col,
-      ),
-    );
-  };
-
-  const chatBusy = (
-    path: string,
-    part: string,
-    agent: string,
-    busy: boolean,
-    visible: boolean,
-  ) => {
-    const key = chatKey(path, part);
-    const wasBusy = Boolean(busyRef.current[key]);
-    setBusyChats((map) => {
-      if (busy) return { ...map, [key]: true };
-      if (!(key in map)) return map;
-      const { [key]: _, ...rest } = map;
-      return rest;
-    });
-    setColumns((list) => updateChatActivity(list, path, part, agent, busy, visible, wasBusy));
-  };
-
   // Shows whichever tab the change left active, or the library when none is left.
   const showTabs = (next: Tabs) => {
     setTabs(next);
@@ -949,8 +878,8 @@ function App() {
     setScreen("workspace");
   };
 
-  // A closed tab's conversation keeps any turn it is running: the column stays
-  // mounted while busy, and the library card says the part is being designed.
+  // A closed tab's conversation keeps any turn it is running, and the library card
+  // says the part is being designed.
   const closeTabAt = (index: number) => {
     const next = closeTab(tabs, index);
     if (screen === "workspace" && index === tabs.active) showTabs(next);
@@ -965,7 +894,6 @@ function App() {
   const tabViews: TabView[] = tabs.open.map((tab, i) => {
     const part = tabParts[i];
     const folder = projects.find((p) => p.id === tab.projectId);
-    const dir = dirs[tab.projectId];
     return {
       key: tab.projectId,
       folder: Boolean(folder?.folder),
@@ -974,8 +902,8 @@ function App() {
         folder?.folder ? folder.name : part && !isDraft(part) ? part.title ?? part.name : "New part",
       renamable: Boolean(!folder?.folder && part && !isDraft(part)),
       thumbnail: !folder?.folder && part && !isDraft(part) && part.build?.thumbnail_url ? absolute(part.build.thumbnail_url) : null,
-      busy: Boolean(dir && busyChats[chatKey(dir, PROJECT_CHAT)]),
-      unseen: Boolean(dir && columns.some((col) => col.path === dir && col.part === PROJECT_CHAT && col.unseen)),
+      busy: tab.projectId in busyChats,
+      unseen: unseenChats.has(tab.projectId),
     };
   });
 
@@ -1125,7 +1053,7 @@ function App() {
                 }
               : undefined
           }
-          onPointAt={(text) => projectId && setComposerSeed({ projectId, part: PROJECT_CHAT, text })}
+          onPointAt={(text) => projectId && setComposerSeed({ projectId, text })}
           onPartRenamed={(was, name) => projectId && partRenamed(projectId, was, name)}
           onManagePrinters={() => setSettingsSection("printers")}
           onSaveFile={saveToDownloads}
@@ -1157,63 +1085,39 @@ function App() {
             ),
           }}
           chat={
-            <>
-              {columns.map((col) => {
-                const agent = col.agent ?? defaultAgent;
-                const visible =
-                  col.path === activeDir && col.part === PROJECT_CHAT && chatVisible;
-                return (
-                  <Chat
-                    key={`${col.id}:${col.gen}:${agent}`}
-                    path={col.path}
-                    part={col.part}
-                    // A folder's conversation speaks of the folder; a part on its own
-                    // is spoken of by name, and a draft's name is a placeholder the
-                    // agent replaces, so it is "this part".
-                    wholeProject={Boolean(project?.folder)}
-                    subject={
-                      project?.folder
-                        ? project.name
-                        : project?.parts[0] && !isDraft(project.parts[0])
-                        ? project.parts[0].name
-                        : "this part"
-                    }
-                    // The selected project's transcript, whichever screen is up:
-                    // an empty list resets the column's sequence floor, and a step
-                    // recorded against zero is pruned the moment the list returns.
-                    // A folder's conversation is every line in it, including turns
-                    // filed under one part from before a folder had one conversation.
-                    messages={col.path === activeDir ? project?.messages ?? [] : []}
-                    landed={col.path === activeDir ? project?.messages ?? [] : []}
-                    agent={agent}
-                    agents={chatAgents}
-                    resume={col.resume}
-                    hidden={!visible}
-                    // Addressed to the part's own column: the project's column can be the visible one
-                    // for a render while the switch to the part lands.
-                    seed={
-                      visible && composerSeed?.projectId === projectId && composerSeed.part === col.part
-                        ? composerSeed.text
-                        : null
-                    }
-                    onSeed={() => setComposerSeed(null)}
-                    onSession={(id) => chatStarted(col.path, col.part, id, agent)}
-                    onFresh={() => startFresh(col.path, col.part)}
-                    onAgent={(id, unstarted) => {
-                      if (unstarted) chooseAgent(id);
-                      startFresh(col.path, col.part, id);
-                    }}
-                    onBusy={(busy) => chatBusy(col.path, col.part, agent, busy, visible)}
-                    onSignIn={signInAgent}
-                    parts={col.path === activeDir ? chatParts : undefined}
-                    onStage={stagePart}
-                    onOpenPart={col.path === activeDir ? showPart : undefined}
-                    newPart={visible && newPartIn === projectId}
-                    onPartStarted={showPart}
-                  />
-                );
-              })}
-            </>
+            projectId && activeDir ? (
+              <Chat
+                key={projectId}
+                projectId={projectId}
+                path={activeDir}
+                // A folder's conversation speaks of the folder; a part on its own
+                // is spoken of by name, and a draft's name is a placeholder the
+                // agent replaces, so it is "this part".
+                wholeProject={Boolean(project?.folder)}
+                subject={
+                  project?.folder
+                    ? project.name
+                    : project?.parts[0] && !isDraft(project.parts[0])
+                    ? project.parts[0].name
+                    : "this part"
+                }
+                // A folder's conversation is every line in it, including turns
+                // filed under one part from before a folder had one conversation.
+                messages={project?.id === projectId ? project.messages : NO_MESSAGES}
+                defaultAgent={defaultAgent}
+                agents={chatAgents}
+                hidden={!chatVisible}
+                seed={chatVisible && composerSeed?.projectId === projectId ? composerSeed.text : null}
+                onSeed={() => setComposerSeed(null)}
+                onAgent={chooseAgent}
+                onSignIn={signInAgent}
+                parts={chatParts}
+                onStage={stagePart}
+                onOpenPart={showPart}
+                newPart={chatVisible && newPartIn === projectId}
+                onPartStarted={showPart}
+              />
+            ) : null
           }
         />
       </div>
@@ -1261,7 +1165,7 @@ function App() {
             onClose={() => setProjectPanel(null)}
             onAsk={(part, text) => {
               setChatHidden(false);
-              setComposerSeed({ projectId: projectPanel.id, part, text });
+              setComposerSeed({ projectId: projectPanel.id, text });
               setProjectPanel(null);
               openPart(projectPanel.id, part);
             }}

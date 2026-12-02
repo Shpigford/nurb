@@ -1,6 +1,6 @@
 //! The chat column's ACP client: one agent adapter process per chat session
 //! (Claude Code or Codex, see agents.rs), spoken to over stdio JSON-RPC,
-//! streaming updates to the webview through a Tauri ipc channel.
+//! streaming updates to the turn runner (turns.rs).
 
 pub(crate) mod events;
 pub(crate) mod mcp;
@@ -29,7 +29,6 @@ use agent_client_protocol::{
     JsonRpcRequest, UntypedMessage,
 };
 use serde::{Deserialize, Serialize};
-use tauri::ipc::Channel;
 use tokio::sync::oneshot;
 
 use crate::agents::AgentKind;
@@ -85,11 +84,11 @@ pub async fn authenticate(
 }
 
 use crate::prefs::{ConfigChoice, ConfigRow, PrefStore};
-pub(crate) use events::{ChatEvent, PartWrite};
+pub(crate) use events::{ChatEvent, PartWrite, PermissionChoice, Sink};
 use events::{forward, permission_choice, permission_title, wire_string};
 
-/// The whole-project conversation rides the per-part session plumbing under a
-/// name no part file can have. The twin constant lives in desktop/src/Chat.tsx.
+/// A project has one conversation. It is filed under a name no part can have,
+/// beside the per-part ones older versions kept.
 pub(crate) const PROJECT_CHAT: &str = "//project";
 
 /// Every agent plans a new design in silence for minutes, so the first words of
@@ -145,7 +144,7 @@ struct Capture {
 }
 
 /// Hand back every named part whose source has moved since the snapshot.
-async fn capture_parts(capture: Capture, names: Vec<String>, channel: Channel<ChatEvent>) {
+async fn capture_parts(capture: Capture, names: Vec<String>, channel: Sink) {
     for name in names {
         let path = capture.root.join("parts").join(format!("{name}.py"));
         let Ok(source) = std::fs::read_to_string(&path) else {
@@ -166,17 +165,13 @@ async fn capture_parts(capture: Capture, names: Vec<String>, channel: Channel<Ch
             Ok(changed) => {
                 capture.parts.lock().unwrap().insert(name.clone(), source);
                 if changed {
-                    let event = ChatEvent::PartWritten {
+                    channel.send(ChatEvent::PartWritten {
                         part_write: PartWrite { project_id: capture.project_id.clone(), part_name: name },
-                    };
-                    events::mirror(&event);
-                    let _ = channel.send(event);
+                    });
                 }
             }
             Err(sentence) => {
-                let note = ChatEvent::Note { text: sentence };
-                events::mirror(&note);
-                let _ = channel.send(note);
+                channel.send(ChatEvent::Note { text: sentence });
             }
         }
     }
@@ -191,7 +186,7 @@ async fn working_folder(
     project: &Path,
     data: &Path,
     serve: Option<&crate::supervisor::ServeInfo>,
-    channel: &Channel<ChatEvent>,
+    channel: &Sink,
 ) -> Result<Option<Capture>, String> {
     // The native driver passes the tools on its own command line, and without
     // a serve there is nothing to check or to hand parts back to.
@@ -202,7 +197,6 @@ async fn working_folder(
     let verdict = match mcp::read_verdict(data, &key) {
         Some(verdict) => Some(verdict),
         None => {
-            note(channel, format!("Checking that {} can reach the nurb tools…", kind.label()));
             let asked = probe_tools(launcher, kind, data, serve).await;
             if let Some(verdict) = &asked {
                 mcp::write_verdict(data, &key, verdict);
@@ -233,10 +227,8 @@ async fn working_folder(
     }))
 }
 
-fn note(channel: &Channel<ChatEvent>, text: String) {
-    let note = ChatEvent::Note { text };
-    events::mirror(&note);
-    let _ = channel.send(note);
+fn note(channel: &Sink, text: String) {
+    channel.send(ChatEvent::Note { text });
 }
 
 /// One throwaway session whose only question is whether the MCP entry landed.
@@ -354,7 +346,7 @@ struct ChatSession {
     project: PathBuf,
     agent: AgentKind,
     pending: Pending,
-    channel: Channel<ChatEvent>,
+    channel: Sink,
     /// The model and effort this session is actually running on, as the agent
     /// last reported them.
     config: Mutex<Vec<ConfigRow>>,
@@ -391,35 +383,29 @@ impl Chats {
     }
 }
 
-#[tauri::command]
-pub async fn start_chat(
+/// One agent process for one project's conversation. Returns its session id.
+pub(crate) async fn start(
     app: tauri::AppHandle,
-    path: String,
-    agent: String,
-    part: Option<String>,
-    on_event: Channel<ChatEvent>,
+    project: PathBuf,
+    kind: AgentKind,
+    sink: Sink,
     resume: Option<String>,
 ) -> Result<String, String> {
-    let kind = AgentKind::parse(&agent)?;
-    let project = PathBuf::from(&path);
-    if !project.is_dir() {
-        return Err(format!("project folder missing: {}", project.display()));
-    }
     // Claude runs as a driver, not an adapter: its own CLI, spoken to in
     // stream-json (see claude.rs).
     if kind == AgentKind::Claude {
-        return crate::claude::start(app, project, part, on_event, resume).await;
+        return crate::claude::start(app, project, sink, resume).await;
     }
     let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
     let (ready_tx, ready_rx) = oneshot::channel();
     let (close_tx, close_rx) = oneshot::channel();
     tauri::async_runtime::spawn(run_chat(
-        app.clone(),
-        project.clone(),
+        app,
+        project,
         kind,
         resume,
-        on_event.clone(),
-        pending.clone(),
+        sink,
+        pending,
         ready_tx,
         close_tx,
         close_rx,
@@ -645,12 +631,11 @@ fn updated_note(engine: &str) -> String {
     )
 }
 
-#[tauri::command]
-pub async fn send_prompt(
-    app: tauri::AppHandle,
+/// One user turn, from the prompt going out to the agent saying it is done.
+pub(crate) async fn prompt(
+    app: &tauri::AppHandle,
     session_id: String,
     text: String,
-    part: Option<String>,
     attachments: Vec<String>,
 ) -> Result<String, String> {
     use tauri::Manager;
@@ -664,16 +649,17 @@ pub async fn send_prompt(
             &session_id,
             AgentKind::Claude.id(),
             &project_key(&driver.project),
-            part,
+            Some(PROJECT_CHAT.into()),
         );
+        app.state::<crate::sessions::SessionStore>().mark_stored(&session_id);
         // The part and the audience live in the CLI's system prompt, set when
         // the session started, so the turn carries the user's words and files.
-        let meshes = describe_meshes(&app, &attachments).await?;
+        let meshes = describe_meshes(app, &attachments).await?;
         let mut content = crate::claude::user_content(text, &attachments, &meshes)?;
         if let Some(note) = updated {
             content = crate::claude::with_note(content, &note);
         }
-        remember_photos(&app, &project_key(&driver.project), &attachments).await;
+        remember_photos(app, &project_key(&driver.project), &attachments).await;
         return driver.prompt(content).await;
     }
     let (conn, session, project, kind, capture, capture_channel) = {
@@ -689,28 +675,19 @@ pub async fn send_prompt(
             chat.channel.clone(),
         )
     };
-    // Remember which part was on screen for this session, so reopening it
-    // later can restore the viewer.
     app.state::<crate::sessions::SessionStore>().record(
         &session_id,
         kind.id(),
         &project_key(&project),
-        part.clone(),
+        Some(PROJECT_CHAT.into()),
     );
-    // Each chat column belongs to one part, and that identity travels with
-    // every turn, so "make the lip taller" lands on the right part. The
-    // audience line shapes the replies: the app's users are hobbyists, and an
-    // answer that names a source file is the file system leaking into a
-    // product that promises not to have one.
+    app.state::<crate::sessions::SessionStore>().mark_stored(&session_id);
+    // The audience line shapes the replies: the app's users are hobbyists, and an
+    // answer that names a source file is the file system leaking into a product
+    // that promises not to have one.
     let project_name = project_key(&project);
-    let selected = match part.as_deref() {
-        // A folder's own conversation; the twin constant lives in Chat.tsx.
-        Some(PROJECT_CHAT) => " This conversation is about the project as a whole rather than one part.".to_string(),
-        Some(part) => format!(" This conversation is about the part \"{part}\", which is on screen beside the chat."),
-        None => String::new(),
-    };
     let context = format!(
-        "Context: nurb project \"{project_name}\".{selected} \
+        "Context: nurb project \"{project_name}\". \
         The user is a 3D-printing hobbyist, not a programmer, and the app hides all files and code: \
         in your replies, talk about the part, its features, and its dimensions in plain language, and \
         never mention file names, paths, line numbers, code, or Python. The viewer is built into this \
@@ -725,7 +702,7 @@ pub async fn send_prompt(
     if !text.trim().is_empty() {
         blocks.push(ContentBlock::Text(TextContent::new(text)));
     }
-    let meshes = describe_meshes(&app, &attachments).await?;
+    let meshes = describe_meshes(app, &attachments).await?;
     for path in &attachments {
         blocks.push(attachment_block(std::path::Path::new(path))?);
         // The agent gets the file, and also the view Claude gets, since none of
@@ -738,7 +715,7 @@ pub async fn send_prompt(
         }
     }
     blocks.push(ContentBlock::Text(TextContent::new(context)));
-    remember_photos(&app, &project_name, &attachments).await;
+    remember_photos(app, &project_name, &attachments).await;
     let response = conn
         .send_request(PromptRequest::new(session, blocks))
         .block_task()
@@ -764,7 +741,7 @@ pub async fn send_prompt(
             let pending = std::mem::take(&mut *chat.pending.lock().unwrap());
             for (id, reply) in pending {
                 let _ = reply.send(RequestPermissionOutcome::Cancelled);
-                let _ = chat.channel.send(ChatEvent::PermissionResolved { id });
+                chat.channel.send(ChatEvent::PermissionResolved { id });
             }
         }
     }
@@ -882,8 +859,7 @@ fn photo_name(name: &str, mime: &str) -> String {
 
 /// Run before a turn starts, so a file that cannot go leaves the message in the
 /// composer instead of in the transcript as if it had been sent.
-#[tauri::command]
-pub async fn check_attachments(attachments: Vec<String>, claude: bool) -> Result<(), String> {
+pub(crate) async fn check_attachments(attachments: Vec<String>, claude: bool) -> Result<(), String> {
     if claude {
         // A mesh is drawn when the turn goes out; here it only has to be small
         // enough to read in reasonable time.
@@ -1043,39 +1019,37 @@ fn attachment_dir(name: &str) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-#[tauri::command]
-pub fn cancel_turn(app: tauri::AppHandle, session_id: String) -> Result<(), String> {
+pub(crate) fn cancel(app: &tauri::AppHandle, session_id: &str) -> Result<(), String> {
     use tauri::Manager;
-    if let Some(driver) = app.state::<crate::claude::Drivers>().get(&session_id) {
+    if let Some(driver) = app.state::<crate::claude::Drivers>().get(session_id) {
         driver.cancel();
         return Ok(());
     }
     let sessions = app.state::<Chats>();
     let sessions = sessions.sessions.lock().unwrap();
-    let chat = sessions.get(&session_id).ok_or("chat is not running")?;
+    let chat = sessions.get(session_id).ok_or("chat is not running")?;
     // Any permission dialog still open belongs to the cancelled turn: answer
     // it cancelled and tell the UI to drop it.
     let pending = std::mem::take(&mut *chat.pending.lock().unwrap());
     for (id, reply) in pending {
         let _ = reply.send(RequestPermissionOutcome::Cancelled);
-        let _ = chat.channel.send(ChatEvent::PermissionResolved { id });
+        chat.channel.send(ChatEvent::PermissionResolved { id });
     }
     chat.conn
         .send_notification(CancelNotification::new(chat.session.clone()))
         .map_err(|e| e.message)
 }
 
-#[tauri::command]
-pub fn respond_permission(
-    app: tauri::AppHandle,
-    session_id: String,
+pub(crate) fn respond_permission(
+    app: &tauri::AppHandle,
+    session_id: &str,
     request_id: u32,
     option_id: String,
 ) -> Result<(), String> {
     use tauri::Manager;
     let sessions = app.state::<Chats>();
     let sessions = sessions.sessions.lock().unwrap();
-    let chat = sessions.get(&session_id).ok_or("chat is not running")?;
+    let chat = sessions.get(session_id).ok_or("chat is not running")?;
     let reply = chat
         .pending
         .lock()
@@ -1807,17 +1781,16 @@ pub async fn set_chat_config(
     Ok(updated)
 }
 
-#[tauri::command]
-pub fn close_chat(app: tauri::AppHandle, session_id: String) {
+pub(crate) fn close(app: &tauri::AppHandle, session_id: &str) {
     use tauri::Manager;
-    app.state::<crate::claude::Drivers>().remove(&session_id);
+    app.state::<crate::claude::Drivers>().remove(session_id);
     // Dropping the entry drops the close sender; the connection task sees it,
     // returns, and kills the adapter's process group.
     app.state::<Chats>()
         .sessions
         .lock()
         .unwrap()
-        .remove(&session_id);
+        .remove(session_id);
 }
 
 type Ready = Result<String, agent_client_protocol::Error>;
@@ -1829,7 +1802,7 @@ async fn run_chat(
     project: PathBuf,
     kind: AgentKind,
     resume: Option<String>,
-    channel: Channel<ChatEvent>,
+    channel: Sink,
     pending: Pending,
     ready_tx: oneshot::Sender<Ready>,
     close_tx: oneshot::Sender<()>,
@@ -1848,11 +1821,9 @@ async fn run_chat(
     {
         Ok(capture) => capture,
         Err(message) => {
-            let failed = ChatEvent::SessionError {
+            channel.send(ChatEvent::SessionError {
                 message: message.clone(),
-            };
-            events::mirror(&failed);
-            let _ = channel.send(failed);
+            });
             let mut error = agent_client_protocol::Error::internal_error();
             error.message = message;
             let _ = ready_tx.send(Err(error));
@@ -1965,13 +1936,11 @@ async fn run_chat(
                 let id = counter.fetch_add(1, Ordering::Relaxed);
                 let (reply_tx, reply_rx) = oneshot::channel();
                 ask_pending.lock().unwrap().insert(id, reply_tx);
-                let ask = ChatEvent::PermissionRequest {
+                ask_channel.send(ChatEvent::PermissionRequest {
                     id,
                     title: permission_title(kind.label(), &request),
                     options: request.options.iter().map(permission_choice).collect(),
-                };
-                events::mirror(&ask);
-                let _ = ask_channel.send(ask);
+                });
                 let done_pending = ask_pending.clone();
                 // The dispatch loop must never wait on the UI, so the answer
                 // is awaited on a spawned task and responded from there.
@@ -2066,12 +2035,10 @@ async fn run_chat(
                                         "[chat-session] restore path: session/load failed ({}), starting fresh ({id})",
                                         error.message
                                     );
-                                    let note = ChatEvent::Note {
+                                    chat_channel.send(ChatEvent::Note {
                                         text: "Couldn't restore this conversation, so this is a fresh one."
                                             .into(),
-                                    };
-                                    events::mirror(&note);
-                                    let _ = chat_channel.send(note);
+                                    });
                                 }
                             }
                         }
@@ -2183,14 +2150,12 @@ async fn run_chat(
             .lock()
             .unwrap()
             .remove(&session_id);
-        let error = ChatEvent::SessionError {
+        channel.send(ChatEvent::SessionError {
             message: format!(
                 "{} stopped unexpectedly. Send a message to start a fresh chat.",
                 kind.label()
             ),
-        };
-        events::mirror(&error);
-        let _ = channel.send(error);
+        });
     }
 }
 

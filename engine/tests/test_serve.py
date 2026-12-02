@@ -1456,6 +1456,57 @@ def test_the_chat_column_can_write_both_sides_of_a_turn(home):
         assert unknown.value.code == 404
 
 
+def test_a_message_sent_twice_is_said_once(home):
+    """The app and a phone both resend after a lost answer, under the id they made."""
+    from nurb import db
+
+    conn = db.connect()
+    project_id = db.create_project(conn, "turns")
+    other = db.create_project(conn, "other")
+    conn.close()
+    with serving(home, free_port()) as url:
+        route = f"{url}/api/projects/{project_id}/messages"
+        sent = {"id": "a" * 32, "role": "user", "content": "a door wedge", "agent": "codex"}
+        first = json.loads(post(route, sent)[2])
+        assert (first["id"], first["agent"], first["drafted"]) == ("a" * 32, "codex", True)
+        again = json.loads(post(route, sent)[2])
+        assert (again["id"], again["drafted"]) == ("a" * 32, False)
+        detail = json.loads(get(f"{url}/api/projects/{project_id}")[2])
+        assert [m["content"] for m in detail["messages"]] == ["a door wedge"]
+        assert len(detail["parts"]) == 1
+        with pytest.raises(urllib.error.HTTPError) as elsewhere:
+            post(f"{url}/api/projects/{other}/messages", sent)
+        assert elsewhere.value.code == 409
+
+
+def test_an_agents_own_conversation_comes_over_once(home):
+    from nurb import db
+
+    conn = db.connect()
+    project_id = db.create_project(conn, "old chat")
+    conn.close()
+    with serving(home, free_port()) as url:
+        route = f"{url}/api/projects/{project_id}/messages/import"
+        chat = {
+            "session": "s1",
+            "agent": "codex",
+            "messages": [{"role": "user", "content": "a hook"}, {"role": "assistant", "content": "made it"}],
+        }
+        assert json.loads(post(route, chat)[2]) == {"added": 2}
+        assert json.loads(post(route, chat)[2]) == {"added": 0}
+        detail = json.loads(get(f"{url}/api/projects/{project_id}")[2])
+        assert [(m["role"], m["content"], m["agent"]) for m in detail["messages"]] == [
+            ("user", "a hook", "codex"),
+            ("assistant", "made it", "codex"),
+        ]
+        # Nothing lands from a conversation that is half wrong.
+        bad = {"session": "s2", "agent": "codex", "messages": [{"role": "user", "content": "hi"}, {"role": "system", "content": "x"}]}
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            post(route, bad)
+        assert refused.value.code == 400
+        assert len(json.loads(get(f"{url}/api/projects/{project_id}")[2])["messages"]) == 2
+
+
 def test_the_first_prompt_puts_a_new_part_in_the_library(home):
     from nurb import db
 
@@ -1498,15 +1549,6 @@ def test_a_new_part_in_a_folder_is_asked_for_and_files_its_turns(home):
         parts = {p["name"]: p for p in json.loads(get(f"{url}/api/projects/{shelves}")[2])["parts"]}
         assert parts[bin_]["title"] == "a bin, 40 wide"
         assert parts[bin_]["source"] is None
-        # An agent whose turns the app does not store starts its part the same way.
-        draft = f"{url}/api/projects/{shelves}/draft"
-        lid = json.loads(post(draft, {"content": "a lid", "new_part": True})[2])
-        assert lid["drafted"] is True and lid["part"] not in (bin_, "new_part")
-        assert json.loads(post(draft, {"content": "more about the set"})[2]) == {"part": None, "drafted": False}
-        with_id = json.loads(post(draft, {"content": "a latch", "new_part": True, "include_part_id": True})[2])
-        parts = {p["name"]: p for p in json.loads(get(f"{url}/api/projects/{shelves}")[2])["parts"]}
-        assert with_id == {"part": with_id["part"], "drafted": True, "part_id": parts[with_id["part"]]["id"]}
-
         # A quick model's short name replaces the prompt's opening words, but only on a draft.
         titled = f"{url}/api/projects/{shelves}/draft/title"
         assert json.loads(post(titled, {"part": bin_, "title": "Storage Bin"})[2]) == {"named": True}

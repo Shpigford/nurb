@@ -22,14 +22,8 @@ export function foldDrafts(drafts: Draft[]): Draft {
   );
 }
 
-// A message typed while a turn runs. Its attachments are still being taken
-// from the composer when it joins the queue, so `ready` holds them, and
-// `files` shows them once they land.
-export type Queued = { id: number; text: string; files: string[] | null; ready: Promise<string[]> };
-
-// A column remounts when its agent changes and is dropped when a loose part is
-// left, and the composer's text lives in the DOM. Unsent work waits here,
-// keyed by chatKey, until that part's column mounts again.
+// A column goes away when its project is left, and the composer's text lives in the
+// DOM. Unsent work waits here, by project, until that column mounts again.
 const stashed = new Map<string, Draft>();
 
 export function stashDraft(key: string, draft: Draft): void {

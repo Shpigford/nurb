@@ -1152,8 +1152,8 @@ def attachments_of(conn, project_id):
     ).fetchall()
 
 
-def add_message(conn, project_id, role, content, payload, part=None):
-    message_id = new_id()
+def add_message(conn, project_id, role, content, payload, part=None, message_id=None):
+    message_id = message_id or new_id()
     with transaction(conn):
         seq = conn.execute(
             "SELECT COALESCE(MAX(sequence_number), 0) + 1 FROM messages WHERE project_id = ?",

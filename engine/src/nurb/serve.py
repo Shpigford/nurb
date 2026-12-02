@@ -21,6 +21,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import uuid
 
 from . import __version__, db, edit, engine_run, fit_tests, labels, materialize, mcp_server, og, plate, share, spec, sync
 from .color import HEX
@@ -434,6 +435,7 @@ def _message(conn, row):
         "sequence_number": row["sequence_number"],
         "created_at": row["created_at"],
         "part": row["part"],
+        "agent": payload.get("agent"),
         "files": payload.get("files") or [],
         "thumbnails": payload.get("thumbnails") or [],
         "payload": _shaped(conn, row, payload),
@@ -1195,6 +1197,16 @@ def _routes(conn, lock, server, token, pid):
             project = db.get_project(conn, project_id)
             if project is None:
                 raise _Refused(404, "no project")
+            # The sender names the row, so a send repeated after a lost answer finds the
+            # turn it already stored rather than saying it twice.
+            message_id = word(sent, "id", "id must name this message", 64) or None
+            if message_id is not None:
+                row = conn.execute("SELECT * FROM messages WHERE id = ?", (message_id,)).fetchone()
+                if row is not None:
+                    if row["project_id"] != project_id:
+                        raise _Refused(409, "that message belongs to another project")
+                    return JSONResponse({**_message(conn, row), "drafted": False})
+            agent = word(sent, "agent", "agent must name who is answering", 64) or None
             part = word(sent, "part", "part must be the name of a part in this project") or None
             if part is not None and conn.execute(
                 "SELECT 1 FROM parts WHERE project_id = ? AND name = ? AND kind = 'part'",
@@ -1217,32 +1229,53 @@ def _routes(conn, lock, server, token, pid):
             payload = {"files": files} if files else {}
             if any(thumbnails):
                 payload["thumbnails"] = thumbnails
+            if agent:
+                payload["agent"] = agent
             drafted = False
             with db.transaction(conn):
                 if role == "user" and part is None:
                     drafted, part = _start_part(conn, project, content, sent.get("new_part") is True)
-                message_id = db.add_message(conn, project_id, role, content, payload, part=part)
+                message_id = db.add_message(conn, project_id, role, content, payload, part=part, message_id=message_id)
             row = conn.execute("SELECT * FROM messages WHERE id = ?", (message_id,)).fetchone()
             # drafted: this turn started a part, which the app then gives a short name.
             return JSONResponse({**_message(conn, row), "drafted": drafted}, status_code=201)
 
         return await acted(work)
 
-    async def project_draft(request):
-        """A first prompt to an agent whose turns the app does not store: the part
-        still goes in the library now, as it does for one whose turns are stored."""
+    async def project_import_chat(request):
+        """A conversation an agent kept for itself, from before the app stored every
+        agent's turns. One transaction, and ids made from the session, so a launch that
+        died halfway brings it over again without saying anything twice."""
         sent = await body_of(request)
 
         def work(conn):
-            project = db.get_project(conn, request.path_params["project_id"])
-            if project is None:
+            project_id = request.path_params["project_id"]
+            if db.get_project(conn, project_id) is None:
                 raise _Refused(404, "no project")
-            content = word(sent, "content", "content must be what was said")
-            drafted, part = _start_part(conn, project, content, sent.get("new_part") is True)
-            result = {"part": part, "drafted": drafted}
-            if drafted and sent.get("include_part_id") is True:
-                result["part_id"] = db.draft_of(conn, project["id"])["id"]
-            return result
+            session = word(sent, "session", "session must name the conversation")
+            agent = word(sent, "agent", "agent must name who was answering", 64)
+            turns = sent.get("messages")
+            if not session or not agent or not isinstance(turns, list):
+                raise _Refused(400, "a conversation needs its session, its agent and its messages")
+            for turn in turns:
+                if (
+                    not isinstance(turn, dict)
+                    or turn.get("role") not in ("user", "assistant")
+                    or not isinstance(turn.get("content"), str)
+                    or not turn["content"].strip()
+                ):
+                    raise _Refused(400, "each message needs a role and what was said")
+            added = 0
+            with db.transaction(conn):
+                for at, turn in enumerate(turns):
+                    message_id = uuid.uuid5(uuid.NAMESPACE_URL, f"nurb:{project_id}:{agent}:{session}:{at}").hex
+                    if conn.execute("SELECT 1 FROM messages WHERE id = ?", (message_id,)).fetchone():
+                        continue
+                    db.add_message(
+                        conn, project_id, turn["role"], turn["content"].strip(), {"agent": agent}, message_id=message_id
+                    )
+                    added += 1
+            return {"added": added}
 
         return await acted(work)
 
@@ -2493,7 +2526,7 @@ def _routes(conn, lock, server, token, pid):
         Route("/api/parts/{part_id}", endpoint=answering(changing_shares(part_delete)), methods=["DELETE"]),
         Route("/api/parts/{part_id}", endpoint=answering(part_rename), methods=["PATCH"]),
         Route("/api/projects/{project_id}/messages", endpoint=answering(project_message), methods=["POST"]),
-        Route("/api/projects/{project_id}/draft", endpoint=answering(project_draft), methods=["POST"]),
+        Route("/api/projects/{project_id}/messages/import", endpoint=answering(project_import_chat), methods=["POST"]),
         Route("/api/projects/{project_id}/draft/title", endpoint=answering(project_draft_title), methods=["POST"]),
         Route("/api/projects/{project_id}/attachments", endpoint=answering(project_attachment), methods=["POST"]),
         Route("/api/mesh", endpoint=answering(mesh_describe), methods=["POST"]),

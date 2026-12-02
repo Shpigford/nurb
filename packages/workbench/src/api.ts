@@ -475,60 +475,6 @@ export function setPrinter(projectId: string, profile: string): Promise<{ printe
   return post(`/api/projects/${encodeURIComponent(projectId)}/printer`, { profile })
 }
 
-/**
- * Put one line of the conversation in the transcript. Naming a part files the
- * line under that part; without one it belongs to the folder's own conversation.
- * `newPart` says the line starts a new part in a folder, which the engine creates
- * then and there, so the reply carries the part it was filed under. `drafted` says
- * this line started a part, in a folder or as a new part of its own.
- */
-export function addMessage(
-  projectId: string,
-  role: "user" | "assistant",
-  content: string,
-  part?: string | null,
-  files?: string[],
-  thumbnails?: (string | null)[],
-  newPart?: boolean
-): Promise<Message & { drafted: boolean }> {
-  return post(`/api/projects/${encodeURIComponent(projectId)}/messages`, {
-    role,
-    content,
-    part,
-    files,
-    thumbnails,
-    new_part: newPart || undefined,
-  })
-}
-
-/**
- * Put a new part in the library from its first prompt, for an agent whose turns
- * the app does not store. Same rule as a stored first prompt: a folder starts one
- * when asked, a part's own container when it has none.
- */
-export function startPart(
-  projectId: string,
-  content: string,
-  newPart: boolean
-): Promise<{ part: string | null; drafted: boolean; part_id?: string | null }> {
-  return post(`/api/projects/${encodeURIComponent(projectId)}/draft`, { content, new_part: newPart, include_part_id: true })
-}
-
-export function addPartLink(projectId: string, partName: string, originId: string | null, turnId: string | null) {
-  return post<{ part_id: string }>(`/api/projects/${encodeURIComponent(projectId)}/part-links`, {
-    part_name: partName, origin_id: originId, turn_id: turnId,
-  })
-}
-
-/**
- * A short name for the draft a first prompt started, in place of the prompt's
- * opening words. `part` is the draft's name in a folder, null for a part's own
- * container. The engine ignores it once the agent has written the part.
- */
-export function titleDraft(projectId: string, part: string | null, title: string): Promise<{ named: boolean }> {
-  return post(`/api/projects/${encodeURIComponent(projectId)}/draft/title`, { part, title })
-}
-
 /** A folder is a project the person named; without one the project holds a single part. */
 export function createProject(name?: string, folder = false): Promise<{ id: string; name: string }> {
   return post("/api/projects", name === undefined ? { folder } : { name, folder })

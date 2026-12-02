@@ -67,8 +67,7 @@ fn title_from(output: &str) -> Option<String> {
     (1..=6).contains(&words).then(|| title.to_string()).filter(|t| t.len() <= 60 && !t.contains('?'))
 }
 
-#[tauri::command]
-pub async fn name_part(app: tauri::AppHandle, agent: String, text: String) -> Option<String> {
+pub(crate) async fn name_part(app: tauri::AppHandle, agent: String, text: String) -> Option<String> {
     let kind = AgentKind::parse(&agent).ok()?;
     let text = text.trim();
     if text.is_empty() {

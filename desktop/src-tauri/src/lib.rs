@@ -8,6 +8,7 @@ mod prefs;
 mod provision;
 mod sessions;
 mod supervisor;
+mod turns;
 mod v1;
 
 use std::path::PathBuf;
@@ -79,6 +80,10 @@ fn log_tail(text: &str, keep: usize) -> &str {
 /// yet, so they need somewhere of their own to run.
 #[tauri::command]
 fn project_dir(data: State<AppData>, project_id: String) -> Result<String, String> {
+    Ok(project_path(&data.0, &project_id)?.to_string_lossy().into_owned())
+}
+
+pub(crate) fn project_path(data: &std::path::Path, project_id: &str) -> Result<PathBuf, String> {
     // The id becomes a path segment, so anything that could climb out of the
     // projects folder is refused rather than sanitized.
     if project_id.is_empty()
@@ -88,53 +93,15 @@ fn project_dir(data: State<AppData>, project_id: String) -> Result<String, Strin
     {
         return Err("project ids are letters, digits, dashes and underscores".into());
     }
-    let dir = data.0.join("projects").join(&project_id);
+    let dir = data.join("projects").join(project_id);
     std::fs::create_dir_all(&dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
-    Ok(dir.to_string_lossy().into_owned())
+    Ok(dir)
 }
 
 /// The folders nurb 0.x listed, handed over once for the page to import.
 #[tauri::command]
 fn take_v1_folders(data: State<AppData>) -> Vec<String> {
     v1::take_folders(&data.0)
-}
-
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SavedChat {
-    session_id: String,
-    agent: String,
-}
-
-#[tauri::command]
-fn saved_chat(
-    sessions: State<sessions::SessionStore>,
-    project_id: String,
-    part: String,
-) -> Option<SavedChat> {
-    sessions
-        .saved_chat(&project_id, &part)
-        .map(|(session_id, agent)| SavedChat { session_id, agent })
-}
-
-#[tauri::command]
-fn rename_part_chat(
-    sessions: State<sessions::SessionStore>,
-    project_id: String,
-    was: String,
-    name: String,
-) {
-    sessions.rename_part(&project_id, &was, &name);
-}
-
-#[tauri::command]
-fn select_part_chat(
-    sessions: State<sessions::SessionStore>,
-    project_id: String,
-    part: String,
-    session_id: Option<String>,
-) {
-    sessions.select_part_chat(&project_id, &part, session_id);
 }
 
 /// A pasted image has no path for the attachment list, so it lands in a
@@ -427,6 +394,7 @@ pub fn run() {
             app.manage(sessions::SessionStore::load(&dir));
             app.manage(prefs::PrefStore::load(&dir));
             app.manage(AppData(dir));
+            app.manage(turns::Turns::new(std::sync::Arc::new(turns::AppHost(app.handle().clone()))));
             install_menu(app.handle())?;
             #[cfg(debug_assertions)]
             test_hook(app.handle().clone());
@@ -438,28 +406,29 @@ pub fn run() {
             project_dir,
             take_v1_folders,
             take_open_links,
-            select_part_chat,
-            rename_part_chat,
-            saved_chat,
             save_pasted_image,
             crash::crash_reports,
             crash::set_crash_reports,
             #[cfg(debug_assertions)]
             debug_log,
-            acp::start_chat,
             acp::list_sessions,
-            acp::send_prompt,
-            acp::check_attachments,
             acp::attachment_thumbnail,
-            acp::cancel_turn,
-            acp::respond_permission,
+            turns::turn_watch,
+            turns::turn_unwatch,
+            turns::turn_send,
+            turns::turn_stop,
+            turns::turn_unqueue,
+            turns::turn_reclaim,
+            turns::turn_fresh,
+            turns::turn_answer,
+            turns::turn_signed_in,
+            turns::turn_list,
+            turns::turn_forget,
             acp::chat_config,
             acp::probe_chat_config,
             acp::set_chat_config,
-            acp::close_chat,
             agents::agent_statuses,
             agents::agent_login,
-            naming::name_part,
             provision::provision_status,
             provision::parts_import_ok,
             provision::provision,

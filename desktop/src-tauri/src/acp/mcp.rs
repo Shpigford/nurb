@@ -399,6 +399,29 @@ pub(crate) async fn capture(
     .map_err(|error| format!("Could not save the part back to the project: {error}"))?
 }
 
+/// A tool call can hold the store for minutes while it builds, and a turn's words
+/// wait behind it rather than being lost.
+const STORE_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// One JSON write to the serve, for the turn runner's transcript.
+pub(crate) async fn post(
+    serve: &ServeInfo,
+    path: String,
+    body: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let port = serve.port;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (status, answer) = loopback_post(port, &path, &body.to_string(), STORE_TIMEOUT)?;
+        let answer: serde_json::Value = serde_json::from_str(&answer).unwrap_or_default();
+        if (200..300).contains(&status) {
+            return Ok(answer);
+        }
+        Err(answer["error"].as_str().unwrap_or("The project would not save that.").to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 /// A minimal loopback POST, the mirror of the supervisor's GET. The serve is
 /// always on 127.0.0.1, so there is no TLS here and never will be, and it
 /// answers with Content-Length and honours Connection: close, which makes

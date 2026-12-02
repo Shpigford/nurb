@@ -4,12 +4,9 @@ import {
   activity,
   applyChatEvent,
   claudeNote,
-  clearUntilSend,
-  finishedPartWrite,
   mentionedParts,
   pruneLanded,
   toolWords,
-  withNote,
   type ChatEvent,
   type Item,
 } from "../src/chatItems.ts";
@@ -70,9 +67,10 @@ test("a nurb step leaves the overlay once its own transcript row lands", () => {
   assert.equal(steps(items).length, 1, "the step waits for its row");
 
   // An older row for the same tool is not this call's row.
-  const older = [{ sequence_number: 0, payload: { type: "step", tool: "write_part_source" } }];
+  const row = (at: number, payload: object) => [{ id: "r", created_at: new Date(at).toISOString(), payload }];
+  const older = row(START - 1000, { type: "step", tool: "write_part_source" });
   assert.equal(steps(pruneLanded(items, older)).length, 1);
-  const landed = [{ sequence_number: 1, payload: { type: "build", tool: "write_part_source" } }];
+  const landed = row(START + 2400, { type: "build", tool: "write_part_source" });
   assert.deepEqual(pruneLanded(items, landed), []);
 });
 
@@ -87,7 +85,7 @@ test("a nurb call that never reached the serve keeps its failure on screen", () 
       START + 100,
     ],
   ]);
-  const later = [{ sequence_number: 5, payload: { type: "step", tool: "get_project" } }];
+  const later = [{ id: "r", created_at: new Date(START + 500).toISOString(), payload: { type: "step", tool: "get_project" } }];
   assert.equal(pruneLanded(items, later).length, 1);
   assert.equal(items[0].kind === "step" && items[0].step.status, "failed");
 });
@@ -131,17 +129,26 @@ test("the words landing clear the finished steps before them, not the failures",
     [{ type: "agent_text", text: "That did not build." }, START + 40],
     [{ type: "prose", text: "That did not build." }, START + 50],
   ]);
-  assert.equal(items.length, 1);
+  assert.equal(items.length, 2);
   assert.equal(items[0].kind === "step" && items[0].step.id, "t2");
+  assert.deepEqual(items[1], { kind: "agent", text: "That did not build.", row: undefined });
 });
 
-test("prose only drops the block it replaces", () => {
-  const items = fold([
-    [{ type: "note", text: "starting" }, START],
-    [{ type: "prose", text: "Done." }, START + 10],
+test("a finished block stays on screen until its row is in the transcript", () => {
+  let items = applyChatEvent([{ kind: "note", text: "starting" }], { type: "agent_text", text: "Do" }, START);
+  items = applyChatEvent(items, { type: "prose", text: "Done." }, START + 10, "row-1");
+  assert.deepEqual(items, [
+    { kind: "note", text: "starting" },
+    { kind: "agent", text: "Done.", row: "row-1" },
   ]);
-
-  assert.deepEqual(items, [{ kind: "note", text: "starting" }]);
+  // What comes next is a block of its own.
+  items = applyChatEvent(items, { type: "agent_text", text: "And" }, START + 20);
+  assert.equal(items.length, 3);
+  const landed = { id: "row-1", created_at: new Date(START + 15).toISOString() };
+  assert.deepEqual(pruneLanded(items, [landed]), [
+    { kind: "note", text: "starting" },
+    { kind: "agent", text: "And" },
+  ]);
 });
 
 test("each Claude Code failure says what to do about it", () => {
@@ -149,24 +156,6 @@ test("each Claude Code failure says what to do about it", () => {
   assert.match(String(claudeNote("claude_outdated: 2.1.100")), /you have 2\.1\.100/);
   assert.match(String(claudeNote("auth_required")), /claude auth login/);
   assert.equal(claudeNote("something else broke"), null);
-});
-
-test("the next send clears the notes that asked for it, and only those", () => {
-  let items: Item[] = [{ kind: "user", text: "make a lid" }];
-  items = withNote(items, "The nurb tools did not connect.");
-  items = withNote(items, "Sign in to Claude Code first.", { untilSend: true });
-  assert.deepEqual(clearUntilSend(items), [
-    { kind: "user", text: "make a lid" },
-    { kind: "note", text: "The nurb tools did not connect." },
-  ]);
-});
-
-test("the same trouble reported twice in a turn leaves one note", () => {
-  const once = withNote([], "Sign in first.");
-  const twice = withNote(once, "Sign in first.");
-  assert.equal(twice.length, 1);
-  const other = withNote(twice, "Update Claude Code.");
-  assert.equal(other.length, 2);
 });
 
 test("the working line names the running call in plain words", () => {
@@ -187,21 +176,6 @@ test("with no call running the line says the agent is thinking, and for how long
   assert.equal(activity([], 75_000), "measuring twice (1 min)");
   assert.equal(activity([], 4 * 60_000), "doodling in the margins (4 min)");
   assert.match(activity([], 19.5 * 60_000), / \(19 min\)$/);
-});
-
-test("a sibling write is identified after completion even with missing or capped tool detail", () => {
-  const writes = new Map();
-  const part_write = { project_id: "p", part_name: "stand_fit_test" };
-  assert.equal(finishedPartWrite(writes, { type: "tool_call", id: "t1", title: "write_part_source", status: "in_progress" }), null);
-  assert.equal(finishedPartWrite(writes, { type: "tool_call_update", id: "t1", part_write }), null);
-  assert.deepEqual(finishedPartWrite(writes, { type: "tool_call_update", id: "t1", status: "completed" }), part_write);
-  assert.equal(finishedPartWrite(writes, { type: "tool_call_update", id: "t1", status: "completed" }), null);
-
-  const call = { type: "tool_call", id: "t2", title: "write_part_source", status: "in_progress", input: "{... truncated", part_write } as const;
-  assert.equal(finishedPartWrite(writes, call), null);
-  assert.equal(finishedPartWrite(writes, { type: "tool_call_update", id: "t2", status: "failed" }), null);
-  assert.equal(finishedPartWrite(writes, call), null);
-  assert.deepEqual(finishedPartWrite(writes, { type: "tool_call_update", id: "t2", status: "completed" }), part_write);
 });
 
 test("agent prose names a part by slug, by its words, or by its title", () => {
