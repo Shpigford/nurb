@@ -627,10 +627,20 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     holderRef.current = h
     ;(container as HTMLDivElement & { __nurbViewer?: Holder }).__nurbViewer = h
 
+    // A fresh canvas per mount, listened on before three's own handler is added, so this
+    // listener runs first. WebKit can deliver a restore after the context was lost again,
+    // and three's handler then reads a null precision and throws (NURB-DESKTOP-9). Skip
+    // that restore; the next one rebuilds. A real restore needs a frame, because nothing
+    // else redraws an idle viewer.
+    const glCanvas = document.createElement("canvas")
+    glCanvas.addEventListener("webglcontextrestored", (event) => {
+      if (h.renderer?.getContext().isContextLost()) event.stopImmediatePropagation()
+      else h.render()
+    })
     try {
       // stencil: the section cap is a stencil pass and the buffer is off by default since
       // r163. Without it the cap silently never draws.
-      h.renderer = new WebGLRenderer({ antialias: true, stencil: true })
+      h.renderer = new WebGLRenderer({ canvas: glCanvas, antialias: true, stencil: true })
     } catch {
       // No GPU is not a crash: everything but the picture still works.
       container.setAttribute("data-nogl", "")
@@ -641,7 +651,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       h.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
       h.renderer.localClippingEnabled = true // per material, never renderer.clippingPlanes
       // Sized by CSS, never inline: setSize(w, h, false) must stay the only thing that
-      // touches the drawing buffer. The renderer brings its own canvas because the
+      // touches the drawing buffer. Each mount gets its own canvas because the
       // cleanup below loses its context, and a lost context cannot be reacquired on the
       // same element, which is what StrictMode's second mount would ask for.
       canvas.className = "block h-full w-full"
