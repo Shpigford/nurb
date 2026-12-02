@@ -32,6 +32,7 @@ final class AppState {
     private let relay: URL
     private var connection: Connection?
     private var running: Task<Void, Never>?
+    private var pinging: Task<Void, Never>?
     private var refreshing = false
     private var stale = false
     private var seen = (epoch: "", seq: 0)
@@ -184,7 +185,9 @@ final class AppState {
             }
             heard(answer)
             refresh()
-            Task { [weak self] in await self?.keepPinging(connection) }
+            // A computer that comes and goes is greeted each time, on the same socket.
+            pinging?.cancel()
+            pinging = Task { [weak self] in await self?.keepPinging(connection) }
             return true
         } catch let refusal as Connection.Refusal {
             reach = .outdated(refusal.message)
@@ -197,7 +200,7 @@ final class AppState {
     private func keepPinging(_ connection: Connection) async {
         while connection === self.connection {
             try? await Task.sleep(for: Self.ping)
-            guard connection === self.connection, reach == .connected else { return }
+            guard !Task.isCancelled, connection === self.connection, reach == .connected else { return }
             guard let answer = try? await hello(connection) else { return }
             if answer.reset { refresh() }
             heard(answer)
@@ -235,6 +238,8 @@ final class AppState {
                 stale = false
                 do {
                     let library: Library = try await connection.ask("library.list")
+                    // Removed a moment ago, and what was saved is already gone.
+                    guard connection === self.connection else { break }
                     if library != self.library { self.library = library }
                     await saved.keep(library)
                     await savePictures(library)

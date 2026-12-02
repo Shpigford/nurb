@@ -24,7 +24,7 @@ Resume with `/build phase N ios-app`.
 
 ### Phase 2: Pair a phone and see your parts
 **Status:** Completed
-**Verified:** Pending
+**Verified:** Yes, by `ios/bin/e2e` on the final code, the suites below, and one independent review. There was no separate check per criterion
 
 #### Tasks completed
 - `relay/`: the Worker, the `Room` object, caps, kill switch, `PROTOCOL.md`, 13 tests, `relay.yml`. Not deployed: that is the maintainer's call.
@@ -43,7 +43,7 @@ Resume with `/build phase N ios-app`.
 - Suites: 903 engine, 147 Rust, 52 desktop, 22 iOS, 13 relay.
 
 #### Design
-Paper file "nurb — product design", page "44 · iPhone and iPad, and Settings Phones": Settings Phones, iPhone Welcome, Scan, Library, Library when the computer can't be reached, Part, iPad Library, iPad Part, and nurb.app/pair. References: [Brave](https://mobbin.com/screens/f78f212b-8641-4431-835b-314ec4dae5f4) for the scan screen and its way out without a camera, [Givingli](https://mobbin.com/screens/34010ba8-dada-4dff-8133-0847ae6a3b28) for quiet tiles with words under them, [Apple Store](https://mobbin.com/screens/4f6a44a6-123f-4deb-a7cf-6831f34a9130) for the object first, and [Kraken](https://mobbin.com/screens/fbbfc3b8-8ae7-46cc-946b-fd6ce2dca710) for the list of devices.
+Paper, the nurb product design file, page "44 · iPhone and iPad, and Settings Phones": Settings Phones, iPhone Welcome, Scan, Library, Library when the computer can't be reached, Part, iPad Library, iPad Part, and nurb.app/pair. References: [Brave](https://mobbin.com/screens/f78f212b-8641-4431-835b-314ec4dae5f4) for the scan screen and its way out without a camera, [Givingli](https://mobbin.com/screens/34010ba8-dada-4dff-8133-0847ae6a3b28) for quiet tiles with words under them, [Apple Store](https://mobbin.com/screens/4f6a44a6-123f-4deb-a7cf-6831f34a9130) for the object first, and [Kraken](https://mobbin.com/screens/fbbfc3b8-8ae7-46cc-946b-fd6ce2dca710) for the list of devices.
 
 #### Decisions
 - The fallback for no camera is the pairing link, copied on the computer and pasted on the phone. A code short enough to type would need its own exchange that the relay cannot guess its way into, and the link needs nothing new.
@@ -103,7 +103,7 @@ Paper file "nurb — product design", page "44 · iPhone and iPad, and Settings 
 ## Session log
 
 ### 2026-12-02, Phase 2
-- Built in one run. One adversarial review found ten bugs, all fixed. The worst was that removing the last phone while offline never reached the relay.
+- Built in one run. One adversarial review found ten bugs and a second read found two more, all fixed. The worst was that removing the last phone while offline never reached the relay.
 
 ### 2026-12-02
 - Research and plan written. Settled: chat only, stay running when paired, number cards, one PR per phase.
