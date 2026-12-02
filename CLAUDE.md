@@ -12,6 +12,10 @@ Built on build123d (OCCT), so parts are real B-rep solids.
 - Watch processes, not agents. A subagent with no command running is stuck, so stop it.
 - When a run has more than a few steps, keep the checklist in `.context/TASKS.md` and tick items as they land. It survives the context summary; your memory of the plan does not.
 
+## Work in progress: the iOS app
+
+An iPhone and iPad companion is being built in phases. The plan, the decisions already made and where it stands are in `docs/ios-app/`; start with `PROGRESS.md`. A phase's PR updates that file, so a new worktree always starts from the current state.
+
 ## The part contract
 
 One convention carries the whole system:
