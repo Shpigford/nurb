@@ -2,7 +2,6 @@
 // directly; this is the surface that has to hold together.
 export {
   absolute,
-  addMessage,
   apiBase,
   applyParams,
   buildWithParams,

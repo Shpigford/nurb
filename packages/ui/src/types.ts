@@ -134,4 +134,6 @@ export interface Message {
   created_at: string
   /** The part this line belongs to. Null is a folder's project-wide conversation. */
   part?: string | null
+  /** Who answered, or who was asked. Absent on rows from before this was kept. */
+  agent?: string | null
 }
