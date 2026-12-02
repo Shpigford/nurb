@@ -261,13 +261,14 @@ impl Phones {
     }
 
     pub fn withdraw(&self) {
-        let had = {
+        let (offered, joined) = {
             let mut inner = self.inner();
-            inner.joined = None;
-            inner.offer.take().is_some()
+            (inner.offer.take().is_some(), inner.joined.take().is_some())
         };
-        if had {
+        if offered {
             self.relist();
+        } else if joined {
+            self.show();
         }
     }
 
