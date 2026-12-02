@@ -9,17 +9,29 @@ import { duration } from "../motion/tokens"
 // three are mocked; every other piece of three.js is the real thing, because the point
 // of these tests is the scene arithmetic.
 
-const gl = vi.hoisted(() => ({ instances: [] as { setSize: (w: number, h: number, u?: boolean) => void }[] }))
+const gl = vi.hoisted(() => ({
+  instances: [] as { setSize: (w: number, h: number, u?: boolean) => void }[],
+  lost: false,
+  reinits: 0,
+}))
 
 vi.mock(import("three"), async (importOriginal) => {
   const actual = await importOriginal()
   class WebGLRenderer {
     domElement: HTMLCanvasElement
     localClippingEnabled = false
-    constructor() {
-      // The real renderer brings its own canvas, and the component appends it.
-      this.domElement = document.createElement("canvas")
+    constructor(parameters: { canvas?: HTMLCanvasElement } = {}) {
+      this.domElement = parameters.canvas ?? document.createElement("canvas")
+      // Like r185, the renderer re-reads the GPU on restore, and that read throws when
+      // the context is already gone again (NURB-DESKTOP-9).
+      this.domElement.addEventListener("webglcontextrestored", () => {
+        if (gl.lost) throw new TypeError("null is not an object (evaluating 'getShaderPrecisionFormat(...).precision')")
+        gl.reinits++
+      })
       gl.instances.push(this)
+    }
+    getContext() {
+      return { isContextLost: () => gl.lost }
     }
     // Mirrors r185: the third argument decides whether the CSS size is written back.
     setSize(w: number, h: number, updateStyle = true) {
@@ -98,6 +110,8 @@ class ResizeObserverStub {
 
 beforeEach(() => {
   gl.instances.length = 0
+  gl.lost = false
+  gl.reinits = 0
   loads.disposed.length = 0
   loads.hold = false
   ro.calls = 0
@@ -166,6 +180,18 @@ it("keeps the camera when a rebuild swaps in the same shape", async () => {
   expect(loads.disposed).not.toContain("/a.glb") // still dissolving, so still drawn
   await faded()
   expect(loads.disposed).toContain("/a.glb")
+})
+
+it("skips a context restore that arrives after the context was lost again", async () => {
+  const view = render(<ViewerIsland glbUrl="/a.glb" />)
+  await settle()
+  const canvas = view.container.querySelector("canvas")!
+  gl.lost = true
+  expect(() => canvas.dispatchEvent(new Event("webglcontextrestored"))).not.toThrow()
+  expect(gl.reinits).toBe(0)
+  gl.lost = false
+  canvas.dispatchEvent(new Event("webglcontextrestored"))
+  expect(gl.reinits).toBe(1)
 })
 
 it("reframes when the new shape leaves the camera inside it", async () => {
