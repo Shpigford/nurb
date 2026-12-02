@@ -1,0 +1,261 @@
+//! Everything a phone may ask this computer for, and nothing else.
+//!
+//! No operation takes a path or an address. A blob's name is split and checked piece by
+//! piece, and each operation becomes one fixed read of the local engine.
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use super::channel::{Say, CHUNK};
+
+pub const PROTO: u32 = 1;
+pub const OPS: [&str; 6] = ["pair", "hello", "library.list", "part.get", "blob.get", "unpair"];
+
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(tag = "op", content = "args")]
+pub enum Op {
+    #[serde(rename = "pair")]
+    Pair { proof: String, name: String },
+    #[serde(rename = "hello")]
+    Hello {
+        proto: u32,
+        #[serde(default)]
+        epoch: String,
+        #[serde(default)]
+        after: u64,
+    },
+    #[serde(rename = "library.list")]
+    Library {},
+    #[serde(rename = "part.get")]
+    Part { part: String },
+    #[serde(rename = "blob.get")]
+    Blob { blob: String, offset: usize },
+    #[serde(rename = "unpair")]
+    Unpair {},
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Trouble {
+    pub code: &'static str,
+    pub message: String,
+}
+
+pub fn trouble(code: &'static str, message: &str) -> Trouble {
+    Trouble { code, message: message.into() }
+}
+
+pub fn reply(id: u32, said: Result<Value, Trouble>) -> Say {
+    Say::Json(match said {
+        Ok(ok) => json!({ "id": id, "ok": ok }),
+        Err(err) => json!({ "id": id, "err": { "code": err.code, "message": err.message } }),
+    })
+}
+
+/// The id a request carries, and the operation when it is one we know.
+pub fn parse(request: Value) -> Result<(u32, Result<Op, Trouble>), String> {
+    let id = request["id"].as_u64().and_then(|id| u32::try_from(id).ok()).ok_or("a request without an id")?;
+    let known = request["op"].as_str().is_some_and(|op| OPS.contains(&op));
+    let op = serde_json::from_value(request).map_err(|_| {
+        if known {
+            trouble("bad_request", "nurb on your computer could not read that request.")
+        } else {
+            trouble("unknown_op", "Update nurb on your computer to do that.")
+        }
+    });
+    Ok((id, op))
+}
+
+const LIBRARY: &str = "/api/parts";
+
+/// The engine's library read, and what a phone gets out of it.
+pub fn library_path() -> String {
+    LIBRARY.into()
+}
+
+pub fn library(read: &Value) -> Value {
+    json!({ "parts": parts(read).iter().map(entry).collect::<Vec<_>>() })
+}
+
+/// One part, with what the checks said in the words the desktop shows.
+pub fn part(read: &Value, id: &str) -> Result<Value, Trouble> {
+    let found = parts(read)
+        .iter()
+        .find(|part| part["id"] == id)
+        .ok_or_else(|| trouble("gone", "That part is no longer in your library."))?;
+    let mut said = entry(found);
+    said["findings"] = findings(found)
+        .iter()
+        .map(|finding| {
+            json!({
+                "severity": finding["severity"],
+                "label": finding["label"].as_str().or(finding["rule"].as_str()),
+                "message": finding["message"],
+            })
+        })
+        .collect();
+    Ok(said)
+}
+
+fn parts(read: &Value) -> &[Value] {
+    read["parts"].as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+fn findings(part: &Value) -> &[Value] {
+    part["build"]["findings"].as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+/// A part as a library card needs it. Its source, sliders and measurements stay here.
+fn entry(part: &Value) -> Value {
+    let build = &part["build"];
+    let failed = build["status"] == "error";
+    let state = if part["source"].is_null() {
+        "draft"
+    } else if build.is_null() {
+        "unbuilt"
+    } else if build["finished_at"].is_null() {
+        "building"
+    } else if failed {
+        "failed"
+    } else {
+        "built"
+    };
+    let found = findings(part);
+    let verdict = if failed || found.iter().any(|f| f["severity"] == "fail") {
+        "fail"
+    } else if build.is_null() {
+        "none"
+    } else if found.is_empty() {
+        "pass"
+    } else {
+        "warn"
+    };
+    // The run whose shape is on screen, which for a failed build is the last good one.
+    let run = build["glb_url"].as_str().and_then(|url| url.rsplit_once("?run=")).map(|(_, run)| run);
+    let (project, slug) = (text(&part["project_id"]), text(&part["name"]));
+    let blob = |kind: &str| run.map(|run| format!("{kind}.{project}.{slug}.{run}"));
+    json!({
+        "id": part["id"],
+        "name": part["title"].as_str().map_or_else(|| words(slug), str::to_string),
+        "slug": slug,
+        "project": { "id": project, "name": part["project_name"], "folder": part["folder"] },
+        "assembly": part["assembly"],
+        "state": state,
+        "verdict": verdict,
+        "checks": found.len(),
+        "size_mm": build["stats"]["bbox"],
+        "built_at": build["finished_at"],
+        "revision": part["revision"],
+        "glb": blob("glb"),
+        "picture": blob("picture"),
+        "picture_dark": blob("picture_dark"),
+    })
+}
+
+fn text(value: &Value) -> &str {
+    value.as_str().unwrap_or_default()
+}
+
+/// `rail_bracket` is "Rail bracket" wherever a person reads it, as on the desktop.
+fn words(slug: &str) -> String {
+    let spaced = slug.split('_').filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+    let mut letters = spaced.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
+/// Where the engine keeps a blob, or nothing when the name is not one we hand out.
+pub fn blob_path(blob: &str) -> Option<String> {
+    let mut pieces = blob.split('.');
+    let (kind, project, slug, run) = (pieces.next()?, pieces.next()?, pieces.next()?, pieces.next()?);
+    let plain = |piece: &str| {
+        (1..=128).contains(&piece.len()) && piece.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    };
+    if pieces.next().is_some() || ![project, slug, run].into_iter().all(plain) {
+        return None;
+    }
+    match kind {
+        "glb" => Some(format!("/glb/{project}/{slug}.glb?run={run}")),
+        "picture" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}")),
+        "picture_dark" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}&theme=dark")),
+        _ => None,
+    }
+}
+
+/// The piece at `offset`. A short one is the last, and one past the end is empty.
+pub fn chunk(id: u32, bytes: &[u8], offset: usize) -> Say {
+    let from = offset.min(bytes.len());
+    let to = from.saturating_add(CHUNK).min(bytes.len());
+    Say::Chunk { id, bytes: bytes[from..to].to_vec() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read() -> Value {
+        json!({ "parts": [
+            { "id": "p1", "name": "rail_bracket", "title": null, "project_id": "a1", "project_name": "Shelf", "folder": true,
+              "assembly": null, "source": "secret source", "revision": 3,
+              "build": { "status": "ok", "finished_at": "2026-12-02T10:00:00", "stats": { "bbox": [10.0, 20.0, 3.5] },
+                         "findings": [{ "rule": "sliver", "label": "Thin strip", "severity": "warn", "message": "A strip is thin.", "face": [1, 2] }],
+                         "glb_url": "/glb/a1/rail_bracket.glb?run=r9" } },
+            { "id": "p2", "name": "hook", "title": "Coat hook", "project_id": "b2", "project_name": "hook", "folder": false,
+              "assembly": null, "source": null, "revision": null, "build": null },
+            { "id": "p3", "name": "lid", "title": null, "project_id": "b3", "project_name": "lid", "folder": false,
+              "assembly": null, "source": "x", "revision": 2,
+              "build": { "status": "error", "finished_at": "2026-12-02T10:00:00", "stats": {}, "findings": [],
+                         "glb_url": "/glb/b3/lid.glb?run=r1" } },
+        ] })
+    }
+
+    #[test]
+    fn a_card_says_what_the_desktop_says_and_carries_no_source() {
+        let said = library(&read());
+        let part = &said["parts"][0];
+        assert_eq!((&part["name"], &part["state"], &part["verdict"]), (&json!("Rail bracket"), &json!("built"), &json!("warn")));
+        assert_eq!(part["glb"], "glb.a1.rail_bracket.r9");
+        assert_eq!(part["size_mm"], json!([10.0, 20.0, 3.5]));
+        let draft = &said["parts"][1];
+        assert_eq!((&draft["name"], &draft["state"], &draft["glb"]), (&json!("Coat hook"), &json!("draft"), &Value::Null));
+        let failed = &said["parts"][2];
+        assert_eq!((&failed["state"], &failed["verdict"], &failed["glb"]), (&json!("failed"), &json!("fail"), &json!("glb.b3.lid.r1")));
+        assert!(!said.to_string().contains("secret source"));
+    }
+
+    #[test]
+    fn a_part_carries_its_checks_without_their_geometry() {
+        let said = part(&read(), "p1").unwrap();
+        assert_eq!(said["findings"], json!([{ "severity": "warn", "label": "Thin strip", "message": "A strip is thin." }]));
+        assert_eq!(part(&read(), "nope").unwrap_err().code, "gone");
+    }
+
+    #[test]
+    fn a_blob_name_reaches_only_a_part_s_shape_and_picture() {
+        assert_eq!(blob_path("glb.a1.rail_bracket.r9").unwrap(), "/glb/a1/rail_bracket.glb?run=r9");
+        assert_eq!(blob_path("picture_dark.a1.lid.r9").unwrap(), "/thumbnail/a1/lid.png?run=r9&theme=dark");
+        for bad in [
+            "", "glb", "glb.a.b", "glb.a.b.c.d", "api.a.b.c", "glb...", "glb.a/../../api.b.c", "glb.a.b.c&x=1",
+            "glb.a.b.c\r\nHost: evil", "glb.a b.c.d", "glb.%2e.b.c",
+        ] {
+            assert_eq!(blob_path(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_listed_operations_parse() {
+        let ask = |op: &str, args: Value| parse(json!({ "id": 1, "op": op, "args": args })).unwrap().1;
+        assert_eq!(ask("library.list", json!({})), Ok(Op::Library {}));
+        assert_eq!(ask("chat.send", json!({})).unwrap_err().code, "unknown_op");
+        assert_eq!(ask("blob.get", json!({ "blob": "x", "offset": -1 })).unwrap_err().code, "bad_request");
+        assert!(parse(json!({ "op": "library.list" })).is_err());
+    }
+
+    #[test]
+    fn a_blob_ends_with_a_short_piece() {
+        let bytes = vec![1; CHUNK];
+        let size = |offset| match chunk(1, &bytes, offset) {
+            Say::Chunk { bytes, .. } => bytes.len(),
+            Say::Json(_) => unreachable!(),
+        };
+        assert_eq!((size(0), size(CHUNK), size(usize::MAX)), (CHUNK, 0, 0));
+    }
+}
