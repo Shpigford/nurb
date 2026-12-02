@@ -105,6 +105,8 @@ struct Inner {
     joined: Option<String>,
     online: HashSet<String>,
     blobs: VecDeque<(String, Arc<Vec<u8>>)>,
+    /// How many changes phones have been told of since the app started.
+    seq: u64,
 }
 
 pub struct Phones {
@@ -147,6 +149,7 @@ impl Phones {
                 joined: None,
                 online: HashSet::new(),
                 blobs: VecDeque::new(),
+                seq: 0,
             }),
             lists: watch::channel(0).0,
         })
@@ -230,7 +233,17 @@ impl Phones {
     /// Whether there is anyone to be connected for.
     pub fn wanted(&self) -> bool {
         let inner = self.inner();
-        !inner.book.phones.is_empty() || inner.offer.is_some()
+        !inner.book.phones.is_empty() || inner.offer.is_some() || inner.book.owed
+    }
+
+    /// The relay has the list as it is now, so it knows of every removal.
+    pub fn settled(&self) {
+        let mut inner = self.inner();
+        if std::mem::take(&mut inner.book.owed) {
+            if let Err(error) = inner.book.save() {
+                eprintln!("[phones] {error}");
+            }
+        }
     }
 
     /// Puts a new code up. The one before it stops working.
@@ -284,6 +297,7 @@ impl Phones {
         let saved = {
             let mut inner = self.inner();
             inner.book.phones.retain(|phone| phone.id != id);
+            inner.book.owed = true;
             inner.online.remove(id);
             inner.book.save()
         };
@@ -379,7 +393,8 @@ impl Phones {
     }
 
     /// Answers one request from a paired phone.
-    async fn run(&self, id: u32, op: Op, seq: u64) -> Say {
+    async fn run(&self, id: u32, op: Op) -> Say {
+        let seq = self.inner().seq;
         let said = match op {
             Op::Hello { proto, epoch, after } if proto >= ops::PROTO => Ok(json!({
                 "proto": ops::PROTO,
@@ -443,12 +458,11 @@ pub struct Line {
     identity: Identity,
     conns: HashMap<u32, Conn>,
     answers: mpsc::UnboundedSender<(u32, Say)>,
-    seq: u64,
 }
 
 impl Line {
     pub fn new(phones: Arc<Phones>, identity: Identity, answers: mpsc::UnboundedSender<(u32, Say)>) -> Self {
-        Self { phones, identity, conns: HashMap::new(), answers, seq: 0 }
+        Self { phones, identity, conns: HashMap::new(), answers }
     }
 
     pub fn open(&mut self, conn: u32, at: u64) -> Result<(), String> {
@@ -541,9 +555,9 @@ impl Line {
         if matches!(op, Op::Hello { .. }) && !std::mem::replace(&mut open.listening, true) {
             self.phones.seen(phone.as_deref().expect("matched above"), true);
         }
-        let (phones, answers, seq) = (self.phones.clone(), self.answers.clone(), self.seq);
+        let (phones, answers) = (self.phones.clone(), self.answers.clone());
         tokio::spawn(async move {
-            let said = phones.run(id, op, seq).await;
+            let said = phones.run(id, op).await;
             let _ = answers.send((conn, said));
         });
         Vec::new()
@@ -570,8 +584,12 @@ impl Line {
 
     /// The library changed. Phones that said hello read it again.
     pub fn changed(&mut self) -> Vec<Put> {
-        self.seq += 1;
-        let said = Say::Json(json!({ "ev": "library", "seq": self.seq }));
+        let seq = {
+            let mut inner = self.phones.inner();
+            inner.seq += 1;
+            inner.seq
+        };
+        let said = Say::Json(json!({ "ev": "library", "seq": seq }));
         let listening: Vec<u32> = self
             .conns
             .iter()

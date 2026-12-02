@@ -32,6 +32,8 @@ struct Stage: View {
         .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
         .task(id: blob) { show() }
         .onChange(of: aspect) { if !placed { place() } }
+        // Whoever shows this can ask for the first view again.
+        .onChange(of: placed) { if !placed { place() } }
         .gesture(Fingers(
             turn: { orbit.turn($0, $1) },
             slide: { orbit.slide($0, $1, height: Float(size.height)) },

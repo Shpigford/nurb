@@ -252,6 +252,7 @@ async fn a_removed_phone_gets_nothing_more_and_cannot_return() {
     assert!(!phone.greet(&mut computer, 0));
     assert_eq!(computer.allowed(0).len(), 1);
     // Still out after a restart, and the other phone is untouched.
+    assert!(Book::load(&computer.dir).owed, "and the relay is still to be told");
     let again = Phones::new(computer.desk.clone(), Vault::File(computer.dir.join("key.json")), &computer.dir);
     assert_eq!(again.state().phones.len(), 1);
     assert!(other.greet(&mut computer, 0));
@@ -265,6 +266,20 @@ fn removing_a_phone_ends_a_connection_that_is_saying_nothing() {
     let id = computer.phones.state().phones[0].id.clone();
     computer.phones.remove(&id).unwrap();
     assert_eq!(computer.line.sweep(0), [Put::Drop(1)]);
+}
+
+#[test]
+fn removing_the_last_phone_offline_still_reaches_the_relay() {
+    let mut computer = Computer::new();
+    paired(&mut computer, 1);
+    let id = computer.phones.state().phones[0].id.clone();
+    computer.phones.remove(&id).unwrap();
+    // nurb is closed before it is online again.
+    let again = Phones::new(computer.desk.clone(), Vault::File(computer.dir.join("key.json")), &computer.dir);
+    assert!(again.wanted(), "it connects to say nobody is allowed");
+    assert_eq!(serde_json::from_str::<Value>(&again.allowed(0).0).unwrap(), json!({ "t": "phones", "allow": [] }));
+    again.settled();
+    assert!(!again.wanted() && !Book::load(&computer.dir).owed);
 }
 
 #[test]

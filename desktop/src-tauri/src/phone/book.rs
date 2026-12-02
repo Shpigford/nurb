@@ -132,18 +132,29 @@ impl Vault {
 pub struct Book {
     file: PathBuf,
     pub phones: Vec<Phone>,
+    /// A phone was removed and the relay has not heard yet. Kept on disk, so a removal
+    /// made offline still reaches it after nurb is opened again.
+    pub owed: bool,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Page {
+    phones: Vec<Phone>,
+    #[serde(default)]
+    owed: bool,
 }
 
 impl Book {
     pub fn load(dir: &Path) -> Self {
         let file = dir.join("phones.json");
-        let phones = std::fs::read(&file).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
-        Self { file, phones }
+        let page: Page = std::fs::read(&file).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
+        Self { file, phones: page.phones, owed: page.owed }
     }
 
     /// Through a second file, so a crash mid-write cannot lose every phone.
     pub fn save(&self) -> Result<(), String> {
-        let text = serde_json::to_vec_pretty(&self.phones).map_err(|error| error.to_string())?;
+        let page = Page { phones: self.phones.clone(), owed: self.owed };
+        let text = serde_json::to_vec_pretty(&page).map_err(|error| error.to_string())?;
         let next = self.file.with_extension("json.new");
         std::fs::write(&next, text)
             .and_then(|()| std::fs::rename(&next, &self.file))

@@ -114,6 +114,7 @@ until_ok 20 sees "Connect my computer" || fail "no welcome screen"
 shot welcome
 pass "a new install starts at Welcome"
 
+offered() { tauri phones_state | field "d['code']['ready']" | grep -q True; }
 say "Pairing"
 if [ "${NURB_E2E_EXPIRY:-}" = 1 ]; then
   tauri phones_offer >/dev/null
@@ -129,7 +130,6 @@ if [ "${NURB_E2E_EXPIRY:-}" = 1 ]; then
 fi
 for id in $(tauri phones_state | field "' '.join(p['id'] for p in d['phones'])"); do tauri phones_remove "{id: '$id'}" >/dev/null; done
 tauri phones_offer >/dev/null
-offered() { tauri phones_state | field "d['code']['ready']" | grep -q True; }
 until_ok 20 offered || fail "the relay never took the code"
 code=$(tauri phones_state | field "d['code']['link']")
 launch "$code"
@@ -196,6 +196,10 @@ axe swipe --start-x 200 --start-y 300 --end-x 300 --end-y 260 --udid "$sim" >/de
 sleep 1
 shot part-turned
 cmp -s "$out/part.png" "$out/part-turned.png" && fail "a drag did not turn the part"
+axe tap --label "Show the whole part" --udid "$sim" >/dev/null
+sleep 1
+shot part-again
+cmp -s "$out/part-turned.png" "$out/part-again.png" && fail "Show the whole part did nothing"
 engine POST "/api/parts/$tag/params" '{"values": {"length": 80.0}}' >/dev/null
 until_ok 30 sees "80 × 20 × 3.6 mm" || fail "the phone did not hear the rebuild"
 sleep 2
@@ -251,5 +255,18 @@ sleep 5
 sees "project-notch" && fail "a removed phone came back"
 [ "$(tauri phones_state | field "len(d['phones'])")" = 0 ] || fail "the computer still lists it"
 pass "a removed phone is cut off, forgets the library, and cannot return"
+
+say "Removing a phone with no network"
+tauri phones_offer >/dev/null
+until_ok 20 offered
+launch "$(tauri phones_state | field "d['code']['link']")"
+until_ok 30 sees "project-notch" || fail "the phone did not pair again"
+stop_relay
+tauri phones_remove "{id: '$(tauri phones_state | field "d['phones'][0]['id']")'}" >/dev/null
+start_relay
+until_ok 90 sees "is not letting this" || fail "the relay never heard that the last phone was removed"
+off() { [ "$(tauri phones_state | field "d['link']")" = off ]; }
+until_ok 20 off || fail "the computer stayed connected for nobody"
+pass "a removal made offline reaches the relay, and then the computer lets go of it"
 
 say "All good. Screenshots are in $out"

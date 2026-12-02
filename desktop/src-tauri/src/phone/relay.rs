@@ -146,6 +146,16 @@ async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> 
                                 if let Some(offer) = unheard.pop_front().flatten() {
                                     phones.ready(&offer);
                                 }
+                                // Only the newest list says who may connect now. A phone
+                                // removed, or a code canceled, while this was connecting
+                                // is settled here too.
+                                if unheard.is_empty() && !lists.has_changed().unwrap_or(true) {
+                                    phones.settled();
+                                    if !phones.wanted() {
+                                        let _ = tokio::time::timeout(PONG, socket.close(None)).await;
+                                        return End::Unwanted;
+                                    }
+                                }
                             }
                             (Some("open"), Some(conn)) => {
                                 if let Err(error) = line.open(conn, now()) {
@@ -178,13 +188,7 @@ async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> 
                 if !put(&mut socket, Message::text(list)).await {
                     return End::Lost;
                 }
-                let out = line.sweep(now());
-                if !phones.wanted() {
-                    let _ = send(&mut socket, out).await;
-                    let _ = tokio::time::timeout(PONG, socket.close(None)).await;
-                    return End::Unwanted;
-                }
-                out
+                line.sweep(now())
             }
             _ = tick.tick() => {
                 let at = now();

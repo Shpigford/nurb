@@ -60,6 +60,7 @@ actor Connection {
     private var flying = 0
     private var waiting: [CheckedContinuation<Void, Never>] = []
     private var ended = false
+    private var lastHeard = ContinuousClock.now
 
     init(computer: Computer, relay: URL) {
         self.computer = computer
@@ -213,7 +214,14 @@ actor Connection {
         end(.lost)
     }
 
+    /// Closes when the computer has said nothing at all for a while. An answer can be late
+    /// on a slow network, behind the pieces of a big part.
+    func closeIfSilent() {
+        if lastHeard.duration(to: .now) >= Self.greetingTime { end(.lost) }
+    }
+
     private func heard(_ frame: Data) throws {
+        lastHeard = .now
         if var opening = greeting {
             greeting = nil
             let answer = try opening.second(frame)

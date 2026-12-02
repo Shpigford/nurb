@@ -19,6 +19,8 @@ final class AppState {
         case outdated(String)
     }
 
+    /// False until the Keychain was read, so nothing says there is no computer too soon.
+    private(set) var begun = false
     private(set) var computer: Computer?
     private(set) var reach: Reach = .connecting
     private(set) var library: Library?
@@ -42,13 +44,6 @@ final class AppState {
     init(relay: URL = AppState.relayURL, saved: Saved = Saved()) {
         self.relay = relay
         self.saved = saved
-        // Keychain items outlive a deleted app. A new install starts with no computer.
-        if !UserDefaults.standard.bool(forKey: "launched") {
-            Keychain.clear()
-            UserDefaults.standard.set(true, forKey: "launched")
-        }
-        computer = Keychain.read()
-        lastConnected = UserDefaults.standard.object(forKey: Self.lastConnectedKey) as? Date
         network.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
             Task { @MainActor in self?.network(online) }
@@ -61,11 +56,27 @@ final class AppState {
         return set.flatMap(URL.init(string:)) ?? URL(string: "wss://relay.nurb.app")!
     }
 
+    /// Reads what this phone remembers, once, and only with the app on the screen. iOS can
+    /// start an app ahead of time on a phone nobody has unlocked since it restarted, and
+    /// then both stores look empty.
+    private func begin() {
+        guard !begun else { return }
+        begun = true
+        // Keychain items outlive a deleted app. A new install starts with no computer.
+        if !UserDefaults.standard.bool(forKey: "launched") {
+            Keychain.clear()
+            UserDefaults.standard.set(true, forKey: "launched")
+        }
+        computer = Keychain.read()
+        lastConnected = UserDefaults.standard.object(forKey: Self.lastConnectedKey) as? Date
+    }
+
     // MARK: Staying connected
 
     /// iOS stops a socket soon after the app leaves the screen, so this runs only while it
     /// is in front and starts over each time.
     func appeared() {
+        begin()
         guard running == nil, computer != nil else { return }
         reach = online ? .connecting : .offline
         running = Task { [weak self] in
@@ -151,6 +162,13 @@ final class AppState {
     }
 
     private func hello(_ connection: Connection) async throws -> HelloAnswer {
+        let late = Task {
+            while true {
+                try await Task.sleep(for: Connection.greetingTime)
+                await connection.closeIfSilent()
+            }
+        }
+        defer { late.cancel() }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         return try await connection.ask("hello", HelloArgs(app: version, epoch: seen.epoch, after: seen.seq))
     }
@@ -180,11 +198,6 @@ final class AppState {
         while connection === self.connection {
             try? await Task.sleep(for: Self.ping)
             guard connection === self.connection, reach == .connected else { return }
-            let late = Task {
-                try await Task.sleep(for: Connection.greetingTime)
-                await connection.close()
-            }
-            defer { late.cancel() }
             guard let answer = try? await hello(connection) else { return }
             if answer.reset { refresh() }
             heard(answer)
@@ -225,8 +238,11 @@ final class AppState {
                     if library != self.library { self.library = library }
                     await saved.keep(library)
                     await savePictures(library)
-                } catch let refusal as Connection.Refusal where refusal.code == "starting" {
-                    // The engine says so itself when it is up, so this asks again then.
+                } catch is Connection.Refusal {
+                    // The computer is there and its engine is starting, or too busy to say
+                    // so. Nothing announces the end of that, so this asks again.
+                    stale = true
+                    try? await Task.sleep(for: .seconds(3))
                 } catch {
                     break
                 }
@@ -237,11 +253,14 @@ final class AppState {
     }
 
     /// Pictures are a few kilobytes each, so every card has one when there is no computer.
+    /// A change waiting to be read comes first, and the rest of these after it.
     private func savePictures(_ library: Library) async {
+        let reading = connection
         let dark = UITraitCollection.current.userInterfaceStyle == .dark
         for part in library.parts {
+            guard !stale, connection === reading else { return }
             guard let name = dark ? part.pictureDark : part.picture else { continue }
-            guard (try? await blob(name)) != nil || connection != nil else { return }
+            _ = try? await blob(name)
         }
     }
 
@@ -284,6 +303,7 @@ final class AppState {
 
     /// Pairs with the computer that made this code, in place of any before it.
     func pair(_ code: PairingCode) async throws {
+        begin()
         guard online else { throw PairingTrouble.offline }
         var computer = Computer(code: code)
         let connection = Connection(computer: computer, relay: relay)

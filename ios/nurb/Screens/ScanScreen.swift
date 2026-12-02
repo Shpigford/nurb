@@ -173,12 +173,14 @@ private struct Scanner: UIViewControllerRepresentable {
         let scanner = DataScannerViewController(
             recognizedDataTypes: [.barcode(symbologies: [.qr])], isHighlightingEnabled: false)
         scanner.delegate = context.coordinator
-        try? scanner.startScanning()
+        // It will not start before it is on the screen.
+        Task { @MainActor in try? scanner.startScanning() }
         return scanner
     }
 
     func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {
         context.coordinator.read = read
+        if scanner.viewIfLoaded?.window != nil, !scanner.isScanning { try? scanner.startScanning() }
     }
 
     static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator) {

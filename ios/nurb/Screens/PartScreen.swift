@@ -59,7 +59,7 @@ struct PartScreen: View {
                     .disabled(shape == nil)
             }
         }
-        .task(id: "\(part.glb ?? "") \(state.reach == .connected)") { await load(part) }
+        .task(id: "\(part.glb ?? "") \(state.reach)") { await load(part) }
         .task(id: "\(part.glb ?? "") \(part.builtAt ?? "") \(part.checks) \(state.reach == .connected)") { await check(part) }
     }
 

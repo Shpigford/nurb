@@ -7,7 +7,9 @@ struct RootView: View {
     var body: some View {
         @Bindable var state = state
         Group {
-            if state.computer == nil {
+            if !state.begun {
+                Theme.stage.ignoresSafeArea()
+            } else if state.computer == nil {
                 WelcomeScreen { pairing = true }
             } else {
                 LibraryScreen { pairing = true }
