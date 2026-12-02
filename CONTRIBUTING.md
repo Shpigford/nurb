@@ -120,6 +120,18 @@ The repo root is an npm workspace holding `desktop/`, `packages/ui` (the React d
 
 The page the server shows at `/` is the built output of `packages/workbench`: `npm run build --workspace packages/workbench` writes it into `engine/src/nurb/workbench/`, which is gitignored and carried in the wheel. So `uv build` and `desktop/scripts/release.sh` both need that build to have run first, and a server with no bundle answers `/` with the npm command to run.
 
+## The phone app
+
+`ios/` is the iPhone and iPad app, `relay/` is the Cloudflare Worker that connects it to a computer, and `desktop/src-tauri/src/phone/` is the computer's side. `relay/PROTOCOL.md` is what all three follow, so read it before you change one of them. Each folder has its own README, its own tests and its own CI job, and neither is part of the npm workspace.
+
+```
+cd relay && npm ci && npm test
+xcodebuild test -project ios/nurb.xcodeproj -scheme nurb -destination "platform=iOS Simulator,name=iPhone 17"
+ios/bin/e2e
+```
+
+The last one runs all three together on one Mac with a scratch library. Never commit signing files, keys or a team id; `.gitignore` covers the usual names.
+
 ## Debugging the workbench
 
 The URL takes `?part=<name>`, `?view=iso|front|back|left|right|top`, and `?bare`. three.js is bundled into `engine/src/nurb/workbench/` by the workbench build, so the page needs no network.

@@ -61,6 +61,8 @@ struct Solid: Sendable {
 enum PartModel {
     private static let part = UIColor(hex: 0xff5230)
     private static let partEdge = UIColor(hex: 0xa32409)
+    /// `BRIDGE_TINT` in the engine's builder, which multiplies the color under it.
+    private static let bridge = SIMD3<Float>(89, 166, 255) / 255
 
     /// One entity for the part, in its own millimeters with Z up.
     static func entity(_ shape: Solid) throws -> Entity {
@@ -68,9 +70,9 @@ enum PartModel {
         for piece in shape.pieces where !piece.positions.isEmpty {
             let paint = paint(piece.name)
             let mesh = try mesh(piece.positions, piece.normals, [piece.plain, piece.tinted], shape.box)
-            root.addChild(ModelEntity(mesh: mesh, materials: [matte(paint.face), matte(paint.face.mixed(with: .black, 0.62))]))
+            root.addChild(try ModelEntity(mesh: mesh, materials: [lit(paint.face, tint: paint.dim), lit(paint.face, tint: paint.dim * bridge)]))
             guard !piece.outline.isEmpty else { continue }
-            var line = UnlitMaterial(color: paint.edge)
+            var line = UnlitMaterial(color: paint.edge, applyPostProcessToneMap: false)
             line.faceCulling = .none
             let lines = try self.mesh(
                 piece.outline, piece.outline, [Array(0..<UInt32(piece.outline.count))], shape.box)
@@ -80,21 +82,72 @@ enum PartModel {
     }
 
     /// A body's color, which the engine writes as the node's name.
-    private static func paint(_ name: String) -> (face: UIColor, edge: UIColor) {
-        if name == "text" { return (UIColor(hex: 0xe9edf3), UIColor(hex: 0x8b95a6)) }
-        if name == "context" { return (UIColor(hex: 0xaab6c6, alpha: 0.35), .clear) }
+    private static func paint(_ name: String) -> (face: UIColor, edge: UIColor, dim: SIMD3<Float>) {
+        let whole = SIMD3<Float>.one
+        if name == "text" { return (UIColor(hex: 0xd9dde4), UIColor(hex: 0x8b95a6), whole) }
+        if name == "context" { return (UIColor(hex: 0x78818d, alpha: 0.3), .clear, whole) }
         if name.hasPrefix("color-"), let hex = UInt32(name.dropFirst(6).prefix(6), radix: 16) {
-            return (UIColor(hex: hex), UIColor(hex: hex).mixed(with: .black, 0.5))
+            // Dimmed, so the lit faces land near the swatch the person picked.
+            return (UIColor(hex: hex), UIColor(hex: hex).mixed(with: .black, 0.5), whole * 0.4)
         }
-        return (part, partEdge)
+        return (part, partEdge, whole)
     }
 
-    private static func matte(_ color: UIColor) -> PhysicallyBasedMaterial {
-        var material = PhysicallyBasedMaterial()
-        material.baseColor = .init(tint: color.withAlphaComponent(1))
-        material.roughness = 0.9
-        material.metallic = 0.0
-        material.specular = 0.0
+    /// The desktop's light, worked out here: one steep key, and a little sky over ground.
+    /// RealityKit's own lights go through a tone curve that turns the brand's red orange,
+    /// so the light is baked into a small picture, across for how squarely a face meets
+    /// the key and down for how far up it looks, and each vertex points into it. The
+    /// numbers are `createLights()` in packages/ui/src/viewer/scene.ts.
+    @MainActor private enum Light {
+        static let key = normalize(SIMD3<Float>(0.4, -0.9, 2.9))
+        static let strength: Float = 6
+        static let sky = SIMD3<Float>(1, 1, 1)
+        static let ground = linear(UIColor(hex: 0xbcd2e8))
+        static let size = 64
+
+        static func place(_ normal: SIMD3<Float>) -> SIMD2<Float> {
+            let across = max(dot(normal, key), 0)
+            let down = normal.z / 2 + 0.5
+            // The middle of a square, so the far side never bleeds in.
+            return (SIMD2(across, down) * Float(size - 1) + 0.5) / Float(size)
+        }
+    }
+
+    private static func linear(_ color: UIColor) -> SIMD3<Float> {
+        var (r, g, b): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
+        color.getRed(&r, green: &g, blue: &b, alpha: nil)
+        let open = { (v: CGFloat) in Float(v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)) }
+        return SIMD3(open(r), open(g), open(b))
+    }
+
+    private static func lit(_ color: UIColor, tint: SIMD3<Float>) throws -> UnlitMaterial {
+        let albedo = linear(color) * tint
+        var pixels: [UInt8] = []
+        pixels.reserveCapacity(Light.size * Light.size * 4)
+        for y in 0..<Light.size {
+            // RealityKit counts a picture's rows from the bottom.
+            let up = 1 - Float(y) / Float(Light.size - 1)
+            for x in 0..<Light.size {
+                let across = Float(x) / Float(Light.size - 1)
+                let light = (mix(Light.ground, Light.sky, t: up) + Light.strength * across) / .pi
+                let color = albedo * light
+                for value in [color.x, color.y, color.z] {
+                    let v = min(max(value, 0), 1)
+                    pixels.append(UInt8((v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055) * 255 + 0.5))
+                }
+                pixels.append(255)
+            }
+        }
+        guard let provider = CGDataProvider(data: Data(pixels) as CFData),
+            let space = CGColorSpace(name: CGColorSpace.sRGB),
+            let image = CGImage(
+                width: Light.size, height: Light.size, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: Light.size * 4,
+                space: space, bitmapInfo: .init(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: provider,
+                decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        else { throw GLBError(what: "a color that cannot be drawn") }
+        let picture = try TextureResource(image: image, options: .init(semantic: .color, mipmapsMode: .none))
+        var material = UnlitMaterial(applyPostProcessToneMap: false)
+        material.color = .init(texture: .init(picture))
         let alpha = color.cgColor.alpha
         if alpha < 1 { material.blending = .transparent(opacity: .init(floatLiteral: Float(alpha))) }
         return material
@@ -108,14 +161,17 @@ enum PartModel {
         layout.vertexAttributes = [
             .init(semantic: .position, format: .float3, offset: 0),
             .init(semantic: .normal, format: .float3, offset: 16),
+            .init(semantic: .uv0, format: .float2, offset: 32),
         ]
-        layout.vertexLayouts = [.init(bufferIndex: 0, bufferStride: 32)]
+        layout.vertexLayouts = [.init(bufferIndex: 0, bufferStride: 48)]
         let mesh = try LowLevelMesh(descriptor: layout)
         mesh.withUnsafeMutableBytes(bufferIndex: 0) { bytes in
             let out = bytes.bindMemory(to: SIMD3<Float>.self)
             for i in positions.indices {
-                out[i * 2] = positions[i]
-                out[i * 2 + 1] = normals[i]
+                let at = Light.place(normals[i])
+                out[i * 3] = positions[i]
+                out[i * 3 + 1] = normals[i]
+                out[i * 3 + 2] = SIMD3(at.x, at.y, 0)
             }
         }
         mesh.withUnsafeMutableIndices { bytes in

@@ -42,7 +42,7 @@ struct ScanScreen: View {
                 Spacer(minLength: 24)
                 middle.frame(maxWidth: .infinity)
                 Spacer(minLength: 24)
-                PasteLinkButton { read($0) }.disabled(working)
+                PasteLink { read($0) }.disabled(working)
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 8)
@@ -69,12 +69,12 @@ struct ScanScreen: View {
             case .on: Corners().stroke(.white, style: .init(lineWidth: 4, lineCap: .round)).frame(width: 248, height: 248)
             case .denied:
                 VStack(spacing: 16) {
-                    note("nurb can't use the camera. Allow it in Settings, or copy the link on your computer and paste it here.")
+                    note("nurb can't use the camera. Allow it in Settings, or copy the link on your computer instead.")
                     Link("Open Settings", destination: URL(string: UIApplication.openSettingsURLString)!)
                         .font(Theme.text().weight(.semibold))
                         .frame(minHeight: 44)
                 }
-            case .missing: note("There is no camera here. Copy the link on your computer and paste it here.")
+            case .missing: note("There is no camera here. Copy the link on your computer instead.")
             }
         }
     }
@@ -122,14 +122,27 @@ struct ScanScreen: View {
     }
 }
 
-/// Reads the clipboard only when pressed, so iOS asks then and never on its own.
-struct PasteLinkButton: View {
+/// The system's own button, because iOS lets it read the clipboard without stopping to ask.
+private struct PasteLink: View {
     let pasted: (String) -> Void
 
     var body: some View {
-        Button("Paste a link instead") { pasted(UIPasteboard.general.string ?? "") }
-            .buttonStyle(MainButton(fill: .white.opacity(0.18)))
+        HStack(spacing: 16) {
+            Text("Or copy the link there and paste it here")
+                .font(Theme.text(16, .callout))
+                .foregroundStyle(.white.opacity(0.85))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            PasteButton(payloadType: String.self) { texts in
+                Task { @MainActor in pasted(texts.first ?? "") }
+            }
+            .labelStyle(.titleAndIcon)
+            .buttonBorderShape(.roundedRectangle(radius: Theme.radius))
+            .controlSize(.large)
+            .tint(Color(uiColor: UIColor(hex: 0xd6380e)))
             .accessibilityIdentifier("paste-link")
+        }
+        .padding(16)
+        .background(.black.opacity(0.45), in: .rect(cornerRadius: 20))
     }
 }
 

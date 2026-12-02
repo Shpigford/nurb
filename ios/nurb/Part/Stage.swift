@@ -16,7 +16,6 @@ struct Stage: View {
     @State private var part = Entity()
     @State private var camera = PerspectiveCamera()
     @State private var pinch: CGFloat = 1
-    @Environment(\.colorScheme) private var scheme
 
     private var aspect: Float { Float(size.width / max(size.height, 1)) }
 
@@ -24,7 +23,6 @@ struct Stage: View {
         RealityView { content in
             content.camera = .virtual
             camera.camera.fieldOfViewInDegrees = Orbit.fieldOfView * 180 / .pi
-            for light in lights() { content.add(light) }
             content.add(part)
             content.add(camera)
             look()
@@ -72,19 +70,6 @@ struct Stage: View {
         camera.camera.near = max(orbit.distance - orbit.radius * 6, orbit.radius / 100)
         camera.camera.far = orbit.distance + orbit.radius * 30
         camera.look(at: world(orbit.target), from: world(orbit.eye), relativeTo: nil)
-        camera.isEnabled = true
-    }
-
-    /// The desktop's light: one steep key, and enough from the sides and below that a face
-    /// turned away from it is still a color and not a hole.
-    private func lights() -> [Entity] {
-        [([0.4, 2.9, 0.9], 5200), ([0.9, 0.35, 1], 2300), ([-1, 0.3, -0.7], 1700), ([0, -1, 0], 900)].map {
-            (from: SIMD3<Float>, intensity: Float) in
-            let light = DirectionalLight()
-            light.light.intensity = intensity
-            light.look(at: .zero, from: from, relativeTo: nil)
-            return light
-        }
     }
 }
 

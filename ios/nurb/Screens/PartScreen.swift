@@ -3,14 +3,11 @@ import SwiftUI
 struct PartScreen: View {
     let id: String
     @Environment(AppState.self) private var state
-    @Environment(\.horizontalSizeClass) private var width
-    @Environment(\.verticalSizeClass) private var height
     @State private var shape: (blob: String, shape: Solid)?
     @State private var problem: String?
     @State private var findings: [Finding] = []
     @State private var orbit = Orbit()
     @State private var placed = false
-    @State private var panel: CGFloat = 120
 
     private var part: Part? { state.library?.part(id) }
 
@@ -31,26 +28,22 @@ struct PartScreen: View {
 
     private func screen(_ part: Part) -> some View {
         GeometryReader { space in
-            // Beside the part when there is room across, under it when there is not.
-            if width == .regular || height == .compact {
+            // Beside the part in a wide window, under it in a tall one.
+            if space.size.width > space.size.height {
                 HStack(alignment: .top, spacing: 16) {
-                    ScrollView { details(part) }
-                        .scrollBounceBehavior(.basedOnSize)
+                    AtMost(height: space.size.height - 24) { panel(part) }
                         .frame(width: min(360, space.size.width * 0.42))
-                        .frame(maxHeight: min(panel, space.size.height - 24))
-                        .background(Theme.ground, in: .rect(cornerRadius: 24))
-                        .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(Theme.panelEdge, lineWidth: 1) }
+                        .background(Theme.ground)
                         .clipShape(.rect(cornerRadius: 24))
-                        .padding([.leading, .bottom], 20)
+                        .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(Theme.panelEdge, lineWidth: 1) }
+                        .padding(.leading, 20)
                         .padding(.top, 8)
                     stage(part)
                 }
             } else {
                 VStack(spacing: 0) {
                     stage(part)
-                    ScrollView { details(part) }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .frame(height: min(panel, space.size.height * 0.46))
+                    AtMost(height: space.size.height * 0.46) { panel(part) }
                         .background {
                             UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
                                 .fill(Theme.ground)
@@ -94,6 +87,14 @@ struct PartScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// Scrolls only when it has more to say than there is room for.
+    private func panel(_ part: Part) -> some View {
+        ViewThatFits(in: .vertical) {
+            details(part)
+            ScrollView { details(part) }
+        }
+    }
+
     private func details(_ part: Part) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
@@ -118,7 +119,7 @@ struct PartScreen: View {
                         row {
                             VStack(alignment: .leading, spacing: 2) {
                                 if let label = finding.label {
-                                    Text(label).font(Theme.text(16, .callout).weight(.semibold)).foregroundStyle(Theme.ink)
+                                    Text(label.prefix(1).uppercased() + label.dropFirst()).font(Theme.text(16, .callout).weight(.semibold)).foregroundStyle(Theme.ink)
                                 }
                                 Text(finding.message).font(Theme.text(16, .callout)).lineSpacing(3).foregroundStyle(Theme.inkSoft)
                             }
@@ -152,11 +153,11 @@ struct PartScreen: View {
                 }
             }
         }
+        .frame(maxWidth: 560, alignment: .leading)
         .padding(.horizontal, 20)
         .padding(.top, 22)
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: CGFloat.self, of: \.size.height) { panel = $0 }
     }
 
     private func row(@ViewBuilder _ content: () -> some View) -> some View {
@@ -190,5 +191,22 @@ struct PartScreen: View {
         if part.checks == 0 { findings = [] }
         guard part.checks > 0, let detail = try? await state.detail(of: part), !Task.isCancelled else { return }
         findings = detail.findings
+    }
+}
+
+/// As tall as what is in it, up to a limit. A frame's own limit grows to meet it.
+private struct AtMost: Layout {
+    let height: CGFloat
+
+    private func cut(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        .init(width: proposal.width, height: min(proposal.height ?? height, height))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(cut(proposal)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: .init(bounds.size))
     }
 }
