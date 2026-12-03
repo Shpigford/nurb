@@ -94,3 +94,30 @@ def test_package_lock_tracks_ui_version_and_consumer_pins():
     assert lock["packages/ui"]["version"] == expected
     assert lock["desktop"]["dependencies"]["@nurb/ui"] == expected
     assert lock["packages/workbench"]["dependencies"]["@nurb/ui"] == expected
+
+
+def _installs(wheel: str, chips: tuple[str, ...]) -> bool:
+    """Whether the app's Python, 3.13, takes this wheel on a Mac with one of these chips."""
+    python, abi, system = wheel.removesuffix(".whl").split("-")[-3:]
+    if not (system.startswith("macosx") and system.endswith(chips)):
+        return False
+    if abi == "abi3":
+        return any(int(tag[3:]) <= 13 for tag in python.split(".") if tag.startswith("cp3"))
+    return abi in ("cp313", "none")
+
+
+def test_every_library_comes_ready_made_for_intel_macs():
+    """A library that has stopped shipping for Intel still locks, and still installs on the
+    Mac that releases this. On an Intel Mac the first launch then tries to compile it, and
+    stops there for anyone without a compiler."""
+    import tomllib
+
+    lock = tomllib.loads((pathlib.Path(__file__).parents[1] / "uv.lock").read_text(encoding="utf-8"))
+    # One library can be locked twice, with an older version for Intel Macs.
+    wheels: dict[str, list[str]] = {}
+    for package in lock["package"]:
+        wheels.setdefault(package["name"], []).extend(w["url"].rsplit("/", 1)[-1] for w in package.get("wheels", []))
+    compiled = {name for name, files in wheels.items() if any(_installs(w, ("arm64", "universal2")) for w in files)}
+    assert "cadquery-ocp-novtk" in compiled
+    missing = {name for name in compiled if not any(_installs(w, ("x86_64", "universal2")) for w in wheels[name])}
+    assert not missing, f"no Intel Mac wheel for {sorted(missing)}: constrain each to its last version that has one"
