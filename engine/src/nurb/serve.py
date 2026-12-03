@@ -378,6 +378,10 @@ def _message_payload(conn, row, payload):
             return {"type": "build", "build": build}
     if payload.get("type") == "spec_pinned":
         return {"type": "spec", "spec": payload.get("spec")}
+    if payload.get("type") == "ask":
+        ask = payload["ask"]
+        kept = ("name", "measure", "why", "unit", "guess_mm", "state", "value_mm")
+        return {"type": "ask", "ask": {**{key: ask.get(key) for key in kept}, "told": bool(ask.get("told"))}}
     name = payload.get("measurement")
     if name:
         current = conn.execute(
@@ -1495,6 +1499,40 @@ def _routes(conn, lock, server, token, pid):
 
         return await acted(work)
 
+    async def project_answer(request):
+        """The person's answer to a card that asked for a size."""
+        sent = await body_of(request)
+        answer_id = word(sent, "id", "id must name this answer", 64)
+        size = word(sent, "size", "size must be what was typed", 40) or None
+        unit = word(sent, "unit", "unit must be mm or in") or "mm"
+        how = word(sent, "how", "how must be calipers, ruler or lookup") or None
+        if not answer_id or unit not in ("mm", "in") or how not in mcp_server.HOW:
+            raise _Refused(400, "an answer needs its id, mm or in, and calipers, ruler or lookup")
+        # Not knowing is said out loud, so an empty field can never pass for it.
+        skip = sent.get("skip") is True
+        if [size is not None, sent.get("guess") is True, skip].count(True) != 1:
+            raise _Refused(400, "type a size, say that you don't know it, or skip it")
+
+        def work(conn):
+            try:
+                return mcp_server.answer_ask(
+                    conn, request.path_params["project_id"], request.path_params["ask_id"], answer_id, size, unit, how, skip
+                )
+            except LookupError as exc:
+                raise _Refused(409, str(exc.args[0])) from None
+            except ValueError as exc:
+                raise _Refused(400, str(exc)) from None
+
+        return await acted(work)
+
+    async def project_close_asks(request):
+        """A new conversation starts, and the one that asked for these is over."""
+
+        def work(conn):
+            return {"closed": mcp_server._retire_asks(conn, request.path_params["project_id"], lambda ask, at: True)}
+
+        return await acted(work)
+
     def fit_inputs(conn, part):
         project_id = part["project_id"]
         reads = mcp_server._measurement_uses(db.parts_of(conn, project_id), db.project_files_of(conn, project_id))
@@ -2548,6 +2586,8 @@ def _routes(conn, lock, server, token, pid):
         Route("/api/projects/{project_id}/plate/{index:int}.glb", endpoint=project_plate_glb),
         Route("/api/projects/{project_id}/system", endpoint=answering(project_system)),
         Route("/api/projects/{project_id}/settings", endpoint=answering(project_setting), methods=["POST"]),
+        Route("/api/projects/{project_id}/asks", endpoint=answering(project_close_asks), methods=["POST"]),
+        Route("/api/projects/{project_id}/asks/{ask_id}", endpoint=answering(project_answer), methods=["POST"]),
         Route("/api/projects/{project_id}/measurements/{name}", endpoint=answering(project_measurement), methods=["PATCH"]),
         Route("/api/projects/{project_id}/part-links", endpoint=answering(project_part_link), methods=["POST"]),
         Route("/api/sync", endpoint=answering(sync_read)),

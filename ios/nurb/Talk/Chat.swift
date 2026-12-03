@@ -92,11 +92,26 @@ struct ChatRow: Codable, Equatable, Identifiable, Sendable {
     var part: String?
 }
 
+/// A size the agent needs and only the person can get. Here while it is open, or answered
+/// and waiting for the others.
+struct ChatAsk: Codable, Equatable, Identifiable, Sendable {
+    let id: String
+    let name: String
+    let measure: String
+    let why: String
+    let unit: String
+    let guessMm: Double
+    let open: Bool
+    let guessed: Bool
+    let mm: Double?
+}
+
 struct ChatHistory: Codable, Sendable {
     var rows: [ChatRow]
     var last: Int
     var sizes: Int
     var planned: Bool
+    var asks: [ChatAsk]?
     /// Messages asked about that the computer does not have and will not send.
     var lost: [String]?
     /// Kept here with the rows, for a message written with no computer in reach.

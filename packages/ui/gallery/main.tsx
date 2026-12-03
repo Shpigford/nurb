@@ -2,8 +2,8 @@ import { StrictMode, useEffect, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import clsx from "clsx"
 import { Icon, AssistantMarkdown, type IconName } from "../src/index"
-import { SpecCard, MeasurementCard } from "../src/index"
-import { markdownFixture, specFixture, measurementRecorded, measurementChanged } from "./fixtures"
+import { SpecCard, MeasurementCard, SizeCard } from "../src/index"
+import { markdownFixture, specFixture, measurementRecorded, measurementChanged, sizesAsked } from "./fixtures"
 import { BuildCard, ToolStepCard, ToolStepGroup } from "../src/index"
 import { buildPassed, buildRunning, buildFailed, groupSteps, stepDone, stepRunning, stepFailed } from "./fixtures"
 import { ViewerIsland, type Section as Cut } from "../src/index"
@@ -194,6 +194,13 @@ function Gallery() {
           <SpecCard spec={specFixture} model="claude-fable-5" effort="low" />
         </Section>
 
+        <Section title="SizeCard">
+          <div className="flex flex-col gap-6">
+            <SizeCard asks={sizesAsked} onAnswer={async () => { throw "That is not a size. Type a number, like 25.4." }} onPhoto={() => {}} />
+            <SizeCard asks={sizesAsked.slice(1)} onAnswer={async () => {}} onPhoto={() => {}} wait="You can answer when Claude is done." />
+            <SizeCard asks={sizesAsked.slice(1)} />
+          </div>
+        </Section>
         <Section title="MeasurementCard">
           <div className="flex flex-col gap-3">
             <MeasurementCard measurement={measurementRecorded} />

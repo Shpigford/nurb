@@ -58,8 +58,9 @@ impl turns::Host for FakeHost {
         Box::pin(async { None })
     }
     fn post(&self, path: String, body: Value) -> Later<Result<Value, String>> {
+        let say = path.contains("/asks/").then_some("Rail width: 25 mm, measured.");
         self.1.lock().unwrap().push((path, body));
-        Box::pin(async { Ok(json!({})) })
+        Box::pin(async move { Ok(json!({ "say": say })) })
     }
     fn saved(&self, _: &str) -> Option<(String, String)> {
         None
@@ -487,6 +488,27 @@ async fn nothing_goes_to_an_agent_the_person_did_not_agree_to() {
     let said = phone.get(&mut computer, "chat.send", message).await;
     assert_eq!(said["err"]["code"], "agent_changed");
     assert!(computer.desk.posts.lock().unwrap().is_empty() && computer.desk.agent.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_size_from_a_phone_is_recorded_and_goes_to_the_agent_it_agreed_to() {
+    let mut computer = Computer::new();
+    let mut phone = paired(&mut computer, 1);
+    let (ask, msg) = ("55555555555555555555555555555555", "66666666666666666666666666666666");
+    let mut size = json!({ "chat": CHAT, "ask": ask, "msg": msg, "size": "25", "unit": "mm", "how": "calipers", "agent": "claude" });
+    assert_eq!(phone.get(&mut computer, "chat.size", size.clone()).await["err"]["code"], "agent_changed");
+    assert!(computer.desk.posts.lock().unwrap().is_empty());
+    size["agent"] = json!("codex");
+    for _ in 0..2 {
+        let said = phone.get(&mut computer, "chat.size", size.clone()).await;
+        assert_eq!(said["ok"]["say"], "Rail width: 25 mm, measured.");
+    }
+    let agent = computer.desk.agent.clone();
+    until("the agent was told", || !agent.asked.lock().unwrap().is_empty()).await;
+    assert_eq!(*agent.asked.lock().unwrap(), [("Rail width: 25 mm, measured.".to_string(), Vec::new())], "once");
+    let (path, body) = computer.desk.posts.lock().unwrap()[0].clone();
+    assert_eq!(path, format!("/api/projects/{CHAT}/asks/{ask}"));
+    assert_eq!(body, json!({ "id": msg, "size": "25", "unit": "mm", "how": "calipers", "guess": false, "skip": false }));
 }
 
 #[tokio::test]

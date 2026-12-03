@@ -512,6 +512,64 @@
   }
  },
  {
+  "name": "ask_measurement",
+  "title": "Ask for a measurement",
+  "description": "Put a card on the person's screen that asks for one real size, for a number only they can get: the rail in their garage, the gap under their shelf. Call it once for each size, all of them together, then end your turn. They type the size, say they do not know, or send a photo. The answers come back as their next message, already recorded under these names, so read them with measured(\"<name>\") and do not call record_measurement for them. Never ask for a published size (a screw, VESA, gridfinity) or one that is already on file.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "name",
+    "measure",
+    "why",
+    "unit",
+    "guess_mm"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 60,
+     "description": "The measurement's name in snake_case, which the card shows as words: rail_width reads Rail width."
+    },
+    "measure": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "Exactly what to measure, as one short sentence to someone holding a ruler: \"Across the flat face of the rail, from edge to edge.\""
+    },
+    "why": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 160,
+     "description": "What depends on it, as one short sentence: \"The hook has to slide on without wobbling.\""
+    },
+    "unit": {
+     "type": "string",
+     "enum": [
+      "mm",
+      "in"
+     ],
+     "description": "The unit this person uses, mm when you cannot tell. They can switch it, and the value is stored in mm."
+    },
+    "guess_mm": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "description": "The size to use when they do not know, in millimetres. It is recorded as provisional."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
   "name": "write_part_source",
   "title": "Write the part source",
   "description": "Save the complete Python source for the part and build it: the result carries the build's status, findings, stats and inspect. Replaces the previous revision entirely; send the whole file, never a diff. For a fix to an existing source, prefer edit_part_source. A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",

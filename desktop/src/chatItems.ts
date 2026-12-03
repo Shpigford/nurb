@@ -85,6 +85,7 @@ export function describe(title: string, kind: string | undefined, mode: 0 | 1): 
 const ACTIVITY: [RegExp, string][] = [
   [/^(pin|amend)_spec$/, "planning the part"],
   [/^record_measurement$/, "noting the sizes"],
+  [/^ask_measurement$/, "asking for a size"],
   [/^find_photos$/, "looking at the photos"],
   [/^(set|delete)_label$/, "labelling the part"],
   [/^(write|edit)_(part|shared)_source$|^run_build$/, "building the part"],

@@ -315,6 +315,37 @@ until_ok 20 sees "You have hit your limit" || fail "the phone does not say why t
 shot limit
 pass "a turn started on the computer shows here, and a failure says why"
 
+say "A size the agent asks for"
+launch; until_ok 20 sees "project-notch"; sleep 1
+write "measure my rail"
+until_ok 30 sees "Claude needs 2 sizes" || fail "the phone does not say what Claude waits for"
+sees "Across the flat face" || fail "the card is not on the phone"
+chat=$(engine GET /api/parts | field "next(p['project_id'] for p in d['parts'] if p['source'] is None)")
+printf 'part:%s' "$(engine GET /api/parts | field "next(p['name'] for p in d['parts'] if p['source'] is None)")" | nc -w 2 127.0.0.1 "$hook_port" >/dev/null 2>&1 || true
+card() { page "document.querySelector('section[aria-label^=\"Size needed\"]')?.textContent ?? 'no card'" | grep -F "$1" >/dev/null; }
+until_ok 20 card "Across the flat face" || fail "the card is not on the computer"
+size() { engine GET "/api/projects/$chat" | field "next((str(m['value_mm']) + ' ' + str(m['provisional']) for m in d['measurements'] if m['name']=='$1'), 'none')"; }
+tap size-field; sleep 2; shot size
+axe type "two" --udid "$sim" >/dev/null; tap use-size
+until_ok 10 sees "That is not a size" || fail "words pass for a size"
+[ "$(size rail_width)" = none ] || fail "words were recorded as a size"
+for _ in 1 2 3; do axe key 42 --udid "$sim" >/dev/null; done
+tap pick-in; tap pick-calipers; axe type "1 1/4" --udid "$sim" >/dev/null; sleep 0.5; tap use-size
+until_ok 10 sees "From the shelf up" || fail "the next question does not come up"
+[ "$(size rail_width)" = "31.75 False" ] || fail "inches are not stored as millimeters: $(size rail_width)"
+until_ok 10 card "31.75 mm" || fail "the answer from the phone does not show on the computer"
+card "Across the flat face" && fail "the question answered on the phone is still open on the computer"
+shot size-second
+prompts | grep -i "rail width:" >/dev/null && fail "the agent was told before every size was in"
+page "[...document.querySelectorAll('section[aria-label^=\"Size needed\"] button')].find((b) => b.textContent.includes('know')).click()" >/dev/null
+until_ok 10 gone "size-card" || fail "the card answered on the computer is still open on the phone"
+[ "$(size lip_height)" = "8.0 True" ] || fail "not knowing is not recorded as a guess: $(size lip_height)"
+until_ok 90 sees "40 × 31.8 × 8 mm" || fail "the agent did not go on with the answers"
+[ "$(prompts | grep -ic "rail width: 1 1/4 in (31.75 mm), measured with calipers.*lip height: I don't know. Use 8 mm" || true)" = 1 ] || fail "the agent was not told once, with both answers"
+card "no card" || fail "the card is still on the computer"
+sleep 1; shot size-done
+pass "a size is asked for on both, the first answer closes it on both, and the agent goes on by itself"
+
 say "A photo"
 launch; until_ok 20 sees "project-notch"; sleep 1
 tap add-photos; until_ok 10 sees "Get the whole thing in"; sleep 1; shot camera
@@ -385,7 +416,8 @@ blobs = [f.read_bytes() for f in pathlib.Path(sys.argv[2]).iterdir()]
 shape = next(b for b in blobs if b[:4] == b"glTF" and b'"text"' in b)
 # The check has to be able to fail: the shape did cross, and its own bytes say what it is.
 assert len(seen) > len(shape) > 20_000 and b'"text"' in shape
-for word in (b"glTF", b"PNG", b"name_tag", b"Name tag", b"notch", b"library.list", b"part.get", b"size_mm", b"findings", b"chat.send", b"cable", b"step 3", b"low please"):
+# Long enough that random bytes do not spell them: three letters turn up by luck in megabytes.
+for word in (b"glTF\x02\0\0\0", b"\x89PNG\r\n", b"IHDR\0\0", b"name_tag", b"Name tag", b"notch", b"library.list", b"part.get", b"size_mm", b"findings", b"chat.send", b"cable", b"rail_width", b"flat face", b"step 3", b"low please"):
     assert word not in seen, word
 for blob in blobs:
     assert len(blob) < 400 or blob[200:232] not in seen

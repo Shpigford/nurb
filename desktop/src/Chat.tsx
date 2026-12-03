@@ -31,11 +31,16 @@ import {
   MeasurementCard,
   Menu,
   NewItemsPill,
+  SizeCard,
   SpecCard,
+  askedSizes,
   cue,
   useIsDark,
+  words,
+  type AskedSize,
   type MenuItem,
   type Message,
+  type SizeAnswer,
 } from "@nurb/ui";
 import { joinSpots, splitSpots, spotPlace } from "@nurb/workbench/spot";
 import {
@@ -168,7 +173,8 @@ function Turn({ who, n, text, children }: { who: string; n?: string; text?: stri
 // result, and the working line says what is happening while it happens.
 function isWork(message: Message): boolean {
   const payload = message.payload;
-  if (payload?.type === "step" || payload?.type === "build") return true;
+  // The card for a size stands at the end of the conversation, not where it was asked.
+  if (payload?.type === "step" || payload?.type === "build" || payload?.type === "ask") return true;
   // A size first written down is already in the plan's table; only a change is news.
   return payload?.type === "measurement" && !changedSize(payload.measurement);
 }
@@ -522,6 +528,18 @@ function Chat({
     if (pane && pinnedRef.current) pane.scrollTop = pane.scrollHeight;
   }, [messages, items, permissions, busy]);
 
+  // The sizes the agent is waiting for. One answered on a phone closes here too, because
+  // the answer is written into the same row.
+  const sizes = useMemo(() => askedSizes(messages), [messages]);
+  // The same answer keeps its id until it is in, so a repeat is not a second one.
+  const answerIds = useRef(new Map<string, string>());
+  const answerSize = async (ask: AskedSize, size: SizeAnswer) => {
+    const id = answerIds.current.get(ask.id) ?? crypto.randomUUID().replace(/-/g, "");
+    answerIds.current.set(ask.id, id);
+    const message = { id, text: "", files: [], agent, wholeProject, onStage: onStage ?? null };
+    await invoke("turn_size", { projectId, ask: ask.id, size, message });
+  };
+
   // Everything the agent has put on screen, counted so a reply that is still
   // streaming moves the number. The user's own lines are not news to the user.
   const replyMark =
@@ -750,6 +768,18 @@ function Chat({
     if (!picked) return;
     const paths = Array.isArray(picked) ? picked : [picked];
     attachmentDraft.add(paths);
+  };
+
+  // A photo in place of a size is an ordinary message, with its first words written.
+  const photoOfSize = async (ask: AskedSize) => {
+    const picked = await open({ multiple: true, title: "Choose a photo", filters: [{ name: "Photos", extensions: ["jpg", "jpeg", "png", "heic", "webp"] }] });
+    if (!picked) return;
+    attachmentDraft.add(Array.isArray(picked) ? picked : [picked]);
+    const box = inputRef.current;
+    if (!box) return;
+    box.value = restoreDraftText(`I can't measure the ${words(ask.name).toLowerCase()}. Here is a photo.`, box.value);
+    grow();
+    box.focus();
   };
 
   // A pasted image (a screenshot, or an image copied from another app) has no
@@ -1337,6 +1367,7 @@ function Chat({
             if (permission) answerPermission(permission, optionId);
           }}
         />
+        <SizeCard asks={sizes} onAnswer={answerSize} onPhoto={photoOfSize} wait={busy ? `You can answer when ${label} is done.` : null} />
         {/* The pill rides the end of the transcript, so a reply that lands while
             the user is reading further up is an offer rather than a jump. */}
         <div className="sticky bottom-2 z-10 h-0">

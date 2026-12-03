@@ -11,6 +11,8 @@ final class Conversation {
     private(set) var heard = Date.now
     /// Finished words whose rows are not here yet. The transcript can wait behind a build.
     private(set) var said: [ChatNow.Block] = []
+    /// The sizes the agent asked for. Every read has all of them as they are now.
+    private(set) var asks: [ChatAsk] = []
     private(set) var sizes = 0
     private(set) var planned = false
     private(set) var agent: Agent?
@@ -23,6 +25,8 @@ final class Conversation {
     init(chat: String) { self.chat = chat }
 
     var busy: Bool { now?.busy ?? false }
+    /// Sizes still to come from the person.
+    var missing: Int { asks.count(where: \.open) }
 
     /// `first` is the answer to opening it, which holds everything that is not a row yet.
     func heard(_ next: ChatNow, first: Bool = false) {
@@ -44,11 +48,12 @@ final class Conversation {
         let known = Set(old.map(\.id))
         rows = old + more.rows.filter { !known.contains($0.id) }
         (last, sizes, planned) = (more.last, more.sizes, more.planned)
+        asks = more.asks ?? []
         agent = now?.agent ?? more.agent ?? agent
         let landed = Set(rows.map(\.id))
         said.removeAll { landed.contains($0.id) }
     }
 
     /// As it goes onto this phone.
-    var kept: ChatHistory { .init(rows: rows, last: last, sizes: sizes, planned: planned, agent: agent) }
+    var kept: ChatHistory { .init(rows: rows, last: last, sizes: sizes, planned: planned, asks: asks, agent: agent) }
 }

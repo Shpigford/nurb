@@ -24,9 +24,16 @@ struct PartScreen: View {
     @State private var pulled: CGFloat = 0
     @State private var head: CGFloat = 90
     @State private var foot: CGFloat = 72
+    @State private var card: CGFloat = 340
+    /// Too little height beside the part for more than the card, as over an iPad's keyboard.
+    @State private var short = false
     @State private var checking = false
     @State private var asking: Agent?
     @State private var resending: Outgoing?
+    @State private var sizing = Sizing()
+    /// The size to answer once the person agreed to the agent, and with what.
+    @State private var sized: (ask: ChatAsk, given: Sizing.Given)?
+    @FocusState private var measuring: Bool
     @State private var taking = false
     @FocusState private var writing: Bool
 
@@ -71,8 +78,8 @@ struct PartScreen: View {
         .onAppear { state.show(chat) }
         .onDisappear { state.hide(chat) }
         .asks($asking) { agent in
-            if let message = resending { state.sendAgain(message, to: agent) } else { send(to: agent) }
-            resending = nil
+            if let sized { answer(sized.ask, sized.given) } else if let message = resending { state.sendAgain(message, to: agent) } else { send(to: agent) }
+            (resending, sized) = (nil, nil)
         }
         .fullScreenCover(isPresented: $taking) { CameraScreen(photos: $photos) }
     }
@@ -90,9 +97,13 @@ struct PartScreen: View {
                         .padding(.vertical, 12)
                     stage
                 }
+                .onChange(of: space.size.height < 480, initial: true) { short = $1 }
             } else {
                 VStack(spacing: 0) {
+                    // Gives up all its room while a size is typed, rather than push the card down.
                     stage
+                        .frame(minHeight: 0, maxHeight: .infinity)
+                        .opacity(measuring ? 0 : 1)
                     panel
                         .frame(height: tall(in: space.size.height))
                         .background {
@@ -102,10 +113,10 @@ struct PartScreen: View {
                                 .ignoresSafeArea(edges: .bottom)
                         }
                 }
-                .onChange(of: writing) {
+                .onChange(of: writing || measuring) {
                     // Writing needs the room, and gives it back.
                     withAnimation(.snappy) {
-                        if writing {
+                        if writing || measuring {
                             before = place
                             place = .talk
                         } else if let was = before {
@@ -157,7 +168,11 @@ struct PartScreen: View {
 
     private func tall(in space: CGFloat) -> CGFloat {
         let least = min(head + foot, space)
-        let heights: [Resting: CGFloat] = [.look: least, .split: max(space * 0.56, least), .talk: max(space - 104, least)]
+        // The number pad takes more than a third, and the question has to stay in view over it.
+        let talk = measuring ? space : max(space - 104, least)
+        // A question without its words is no use, so a size card gets the room it needs.
+        let split = needed > 0 ? min(max(space * 0.56, least + card + 32), talk) : max(space * 0.56, least)
+        let heights: [Resting: CGFloat] = [.look: least, .split: split, .talk: talk]
         return min(max(heights[place]! - pulled, least), space)
     }
 
@@ -170,7 +185,7 @@ struct PartScreen: View {
                 let next = Resting(rawValue: min(max(place.rawValue + (far < 0 ? step : -step), 0), 2)) ?? place
                 withAnimation(.snappy) { (place, pulled) = (next, 0) }
                 before = nil
-                if next != .talk { writing = false }
+                if next != .talk { (writing, measuring) = (false, false) }
             }
     }
 
@@ -178,7 +193,7 @@ struct PartScreen: View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 if !beside { grabber }
-                header
+                if !(measuring && beside && short) { header }
             }
             .contentShape(.rect)
             .gesture(pull, isEnabled: !beside)
@@ -188,12 +203,16 @@ struct PartScreen: View {
                 if checking, let part {
                     ScrollView { Checks(part: part, findings: findings) }
                 } else if let conversation {
-                    TalkView(conversation: conversation, part: part, edit: edit, again: again)
+                    TalkView(
+                        conversation: conversation, part: part, edit: edit, again: again,
+                        sizing: sizing, sizeFocus: $measuring, answer: answer, photo: photograph)
+                    .onPreferenceChange(SizeCardHeight.self) { if $0 > 0 { card = $0 } }
                 }
             }
             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
             .clipped()
-            if agent != nil {
+            // The keyboard leaves room for the card or for this, and the card has the field.
+            if agent != nil, !measuring || (beside && !short) {
                 VStack(spacing: 6) {
                     if state.reach != .connected, state.reach != .connecting {
                         Text("\(state.reach == .away ? "Can't reach \(state.computer?.name ?? "your computer")" : state.reach.words). What you write waits here.")
@@ -230,12 +249,15 @@ struct PartScreen: View {
     }
 
     private var headline: String {
+        if needed > 0 { return needed == 1 ? "\(agentName) needs a size" : "\(agentName) needs \(needed) sizes" }
         if busy { return part?.glb == nil ? "\(agentName) is designing this" : "\(agentName) is working on this" }
         if let part { return part.headline }
         return unsent.isEmpty ? "Not made yet" : "Not sent yet"
     }
 
-    private var mark: Color? { busy ? Theme.accent : part?.mark }
+    /// Sizes the person has to give before anything goes on.
+    private var needed: Int { busy ? 0 : conversation?.missing ?? 0 }
+    private var mark: Color? { busy || needed > 0 ? Theme.accent : part?.mark }
 
     private var header: some View {
         Button {
@@ -260,6 +282,14 @@ struct PartScreen: View {
                     }
                     if busy, part?.glb == nil {
                         Text("It can take several minutes. You can close nurb.")
+                            .font(Theme.text(15, .subheadline))
+                            .foregroundStyle(Theme.inkSoft)
+                            .multilineTextAlignment(.leading)
+                    } else if measuring, !beside {
+                        // The card needs the line more than this does.
+                        EmptyView()
+                    } else if needed > 0, part?.size == nil {
+                        Text(needed == 1 ? "Measure it, or let \(agentName) guess." : "Measure them, or let \(agentName) guess.")
                             .font(Theme.text(15, .subheadline))
                             .foregroundStyle(Theme.inkSoft)
                             .multilineTextAlignment(.leading)
@@ -293,7 +323,7 @@ struct PartScreen: View {
 
     private func submit() {
         guard let agent else { return }
-        resending = nil
+        (resending, sized) = (nil, nil)
         if state.mayAsk(agent) { send(to: agent) } else { asking = agent }
     }
 
@@ -305,11 +335,32 @@ struct PartScreen: View {
 
     private func again(_ message: Outgoing) {
         guard let agent else { return }
+        sized = nil
         guard state.mayAsk(agent) else {
             (resending, asking) = (message, agent)
             return
         }
         state.sendAgain(message, to: agent)
+    }
+
+    private func answer(_ ask: ChatAsk, _ given: Sizing.Given) {
+        guard let agent else { return }
+        resending = nil
+        guard state.mayAsk(agent) else {
+            (sized, asking) = ((ask, given), agent)
+            return
+        }
+        Task {
+            if await sizing.send(given, with: { size, id in
+                try await state.answer(ask, size: size, unit: sizing.unit(for: ask), how: sizing.how, skip: given == .skip, id: id, to: agent, chat: chat, part: part)
+            }), conversation?.missing == 0 { measuring = false }
+        }
+    }
+
+    /// A photo in place of a size is an ordinary message, with its first words written.
+    private func photograph(_ ask: ChatAsk) {
+        if text.isEmpty { text = "I can't measure the \(ask.name.lowercased()). Here is a photo." }
+        (measuring, taking) = (false, true)
     }
 
     /// Back into the composer, ahead of anything written since.

@@ -970,6 +970,8 @@ impl Project {
             self.host.close(&session);
         }
         self.host.select(&self.id, None);
+        // Whoever asked for these sizes is not the one who would hear them.
+        let _ = self.jobs.send(Job::Post { path: self.path("asks"), body: json!({}) });
         let live = self.live();
         live.tell(live.snapshot());
         Ok(())
@@ -987,6 +989,27 @@ impl Project {
             live.status.session.clone().ok_or("The agent is no longer running.")?
         };
         self.host.answer(&session, request, option)
+    }
+
+    /// The person's answer to a card that asked for a size. It is recorded at once, and the
+    /// first one wins. `message` goes to the agent when it was the last one missing, with
+    /// every answer in it. Saying it again is safe: the message's id names the answer too.
+    pub(crate) async fn answer_size(self: &Arc<Self>, ask: &str, size: Value, mut message: Message) -> Result<Option<String>, String> {
+        {
+            // The agent may be about to ask for another one, and they go back together.
+            let live = self.live();
+            let busy = !matches!(live.status.phase, Phase::Idle | Phase::Restoring);
+            if busy && !live.seen.contains(&message.id) {
+                return Err("Answer when this turn is done. What you typed stays here.".into());
+            }
+        }
+        let mut body = size;
+        body["id"] = json!(message.id);
+        let said = self.host.post(self.path(&format!("asks/{ask}")), body).await?;
+        let Some(say) = said["say"].as_str() else { return Ok(None) };
+        message.text = say.into();
+        self.send(message);
+        Ok(Some(say.into()))
     }
 
     /// The agent is signed in now, so whatever waited on that goes ahead.
@@ -1262,6 +1285,12 @@ pub fn turn_fresh(turns: State<Turns>, project_id: String, agent: Option<String>
 #[tauri::command]
 pub fn turn_answer(turns: State<Turns>, project_id: String, request: u32, option: String) -> Result<(), String> {
     turns.project(&project_id).answer(request, option)
+}
+
+#[tauri::command]
+pub async fn turn_size(turns: State<'_, Turns>, project_id: String, ask: String, size: Value, message: Message) -> Result<(), String> {
+    let project = turns.project(&project_id);
+    project.answer_size(&ask, size, message).await.map(|_| ())
 }
 
 #[tauri::command]

@@ -1,6 +1,6 @@
 # nurb iOS app: progress
 
-## Status: Phase 3 done, Phase 4 next
+## Status: Phase 4 done, Phase 5 next
 
 Resume with `/build phase N ios-app`.
 
@@ -104,12 +104,41 @@ Paper, the nurb product design file, page "45 · iPhone and iPad, making a part"
 #### Blockers
 
 ### Phase 4: Number cards
-**Status:** Not Started
-**Verified:** No
+**Status:** Completed
+**Verified:** Yes, by `ios/bin/e2e`, the suites below, real turns with Claude and Codex, and one independent review. There was no separate check per criterion
 
 #### Tasks completed
+- Engine: the `ask_measurement` tool, its card as a row of the transcript, `POST /api/projects/{id}/asks/{ask}` for the answer, and the guide's words on when to ask. A build now lists the provisional sizes it read as `unmeasured`, which the guide had already promised.
+- `turns.rs`: `answer_size` records an answer and sends all of them to the agent with the last one. `phone/`: the operation `chat.size`, and `asks` in `chat.history` (`relay/PROTOCOL.md`, Conversations).
+- Desktop: `SizeCard` in `packages/ui`, at the end of the conversation. The served page shows the question only.
+- iOS: `Screens/SizeCard.swift`, and "Claude needs a size" above the conversation.
+- `ios/bin/e2e` has a section for it, and `ios/bin/stub-claude` asks for two sizes.
+
 #### Evidence
+- `ios/bin/e2e` covers: one question on both devices, words refused as a size, `1 1/4` in stored as 31.75 mm, an answer on the phone closing the question on the computer and the reverse, "I don't know" stored as a provisional guess, nothing told to the agent until the last answer, one message with both, and the part built from them.
+- Real agents, from the simulator and not told about the card: Claude asked for four sizes, went on alone after two sizes and two guesses, and named both guesses when it reported. Codex asked for one, answered on the desktop, and went on.
+- Suites: 931 engine, 160 Rust, 52 desktop, 293 shared UI, 106 workbench, 29 iOS.
+- Screens checked on iPhone and on iPad in both directions, over the keyboard, in dark mode and with large text. The desktop card was checked in the app and in the gallery.
+
+#### Design
+Paper, the nurb product design file, page "46 · Number cards": iPhone with the card, iPhone over the keyboard, iPad, and the desktop workspace. References: [HBX](https://mobbin.com/screens/ad216623-7949-482b-8a59-a06f95444623) for the unit switch beside its own field, [Claude](https://mobbin.com/screens/465d155d-404f-40b5-8fc5-ba686cec318b) and [ChatGPT](https://mobbin.com/screens/50742fd6-21ec-4669-87e3-9c17c9f41d21) for one question at a time with a count. Skip was added after the mockups.
+
 #### Decisions
+- The tool does not wait for the answer. The person may need an hour to find the calipers, and no agent keeps a call open that long. The agent ends its turn, and the answers are its next message.
+- Several sizes go back together, with the last answer. Until the turn that asked has ended, no card can be answered, because another may be coming.
+- The computer reads what was typed, so fractions work the same on both. A unit typed beside the number wins over the switch. `1,250` and a bare fraction in mm are asked about again.
+- "Send a photo" writes the start of an ordinary message. The card stays until the agent records the size or asks again.
+- A card closes by itself when the agent records that size, asks for it again, or writes the part after the person said something else, unless the source still reads a size nobody gave. Skip closes it without telling the agent, and a new conversation closes them all.
+- Not knowing never replaces a size somebody measured.
+- With the computer out of reach a card cannot be answered, and says so. A size written as a message waits and goes, as before.
+
+#### Not checked
+- A physical iPhone and its keyboards.
+- "Send a photo" to the end: the button and the message it starts were not driven by a script.
+- If the phone never hears the reply to the last answer, and the turn then cannot start, the sizes are recorded and the agent does not go on. Ask it to.
+- A card asked for by an agent outside the app is answered to the app's own agent, because the tools cannot tell who called.
+- The library does not mark a part that waits for a size. Phase 5's alerts are where that belongs.
+
 #### Blockers
 
 ### Phase 5: Ready alerts and the handoff
@@ -134,6 +163,9 @@ Paper, the nurb product design file, page "45 · iPhone and iPad, making a part"
 - Apple App ID (`dev.nurb.ios`, Push enabled) and an APNs key. Needed by Phase 5; raise it again in the final report, with the rest of the App Store setup.
 
 ## Session log
+
+### 2026-12-03, Phase 4
+- Built in one run. One adversarial review found nine problems and eight are fixed; the ninth is under Not checked. The worst was that `1 1/4"` typed with the switch on mm was saved as 1.25 mm, as measured.
 
 ### 2026-12-03, Phase 3
 - Built in one run on one branch. One adversarial review found ten problems. Nine are fixed, and the tenth is under Not checked. The worst was that a phone's message left behind by a stopped turn ran ahead of the next message anyone sent.
@@ -161,4 +193,7 @@ Paper, the nurb product design file, page "45 · iPhone and iPad, making a part"
 - `axe tap` can do nothing on a busy Mac. `--tap-style physical` holds the touch long enough.
 - The agent's sandbox lets it write almost nowhere, so a stand-in writes its log in the folder it was started in.
 - To show the simulator's keyboard with a hardware one attached: `defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool NO` inside it.
+- Piping `ios/bin/e2e --pair` into `tail` never ends, because what it leaves running holds the pipe. Send its output to a file.
+- A keyboard that is already up keeps its kind when `keyboardType` changes. `reloadInputViews` sent to the first responder changes it.
+- Three letters turn up by luck in megabytes of ciphertext. Look for something longer when checking that nothing can be read.
 - A menu bar item may only be removed on the main thread. From another one the app dies with a trap.
