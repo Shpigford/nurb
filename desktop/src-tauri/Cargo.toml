@@ -39,4 +39,12 @@ tauri-plugin-clipboard-manager = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-window-state = "2"
 sentry = { version = "0.49.5", default-features = false, features = ["backtrace", "contexts", "panic", "reqwest", "rustls"] }
+# A paired phone: the encrypted channel, its socket to the relay, and the code to scan.
+snow = "0.10.3"
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "rustls-tls-native-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+qrcode = { version = "0.15", default-features = false }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7"

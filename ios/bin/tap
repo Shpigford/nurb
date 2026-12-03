@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""A pass-through in front of the relay that keeps what the relay sends on.
+
+    ios/bin/tap <port> <relay port> <file>
+
+Only bytes leaving the relay are kept, for the computer and the phone alike. Those are what
+the relay had in its hands, and a WebSocket server sends them as they are, where a client
+masks its own. Compression is declined so nothing readable can hide in it.
+"""
+import asyncio
+import sys
+
+port, relay, path = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+kept = open(path, "wb", buffering=0)
+
+
+async def pump(reader, writer, keep=None):
+    try:
+        while data := await reader.read(65536):
+            if keep:
+                keep.write(data)
+            writer.write(data)
+            await writer.drain()
+    except OSError:
+        pass
+    writer.close()
+
+
+async def accept(reader, writer):
+    try:
+        head = await reader.readuntil(b"\r\n\r\n")
+        there, back = await asyncio.open_connection("127.0.0.1", relay)
+    except (OSError, asyncio.IncompleteReadError):
+        writer.close()
+        return
+    lines = [line for line in head.split(b"\r\n") if not line.lower().startswith(b"sec-websocket-extensions")]
+    back.write(b"\r\n".join(lines))
+    await asyncio.gather(pump(reader, back), pump(there, writer, kept))
+
+
+async def main():
+    async with await asyncio.start_server(accept, "127.0.0.1", port) as server:
+        await server.serve_forever()
+
+
+asyncio.run(main())

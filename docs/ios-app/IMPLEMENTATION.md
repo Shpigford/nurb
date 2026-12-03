@@ -59,15 +59,15 @@ Scan a code in the desktop app and browse your real library on iPhone or iPad, w
 Proves the whole chain (relay, encryption, protocol, native 3D) with a useful read-only result before anything can write.
 
 ### Tasks
-- [ ] `.gitignore` for signing files, keys and `.dev.vars` first
-- [ ] `relay/`: Worker, `Room` object, caps, kill switch, `PROTOCOL.md`, tests, `relay.yml`
-- [ ] Desktop: `phone/` module with relay client, Noise, operation allowlist (`pair`, `hello`, `library.list`, `part.get`, `blob.get`, `unpair`), keys in the Keychain, install one rustls provider, relay URL override
-- [ ] Desktop UI through `/design`: Settings, Phones (code, connected phones, remove), hidden in release builds
-- [ ] `ios/`: project, config files, theme from `tokens.css`, CryptoKit Noise against published vectors, protocol client, cache
-- [ ] iOS UI through `/design`: welcome, scan and typed-code fallback, library, part view, can't-reach state; iPad layout
-- [ ] RealityKit part view with edges, colors, orbit; golden GLB shared with an engine test
-- [ ] `site/`: static `/pair` page and app-association file
-- [ ] `ios/bin/e2e` against a local relay and debug bundle; `ios.yml`
+- [x] `.gitignore` for signing files, keys and `.dev.vars` first
+- [x] `relay/`: Worker, `Room` object, caps, kill switch, `PROTOCOL.md`, tests, `relay.yml`
+- [x] Desktop: `phone/` module with relay client, Noise, operation allowlist (`pair`, `hello`, `library.list`, `part.get`, `blob.get`, `unpair`), keys in the Keychain, install one rustls provider, relay URL override
+- [x] Desktop UI through `/design`: Settings, Phones (code, connected phones, remove), hidden in release builds
+- [x] `ios/`: project, config files, theme from `tokens.css`, CryptoKit Noise against published vectors, protocol client, cache
+- [x] iOS UI through `/design`: welcome, scan and typed-code fallback, library, part view, can't-reach state; iPad layout
+- [x] RealityKit part view with edges, colors, orbit; golden GLB shared with an engine test
+- [x] `site/`: static `/pair` page and app-association file
+- [x] `ios/bin/e2e` against a local relay and debug bundle; `ios.yml`
 
 ### Success criteria
 - Scanning or entering a code pairs a simulator with a debug bundle through a local relay.

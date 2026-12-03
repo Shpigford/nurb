@@ -1,0 +1,9 @@
+#include "Base.xcconfig"
+
+SWIFT_COMPILATION_MODE = wholemodule
+SWIFT_OPTIMIZATION_LEVEL = -O
+DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
+VALIDATE_PRODUCT = YES
+INFOPLIST_FILE = Configs/Info.plist
+// Opening nurb.app/pair links needs a paid team, so development builds do without.
+CODE_SIGN_ENTITLEMENTS = Configs/nurb.entitlements

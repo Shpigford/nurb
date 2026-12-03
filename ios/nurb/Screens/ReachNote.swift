@@ -1,0 +1,112 @@
+import SwiftUI
+
+/// Says why the computer is not answering, above whatever this phone has saved.
+struct ReachNote: View {
+    let pair: () -> Void
+    @Environment(AppState.self) private var state
+
+    private var device: String { UIDevice.current.model }
+    private var name: String { state.computer?.name ?? "your computer" }
+
+    var body: some View {
+        switch state.reach {
+        case .connected, .connecting: EmptyView()
+        case .away:
+            // The time is read again each minute, because nothing else redraws this.
+            TimelineView(.everyMinute) { _ in
+                note("Can't reach \(name)", since + "It may be asleep, or nurb may be closed. Wake it and open nurb.", "Try again", state.tryAgain)
+            }
+        case .offline:
+            note("No internet connection", "This \(device) is offline. The parts below are the ones it saved.", nil) {}
+        case .refused:
+            note("\(name) is not letting this \(device) in", "It may have been removed there. Make a new code in nurb on your computer to connect again.", "Scan a new code", pair)
+        case .outdated(let message): note("Update needed", message, nil) {}
+        }
+    }
+
+    private var since: String {
+        guard let last = state.lastConnected else { return "" }
+        if Date.now.timeIntervalSince(last) < 60 { return "Last connected just now. " }
+        return "Last connected \(last.formatted(.relative(presentation: .numeric, unitsStyle: .wide))). "
+    }
+
+    private func note(_ title: String, _ words: String, _ action: String?, _ act: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(Theme.text(16, .callout).weight(.semibold)).foregroundStyle(Theme.ink)
+                Text(words).font(Theme.text(15, .subheadline)).lineSpacing(3).foregroundStyle(Theme.inkSoft)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("reach-note")
+            if let action {
+                Button(action: act) {
+                    Text(action)
+                        .font(Theme.text(15, .subheadline).weight(.semibold))
+                        .foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 36)
+                        .background(Theme.ground, in: .rect(cornerRadius: 8))
+                        .contentShape(.rect.inset(by: -4))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("reach-action")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(maxWidth: 560, alignment: .leading)
+        .background(state.reach == .refused ? Theme.failWash : Theme.warnWash, in: .rect(cornerRadius: Theme.radius))
+    }
+}
+
+/// Which computer this is, and the way out.
+struct ComputerSheet: View {
+    let pair: () -> Void
+    @Environment(AppState.self) private var state
+    @Environment(\.dismiss) private var dismiss
+    @State private var asking = false
+
+    private var name: String { state.computer?.name ?? "your computer" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(name)
+                .font(Theme.title(24))
+                .tracking(-0.4)
+                .foregroundStyle(Theme.ink)
+            HStack(spacing: 8) {
+                Circle().fill(state.reach.color).frame(width: 8, height: 8)
+                Text(state.reach.words)
+            }
+            .foregroundStyle(Theme.inkSoft)
+            Text("Your parts come from this computer, encrypted on the way. They show here while it is awake and nurb is open.")
+                .font(Theme.text(15, .subheadline))
+                .lineSpacing(3)
+                .foregroundStyle(Theme.muted)
+                .padding(.top, 10)
+            Spacer(minLength: 20)
+            Button("Connect a different computer") {
+                dismiss()
+                pair()
+            }
+            .buttonStyle(MainButton(fill: Theme.line, label: Theme.ink))
+            Button("Disconnect", role: .destructive) { asking = true }
+                .font(Theme.text().weight(.semibold))
+                .foregroundStyle(Theme.fail)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .accessibilityIdentifier("disconnect")
+        }
+        .font(Theme.text())
+        .padding(24)
+        .presentationDetents([.medium])
+        .presentationBackground(Theme.ground)
+        .confirmationDialog("Disconnect from \(name)?", isPresented: $asking, titleVisibility: .visible) {
+            Button("Disconnect", role: .destructive) {
+                dismiss()
+                Task { await state.forget() }
+            }
+        } message: {
+            Text("The parts saved on this \(UIDevice.current.model) are removed. They stay on your computer.")
+        }
+    }
+}

@@ -1,0 +1,195 @@
+//! What the computer remembers about its phones: who is paired, and the keys that make
+//! this computer itself. The list is a file; the keys are in the Keychain, because the
+//! chat agents run as the same person and can read that person's files.
+
+use std::path::{Path, PathBuf};
+
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use super::channel::{self, Key};
+
+/// A paired phone. `key` is its identity; `join` is what the relay lets it in by.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Phone {
+    pub id: String,
+    pub name: String,
+    pub key: String,
+    pub join: String,
+    pub paired_at: u64,
+    pub last_seen: u64,
+}
+
+/// This computer's own identity.
+#[derive(Clone)]
+pub struct Identity {
+    pub token: String,
+    pub private: Key,
+    pub public: Key,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Kept {
+    token: String,
+    private: String,
+    public: String,
+}
+
+impl Identity {
+    fn new() -> Result<Self, String> {
+        let (private, public) = channel::new_identity()?;
+        Ok(Self { token: b64(&random()?), private, public })
+    }
+
+    /// The relay room, which is the hash of the token that owns it.
+    pub fn room(&self) -> Key {
+        Sha256::digest(self.token.as_bytes()).into()
+    }
+}
+
+pub fn b64(bytes: &[u8]) -> String {
+    B64.encode(bytes)
+}
+
+pub fn unb64(text: &str) -> Result<Key, String> {
+    B64.decode(text).ok().and_then(|bytes| bytes.try_into().ok()).ok_or("not a 32 byte key".into())
+}
+
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+pub fn random() -> Result<Key, String> {
+    let mut bytes = [0; 32];
+    rustls::crypto::aws_lc_rs::default_provider()
+        .secure_random
+        .fill(&mut bytes)
+        .map_err(|_| "no randomness from the system".to_string())?;
+    Ok(bytes)
+}
+
+/// Where the identity is kept.
+pub enum Vault {
+    /// The login keychain.
+    #[cfg_attr(debug_assertions, allow(dead_code))]
+    Keychain(&'static str),
+    /// A debug build's scratch folder. A rebuilt debug app is a new program to the
+    /// Keychain, which would stop every run on a permission dialog.
+    #[cfg(debug_assertions)]
+    File(PathBuf),
+}
+
+const ACCOUNT: &str = "this computer";
+
+impl Vault {
+    fn read(&self) -> Result<Option<Vec<u8>>, String> {
+        match self {
+            #[cfg(target_os = "macos")]
+            Self::Keychain(service) => {
+                const NOT_FOUND: i32 = -25300;
+                match security_framework::passwords::get_generic_password(service, ACCOUNT) {
+                    Ok(bytes) => Ok(Some(bytes)),
+                    Err(error) if error.code() == NOT_FOUND => Ok(None),
+                    Err(error) => Err(format!("The Keychain would not give nurb its key: {error}")),
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            Self::Keychain(_) => Err("Phones need the macOS Keychain.".into()),
+            #[cfg(debug_assertions)]
+            Self::File(path) => Ok(std::fs::read(path).ok()),
+        }
+    }
+
+    fn write(&self, bytes: &[u8]) -> Result<(), String> {
+        match self {
+            #[cfg(target_os = "macos")]
+            Self::Keychain(service) => security_framework::passwords::set_generic_password(service, ACCOUNT, bytes)
+                .map_err(|error| format!("The Keychain would not keep nurb's key: {error}")),
+            #[cfg(not(target_os = "macos"))]
+            Self::Keychain(_) => Err("Phones need the macOS Keychain.".into()),
+            #[cfg(debug_assertions)]
+            Self::File(path) => std::fs::write(path, bytes).map_err(|error| error.to_string()),
+        }
+    }
+
+    /// The identity, made the first time it is wanted. One that cannot be read is an
+    /// error and never replaced: a new one would cut off every paired phone.
+    pub fn identity(&self) -> Result<Identity, String> {
+        if let Some(bytes) = self.read()? {
+            let kept: Kept = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+            return Ok(Identity { token: kept.token, private: unb64(&kept.private)?, public: unb64(&kept.public)? });
+        }
+        let made = Identity::new()?;
+        let kept = Kept { token: made.token.clone(), private: b64(&made.private), public: b64(&made.public) };
+        self.write(&serde_json::to_vec(&kept).map_err(|error| error.to_string())?)?;
+        Ok(made)
+    }
+}
+
+pub struct Book {
+    file: PathBuf,
+    pub phones: Vec<Phone>,
+    /// A phone was removed and the relay has not heard yet. Kept on disk, so a removal
+    /// made offline still reaches it after nurb is opened again.
+    pub owed: bool,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Page {
+    phones: Vec<Phone>,
+    #[serde(default)]
+    owed: bool,
+}
+
+impl Book {
+    pub fn load(dir: &Path) -> Self {
+        let file = dir.join("phones.json");
+        let page: Page = std::fs::read(&file).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
+        Self { file, phones: page.phones, owed: page.owed }
+    }
+
+    /// Through a second file, so a crash mid-write cannot lose every phone.
+    pub fn save(&self) -> Result<(), String> {
+        let page = Page { phones: self.phones.clone(), owed: self.owed };
+        let text = serde_json::to_vec_pretty(&page).map_err(|error| error.to_string())?;
+        let next = self.file.with_extension("json.new");
+        std::fs::write(&next, text)
+            .and_then(|()| std::fs::rename(&next, &self.file))
+            .map_err(|error| format!("nurb could not save its list of phones: {error}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_identity_is_made_once_and_never_replaced() {
+        let dir = std::env::temp_dir().join(format!("nurb-vault-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let vault = Vault::File(dir.join("key.json"));
+        let first = vault.identity().unwrap();
+        let again = vault.identity().unwrap();
+        assert_eq!((first.room(), first.public), (again.room(), again.public));
+        std::fs::write(dir.join("key.json"), "broken").unwrap();
+        assert!(vault.identity().is_err());
+        assert_eq!(std::fs::read(dir.join("key.json")).unwrap(), b"broken");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The path release builds take. Run by hand, because it writes to the login
+    /// keychain: `cargo test the_keychain -- --ignored`.
+    #[test]
+    #[ignore]
+    fn the_keychain_keeps_the_identity() {
+        const SERVICE: &str = "dev.nurb.desktop.test";
+        let _ = security_framework::passwords::delete_generic_password(SERVICE, ACCOUNT);
+        let vault = Vault::Keychain(SERVICE);
+        let first = vault.identity().unwrap();
+        assert_eq!(first.room(), vault.identity().unwrap().room());
+        security_framework::passwords::delete_generic_password(SERVICE, ACCOUNT).unwrap();
+    }
+}

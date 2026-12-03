@@ -4,6 +4,7 @@ mod claude;
 mod crash;
 mod env;
 mod naming;
+mod phone;
 mod prefs;
 mod provision;
 mod sessions;
@@ -393,8 +394,12 @@ pub fn run() {
             app.manage(launcher);
             app.manage(sessions::SessionStore::load(&dir));
             app.manage(prefs::PrefStore::load(&dir));
-            app.manage(AppData(dir));
+            app.manage(AppData(dir.clone()));
             app.manage(turns::Turns::new(std::sync::Arc::new(turns::AppHost(app.handle().clone()))));
+            // Two crates bring rustls a crypto provider each, and with two to pick from it
+            // panics on the first connection unless the app has chosen.
+            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+            phone::start(app.handle(), &dir);
             install_menu(app.handle())?;
             #[cfg(debug_assertions)]
             test_hook(app.handle().clone());
@@ -427,6 +432,10 @@ pub fn run() {
             acp::chat_config,
             acp::probe_chat_config,
             acp::set_chat_config,
+            phone::phones_state,
+            phone::phones_offer,
+            phone::phones_withdraw,
+            phone::phones_remove,
             agents::agent_statuses,
             agents::agent_login,
             provision::provision_status,
