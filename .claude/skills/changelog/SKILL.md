@@ -15,7 +15,7 @@ The newest `id="vX.Y.Z"` in `site/changelog.html` is the high-water mark in SemV
 
 ```bash
 grep -m1 'id="v' site/changelog.html
-git fetch --tags && git tag --sort=-v:refname | head -20
+git fetch --tags && git tag --list 'v*' --sort=-v:refname | head -20   # ios-v* tags are the phone app's
 ```
 
 Every tagged release newer than the high-water mark needs an entry. If the user describes a feature in free text instead, write that one entry into the version it shipped in (or the pending version if it hasn't shipped yet) and skip the sweep.
@@ -38,6 +38,8 @@ Most PRs are not changelog lines. A PR earns one only if **someone using nurb co
 Yes: a new capability in the viewer or the modeling vocabulary, a new check, a behavior change they'd feel, a fix for something that visibly broke, a change to how their AI works with them (asks for measurements, names sliders in their words).
 
 No: CI, tests, refactors, repo docs, CLAUDE.md, release plumbing, skill-file mechanics with no visible effect, marketing site tweaks.
+
+The phone app and Settings, Phones stay out until the iPhone app can be downloaded. The `/release-ios` skill writes that entry, because a line about an app nobody can get leads nowhere.
 
 Group by capability, not by PR. Several PRs polishing one feature collapse into one line. A version whose every PR is internal gets no entry at all; say so in the report rather than padding.
 

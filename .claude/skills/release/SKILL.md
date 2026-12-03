@@ -26,7 +26,7 @@ Start from up-to-date origin/main. One PR is the release: if the current branch 
 
 ## Step 1: Pick the version
 
-If the user named a version, use it. Otherwise decide and propose one: read what's merged since the last tag, recommend a minor bump for new capabilities and a patch for fixes-and-polish-only, and say why in one line. The PR is the proposal; merging it is the user's yes.
+If the user named a version, use it. Otherwise decide and propose one: read what's merged since the last `v*` tag (the `ios-v*` ones are the phone app's), recommend a minor bump for new capabilities and a patch for fixes-and-polish-only, and say why in one line. The PR is the proposal; merging it is the user's yes.
 
 ```bash
 gh release list --limit 5

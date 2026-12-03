@@ -10,6 +10,8 @@ enum Place: Hashable {
 
 struct LibraryScreen: View {
     let pair: () -> Void
+    /// Closes the demo, when this is one.
+    var leave: () -> Void = {}
     @Environment(AppState.self) private var state
     @State private var path: [Place] = []
     @State private var showingComputer = false
@@ -38,8 +40,8 @@ struct LibraryScreen: View {
             .navigationTitle("Parts")
             .navigationDestination(for: Place.self) { place in
                 switch place {
-                case .part(let id): PartScreen(chat: state.library?.part(id)?.project.id ?? "", id: id)
-                case .new(let chat): PartScreen(chat: chat)
+                case .part(let id): PartScreen(chat: state.library?.part(id)?.project.id ?? "", id: id, pair: pair)
+                case .new(let chat): PartScreen(chat: chat, pair: pair)
                 case .project(let project): ProjectScreen(project: project, pair: pair)
                 }
             }
@@ -57,7 +59,14 @@ struct LibraryScreen: View {
     }
 
     @ViewBuilder private var composer: some View {
-        if let agent = state.agent, state.reach != .refused {
+        if state.reach == .demo {
+            DemoBar(fill: Theme.ground, pair: pair)
+                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.panelEdge, lineWidth: 1) }
+                .frame(maxWidth: 560)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+        } else if let agent = state.agent, state.reach != .refused {
             Composer(placeholder: "What do you want to make?", text: $text, photos: $photos, focus: $writing, taking: $taking) {
                 if state.mayAsk(agent) { send(to: agent) } else { asking = agent }
             }
@@ -98,8 +107,8 @@ struct LibraryScreen: View {
 
     private var header: some View {
         ViewThatFits(in: .horizontal) {
-            HStack { title; Spacer(minLength: 12); computer }
-            VStack(alignment: .leading, spacing: 8) { title; computer }
+            HStack { title; Spacer(minLength: 12); corner }
+            VStack(alignment: .leading, spacing: 8) { title; corner }
         }
         .padding(.top, 6)
     }
@@ -110,6 +119,22 @@ struct LibraryScreen: View {
             .tracking(-0.6)
             .foregroundStyle(Theme.ink)
             .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private var corner: some View {
+        if state.reach == .demo {
+            Button(action: leave) {
+                Text("Leave the demo")
+                    .font(Theme.text(15, .subheadline).weight(.medium))
+                    .foregroundStyle(Theme.ink)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .background(Theme.ground.opacity(0.7), in: .capsule)
+            }
+            .accessibilityIdentifier("leave-demo")
+        } else {
+            computer
+        }
     }
 
     private var computer: some View {
@@ -130,6 +155,12 @@ struct LibraryScreen: View {
     }
 
     @ViewBuilder private var content: some View {
+        if state.reach == .demo {
+            Text("Open a part to turn it around and read the conversation that made it.")
+                .lineSpacing(4)
+                .foregroundStyle(Theme.onStageMuted)
+                .padding(.bottom, 6)
+        }
         if let library = state.library {
             if library.cards.isEmpty, asked.isEmpty {
                 Text(
@@ -375,7 +406,7 @@ extension AppState.Reach {
     var color: Color {
         switch self {
         case .connected: Theme.pass
-        case .connecting: Theme.muted
+        case .connecting, .demo: Theme.muted
         case .away, .offline, .outdated: Theme.warn
         case .refused: Theme.fail
         }
@@ -389,6 +420,7 @@ extension AppState.Reach {
         case .offline: "This \(UIDevice.current.model) has no internet connection"
         case .refused: "Not letting this \(UIDevice.current.model) in"
         case .outdated: "Needs an update"
+        case .demo: "Demo"
         }
     }
 }

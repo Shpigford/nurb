@@ -24,19 +24,12 @@ use host::{now, Desk, Later, Phones, State};
 use ops::{trouble, Trouble};
 use serde_json::{json, Value};
 
-/// Pairing is for development until the iOS app is out: a release build has no phones,
-/// opens no socket, and its Settings has no Phones section.
-const OPEN: bool = cfg!(debug_assertions);
-
 const RELAY: &str = "wss://relay.nurb.app";
 
 /// A library read waits behind a running build, and a build can take minutes.
 const READ: Duration = Duration::from_secs(600);
 
 pub fn start(app: &AppHandle, dir: &Path) {
-    if !OPEN {
-        return;
-    }
     #[cfg(debug_assertions)]
     let vault = book::Vault::File(dir.join("phones-key.json"));
     #[cfg(not(debug_assertions))]
@@ -51,6 +44,11 @@ pub fn start(app: &AppHandle, dir: &Path) {
 
 /// What the person called this Mac, as the phone will show it.
 fn computer_name() -> String {
+    // For pictures of the app, which should not show whose computer it was.
+    #[cfg(debug_assertions)]
+    if let Ok(name) = std::env::var("NURB_TEST_COMPUTER") {
+        return name;
+    }
     std::process::Command::new("/usr/sbin/scutil")
         .args(["--get", "ComputerName"])
         .output()
@@ -263,7 +261,7 @@ pub fn news(app: &AppHandle, project: &str, news: News) {
     tauri::async_runtime::spawn(async move { phones.news(&project, news).await });
 }
 
-/// Null when this build has no phones, which is how the page knows to show nothing.
+/// Null until `start` has run, which is how the page knows to show nothing.
 #[tauri::command]
 pub fn phones_state(app: AppHandle) -> Option<State> {
     phones(&app).ok().map(|phones| phones.state())

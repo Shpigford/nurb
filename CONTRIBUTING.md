@@ -2,6 +2,10 @@
 
 The [README](README.md) is about using nurb. This file is about hacking on it.
 
+## What you agree to
+
+By opening a pull request you say that you wrote the change, or have the right to submit it. You give Ordinary Systems LLC a permanent, worldwide, royalty-free, irrevocable and non-exclusive right to use, change, distribute and sublicense it as part of nurb, under the current license or another one, including through app stores. You keep the copyright, and you can use your work anywhere else.
+
 ## How it works
 
 ### The build loop

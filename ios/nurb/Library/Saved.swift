@@ -6,11 +6,14 @@ import Foundation
 actor Saved {
     private let folder: URL
     private let most: Int
+    /// The demo's files are named for what they are, because people read that folder.
+    private let plain: Bool
     private var running: [String: Task<Data, Error>] = [:]
 
-    init(folder: URL = .applicationSupportDirectory.appending(path: "library"), most: Int = 200 << 20) {
+    init(folder: URL = .applicationSupportDirectory.appending(path: "library"), most: Int = 200 << 20, plain: Bool = false) {
         self.folder = folder
         self.most = most
+        self.plain = plain
         var blobs = folder.appending(path: "blobs")
         try? FileManager.default.createDirectory(
             at: blobs, withIntermediateDirectories: true,
@@ -24,7 +27,7 @@ actor Saved {
     private var list: URL { folder.appending(path: "library.json") }
 
     private func file(_ blob: String) -> URL {
-        let name = SHA256.hash(data: Data(blob.utf8)).map { String(format: "%02x", $0) }.joined()
+        let name = plain ? blob : SHA256.hash(data: Data(blob.utf8)).map { String(format: "%02x", $0) }.joined()
         return folder.appending(path: "blobs").appending(path: name)
     }
 

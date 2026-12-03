@@ -158,11 +158,11 @@ Describe or photograph something on the phone and get a built part, with the com
 ## Phase 6: Ship it
 
 ### Tasks
-- [ ] Demo with bundled parts and one recorded conversation; never fakes replies
-- [ ] Privacy policy, product page, README and changelog; privacy manifest
-- [ ] Contributor grant in `CONTRIBUTING.md` (the maintainer approves the wording)
-- [ ] `ios/bin/testflight`, `/release-ios` skill, store listing and screenshots
-- [ ] Pairing on in release builds, after TestFlight works
+- [x] Demo with bundled parts and one recorded conversation; never fakes replies
+- [x] Privacy policy, product page, README and changelog; privacy manifest (the README and changelog wait for the App Store, by decision)
+- [x] Contributor grant in `CONTRIBUTING.md` (the maintainer approves the wording)
+- [x] `ios/bin/testflight`, `/release-ios` skill, store listing and screenshots
+- [x] Pairing on in release builds, after TestFlight works
 
 ### Success criteria
 - The app opens, demos and explains itself with no computer.

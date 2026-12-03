@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Copies parts and their conversations out of a simulator and into the app's demo.
+
+    ios/bin/e2e --pair               then make the parts from the phone, with a real agent
+    ios/bin/demo <simulator> <part>  the parts by their slug, each opened there once, with the
+                                     library seen in light and in dark
+
+Nothing here is written by hand. The parts get their slugs for ids, so the files have names
+a person can read.
+"""
+import hashlib, json, pathlib, shutil, subprocess, sys
+
+if len(sys.argv) < 3:
+    sys.exit(__doc__)
+sim, slugs = sys.argv[1], sys.argv[2:]
+data = subprocess.check_output(["xcrun", "simctl", "get_app_container", sim, "app.nurb.ios", "data"], text=True).strip()
+saved = pathlib.Path(data, "Library/Application Support/library")
+demo = pathlib.Path(__file__).parent.parent / "nurb/Demo.bundle"
+
+parts = {part["slug"]: part for part in json.loads((saved / "library.json").read_text())["parts"]}
+shutil.rmtree(demo, ignore_errors=True)
+(demo / "blobs").mkdir(parents=True)
+kept = []
+for slug in slugs:
+    part = parts[slug]
+    chat = f"chat.{part['project']['id']}"
+    files = {"glb": f"{slug}.glb", "picture": f"{slug}.png", "pictureDark": f"{slug}-dark.png"}
+    for blob, name in [(chat, f"chat.{slug}"), *((part[key], name) for key, name in files.items())]:
+        file = saved / "blobs" / hashlib.sha256(blob.encode()).hexdigest()
+        if not file.exists():
+            sys.exit(f"{part['name']}: {blob} was never opened on the phone")
+        if blob == chat:
+            words = file.read_text().replace(part["id"], slug)
+            (demo / "blobs" / name).write_text(json.dumps(json.loads(words), indent=1, ensure_ascii=False) + "\n")
+        else:
+            shutil.copy(file, demo / "blobs" / name)
+    kept.append({key: value for key, value in part.items() if key != "link"} | files | {"id": slug, "project": part["project"] | {"id": slug}})
+(demo / "library.json").write_text(json.dumps({"parts": kept}, indent=1, ensure_ascii=False) + "\n")
+print(f"{len(kept)} parts, {sum(file.stat().st_size for file in demo.rglob('*') if file.is_file()) // 1024} KB")
