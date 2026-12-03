@@ -7,10 +7,69 @@ use serde_json::{json, Value};
 use super::super::channel::testing::{heard, Caller};
 use super::super::channel::{new_identity, CHUNK};
 use super::*;
+use crate::acp::{ChatEvent, Sink};
+use crate::turns::{self, Turns};
 
 struct FakeDesk {
     reads: Mutex<HashMap<String, Vec<u8>>>,
     asked: Mutex<Vec<String>>,
+    posts: Arc<Mutex<Vec<(String, Value)>>>,
+    turns: Turns,
+    agent: Arc<Agent>,
+}
+
+/// An agent that writes down what it is asked, and finishes when the test says so.
+#[derive(Default)]
+struct Agent {
+    asked: Mutex<Vec<(String, Vec<String>)>>,
+    waiting: Mutex<Vec<tokio::sync::oneshot::Sender<()>>>,
+    stopped: Mutex<usize>,
+    sink: Mutex<Option<Sink>>,
+}
+
+struct FakeHost(Arc<Agent>, Arc<Mutex<Vec<(String, Value)>>>);
+
+impl turns::Host for FakeHost {
+    fn start(&self, _: &str, _: &str, _: Option<String>, sink: Sink) -> Later<Result<String, String>> {
+        *self.0.sink.lock().unwrap() = Some(sink);
+        Box::pin(async { Ok("s1".into()) })
+    }
+    fn prompt(&self, _: &str, text: String, files: Vec<String>) -> Later<Result<String, String>> {
+        let (done, wait) = tokio::sync::oneshot::channel();
+        self.0.waiting.lock().unwrap().push(done);
+        self.0.asked.lock().unwrap().push((text, files));
+        Box::pin(async move { wait.await.map(|()| "end_turn".into()).map_err(|_| "it went away".into()) })
+    }
+    fn cancel(&self, _: &str) {
+        *self.0.stopped.lock().unwrap() += 1;
+        self.0.waiting.lock().unwrap().clear();
+    }
+    fn close(&self, _: &str) {}
+    fn answer(&self, _: &str, _: u32, _: String) -> Result<(), String> {
+        Ok(())
+    }
+    fn check_files(&self, _: &str, _: Vec<String>) -> Later<Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn thumbnails(&self, files: Vec<String>) -> Later<Vec<Option<String>>> {
+        Box::pin(async move { files.iter().map(|_| None).collect() })
+    }
+    fn name(&self, _: &str, _: String) -> Later<Option<String>> {
+        Box::pin(async { None })
+    }
+    fn post(&self, path: String, body: Value) -> Later<Result<Value, String>> {
+        self.1.lock().unwrap().push((path, body));
+        Box::pin(async { Ok(json!({})) })
+    }
+    fn saved(&self, _: &str) -> Option<(String, String)> {
+        None
+    }
+    fn select(&self, _: &str, _: Option<String>) {}
+    fn is_stored(&self, _: &str) -> bool {
+        true
+    }
+    fn mark_stored(&self, _: &str) {}
+    fn activity(&self, _: Activity) {}
 }
 
 impl Desk for FakeDesk {
@@ -25,6 +84,19 @@ impl Desk for FakeDesk {
         self.asked.lock().unwrap().push(path);
         Box::pin(async move { found.ok_or_else(|| trouble("gone", "gone")) })
     }
+    fn post(&self, path: String, body: Value) -> Later<Result<Value, Trouble>> {
+        self.posts.lock().unwrap().push((path, body));
+        Box::pin(async { Ok(json!({})) })
+    }
+    fn project(&self, id: &str) -> Arc<Project> {
+        self.turns.project(id)
+    }
+    fn working(&self) -> Vec<Activity> {
+        self.turns.working()
+    }
+    fn default_agent(&self) -> String {
+        "codex".into()
+    }
     fn watch(&self, _: mpsc::Sender<()>) -> Later<()> {
         Box::pin(std::future::pending())
     }
@@ -35,7 +107,7 @@ struct Computer {
     phones: Arc<Phones>,
     desk: Arc<FakeDesk>,
     line: Line,
-    answers: mpsc::UnboundedReceiver<(u32, Say)>,
+    answers: mpsc::UnboundedReceiver<Out>,
     dir: std::path::PathBuf,
 }
 
@@ -47,7 +119,11 @@ impl Computer {
             "folder": false, "source": "x", "revision": 1, "build": { "status": "ok", "finished_at": "t", "findings": [],
             "stats": { "bbox": [1, 2, 3] }, "glb_url": "/glb/a/hook.glb?run=r1" } }] });
         let shape: Vec<u8> = (0..150_000u32).map(|i| i as u8).collect();
+        let (agent, posts) = (Arc::<Agent>::default(), Arc::default());
         let desk = Arc::new(FakeDesk {
+            turns: Turns::new(Arc::new(FakeHost(agent.clone(), Arc::clone(&posts)))),
+            agent,
+            posts,
             reads: Mutex::new(HashMap::from([
                 ("/api/parts".to_string(), library.to_string().into_bytes()),
                 ("/glb/a/hook.glb?run=r1".to_string(), shape),
@@ -71,8 +147,8 @@ impl Computer {
 
     /// Runs the requests that are waiting and gives back what went on the socket.
     async fn finish(&mut self) -> Vec<Put> {
-        let (conn, say) = self.answers.recv().await.unwrap();
-        self.line.answered(conn, &say)
+        let out = self.answers.recv().await.unwrap();
+        self.line.out(out)
     }
 }
 
@@ -236,7 +312,7 @@ async fn a_change_is_told_to_phones_that_said_hello() {
     let hello = phone.hear(&computer.finish().await[0]);
     assert_eq!(hello["ok"]["seq"], 1);
     let out = computer.line.changed();
-    assert_eq!(phone.hear(&out[0]), json!({ "ev": "library", "seq": 2 }));
+    assert_eq!(phone.hear(&out[0]), json!({ "ev": "library", "seq": 2, "working": [] }));
 }
 
 #[tokio::test]
@@ -323,4 +399,145 @@ fn five_phones_is_the_most() {
         paired(&mut computer, conn);
     }
     assert!(computer.phones.offer(0).unwrap_err().contains("Five phones"));
+}
+
+const CHAT: &str = "0123456789abcdef0123456789abcdef";
+const MSG: &str = "11111111111111111111111111111111";
+const PHOTO_ID: &str = "22222222222222222222222222222222";
+
+fn sent(text: &str) -> Value {
+    json!({ "chat": CHAT, "msg": MSG, "text": text, "agent": "codex", "new": true })
+}
+
+impl TestPhone {
+    /// Asks, and hears the answer.
+    async fn get(&mut self, computer: &mut Computer, op: &str, args: Value) -> Value {
+        let mut out = self.send(computer, op, args, 0);
+        if out.is_empty() {
+            out = computer.finish().await;
+        }
+        self.hear(&out[0])
+    }
+
+    async fn upload(&mut self, computer: &mut Computer, photo: &[u8], sha256: &str) -> Value {
+        let begun = self.get(computer, "photo.begin", json!({ "photo": PHOTO_ID, "size": photo.len(), "sha256": sha256 })).await;
+        let mut at = begun["ok"]["offset"].as_u64().unwrap() as usize;
+        loop {
+            assert!(self.send(computer, "photo.put", json!({ "photo": PHOTO_ID, "offset": at }), 0).is_empty());
+            let bytes = photo[at..(at + CHUNK).min(photo.len())].to_vec();
+            let frame = self.channel.as_mut().unwrap().seal(&Say::Chunk { id: 1, bytes }).unwrap().remove(0);
+            let out = computer.line.frame(self.conn, &frame, 0);
+            let said = self.hear(&out[0]);
+            at = said["ok"]["offset"].as_u64().unwrap_or(photo.len() as u64) as usize;
+            if at == photo.len() {
+                return said;
+            }
+        }
+    }
+}
+
+async fn until(what: &str, found: impl Fn() -> bool) {
+    for _ in 0..400 {
+        if found() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    panic!("never happened: {what}");
+}
+
+#[tokio::test]
+async fn a_message_with_a_photo_starts_a_part_and_only_once() {
+    let mut computer = Computer::new();
+    let mut phone = paired(&mut computer, 1);
+    let agent = computer.desk.agent.clone();
+    let photo: Vec<u8> = [0xff, 0xd8, 0xff].into_iter().chain((0..150_000u32).map(|i| i as u8)).collect();
+
+    let mut message = sent("a clip for this");
+    message["photos"] = json!([PHOTO_ID]);
+    let early = phone.get(&mut computer, "chat.send", message.clone()).await;
+    assert_eq!(early["err"]["code"], "photo_gone");
+    let bad = phone.upload(&mut computer, &photo, &"0".repeat(64)).await;
+    assert_eq!(bad["err"]["code"], "photo_bad");
+    let good = phone.upload(&mut computer, &photo, &hex(&Sha256::digest(&photo))).await;
+    assert_eq!(good["ok"]["offset"], photo.len());
+
+    for _ in 0..2 {
+        assert_eq!(phone.get(&mut computer, "chat.send", message.clone()).await["ok"], json!({}));
+    }
+    until("the agent was asked", || !agent.asked.lock().unwrap().is_empty()).await;
+    agent.waiting.lock().unwrap().remove(0).send(()).unwrap();
+    let project = computer.desk.project(CHAT);
+    until("it finished", || project.now().0.phase == turns::Phase::Idle).await;
+    let asked = agent.asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1, "a message sent again is the same message");
+    assert_eq!(asked[0].0, "a clip for this");
+    assert_eq!(std::fs::read(&asked[0].1[0]).unwrap(), photo);
+    let posts = computer.desk.posts.lock().unwrap();
+    assert_eq!(posts[0], ("/api/projects".into(), json!({ "id": CHAT, "folder": false })));
+    assert_eq!(posts.iter().filter(|(path, _)| path.ends_with("/messages")).map(|(_, body)| &body["id"]).collect::<Vec<_>>(), [MSG]);
+}
+
+#[tokio::test]
+async fn nothing_goes_to_an_agent_the_person_did_not_agree_to() {
+    let mut computer = Computer::new();
+    let mut phone = paired(&mut computer, 1);
+    let mut message = sent("a clip");
+    message["agent"] = json!("claude");
+    let said = phone.get(&mut computer, "chat.send", message).await;
+    assert_eq!(said["err"]["code"], "agent_changed");
+    assert!(computer.desk.posts.lock().unwrap().is_empty() && computer.desk.agent.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_phone_follows_a_turn_and_stops_it() {
+    let mut computer = Computer::new();
+    let mut phone = paired(&mut computer, 1);
+    let agent = computer.desk.agent.clone();
+    phone.get(&mut computer, "chat.send", sent("a clip")).await;
+    until("the agent was asked", || !agent.asked.lock().unwrap().is_empty()).await;
+    let open = phone.get(&mut computer, "chat.open", json!({ "chat": CHAT })).await;
+    assert_eq!((&open["ok"]["phase"], &open["ok"]["current"]["mine"]), (&json!("working"), &json!(true)));
+
+    let sink = agent.sink.lock().unwrap().clone().unwrap();
+    for word in ["Making ", "it."] {
+        sink.send(ChatEvent::AgentText { text: word.into() });
+    }
+    let out = computer.finish().await;
+    let event = phone.hear(&out[0]);
+    assert_eq!((&event["ev"], &event["data"]["text"]), (&json!("chat"), &json!("Making it.")), "words are gathered");
+    sink.send(ChatEvent::Plan { entries: Vec::new() });
+    let out = computer.finish().await;
+    let event = phone.hear(&out[0]);
+    assert_eq!((&event["data"]["text"], &event["data"]["said"][0]["text"]), (&json!(""), &json!("Making it.")));
+
+    // Another message waits its turn, and a stop gives it back to the phone that wrote it.
+    let next = "33333333333333333333333333333333";
+    let more = json!({ "chat": CHAT, "msg": next, "text": "red", "agent": "codex" });
+    phone.get(&mut computer, "chat.close", json!({})).await;
+    phone.get(&mut computer, "chat.send", more.clone()).await;
+    phone.get(&mut computer, "chat.stop", json!({ "chat": CHAT })).await;
+    assert_eq!(*agent.stopped.lock().unwrap(), 1);
+    let project = computer.desk.project(CHAT);
+    until("it stopped", || project.now().0.phase == turns::Phase::Idle).await;
+    assert!(project.reclaim().is_empty(), "the window does not take a phone's words");
+    let taken = phone.get(&mut computer, "chat.unsend", json!({ "chat": CHAT, "msg": next })).await;
+    assert_eq!(taken["ok"]["taken"], true);
+    let again = phone.get(&mut computer, "chat.unsend", json!({ "chat": CHAT, "msg": next })).await;
+    assert_eq!(again["ok"]["taken"], true, "an answer that got lost can be asked for again");
+    computer.desk.reads.lock().unwrap().insert(format!("/api/projects/{CHAT}"), json!({ "messages": [] }).to_string().into_bytes());
+    let history = phone.get(&mut computer, "chat.history", json!({ "chat": CHAT, "sent": [MSG, next] })).await;
+    assert_eq!(history["ok"]["lost"], json!([next]), "the first one ran");
+    let mut more = more;
+    more["msg"] = json!("44444444444444444444444444444444");
+    phone.get(&mut computer, "chat.send", more).await;
+    until("it was sent after all", || agent.asked.lock().unwrap().len() == 2).await;
+}
+
+#[tokio::test]
+async fn a_piece_nobody_asked_to_send_ends_the_connection() {
+    let mut computer = Computer::new();
+    let mut phone = paired(&mut computer, 1);
+    let frame = phone.channel.as_mut().unwrap().seal(&Say::Chunk { id: 9, bytes: vec![1] }).unwrap().remove(0);
+    assert_eq!(computer.line.frame(1, &frame, 0), [Put::Drop(1)]);
 }

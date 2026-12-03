@@ -1,6 +1,6 @@
 # nurb iOS app: progress
 
-## Status: Phase 2 done, Phase 3 next
+## Status: Phase 3 done, Phase 4 next
 
 Resume with `/build phase N ios-app`.
 
@@ -62,12 +62,45 @@ Paper, the nurb product design file, page "44 · iPhone and iPad, and Settings P
 #### Blockers
 
 ### Phase 3: Make a part from the phone
-**Status:** Not Started
-**Verified:** No
+**Status:** Completed
+**Verified:** Yes, by `ios/bin/e2e`, the suites below, real turns with Claude and Codex, and one independent review. There was no separate check per criterion
 
 #### Tasks completed
+- Engine: a project can be asked for under an id the asker made, and a message sent twice says it was.
+- `turns.rs`: a message knows which phone wrote it. A stopped or failed turn gives unsent messages back to whoever wrote them, and a phone's message never reaches an agent other than the one its sender agreed to.
+- `phone/chat.rs` and nine chat and photo operations (`relay/PROTOCOL.md`, Conversations). `prefs.rs` knows the default agent, and the window tells it.
+- `background.rs`: keeps the Mac awake during a turn. While a phone is paired, closing the window only hides it, with a menu bar item and Quit.
+- iOS: `nurb/Talk/` (outbox, conversation, photos, Markdown), the composer, camera, consent sheet, and `PartScreen` as the part with its conversation.
+- `ios/bin/e2e` checks every criterion with `ios/bin/stub-claude` in place of Claude. `--pair` stops after pairing, to try things by hand.
+
 #### Evidence
+- `ios/bin/e2e` covers: consent and Not now, a part made from text, a sleep assertion during the turn and none after, streaming both ways, the phone app killed mid-turn, a queued message, Stop, Send again, a failed turn in its own words, two photos in the agent's prompt and in the transcript, a message written with the relay down and the app killed sent once, a part made with the window closed, the app quitting when no phone is paired, and no word of any of it readable at the relay.
+- It also closes nurb with a message in line, and checks that the message waits for the person instead of running after the restart.
+- Suites: 904 engine, 158 Rust, 52 desktop, 392 packages, 13 relay, 27 iOS.
+- Real agents, from the simulator: Claude made a coat hook and then changed its width. Codex asked for its own consent and described a photo.
+- The Dock icon brings a closed window back, and Quit ends the app and its engine.
+- Screens checked on iPhone and on iPad in both directions, in dark mode, and with large text.
+
+#### Design
+Paper, the nurb product design file, page "45 · iPhone and iPad, making a part": iPhone Library, Agree before the first send, Camera, and Part being designed, split, look, talk and waiting to send, then iPad Library and Part. References: [XChat](https://mobbin.com/screens/eb350ffe-1168-4786-a60f-ff9f082e592b) for photos inside the composer, [Thumbtack](https://mobbin.com/screens/b48c2bd2-deb9-4a22-bc58-9c9c7e305d98) for the camera's three places, and [Structured](https://mobbin.com/screens/fd506bc7-2c02-4ba0-ab7c-85f42d286c8e) for saying exactly what is sent.
+
 #### Decisions
+- No event journal. Opening a conversation gives everything that is not a row yet, so a phone that lost its connection opens it again. `seq` counts library events only.
+- The computer acknowledges a message when it has it in memory. The phone keeps its copy until the row is in the transcript, and asks the computer about it until then. One the computer no longer has waits for the person to send it again, so nothing runs by surprise after a restart and nothing is written to disk for it.
+- The phone makes the id of the part it starts, so it can open that conversation before the computer has heard of it.
+- What waited behind a stopped or failed turn leaves the queue for a list that never runs, until whoever wrote it takes it back.
+- Consent is kept on the phone for each agent, and each message names the agent it was written for. The computer refuses a mismatch when the message arrives, and the runner checks again when its turn comes.
+- The default agent stays a choice in the window, which tells Rust.
+- The menu bar item is there only while the window is closed.
+- The composer is on the library and under a part. A project's own page has none yet: ask for another part in the conversation of one of its parts.
+
+#### Not checked
+- A physical iPhone: taking a photo, and a real network.
+- The two menu bar items by a real click. Nothing can press them without taking over the mouse.
+- Pasting the pairing link on the last run: the simulator's clipboard had stopped working, so the script skipped it. It passed in the runs before, and that screen did not change.
+- Sleep with the lid closed, which macOS does regardless.
+- nurb closing between a message's row and its prompt leaves the message in the transcript with no answer, as it did before this phase. Ask again.
+
 #### Blockers
 
 ### Phase 4: Number cards
@@ -102,6 +135,9 @@ Paper, the nurb product design file, page "44 · iPhone and iPad, and Settings P
 
 ## Session log
 
+### 2026-12-03, Phase 3
+- Built in one run on one branch. One adversarial review found ten problems. Nine are fixed, and the tenth is under Not checked. The worst was that a phone's message left behind by a stopped turn ran ahead of the next message anyone sent.
+
 ### 2026-12-02, Phase 2
 - Built in one run. One adversarial review found ten bugs and a second read found two more, all fixed. The worst was that removing the last phone while offline never reached the relay.
 
@@ -121,3 +157,8 @@ Paper, the nurb product design file, page "44 · iPhone and iPad, and Settings P
 - `UIPasteboard.general.string` stops on a system prompt and can come back empty. `PasteButton` does neither.
 - `xcrun devicectl device orientation set --device <udid> landscapeRight` turns a simulator.
 - Simulator screenshots show the computer's own name, so they stay out of the repository.
+- `grep -q` at the end of a pipe hangs up early. Under `pipefail` a long accessibility tree then reads as "not found".
+- `axe tap` can do nothing on a busy Mac. `--tap-style physical` holds the touch long enough.
+- The agent's sandbox lets it write almost nowhere, so a stand-in writes its log in the folder it was started in.
+- To show the simulator's keyboard with a hardware one attached: `defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool NO` inside it.
+- A menu bar item may only be removed on the main thread. From another one the app dies with a trap.

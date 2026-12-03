@@ -24,8 +24,19 @@ struct Orbit: Equatable {
         self = Orbit()
         target = box.center
         radius = max(box.radius, 1)
-        let across = 2 * atan(tan(Self.fieldOfView / 2) * max(aspect, 0.1))
-        distance = radius / sin(min(Self.fieldOfView, across) / 2)
+        distance = radius * Self.reach(aspect)
+    }
+
+    /// How far away, for each millimeter of radius, the whole of it fits.
+    private static func reach(_ aspect: Float) -> Float {
+        let across = 2 * atan(tan(fieldOfView / 2) * max(aspect, 0.1))
+        return 1 / sin(min(fieldOfView, across) / 2)
+    }
+
+    /// The window changed shape. The part takes as much of it as before, so one that fit
+    /// still fits when the conversation makes room or takes it.
+    mutating func reshape(from old: Float, to new: Float) {
+        distance *= Self.reach(new) / Self.reach(old)
     }
 
     /// The part changed under the same view. Only one so different that the old view

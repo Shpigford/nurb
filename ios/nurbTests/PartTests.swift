@@ -46,6 +46,15 @@ struct GLBTests {
 }
 
 struct OrbitTests {
+    @Test func aPartThatFitStillFitsWhenTheWindowChangesShape() {
+        let box = Bounds([Body(name: "part", positions: [[0, 0, 0], [90, 20, 10]], normals: [], tinted: [], indices: [])])
+        var (moved, fitted) = (Orbit(), Orbit())
+        moved.fit(box, aspect: 1.1)
+        moved.reshape(from: 1.1, to: 0.6)
+        fitted.fit(box, aspect: 0.6)
+        #expect(abs(moved.distance - fitted.distance) < 0.01)
+    }
+
     private let box = Bounds([Body(name: "part", positions: [[0, 0, 0], [40, 20, 10]], normals: [], tinted: [], indices: [])])
 
     @Test func aRebuildLeavesTheViewAlone() {

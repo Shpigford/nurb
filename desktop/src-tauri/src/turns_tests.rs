@@ -123,6 +123,7 @@ fn said(text: &str, agent: &str) -> Message {
         new_part: false,
         whole_project: false,
         on_stage: None,
+        from: None,
     }
 }
 
@@ -760,4 +761,78 @@ async fn a_message_shows_from_the_moment_it_is_sent() {
     let project = turns.project("p1");
     project.send(said("a hook", "codex"));
     assert_eq!(project.live().status.current.as_ref().unwrap().text, "a hook");
+}
+
+#[tokio::test]
+async fn a_message_already_in_the_transcript_is_not_asked_again() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    // The app closed on this one's answer, and the phone that wrote it sent it again.
+    *fake.answer.lock().unwrap() = json!({ "repeated": true });
+    let mut again = said("a hook", "codex");
+    again.from = Some("phone".into());
+    project.send(again);
+    idle_after(&project).await;
+    assert!(fake.asked.lock().unwrap().is_empty());
+    let (status, _) = project.now();
+    assert!(status.queue.is_empty() && status.trouble.is_none());
+    assert_eq!(fake.activity.lock().unwrap().last().map(|a| (a.busy, a.completed)), Some((false, false)));
+}
+
+#[tokio::test]
+async fn a_phones_message_never_reaches_an_agent_it_was_not_written_for() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("a hook", "codex"));
+    let first = fake.next().await;
+    let mut phones = said("in red", "claude");
+    phones.from = Some("phone".into());
+    let id = phones.id.clone();
+    project.send(phones);
+    first.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    assert!(fake.asked.lock().unwrap().is_empty());
+    let (status, _) = project.now();
+    assert!(!status.paused && status.trouble.is_some(), "nothing of this window's to take back");
+    assert_eq!(project.returned("phone"), [id.clone()]);
+    assert!(project.reclaim().is_empty() && !project.take_back(&id, "another phone"));
+    assert!(!project.has(&id) && project.take_back(&id, "phone") && project.take_back(&id, "phone"));
+
+    // What nobody took back never runs, whoever sends next and to whatever agent.
+    let mut left = said("left behind", "codex");
+    left.from = Some("phone".into());
+    project.send(said("another", "codex"));
+    let second = fake.next().await;
+    project.send(left);
+    project.stop();
+    second.done.send(Ok("cancelled".into())).unwrap();
+    idle(&project).await;
+    project.fresh(Some("claude".into())).unwrap();
+    project.send(said("start over", "claude"));
+    let third = fake.next().await;
+    assert_eq!(third.text, "start over");
+    third.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    assert!(fake.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_message_taken_back_does_not_run_when_a_copy_arrives_late() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    let mut late = said("a hook", "codex");
+    late.from = Some("phone".into());
+    assert!(project.take_back(&late.id, "phone"), "it never arrived, so it will not run");
+    project.send(late.clone());
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert!(fake.asked.lock().unwrap().is_empty() && !project.has(&late.id));
+    late.id = new_id();
+    project.send(late.clone());
+    fake.next().await;
+    assert!(!project.take_back(&late.id, "phone"), "this one is running");
+}
+
+/// Idle again, once something has started.
+async fn idle_after(project: &Project) {
+    until("a turn came and went", || (project.live().turns > 0 && project.live().status.phase == Phase::Idle).then_some(())).await
 }

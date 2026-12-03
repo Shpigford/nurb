@@ -13,6 +13,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import secrets
 import signal
 import sqlite3
@@ -1149,7 +1150,17 @@ def _routes(conn, lock, server, token, pid):
             folder = sent.get("folder", False)
             if not isinstance(folder, bool):
                 raise _Refused(400, "folder must be true for a folder of parts, false for one part")
-            return {"id": db.create_project(conn, name, folder=folder), "name": name, "folder": folder}
+            # The asker may name the row, so an ask repeated after a lost answer finds the
+            # project it already made.
+            project_id = word(sent, "id", "id must name this project") or None
+            if project_id is not None:
+                if not re.fullmatch(r"[0-9a-f]{32}", project_id):
+                    raise _Refused(400, "id must be 32 hexadecimal digits")
+                made = db.get_project(conn, project_id)
+                if made is not None:
+                    return {"id": project_id, "name": made["name"], "folder": bool(made["folder"])}
+            project_id = db.create_project(conn, name, folder=folder, project_id=project_id)
+            return {"id": project_id, "name": name, "folder": folder}
 
         return await acted(work)
 
@@ -1205,7 +1216,7 @@ def _routes(conn, lock, server, token, pid):
                 if row is not None:
                     if row["project_id"] != project_id:
                         raise _Refused(409, "that message belongs to another project")
-                    return JSONResponse({**_message(conn, row), "drafted": False})
+                    return JSONResponse({**_message(conn, row), "drafted": False, "repeated": True})
             agent = word(sent, "agent", "agent must name who is answering", 64) or None
             part = word(sent, "part", "part must be the name of a part in this project") or None
             if part is not None and conn.execute(

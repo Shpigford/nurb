@@ -161,6 +161,11 @@ function App() {
     () => localStorage.getItem("nurb-default-agent") ?? "claude",
   );
 
+  // The app itself needs to know, for a first message that comes from a phone.
+  useEffect(() => {
+    void invoke("set_default_agent", { agent: defaultAgent }).catch(() => {});
+  }, [defaultAgent]);
+
   const [about, setAbout] = useState<AboutInfo | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
@@ -248,9 +253,18 @@ function App() {
     setProjects(data.projects);
     const alive = (id: string) => data.projects.some((p) => p.id === id);
     setTabs((open) => keepProjects(open, alive));
-    // A deleted project's turn has nowhere to put what it makes.
-    for (const id of Object.keys(busyRef.current)) {
-      if (!alive(id)) void invoke("turn_forget", { projectId: id }).catch(() => {});
+    // A deleted project's turn has nowhere to put what it makes. Asked again first: a
+    // phone can start a project while this list was on its way, and a window that was
+    // closed can wake up holding an old one.
+    const missing = Object.keys(busyRef.current).filter((id) => !alive(id));
+    if (missing.length > 0) {
+      void fetchProjects()
+        .then((again) => {
+          for (const id of missing) {
+            if (!again.projects.some((p) => p.id === id)) void invoke("turn_forget", { projectId: id }).catch(() => {});
+          }
+        })
+        .catch(() => {});
     }
     if (projectIdRef.current && !alive(projectIdRef.current)) setScreen("library");
     setProjectId((current) =>

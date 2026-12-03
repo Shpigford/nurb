@@ -68,6 +68,17 @@ impl AgentKind {
         }
     }
 
+    /// The company a conversation goes to, which a phone names before the first send.
+    pub fn maker(self) -> &'static str {
+        match self {
+            Self::Claude => "Anthropic",
+            Self::Codex => "OpenAI",
+            Self::Gemini => "Google",
+            Self::Cursor => "Cursor",
+            Self::Grok => "xAI",
+        }
+    }
+
     /// Exact adapter pins for the adapter-hosted agents; both projects
     /// release weekly, so no ranges. None for the ACP-native CLIs.
     pub fn adapter(self) -> Option<&'static str> {

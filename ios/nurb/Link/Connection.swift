@@ -10,8 +10,10 @@ actor Connection {
         case ready
         /// The relay is there and the computer is not.
         case away
-        /// Something in the library changed.
-        case changed
+        /// Something in the library changed, or a turn started or ended.
+        case changed([Working])
+        /// The open conversation moved on.
+        case chat(ChatNow)
         case closed(Ending)
     }
 
@@ -133,7 +135,40 @@ actor Connection {
         }
     }
 
-    private func post(_ op: String, _ args: some Encodable, _ asked: Pending) {
+    private struct BeginArgs: Encodable {
+        let photo: String
+        let size: Int
+        let sha256: String
+    }
+
+    private struct PutArgs: Encodable {
+        let photo: String
+        let offset: Int
+    }
+
+    private struct PutAnswer: Decodable { let offset: Int }
+
+    /// Sends a photo, from where an earlier try stopped.
+    func send(_ photo: Photo) async throws {
+        let begun: PutAnswer = try await ask("photo.begin", BeginArgs(photo: photo.id, size: photo.data.count, sha256: photo.sha256))
+        var offset = begun.offset
+        while offset < photo.data.count {
+            let piece = photo.data.subdata(in: offset..<min(offset + Channel.pieceSize, photo.data.count))
+            offset = try await put(piece, of: photo.id, at: offset)
+        }
+    }
+
+    private func put(_ piece: Data, of photo: String, at offset: Int) async throws -> Int {
+        let data = try await withCheckedThrowingContinuation {
+            post("photo.put", PutArgs(photo: photo, offset: offset), .message($0), piece: piece)
+        }
+        let reply = try JSONDecoder.nurb.decode(Reply<PutAnswer>.self, from: data)
+        if let refusal = reply.err { throw Refusal(code: refusal.code, message: refusal.message) }
+        guard let ok = reply.ok else { throw Closed() }
+        return ok.offset
+    }
+
+    private func post(_ op: String, _ args: some Encodable, _ asked: Pending, piece: Data? = nil) {
         guard channel != nil, !ended else { return asked.fail(Closed()) }
         lastID += 1
         pending[lastID] = asked
@@ -142,6 +177,7 @@ actor Connection {
             // Handed to the socket in the same turn they were sealed, because the computer
             // counts frames and two requests sent out of order would look like an attack.
             for frame in frames { send(frame) }
+            if let piece { send(try channel!.seal(piece: piece, id: lastID)) }
         } catch {
             pending.removeValue(forKey: lastID)?.fail(error)
         }
@@ -246,7 +282,9 @@ actor Connection {
                 case nil: break
                 }
             } else if head.ev == "library" {
-                say.yield(.changed)
+                say.yield(.changed(head.working ?? []))
+            } else if head.ev == "chat" {
+                say.yield(.chat(try JSONDecoder.nurb.decode(ChatEvent.self, from: data).data))
             }
         }
     }
@@ -287,7 +325,10 @@ extension Connection {
     private struct Head: Decodable {
         let id: UInt32?
         let ev: String?
+        let working: [Working]?
     }
+
+    private struct ChatEvent: Decodable { let data: ChatNow }
 
     private struct Reply<Answer: Decodable>: Decodable {
         struct Err: Decodable {

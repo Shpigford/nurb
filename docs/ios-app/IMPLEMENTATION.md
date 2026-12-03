@@ -95,13 +95,13 @@ Proves the whole chain (relay, encryption, protocol, native 3D) with a useful re
 Describe or photograph something on the phone and get a built part, with the computer doing the work.
 
 ### Tasks
-- [ ] The default agent known to Rust, so a phone's first message has one without the window
-- [ ] Operations: `chat.open`, `chat.send`, `chat.stop`, `chat.answer`, `photo.begin`, `photo.put`, event journal with epoch and resume
-- [ ] iOS UI through `/design`: composer on the library, camera with up to three photos, part above and docked conversation with three resting positions, wait steps, plan card, trouble states
-- [ ] Unsent messages held visibly on the phone, editable and deletable
-- [ ] AI consent naming the provider, before the first send and when the provider changes
-- [ ] Desktop: keep awake during turns; closing the window hides it when a phone is paired, with a menu bar item and Quit
-- [ ] iPad: conversation left, part right; narrow window uses the iPhone layout
+- [x] The default agent known to Rust, so a phone's first message has one without the window
+- [x] Operations: `chat.open`, `chat.send`, `chat.stop`, `chat.answer`, `photo.begin`, `photo.put`, resume after a lost connection (opening a conversation again gives all of it, so there is no event journal)
+- [x] iOS UI through `/design`: composer on the library, camera with up to three photos, part above and docked conversation with three resting positions, wait steps, plan card, trouble states
+- [x] Unsent messages held visibly on the phone, editable and deletable
+- [x] AI consent naming the provider, before the first send and when the provider changes
+- [x] Desktop: keep awake during turns; closing the window hides it when a phone is paired, with a menu bar item and Quit
+- [x] iPad: conversation left, part right; narrow window uses the iPhone layout
 
 ### Success criteria
 - A text message from the phone creates a part that appears in the desktop library.

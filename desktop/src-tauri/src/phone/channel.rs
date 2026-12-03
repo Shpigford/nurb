@@ -28,6 +28,14 @@ pub enum Say {
     Chunk { id: u32, bytes: Vec<u8> },
 }
 
+/// What a phone said.
+#[derive(Debug, PartialEq)]
+pub enum Heard {
+    Json(Value),
+    /// A piece of a photo, for the request of that id.
+    Chunk { id: u32, bytes: Vec<u8> },
+}
+
 pub fn new_identity() -> Result<(Key, Key), String> {
     let pair = Builder::new(PATTERN.parse().map_err(wrong)?).generate_keypair().map_err(wrong)?;
     Ok((key(&pair.private)?, key(&pair.public)?))
@@ -81,10 +89,17 @@ impl Greeting {
 
 impl Channel {
     /// Opens one frame. `None` while a longer message is still arriving.
-    pub fn open(&mut self, frame: &[u8]) -> Result<Option<Value>, String> {
+    pub fn open(&mut self, frame: &[u8]) -> Result<Option<Heard>, String> {
         let mut buffer = vec![0; FRAME];
         let size = self.transport.read_message(frame, &mut buffer).map_err(wrong)?;
         let (kind, body) = buffer[..size].split_first().ok_or("an empty message")?;
+        if *kind == BLOB {
+            let (id, bytes) = body.split_at_checked(4).ok_or("a piece without its request")?;
+            if bytes.len() > CHUNK {
+                return Err("a piece that is too big".into());
+            }
+            return Ok(Some(Heard::Chunk { id: u32::from_be_bytes(id.try_into().expect("four bytes")), bytes: bytes.to_vec() }));
+        }
         if !matches!(*kind, LAST | MORE) {
             return Err(format!("a message of kind {kind}"));
         }
@@ -95,7 +110,7 @@ impl Channel {
         if *kind == MORE {
             return Ok(None);
         }
-        serde_json::from_slice(&std::mem::take(&mut self.partial)).map(Some).map_err(wrong)
+        serde_json::from_slice(&std::mem::take(&mut self.partial)).map(|json| Some(Heard::Json(json))).map_err(wrong)
     }
 
     pub fn seal(&mut self, say: &Say) -> Result<Vec<Vec<u8>>, String> {
@@ -191,14 +206,14 @@ mod tests {
             assert!(heard.is_none() && frame.len() <= FRAME);
             heard = computer.open(frame).unwrap();
         }
-        assert_eq!(heard, Some(long));
+        assert_eq!(heard, Some(Heard::Json(long)));
     }
 
     #[test]
     fn a_repeated_altered_or_swapped_frame_does_not_open() {
         let (_, mut computer, mut phone) = joined();
         let mut frames = ["one", "two", "three"].map(|text| phone.seal(&Say::Json(json!(text))).unwrap().remove(0));
-        assert_eq!(computer.open(&frames[0]).unwrap(), Some(json!("one")));
+        assert_eq!(computer.open(&frames[0]).unwrap(), Some(Heard::Json(json!("one"))));
         assert!(computer.open(&frames[0]).is_err(), "a repeat");
 
         let (_, mut computer, mut phone) = joined();
@@ -209,6 +224,15 @@ mod tests {
         let mut frame = phone.seal(&Say::Json(json!("one"))).unwrap().remove(0);
         frame[3] ^= 1;
         assert!(computer.open(&frame).is_err(), "altered");
+    }
+
+    #[test]
+    fn a_piece_of_a_photo_arrives_with_its_request() {
+        let (_, mut computer, mut phone) = joined();
+        let frame = phone.seal(&Say::Chunk { id: 7, bytes: vec![1, 2, 3] }).unwrap().remove(0);
+        assert_eq!(computer.open(&frame).unwrap(), Some(Heard::Chunk { id: 7, bytes: vec![1, 2, 3] }));
+        let frame = phone.frame(&[&[BLOB], &[0, 0]]).unwrap();
+        assert!(computer.open(&frame).is_err());
     }
 
     #[test]

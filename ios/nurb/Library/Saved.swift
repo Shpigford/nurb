@@ -57,6 +57,11 @@ actor Saved {
         return data
     }
 
+    /// Something this phone made itself, which it may write again.
+    func put(_ data: Data, as name: String) {
+        try? data.write(to: file(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
     /// Drops the oldest until it fits.
     func trim() {
         let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
