@@ -222,8 +222,14 @@ private struct Mine: View {
             }
             if !names.isEmpty { Text(names.joined(separator: ", ")).font(Theme.text(14, .footnote)).foregroundStyle(Theme.muted) }
             if more > 0 { Text(more == 1 ? "1 photo" : "\(more) photos").font(Theme.text(14, .footnote)).foregroundStyle(Theme.muted) }
-            if !text.isEmpty {
-                Text(text)
+            let (spots, words) = Spot.split(text)
+            if !spots.isEmpty {
+                VStack(alignment: .trailing, spacing: 6) {
+                    ForEach(Array(spots.enumerated()), id: \.offset) { at, _ in SpotChip(number: at + 1) }
+                }
+            }
+            if !words.isEmpty {
+                Text(words)
                     .lineSpacing(3)
                     .foregroundStyle(Theme.ink)
                     .textSelection(.enabled)

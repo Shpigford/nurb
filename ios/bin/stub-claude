@@ -87,8 +87,9 @@ for line in sys.stdin:
             "acceptance": [{"criterion": "The cable stays in when you pull on it.", "check": "min_wall"}],
             "conventions": {"expose_params": True, "parameter_style": "plain words"},
         })
-        time.sleep(4)
-        tool("write_part_source", {"project_id": project, "part_name": "cable_clip", "source": "from nurb import *\n\n\n@part\ndef cable_clip(width=40.0):\n    return Box(width, 20, 10)\n"})
+        # Long enough to look at the wait, on a busy Mac too.
+        time.sleep(10)
+        tool("write_part_source", {"project_id": project, "part_name": "cable_clip", "source": f"# Written {time.time()}, because the same source again is no new build.\nfrom nurb import *\n\n\n@part\ndef cable_clip(width=40.0):\n    return Box(width, 20, 10)\n"})
         say("Here is the **cable clip**.\n\n- It is 40 mm wide\n- The slot fits your 6 mm cable")
     else:
         say(f"You said: {text.splitlines()[0][:60]}")

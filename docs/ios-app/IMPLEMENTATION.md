@@ -11,7 +11,7 @@
 Every phase is one PR to main.
 
 ## Prerequisites
-Phases 1 to 4 need no Apple account: simulator and local relay only. Phase 5 needs an APNs key and App ID. Phase 6 needs the App Store Connect record. Deploying the relay to `relay.nurb.app` is the maintainer's call.
+Phases 1 to 4 need no Apple account: simulator and local relay only. Phase 5 needs an APNs key and App ID. Phase 6 needs the App Store Connect record. All three exist (`app.nurb.ios`). Deploying the relay to `relay.nurb.app` is the maintainer's call.
 
 ---
 
@@ -138,11 +138,11 @@ Describe or photograph something on the phone and get a built part, with the com
 ## Phase 5: Ready alerts and the handoff
 
 ### Tasks
-- [ ] Prove one real push from a deployed Worker first; if it fails, fall back before building the rest
-- [ ] Relay `Push` object; generic text only; tokens kept on the computer
-- [ ] Permission asked from the first wait card, never at launch; tapping opens the part
-- [ ] Open in the slicer on the computer; copy link; share 3MF
-- [ ] Point at a spot (touch and hold, and a visible button) into the composer
+- [x] Prove a deployed Worker reaches Apple first; if it fails, fall back before building the rest
+- [x] Relay `Push` object; generic text only; tokens kept on the computer
+- [x] Permission asked from the first wait card, never at launch; tapping opens the part
+- [x] Open in the slicer on the computer; copy link; share 3MF
+- [x] Point at a spot (touch and hold, and a visible button) into the composer
 
 ### Success criteria
 - A finished turn sends one push when the phone is in the background.
@@ -150,7 +150,7 @@ Describe or photograph something on the phone and get a built part, with the com
 - The push payload has no part name or chat text.
 - Tapping the alert opens the right part.
 - "Open in slicer" opens the part's current build in the slicer on the computer.
-- The shared 3MF is byte-identical to the desktop's export.
+- The shared 3MF has the same shape as the desktop's export. (It said byte-identical, and no two exports are: each writes new random ids and its own order.)
 - A spot picked on the phone resolves to the same place the desktop would name.
 
 ---

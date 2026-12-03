@@ -44,6 +44,13 @@ struct LibraryScreen: View {
                 }
             }
         }
+        .onChange(of: Alerts.shared.tapped, initial: true) { follow() }
+        // A part made a moment ago is known here only once the library was read again.
+        .onChange(of: state.library) { follow() }
+        .task(id: Alerts.shared.tapped) {
+            guard Alerts.shared.tapped != nil, (try? await Task.sleep(for: .seconds(30))) != nil else { return }
+            Alerts.shared.tapped = nil
+        }
         .sheet(isPresented: $showingComputer) { ComputerSheet(pair: pair) }
         .asks($asking, then: send)
         .fullScreenCover(isPresented: $taking) { CameraScreen(photos: $photos) }
@@ -64,6 +71,14 @@ struct LibraryScreen: View {
                     .ignoresSafeArea(edges: .bottom)
             }
         }
+    }
+
+    /// Goes to the part a tapped alert is about.
+    private func follow() {
+        guard let ref = Alerts.shared.tapped, let place = state.place(of: ref, from: path.last) else { return }
+        Alerts.shared.tapped = nil
+        (showingComputer, taking, asking) = (false, false, nil)
+        if path.last != place { path = [place] }
     }
 
     /// To the agent the person said yes to, which the computer may have changed since.

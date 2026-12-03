@@ -50,6 +50,8 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn is_stored(&self, session: &str) -> bool;
     fn mark_stored(&self, session: &str);
     fn activity(&self, activity: Activity);
+    /// Something a person who is not looking would want to know.
+    fn news(&self, _project: &str, _news: News) {}
 }
 
 /// One thing a person sent. The id is made by whoever sent it and becomes the
@@ -148,6 +150,19 @@ pub(crate) struct Activity {
     pub(crate) completed: bool,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum News {
+    /// The agent cannot go on until somebody answers.
+    Asked,
+    /// Every message was answered. `since` is the first of them, and what was built after it
+    /// is in the transcript, whichever agent it was. `part` is the one that was on screen.
+    Done { since: String, part: Option<String> },
+    /// It ended some other way, and nobody stopped it.
+    Failed { since: String, part: Option<String> },
+    /// Somebody stopped it, so nobody is waiting to hear.
+    Stopped,
+}
+
 pub(crate) type Watcher = Box<dyn Fn(Update) + Send + Sync>;
 
 enum Job {
@@ -188,6 +203,8 @@ struct Live {
     started: Option<String>,
     writes: HashMap<String, Option<PartWrite>>,
     linked: HashSet<String>,
+    /// The message that ended the last quiet moment.
+    first: String,
     last: Option<Message>,
     seen: VecDeque<String>,
     /// What a stopped or failed turn left unsent, until whoever wrote it takes it back.
@@ -373,6 +390,7 @@ impl Project {
                 started: None,
                 writes: HashMap::new(),
                 linked: HashSet::new(),
+                first: String::new(),
                 last: None,
                 seen: VecDeque::new(),
                 returned: Vec::new(),
@@ -408,6 +426,10 @@ impl Project {
         live.seen.iter().any(|seen| seen == id)
             && !live.dropped.iter().any(|dropped| dropped == id)
             && !live.returned.iter().any(|message| message.id == id)
+    }
+
+    pub(crate) fn busy(&self) -> bool {
+        !matches!(self.live().status.phase, Phase::Idle | Phase::Restoring)
     }
 
     pub(crate) fn waiting(&self) -> usize {
@@ -484,6 +506,8 @@ impl Project {
                 self.settle(&mut live);
                 live.status.permissions.push(Permission { id, title, options });
                 live.tell_status();
+                drop(live);
+                self.host.news(&self.id, News::Asked);
             }
             ChatEvent::PermissionResolved { id } => {
                 live.status.permissions.retain(|permission| permission.id != id);
@@ -575,6 +599,7 @@ impl Project {
                 live.started = None;
             }
             live.stopped = false;
+            live.first = message.id.clone();
             // Reserved before anything is awaited: a second Enter must queue, not
             // start a second agent.
             self.begin(&mut live, &message);
@@ -615,6 +640,7 @@ impl Project {
             live.writes.clear();
             let completed = matches!(end, End::Done);
             let clear = completed || matches!(end, End::Repeated);
+            let failed = !clear && !live.stopped;
             match end {
                 End::Done | End::Repeated => {}
                 End::Unsent(trouble) => {
@@ -637,8 +663,17 @@ impl Project {
             live.set_aside();
             live.status.current = None;
             live.enter(Phase::Idle);
+            let (since, part) = (live.first.clone(), message.on_stage);
             drop(live);
             self.report(false, completed);
+            let news = if completed {
+                News::Done { since, part }
+            } else if failed {
+                News::Failed { since, part }
+            } else {
+                News::Stopped
+            };
+            self.host.news(&self.id, news);
             self.rest();
             return;
         }
@@ -1242,6 +1277,10 @@ impl Host for AppHost {
         let _ = self.0.emit("turn-activity", activity);
         crate::phone::stir(&self.0);
         crate::background::settle(&self.0);
+    }
+
+    fn news(&self, project: &str, news: News) {
+        crate::phone::news(&self.0, project, news);
     }
 }
 

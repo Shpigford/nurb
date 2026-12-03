@@ -2,10 +2,14 @@
 // contract. Everything in a binary frame is encrypted end to end, so this code routes
 // bytes, counts them, and keeps none.
 import { DurableObject } from "cloudflare:workers";
-import { DAY_BYTES, DAY_FRAMES } from "./limits";
+import { DAY_BYTES, DAY_FRAMES, ROOM_PUSHES } from "./limits";
+import { alert, Push, reaches, type Alert, type PushEnv } from "./push";
 
-export interface Env {
+export { Push };
+
+export interface Env extends PushEnv {
   ROOM: DurableObjectNamespace<Room>;
+  PUSH: DurableObjectNamespace<Push>;
   CONNECTS: RateLimit;
   RELAY: string;
 }
@@ -53,10 +57,11 @@ export default {
 export class Room extends DurableObject<Env> {
   // Written every 200 frames rather than every frame, so a room that hibernates early
   // is under-counted a little. The cap is there to make a poor free pipe, not a bill.
-  private used = this.ctx.storage.kv.get<{ day: number; bytes: number; frames: number }>("used") ?? {
+  private used = this.ctx.storage.kv.get<{ day: number; bytes: number; frames: number; pushes: number }>("used") ?? {
     day: 0,
     bytes: 0,
     frames: 0,
+    pushes: 0,
   };
   private unsaved = 0;
 
@@ -138,7 +143,7 @@ export class Room extends DurableObject<Env> {
   }
 
   private control(host: WebSocket, text: string) {
-    let said: { t?: unknown; allow?: unknown; conn?: unknown };
+    let said: { t?: unknown; allow?: unknown; conn?: unknown; id?: unknown };
     try {
       said = JSON.parse(text) ?? {};
     } catch {
@@ -155,10 +160,25 @@ export class Room extends DurableObject<Env> {
       for (const socket of this.ctx.getWebSockets("phone")) {
         if (!((socket.deserializeAttachment() as Phone).join in allowed)) end(socket, 4003, "removed");
       }
-      tell(host, { t: "phones" });
+      tell(host, { t: "phones", push: reaches(this.env) });
     } else if (said.t === "drop" && typeof said.conn === "number") {
       for (const socket of this.ctx.getWebSockets(`conn:${said.conn}`)) end(socket, 4002, "dropped");
+    } else if (said.t === "push" && typeof said.id === "number") {
+      const asked = alert(said);
+      if (!asked) return end(host, 1008, "bad control");
+      this.ctx.waitUntil(this.push(host, said.id, asked));
     }
+  }
+
+  /** Never awaited by what calls it, so frames keep their order while Apple answers. */
+  private async push(host: WebSocket, id: number, asked: Alert) {
+    let status = 429;
+    if (this.used.pushes < ROOM_PUSHES) {
+      this.used.pushes++;
+      this.ctx.storage.kv.put("used", this.used);
+      status = await this.env.PUSH.getByName("apns").send(asked).catch(() => 502);
+    }
+    tell(host, { t: "pushed", id, status });
   }
 
   private gone(socket: WebSocket) {
@@ -170,7 +190,7 @@ export class Room extends DurableObject<Env> {
   /** Counts a frame, and says whether the room is still under its daily limits. */
   private meter(size: number) {
     const day = Math.floor(Date.now() / DAY);
-    if (this.used.day !== day) this.used = { day, bytes: 0, frames: 0 };
+    if (this.used.day !== day) this.used = { day, bytes: 0, frames: 0, pushes: 0 };
     if (size) {
       this.used.bytes += size;
       this.used.frames++;

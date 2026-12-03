@@ -145,7 +145,8 @@ pub fn view(chat: &str, phone: &str, who: &Who, ((status, entries), returned): &
 
 /// One phone watching one conversation, until dropped.
 pub struct Watching {
-    project: Arc<Project>,
+    pub chat: String,
+    pub project: Arc<Project>,
     watcher: u32,
     telling: tokio::task::JoinHandle<()>,
 }
@@ -161,7 +162,7 @@ impl Watching {
         let seen = |project: &Project, phone: &str| (project.now(), project.returned(phone));
         let mut last = view(&chat, &phone, &who, &seen(&project, &phone), &mut given);
         let first = last.clone();
-        let watched = project.clone();
+        let (watched, of) = (project.clone(), chat.clone());
         let telling = tokio::spawn(async move {
             loop {
                 stirred.notified().await;
@@ -178,7 +179,7 @@ impl Watching {
                 last = next;
             }
         });
-        (Self { project, watcher, telling }, first)
+        (Self { chat: of, project, watcher, telling }, first)
     }
 }
 

@@ -1,6 +1,6 @@
 # nurb iOS app: progress
 
-## Status: Phase 4 done, Phase 5 next
+## Status: Phase 5 done, Phase 6 next
 
 Resume with `/build phase N ios-app`.
 
@@ -142,12 +142,45 @@ Paper, the nurb product design file, page "46 · Number cards": iPhone with the 
 #### Blockers
 
 ### Phase 5: Ready alerts and the handoff
-**Status:** Not Started
-**Verified:** No
+**Status:** Completed
+**Verified:** Yes, by `ios/bin/e2e`, the suites below, a real alert from Apple, real turns with Claude and Codex, the real Bambu Studio, and one independent review. There was no separate check per criterion
 
 #### Tasks completed
+- Relay: the `Push` object signs for every room and has the only words an alert can carry. Caps, and tests with a made-up key (`relay/PROTOCOL.md`, Alerts).
+- Computer: `turns.rs` says how a turn ended, and `phone/host.rs` decides which phones hear about it. Push tokens are in its list of phones. `part.open`, `part.file`, `part.link` and `part.unlink` hand a part over.
+- iOS: `App/Alerts.swift`, `Part/Spot.swift` and `Screens/Handoff.swift`. The part screen has the slicer button, a share menu and "Point at a spot", and a wait offers "Tell me when it's ready".
+- `ios/bin/e2e` has three new sections, and `ios/bin/outside` stands in for Apple and nurb.app.
+- The app's id is `app.nurb.ios`. The App ID, the App Store Connect record named "nurb" and two push keys limited to that id exist.
+
 #### Evidence
+- A throwaway Worker, since deleted, got Apple's own answers on both push servers, from the Worker and from a Durable Object.
+- Apple took one alert, with the relay's payload and headers and the real sandbox key, and delivered it to the simulator. It was sent from the Mac, not from a Worker.
+- `ios/bin/e2e` covers: permission asked from the first wait, no alert while the part is on the screen, one alert for one turn, no name or id in it, and a tap that opens the part from the background, from another part and from a closed app. Also the slicer getting the build on the screen, the shared file, a link made after a question and turned off, and two spots checked against the engine's own surface.
+- Real agents, from the simulator: Claude said which face a spot was on and how thick it was there, and changed the part. Codex made a spacer, its alert said it was ready, and Bambu Studio opened it on the Mac.
+- `engine/tests/golden/spots.json` holds lines through a part and the sentence for each. The desktop and the phone are both tested against it.
+- Suites: 931 engine, 171 Rust, 52 desktop, 107 workbench, 17 relay, 35 iOS.
+- Screens checked on iPhone and iPad, in dark mode and with large text.
+
+#### Design
+Paper, the nurb product design file, page "47 · Ready alerts and the handoff": iPhone Part ready, Wait with the alert offer, Share menu, A spot in the composer, Opened on the computer, and iPad Part ready. References: [Apple Store](https://mobbin.com/screens/e3e050cb-11eb-40c4-8359-bcb945bae9e7) for sharing at the top right of an object, and [Cursor](https://mobbin.com/screens/98ccb3f5-a86d-4d61-b958-f4d4a34215fb) and [Linktree](https://mobbin.com/screens/ac445336-eb82-43b4-acff-bca8222d9727) for numbered marks tied to words.
+
 #### Decisions
+- A phone hears about a turn it wrote to, or looked at while it ran. Somebody working at the computer does not make their phone ring.
+- "Ready" only when something was built and the checks did not fail it. An answer in words says there is a reply, and a missing size or a question says so.
+- What was built is read from the transcript, because Codex does not say which part a tool call wrote.
+- An alert names its part by a hash of the part's id, which the phone works out for itself. So a tap works with the computer asleep.
+- The offer is there only when the relay has a key for that kind of app and iOS gave the app a token.
+- A link made on the phone can be turned off on the phone.
+- The bundle id follows the site's domain. The Mac app keeps `dev.nurb.desktop`, because it has shipped.
+
+#### Not checked
+- An alert all the way through a deployed relay. The two halves ran separately, because the relay is not deployed.
+- The production key, which needs a TestFlight build.
+- A physical iPhone.
+- A real link on nurb.app from the phone. The script uses a stand-in, and the engine's side of it is what the desktop already ships.
+- OrcaSlicer and PrusaSlicer opening a part from the phone. The choice between them is tested.
+- Pointing with VoiceOver, which has no way to say where on the part.
+
 #### Blockers
 
 ### Phase 6: Ship it
@@ -160,9 +193,13 @@ Paper, the nurb product design file, page "46 · Number cards": iPhone with the 
 #### Blockers
 
 ## Raise again when every phase is done
-- Apple App ID (`dev.nurb.ios`, Push enabled) and an APNs key. Needed by Phase 5; raise it again in the final report, with the rest of the App Store setup.
+- Done: App ID `app.nurb.ios`, the App Store Connect record, and an APNs key each for sandbox and production. Agreements and the EU trader status were active.
+- Left: deploy the relay with those keys as secrets, privacy answers, price and countries (App Store Connect asks new apps for an AI filing for mainland China), listing, TestFlight, review.
 
 ## Session log
+
+### 2026-12-03, Phase 5
+- Built in one run. One adversarial review found eight problems, all fixed. The worst was an alert lost with a relay connection that had died. Trying it with real agents found two more: Codex's parts were announced as a reply, and the offer of an alert hid behind a keyboard that came back.
 
 ### 2026-12-03, Phase 4
 - Built in one run. One adversarial review found nine problems and eight are fixed; the ninth is under Not checked. The worst was that `1 1/4"` typed with the switch on mm was saved as 1.25 mm, as measured.
@@ -197,3 +234,13 @@ Paper, the nurb product design file, page "46 · Number cards": iPhone with the 
 - A keyboard that is already up keeps its kind when `keyboardType` changes. `reloadInputViews` sent to the first responder changes it.
 - Three letters turn up by luck in megabytes of ciphertext. Look for something longer when checking that nothing can be read.
 - A menu bar item may only be removed on the main thread. From another one the app dies with a trap.
+- One signature has to do for every alert: Apple answers `TooManyProviderTokenUpdates` when new ones come quickly.
+- Simulators on Apple silicon get real push tokens, given the `aps-environment` entitlement, and Apple's sandbox delivers to them.
+- The async versions of the notification delegate's methods finish off the main thread, and UIKit ends the app for it.
+- Apple lets a push key be limited to one app only when it is for sandbox or production, not both.
+- Two exports of the same part are never the same bytes.
+- A menu's rows in the simulator ignore `axe tap --tap-style physical`. The other kind works.
+- A field that has the keyboard when a sheet comes up gets it back when the sheet goes, after whatever the sheet's button did.
+- A stand-in agent that names the part it writes hides what Codex leaves out. Try both real ones.
+- A stand-in that writes the same source twice makes no second build, and its alert is a reply.
+- `ios/bin/e2e` keeps its library between runs. Delete `.context/e2e/data` after trying real agents in it.

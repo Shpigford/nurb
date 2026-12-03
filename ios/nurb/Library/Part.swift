@@ -28,6 +28,14 @@ struct Part: Codable, Identifiable, Hashable, Sendable {
     let glb: String?
     let picture: String?
     let pictureDark: String?
+    /// The part's public page, when it has one.
+    let link: Link?
+
+    struct Link: Codable, Hashable, Sendable {
+        let url: String
+        /// False once the part was built again since.
+        let current: Bool
+    }
 
     /// "94 × 100.6 × 42 mm"
     var size: String? {
@@ -86,6 +94,8 @@ struct Finding: Codable, Hashable, Sendable {
 
 struct PartDetail: Codable, Sendable {
     let findings: [Finding]
+    /// The slicer this part opens in on the computer. Nil when there is none.
+    let slicer: String?
 }
 
 /// The whole library, and what the first screen shows of it.
