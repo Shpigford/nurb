@@ -1,0 +1,79 @@
+# The App Store listing. `ios/bin/appstore push` writes it to App Store Connect as a draft,
+# with the pictures in iphone/ and ipad/. Change it here: the next push overwrites what
+# somebody changed there.
+#
+# Apple has no API for the privacy answers, and the contact for App Review is a person's, so
+# both are filled in by hand. The /release-ios skill says with what.
+
+subtitle = "3D printed parts, by asking"
+privacy_url = "https://nurb.app/privacy"
+support_url = "https://nurb.app/ios#help"
+marketing_url = "https://nurb.app/ios"
+categories = ["GRAPHICS_AND_DESIGN", "PRODUCTIVITY"]
+keywords = "3d printing,3mf,stl,cad,slicer,model,design,maker,printer,bracket,hook,measure,calipers,ai"
+
+promotional_text = "Describe the part you need, or photograph what it has to fit. nurb on your Mac designs it, and your phone tells you when it's ready."
+
+description = """
+nurb makes 3D-printable parts from a conversation. This app puts that conversation in your pocket.
+
+You need nurb on a Mac, which is a free download from nurb.app, and a plan with one of the AI tools it works with: Claude, Codex, Gemini, Cursor or Grok. Your Mac does the designing. There is a demo in the app, so you can look around before you connect anything.
+
+ASK WHERE YOU ARE
+Type what you need, dictate it, or photograph the thing it has to fit. You can put the phone away, and it tells you when the part is ready.
+
+MEASURE ONCE
+When a size matters, you get a card that says what to measure and why. Answer in millimeters or inches. If you don't know, say so, and it stays marked as a guess.
+
+SEE THE REAL PART
+Turn it around in 3D. Touch a spot and say what should change there. Every version is checked for overhangs, thin walls and other things that ruin a print.
+
+HAND IT TO THE SLICER
+Open the part in Bambu Studio, OrcaSlicer or PrusaSlicer on your Mac from wherever you are, share the 3MF, or copy a link to it.
+
+YOURS
+There is no account. You connect by scanning a code on your Mac, and what travels between the two is encrypted, so we can't read it. Before anything goes to an AI, the app says which one, and asks.
+
+Your Mac has to be awake with nurb open. While it isn't, you can still look at your parts, and what you write goes the next time this app is open and your Mac is awake.
+"""
+
+# What's new, from the second version on. Apple takes none for the first.
+whats_new = ""
+
+review_notes = """
+nurb on iPhone and iPad goes with nurb on a Mac, a free download at https://nurb.app. There are no accounts and no purchases.
+
+WITHOUT A MAC: choose "Try a demo" on the first screen. It has three parts to open and turn around, each with the real conversation that made it. The demo has no message field because nothing is there to answer, and we do not make up replies.
+
+WITH A MAC: 1. Install nurb on a Mac with Apple silicon or Intel. 2. Open Settings, Agents, and sign in to an AI tool you have a plan with. 3. Open Settings, Phones, and choose Connect a phone. 4. In this app choose Connect my computer and scan the code, or copy the link on the Mac and press Paste. 5. Type what you want to make. The first message asks for permission to send it to that AI company, by name (5.1.2(i)).
+
+This is not a remote desktop and shows no screen of the Mac. Every screen is native, over the person's own parts and messages. The app downloads no code: it receives text, pictures and 3D meshes.
+
+The camera reads the pairing code and takes photos for a part. Notifications are asked for only when somebody presses "Tell me when it's ready".
+"""
+
+[age_rating]
+advertising = false
+ageAssurance = false
+alcoholTobaccoOrDrugUseOrReferences = "NONE"
+contests = "NONE"
+gambling = false
+gamblingSimulated = "NONE"
+gunsOrOtherWeapons = "NONE"
+healthOrWellnessTopics = false
+horrorOrFearThemes = "NONE"
+lootBox = false
+matureOrSuggestiveThemes = "NONE"
+medicalOrTreatmentInformation = "NONE"
+messagingAndChat = false
+parentalControls = false
+profanityOrCrudeHumor = "NONE"
+sexualContentGraphicAndNudity = "NONE"
+sexualContentOrNudity = "NONE"
+socialMedia = false
+socialMediaAgeRestricted = false
+unrestrictedWebAccess = false
+userGeneratedContent = false
+violenceCartoonOrFantasy = "NONE"
+violenceRealistic = "NONE"
+violenceRealisticProlongedGraphicOrSadistic = "NONE"

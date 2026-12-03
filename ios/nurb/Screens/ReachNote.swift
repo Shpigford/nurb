@@ -10,7 +10,7 @@ struct ReachNote: View {
 
     var body: some View {
         switch state.reach {
-        case .connected, .connecting: EmptyView()
+        case .connected, .connecting, .demo: EmptyView()
         case .away:
             // The time is read again each minute, because nothing else redraws this.
             TimelineView(.everyMinute) { _ in
@@ -59,6 +59,49 @@ struct ReachNote: View {
     }
 }
 
+/// Where the demo would have a composer. Nothing there can be asked, because nobody is
+/// there to answer, and an answer made up for it would show something nurb did not do.
+struct DemoBar: View {
+    var fill = Theme.raised
+    let pair: () -> Void
+    @Environment(\.dynamicTypeSize) private var type
+
+    var body: some View {
+        // Side by side, until large words would leave the button no room.
+        let side = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
+        side {
+            words.frame(maxWidth: .infinity, alignment: .leading)
+            button
+        }
+        .padding(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 10))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(fill, in: .rect(cornerRadius: 16))
+    }
+
+    private var words: some View {
+        Text("This is a demo. Connect your computer to make your own.")
+            .font(Theme.text(15, .subheadline))
+            .lineSpacing(2)
+            .foregroundStyle(Theme.inkSoft)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var button: some View {
+        Button(action: pair) {
+            Text("Connect")
+                .font(Theme.text(15, .subheadline).weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .background(Theme.action, in: .rect(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityLabel("Connect my computer")
+        .accessibilityIdentifier("demo-connect")
+    }
+}
+
 /// Which computer this is, and the way out.
 struct ComputerSheet: View {
     let pair: () -> Void
@@ -84,6 +127,11 @@ struct ComputerSheet: View {
                 .lineSpacing(3)
                 .foregroundStyle(Theme.muted)
                 .padding(.top, 10)
+            Link("What nurb keeps, and who sees it", destination: .privacy)
+                .font(Theme.text(15, .subheadline).weight(.semibold))
+                .foregroundStyle(Theme.ink)
+                .buttonStyle(Roomy())
+                .accessibilityIdentifier("privacy")
             if state.alertable, Alerts.shared.answer == .no {
                 HStack(spacing: 12) {
                     Text("Alerts are off, so nothing tells you when a part is ready.")

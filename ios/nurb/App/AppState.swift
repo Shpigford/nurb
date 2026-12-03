@@ -17,12 +17,14 @@ final class AppState {
         case offline
         /// The two apps cannot talk, and this says which to update.
         case outdated(String)
+        /// There is no computer. These are the parts and conversations in `Demo.bundle`.
+        case demo
     }
 
     /// False until the Keychain was read, so nothing says there is no computer too soon.
     private(set) var begun = false
     private(set) var computer: Computer?
-    private(set) var reach: Reach = .connecting
+    private(set) var reach: Reach
     private(set) var library: Library?
     private(set) var lastConnected: Date?
     /// A link that opened the app while a computer is already connected.
@@ -64,9 +66,11 @@ final class AppState {
     private static let agreedKey = "agreed"
     private static let agentKey = "agent"
 
-    init(relay: URL = AppState.relayURL, saved: Saved = Saved()) {
+    init(relay: URL = AppState.relayURL, saved: Saved = Saved(), reach: Reach = .connecting) {
         self.relay = relay
         self.saved = saved
+        self.reach = reach
+        guard reach != .demo else { return }
         network.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
             Task { @MainActor in self?.network(online) }
@@ -74,6 +78,14 @@ final class AppState {
         network.start(queue: .main)
         Alerts.shared.changed = { [weak self] in self?.tellAlerts() }
         Alerts.shared.shows = { [weak self] in self?.refs.contains($0) == true }
+    }
+
+    /// A model of its own for the demo, so nothing of the person's is near it. It connects
+    /// to nothing, and what it shows was made and said for real and then copied here.
+    static func demo() async -> AppState {
+        let state = AppState(saved: Saved(folder: Bundle.main.url(forResource: "Demo", withExtension: "bundle")!), reach: .demo)
+        state.library = await state.saved.library()
+        return state
     }
 
     nonisolated static var relayURL: URL {
@@ -358,13 +370,15 @@ final class AppState {
         try await hand("part.open", part, as: Opened.self).app
     }
 
+    private static let shared = URL.temporaryDirectory.appending(path: "share")
+
     /// The part's 3MF, in a file with its name.
     func file(of part: Part) async throws -> URL {
         let answer: FileAnswer = try await hand("part.file", part)
         guard let connection else { throw Connection.Closed() }
         let data = try await connection.blob(answer.blob)
         // Only the last one is kept.
-        let folder = URL.temporaryDirectory.appending(path: "share")
+        let folder = Self.shared
         try? FileManager.default.removeItem(at: folder)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appending(path: (answer.name as NSString).lastPathComponent)
@@ -766,6 +780,7 @@ final class AppState {
         UserDefaults.standard.removeObject(forKey: Self.agentKey)
         seen = ("", 0)
         UserDefaults.standard.removeObject(forKey: Self.lastConnectedKey)
+        try? FileManager.default.removeItem(at: Self.shared)
         await saved.forget()
     }
 

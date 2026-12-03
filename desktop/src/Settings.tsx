@@ -138,7 +138,7 @@ export default function Settings({
   const [addingPrinter, setAddingPrinter] = useState(false);
   const [printerBusy, setPrinterBusy] = useState(false);
   const [printerError, setPrinterError] = useState<string | null>(null);
-  // Null while this build has no phones, which leaves the section out of the nav.
+  // Null until the shell has read its list, which leaves the section out of the nav.
   const [phones, setPhones] = useState<PhonesState | null>(null);
   // One object so the rows read from a single non-null value.
   const connect = serve ? { ...connectCommands(serve), token: serve.token } : null;
@@ -563,7 +563,7 @@ export default function Settings({
                         <div className="flex min-w-0 flex-col gap-0.5">
                           <span className="font-mono text-[11px] text-ink">Crash reports</span>
                           <span className="text-[13.5px] leading-[18px] text-muted">
-                            When something breaks, send the error to the nurb developers so it gets fixed. Your parts and chats are never included.
+                            When nurb itself breaks, send the error to the nurb developers so it gets fixed. Your parts and chats are not attached, though an error's own text can mention one by name.
                           </span>
                         </div>
                         <button

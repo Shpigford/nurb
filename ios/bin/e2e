@@ -150,6 +150,25 @@ until_ok 20 sees "Connect my computer" || fail "no welcome screen"
 shot welcome
 pass "a new install starts at Welcome"
 
+say "The demo"
+tap try-demo
+until_ok 10 sees "Leave the demo" || fail "the demo did not open"
+[ "$(ui | grep -c '"AXUniqueId" : "part-')" = 3 ] || fail "the demo does not have its three parts"
+gone "What do you want to make" || fail "the demo has a composer, and nobody would answer it"
+tap part-desk_headphone_hook
+until_ok 10 sees "My headband is 40 mm wide" || fail "a part in the demo has no conversation"
+sees "This is a demo" || fail "a part in the demo does not say it is one"
+shot demo
+tap demo-connect
+until_ok 10 sees "Scan the code on your computer" || fail "Connect in the demo leads nowhere"
+press Close
+sleep 1
+tap BackButton
+sleep 1
+tap leave-demo
+until_ok 10 sees "Connect my computer" || fail "leaving the demo did not go back to Welcome"
+pass "the demo opens, shows a real conversation, leads to pairing, and closes"
+
 leave_running() {
   trap - EXIT
   say "Left running"

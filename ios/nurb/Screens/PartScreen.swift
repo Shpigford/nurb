@@ -8,6 +8,7 @@ struct PartScreen: View {
     /// The part that was opened. Nil for one that was only just asked for, which is found
     /// by its project once the computer has it.
     var id: String?
+    let pair: () -> Void
     @Environment(AppState.self) private var state
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.verticalSizeClass) private var height
@@ -249,7 +250,12 @@ struct PartScreen: View {
             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
             .clipped()
             // The keyboard leaves room for the card or for this, and the card has the field.
-            if agent != nil, !measuring || (beside && !short) {
+            if state.reach == .demo {
+                DemoBar(pair: pair)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { foot = $0 }
+            } else if agent != nil, !measuring || (beside && !short) {
                 VStack(spacing: 6) {
                     if state.reach != .connected, state.reach != .connecting {
                         Text("\(state.reach == .away ? "Can't reach \(state.computer?.name ?? "your computer")" : state.reach.words). What you write waits here.")

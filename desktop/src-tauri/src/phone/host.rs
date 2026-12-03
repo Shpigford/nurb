@@ -455,6 +455,8 @@ impl Phones {
             let mut inner = self.inner();
             inner.book.phones.retain(|phone| phone.id != id);
             inner.book.owed = true;
+            // It may be the one the page still says has just connected.
+            inner.joined = None;
             inner.online.remove(id);
             inner.uploads.retain(|upload| upload.phone != id);
             inner.waiting.retain(|(phone, _)| phone != id);

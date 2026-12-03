@@ -14,7 +14,7 @@ export type PhonesState = {
   joined: string | null;
 };
 
-/** Null in a build that has no phones yet, so the page shows nothing about them. */
+/** Null until the shell has read its list of phones, so the page shows nothing about them. */
 export const readPhones = () => invoke<PhonesState | null>("phones_state");
 export const offerCode = () => invoke<void>("phones_offer");
 export const withdrawCode = () => invoke<void>("phones_withdraw");

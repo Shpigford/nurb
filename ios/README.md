@@ -2,8 +2,6 @@
 
 Makes and shows parts with nurb on your own computer. The computer does the work; this reaches it through the relay in `relay/`, which cannot read what passes. `relay/PROTOCOL.md` is the contract, and `docs/ios-app/` has the plan.
 
-Pairing is off in release builds of the desktop app until this is on TestFlight, so you need a debug build of it to connect to.
-
 ## Run it
 
 Open `nurb.xcodeproj` in Xcode 27 and run it in a simulator. It needs no packages and no signing team.
@@ -16,6 +14,8 @@ To run on your own iPhone, put your team and a bundle id of your own in `Configs
 DEVELOPMENT_TEAM = ABCDE12345
 NURB_BUNDLE_ID = com.example.nurb
 ```
+
+A release is `/release-ios`: `ios/bin/testflight` archives and uploads, and `ios/bin/appstore` writes the listing in `AppStore/`. `ios/bin/demo` copies parts and their real conversations from a simulator into the demo.
 
 Alerts on your own phone take a paid team and a relay with your own push key (`relay/README.md`). Add `CODE_SIGN_ENTITLEMENTS = Configs/nurb.entitlements` to that file for them, and the app offers none without it.
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button, ConfirmDialog, cue, Icon, relativeTime } from "@nurb/ui";
 import { offerCode, removePhone, squaresPath, timeLeft, withdrawCode, type Phone, type PhonesState } from "./phones";
 
@@ -123,7 +124,15 @@ export default function PhonesSetting({ state }: { state: PhonesState }) {
               </span>
               {joined} is connected
             </span>
-          ) : null}
+          ) : phones.length ? null : (
+            <button
+              type="button"
+              onClick={() => openUrl("https://nurb.app/ios").catch(() => {})}
+              className="text-[13.5px] leading-[18px] text-ink underline decoration-line underline-offset-3 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            >
+              Get nurb for iPhone and iPad
+            </button>
+          )}
         </div>
       )}
 

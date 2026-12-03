@@ -54,11 +54,13 @@ struct TalkView: View {
             .padding(.vertical, 16)
         }
         .scrollPosition($position)
+        .onAppear { if state.reach == .demo { position.scrollTo(edge: .top) } }
         // Follows the end from the end. Reading further up is left alone.
         .onScrollGeometryChange(for: Extent.self) {
             Extent(content: $0.contentSize.height, window: $0.containerSize.height, below: $0.contentSize.height - $0.visibleRect.maxY)
         } action: { was, now in
-            if was.content != now.content || was.window != now.window, was.below < 40 { position.scrollTo(edge: .bottom) }
+            // In the demo it is read from the beginning, by somebody who was not there.
+            if state.reach != .demo, was.content != now.content || was.window != now.window, was.below < 40 { position.scrollTo(edge: .bottom) }
         }
         .onChange(of: unsent.count) { was, now in if now > was { position.scrollTo(edge: .bottom) } }
         .scrollDismissesKeyboard(.interactively)

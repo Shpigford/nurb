@@ -1,8 +1,8 @@
 # nurb iOS app: progress
 
-## Status: Phase 5 done, Phase 6 next
+## Status: every phase is built. The App Store is left
 
-Resume with `/build phase N ios-app`.
+The next step is `/release-ios`.
 
 ### Phase 1: Turns that outlive the window
 **Status:** Completed (#444)
@@ -184,19 +184,50 @@ Paper, the nurb product design file, page "47 · Ready alerts and the handoff": 
 #### Blockers
 
 ### Phase 6: Ship it
-**Status:** Not Started
-**Verified:** No
+**Status:** Completed
+**Verified:** Three criteria of four, each by an independent check. The fourth is proven up to the last step: a TestFlight build on a real phone has not been paired yet
 
 #### Tasks completed
+- Relay: live at `relay.nurb.app`, with the sandbox and production push keys.
+- iOS: "Try a demo" on Welcome opens `Demo.bundle` through an `AppState` of its own. Three parts, each with the conversation in which Claude made it. `ios/bin/demo` copies them out of a simulator. Also a privacy manifest, and links to the privacy page from Welcome and from the computer's sheet.
+- Desktop: pairing is on in release builds, and Settings, Phones says where to get the phone app. Crash reports no longer say that the app was opened, and send nothing at all when they are off.
+- Site: `/ios`, which is also the support page, and `/privacy`.
+- Release: `ios/bin/testflight`, `ios/bin/appstore` with `ios/AppStore/`, and the `/release-ios` skill.
+- `CONTRIBUTING.md` has the contributor grant, in words the maintainer approved.
+
 #### Evidence
+- A release Mac app and a Release build of the iOS app paired through `relay.nurb.app`, and an imported project showed up on the phone. An alert went from that Mac app through the deployed relay and Apple to the simulator's lock screen.
+- Build 1.0.0 (202612032007) is in TestFlight, valid, with the internal group "Team". The listing, seven pictures, the age rating and the review notes are in App Store Connect as a draft.
+- The privacy page was checked sentence by sentence against the relay's code and against the deployed Worker.
+- `ios/bin/e2e` passes from start to end, with a new section for the demo.
+- Suites: 931 engine, 171 Rust, 52 desktop, 293 shared UI, 107 workbench, 17 relay, 36 iOS. One engine test failed once in the parallel run, on a Mac busy with simulators, and passed three times alone. Nothing in the engine changed.
+- Screens checked on iPhone and iPad, in dark mode and with large text. The site was checked at 1440 and 390 wide.
+
+#### Design
+Paper, the nurb product design file, page "48 · The demo, nurb.app/ios and nurb.app/privacy". References: [Philips Hue](https://mobbin.com/screens/9382e176-132d-42eb-a941-a5028f130d0e) for a demo one tap from the first screen, and [Height](https://mobbin.com/sites/sections/3c42cbf3-c5ee-4e34-98f0-35e7b1458501) for the claim beside a real phone.
+
 #### Decisions
+- The demo has no composer. Nobody is there to answer, and an answer made up for it would show something nurb did not do.
+- A conversation in the demo opens at its beginning, because the reader was not there.
+- `/ios` and `/privacy` are live and not linked from the home page, the README or the changelog until the app can be downloaded. `/release-ios` has the list of what to change then.
+- Nothing in the repository can submit the app for review. A person presses that button.
+- The privacy answer is one item: a part somebody makes a public link for.
+
+#### Not checked
+- The TestFlight build on a real iPhone or iPad, which also covers the production push key, the camera and the `nurb.app/pair` link. It needs a Mac release that has Settings, Phones.
+- Whether Apple accepts the demo in place of a working account. The review notes explain both ways to test.
+
 #### Blockers
 
-## Raise again when every phase is done
-- Done: App ID `app.nurb.ios`, the App Store Connect record, and an APNs key each for sandbox and production. Agreements and the EU trader status were active.
-- Left: deploy the relay with those keys as secrets, privacy answers, price and countries (App Store Connect asks new apps for an AI filing for mainland China), listing, TestFlight, review.
+## Left for the App Store
+- A Mac release with Settings, Phones, close to the day the phone app comes out.
+- By hand in App Store Connect: the privacy answers, the price and countries, and who App Review can call. `/release-ios` says with what.
+- Submit, and after the approval the changes to the site, the README and the changelog.
 
 ## Session log
+
+### 2026-12-03, Phase 6
+- Built in one run. An audit of everything that leaves a person's devices, made for the privacy page, found two places where the Mac app said less than it did. One adversarial review found four problems, all fixed. The worst were a missing privacy link in the app and a message to Sentry with crash reports turned off.
 
 ### 2026-12-03, Phase 5
 - Built in one run. One adversarial review found eight problems, all fixed. The worst was an alert lost with a relay connection that had died. Trying it with real agents found two more: Codex's parts were announced as a reply, and the offer of an alert hid behind a keyboard that came back.
@@ -244,3 +275,8 @@ Paper, the nurb product design file, page "47 · Ready alerts and the handoff": 
 - A stand-in agent that names the part it writes hides what Codex leaves out. Try both real ones.
 - A stand-in that writes the same source twice makes no second build, and its alert is a reply.
 - `ios/bin/e2e` keeps its library between runs. Delete `.context/e2e/data` after trying real agents in it.
+- A release build keeps its key in the login keychain, so running one with a scratch `HOME` needs a keychain made there first. Without one macOS shows a dialog.
+- The deployed site can carry what the repository does not: Cloudflare adds its visit counter to a page only for real browsers, so read it with a browser's user agent.
+- `ViewThatFits` measures text on one line, so it stacks things that would have wrapped. Choose by type size instead.
+- App Store Connect names every app's rounded icon `Placeholder.mill`. It is not a sign of a missing icon.
+- The store's pictures come from a library made by a real agent. Delete `.context/e2e/data` only after taking them.
