@@ -9,6 +9,7 @@ import hashlib
 import json
 import multiprocessing
 import pathlib
+import sys
 import threading
 import time
 import traceback
@@ -30,6 +31,42 @@ def _empty_result(error, *, timed_out=False):
         "error": error,
         "timed_out": timed_out,
     }
+
+
+_BINARY_IMPORT_MARKERS = (
+    "dlopen",
+    "mach-o",
+    "incompatible architecture",
+    "cannot open shared object",
+    "undefined symbol",
+    "symbol not found",
+    "cpython-",
+    ".so",
+    ".pyd",
+)
+
+
+def _import_hint(exc):
+    """Actionable hint when a part imports a package nurb does not ship or a binary built for another Python."""
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    available = (
+        "nurb (build123d), numpy, PIL (Pillow), trimesh, the Python standard library, "
+        "and this project's own shared modules"
+    )
+    if isinstance(exc, ModuleNotFoundError):
+        return (
+            f"nurb builds parts in its own sandboxed Python {version} with no package installer; "
+            f"only {available} are available. Rewrite this part without external third-party packages."
+        )
+    if isinstance(exc, ImportError):
+        detail = str(exc).lower()
+        if any(marker in detail for marker in _BINARY_IMPORT_MARKERS):
+            return (
+                f"nurb builds parts in its own sandboxed Python {version} and cannot load compiled "
+                f"extensions built for another Python version; only {available} are available. "
+                "Rewrite this part without external third-party packages."
+            )
+    return None
 
 
 def _user_traceback(exc, path):
@@ -84,8 +121,14 @@ def _build_in_process(
         result["params"] = getattr(exc, "_nurb_params", [])
         return result
     except BaseException as exc:
-        result["error"] = f"{type(exc).__name__}: {exc}"
-        result["traceback"] = _user_traceback(exc, path)
+        error = f"{type(exc).__name__}: {exc}"
+        tb = _user_traceback(exc, path)
+        hint = _import_hint(exc)
+        if hint:
+            error = f"{error}\n{hint}"
+            tb = f"{tb.rstrip()}\n{hint}\n"
+        result["error"] = error
+        result["traceback"] = tb
         result["params"] = getattr(exc, "_nurb_params", [])
         return result
 

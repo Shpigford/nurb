@@ -761,3 +761,84 @@ async fn a_message_shows_from_the_moment_it_is_sent() {
     project.send(said("a hook", "codex"));
     assert_eq!(project.live().status.current.as_ref().unwrap().text, "a hook");
 }
+
+#[tokio::test]
+async fn switching_agents_mid_chat_warns_the_user_and_briefs_the_new_agent_once() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("make a strip", "codex"));
+    fake.next().await.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let hear = seen.clone();
+    project.watch(Box::new(move |update| hear.lock().unwrap().push(serde_json::to_value(update).unwrap())));
+
+    project.fresh(Some("claude".into())).unwrap();
+    let snapshot = seen.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(snapshot["type"], "snapshot");
+    assert_eq!(snapshot["entries"][0]["event"]["type"], "note");
+    assert!(snapshot["entries"][0]["event"]["text"]
+        .as_str()
+        .unwrap()
+        .contains("Switched to Claude. This starts a fresh conversation"));
+
+    // First turn to Claude carries the hidden handoff note; the stored user row does not.
+    project.send(said("continue the strip", "claude"));
+    let first = fake.next().await;
+    assert!(first.text.starts_with("continue the strip\n\n"));
+    assert!(first.text.contains("switched to you from Codex"));
+    assert!(first.text.contains("Call get_project and read_guide first"));
+    first.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+
+    // Second turn to Claude does not repeat the handoff note.
+    project.send(said("make it thicker", "claude"));
+    let second = fake.next().await;
+    assert_eq!(second.text, "make it thicker");
+    second.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    project.flush().await;
+    assert_eq!(
+        fake.rows(),
+        [
+            pair("user", "make a strip"),
+            pair("user", "continue the strip"),
+            pair("user", "make it thicker"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn switching_agents_before_any_turn_emits_no_handoff() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.fresh(Some("codex".into())).unwrap();
+    project.fresh(Some("claude".into())).unwrap();
+    assert!(project.live().entries.is_empty());
+
+    project.send(said("a hook", "claude"));
+    let asked = fake.next().await;
+    assert_eq!(asked.text, "a hook");
+}
+
+#[tokio::test]
+async fn a_switch_handoff_survives_signing_in_to_the_new_agent() {
+    let (fake, turns) = bench();
+    *fake.saved.lock().unwrap() = Some(("old".into(), "codex".into()));
+    fake.stored.lock().unwrap().insert("old".into());
+    let project = turns.project("p1");
+
+    project.fresh(Some("claude".into())).unwrap();
+    project.send(said("keep going", "claude"));
+    fake.next()
+        .await
+        .done
+        .send(Err("auth_required: Claude is not signed in on this Mac".into()))
+        .unwrap();
+    idle(&project).await;
+
+    project.signed_in();
+    let retried = fake.next().await;
+    assert!(retried.text.contains("switched to you from Codex"));
+}
