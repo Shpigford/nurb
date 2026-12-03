@@ -14,6 +14,8 @@ export type TurnMessage = {
   newPart?: boolean;
   wholeProject?: boolean;
   onStage?: string | null;
+  /** The phone that sent it. Absent for this window's own. */
+  from?: string;
 };
 
 export type TurnStatus = {

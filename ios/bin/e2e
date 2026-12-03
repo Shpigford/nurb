@@ -5,9 +5,12 @@
 #   (cd desktop && npm run tauri -- build --debug --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}')
 #   ios/bin/e2e                 run the checks and stop everything
 #   ios/bin/e2e --keep          leave it all running, and say how to use it
+#   ios/bin/e2e --pair          pair them and leave it running, before any of the other checks
+#   NURB_E2E_HOME="$HOME" ios/bin/e2e --pair   the same with your own agents, which use your own plans
 #   NURB_E2E_EXPIRY=1 ios/bin/e2e   also wait out a code, which takes five minutes
 #
-# Never touches the real library: the desktop app gets its own NURB_DESKTOP_DATA.
+# Never touches the real library: the desktop app gets its own NURB_DESKTOP_DATA. It gets
+# its own home folder too, where Claude is ios/bin/stub-claude.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 app="$root/desktop/src-tauri/target/debug/bundle/macos/nurb.app/Contents/MacOS/nurb"
@@ -19,9 +22,12 @@ hook_port="${NURB_E2E_HOOK_PORT:-7417}"
 sim_name="nurb e2e $(basename "$root")"
 sim_type="${NURB_E2E_DEVICE:-iPhone 17}"
 bundle=dev.nurb.ios
-mkdir -p "$out/data"
+home="${NURB_E2E_HOME:-$out/home}"
+mkdir -p "$out/data" "$out/home/.local/bin"
+ln -sf "$root/ios/bin/stub-claude" "$out/home/.local/bin/claude"
+find "$out/data" -name asked.jsonl -delete
 say() { printf '\n== %s\n' "$1"; }
-fail() { echo "FAIL: $1" >&2; exit 1; }
+fail() { echo "FAIL: $1" >&2; [ -z "${sim:-}" ] || xcrun simctl io "$sim" screenshot "$out/failed.png" >/dev/null 2>&1 || true; exit 1; }
 pass() { echo "ok   $1"; }
 
 [ -x "$app" ] || fail "build the desktop app first (see the top of this file)"
@@ -38,6 +44,16 @@ trap 'stop' EXIT
 
 # Waits for a command to succeed, for this many seconds.
 until_ok() { local n=$1; shift; for _ in $(seq "$n"); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done; return 1; }
+tap() { axe tap --tap-style physical --id "$1" --udid "$sim" >/dev/null; }
+press() { axe tap --tap-style physical --label "$1" --udid "$sim" >/dev/null; }
+# The prompts the stand-in agent was given, and how often one of them came.
+prompts() { find "$out/data" -name asked.jsonl -exec cat {} +; }
+asked() { [ "$(prompts | grep -ic "\"text\": \"$1" || true)" = "$2" ]; }
+# Writes a message and sends it. The composer is the same on the library and under a part.
+write() { tap composer; sleep 1; axe type "$1" --udid "$sim" >/dev/null; sleep 0.5; tap send; }
+awake() { pmset -g assertions | grep -E "pid $desktop_pid\(" | grep "PreventUserIdleSystemSleep" >/dev/null; }
+asleep() { ! awake; }
+quiet() { [ "$(tauri turn_list | field "len(d)")" = 0 ]; }
 
 start_relay() {
   (cd "$root/relay" && exec npx wrangler dev --port "$relay_port" --inspector-port "$((relay_port + 100))" --persist-to "$out/relay-state" >>"$out/relay.log" 2>&1) &
@@ -51,7 +67,7 @@ stop_relay() { pkill -TERM -P "$relay_pid" 2>/dev/null || true; kill "$relay_pid
 page() {
   local before; before=$(wc -l <"$out/desktop.log")
   printf 'eval:%s' "$1" | nc -w 2 127.0.0.1 "$hook_port" >/dev/null 2>&1 || true
-  for _ in $(seq 50); do
+  for _ in $(seq 300); do
     local said; said=$(tail -n +"$((before + 1))" "$out/desktop.log" | grep -a '^\[page\] ' | tail -1 || true)
     [ -n "$said" ] && { echo "${said#\[page\] }"; return 0; }
     sleep 0.1
@@ -71,7 +87,8 @@ PY
 }
 
 ui() { axe describe-ui --udid "$sim"; }
-sees() { ui | grep -qF "$1"; }
+# Not `grep -q`, which hangs up early and makes a long description look like a failure.
+sees() { ui | grep -iF "$1" >/dev/null; }
 gone() { ! sees "$1"; }
 shot() { xcrun simctl io "$sim" screenshot "$out/$1.png" >/dev/null 2>&1; }
 
@@ -83,14 +100,21 @@ pass "a local relay on port $relay_port"
 
 say "Desktop"
 : >"$out/desktop.log"
-NURB_DESKTOP_DATA="$out/data" NURB_TEST_HOOK_PORT="$hook_port" NURB_RELAY_URL="ws://127.0.0.1:$tap_port" "$app" >>"$out/desktop.log" 2>&1 &
-pids+=($!)
+start_desktop() {
+HOME="$home" UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/uv}" npm_config_cache="${npm_config_cache:-$HOME/.npm}" \
+  NURB_DESKTOP_DATA="$out/data" NURB_TEST_HOOK_PORT="$hook_port" NURB_RELAY_URL="ws://127.0.0.1:$tap_port" "$app" >>"$out/desktop.log" 2>&1 &
+desktop_pid=$!
+pids+=("$desktop_pid")
+}
+start_desktop
 # The first run makes its Python environment, which takes a while.
 until_ok 600 engine GET /health || fail "the engine did not start; see $out/desktop.log"
 until_ok 60 page "'up'" || fail "the window does not answer. A hidden window pauses: bring nurb to the front once"
 for example in notch tags; do
-  engine GET /api/parts | grep -q "\"project_name\": *\"$example\"" || engine POST /api/import "{\"path\": \"$root/engine/examples/$example\"}" >/dev/null
+  engine GET /api/parts | grep "\"project_name\": *\"$example\"" >/dev/null || engine POST /api/import "{\"path\": \"$root/engine/examples/$example\"}" >/dev/null
 done
+# What an earlier run made.
+for id in $(engine GET /api/projects | field "' '.join(p['id'] for p in d['projects'] if p['name'] not in ('notch', 'tags'))"); do engine DELETE "/api/projects/$id" >/dev/null; done
 built() { [ "$(engine GET /api/parts | field "sum(1 for p in d['parts'] if p['build'] and p['build']['finished_at'])")" -ge 14 ]; }
 until_ok 180 built || fail "the example parts did not build"
 tag=$(engine GET /api/parts | field "next(p['id'] for p in d['parts'] if p['name']=='name_tag')")
@@ -114,7 +138,16 @@ until_ok 20 sees "Connect my computer" || fail "no welcome screen"
 shot welcome
 pass "a new install starts at Welcome"
 
-offered() { tauri phones_state | field "d['code']['ready']" | grep -q True; }
+leave_running() {
+  trap - EXIT
+  say "Left running"
+  echo "Simulator: $sim"
+  echo "Desktop window: pid $desktop_pid, data in $out/data, test hook on port $hook_port"
+  echo "Stop it with: kill ${pids[*]}"
+  exit 0
+}
+
+offered() { tauri phones_state | field "d['code']['ready']" | grep True >/dev/null; }
 say "Pairing"
 if [ "${NURB_E2E_EXPIRY:-}" = 1 ]; then
   tauri phones_offer >/dev/null
@@ -153,20 +186,30 @@ sleep 2
 shot library
 
 say "Pasting the link"
-axe tap --id computer --udid "$sim" >/dev/null; sleep 1
-axe tap --label "Connect a different computer" --udid "$sim" >/dev/null
+axe tap --tap-style physical --id computer --udid "$sim" >/dev/null; sleep 1
+axe tap --tap-style physical --label "Connect a different computer" --udid "$sim" >/dev/null
 until_ok 10 sees "Scan the code" || fail "no way to connect without a camera"
 shot scan
 tauri phones_offer >/dev/null
 until_ok 20 offered
-tauri phones_state | field "d['code']['link']" | tr -d '\n' | xcrun simctl pbcopy "$sim"
+link=$(tauri phones_state | field "d['code']['link']")
+printf '%s' "$link" | xcrun simctl pbcopy "$sim"
 sleep 1
-axe tap --id paste-link --udid "$sim" >/dev/null || axe tap --label Paste --udid "$sim" >/dev/null
+# The system's own button, which takes the other kind of tap. A busy Mac can lose one.
+pasted() { gone "Scan the code" || { axe tap --id paste-link --udid "$sim" >/dev/null || axe tap --label Paste --udid "$sim" >/dev/null; sleep 3; gone "Scan the code"; }; }
 # The library is there behind the scanner all along, so the scanner going is the sign.
-until_ok 20 gone "Scan the code" || { shot paste-failed; fail "a pasted link did not connect"; }
-sleep 1
-[ "$(tauri phones_state | field "len(d['phones'])")" = 1 ] || fail "connecting again left the old entry behind"
-pass "a pasted link connects, in place of the pairing before it"
+# A simulator's clipboard can stop working, and says so only by being empty.
+if [ "$(xcrun simctl pbpaste "$sim" 2>/dev/null)" = "$link" ]; then
+  until_ok 6 pasted || { shot paste-failed; fail "a pasted link did not connect"; }
+  sleep 1
+  [ "$(tauri phones_state | field "len(d['phones'])")" = 1 ] || fail "connecting again left the old entry behind"
+  pass "a pasted link connects, in place of the pairing before it"
+else
+  echo "SKIP pasting the link: this simulator's clipboard does not work"
+  tauri phones_withdraw >/dev/null
+  launch
+  until_ok 30 sees "project-notch"
+fi
 
 say "The library"
 container=$(xcrun simctl get_app_container "$sim" "$bundle" data)
@@ -185,10 +228,12 @@ for part in computer:
 print(f"ok   all {len(phone)} parts match GET /api/parts")
 PY
 
+[ "${1:-}" != "--pair" ] || leave_running
+
 say "A part that changes"
-axe tap --id project-tags --udid "$sim" >/dev/null
+axe tap --tap-style physical --id project-tags --udid "$sim" >/dev/null
 until_ok 10 sees "part-name_tag" || fail "the project did not open"
-axe tap --id part-name_tag --udid "$sim" >/dev/null
+axe tap --tap-style physical --id part-name_tag --udid "$sim" >/dev/null
 until_ok 20 sees "60 × 20 × 3.6 mm" || fail "the part's size is not shown"
 sleep 2
 shot part
@@ -196,7 +241,7 @@ axe swipe --start-x 200 --start-y 300 --end-x 300 --end-y 260 --udid "$sim" >/de
 sleep 1
 shot part-turned
 cmp -s "$out/part.png" "$out/part-turned.png" && fail "a drag did not turn the part"
-axe tap --label "Show the whole part" --udid "$sim" >/dev/null
+axe tap --tap-style physical --label "Show the whole part" --udid "$sim" >/dev/null
 sleep 1
 shot part-again
 cmp -s "$out/part-turned.png" "$out/part-again.png" && fail "Show the whole part did nothing"
@@ -207,24 +252,149 @@ shot part-rebuilt
 engine POST "/api/parts/$tag/params" '{"values": {"length": 60.0}}' >/dev/null
 pass "a rebuild on the computer reaches the open part"
 
+say "Making a part"
+launch; until_ok 20 sees "project-notch"; sleep 1
+before=$(engine GET /api/parts | field "len(d['parts'])")
+asleep || fail "the computer is kept awake with no turn running"
+write "make a cable clip"
+until_ok 10 sees "Send this to Claude?" || fail "it did not ask before the first message to Claude"
+sleep 1; shot agree
+tap not-now; sleep 2
+[ -n "$(prompts)" ] && fail "a message went to the agent before anyone agreed"
+[ "$(engine GET /api/parts | field "len(d['parts'])")" = "$before" ] || fail "a part was started before anyone agreed"
+tap send; until_ok 10 sees "Send this to Claude?"; sleep 1; tap agree
+until_ok 20 sees "Claude is designing this" || fail "the phone does not say it is being designed"
+until_ok 10 awake || fail "nothing keeps the computer awake during a turn"
+sleep 1; shot designing
+until_ok 30 sees "The plan" || fail "the plan is not shown"
+shot plan
+until_ok 90 sees "40 × 20 × 10 mm" || fail "the part did not reach the phone"
+engine GET /api/parts | grep '"cable_clip"' >/dev/null || fail "the part is not in the computer's library"
+until_ok 20 sees "Ready to print"
+until_ok 20 sees "It is 40 mm wide" || fail "the answer is not shown"
+until_ok 10 asleep || fail "the computer is still kept awake after the turn"
+sleep 2; shot made
+pass "a message from the phone makes a part, after the person agrees, and keeps the computer awake for it"
+clip() { engine GET /api/parts | field "next(p for p in d['parts'] if p['name']=='cable_clip')['$1']"; }
+chat=$(clip project_id)
+rows() { engine GET "/api/projects/$chat" | field "sum(1 for m in d['messages'] if (m['content'] or '').startswith('$1') and m['role']=='$2')"; }
+
+say "Both sides of one conversation"
+write "slow please"
+until_ok 20 sees "step 3" || fail "the words do not stream to the phone"
+tauri turn_list | grep "$chat" >/dev/null || fail "the computer's window does not know of the turn"
+page "(async () => { const updates = []; const on = new (class { constructor() { this.id = window.__TAURI_INTERNALS__.transformCallback((m) => updates.push(m)); } toJSON() { return '__CHANNEL__:' + this.id; } })(); await window.__TAURI_INTERNALS__.invoke('turn_watch', {projectId: '$chat', onUpdate: on}); await new Promise(r => setTimeout(r, 1500)); return JSON.stringify(updates).includes('step 3') ? 'streams' : 'silent'; })()" | grep streams >/dev/null || fail "the turn does not stream on the computer"
+shot streaming
+xcrun simctl terminate "$sim" "$bundle"; sleep 3
+tauri turn_list | grep "$chat" >/dev/null || fail "closing the app on the phone stopped the turn"
+launch
+until_ok 30 sees "project-notch"; until_ok 10 sees "Claude is working" || fail "the library does not say who is at work"
+shot at-work
+tap part-cable_clip
+until_ok 20 sees "step 1" || fail "the phone does not show the turn it came back to"
+pass "a turn goes on without the phone, and is there when it comes back"
+write "and then in red"
+until_ok 10 sees "Goes next" || fail "a message during a turn does not wait"
+shot queued
+tap stop
+until_ok 20 quiet || fail "Stop on the phone did not stop the agent"
+until_ok 10 sees "Not sent, because" || fail "the message behind a stopped turn is gone"
+asked "and then in red" 0 || fail "a message went out behind a stopped turn"
+shot stopped
+press "Send again"
+until_ok 20 asked "and then in red" 1 || fail "Send again did not send it"
+until_ok 20 sees "You said: And then in red"
+until_ok 10 gone "Send again" || fail "a message that was sent still looks unsent"
+pass "Stop stops the agent, and what waited comes back to be sent again"
+tauri turn_send "{projectId: '$chat', message: {id: crypto.randomUUID().replace(/-/g, ''), text: 'slow from the desk', files: [], agent: 'claude'}}" >/dev/null
+until_ok 20 sees "slow from the desk" || fail "a message from the computer does not show on the phone"
+until_ok 20 sees "step 2" || fail "a turn started on the computer does not stream to the phone"
+tap stop; until_ok 20 quiet
+write "limit"
+until_ok 20 sees "You have hit your limit" || fail "the phone does not say why the turn failed"
+shot limit
+pass "a turn started on the computer shows here, and a failure says why"
+
+say "A photo"
+launch; until_ok 20 sees "project-notch"; sleep 1
+tap add-photos; until_ok 10 sees "Get the whole thing in"; sleep 1; shot camera
+tap pick-photos; sleep 4; shot picker
+# The system's picker is another app's, so this touches the first two pictures by place.
+axe tap --tap-style physical -x "${NURB_E2E_PICK_X:-67}" -y "${NURB_E2E_PICK_Y:-420}" --udid "$sim" >/dev/null; sleep 1
+axe tap --tap-style physical -x "${NURB_E2E_PICK_X2:-200}" -y "${NURB_E2E_PICK_Y:-420}" --udid "$sim" >/dev/null; sleep 1; shot picked
+axe tap --tap-style physical -x "${NURB_E2E_PICK_OK_X:-363}" -y 133 --udid "$sim" >/dev/null
+until_ok 15 sees "Add 2 photos" || fail "the photos were not taken from the picker"
+sleep 1; shot chosen
+tap use-photos; sleep 1
+write "hold this for me"
+until_ok 30 asked "hold this for me" 1 || fail "the message with photos did not arrive"
+grep -qi '"text": "hold this for me.*"pictures": 2' <(prompts) || fail "the agent did not get the photos"
+holds() { engine GET /api/projects | field "' '.join(p['id'] for p in d['projects'])" | tr ' ' '\n' | while read -r id; do engine GET "/api/projects/$id" | field "sum(len([t for t in m['thumbnails'] if t]) for m in d['messages'] if (m['content'] or '').lower()=='hold this for me')"; done | grep -x 2 >/dev/null; }
+until_ok 10 holds || fail "the photos are not in the transcript the computer shows"
+until_ok 20 sees "message-photos"; sleep 1; shot photos
+pass "photos reach the agent and the transcript"
+
+say "Written with no computer in reach"
+stop_relay
+until_ok 40 sees "What you write waits here" || fail "the conversation does not say the computer is out of reach"
+write "wider by five"
+until_ok 10 sees "Waiting for" || fail "an unsent message is not shown"
+sleep 1; shot unsent
+xcrun simctl terminate "$sim" "$bundle"
+start_relay
+launch
+until_ok 90 asked "wider by five" 1 || fail "a message written out of reach never went"
+sleep 5
+asked "wider by five" 1 || fail "a message written out of reach went twice"
+pass "it goes once, after the computer is back, even when the app was closed in between"
+
+say "nurb is closed with a message in line"
+launch; until_ok 30 sees "part-cable_clip"; sleep 1; tap part-cable_clip; until_ok 10 sees "Ask for a change"
+write "slow again"; until_ok 20 sees "step 2"
+write "after the restart"; until_ok 10 sees "Goes next"
+engine GET /health | field "d['pid']" | xargs kill; kill "$desktop_pid"; sleep 3
+start_desktop
+until_ok 120 engine GET /health || fail "the engine did not start again"
+until_ok 120 sees "Your computer no longer has it" || fail "the phone does not say what was lost"
+shot lost
+asked "after the restart" 0 || fail "a message ran by itself after a restart"
+press "Send again"
+until_ok 30 asked "after the restart" 1 || fail "a lost message cannot be sent again"
+until_ok 60 page "'up'" || fail "the window does not answer"
+pass "a message nurb had not got to waits for the person, and does not run by itself"
+
+say "The window is closed"
+printf 'close:' | nc -w 2 127.0.0.1 "$hook_port" >/dev/null 2>&1 || true
+sleep 3
+kill -0 "$desktop_pid" 2>/dev/null || fail "closing the window quit the app with a phone paired"
+launch; until_ok 30 sees "project-notch"; sleep 1
+was=$(engine GET /api/parts | field "sum(1 for p in d['parts'] if p['name']=='cable_clip' and p['build'] and p['build']['finished_at'])")
+write "make another cable clip"
+built_more() { [ "$(engine GET /api/parts | field "sum(1 for p in d['parts'] if p['name']=='cable_clip' and p['build'] and p['build']['finished_at'])")" -gt "$was" ]; }
+until_ok 90 built_more || fail "nothing was made with the window closed"
+until_ok 30 sees "Ready to print"
+printf 'show:' | nc -w 2 127.0.0.1 "$hook_port" >/dev/null 2>&1 || true
+until_ok 30 page "'up'" || fail "the window does not come back"
+pass "with its window closed, the computer still makes a part for the phone"
+
 say "What the relay saw"
 python3 - "$out/forwarded" "$container/Library/Application Support/library/blobs" <<'PY' || fail "the relay could read something"
 import pathlib, sys
 seen = pathlib.Path(sys.argv[1]).read_bytes()
 blobs = [f.read_bytes() for f in pathlib.Path(sys.argv[2]).iterdir()]
-shape = next(b for b in blobs if b[:4] == b"glTF")
+shape = next(b for b in blobs if b[:4] == b"glTF" and b'"text"' in b)
 # The check has to be able to fail: the shape did cross, and its own bytes say what it is.
 assert len(seen) > len(shape) > 20_000 and b'"text"' in shape
-for word in (b"glTF", b"PNG", b"name_tag", b"Name tag", b"notch", b"library.list", b"part.get", b"size_mm", b"findings"):
+for word in (b"glTF", b"PNG", b"name_tag", b"Name tag", b"notch", b"library.list", b"part.get", b"size_mm", b"findings", b"chat.send", b"cable", b"step 3", b"low please"):
     assert word not in seen, word
 for blob in blobs:
-    assert blob[200:232] not in seen
+    assert len(blob) < 400 or blob[200:232] not in seen
 print(f"ok   {len(seen):,} bytes went through the relay, and no name, shape or picture is in them")
 PY
 
 say "The relay stops"
 stop_relay
-until_ok 30 sees "Can't reach" || { axe tap --label Back --udid "$sim" >/dev/null 2>&1 || true; axe tap --label tags --udid "$sim" >/dev/null 2>&1 || true; }
+until_ok 30 sees "Can't reach" || { axe tap --tap-style physical --label Back --udid "$sim" >/dev/null 2>&1 || true; axe tap --tap-style physical --label tags --udid "$sim" >/dev/null 2>&1 || true; }
 launch
 until_ok 40 sees "Can't reach" || fail "the phone does not say the computer is out of reach"
 sees "project-notch" || fail "the saved library is gone"
@@ -232,18 +402,11 @@ sleep 1
 shot unreachable
 pass "the saved library stays, and it says why nothing answers"
 start_relay
-axe tap --id reach-action --udid "$sim" >/dev/null 2>&1 || true
+axe tap --tap-style physical --id reach-action --udid "$sim" >/dev/null 2>&1 || true
 until_ok 70 bash -c "! axe describe-ui --udid $sim | grep -qF \"Can't reach\"" || fail "it did not reconnect"
 pass "it comes back on its own"
 
-if [ "${1:-}" = "--keep" ]; then
-  trap - EXIT
-  say "Left running"
-  echo "Simulator: $sim"
-  echo "Desktop window: pid ${pids[1]}, data in $out/data, test hook on port $hook_port"
-  echo "Stop it with: kill ${pids[*]}"
-  exit 0
-fi
+[ "${1:-}" != "--keep" ] || leave_running
 
 say "Removing the phone"
 tauri phones_remove "{id: '$(tauri phones_state | field "d['phones'][0]['id']")'}" >/dev/null
@@ -268,5 +431,10 @@ until_ok 90 sees "is not letting this" || fail "the relay never heard that the l
 off() { [ "$(tauri phones_state | field "d['link']")" = off ]; }
 until_ok 20 off || fail "the computer stayed connected for nobody"
 pass "a removal made offline reaches the relay, and then the computer lets go of it"
+
+say "Closing the window with no phone"
+printf 'close:' | nc -w 2 127.0.0.1 "$hook_port" >/dev/null 2>&1 || true
+until_ok 30 bash -c "! kill -0 $desktop_pid 2>/dev/null" || fail "with no phone paired, closing the window did not quit"
+pass "with no phone paired, closing the window quits"
 
 say "All good. Screenshots are in $out"

@@ -79,7 +79,7 @@ struct ComputerSheet: View {
                 Text(state.reach.words)
             }
             .foregroundStyle(Theme.inkSoft)
-            Text("Your parts come from this computer, encrypted on the way. They show here while it is awake and nurb is open.")
+            Text("Your parts and messages travel between here and this computer, encrypted on the way. It has to be awake, with nurb running.")
                 .font(Theme.text(15, .subheadline))
                 .lineSpacing(3)
                 .foregroundStyle(Theme.muted)

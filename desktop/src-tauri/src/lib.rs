@@ -1,5 +1,6 @@
 mod acp;
 mod agents;
+mod background;
 mod claude;
 mod crash;
 mod env;
@@ -41,8 +42,8 @@ fn opened_links(app: &AppHandle, links: Vec<String>) {
     app.state::<OpenedLinks>().0.lock().unwrap().extend(links);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
-        let _ = window.set_focus();
     }
+    background::show(app);
     let _ = app.emit("open-links", ());
 }
 
@@ -129,7 +130,7 @@ fn save_pasted_image(request: tauri::ipc::Request) -> Result<String, String> {
 
 pub(crate) const PASTED_IMAGE: &str = "pasted-image";
 
-fn write_pasted_image(mime: Option<&str>, bytes: &[u8]) -> Result<PathBuf, String> {
+pub(crate) fn write_pasted_image(mime: Option<&str>, bytes: &[u8]) -> Result<PathBuf, String> {
     // Keep the real type: the attachment path converts or links by extension,
     // and renaming TIFF or HEIC bytes to PNG makes an invalid embedded image.
     let extension = match mime {
@@ -231,6 +232,12 @@ fn test_hook(app: AppHandle) {
                     // "param:<name>=<value>" moves a slider through the range
                     // input's own events, the same path a drag takes.
                     app.emit("test-param", assignment.to_string())
+                } else if text == "close:" {
+                    // The window's own close button, which nothing else can press unseen.
+                    app.get_webview_window("main").map_or(Ok(()), |window| window.close())
+                } else if text == "show:" {
+                    background::show(&app);
+                    Ok(())
                 } else if text == "send:" {
                     app.emit("test-send", ())
                 } else {
@@ -399,11 +406,17 @@ pub fn run() {
             // Two crates bring rustls a crypto provider each, and with two to pick from it
             // panics on the first connection unless the app has chosen.
             let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+            app.manage(background::Background::default());
             phone::start(app.handle(), &dir);
             install_menu(app.handle())?;
             #[cfg(debug_assertions)]
             test_hook(app.handle().clone());
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                background::closing(window, api);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             serve_info,
@@ -429,6 +442,7 @@ pub fn run() {
             turns::turn_signed_in,
             turns::turn_list,
             turns::turn_forget,
+            prefs::set_default_agent,
             acp::chat_config,
             acp::probe_chat_config,
             acp::set_chat_config,
@@ -449,6 +463,10 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             if let RunEvent::Opened { urls } = &event {
                 opened_links(app, urls.iter().map(|url| url.to_string()).collect());
+            }
+            #[cfg(target_os = "macos")]
+            if let RunEvent::Reopen { .. } = &event {
+                background::show(app);
             }
             if let RunEvent::Exit = event {
                 app.state::<Supervisor>().shutdown();

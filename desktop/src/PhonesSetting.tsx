@@ -56,7 +56,7 @@ export default function PhonesSetting({ state }: { state: PhonesState }) {
       <div className="flex flex-col gap-1">
         <h2 className="font-display text-[17px] leading-[22px] tracking-tight text-ink">Phones</h2>
         <p className="text-[13.5px] leading-[18px] text-pretty text-muted">
-          See your parts on an iPhone or iPad, wherever you are. This Mac does the work, so keep it awake and nurb open.
+          Make and see parts on an iPhone or iPad, wherever you are. This Mac does the work, so keep it awake. While a phone is connected here, closing the window leaves nurb running in the menu bar.
         </p>
       </div>
 

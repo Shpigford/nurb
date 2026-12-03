@@ -41,7 +41,7 @@ struct WelcomeScreen: View {
                     .font(Theme.title(32, .largeTitle))
                     .tracking(-0.6)
                     .foregroundStyle(Theme.ink)
-                Text("Connect nurb on your computer to see its parts here and turn them around.")
+                Text("Connect nurb on your computer, then describe or photograph what you need. Your computer makes it, and you see it here.")
                     .font(Theme.text())
                     .lineSpacing(4)
                     .foregroundStyle(Theme.inkSoft)

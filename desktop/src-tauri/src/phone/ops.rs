@@ -1,7 +1,8 @@
 //! Everything a phone may ask this computer for, and nothing else.
 //!
 //! No operation takes a path or an address. A blob's name is split and checked piece by
-//! piece, and each operation becomes one fixed read of the local engine.
+//! piece, and each operation becomes one fixed read of the local engine, one photo kept, or
+//! one thing the turn runner already does for this computer's own window.
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -9,7 +10,10 @@ use serde_json::{json, Value};
 use super::channel::{Say, CHUNK};
 
 pub const PROTO: u32 = 1;
-pub const OPS: [&str; 6] = ["pair", "hello", "library.list", "part.get", "blob.get", "unpair"];
+pub const OPS: [&str; 16] = [
+    "pair", "hello", "library.list", "part.get", "blob.get", "unpair", "chat.open", "chat.close", "chat.history",
+    "chat.send", "chat.stop", "chat.answer", "chat.unsend", "chat.retry", "photo.begin", "photo.put",
+];
 
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "op", content = "args")]
@@ -32,6 +36,73 @@ pub enum Op {
     Blob { blob: String, offset: usize },
     #[serde(rename = "unpair")]
     Unpair {},
+    #[serde(rename = "chat.open")]
+    Open { chat: Id },
+    #[serde(rename = "chat.close")]
+    Close {},
+    #[serde(rename = "chat.history")]
+    History {
+        chat: Id,
+        #[serde(default)]
+        after: i64,
+        /// Messages the phone sent and has not seen here.
+        #[serde(default)]
+        sent: Vec<Id>,
+    },
+    #[serde(rename = "chat.send")]
+    Send(Sent),
+    #[serde(rename = "chat.stop")]
+    Stop { chat: Id },
+    #[serde(rename = "chat.answer")]
+    Answer { chat: Id, question: u32, option: String },
+    #[serde(rename = "chat.unsend")]
+    Unsend { chat: Id, msg: Id },
+    #[serde(rename = "chat.retry")]
+    Retry { chat: Id },
+    #[serde(rename = "photo.begin")]
+    Begin { photo: Id, size: usize, sha256: String },
+    #[serde(rename = "photo.put")]
+    Put { photo: Id, offset: usize },
+}
+
+/// A message from a phone. `msg` and, for a new part, `chat` are made there, so the same
+/// message sent again is the same message.
+#[derive(Debug, Deserialize, PartialEq)]
+pub struct Sent {
+    pub chat: Id,
+    pub msg: Id,
+    pub text: String,
+    #[serde(default)]
+    pub photos: Vec<Id>,
+    /// The agent the person agreed to send it to.
+    pub agent: String,
+    /// Starts a part of its own.
+    #[serde(default)]
+    pub new: bool,
+    /// The part on the phone's screen, in a project that has several.
+    #[serde(default)]
+    pub part: Option<String>,
+}
+
+/// 32 hexadecimal digits, which is what the engine calls its rows. Nothing else reaches a
+/// path.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Id(String);
+
+impl Id {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for Id {
+    type Error = &'static str;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        let plain = text.len() == 32 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        if plain { Ok(Self(text)) } else { Err("not an id") }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -156,7 +227,7 @@ fn text(value: &Value) -> &str {
 }
 
 /// `rail_bracket` is "Rail bracket" wherever a person reads it, as on the desktop.
-fn words(slug: &str) -> String {
+pub fn words(slug: &str) -> String {
     let spaced = slug.split('_').filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
     let mut letters = spaced.chars();
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
@@ -244,7 +315,13 @@ mod tests {
     fn only_the_listed_operations_parse() {
         let ask = |op: &str, args: Value| parse(json!({ "id": 1, "op": op, "args": args })).unwrap().1;
         assert_eq!(ask("library.list", json!({})), Ok(Op::Library {}));
-        assert_eq!(ask("chat.send", json!({})).unwrap_err().code, "unknown_op");
+        assert_eq!(ask("chat.sing", json!({})).unwrap_err().code, "unknown_op");
+        let id = "0123456789abcdef0123456789abcdef";
+        assert!(ask("chat.open", json!({ "chat": id })).is_ok());
+        for bad in ["", "..", "../../../../../../etc/passwd....", "0123456789ABCDEF0123456789ABCDEF"] {
+            assert_eq!(ask("chat.open", json!({ "chat": bad })).unwrap_err().code, "bad_request", "{bad:?}");
+            assert_eq!(ask("photo.put", json!({ "photo": bad, "offset": 0 })).unwrap_err().code, "bad_request", "{bad:?}");
+        }
         assert_eq!(ask("blob.get", json!({ "blob": "x", "offset": -1 })).unwrap_err().code, "bad_request");
         assert!(parse(json!({ "op": "library.list" })).is_err());
     }

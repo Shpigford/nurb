@@ -74,14 +74,14 @@ After that each frame is one Noise message with nonces counted from 0, at most 6
 0x02 || u32 id || bytes         a piece of a blob, at most 65,000 bytes, for request `id`
 ```
 
-The pieces of one JSON message are never mixed with another message going the same way. Joined, a message is at most 1 MiB to the computer and 8 MiB to the phone. Any frame that does not open, any unknown kind, and any request without an id ends the connection. That is what makes a replayed, altered, missing or reordered frame visible.
+The pieces of one JSON message are never mixed with another message going the same way. A `0x02` frame goes to the phone as an answer to `blob.get`, and to the computer right after a `photo.put`. Joined, a message is at most 1 MiB to the computer and 8 MiB to the phone. Any frame that does not open, any unknown kind, and any request without an id ends the connection. That is what makes a replayed, altered, missing or reordered frame visible.
 
 ## Requests
 
 ```
 request    {"id":7,"op":"part.get","args":{"part":"…"}}
 response   {"id":7,"ok":{…}}    or    {"id":7,"err":{"code":"…","message":"…"}}
-event      {"ev":"library","seq":412}
+event      {"ev":"library","seq":412,"working":[…]}    {"ev":"chat","data":{…}}
 ```
 
 Responses come in any order. `message` is a sentence a person can read. Unknown fields are ignored, so additions are safe.
@@ -89,17 +89,48 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 | Operation | Arguments | Answer |
 |---|---|---|
 | `pair` | `proof`, `name` | `name` of the computer. Uses up the code |
-| `hello` | `proto`, `min`, `app`, `epoch`, `after` | `proto`, `min`, `app`, `name`, `epoch`, `seq`, `reset`, `ops` |
+| `hello` | `proto`, `min`, `app`, `epoch`, `after` | `proto`, `min`, `app`, `name`, `epoch`, `seq`, `reset`, `ops`, `agent`, `working` |
 | `library.list` | none | `parts`, each with `id`, `name`, `slug`, `project`, `assembly`, `state`, `verdict`, `checks`, `size_mm`, `built_at`, `revision`, and the blobs `glb`, `picture`, `picture_dark` |
 | `part.get` | `part` | the same fields, and `findings` with `severity`, `label`, `message` |
 | `blob.get` | `blob`, `offset` | one `0x02` piece |
 | `unpair` | none | empty, then the computer forgets the phone |
+| `chat.open` | `chat` | the conversation now, and a `chat` event each time it moves on, until another is opened |
+| `chat.close` | none | empty |
+| `chat.history` | `chat`, `after`, `sent` | `rows` of the transcript past that number, `last`, `sizes`, `planned`, and `lost` |
+| `chat.send` | `chat`, `msg`, `text`, `photos`, `agent`, `new`, `part` | empty, once the message is in the computer's hands |
+| `chat.stop` | `chat` | empty |
+| `chat.answer` | `chat`, `question`, `option` | empty |
+| `chat.unsend` | `chat`, `msg` | `taken`, true when it will not run, also when it never arrived |
+| `chat.retry` | `chat` | empty. Asks the last message again, after signing in |
+| `photo.begin` | `photo`, `size`, `sha256` | `offset`, how much of it is here already |
+| `photo.put` | `photo`, `offset`, then one `0x02` piece with the same request id | `offset`, how much is here now |
 
 `state` is `draft`, `unbuilt`, `building`, `built` or `failed`. `verdict` is `none`, `pass`, `warn` or `fail`. After a failed build the blobs are still those of the last one that worked.
 
 A blob's name is opaque to the phone and never means different bytes later, so the phone keeps what it has read. A piece shorter than 65,000 bytes is the last one, and an offset past the end gets an empty piece. A phone has at most 8 pieces on the way at once, and the computer drops one that has more than 24 requests running.
 
-`seq` counts events since the computer's app started, and `epoch` names that start. A phone sends the last pair it saw, and `reset: true` means it missed something and should read again. A phone also says `hello` every 20 seconds while it is in front, which is how it notices a computer that went to sleep without closing its socket.
+`seq` counts `library` events since the computer's app started, and `epoch` names that start. A phone sends the last pair it saw, and `reset: true` means it missed something and should read again. A phone also says `hello` every 20 seconds while it is in front, which is how it notices a computer that went to sleep without closing its socket.
+
+## Conversations
+
+A conversation is a project's, and both sides of it are in the project's transcript. `chat`, `msg` and `photo` are 32 hexadecimal digits. The phone makes `msg` and `photo`, and with `new` it makes `chat` too, so it can show the part it asked for before the computer has heard of it, and so anything sent twice is one thing. `part` names the part on the screen when the project has several.
+
+`agent` is the one the person agreed to send to. When another one answers, the computer refuses with `agent_changed` and sends nothing on. `hello` says who answers a new part, and `chat.open` who answers that conversation: an `id`, a `label`, and the `maker` the words go to.
+
+```
+{"chat":"…","agent":{…},"phase":"working","doing":"building the part","quiet_s":4,
+ "current":{"id":"…","text":"…","photos":1,"mine":true},"queue":[…],"returned":["…"],
+ "questions":[{"id":3,"title":"…","options":[{"optionId":"…","name":"…","kind":"…"}]}],
+ "trouble":null,"retry":false,"said":[{"id":"…","text":"…"}],"text":"…","notes":[]}
+```
+
+`phase` is `idle`, `restoring`, `starting`, `working` or `stopping`. `text` is what the agent is saying now. `said` holds finished blocks, each one once for every `chat.open`, under the id its row in the transcript will have. A phone keeps showing a block until that row is in `chat.history`. `chat.open` never waits for a build, and `chat.history` can.
+
+A message the computer answered for is in its memory, and then in the transcript. Until the phone has seen the row, it names the message in `sent`, and the computer says in `lost` which of those it does not have and will not send: nurb was closed there, or somebody took the message off the line. The phone keeps a lost message for the person, and does not send it again by itself. A message with no answer yet is sent again under the same id.
+
+A stop or a failure sends nothing that waited behind it. This phone's own are in `returned`, where they never run, until it takes them back with `chat.unsend`. A message that was taken back does nothing when a late copy of it arrives, so one that is sent again gets a new id.
+
+A photo is a JPEG of at most 10 MB, and a message has at most three. Its last piece is refused with `photo_bad` when the whole does not match its hash. The computer keeps the last 12.
 
 `hello` carries `proto`, the version spoken, and `min`, the oldest still understood. A phone hides what is not in `ops`.
 

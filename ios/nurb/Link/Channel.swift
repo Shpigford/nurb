@@ -33,6 +33,11 @@ struct Channel: Sendable {
         return frames
     }
 
+    /// A piece of a photo, for the request that said where it goes.
+    mutating func seal(piece: Data, id: UInt32) throws -> Data {
+        try send.seal(Data([2]) + withUnsafeBytes(of: id.bigEndian) { Data($0) } + piece)
+    }
+
     /// Nil while a longer message is still arriving.
     mutating func open(_ frame: Data) throws -> Heard? {
         let plain = try receive.open(frame)

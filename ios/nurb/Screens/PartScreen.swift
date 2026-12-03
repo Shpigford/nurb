@@ -1,55 +1,117 @@
 import SwiftUI
 
+/// A part and the conversation that makes it. The part stays in view while you talk: above
+/// the words on a phone, and beside them where there is room.
 struct PartScreen: View {
-    let id: String
+    /// The project whose conversation this is. A part on its own has one to itself.
+    let chat: String
+    /// The part that was opened. Nil for one that was only just asked for, which is found
+    /// by its project once the computer has it.
+    var id: String?
     @Environment(AppState.self) private var state
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.verticalSizeClass) private var height
     @State private var shape: (blob: String, shape: Solid)?
     @State private var problem: String?
     @State private var findings: [Finding] = []
     @State private var orbit = Orbit()
     @State private var placed = false
+    @State private var text = ""
+    @State private var photos: [Photo] = []
+    @State private var place = Resting.split
+    /// Where the panel was before the keyboard came up.
+    @State private var before: Resting?
+    @State private var pulled: CGFloat = 0
+    @State private var head: CGFloat = 90
+    @State private var foot: CGFloat = 72
+    @State private var checking = false
+    @State private var asking: Agent?
+    @State private var resending: Outgoing?
+    @State private var taking = false
+    @FocusState private var writing: Bool
 
-    private var part: Part? { state.library?.part(id) }
+    /// How much of the screen the conversation takes.
+    private enum Resting: Int, CaseIterable {
+        case look, split, talk
+
+        var name: String {
+            switch self {
+            case .look: "Small"
+            case .split: "Half"
+            case .talk: "Full"
+            }
+        }
+    }
+
+    private var part: Part? {
+        if let id { return state.library?.part(id) }
+        let parts = state.library?.parts(in: chat) ?? []
+        return parts.first
+    }
+    private var conversation: Conversation? { state.conversation.flatMap { $0.chat == chat ? $0 : nil } }
+    private var busy: Bool { conversation?.busy ?? (state.working[chat] != nil) }
+    private var agent: Agent? { state.agent == nil ? nil : conversation?.agent ?? state.agent }
+    private var agentName: String { agent?.label ?? "Your agent" }
+    private var unsent: [Outgoing] { state.outbox.messages.filter { $0.chat == chat } }
+    private var beside: Bool { width == .regular || height == .compact }
 
     var body: some View {
         Group {
-            if let part {
-                screen(part)
-            } else {
+            if id != nil, part == nil, state.library != nil {
                 ContentUnavailableView(
                     "This part is gone", systemImage: "cube", description: Text("It is no longer in the library on your computer."))
+            } else {
+                screen
             }
         }
         .background(Theme.stage)
-        .navigationTitle(part?.name ?? "")
+        .navigationTitle(part?.name ?? "New part")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .onAppear { state.show(chat) }
+        .onDisappear { state.hide(chat) }
+        .asks($asking) { agent in
+            if let message = resending { state.sendAgain(message, to: agent) } else { send(to: agent) }
+            resending = nil
+        }
+        .fullScreenCover(isPresented: $taking) { CameraScreen(photos: $photos) }
     }
 
-    private func screen(_ part: Part) -> some View {
+    private var screen: some View {
         GeometryReader { space in
-            // Beside the part in a wide window, under it in a tall one.
-            if space.size.width > space.size.height {
-                HStack(alignment: .top, spacing: 16) {
-                    AtMost(height: space.size.height - 24) { panel(part) }
-                        .frame(width: min(360, space.size.width * 0.42))
+            if beside {
+                HStack(alignment: .top, spacing: 0) {
+                    panel
+                        .frame(width: min(380, space.size.width * 0.46))
                         .background(Theme.ground)
                         .clipShape(.rect(cornerRadius: 24))
                         .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(Theme.panelEdge, lineWidth: 1) }
                         .padding(.leading, 20)
-                        .padding(.top, 8)
-                    stage(part)
+                        .padding(.vertical, 12)
+                    stage
                 }
             } else {
                 VStack(spacing: 0) {
-                    stage(part)
-                    AtMost(height: space.size.height * 0.46) { panel(part) }
+                    stage
+                    panel
+                        .frame(height: tall(in: space.size.height))
                         .background {
                             UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
                                 .fill(Theme.ground)
                                 .stroke(Theme.panelEdge, lineWidth: 1)
                                 .ignoresSafeArea(edges: .bottom)
                         }
+                }
+                .onChange(of: writing) {
+                    // Writing needs the room, and gives it back.
+                    withAnimation(.snappy) {
+                        if writing {
+                            before = place
+                            place = .talk
+                        } else if let was = before {
+                            (place, before) = (was, nil)
+                        }
+                    }
                 }
             }
         }
@@ -59,24 +121,28 @@ struct PartScreen: View {
                     .disabled(shape == nil)
             }
         }
-        .task(id: "\(part.glb ?? "") \(state.reach)") { await load(part) }
-        .task(id: "\(part.glb ?? "") \(part.builtAt ?? "") \(part.checks) \(state.reach == .connected)") { await check(part) }
+        .task(id: "\(part?.glb ?? "") \(state.reach)") { await load() }
+        .task(id: "\(part?.id ?? "") \(part?.glb ?? "") \(part?.builtAt ?? "") \(part?.checks ?? 0) \(state.reach == .connected)") { await check() }
     }
 
-    @ViewBuilder private func stage(_ part: Part) -> some View {
+    // MARK: The part
+
+    private var stage: some View {
         ZStack {
             if let shape {
-                Stage(shape: shape.shape, blob: shape.blob, name: part.name, orbit: $orbit, placed: $placed)
+                Stage(shape: shape.shape, blob: shape.blob, name: part?.name ?? "The part", orbit: $orbit, placed: $placed)
                     // A build under way dims the shape it is about to replace.
-                    .opacity(part.state == .building ? 0.45 : 1)
+                    .opacity(part?.state == .building ? 0.45 : 1)
             } else if let problem {
                 Text(problem)
                     .lineSpacing(4)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Theme.onStageMuted)
                     .padding(32)
-            } else if part.glb != nil {
+            } else if part?.glb != nil {
                 ProgressView()
+            } else if busy, !writing {
+                Steps(sizes: conversation?.sizes ?? 0, planned: conversation?.planned ?? false)
             } else {
                 Image(systemName: "cube")
                     .font(.system(size: 64, weight: .ultraLight))
@@ -87,36 +153,255 @@ struct PartScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// Scrolls only when it has more to say than there is room for.
-    private func panel(_ part: Part) -> some View {
-        ViewThatFits(in: .vertical) {
-            details(part)
-            ScrollView { details(part) }
+    // MARK: The conversation
+
+    private func tall(in space: CGFloat) -> CGFloat {
+        let least = min(head + foot, space)
+        let heights: [Resting: CGFloat] = [.look: least, .split: max(space * 0.56, least), .talk: max(space - 104, least)]
+        return min(max(heights[place]! - pulled, least), space)
+    }
+
+    private var pull: some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { pulled = $0.translation.height }
+            .onEnded { drag in
+                let far = drag.predictedEndTranslation.height
+                let step = abs(far) > 420 ? 2 : abs(far) > 60 ? 1 : 0
+                let next = Resting(rawValue: min(max(place.rawValue + (far < 0 ? step : -step), 0), 2)) ?? place
+                withAnimation(.snappy) { (place, pulled) = (next, 0) }
+                before = nil
+                if next != .talk { writing = false }
+            }
+    }
+
+    private var panel: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                if !beside { grabber }
+                header
+            }
+            .contentShape(.rect)
+            .gesture(pull, isEnabled: !beside)
+            .onGeometryChange(for: CGFloat.self, of: \.size.height) { head = $0 }
+            VStack(spacing: 0) {
+                Theme.line.frame(height: 1)
+                if checking, let part {
+                    ScrollView { Checks(part: part, findings: findings) }
+                } else if let conversation {
+                    TalkView(conversation: conversation, part: part, edit: edit, again: again)
+                }
+            }
+            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+            .clipped()
+            if agent != nil {
+                VStack(spacing: 6) {
+                    if state.reach != .connected, state.reach != .connecting {
+                        Text("\(state.reach == .away ? "Can't reach \(state.computer?.name ?? "your computer")" : state.reach.words). What you write waits here.")
+                            .font(Theme.text(14, .footnote))
+                            .foregroundStyle(Theme.muted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .accessibilityIdentifier("out-of-reach")
+                    }
+                    Composer(
+                        placeholder: busy ? "Add something for \(agentName)" : part == nil || part?.state == .draft ? "Say more about it" : "Ask for a change",
+                        text: $text, photos: $photos, focus: $writing, stop: conversation?.busy == true ? { state.stop(chat) } : nil, taking: $taking, send: submit)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { foot = $0 }
+            }
         }
     }
 
-    private func details(_ part: Part) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if let mark = part.mark {
-                        Circle().fill(mark).frame(width: 10, height: 10).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 3 }
+    private var grabber: some View {
+        Capsule()
+            .fill(Theme.panelEdge)
+            .frame(width: 36, height: 5)
+            .padding(.top, 8)
+            .frame(maxWidth: .infinity)
+            .accessibilityElement()
+            .accessibilityLabel("Conversation size")
+            .accessibilityValue(place.name)
+            .accessibilityAdjustableAction { way in
+                withAnimation(.snappy) { place = Resting(rawValue: place.rawValue + (way == .increment ? 1 : -1)) ?? place }
+            }
+            .accessibilityIdentifier("grabber")
+    }
+
+    private var headline: String {
+        if busy { return part?.glb == nil ? "\(agentName) is designing this" : "\(agentName) is working on this" }
+        if let part { return part.headline }
+        return unsent.isEmpty ? "Not made yet" : "Not sent yet"
+    }
+
+    private var mark: Color? { busy ? Theme.accent : part?.mark }
+
+    private var header: some View {
+        Button {
+            withAnimation(.snappy) {
+                checking.toggle()
+                if checking, place == .look { place = .split }
+            }
+            writing = false
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        if let mark {
+                            Circle().fill(mark).frame(width: 10, height: 10).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 3 }
+                        }
+                        Text(headline)
+                            .font(Theme.title(22, .title2))
+                            .tracking(-0.3)
+                            .foregroundStyle(Theme.ink)
+                            .multilineTextAlignment(.leading)
+                            .accessibilityIdentifier("headline")
                     }
-                    Text(part.headline)
-                        .font(Theme.title(22, .title2))
-                        .tracking(-0.3)
-                        .foregroundStyle(Theme.ink)
-                        .accessibilityIdentifier("headline")
+                    if busy, part?.glb == nil {
+                        Text("It can take several minutes. You can close nurb.")
+                            .font(Theme.text(15, .subheadline))
+                            .foregroundStyle(Theme.inkSoft)
+                            .multilineTextAlignment(.leading)
+                    } else if let size = part?.size {
+                        Text(size).font(Theme.measure(14, .subheadline)).foregroundStyle(Theme.inkSoft)
+                            .accessibilityIdentifier("size")
+                    }
                 }
-                if let size = part.size {
-                    Text(size).font(Theme.measure(14, .subheadline)).foregroundStyle(Theme.inkSoft)
-                        .accessibilityIdentifier("size")
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if part?.built != nil {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.muted)
+                        .rotationEffect(.degrees(checking ? 180 : 0))
+                        .accessibilityHidden(true)
                 }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        // Not `disabled`, which would dim the words.
+        .allowsHitTesting(part?.built != nil)
+        .accessibilityHint(part?.built == nil ? "" : checking ? "Shows the conversation" : "Shows what was checked")
+        .accessibilityIdentifier("checks")
+    }
+
+    // MARK: Writing
+
+    private func submit() {
+        guard let agent else { return }
+        resending = nil
+        if state.mayAsk(agent) { send(to: agent) } else { asking = agent }
+    }
+
+    /// To the agent the person said yes to, which the computer may have changed since.
+    private func send(to agent: Agent) {
+        state.send(text.trimmingCharacters(in: .whitespacesAndNewlines), photos: photos, to: agent, chat: chat, part: part)
+        (text, photos, checking, writing) = ("", [], false, false)
+    }
+
+    private func again(_ message: Outgoing) {
+        guard let agent else { return }
+        guard state.mayAsk(agent) else {
+            (resending, asking) = (message, agent)
+            return
+        }
+        state.sendAgain(message, to: agent)
+    }
+
+    /// Back into the composer, ahead of anything written since.
+    private func edit(_ message: Outgoing) {
+        Task {
+            guard let message = await state.take(message) else { return }
+            photos = message.photos.compactMap(state.outbox.photo) + photos
+            text = [message.text, text].filter { !$0.isEmpty }.joined(separator: "\n")
+            state.outbox.remove(message.id)
+            writing = true
+        }
+    }
+
+    // MARK: Reading
+
+    private func load() async {
+        guard let blob = part?.glb else {
+            shape = nil
+            return
+        }
+        guard blob != shape?.blob else { return }
+        do {
+            let data = try await state.blob(blob)
+            let next = try await Task.detached(priority: .userInitiated) { try Solid(data) }.value
+            guard !Task.isCancelled else { return }
+            (shape, problem) = ((blob, next), nil)
+        } catch is GLBError {
+            problem = "This part can't be shown here. Update nurb on this \(UIDevice.current.model)."
+        } catch {
+            guard !Task.isCancelled, shape == nil, state.reach != .connecting else { return }
+            problem = "This part was not saved on this \(UIDevice.current.model). It shows up when your computer is in reach."
+        }
+    }
+
+    private func check() async {
+        guard let part else { return }
+        if part.checks == 0 { findings = [] }
+        guard part.checks > 0, let detail = try? await state.detail(of: part), !Task.isCancelled else { return }
+        findings = detail.findings
+    }
+}
+
+/// What has really happened on the way to a first version, read from what the agent wrote
+/// down. There is no bar, because nobody knows how far along it is.
+private struct Steps: View {
+    let sizes: Int
+    let planned: Bool
+
+    var body: some View {
+        let current = planned ? 3 : sizes > 0 ? 1 : 0
+        let names = ["Thinking it through", sizes > 0 ? "Noting the sizes, \(sizes) so far" : "Noting the sizes", "Pinning the plan", "Building the first version"]
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(Array(names.enumerated()), id: \.offset) { at, name in
+                HStack(spacing: 12) {
+                    Group {
+                        if at < current {
+                            Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                                .frame(width: 22, height: 22).background(Theme.pass, in: .circle)
+                        } else if at == current {
+                            Circle().fill(Theme.ground).strokeBorder(Theme.accent, lineWidth: 5).frame(width: 22, height: 22)
+                        } else {
+                            Circle().strokeBorder(Theme.panelEdge, lineWidth: 2).frame(width: 22, height: 22)
+                        }
+                    }
+                    Text(name)
+                        .fontWeight(at == current ? .semibold : .regular)
+                        .foregroundStyle(at == current ? Theme.ink : Theme.onStageMuted)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(at < current ? "Done" : at == current ? "Now" : "Not yet")
+            }
+        }
+        .padding(16)
+        .accessibilityIdentifier("steps")
+    }
+}
+
+/// What the checks said, and what is inside an assembly.
+private struct Checks: View {
+    let part: Part
+    let findings: [Finding]
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if findings.isEmpty, part.state == .built {
+                Text("Nothing to fix. The checks found no problems.").font(Theme.text(16, .callout)).foregroundStyle(Theme.inkSoft).padding(.top, 16)
             }
             if !findings.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(findings, id: \.self) { finding in
-                        row {
+                    ForEach(Array(findings.enumerated()), id: \.offset) { at, finding in
+                        row(line: at > 0) {
                             VStack(alignment: .leading, spacing: 2) {
                                 if let label = finding.label {
                                     Text(label.prefix(1).uppercased() + label.dropFirst()).font(Theme.text(16, .callout).weight(.semibold)).foregroundStyle(Theme.ink)
@@ -132,7 +417,7 @@ struct PartScreen: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(pieces) { piece in
                         NavigationLink(value: Place.part(piece.id)) {
-                            row {
+                            row(line: true) {
                                 HStack(spacing: 12) {
                                     Picture(part: piece).frame(width: 44, height: 36)
                                     Text(piece.name).font(Theme.text(16, .callout)).foregroundStyle(Theme.ink)
@@ -153,60 +438,16 @@ struct PartScreen: View {
                 }
             }
         }
-        .frame(maxWidth: 560, alignment: .leading)
         .padding(.horizontal, 20)
-        .padding(.top, 22)
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func row(@ViewBuilder _ content: () -> some View) -> some View {
+    private func row(line: Bool, @ViewBuilder _ content: () -> some View) -> some View {
         content()
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .top) { Theme.line.frame(height: 1) }
+            .overlay(alignment: .top) { if line { Theme.line.frame(height: 1) } }
             .contentShape(.rect)
-    }
-
-    private func load(_ part: Part) async {
-        guard let blob = part.glb else {
-            shape = nil
-            return
-        }
-        guard blob != shape?.blob else { return }
-        do {
-            let data = try await state.blob(blob)
-            let next = try await Task.detached(priority: .userInitiated) { try Solid(data) }.value
-            guard !Task.isCancelled else { return }
-            (shape, problem) = ((blob, next), nil)
-        } catch is GLBError {
-            problem = "This part can't be shown here. Update nurb on this \(UIDevice.current.model)."
-        } catch {
-            guard !Task.isCancelled, shape == nil, state.reach != .connecting else { return }
-            problem = "This part was not saved on this \(UIDevice.current.model). It shows up when your computer is in reach."
-        }
-    }
-
-    private func check(_ part: Part) async {
-        if part.checks == 0 { findings = [] }
-        guard part.checks > 0, let detail = try? await state.detail(of: part), !Task.isCancelled else { return }
-        findings = detail.findings
-    }
-}
-
-/// As tall as what is in it, up to a limit. A frame's own limit grows to meet it.
-private struct AtMost: Layout {
-    let height: CGFloat
-
-    private func cut(_ proposal: ProposedViewSize) -> ProposedViewSize {
-        .init(width: proposal.width, height: min(proposal.height ?? height, height))
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        subviews.first?.sizeThatFits(cut(proposal)) ?? .zero
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, proposal: .init(bounds.size))
     }
 }

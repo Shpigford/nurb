@@ -1470,13 +1470,25 @@ def test_a_message_sent_twice_is_said_once(home):
         first = json.loads(post(route, sent)[2])
         assert (first["id"], first["agent"], first["drafted"]) == ("a" * 32, "codex", True)
         again = json.loads(post(route, sent)[2])
-        assert (again["id"], again["drafted"]) == ("a" * 32, False)
+        assert (again["id"], again["drafted"], again["repeated"]) == ("a" * 32, False, True)
         detail = json.loads(get(f"{url}/api/projects/{project_id}")[2])
         assert [m["content"] for m in detail["messages"]] == ["a door wedge"]
         assert len(detail["parts"]) == 1
         with pytest.raises(urllib.error.HTTPError) as elsewhere:
             post(f"{url}/api/projects/{other}/messages", sent)
         assert elsewhere.value.code == 409
+
+
+def test_a_project_asked_for_twice_is_made_once(home):
+    """A phone names the part it starts, and resends when the answer was lost."""
+    with serving(home, free_port()) as url:
+        made = json.loads(post(f"{url}/api/projects", {"id": "b" * 32, "folder": False})[2])
+        assert made["id"] == "b" * 32
+        assert json.loads(post(f"{url}/api/projects", {"id": "b" * 32, "folder": False})[2]) == made
+        assert len(json.loads(get(f"{url}/api/projects")[2])["projects"]) == 1
+        with pytest.raises(urllib.error.HTTPError) as odd:
+            post(f"{url}/api/projects", {"id": "../up"})
+        assert odd.value.code == 400
 
 
 def test_an_agents_own_conversation_comes_over_once(home):

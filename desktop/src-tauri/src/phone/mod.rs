@@ -3,11 +3,13 @@
 
 mod book;
 mod channel;
+mod chat;
 mod host;
 mod ops;
 mod relay;
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,8 +19,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 
 use crate::supervisor::{ServeInfo, Supervisor};
+use crate::turns::{Activity, Project, Turns};
 use host::{now, Desk, Later, Phones, State};
 use ops::{trouble, Trouble};
+use serde_json::Value;
 
 /// Pairing is for development until the iOS app is out: a release build has no phones,
 /// opens no socket, and its Settings has no Phones section.
@@ -62,11 +66,20 @@ struct AppDesk {
     name: String,
 }
 
-/// The engine if it is up. A phone never starts one: the window does that, after it has
-/// put the engine's environment in place.
+/// The engine if it is up. The first start is the window's, after it has put the engine's
+/// environment in place. From then on a stopped one is started here too, because a window
+/// that was closed is not there to do it.
 async fn serve(app: &AppHandle) -> Option<ServeInfo> {
+    static SEEN: AtomicBool = AtomicBool::new(false);
     let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || app.state::<Supervisor>().published_live()).await.ok()?
+    tauri::async_runtime::spawn_blocking(move || {
+        let supervisor = app.state::<Supervisor>();
+        let serve = supervisor.published_live().or_else(|| SEEN.load(Relaxed).then(|| supervisor.ensure().ok())?);
+        SEEN.fetch_or(serve.is_some(), Relaxed);
+        serve
+    })
+    .await
+    .ok()?
 }
 
 impl Desk for AppDesk {
@@ -93,6 +106,28 @@ impl Desk for AppDesk {
         })
     }
 
+    fn post(&self, path: String, body: Value) -> Later<Result<Value, Trouble>> {
+        let app = self.app.clone();
+        Box::pin(async move {
+            let serve = serve(&app)
+                .await
+                .ok_or_else(|| trouble("starting", "nurb is still starting on your computer."))?;
+            crate::acp::mcp::post(&serve, path, body).await.map_err(|said| trouble("engine", &said))
+        })
+    }
+
+    fn project(&self, id: &str) -> Arc<Project> {
+        self.app.state::<Turns>().project(id)
+    }
+
+    fn working(&self) -> Vec<Activity> {
+        self.app.state::<Turns>().working()
+    }
+
+    fn default_agent(&self) -> String {
+        self.app.state::<crate::prefs::PrefStore>().default_agent()
+    }
+
     fn watch(&self, changed: mpsc::Sender<()>) -> Later<()> {
         let app = self.app.clone();
         Box::pin(async move {
@@ -117,6 +152,8 @@ impl Desk for AppDesk {
 
     fn show(&self, state: State) {
         let _ = self.app.emit("phones", state);
+        // A phone that came or went changes what closing the window does.
+        crate::background::settle(&self.app);
     }
 }
 
@@ -146,6 +183,18 @@ async fn get(port: u16, path: &str) -> std::io::Result<(u16, Vec<u8>)> {
 
 fn phones(app: &AppHandle) -> Result<Arc<Phones>, String> {
     app.try_state::<Arc<Phones>>().map(|phones| phones.inner().clone()).ok_or("Phones are not available yet.".into())
+}
+
+/// Whether any phone counts on this app being open.
+pub fn paired(app: &AppHandle) -> bool {
+    phones(app).is_ok_and(|phones| phones.paired())
+}
+
+/// A turn started or ended.
+pub fn stir(app: &AppHandle) {
+    if let Ok(phones) = phones(app) {
+        phones.stir();
+    }
 }
 
 /// Null when this build has no phones, which is how the page knows to show nothing.

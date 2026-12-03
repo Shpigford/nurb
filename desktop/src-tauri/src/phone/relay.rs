@@ -179,8 +179,9 @@ async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> 
                     None => return End::Lost,
                 }
             }
-            Some((conn, say)) = answered.recv() => line.answered(conn, &say),
+            Some(out) = answered.recv() => line.out(out),
             Some(()) = changed.recv() => line.changed(),
+            () = phones.stirred() => line.changed(),
             _ = &mut watching => return End::Lost,
             _ = lists.changed() => {
                 let (list, offer) = phones.allowed(now());

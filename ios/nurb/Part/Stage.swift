@@ -31,7 +31,9 @@ struct Stage: View {
         }
         .onGeometryChange(for: CGSize.self, of: \.size) { size = $0 }
         .task(id: blob) { show() }
-        .onChange(of: aspect) { if !placed { place() } }
+        .onChange(of: aspect) { old, new in
+            if !placed { place() } else if old > 0, new > 0 { orbit.reshape(from: old, to: new) }
+        }
         // Whoever shows this can ask for the first view again.
         .onChange(of: placed) { if !placed { place() } }
         .gesture(Fingers(

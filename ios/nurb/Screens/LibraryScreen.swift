@@ -4,6 +4,8 @@ import SwiftUI
 enum Place: Hashable {
     case part(String)
     case project(Part.Project)
+    /// A part just asked for, by the project the computer will make for it.
+    case new(String)
 }
 
 struct LibraryScreen: View {
@@ -11,6 +13,11 @@ struct LibraryScreen: View {
     @Environment(AppState.self) private var state
     @State private var path: [Place] = []
     @State private var showingComputer = false
+    @State private var text = ""
+    @State private var photos: [Photo] = []
+    @State private var asking: Agent?
+    @State private var taking = false
+    @FocusState private var writing: Bool
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -25,16 +32,53 @@ struct LibraryScreen: View {
             }
             .background(Theme.stage)
             .refreshable { state.refresh() }
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom, spacing: 0) { composer }
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Parts")
             .navigationDestination(for: Place.self) { place in
                 switch place {
-                case .part(let id): PartScreen(id: id)
+                case .part(let id): PartScreen(chat: state.library?.part(id)?.project.id ?? "", id: id)
+                case .new(let chat): PartScreen(chat: chat)
                 case .project(let project): ProjectScreen(project: project, pair: pair)
                 }
             }
         }
         .sheet(isPresented: $showingComputer) { ComputerSheet(pair: pair) }
+        .asks($asking, then: send)
+        .fullScreenCover(isPresented: $taking) { CameraScreen(photos: $photos) }
+    }
+
+    @ViewBuilder private var composer: some View {
+        if let agent = state.agent, state.reach != .refused {
+            Composer(placeholder: "What do you want to make?", text: $text, photos: $photos, focus: $writing, taking: $taking) {
+                if state.mayAsk(agent) { send(to: agent) } else { asking = agent }
+            }
+            .frame(maxWidth: 560)
+            .padding(.horizontal, 12)
+            .padding(.top, 20)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity)
+            .background {
+                LinearGradient(stops: [.init(color: Theme.stage.opacity(0), location: 0), .init(color: Theme.stage, location: 0.3)], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea(edges: .bottom)
+            }
+        }
+    }
+
+    /// To the agent the person said yes to, which the computer may have changed since.
+    private func send(to agent: Agent) {
+        let chat = String.newID()
+        state.send(text.trimmingCharacters(in: .whitespacesAndNewlines), photos: photos, to: agent, chat: chat, part: nil)
+        (text, photos, writing) = ("", [], false)
+        path.append(.new(chat))
+    }
+
+    /// Parts asked for here that the computer does not have yet, newest first.
+    private var asked: [Outgoing] {
+        let known = Set(state.library?.parts.map(\.project.id) ?? [])
+        var seen = known
+        return state.outbox.messages.filter { $0.new && seen.insert($0.chat).inserted }.reversed()
     }
 
     private var header: some View {
@@ -72,13 +116,15 @@ struct LibraryScreen: View {
 
     @ViewBuilder private var content: some View {
         if let library = state.library {
-            if library.cards.isEmpty {
-                Text("No parts yet. Make one in nurb on \(state.computer?.name ?? "your computer") and it shows up here.")
+            if library.cards.isEmpty, asked.isEmpty {
+                Text(
+                    state.agent.map { "No parts yet. Say what you need below, and \($0.label) makes it on \(state.computer?.name ?? "your computer")." }
+                        ?? "No parts yet. Make one in nurb on \(state.computer?.name ?? "your computer") and it shows up here.")
                     .lineSpacing(4)
                     .foregroundStyle(Theme.onStageMuted)
                     .padding(.top, 8)
             } else {
-                CardGrid(cards: library.cards)
+                CardGrid(cards: library.cards, asked: asked)
             }
         } else if state.reach == .connecting || state.reach == .connected {
             ProgressView("Reading your parts")
@@ -116,6 +162,7 @@ struct ProjectScreen: View {
 
 struct CardGrid: View {
     let cards: [Library.Card]
+    var asked: [Outgoing] = []
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.dynamicTypeSize) private var type
 
@@ -126,6 +173,7 @@ struct CardGrid: View {
             columns: [GridItem(.adaptive(minimum: least, maximum: 420), spacing: width == .compact ? 12 : 16, alignment: .top)],
             spacing: 20
         ) {
+            ForEach(asked) { message in NavigationLink(value: Place.new(message.chat)) { AskedCard(message: message) } }
             ForEach(cards) { card in
                 switch card {
                 case .part(let part): NavigationLink(value: Place.part(part.id)) { PartCard(part: part) }
@@ -138,8 +186,52 @@ struct CardGrid: View {
     }
 }
 
+/// A part that is only words so far.
+private struct AskedCard: View {
+    let message: Outgoing
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Tile { Image(systemName: "cube").font(.system(size: 28, weight: .light)).foregroundStyle(Theme.muted) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(message.text.isEmpty ? "From a photo" : message.text)
+                    .font(Theme.text(16, .callout).weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(2)
+                Text(words).font(Theme.text(14, .footnote)).foregroundStyle(Theme.onStageMuted)
+            }
+        }
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("asked")
+    }
+
+    private var words: String {
+        switch message.state {
+        case .waiting, .handing: state.reach == .connected ? "Sending" : "Waiting to send"
+        case .sent: "Starting"
+        case .held: "Not sent"
+        }
+    }
+}
+
+/// Says who is at work, in place of what the card says otherwise.
+private struct AtWork: View {
+    let agent: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().fill(Theme.accent).frame(width: 7, height: 7)
+            Text("\(agent) is working").font(Theme.text(14, .footnote))
+        }
+        .foregroundStyle(Theme.onStageMuted)
+    }
+}
+
 private struct PartCard: View {
     let part: Part
+    @Environment(AppState.self) private var state
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -149,7 +241,9 @@ private struct PartCard: View {
                     .font(Theme.text(16, .callout).weight(.semibold))
                     .foregroundStyle(Theme.ink)
                     .lineLimit(2)
-                if let note = part.note {
+                if !part.project.folder, let agent = state.working[part.project.id] {
+                    AtWork(agent: agent)
+                } else if let note = part.note {
                     HStack(spacing: 5) {
                         if let color = part.mark { Circle().fill(color).frame(width: 7, height: 7) }
                         Text(note).font(Theme.text(14, .footnote))
@@ -169,6 +263,7 @@ private struct PartCard: View {
 private struct ProjectCard: View {
     let project: Part.Project
     let parts: [Part]
+    @Environment(AppState.self) private var state
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -187,9 +282,13 @@ private struct ProjectCard: View {
                     .font(Theme.text(16, .callout).weight(.semibold))
                     .foregroundStyle(Theme.ink)
                     .lineLimit(2)
-                Text(parts.count == 1 ? "1 part" : "\(parts.count) parts")
-                    .font(Theme.text(14, .footnote))
-                    .foregroundStyle(Theme.onStageMuted)
+                if let agent = state.working[project.id] {
+                    AtWork(agent: agent)
+                } else {
+                    Text(parts.count == 1 ? "1 part" : "\(parts.count) parts")
+                        .font(Theme.text(14, .footnote))
+                        .foregroundStyle(Theme.onStageMuted)
+                }
             }
         }
         .contentShape(.rect)

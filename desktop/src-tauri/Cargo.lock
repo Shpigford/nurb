@@ -2977,6 +2977,8 @@ dependencies = [
  "futures-lite",
  "futures-util",
  "libc",
+ "objc2",
+ "objc2-foundation",
  "qrcode",
  "rustls",
  "security-framework",
