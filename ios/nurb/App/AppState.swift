@@ -83,7 +83,7 @@ final class AppState {
     /// A model of its own for the demo, so nothing of the person's is near it. It connects
     /// to nothing, and what it shows was made and said for real and then copied here.
     static func demo() async -> AppState {
-        let state = AppState(saved: Saved(folder: Bundle.main.url(forResource: "Demo", withExtension: "bundle")!), reach: .demo)
+        let state = AppState(saved: Saved(folder: Bundle.main.url(forResource: "Demo", withExtension: "bundle")!, plain: true), reach: .demo)
         state.library = await state.saved.library()
         return state
     }

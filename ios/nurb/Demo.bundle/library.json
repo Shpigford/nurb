@@ -2,9 +2,9 @@
  "parts": [
   {
    "state": "built",
-   "glb": "glb.c1463c2076eb40acb9d76b01015e85c7.desk_headphone_hook.44f77f0aa0474d5fa23605b1345b4630",
-   "id": "f8d5a845a1d74ff28acbca306a84b9bd",
-   "pictureDark": "picture_dark.c1463c2076eb40acb9d76b01015e85c7.desk_headphone_hook.44f77f0aa0474d5fa23605b1345b4630",
+   "glb": "desk_headphone_hook.glb",
+   "id": "desk_headphone_hook",
+   "pictureDark": "desk_headphone_hook-dark.png",
    "revision": 4,
    "sizeMm": [
     62,
@@ -13,21 +13,21 @@
    ],
    "slug": "desk_headphone_hook",
    "project": {
-    "id": "c1463c2076eb40acb9d76b01015e85c7",
+    "id": "desk_headphone_hook",
     "name": "Quirky Gantry",
     "folder": false
    },
    "name": "Desk headphone hook",
-   "picture": "picture.c1463c2076eb40acb9d76b01015e85c7.desk_headphone_hook.44f77f0aa0474d5fa23605b1345b4630",
+   "picture": "desk_headphone_hook.png",
    "builtAt": "2026-12-03T19:55:57.646191+00:00",
    "checks": 0,
    "verdict": "pass"
   },
   {
    "state": "built",
-   "glb": "glb.03f45f28d8e745fcb44a1b5901c276cc.dog_name_tag.c1dc6867e16a4e98a584e42315cf08f4",
-   "id": "e931b15c9faf47abb9da619bf6bf2e42",
-   "pictureDark": "picture_dark.03f45f28d8e745fcb44a1b5901c276cc.dog_name_tag.c1dc6867e16a4e98a584e42315cf08f4",
+   "glb": "dog_name_tag.glb",
+   "id": "dog_name_tag",
+   "pictureDark": "dog_name_tag-dark.png",
    "revision": 7,
    "sizeMm": [
     45,
@@ -36,21 +36,21 @@
    ],
    "slug": "dog_name_tag",
    "project": {
-    "id": "03f45f28d8e745fcb44a1b5901c276cc",
+    "id": "dog_name_tag",
     "name": "Hasty First Layer",
     "folder": false
    },
    "name": "Dog name tag",
-   "picture": "picture.03f45f28d8e745fcb44a1b5901c276cc.dog_name_tag.c1dc6867e16a4e98a584e42315cf08f4",
+   "picture": "dog_name_tag.png",
    "builtAt": "2026-12-03T19:58:38.923259+00:00",
    "checks": 0,
    "verdict": "pass"
   },
   {
    "state": "built",
-   "glb": "glb.e6c09e086788480da87bc503e5c5a3de.desk_tray.3c059fed017348119e995158fff376d8",
-   "id": "04d216571d6545b4a857f0395e04f892",
-   "pictureDark": "picture_dark.e6c09e086788480da87bc503e5c5a3de.desk_tray.3c059fed017348119e995158fff376d8",
+   "glb": "desk_tray.glb",
+   "id": "desk_tray",
+   "pictureDark": "desk_tray-dark.png",
    "revision": 4,
    "sizeMm": [
     180,
@@ -59,12 +59,12 @@
    ],
    "slug": "desk_tray",
    "project": {
-    "id": "e6c09e086788480da87bc503e5c5a3de",
+    "id": "desk_tray",
     "name": "Cheeky Skirt",
     "folder": false
    },
    "name": "Desk tray",
-   "picture": "picture.e6c09e086788480da87bc503e5c5a3de.desk_tray.3c059fed017348119e995158fff376d8",
+   "picture": "desk_tray.png",
    "builtAt": "2026-12-03T19:53:52.773642+00:00",
    "checks": 0,
    "verdict": "pass"
