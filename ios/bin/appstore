@@ -127,11 +127,15 @@ def push():
     patch(app, contentRightsDeclaration="DOES_NOT_USE_THIRD_PARTY_CONTENT")
     review = {"notes": listing["review_notes"].strip(), "demoAccountRequired": False}
     detail = ask("GET", f"/v1/appStoreVersions/{version['id']}/appStoreReviewDetail")
-    if detail:
+    if detail and detail["attributes"]["contactPhone"]:
         patch(detail, **review)
+    elif detail:
+        # Apple takes no change to these without somebody to call, which is filled in by hand.
+        if detail["attributes"]["notes"] != review["notes"]:
+            print("  The review notes changed here and not there. Fill in the App Review contact, then push again.")
     else:
         ask("POST", "/v1/appStoreReviewDetails", {"type": "appStoreReviewDetails", "attributes": review, "relationships": {"appStoreVersion": to("appStoreVersions", version["id"])}})
-    print("  words, categories, age rating and review notes")
+    print("  words, categories and age rating")
     for kind, folder in PICTURES.items():
         pictures(words, kind, folder)
     if build := newest(app):

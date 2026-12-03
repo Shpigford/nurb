@@ -197,7 +197,7 @@ Paper, the nurb product design file, page "47 · Ready alerts and the handoff": 
 
 #### Evidence
 - A release Mac app and a Release build of the iOS app paired through `relay.nurb.app`, and an imported project showed up on the phone. An alert went from that Mac app through the deployed relay and Apple to the simulator's lock screen.
-- Build 1.0.0 (202612032007) is in TestFlight, valid, with the internal group "Team". The listing, seven pictures, the age rating and the review notes are in App Store Connect as a draft.
+- Build 1.0.0 (202612032052) is in TestFlight, valid, with the internal group "Team". The listing, seven pictures, the age rating and the review notes are in App Store Connect as a draft.
 - The privacy page was checked sentence by sentence against the relay's code and against the deployed Worker.
 - `ios/bin/e2e` passes from start to end, with a new section for the demo.
 - Suites: 931 engine, 171 Rust, 52 desktop, 293 shared UI, 107 workbench, 17 relay, 36 iOS. One engine test failed once in the parallel run, on a Mac busy with simulators, and passed three times alone. Nothing in the engine changed.
