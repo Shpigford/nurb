@@ -21,6 +21,17 @@ pub struct Phone {
     pub join: String,
     pub paired_at: u64,
     pub last_seen: u64,
+    /// Where an alert for it goes, once the person there asked for them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alerts: Option<Alerts>,
+}
+
+/// Apple's name for one app on one phone, and which of Apple's servers knows it. Kept
+/// here and not at the relay, which is handed it with each alert.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Alerts {
+    pub token: String,
+    pub env: String,
 }
 
 /// This computer's own identity.

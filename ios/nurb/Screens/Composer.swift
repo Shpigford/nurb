@@ -5,6 +5,8 @@ struct Composer: View {
     let placeholder: String
     @Binding var text: String
     @Binding var photos: [Photo]
+    /// Places on the part that go with the words.
+    var spots: Binding<[Spot]> = .constant([])
     var focus: FocusState<Bool>.Binding
     /// Stops the turn that is running. Nil when none is.
     var stop: (() -> Void)?
@@ -15,7 +17,7 @@ struct Composer: View {
 
     private var crowded: Bool { photos.count > Photo.most }
     private var empty: Bool { photos.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var open: Bool { focus.wrappedValue || !empty }
+    private var open: Bool { focus.wrappedValue || !empty || !spots.wrappedValue.isEmpty }
 
     var body: some View {
         // The field stays the same view in both, or opening it would close the keyboard.
@@ -30,6 +32,18 @@ struct Composer: View {
                 if crowded {
                     Text("Three photos at most. Take one out to send.").font(Theme.text(14, .footnote)).foregroundStyle(Theme.fail).padding(.horizontal, 6)
                 }
+            }
+            if !spots.wrappedValue.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(Array(spots.wrappedValue.enumerated()), id: \.element.id) { at, spot in
+                            SpotChip(number: at + 1) { spots.wrappedValue.removeAll { $0 == spot } }
+                        }
+                    }
+                    .padding(.horizontal, 6)
+                }
+                .scrollIndicators(.hidden)
+                .padding(.top, 6)
             }
             layout {
                 if !open { camera }
@@ -114,6 +128,46 @@ struct Composer: View {
                 if let photo = await Task.detached(operation: { Photo(picture) }).value { photos.append(photo) }
             }
         }
+    }
+}
+
+/// The number a place on the part has, there and in the message about it.
+struct SpotMark: View {
+    let number: Int
+    var side: CGFloat = 22
+
+    var body: some View {
+        Text("\(number)")
+            .font(.system(size: side * 0.6, weight: .bold))
+            .foregroundStyle(Theme.ground)
+            .frame(width: side, height: side)
+            .background(Theme.ink, in: .circle)
+    }
+}
+
+/// A place on the part that goes with a message.
+struct SpotChip: View {
+    let number: Int
+    var remove: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            SpotMark(number: number)
+            Text("This spot").font(Theme.text(15, .subheadline).weight(.semibold)).foregroundStyle(Theme.ink)
+            if let remove {
+                Button(action: remove) {
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.muted)
+                        .contentShape(.rect.inset(by: -16))
+                }
+                .accessibilityLabel("Remove spot \(number)")
+            }
+        }
+        .padding(.leading, 7)
+        .padding(.trailing, 12)
+        .frame(minHeight: 36)
+        .background(Theme.raised, in: .rect(cornerRadius: Theme.radius))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("spot-\(number)")
     }
 }
 

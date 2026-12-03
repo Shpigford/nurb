@@ -2,7 +2,7 @@
   "applinks": {
     "details": [
       {
-        "appIDs": ["W33JZPPPFN.dev.nurb.ios"],
+        "appIDs": ["W33JZPPPFN.app.nurb.ios"],
         "components": [{ "/": "/pair", "comment": "A code from nurb on a computer, to connect this phone to it" }]
       }
     ]

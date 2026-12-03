@@ -39,12 +39,16 @@ Text frames are between one side and the relay. They never carry anything betwee
 ```
 computer -> relay   {"t":"phones","allow":[{"join":"<hex H(joinToken)>","ttl":300}]}
                     {"t":"drop","conn":N}
-relay -> computer   {"t":"phones"}                         the list is in force
+                    {"t":"push","id":N,"token":"<hex>","env":"production|sandbox","kind":"…","ref":"<32 hex>"}
+relay -> computer   {"t":"phones","push":["production"]}   the list is in force
                     {"t":"open","conn":N,"join":"<hex>"}   {"t":"close","conn":N}
+                    {"t":"pushed","id":N,"status":200}
 relay -> phone      {"t":"host","up":true}
 ```
 
 `phones` replaces the whole list and closes sockets that are no longer on it, so a phone removed while the computer was offline is gone on the next connect. `ttl` is seconds, at most 600, and `null` for a paired phone. A code is shown only after the relay has answered the list that carries it.
+
+`push` in the answer says which kinds of app this relay can send an alert to, and is empty when it has no key from Apple. Alerts have a section of their own below.
 
 Binary frames are encrypted, and the relay only adds or removes the number it gave the phone's connection.
 
@@ -89,10 +93,15 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 | Operation | Arguments | Answer |
 |---|---|---|
 | `pair` | `proof`, `name` | `name` of the computer. Uses up the code |
-| `hello` | `proto`, `min`, `app`, `epoch`, `after` | `proto`, `min`, `app`, `name`, `epoch`, `seq`, `reset`, `ops`, `agent`, `working` |
-| `library.list` | none | `parts`, each with `id`, `name`, `slug`, `project`, `assembly`, `state`, `verdict`, `checks`, `size_mm`, `built_at`, `revision`, and the blobs `glb`, `picture`, `picture_dark` |
-| `part.get` | `part` | the same fields, and `findings` with `severity`, `label`, `message` |
+| `hello` | `proto`, `min`, `app`, `epoch`, `after` | `proto`, `min`, `app`, `name`, `epoch`, `seq`, `reset`, `ops`, `agent`, `working`, and in `alerts` the kinds of app an alert can reach |
+| `library.list` | none | `parts`, each with `id`, `name`, `slug`, `project`, `assembly`, `state`, `verdict`, `checks`, `size_mm`, `built_at`, `revision`, the blobs `glb`, `picture`, `picture_dark`, and `link` with the `url` of its public page and whether that is `current`, or null |
+| `part.get` | `part` | the same fields, `findings` with `severity`, `label`, `message`, and `slicer`, the app it opens in on the computer, or null |
+| `part.open` | `part` | `app`. Saves the 3MF to Downloads on the computer and opens it in that slicer |
+| `part.file` | `part` | `blob` and `name`, the same 3MF, to read with `blob.get` soon after |
+| `part.link` | `part` | `url`. Puts the part at its public page on nurb.app, which it gets if it has none |
+| `part.unlink` | `part` | empty, once the page is gone |
 | `blob.get` | `blob`, `offset` | one `0x02` piece |
+| `alerts.set` | `token`, `env` | empty. Where alerts for this phone go, or nowhere without a token |
 | `unpair` | none | empty, then the computer forgets the phone |
 | `chat.open` | `chat` | the conversation now, and a `chat` event each time it moves on, until another is opened |
 | `chat.close` | none | empty |
@@ -141,6 +150,23 @@ A photo is a JPEG of at most 10 MB, and a message has at most three. Its last pi
 
 `hello` carries `proto`, the version spoken, and `min`, the oldest still understood. A phone hides what is not in `ops`.
 
+## Alerts
+
+A phone is told how a turn ended when it wrote to that conversation, or looked at it while the turn ran, and is not looking now. Looking means it has the conversation open and said something in the last 30 seconds. An alert for a phone that seems to be looking is kept until it says something more, or has been quiet that long. Messages that wait in line are part of the same turn, so they end in one alert. A turn somebody stopped ends in none.
+
+The computer keeps each phone's push token and hands it to the relay with the alert. The relay signs the request to Apple, forgets the token, and answers with Apple's status. 410 means the token is no use any more, and the computer forgets it too. 501 means the relay has no key for that kind of app, and 429 that the room sent 100 that day or all rooms together used up theirs.
+
+The words are the relay's own, so neither it nor Apple learns anything about a part:
+
+```
+ready      a part was made or changed, and the checks did not fail it
+question   the agent cannot go on without an answer, or a size is missing
+reply      it answered, and there is no new part to look at
+failed     the turn did not finish
+```
+
+`ref` is the first 16 bytes of `H("nurb-alert-1" || id)`, in hex, where `id` is the part's id or the conversation's. The phone works out the same for every id it knows, so a tap finds the part with no computer in reach. Ids are random, so the relay cannot go back from one. It does see when two alerts are about the same thing, which is also how a later alert takes the place of an earlier one.
+
 ## What this does not do
 
-The relay sees addresses, times, sizes and which phone slot is connecting, and it can drop traffic. Someone who photographs a live code before its owner uses it can pair with it, and then shows up in the computer's list of phones. A phone or computer that is itself broken into is outside this.
+The relay sees addresses, times, sizes and which phone slot is connecting, and for an alert the push token and the kind. It can drop traffic. Someone who photographs a live code before its owner uses it can pair with it, and then shows up in the computer's list of phones. A phone or computer that is itself broken into is outside this.

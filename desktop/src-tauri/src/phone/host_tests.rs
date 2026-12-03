@@ -89,6 +89,18 @@ impl Desk for FakeDesk {
         self.posts.lock().unwrap().push((path, body));
         Box::pin(async { Ok(json!({})) })
     }
+    fn unlink(&self, part: &str) -> Later<Result<(), Trouble>> {
+        self.posts.lock().unwrap().push((format!("unlink {part}"), Value::Null));
+        Box::pin(async { Ok(()) })
+    }
+    fn export(&self, part: &str, values: Value) -> Later<Result<Vec<u8>, Trouble>> {
+        self.posts.lock().unwrap().push((format!("export {part}"), values));
+        Box::pin(async { Ok(vec![7; CHUNK + 1]) })
+    }
+    fn open(&self, name: String, file: Vec<u8>, app: &'static str) -> Later<Result<(), Trouble>> {
+        self.posts.lock().unwrap().push((format!("open {name} in {app}"), json!(file.len())));
+        Box::pin(async { Ok(()) })
+    }
     fn project(&self, id: &str) -> Arc<Project> {
         self.turns.project(id)
     }
@@ -562,4 +574,200 @@ async fn a_piece_nobody_asked_to_send_ends_the_connection() {
     let mut phone = paired(&mut computer, 1);
     let frame = phone.channel.as_mut().unwrap().seal(&Say::Chunk { id: 9, bytes: vec![1] }).unwrap().remove(0);
     assert_eq!(computer.line.frame(1, &frame, 0), [Put::Drop(1)]);
+}
+
+const TOKEN: &str = "abababababababababababababababababababababababababababababababab";
+
+const PART: &str = "33333333333333333333333333333333";
+
+/// The project this phone talks to, with one built part that has a link.
+fn project(computer: &Computer, more: Value) {
+    let mut messages = vec![
+        json!({ "id": MSG, "role": "user", "content": "a hook" }),
+        json!({ "id": "b", "role": "assistant", "payload": { "type": "build", "build": { "part_name": "hook" } } }),
+        json!({ "id": "later", "role": "user", "content": "thanks" }),
+    ];
+    messages.extend(more.as_array().unwrap().iter().cloned());
+    let part = json!({ "id": PART, "name": "hook", "title": null, "project_id": CHAT, "project_name": "hook", "folder": false,
+        "source": "x", "revision": 1, "overrides": { "width": 4.0 }, "share": { "url": "https://nurb.app/s/x", "current": true },
+        "build": { "status": "ok", "finished_at": "t", "findings": [], "stats": { "bbox": [1, 2, 3] }, "glb_url": "/glb/a/hook.glb?run=r1" } });
+    let mut reads = computer.desk.reads.lock().unwrap();
+    for (path, read) in [
+        ("/api/parts".to_string(), json!({ "parts": [part] })),
+        (format!("/api/projects/{CHAT}"), json!({ "parts": [part], "messages": messages, "printer": { "name": "bambu_a1" } })),
+        ("/api/printers?printer=bambu_a1".to_string(), json!({ "opener": { "name": "BambuStudio", "path": "/Applications/BambuStudio.app/Contents/MacOS/BambuStudio" } })),
+    ] {
+        reads.insert(path, read.to_string().into_bytes());
+    }
+}
+
+/// A phone that asked for alerts, with a message of its own being answered.
+async fn waiting_phone(computer: &mut Computer) -> TestPhone {
+    let mut phone = paired(computer, 1);
+    let said = phone.get(computer, "alerts.set", json!({ "token": TOKEN, "env": "sandbox" })).await;
+    assert_eq!(said["ok"], json!({}));
+    let said = phone.get(computer, "chat.send", sent("a hook")).await;
+    assert_eq!(said["ok"], json!({}));
+    until("the turn", || !computer.desk.agent.waiting.lock().unwrap().is_empty()).await;
+    phone
+}
+
+/// Ends the turn, and gives what goes out about it.
+async fn ended(computer: &mut Computer) -> Vec<Value> {
+    let done = computer.desk.agent.waiting.lock().unwrap().remove(0);
+    let _ = done.send(());
+    until("the turn", || !computer.desk.project(CHAT).busy()).await;
+    told(computer, News::Done { since: MSG.into(), part: None }).await
+}
+
+async fn told(computer: &mut Computer, news: News) -> Vec<Value> {
+    computer.phones.news(CHAT, news).await;
+    computer.line.alerts(now()).into_iter().map(|put| match put {
+        Put::Push(push) => serde_json::from_str(&push).unwrap(),
+        other => panic!("{other:?}"),
+    }).collect()
+}
+
+#[tokio::test]
+async fn a_phone_that_looked_away_is_told_once_and_nothing_about_the_part_is_in_it() {
+    let mut computer = Computer::new();
+    project(&computer, json!([]));
+    waiting_phone(&mut computer).await;
+    let pushes = ended(&mut computer).await;
+    assert_eq!(pushes, [json!({ "t": "push", "id": 1, "token": TOKEN, "env": "sandbox", "kind": "ready", "ref": ops::alert_ref(PART) })]);
+    assert!(!pushes[0].to_string().contains("hook") && !pushes[0].to_string().contains(PART));
+    assert!(told(&mut computer, News::Done { since: MSG.into(), part: None }).await.is_empty(), "nobody waits for the next one");
+}
+
+#[tokio::test]
+async fn a_phone_that_shows_the_conversation_is_not_told_and_one_that_went_quiet_is() {
+    let mut computer = Computer::new();
+    project(&computer, json!([]));
+    let mut phone = waiting_phone(&mut computer).await;
+    let at = now();
+    assert!(phone.greet(&mut computer, at));
+    let out = phone.send(&mut computer, "chat.open", json!({ "chat": CHAT }), at);
+    phone.hear(&out[0]);
+    assert!(ended(&mut computer).await.is_empty());
+    // It says something, so it saw the end, and leaving later brings no alert.
+    phone.send(&mut computer, "hello", json!({ "proto": 1 }), at + 1);
+    computer.finish().await;
+    assert!(computer.line.alerts(at + 2 * LOOKING_MS).is_empty());
+    // The same, with a phone that lost its network: nothing closes, and nothing is heard.
+    let id = computer.phones.state().phones[0].id.clone();
+    computer.phones.await_end(&id, CHAT);
+    computer.phones.news(CHAT, News::Failed { since: MSG.into(), part: None }).await;
+    assert!(computer.line.alerts(at + 2).is_empty());
+    assert_eq!(computer.line.alerts(at + 1 + LOOKING_MS).len(), 1);
+    // One that only watched a turn from the computer is waiting too, once it went quiet.
+    computer.desk.project(CHAT).send(Message { id: "d".into(), text: "from the desk".into(), files: vec![], agent: "codex".into(),
+        new_part: false, whole_project: false, on_stage: None, from: None });
+    computer.line.sweep(at + 2);
+    assert!(computer.phones.inner().waiting.is_empty());
+    computer.line.sweep(at + 1 + LOOKING_MS);
+    assert!(computer.phones.inner().waiting.contains(&(id, CHAT.to_string())));
+}
+
+#[tokio::test]
+async fn an_alert_that_a_dead_socket_took_is_sent_on_the_next_one() {
+    let mut computer = Computer::new();
+    project(&computer, json!([]));
+    waiting_phone(&mut computer).await;
+    let first = ended(&mut computer).await;
+    let (tx, _answers) = mpsc::unbounded_channel();
+    computer.line = Line::new(computer.phones.clone(), computer.phones.identity().unwrap(), tx);
+    let Put::Push(again) = &computer.line.alerts(now())[0] else { panic!() };
+    assert_eq!(serde_json::from_str::<Value>(again).unwrap()["ref"], first[0]["ref"]);
+    computer.line.pushed(1, 200);
+    let (tx, _answers) = mpsc::unbounded_channel();
+    computer.line = Line::new(computer.phones.clone(), computer.phones.identity().unwrap(), tx);
+    assert!(computer.line.alerts(now()).is_empty());
+    // A turn somebody stopped tells nobody, and nobody waits for the next one either.
+    computer.phones.await_end(&computer.phones.state().phones[0].id, CHAT);
+    computer.phones.news(CHAT, News::Stopped).await;
+    assert!(told(&mut computer, News::Asked).await.is_empty());
+}
+
+#[tokio::test]
+async fn looking_at_a_turn_and_then_away_is_enough_to_be_told() {
+    let mut computer = Computer::new();
+    project(&computer, json!([]));
+    let mut phone = paired(&mut computer, 1);
+    phone.get(&mut computer, "alerts.set", json!({ "token": TOKEN, "env": "sandbox" })).await;
+    computer.desk.project(CHAT).send(Message { id: "d".into(), text: "from the desk".into(), files: vec![], agent: "codex".into(),
+        new_part: false, whole_project: false, on_stage: None, from: None });
+    until("the turn", || !computer.desk.agent.waiting.lock().unwrap().is_empty()).await;
+    assert!(told(&mut computer, News::Asked).await.is_empty(), "it never looked");
+    phone.send(&mut computer, "chat.open", json!({ "chat": CHAT }), now());
+    computer.line.close(1);
+    assert_eq!(told(&mut computer, News::Asked).await[0]["kind"], "question");
+    assert_eq!(ended(&mut computer).await[0]["kind"], "ready");
+}
+
+#[tokio::test]
+async fn an_alert_says_what_happened_and_one_apple_refuses_for_good_is_the_last() {
+    let mut computer = Computer::new();
+    project(&computer, json!([{ "id": "q", "payload": { "type": "ask", "ask": { "state": "open" } } }]));
+    waiting_phone(&mut computer).await;
+    assert_eq!(ended(&mut computer).await[0]["kind"], "question", "a size is missing");
+    let id = computer.phones.state().phones[0].id.clone();
+    let mut kinds = Vec::new();
+    for (asks, news) in [
+        (json!([]), News::Done { since: "later".into(), part: None }),
+        (json!([]), News::Failed { since: MSG.into(), part: None }),
+    ] {
+        project(&computer, asks);
+        computer.phones.await_end(&id, CHAT);
+        kinds.push(told(&mut computer, news).await[0]["kind"].clone());
+    }
+    assert_eq!(kinds, ["reply", "failed"]);
+    computer.line.pushed(3, 410);
+    computer.phones.await_end(&id, CHAT);
+    assert!(told(&mut computer, News::Asked).await.is_empty());
+    assert!(Book::load(&computer.dir).phones[0].alerts.is_none());
+}
+
+#[tokio::test]
+async fn alerts_wait_for_the_relay_and_not_for_a_phone_that_came_to_look() {
+    let mut computer = Computer::new();
+    project(&computer, json!([]));
+    let mut phone = waiting_phone(&mut computer).await;
+    computer.phones.news(CHAT, News::Failed { since: MSG.into(), part: None }).await;
+    phone.get(&mut computer, "chat.open", json!({ "chat": CHAT })).await;
+    phone.get(&mut computer, "chat.close", json!({})).await;
+    assert!(computer.line.alerts(now()).is_empty());
+    let said = phone.get(&mut computer, "alerts.set", json!({ "token": "../x", "env": "sandbox" })).await;
+    assert_eq!(said["err"]["code"], "bad_request");
+    phone.get(&mut computer, "alerts.set", json!({})).await;
+    assert!(told(&mut computer, News::Asked).await.is_empty(), "turned off");
+}
+
+#[tokio::test]
+async fn a_part_is_handed_over_as_it_was_built() {
+    let mut computer = Computer::new();
+    project(&computer, json!([]));
+    let mut phone = paired(&mut computer, 1);
+    let about = json!({ "part": PART });
+    let detail = phone.get(&mut computer, "part.get", about.clone()).await;
+    assert_eq!((&detail["ok"]["slicer"], &detail["ok"]["link"]["url"]), (&json!("Bambu Studio"), &json!("https://nurb.app/s/x")));
+    assert_eq!(phone.get(&mut computer, "part.open", about.clone()).await["ok"]["app"], "Bambu Studio");
+    let file = phone.get(&mut computer, "part.file", about.clone()).await["ok"].clone();
+    assert_eq!(file["name"], "hook.3mf");
+    phone.send(&mut computer, "blob.get", json!({ "blob": file["blob"], "offset": CHUNK }), 0);
+    let out = computer.finish().await;
+    let Put::Frame(_, frame) = &out[0] else { panic!() };
+    assert_eq!(heard(phone.channel.as_mut().unwrap(), frame).1[4..], [7]);
+    phone.get(&mut computer, "part.link", about.clone()).await;
+    phone.get(&mut computer, "part.unlink", about).await;
+    let values = json!({ "width": 4.0 });
+    let posts = computer.desk.posts.lock().unwrap().clone();
+    assert_eq!(posts, [
+        (format!("export {PART}"), values.clone()),
+        ("open hook.3mf in BambuStudio".to_string(), json!(CHUNK + 1)),
+        (format!("export {PART}"), values.clone()),
+        (format!("/api/parts/{PART}/share"), json!({ "values": values })),
+        (format!("unlink {PART}"), Value::Null),
+    ]);
+    let said = phone.get(&mut computer, "part.open", json!({ "part": "../../etc" })).await;
+    assert_eq!(said["err"]["code"], "bad_request");
 }

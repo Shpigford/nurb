@@ -18,6 +18,11 @@ struct PartScreen: View {
     @State private var placed = false
     @State private var text = ""
     @State private var photos: [Photo] = []
+    @State private var spots: [Spot] = []
+    /// The next tap on the part is a place to talk about.
+    @State private var pointing = false
+    @State private var handoff = Handoff()
+    @State private var slicer: String?
     @State private var place = Resting.split
     /// Where the panel was before the keyboard came up.
     @State private var before: Resting?
@@ -81,6 +86,7 @@ struct PartScreen: View {
             if let sized { answer(sized.ask, sized.given) } else if let message = resending { state.sendAgain(message, to: agent) } else { send(to: agent) }
             (resending, sized) = (nil, nil)
         }
+        .sheet(item: $handoff.file) { ShareSheet(file: $0).presentationDetents([.medium, .large]).presentationBackground(Theme.ground) }
         .fullScreenCover(isPresented: $taking) { CameraScreen(photos: $photos) }
     }
 
@@ -127,11 +133,15 @@ struct PartScreen: View {
             }
         }
         .toolbar {
+            if let part, part.glb != nil, state.ops.contains("part.file") {
+                ToolbarItem(placement: .topBarTrailing) { ShareMenu(part: part, slicer: slicer, handoff: handoff, open: openInSlicer) }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Show the whole part", systemImage: "viewfinder") { placed = false }
                     .disabled(shape == nil)
             }
         }
+        .onChange(of: part?.glb) { handoff.forget() }
         .task(id: "\(part?.glb ?? "") \(state.reach)") { await load() }
         .task(id: "\(part?.id ?? "") \(part?.glb ?? "") \(part?.builtAt ?? "") \(part?.checks ?? 0) \(state.reach == .connected)") { await check() }
     }
@@ -141,7 +151,11 @@ struct PartScreen: View {
     private var stage: some View {
         ZStack {
             if let shape {
-                Stage(shape: shape.shape, blob: shape.blob, name: part?.name ?? "The part", orbit: $orbit, placed: $placed)
+                Stage(shape: shape.shape, blob: shape.blob, name: part?.name ?? "The part", orbit: $orbit, placed: $placed, spots: spots, pointing: pointing) { spot in
+                    guard agent != nil else { return }
+                    if !spots.contains(spot) { spots.append(spot) }
+                    (pointing, checking, writing) = (false, false, true)
+                }
                     // A build under way dims the shape it is about to replace.
                     .opacity(part?.state == .building ? 0.45 : 1)
             } else if let problem {
@@ -162,6 +176,27 @@ struct PartScreen: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .bottomTrailing) {
+            if shape != nil, agent != nil, beside || (!writing && !measuring) { pointer }
+        }
+    }
+
+    /// Touching and holding the part does the same, and nobody would guess that.
+    private var pointer: some View {
+        Button { pointing.toggle() } label: {
+            Label(pointing ? "Tap a spot on the part" : "Point at a spot", systemImage: "scope")
+                .font(Theme.text(15, .subheadline).weight(.semibold))
+                .foregroundStyle(pointing ? Theme.ground : Theme.ink)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .background(pointing ? Theme.ink : Theme.ground.opacity(0.85), in: .capsule)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(pointing ? "Stops pointing" : "Then tap the part where you mean")
+        .accessibilityIdentifier("point")
+        .padding(.trailing, beside ? 20 : 16)
+        .padding(.bottom, beside ? 20 : 12)
     }
 
     // MARK: The conversation
@@ -169,7 +204,8 @@ struct PartScreen: View {
     private func tall(in space: CGFloat) -> CGFloat {
         let least = min(head + foot, space)
         // The number pad takes more than a third, and the question has to stay in view over it.
-        let talk = measuring ? space : max(space - 104, least)
+        // A spot is worth seeing while it is written about, and a thin strip hides it.
+        let talk = measuring ? space : max(space - (spots.isEmpty ? 104 : 230), least)
         // A question without its words is no use, so a size card gets the room it needs.
         let split = needed > 0 ? min(max(space * 0.56, least + card + 32), talk) : max(space * 0.56, least)
         let heights: [Resting: CGFloat] = [.look: least, .split: split, .talk: talk]
@@ -194,6 +230,7 @@ struct PartScreen: View {
             VStack(spacing: 0) {
                 if !beside { grabber }
                 if !(measuring && beside && short) { header }
+                if !writing, !measuring { under }
             }
             .contentShape(.rect)
             .gesture(pull, isEnabled: !beside)
@@ -224,7 +261,7 @@ struct PartScreen: View {
                     }
                     Composer(
                         placeholder: busy ? "Add something for \(agentName)" : part == nil || part?.state == .draft ? "Say more about it" : "Ask for a change",
-                        text: $text, photos: $photos, focus: $writing, stop: conversation?.busy == true ? { state.stop(chat) } : nil, taking: $taking, send: submit)
+                        text: $text, photos: $photos, spots: $spots, focus: $writing, stop: conversation?.busy == true ? { state.stop(chat) } : nil, taking: $taking, send: submit)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -281,7 +318,7 @@ struct PartScreen: View {
                             .accessibilityIdentifier("headline")
                     }
                     if busy, part?.glb == nil {
-                        Text("It can take several minutes. You can close nurb.")
+                        Text(state.alerting ? "You can close nurb. Your \(UIDevice.current.model) tells you when it's ready." : "It can take several minutes. You can close nurb.")
                             .font(Theme.text(15, .subheadline))
                             .foregroundStyle(Theme.inkSoft)
                             .multilineTextAlignment(.leading)
@@ -319,18 +356,46 @@ struct PartScreen: View {
         .accessibilityIdentifier("checks")
     }
 
+    /// The one thing to do next: hear when it is ready, or take it to the slicer.
+    @ViewBuilder private var under: some View {
+        let offer = busy && state.alertable && Alerts.shared.answer == .unasked && Alerts.shared.token != nil
+        let ready = !busy && needed == 0 && part?.state == .built && part?.verdict != .fail && state.reach == .connected
+        Group {
+            if offer {
+                TellMe()
+            } else if (ready && slicer != nil) || handoff.now != .idle {
+                HandoffRow(handoff: handoff, slicer: ready ? slicer : nil, computer: state.computer?.name ?? "your computer", open: openInSlicer)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 14)
+    }
+
+    private func openInSlicer() {
+        guard let part, let slicer else { return }
+        let computer = state.computer?.name ?? "your computer"
+        handoff.run("Opening in \(slicer)") {
+            _ = try await state.openOnComputer(part)
+            return "Open on \(computer). Start the print from there."
+        }
+    }
+
     // MARK: Writing
 
     private func submit() {
         guard let agent else { return }
         (resending, sized) = (nil, nil)
-        if state.mayAsk(agent) { send(to: agent) } else { asking = agent }
+        guard !state.mayAsk(agent) else { return send(to: agent) }
+        // A field that has the keyboard gets it back when the sheet goes, after the sending.
+        writing = false
+        asking = agent
     }
 
     /// To the agent the person said yes to, which the computer may have changed since.
     private func send(to agent: Agent) {
-        state.send(text.trimmingCharacters(in: .whitespacesAndNewlines), photos: photos, to: agent, chat: chat, part: part)
-        (text, photos, checking, writing) = ("", [], false, false)
+        state.send(Spot.join(spots, text.trimmingCharacters(in: .whitespacesAndNewlines)), photos: photos, to: agent, chat: chat, part: part)
+        (text, photos, spots, checking, writing) = ("", [], [], false, false)
     }
 
     private func again(_ message: Outgoing) {
@@ -368,7 +433,9 @@ struct PartScreen: View {
         Task {
             guard let message = await state.take(message) else { return }
             photos = message.photos.compactMap(state.outbox.photo) + photos
-            text = [message.text, text].filter { !$0.isEmpty }.joined(separator: "\n")
+            let (back, words) = Spot.split(message.text)
+            spots = back + spots.filter { !back.contains($0) }
+            text = [words, text].filter { !$0.isEmpty }.joined(separator: "\n")
             state.outbox.remove(message.id)
             writing = true
         }
@@ -398,8 +465,8 @@ struct PartScreen: View {
     private func check() async {
         guard let part else { return }
         if part.checks == 0 { findings = [] }
-        guard part.checks > 0, let detail = try? await state.detail(of: part), !Task.isCancelled else { return }
-        findings = detail.findings
+        guard part.state == .built || part.checks > 0, let detail = try? await state.detail(of: part), !Task.isCancelled else { return }
+        (findings, slicer) = (detail.findings, state.ops.contains("part.open") ? detail.slicer : nil)
     }
 }
 

@@ -1,0 +1,103 @@
+import CryptoKit
+import UIKit
+import UserNotifications
+
+/// Alerts for a part nobody is looking at. The computer says when, the relay hands it to
+/// Apple in words that name nothing, and what it is about is worked out here.
+@MainActor @Observable
+final class Alerts: NSObject {
+    static let shared = Alerts()
+
+    enum Answer { case unasked, yes, no }
+
+    /// Which of Apple's two servers knows this app. A build from Xcode is on the other one.
+    #if DEBUG
+        nonisolated static let env = "sandbox"
+    #else
+        nonisolated static let env = "production"
+    #endif
+
+    /// What the person said. Nil until iOS was asked.
+    private(set) var answer: Answer?
+    /// What Apple calls this app on this phone.
+    private(set) var token: String? { didSet { if token != oldValue { changed() } } }
+    /// What a tapped alert is about, until the screen it leads to is open.
+    var tapped: String?
+
+    @ObservationIgnored var changed: () -> Void = {}
+    /// Whether the screen shows what an alert is about.
+    @ObservationIgnored var shows: (String) -> Bool = { _ in false }
+
+    /// What an alert calls a part or a conversation. The computer works out the same.
+    nonisolated static func ref(_ id: String) -> String {
+        SHA256.hash(data: Data("nurb-alert-1\(id)".utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Reads what iOS allows. The person can change it in Settings at any time.
+    func refresh() async {
+        let was = answer
+        switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
+        case .notDetermined: answer = .unasked
+        case .denied: answer = .no
+        default: answer = .yes
+        }
+        if answer != was { changed() }
+        // Every time, because Apple may have changed it. Before the person is asked too, so
+        // a build that can't have alerts never offers one.
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+
+    /// Takes back what Apple calls this phone, so a computer it left can't reach it.
+    func leave() {
+        UIApplication.shared.unregisterForRemoteNotifications()
+        token = nil
+    }
+
+    func ask() async {
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+        await refresh()
+    }
+
+    func registered(_ token: Data) {
+        self.token = token.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Takes away the alerts about something that is on the screen now.
+    func clear(_ refs: Set<String>) {
+        Task {
+            let center = UNUserNotificationCenter.current()
+            let old = await center.deliveredNotifications().filter { refs.contains($0.request.content.userInfo["ref"] as? String ?? "") }
+            center.removeDeliveredNotifications(withIdentifiers: old.map(\.request.identifier))
+        }
+    }
+}
+
+// Not the async versions: those finish on another thread, and UIKit ends the app for it.
+extension Alerts: @preconcurrency UNUserNotificationCenterDelegate {
+    func userNotificationCenter(
+        _: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        done(shows(notification.request.content.userInfo["ref"] as? String ?? "") ? [] : [.banner, .sound])
+    }
+
+    func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
+        tapped = response.notification.request.content.userInfo["ref"] as? String
+        done()
+    }
+}
+
+/// iOS gives an app its name for alerts, and the alert that opened it, only here.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_: UIApplication, didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        UNUserNotificationCenter.current().delegate = Alerts.shared
+        return true
+    }
+
+    func application(_: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
+        Alerts.shared.registered(token)
+    }
+
+    func application(_: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        NSLog("NURB alerts are not available: %@", error.localizedDescription)
+    }
+}

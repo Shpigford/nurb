@@ -142,6 +142,7 @@ async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> 
                         let conn = said["conn"].as_u64().and_then(|conn| u32::try_from(conn).ok());
                         match (said["t"].as_str(), conn) {
                             (Some("phones"), _) => {
+                                phones.reaches(&said["push"]);
                                 phones.set_link(Link::Online);
                                 if let Some(offer) = unheard.pop_front().flatten() {
                                     phones.ready(&offer);
@@ -163,6 +164,10 @@ async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> 
                                 }
                             }
                             (Some("close"), Some(conn)) => line.close(conn),
+                            (Some("pushed"), _) => {
+                                let id = said["id"].as_u64().and_then(|id| u32::try_from(id).ok()).unwrap_or(0);
+                                line.pushed(id, said["status"].as_u64().unwrap_or(0));
+                            }
                             _ => {}
                         }
                         Vec::new()
@@ -182,6 +187,7 @@ async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> 
             Some(out) = answered.recv() => line.out(out),
             Some(()) = changed.recv() => line.changed(),
             () = phones.stirred() => line.changed(),
+            () = phones.alerted() => line.alerts(now()),
             _ = &mut watching => return End::Lost,
             _ = lists.changed() => {
                 let (list, offer) = phones.allowed(now());
@@ -207,7 +213,9 @@ async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> 
                         return End::Lost;
                     }
                 }
-                line.sweep(at)
+                let mut out = line.sweep(at);
+                out.extend(line.alerts(at));
+                out
             }
         };
         if !send(&mut socket, out).await {
@@ -221,6 +229,7 @@ async fn send(socket: &mut Socket, out: Vec<Put>) -> bool {
         let message = match item {
             Put::Frame(conn, frame) => Message::binary([conn.to_be_bytes().as_slice(), &frame].concat()),
             Put::Drop(conn) => Message::text(json!({ "t": "drop", "conn": conn }).to_string()),
+            Put::Push(push) => Message::text(push),
         };
         if !put(socket, message).await {
             return false;

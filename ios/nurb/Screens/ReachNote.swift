@@ -84,6 +84,23 @@ struct ComputerSheet: View {
                 .lineSpacing(3)
                 .foregroundStyle(Theme.muted)
                 .padding(.top, 10)
+            if state.alertable, Alerts.shared.answer == .no {
+                HStack(spacing: 12) {
+                    Text("Alerts are off, so nothing tells you when a part is ready.")
+                        .font(Theme.text(15, .subheadline))
+                        .lineSpacing(3)
+                        .foregroundStyle(Theme.inkSoft)
+                    Spacer(minLength: 0)
+                    Button("Open Settings") {
+                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                    .font(Theme.text(15, .subheadline).weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .buttonStyle(Roomy())
+                }
+                .padding(.top, 14)
+                .accessibilityIdentifier("alerts-off")
+            }
             Spacer(minLength: 20)
             Button("Connect a different computer") {
                 dismiss()
@@ -98,7 +115,7 @@ struct ComputerSheet: View {
         }
         .font(Theme.text())
         .padding(24)
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
         .presentationBackground(Theme.ground)
         .confirmationDialog("Disconnect from \(name)?", isPresented: $asking, titleVisibility: .visible) {
             Button("Disconnect", role: .destructive) {

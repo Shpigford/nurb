@@ -176,7 +176,7 @@ struct CameraScreen: View {
 private final class Shooter: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {
     let session = AVCaptureSession()
     private let output = AVCapturePhotoOutput()
-    private let queue = DispatchQueue(label: "dev.nurb.camera")
+    private let queue = DispatchQueue(label: "app.nurb.camera")
     private var waiting: CheckedContinuation<Data?, Never>?
     private var turning: AVCaptureDevice.RotationCoordinator?
 

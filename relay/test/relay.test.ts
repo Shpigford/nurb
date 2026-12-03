@@ -1,8 +1,8 @@
 import { env, exports } from "cloudflare:workers";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { Env, Room } from "../src/index";
-import { DAY_BYTES } from "../src/limits";
+import { DAY_BYTES, ROOM_PUSHES } from "../src/limits";
 
 const relay = (exports as unknown as { default: Fetcher }).default;
 const rooms = (env as unknown as Env).ROOM;
@@ -67,7 +67,7 @@ async function host(token = newToken()) {
 async function allow(h: Awaited<ReturnType<typeof host>>, ...joins: [string, number | null][]) {
   const list = await Promise.all(joins.map(async ([join, ttl]) => ({ join: await hash(join), ttl })));
   h.peer.socket.send(JSON.stringify({ t: "phones", allow: list }));
-  expect(await h.peer.control()).toEqual({ t: "phones" });
+  expect(await h.peer.control()).toEqual({ t: "phones", push: ["sandbox"] });
 }
 const knock = (room: string, join: string) => open("/v1/phone", join, { "X-Nurb-Room": room });
 async function paired() {
@@ -204,4 +204,89 @@ it("forgets a room nobody has used, and stores only the allow list and the count
   expect(await phone.control()).toEqual({ t: "host", up: false });
   expect(await runDurableObjectAlarm(stub)).toBe(true);
   expect(await keys()).toEqual([]);
+});
+
+const apns = { status: 200, body: "", asked: [] as { url: string; headers: Headers; body: any }[] };
+const realFetch = globalThis.fetch;
+afterEach(() => vi.unstubAllGlobals());
+/** Apple, as far as the relay can tell. */
+function apple(status = 200, body = "") {
+  Object.assign(apns, { status, body, asked: [] });
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (!String(url).includes("push.apple.com")) return realFetch(url, init);
+    apns.asked.push({ url, headers: new Headers(init.headers), body: JSON.parse(init.body as string) });
+    return new Response(apns.body || null, { status: apns.status });
+  });
+}
+const token = "ab".repeat(32);
+const ref = "0123456789abcdef".repeat(2);
+const push = (more: object = {}) => JSON.stringify({ t: "push", id: 1, token, env: "sandbox", kind: "ready", ref, ...more });
+
+it("sends an alert in its own words, signed once for every room", async () => {
+  apple();
+  const [a, b] = [await host(), await host()];
+  for (const [at, h] of [a, b].entries()) {
+    h.peer.socket.send(push({ id: at, part: "Coat hook", title: "Coat hook" }));
+  }
+  expect(await a.peer.control()).toEqual({ t: "pushed", id: 0, status: 200 });
+  expect(await b.peer.control()).toEqual({ t: "pushed", id: 1, status: 200 });
+  const [first, second] = apns.asked;
+  expect(first.url).toBe(`https://api.sandbox.push.apple.com/3/device/${token}`);
+  expect(first.body).toEqual({ aps: { alert: { title: "Your part is ready", body: "Open nurb to look at it." }, sound: "default" }, ref });
+  expect(Object.fromEntries(first.headers)).toMatchObject({ "apns-topic": "app.nurb.ios", "apns-push-type": "alert", "apns-collapse-id": ref });
+  expect(second.headers.get("authorization")).toBe(first.headers.get("authorization"));
+  const [head, claims, signature] = first.headers.get("authorization")!.slice(7).split(".");
+  const read = (text: string) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  expect(JSON.parse(new TextDecoder().decode(read(head)))).toEqual({ alg: "ES256", kid: "TESTKEYID0" });
+  expect(JSON.parse(new TextDecoder().decode(read(claims))).iss).toBe("TESTTEAM00");
+  const key = await crypto.subtle.importKey("spki", read((env as unknown as { TEST_PUBLIC: string }).TEST_PUBLIC), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+  const signed = new TextEncoder().encode(`${head}.${claims}`);
+  expect(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, read(signature), signed)).toBe(true);
+});
+
+it("says when a token is no use, and when there is no key for that kind of app", async () => {
+  const h = await host();
+  apple(400, '{"reason":"BadDeviceToken"}');
+  h.peer.socket.send(push());
+  expect(await h.peer.control()).toMatchObject({ status: 410 });
+  h.peer.socket.send(push({ env: "production" }));
+  expect(await h.peer.control()).toMatchObject({ status: 501 });
+  expect(apns.asked).toHaveLength(1);
+  // A signature Apple will not take is made again, once.
+  apple(403, '{"reason":"ExpiredProviderToken"}');
+  h.peer.socket.send(push());
+  expect(await h.peer.control()).toMatchObject({ status: 403 });
+  const [old, made] = apns.asked.map((asked) => asked.headers.get("authorization"));
+  expect(apns.asked).toHaveLength(2);
+  expect(made).not.toBe(old);
+});
+
+it("keeps frames moving while Apple takes its time, and stops a room that alerts all day", async () => {
+  const { h, phone, conn } = await paired();
+  vi.stubGlobal("fetch", async () => (await new Promise((done) => setTimeout(done, 300)), new Response(null)));
+  h.peer.socket.send(push());
+  h.peer.socket.send(framed(conn, 3));
+  expect([...(await phone.binary())]).toEqual([3]);
+  expect(h.peer.heard).toHaveLength(0);
+  expect(await h.peer.control()).toMatchObject({ t: "pushed", status: 200 });
+  apple();
+  await runInDurableObject(rooms.getByName(h.room), (room: Room) => {
+    (room as unknown as { used: { pushes: number } }).used.pushes = ROOM_PUSHES;
+  });
+  h.peer.socket.send(push());
+  expect(await h.peer.control()).toMatchObject({ status: 429 });
+  expect(apns.asked).toHaveLength(0);
+});
+
+it("ends a computer that asks for an alert in other words, and a phone that asks for any", async () => {
+  apple();
+  for (const bad of [{ kind: "Coat hook" }, { kind: "toString" }, { token: "../../x" }, { ref: "Coat hook" }, { env: "x" }]) {
+    const h = await host();
+    h.peer.socket.send(push(bad));
+    expect(await h.peer.ending()).toBe(1008);
+  }
+  const { phone } = await paired();
+  phone.socket.send(push());
+  expect(await phone.ending()).toBe(1008);
+  expect(apns.asked).toHaveLength(0);
 });

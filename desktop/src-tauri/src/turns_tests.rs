@@ -28,6 +28,7 @@ struct Fake {
     answer: Mutex<Value>,
     slow_prose: Mutex<Option<Duration>>,
     activity: Mutex<Vec<Activity>>,
+    news: Mutex<Vec<News>>,
     title: Mutex<Option<String>>,
     bad_file: Mutex<Option<String>>,
     /// What an answered size gives to tell the agent.
@@ -112,6 +113,9 @@ impl Host for FakeHost {
     }
     fn activity(&self, activity: Activity) {
         self.0.activity.lock().unwrap().push(activity);
+    }
+    fn news(&self, _: &str, news: News) {
+        self.0.news.lock().unwrap().push(news);
     }
 }
 
@@ -870,4 +874,40 @@ async fn the_agent_hears_of_the_sizes_when_the_last_one_is_answered() {
 /// Idle again, once something has started.
 async fn idle_after(project: &Project) {
     until("a turn came and went", || (project.live().turns > 0 && project.live().status.phase == Phase::Idle).then_some(())).await
+}
+
+#[tokio::test]
+async fn what_became_of_a_turn_is_said_once_and_a_stop_is_not_news() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    // Two messages and one part are one thing to tell.
+    let one = said("a hook", "codex");
+    project.send(one.clone());
+    let first = fake.next().await;
+    project.send(said("thanks", "codex"));
+    fake.say(ChatEvent::PermissionRequest { id: 7, title: "Run it".into(), options: Vec::new() });
+    first.done.send(Ok("end_turn".into())).unwrap();
+    fake.next().await.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    let two = Message { on_stage: Some("hook".into()), ..said("how tall is it", "codex") };
+    project.send(two.clone());
+    fake.next().await.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    let three = said("taller", "codex");
+    project.send(three.clone());
+    fake.next().await.done.send(Err("You have hit your limit.".into())).unwrap();
+    idle(&project).await;
+    project.send(said("wider", "codex"));
+    let stopped = fake.next().await;
+    project.stop();
+    stopped.done.send(Ok("cancelled".into())).unwrap();
+    idle(&project).await;
+    until("the news", || (fake.news.lock().unwrap().len() >= 5).then_some(())).await;
+    assert_eq!(*fake.news.lock().unwrap(), [
+        News::Asked,
+        News::Done { since: one.id, part: None },
+        News::Done { since: two.id, part: two.on_stage },
+        News::Failed { since: three.id, part: None },
+        News::Stopped,
+    ]);
 }

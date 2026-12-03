@@ -6,13 +6,16 @@
 
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
+use super::book::{hex, Alerts};
 use super::channel::{Say, CHUNK};
 
 pub const PROTO: u32 = 1;
-pub const OPS: [&str; 17] = [
+pub const OPS: [&str; 22] = [
     "pair", "hello", "library.list", "part.get", "blob.get", "unpair", "chat.open", "chat.close", "chat.history",
     "chat.send", "chat.stop", "chat.answer", "chat.unsend", "chat.retry", "chat.size", "photo.begin", "photo.put",
+    "alerts.set", "part.open", "part.file", "part.link", "part.unlink",
 ];
 
 #[derive(Debug, Deserialize, PartialEq)]
@@ -65,6 +68,44 @@ pub enum Op {
     Begin { photo: Id, size: usize, sha256: String },
     #[serde(rename = "photo.put")]
     Put { photo: Id, offset: usize },
+    #[serde(rename = "alerts.set")]
+    Alerts {
+        /// None when the person turned them off.
+        #[serde(default)]
+        token: Option<String>,
+        #[serde(default)]
+        env: String,
+    },
+    #[serde(rename = "part.open")]
+    OpenPart { part: Id },
+    #[serde(rename = "part.file")]
+    File { part: Id },
+    #[serde(rename = "part.link")]
+    Link { part: Id },
+    #[serde(rename = "part.unlink")]
+    Unlink { part: Id },
+}
+
+/// Where alerts go, when it is something Apple could have given out.
+pub fn alerts(token: String, env: String) -> Option<Alerts> {
+    let plain = (64..=200).contains(&token.len()) && token.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    (plain && matches!(env.as_str(), "production" | "sandbox")).then_some(Alerts { token, env })
+}
+
+/// What an alert calls a part or a conversation. The phone knows their ids and works out
+/// the same, with no computer in reach; nobody who does not know them can.
+pub fn alert_ref(id: &str) -> String {
+    hex(&Sha256::new().chain_update("nurb-alert-1").chain_update(id).finalize()[..16])
+}
+
+/// The apps that take a part, as people write them, and as macOS opens files with them.
+pub const SLICERS: [(&str, &str); 3] = [("BambuStudio", "Bambu Studio"), ("OrcaSlicer", "OrcaSlicer"), ("PrusaSlicer", "PrusaSlicer")];
+
+/// The slicer a part opens in here, out of the engine's answer. One that came off PATH
+/// rather than out of an .app has nothing to open.
+pub fn slicer(printers: &Value) -> Option<(&'static str, &'static str)> {
+    let path = printers["opener"]["path"].as_str()?;
+    SLICERS.into_iter().find(|(app, _)| path.split('/').any(|piece| piece.strip_suffix(".app") == Some(app)))
 }
 
 /// A message from a phone. `msg` and, for a new part, `chat` are made there, so the same
@@ -174,10 +215,7 @@ pub fn library(read: &Value) -> Value {
 
 /// One part, with what the checks said in the words the desktop shows.
 pub fn part(read: &Value, id: &str) -> Result<Value, Trouble> {
-    let found = parts(read)
-        .iter()
-        .find(|part| part["id"] == id)
-        .ok_or_else(|| trouble("gone", "That part is no longer in your library."))?;
+    let found = row(read, id)?;
     let mut said = entry(found);
     said["findings"] = findings(found)
         .iter()
@@ -192,12 +230,35 @@ pub fn part(read: &Value, id: &str) -> Result<Value, Trouble> {
     Ok(said)
 }
 
+/// The engine's own row for a part, whose name and values stay here.
+pub fn row<'a>(read: &'a Value, id: &str) -> Result<&'a Value, Trouble> {
+    parts(read).iter().find(|part| part["id"] == id).ok_or_else(|| trouble("gone", "That part is no longer in your library."))
+}
+
 fn parts(read: &Value) -> &[Value] {
     read["parts"].as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
 fn findings(part: &Value) -> &[Value] {
     part["build"]["findings"].as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+/// What to say when a turn ended with nobody looking, and which part or conversation it
+/// is about, from the engine's read of the project.
+pub fn ended(read: &Value, project: &str, since: &str, on_stage: Option<&str>) -> (&'static str, String) {
+    let all = parts(read);
+    let rows = read["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let turn = rows.iter().rposition(|row| row["id"] == since).map_or(&[][..], |at| &rows[at..]);
+    // The engine writes down every build, also for agents that do not say what they wrote.
+    let built = turn.iter().rev().find(|row| row["payload"]["type"] == "build").and_then(|row| row["payload"]["build"]["part_name"].as_str());
+    let part = match built.or(on_stage) {
+        Some(slug) => all.iter().find(|part| part["name"] == slug),
+        None => all.first().filter(|_| all.len() == 1),
+    };
+    let asks = rows.iter().any(|row| row["payload"]["type"] == "ask" && row["payload"]["ask"]["state"] == "open");
+    let ready = part.map(entry).is_some_and(|part| part["state"] == "built" && part["verdict"] != "fail");
+    let kind = if asks { "question" } else if built.is_some() && ready { "ready" } else { "reply" };
+    (kind, part.and_then(|part| part["id"].as_str()).unwrap_or(project).to_string())
 }
 
 /// A part as a library card needs it. Its source, sliders and measurements stay here.
@@ -244,6 +305,7 @@ fn entry(part: &Value) -> Value {
         "glb": blob("glb"),
         "picture": blob("picture"),
         "picture_dark": blob("picture_dark"),
+        "link": part["share"]["url"].as_str().map(|url| json!({ "url": url, "current": part["share"]["current"] })),
     })
 }
 
@@ -349,6 +411,23 @@ mod tests {
         }
         assert_eq!(ask("blob.get", json!({ "blob": "x", "offset": -1 })).unwrap_err().code, "bad_request");
         assert!(parse(json!({ "op": "library.list" })).is_err());
+    }
+
+    #[test]
+    fn an_alert_names_a_part_the_way_the_phone_does() {
+        // LibraryTests.swift has the same two lines.
+        assert_eq!(alert_ref("0123456789abcdef0123456789abcdef"), "adb13b88b2b148cab03bc17873e1abfe");
+    }
+
+    #[test]
+    fn only_a_slicer_we_know_is_ever_opened() {
+        let at = |path: &str| slicer(&json!({ "opener": { "name": "x", "path": path } }));
+        assert_eq!(at("/Applications/BambuStudio.app/Contents/MacOS/BambuStudio"), Some(("BambuStudio", "Bambu Studio")));
+        assert_eq!(at("/Users/sam/Applications/PrusaSlicer.app"), Some(("PrusaSlicer", "PrusaSlicer")));
+        for other in ["/usr/local/bin/orca-slicer", "/Applications/Calculator.app", ""] {
+            assert_eq!(at(other), None, "{other}");
+        }
+        assert_eq!(slicer(&json!({ "opener": null })), None);
     }
 
     #[test]

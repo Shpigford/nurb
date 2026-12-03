@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct NurbApp: App {
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var state: AppState
     @Environment(\.scenePhase) private var phase
 

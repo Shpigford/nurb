@@ -11,10 +11,15 @@ private func part(
         id: slug, name: slug, slug: slug,
         project: .init(id: project ?? slug, name: project ?? slug, folder: project != nil),
         assembly: assembly, state: state, verdict: verdict, checks: checks, sizeMm: size, builtAt: built, revision: 1,
-        glb: glb, picture: nil, pictureDark: nil)
+        glb: glb, picture: nil, pictureDark: nil, link: nil)
 }
 
 struct LibraryTests {
+    @Test func anAlertNamesAPartTheWayTheComputerDoes() {
+        // ops.rs has the same two lines.
+        #expect(Alerts.ref("0123456789abcdef0123456789abcdef") == "adb13b88b2b148cab03bc17873e1abfe")
+    }
+
     @Test func readsWhatTheComputerSends() throws {
         let sent = #"{"parts":[{"id":"p1","name":"Rail bracket","slug":"rail_bracket","project":{"id":"a","name":"Shelf","folder":true},"assembly":null,"state":"built","verdict":"warn","checks":2,"size_mm":[10,20.04,3.5],"built_at":"2026-12-02T21:31:24.079964+00:00","revision":3,"glb":"glb.a.rail_bracket.r","picture":"picture.a.rail_bracket.r","picture_dark":null,"new_field":1}]}"#
         let library = try JSONDecoder.nurb.decode(Library.self, from: Data(sent.utf8))

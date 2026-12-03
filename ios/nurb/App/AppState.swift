@@ -31,6 +31,12 @@ final class AppState {
     /// Who answers a new part, as the computer last said. Nil when its nurb has no
     /// conversations to offer.
     private(set) var agent: Agent?
+    /// What the computer's nurb can do, as it last said.
+    private(set) var ops: Set<String> = []
+    /// Whether an alert would get here, which takes a relay that can send one.
+    private(set) var alertable = false
+    /// The computer knows where to send alerts for this phone.
+    private(set) var alerting = false
     /// Projects an agent is at work in, with its name.
     private(set) var working: [String: String] = [:]
     /// The conversation on the screen.
@@ -66,6 +72,8 @@ final class AppState {
             Task { @MainActor in self?.network(online) }
         }
         network.start(queue: .main)
+        Alerts.shared.changed = { [weak self] in self?.tellAlerts() }
+        Alerts.shared.shows = { [weak self] in self?.refs.contains($0) == true }
     }
 
     nonisolated static var relayURL: URL {
@@ -97,7 +105,10 @@ final class AppState {
     /// is in front and starts over each time.
     func appeared() {
         begin()
-        guard running == nil, computer != nil else { return }
+        guard computer != nil else { return }
+        Task { await Alerts.shared.refresh() }
+        Alerts.shared.clear(refs)
+        guard running == nil else { return }
         reach = online ? .connecting : .offline
         running = Task { [weak self] in
             if self?.library == nil, let kept = await self?.saved.library() { self?.library = kept }
@@ -189,6 +200,7 @@ final class AppState {
         let ops: [String]
         let agent: Agent?
         let working: [Working]?
+        let alerts: [String]?
     }
 
     private func hello(_ connection: Connection) async throws -> HelloAnswer {
@@ -214,6 +226,7 @@ final class AppState {
             }
             heard(answer)
             refresh()
+            tellAlerts()
             if let conversation { Task { await open(conversation) } }
             Task { await reconcile() }
             // A computer that comes and goes is greeted each time, on the same socket.
@@ -245,6 +258,8 @@ final class AppState {
         seen = (answer.epoch, answer.seq)
         reach = .connected
         heard(answer.working ?? [])
+        ops = Set(answer.ops)
+        alertable = ops.contains("alerts.set") && answer.alerts?.contains(Alerts.env) == true
         let next = answer.ops.contains("chat.send") ? answer.agent : nil
         if next != agent {
             agent = next
@@ -326,6 +341,95 @@ final class AppState {
         return try await connection.ask("part.get", ["part": part.id])
     }
 
+    // MARK: Handing a part over
+
+    private struct PartArgs: Encodable { let part: String }
+    private struct Opened: Decodable { let app: String }
+    private struct FileAnswer: Decodable { let blob, name: String }
+    private struct LinkAnswer: Decodable { let url: String }
+
+    private func hand<Answer: Decodable & Sendable>(_ op: String, _ part: Part, as: Answer.Type = Answer.self) async throws -> Answer {
+        guard let connection else { throw Connection.Closed() }
+        return try await connection.ask(op, PartArgs(part: part.id))
+    }
+
+    /// Opens the part in the slicer on the computer, and says which one that was.
+    func openOnComputer(_ part: Part) async throws -> String {
+        try await hand("part.open", part, as: Opened.self).app
+    }
+
+    /// The part's 3MF, in a file with its name.
+    func file(of part: Part) async throws -> URL {
+        let answer: FileAnswer = try await hand("part.file", part)
+        guard let connection else { throw Connection.Closed() }
+        let data = try await connection.blob(answer.blob)
+        // Only the last one is kept.
+        let folder = URL.temporaryDirectory.appending(path: "share")
+        try? FileManager.default.removeItem(at: folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: (answer.name as NSString).lastPathComponent)
+        try data.write(to: file, options: .completeFileProtectionUntilFirstUserAuthentication)
+        return file
+    }
+
+    /// Puts the part as it is now at its public link, which it gets if it has none.
+    func link(to part: Part) async throws -> String {
+        try await hand("part.link", part, as: LinkAnswer.self).url
+    }
+
+    func unlink(_ part: Part) async throws {
+        _ = try await hand("part.unlink", part, as: Connection.Nothing.self)
+    }
+
+    // MARK: Alerts
+
+    private struct AlertArgs: Encodable {
+        let token: String?
+        let env: String
+    }
+
+    /// Tells the computer where an alert for this phone goes, or that none should.
+    private func tellAlerts() {
+        let alerts = Alerts.shared
+        guard alertable, let connection, alerts.answer == .no || (alerts.answer == .yes && alerts.token != nil) else { return }
+        let token = alerts.answer == .yes ? alerts.token : nil
+        Task {
+            let told = try? await connection.ask("alerts.set", AlertArgs(token: token, env: Alerts.env), as: Connection.Nothing.self)
+            alerting = told != nil && token != nil
+        }
+    }
+
+    /// What an alert could call the conversation on the screen.
+    private var refs: Set<String> {
+        guard let chat = conversation?.chat else { return [] }
+        return Set([chat] + (library?.parts.filter { $0.project.id == chat }.map(\.id) ?? [])).reduce(into: []) { $0.insert(Alerts.ref($1)) }
+    }
+
+    private func chat(at place: Place?) -> String? {
+        switch place {
+        case .part(let id): library?.part(id)?.project.id
+        case .new(let chat): chat
+        case .project, nil: nil
+        }
+    }
+
+    /// Where an alert leads from here. Nil until this phone knows the part it is about. A
+    /// screen that shows it already stays, with what is being written there.
+    func place(of ref: String, from here: Place?) -> Place? {
+        let shown = chat(at: here)
+        if let part = library?.parts.first(where: { Alerts.ref($0.id) == ref }) {
+            // A part asked for here is the only one in its conversation.
+            if case .new? = here, shown == part.project.id { return here }
+            return .part(part.id)
+        }
+        if let part = library?.parts.first(where: { Alerts.ref($0.project.id) == ref }) {
+            if shown == part.project.id { return here }
+            // Every part of a project shows its conversation, and the project's page does not.
+            return .part((library?.parts(in: part.project.id).first ?? part).id)
+        }
+        return outbox.messages.first { Alerts.ref($0.chat) == ref }.map { .new($0.chat) }
+    }
+
     // MARK: Conversations
 
     private struct ChatArgs: Encodable { let chat: String }
@@ -347,6 +451,7 @@ final class AppState {
         if conversation?.chat != chat { conversation = Conversation(chat: chat) }
         guard let conversation else { return }
         conversation.screens += 1
+        Alerts.shared.clear(refs)
         guard conversation.screens == 1 else { return }
         Task {
             if let kept = await saved.blob("chat.\(chat)"), conversation.rows.isEmpty,
@@ -646,11 +751,13 @@ final class AppState {
             _ = try? await connection.ask("unpair", as: Connection.Nothing.self)
         }
         disappeared()
+        Alerts.shared.leave()
         Keychain.clear()
         computer = nil
         library = nil
         lastConnected = nil
         agent = nil
+        (ops, alertable, alerting) = ([], false, false)
         working = [:]
         conversation = nil
         if forgetting { outbox.clear() }

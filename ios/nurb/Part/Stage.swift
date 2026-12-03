@@ -11,6 +11,11 @@ struct Stage: View {
     @Binding var orbit: Orbit
     /// False until the first fit, so nothing shows from the wrong place.
     @Binding var placed: Bool
+    /// The places the person pointed at.
+    var spots: [Spot] = []
+    /// The next tap points. Touching and holding always does.
+    var pointing = false
+    var point: (Spot) -> Void = { _ in }
 
     @State private var size = CGSize(width: 1, height: 1)
     @State private var part = Entity()
@@ -36,6 +41,9 @@ struct Stage: View {
         }
         // Whoever shows this can ask for the first view again.
         .onChange(of: placed) { if !placed { place() } }
+        .overlay { marks }
+        .gesture(Hold { pick($0) })
+        .simultaneousGesture(SpatialTapGesture().onEnded { pick($0.location) }, isEnabled: pointing)
         .gesture(Fingers(
             turn: { orbit.turn($0, $1) },
             slide: { orbit.slide($0, $1, height: Float(size.height)) },
@@ -53,6 +61,27 @@ struct Stage: View {
         .accessibilityHint("Drag to turn it. Swipe up or down to turn it with VoiceOver.")
         .accessibilityAdjustableAction { orbit.turn($0 == .increment ? 60 : -60, 0) }
         .accessibilityIdentifier("stage")
+    }
+
+    private var marks: some View {
+        ForEach(Array(spots.enumerated()), id: \.element.id) { at, spot in
+            if let place = orbit.place(of: spot.point, in: size) {
+                SpotMark(number: at + 1)
+                    .padding(3)
+                    .background(Theme.ground, in: .circle)
+                    // Behind the part, so the number does not seem to be on the near side.
+                    .opacity(shape.hides(spot.point, from: orbit.eye) ? 0.35 : 1)
+                    .position(place)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func pick(_ place: CGPoint) {
+        guard let hit = shape.hit(orbit.ray(at: place, in: size)) else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        point(Spot(point: hit.point, normal: hit.normal))
     }
 
     private func show() {
@@ -74,6 +103,17 @@ struct Stage: View {
         camera.camera.near = max(orbit.distance - orbit.radius * 6, orbit.radius / 100)
         camera.camera.far = orbit.distance + orbit.radius * 30
         camera.look(at: world(orbit.target), from: world(orbit.eye), relativeTo: nil)
+    }
+}
+
+/// A finger that stays put. SwiftUI's own long press does not say where.
+private struct Hold: UIGestureRecognizerRepresentable {
+    let held: (CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context _: Context) -> UILongPressGestureRecognizer { UILongPressGestureRecognizer() }
+
+    func handleUIGestureRecognizerAction(_ hold: UILongPressGestureRecognizer, context: Context) {
+        if hold.state == .began { held(context.converter.localLocation) }
     }
 }
 
