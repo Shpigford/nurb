@@ -16,7 +16,7 @@ use tokio::sync::{mpsc, watch, Notify};
 use super::book::{b64, hex, random, unb64, Book, Identity, Phone, Vault};
 use super::channel::{Channel, Greeting, Heard, Key, Say};
 use super::chat::{self, Watching, Who};
-use super::ops::{self, reply, trouble, Id, Op, Sent, Trouble};
+use super::ops::{self, reply, trouble, Id, Op, Sent, Size, Trouble};
 use crate::turns::{Activity, Message, Project};
 
 pub type Later<T> = Pin<Box<dyn Future<Output = T> + Send>>;
@@ -468,6 +468,35 @@ impl Phones {
         Ok(json!({ "offset": had }))
     }
 
+    /// Nothing goes to an agent its sender did not agree to.
+    fn agreed(&self, project: &Project, agent: &str) -> Result<(), Trouble> {
+        let answering = project.now().0.agent.unwrap_or_else(|| self.desk.default_agent());
+        if answering == agent {
+            return Ok(());
+        }
+        let label = chat::agent(&answering)["label"].as_str().unwrap_or_default().to_string();
+        Err(trouble("agent_changed", &format!("{label} answers here now.")))
+    }
+
+    /// Records a size. `say` is what goes to the agent, when this was the last one missing.
+    async fn size(&self, phone: &str, size: Size) -> Result<Value, Trouble> {
+        let project = self.desk.project(size.chat.as_str());
+        self.agreed(&project, &size.agent)?;
+        let answer = json!({ "size": size.size, "unit": size.unit, "how": size.how, "guess": size.size.is_none() && !size.skip, "skip": size.skip });
+        let message = Message {
+            id: size.msg.as_str().into(),
+            text: String::new(),
+            files: Vec::new(),
+            agent: size.agent,
+            new_part: false,
+            whole_project: size.part.is_some(),
+            on_stage: size.part,
+            from: Some(phone.into()),
+        };
+        let said = project.answer_size(size.ask.as_str(), answer, message).await;
+        said.map(|say| json!({ "say": say })).map_err(|said| trouble("size", &said))
+    }
+
     /// Hands a message to the conversation, the way this computer's own window would.
     /// Saying it again is safe: the message's id is the transcript row's.
     async fn send(&self, phone: &str, sent: Sent) -> Result<Value, Trouble> {
@@ -481,11 +510,7 @@ impl Phones {
         if sent.text.len() > TEXT || sent.photos.len() > PHOTOS || (sent.text.trim().is_empty() && sent.photos.is_empty()) {
             return Err(trouble("bad_request", "That message can't be sent as it is. Make it shorter."));
         }
-        let answering = project.now().0.agent.unwrap_or_else(|| self.desk.default_agent());
-        if answering != sent.agent {
-            let label = chat::agent(&answering)["label"].as_str().unwrap_or_default().to_string();
-            return Err(trouble("agent_changed", &format!("{label} answers here now.")));
-        }
+        self.agreed(&project, &sent.agent)?;
         let photos: Option<Vec<Vec<u8>>> = {
             let inner = self.inner();
             let whole = |id: &Id| inner.uploads.iter().find(|u| u.phone == phone && u.id == *id && u.bytes.len() == u.size);
@@ -573,6 +598,7 @@ impl Phones {
                 }
             }
             Op::Send(sent) => self.send(phone, sent).await,
+            Op::Size(size) => self.size(phone, size).await,
             Op::Stop { chat: id } => {
                 chat(&id).stop();
                 Ok(json!({}))

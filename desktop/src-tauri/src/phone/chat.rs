@@ -62,6 +62,7 @@ fn doing(entries: &[Entry]) -> Option<&'static str> {
     Some(match tool {
         "pin_spec" | "amend_spec" => "planning the part",
         "record_measurement" => "noting the sizes",
+        "ask_measurement" => "asking for a size",
         "find_photos" => "looking at the photos",
         "set_label" | "delete_label" => "labeling the part",
         "write_part_source" | "edit_part_source" | "write_shared_source" | "edit_shared_source" | "run_build" => "building the part",
@@ -205,13 +206,37 @@ pub fn history(read: &Value, after: i64, lost: &[&str]) -> Value {
     rows.reverse();
     // This computer does not have these, and will not send them.
     let lost: Vec<_> = lost.iter().filter(|id| !all.iter().any(|row| row["id"] == **id)).collect();
+    // Every question with its answer so far, because an answer changes a row already read.
+    let asks: Vec<_> = all.iter().filter(|row| row["payload"]["type"] == "ask").filter_map(asked).collect();
     json!({
         "rows": rows,
+        "asks": asks,
         "lost": lost,
         "last": last,
         "sizes": read["measurements"].as_array().map_or(0, Vec::len),
         "planned": !read["spec"].is_null(),
     })
+}
+
+/// A size the agent asked for, while its card is still of use: open, or answered and not
+/// yet on its way to the agent with the others.
+fn asked(row: &Value) -> Option<Value> {
+    let ask = &row["payload"]["ask"];
+    let open = ask["state"] == "open";
+    if !open && (ask["state"] == "dropped" || ask["told"] == true) {
+        return None;
+    }
+    Some(json!({
+        "id": row["id"],
+        "name": super::ops::words(ask["name"].as_str().unwrap_or_default()),
+        "measure": ask["measure"],
+        "why": ask["why"],
+        "unit": ask["unit"],
+        "guess_mm": ask["guess_mm"],
+        "open": open,
+        "guessed": ask["state"] == "guessed",
+        "mm": ask["value_mm"],
+    }))
 }
 
 fn shown(row: &Value, room: &mut usize) -> Option<Value> {
@@ -306,17 +331,25 @@ mod tests {
                                    { "name": "hole", "value_mm": 4.0, "how": "guess", "source": "doctrine", "provisional": true }] } } },
                 { "id": "5", "sequence_number": 5, "role": "event", "content": null, "payload": { "type": "measurement", "measurement": { "name": "cable", "value_mm": 7.0, "previous_value_mm": 6.0 } } },
                 { "id": "6", "sequence_number": 6, "role": "assistant", "content": "Done.", "agent": "codex" },
+                { "id": "7", "sequence_number": 7, "role": "assistant", "content": null, "payload": { "type": "ask", "ask": { "name": "old", "state": "measured", "told": true } } },
+                { "id": "8", "sequence_number": 8, "role": "assistant", "content": null, "payload": { "type": "ask", "ask": { "name": "other", "state": "dropped", "told": false } } },
+                { "id": "9", "sequence_number": 9, "role": "assistant", "content": null, "payload": { "type": "ask", "ask": {
+                    "name": "rail_width", "measure": "Across it.", "why": "It slides.", "unit": "in", "guess_mm": 25.0, "state": "open", "value_mm": null, "told": false } } },
             ],
         });
-        let all = history(&read, 0, &["6", "9"]);
+        let all = history(&read, 0, &["6", "x"]);
         let ids: Vec<_> = all["rows"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["1", "4", "5", "6"]);
-        assert_eq!((&all["last"], &all["sizes"], &all["planned"]), (&json!(6), &json!(1), &json!(true)));
+        assert_eq!((&all["last"], &all["sizes"], &all["planned"]), (&json!(9), &json!(1), &json!(true)));
+        // Even when nothing new was said, because an answer changes a row read before.
+        assert_eq!(history(&read, 9, &[])["asks"], json!([{
+            "id": "9", "name": "Rail width", "measure": "Across it.", "why": "It slides.", "unit": "in",
+            "guess_mm": 25.0, "open": true, "guessed": false, "mm": null }]));
         assert_eq!(all["rows"][0]["files"], json!([{ "name": "pasted-image.jpg", "picture": "AAAA" }]));
         assert_eq!(all["rows"][1]["plan"]["sizes"][0], json!({ "name": "Cable width", "mm": 6.0, "source": "You told us", "guess": false }));
         assert_eq!(all["rows"][1]["plan"]["sizes"][1]["source"], "A guess until it is measured");
         assert_eq!(all["rows"][3]["agent"], "Codex");
-        assert_eq!(all["lost"], json!(["9"]));
+        assert_eq!(all["lost"], json!(["x"]));
         assert!(!all.to_string().contains("secret"));
         assert_eq!(history(&read, 5, &[])["rows"].as_array().unwrap().len(), 1);
     }

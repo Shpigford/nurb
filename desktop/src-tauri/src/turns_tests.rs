@@ -30,6 +30,8 @@ struct Fake {
     activity: Mutex<Vec<Activity>>,
     title: Mutex<Option<String>>,
     bad_file: Mutex<Option<String>>,
+    /// What an answered size gives to tell the agent.
+    say: Mutex<Option<String>>,
 }
 
 struct FakeHost(Arc<Fake>);
@@ -85,6 +87,11 @@ impl Host for FakeHost {
             let wait = if body["role"] == "assistant" { *fake.slow_prose.lock().unwrap() } else { None };
             if let Some(wait) = wait {
                 tokio::time::sleep(wait).await;
+            }
+            if path.contains("/asks/") {
+                let say = fake.say.lock().unwrap().clone();
+                fake.posts.lock().unwrap().push((path, body));
+                return Ok(json!({ "say": say }));
             }
             let user = body["role"] == "user";
             fake.posts.lock().unwrap().push((path, body));
@@ -830,6 +837,34 @@ async fn a_message_taken_back_does_not_run_when_a_copy_arrives_late() {
     project.send(late.clone());
     fake.next().await;
     assert!(!project.take_back(&late.id, "phone"), "this one is running");
+}
+
+#[tokio::test]
+async fn the_agent_hears_of_the_sizes_when_the_last_one_is_answered() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("a hook", "codex"));
+    let first = fake.next().await;
+    let answer = |message: Message| project.answer_size("ask", json!({ "size": "25", "unit": "mm" }), message);
+    // It may still be asking, and an answer now would go back without the others.
+    assert!(answer(said("", "codex")).await.is_err() && !fake.posts.lock().unwrap().iter().any(|(path, _)| path.contains("/asks/")));
+    first.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    // One answer is written down, and others are still missing.
+    assert_eq!(answer(said("", "codex")).await, Ok(None));
+    assert_eq!(project.now().0.phase, Phase::Idle);
+    // The last one goes to the agent, and nobody has to write. Again, for a reply that got lost.
+    *fake.say.lock().unwrap() = Some("Rail width: 25 mm.".into());
+    let last = said("", "codex");
+    for _ in 0..2 {
+        answer(last.clone()).await.unwrap();
+    }
+    let told = fake.next().await;
+    assert_eq!(told.text, "Rail width: 25 mm.");
+    told.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    let posts = fake.posts.lock().unwrap();
+    assert!(posts.iter().any(|(_, body)| body["role"] == "user" && body["id"] == last.id.as_str() && body["content"] == "Rail width: 25 mm."));
 }
 
 /// Idle again, once something has started.

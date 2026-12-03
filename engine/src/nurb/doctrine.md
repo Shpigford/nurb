@@ -388,6 +388,8 @@ depth = measured("shelf_depth")
 An unknown name raises, naming what is on file. That failure is the point: it is the
 moment to ask rather than to pick something plausible.
 
+**Ask with `ask_measurement`, before you plan.** It puts a card on the person's screen with a number field, so they can answer at the bench with the calipers in one hand. Work out every size only they can give you, ask for all of them in one go, and end your turn there; the answers come back together as their next message. Three is usually the most a part needs, because the rest has a published size or is yours to choose. Say in `measure` where each jaw of the calipers goes, since "the width" of most things can be read two ways. Give an honest `guess_mm`: whoever does not know gets that number, recorded as provisional. A question that is not a size ("round or square?") is an ordinary sentence in the chat, and goes before the cards when the answer changes what to measure.
+
 **A published number is a measurement, not a guess.** When the part mates with a manufactured product or a published standard, a VESA mount, a gridfinity bin, a camera thread, the number already exists in a datasheet, and making somebody caliper a hole pattern a standards body fixed is friction wearing rigor's clothes. Research it, record it like any other measurement with `how` naming the source ("VESA MIS-D 100, manufacturer product page"), and ask only for what nobody published, like the opening the finished thing has to fit. Two limits keep this honest: the user's actual object outranks the spec when the two disagree, because clones drift, and a number inferred from a product photo or a listing's marketing copy was never published at all, so it is a guess and gets marked like one.
 
 **A photo is a shape, never a dimension.** It can identify the standard, that the siding is dutch lap, that the rail is 2020 extrusion, and the published profile carries the numbers from there. Pixels carry no millimetres, so a dimension read off a photo is a guess and gets marked like one.
@@ -401,8 +403,8 @@ moment to ask rather than to pick something plausible.
 **When there is nobody to ask**, write the guess down and mark it `provisional = true`.
 The danger was never the guess, it is that a guess and a measurement look identical six
 months later. `how` is still required, because "eyeballed against a broom" tells the
-next person how far to trust it, and the checks list every provisional value until
-somebody picks up a caliper.
+next person how far to trust it, and every build lists the provisional values it read
+until somebody picks up a caliper.
 
 A measured value pays for itself across a family. Notch measured one bracket pitch and
 amortized it over sixteen parts.

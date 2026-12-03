@@ -122,9 +122,9 @@ Describe or photograph something on the phone and get a built part, with the com
 ## Phase 4: Number cards
 
 ### Tasks
-- [ ] Engine: `ask_measurement` tool (name, what to measure, why, unit, default guess), stored as a message, answered through a route that records the measurement with how it was measured; doctrine teaches when to use it
-- [ ] Card on desktop and phone through `/design`: keypad, mm/in, Use this size, I don't know (recorded as a guess), Send a photo instead
-- [ ] Answering continues the conversation; the first answer from either device wins
+- [x] Engine: `ask_measurement` tool (name, what to measure, why, unit, default guess), stored as a message, answered through a route that records the measurement with how it was measured; doctrine teaches when to use it
+- [x] Card on desktop and phone through `/design`: keypad, mm/in, Use this size, I don't know (recorded as a guess), Send a photo instead
+- [x] Answering continues the conversation; the first answer from either device wins
 
 ### Success criteria
 - An agent calling the tool puts a card on both devices.

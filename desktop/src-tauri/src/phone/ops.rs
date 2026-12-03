@@ -10,9 +10,9 @@ use serde_json::{json, Value};
 use super::channel::{Say, CHUNK};
 
 pub const PROTO: u32 = 1;
-pub const OPS: [&str; 16] = [
+pub const OPS: [&str; 17] = [
     "pair", "hello", "library.list", "part.get", "blob.get", "unpair", "chat.open", "chat.close", "chat.history",
-    "chat.send", "chat.stop", "chat.answer", "chat.unsend", "chat.retry", "photo.begin", "photo.put",
+    "chat.send", "chat.stop", "chat.answer", "chat.unsend", "chat.retry", "chat.size", "photo.begin", "photo.put",
 ];
 
 #[derive(Debug, Deserialize, PartialEq)]
@@ -59,6 +59,8 @@ pub enum Op {
     Unsend { chat: Id, msg: Id },
     #[serde(rename = "chat.retry")]
     Retry { chat: Id },
+    #[serde(rename = "chat.size")]
+    Size(Size),
     #[serde(rename = "photo.begin")]
     Begin { photo: Id, size: usize, sha256: String },
     #[serde(rename = "photo.put")]
@@ -80,6 +82,29 @@ pub struct Sent {
     #[serde(default)]
     pub new: bool,
     /// The part on the phone's screen, in a project that has several.
+    #[serde(default)]
+    pub part: Option<String>,
+}
+
+/// The answer to a card that asked for a size. With no size, the person does not know it,
+/// or skips it.
+#[derive(Debug, Deserialize, PartialEq)]
+pub struct Size {
+    pub chat: Id,
+    pub ask: Id,
+    /// Names the answer, and the message that takes it to the agent.
+    pub msg: Id,
+    /// What was typed, like 25.4 or 5/16. The engine reads it.
+    #[serde(default)]
+    pub size: Option<String>,
+    #[serde(default)]
+    pub unit: Option<String>,
+    #[serde(default)]
+    pub how: Option<String>,
+    #[serde(default)]
+    pub skip: bool,
+    /// The agent the person agreed to send it to.
+    pub agent: String,
     #[serde(default)]
     pub part: Option<String>,
 }

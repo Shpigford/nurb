@@ -440,6 +440,7 @@ pub fn run() {
             turns::turn_fresh,
             turns::turn_answer,
             turns::turn_signed_in,
+            turns::turn_size,
             turns::turn_list,
             turns::turn_forget,
             prefs::set_default_agent,

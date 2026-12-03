@@ -104,6 +104,25 @@ export interface Measurement {
   stale_parts?: string[]
 }
 
+/** A size the agent asked the person for, and what became of it. */
+export interface SizeAsk {
+  name: string
+  measure: string
+  why: string
+  unit: "mm" | "in"
+  guess_mm: number
+  state: "open" | "measured" | "guessed" | "dropped"
+  value_mm: number | null
+  /** The answer went to the agent, with the others. */
+  told: boolean
+}
+
+/** What the person typed, or that they do not know, or that they will not say. */
+export type SizeAnswer =
+  | { size: string; unit: "mm" | "in"; how?: "calipers" | "ruler" | "lookup"; guess?: never }
+  | { guess: true; size?: never; unit?: never; how?: never }
+  | { skip: true; size?: never; unit?: never; how?: never }
+
 export interface MessageAttachment {
   id: string
   url: string
@@ -117,6 +136,7 @@ export type MessagePayload =
   | { type: "build"; build: BuildEvent; tool?: string }
   | { type: "spec"; spec: Spec; model?: string; effort?: string; tool?: string }
   | { type: "measurement"; measurement: Measurement; tool?: string }
+  | { type: "ask"; ask: SizeAsk; tool?: string }
   | { type: "step"; step: ToolStep; tool?: string }
   | { type: "part_written"; part_id: string; tool?: never }
 

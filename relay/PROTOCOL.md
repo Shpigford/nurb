@@ -96,12 +96,13 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 | `unpair` | none | empty, then the computer forgets the phone |
 | `chat.open` | `chat` | the conversation now, and a `chat` event each time it moves on, until another is opened |
 | `chat.close` | none | empty |
-| `chat.history` | `chat`, `after`, `sent` | `rows` of the transcript past that number, `last`, `sizes`, `planned`, and `lost` |
+| `chat.history` | `chat`, `after`, `sent` | `rows` of the transcript past that number, `last`, `sizes`, `planned`, `asks`, and `lost` |
 | `chat.send` | `chat`, `msg`, `text`, `photos`, `agent`, `new`, `part` | empty, once the message is in the computer's hands |
 | `chat.stop` | `chat` | empty |
 | `chat.answer` | `chat`, `question`, `option` | empty |
 | `chat.unsend` | `chat`, `msg` | `taken`, true when it will not run, also when it never arrived |
 | `chat.retry` | `chat` | empty. Asks the last message again, after signing in |
+| `chat.size` | `chat`, `ask`, `msg`, `agent`, `size`, `unit`, `how`, `skip`, `part` | `say`, the message that went to the agent, or null while other sizes are missing |
 | `photo.begin` | `photo`, `size`, `sha256` | `offset`, how much of it is here already |
 | `photo.put` | `photo`, `offset`, then one `0x02` piece with the same request id | `offset`, how much is here now |
 
@@ -129,6 +130,12 @@ A conversation is a project's, and both sides of it are in the project's transcr
 A message the computer answered for is in its memory, and then in the transcript. Until the phone has seen the row, it names the message in `sent`, and the computer says in `lost` which of those it does not have and will not send: nurb was closed there, or somebody took the message off the line. The phone keeps a lost message for the person, and does not send it again by itself. A message with no answer yet is sent again under the same id.
 
 A stop or a failure sends nothing that waited behind it. This phone's own are in `returned`, where they never run, until it takes them back with `chat.unsend`. A message that was taken back does nothing when a late copy of it arrives, so one that is sent again gets a new id.
+
+`asks` are the sizes the agent needs from the person: open ones, and answered ones that wait for the others. Every `chat.history` gives all of them as they are now, because an answer adds no row. One has an `id`, `name`, `measure`, `why`, `unit`, `guess_mm`, `open`, `guessed` and `mm`. `size` is what was typed, like `25.4` or `12 5/16`, and the computer reads it; without one the person does not know, and the guess is used, or with `skip` the question only goes away. `unit` is `mm` or `in`, and `how` is `calipers`, `ruler`, `lookup` or nothing.
+
+The first answer wins, from the phone or the computer, and a later one is refused with `size`, which also says when what was typed is not a size. `msg` names the answer, so the same one sent again gets the same reply. The last answer sends every one of them to the agent as a message under that id, which the phone then treats as one it sent.
+
+Nothing is recorded while a turn runs, because the agent may be about to ask for another size and the answers go back together.
 
 A photo is a JPEG of at most 10 MB, and a message has at most three. Its last piece is refused with `photo_bad` when the whole does not match its hash. The computer keeps the last 12.
 

@@ -82,6 +82,46 @@ import UIKit
         #expect(talk.said.isEmpty)
     }
 
+    @Test func aReadTellsWhichSizesAreStillMissing() throws {
+        let read = { (open: Bool) in
+            try JSONDecoder.nurb.decode(ChatHistory.self, from: Data("""
+                {"rows":[],"last":4,"sizes":0,"planned":false,"lost":[],"asks":[{"id":"a","name":"Rail width","measure":"Across it.",
+                 "why":"It slides.","unit":"in","guess_mm":25.5,"open":\(open),"guessed":false,"mm":\(open ? "null" : "31.75")}]}
+                """.utf8))
+        }
+        let talk = Conversation(chat: "c")
+        talk.read(try read(true), all: true)
+        #expect(talk.missing == 1 && talk.asks.first?.guessMm == 25.5 && talk.kept.asks == talk.asks)
+        // Answered on the computer, which adds no row.
+        talk.read(try read(false), all: false)
+        #expect(talk.missing == 0 && talk.asks.first?.mm == 31.75)
+        talk.read(.init(rows: [], last: 4, sizes: 0, planned: false), all: false)
+        #expect(talk.asks.isEmpty)
+    }
+
+    @Test func anAnswerKeepsItsNameUntilItIsInAndItsTextUntilTheNextQuestion() async {
+        let ask = { ChatAsk(id: $0, name: "Rail width", measure: "", why: "", unit: "mm", guessMm: 25, open: true, guessed: false, mm: nil) }
+        let sizing = Sizing()
+        sizing.turn(to: ask("a"))
+        var sent: [(String?, String)] = []
+        let empty = await sizing.send(.size) { sent.append(($0, $1)) }
+        #expect(!empty && sent.isEmpty)
+        sizing.text = " two "
+        let failed = await sizing.send(.size) { size, id in
+            sent.append((size, id))
+            throw Connection.Closed()
+        }
+        #expect(!failed && sizing.problem != nil && sizing.text == " two ")
+        sizing.unit = "in"
+        #expect(sizing.problem != nil)
+        let done = await sizing.send(.guess) { sent.append(($0, $1)) }
+        #expect(done && sent.map(\.0) == ["two", nil] && sent[0].1 == sent[1].1)
+        sizing.turn(to: ask("b"))
+        #expect(sizing.text.isEmpty && sizing.problem == nil && sizing.unit(for: ask("b")) == "in")
+        _ = await sizing.send(.skip) { sent.append(($0, $1)) }
+        #expect(sent[2].1 != sent[0].1)
+    }
+
     @Test func anAgentsMarkdownReadsAsWords() {
         let text = """
             ## Sizes

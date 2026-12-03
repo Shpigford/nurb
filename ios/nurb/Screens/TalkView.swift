@@ -7,6 +7,11 @@ struct TalkView: View {
     let part: Part?
     let edit: (Outgoing) -> Void
     let again: (Outgoing) -> Void
+    /// The answer to a size the agent asked for, while it is being written.
+    let sizing: Sizing
+    let sizeFocus: FocusState<Bool>.Binding
+    let answer: (ChatAsk, Sizing.Given) -> Void
+    let photo: (ChatAsk) -> Void
     @Environment(AppState.self) private var state
     @State private var position = ScrollPosition(edge: .bottom)
 
@@ -39,6 +44,9 @@ struct TalkView: View {
                 ForEach(now?.questions ?? []) { asked($0) }
                 ForEach(now?.queue ?? []) { waiting($0) }
                 ForEach(unsent) { pending($0) }
+                if conversation.missing > 0 {
+                    SizeCard(asks: conversation.asks, busy: conversation.busy, agent: conversation.agent?.label ?? "your agent", sizing: sizing, focus: sizeFocus, answer: answer, photo: photo)
+                }
             }
             .font(Theme.text(16, .callout))
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -357,7 +365,7 @@ struct SmallButton: ButtonStyle {
 }
 
 /// Words as a button, with room around them for a finger.
-private struct Roomy: ButtonStyle {
+struct Roomy: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.6 : 1).padding(.vertical, 4).contentShape(.rect.inset(by: -10))
     }

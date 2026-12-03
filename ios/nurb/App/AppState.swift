@@ -547,6 +547,35 @@ final class AppState {
         }
     }
 
+    private struct SizeArgs: Encodable {
+        let chat, ask, msg, agent: String
+        let size, unit, how, part: String?
+        let skip: Bool
+    }
+    private struct SizeAnswer: Decodable { let say: String? }
+
+    /// Answers a card that asked for a size, or says it is not known, or skips it. The computer records it
+    /// at once. `id` names the answer, so sending it again after a lost reply is safe.
+    func answer(_ ask: ChatAsk, size: String?, unit: String, how: String?, skip: Bool, id: String, to agent: Agent, chat: String, part: Part?) async throws {
+        guard let connection else { throw Connection.Closed() }
+        let part = part.flatMap { $0.project.folder ? $0.slug : nil }
+        let args = SizeArgs(chat: chat, ask: ask.id, msg: id, agent: agent.id, size: size, unit: size == nil ? nil : unit, how: size == nil ? nil : how, part: part, skip: skip)
+        let answer: SizeAnswer
+        do {
+            answer = try await connection.ask("chat.size", args)
+        } catch let refusal as Connection.Refusal {
+            // Who answers may be what changed, or somebody answered first.
+            if let now = try? await hello(connection) { heard(now) }
+            readConversation()
+            throw refusal
+        }
+        // The last one sends them all, as words of this phone's like any other.
+        if let say = answer.say, !outbox.messages.contains(where: { $0.id == id }), conversation?.rows.contains(where: { $0.id == id }) != true {
+            outbox.add(Outgoing(id: id, chat: chat, text: say, photos: [], agent: agent.id, new: false, part: part, state: .sent), photos: [])
+        }
+        readConversation()
+    }
+
     // MARK: Pairing
 
     private struct PairArgs: Encodable {
