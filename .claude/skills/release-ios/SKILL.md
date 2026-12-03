@@ -35,6 +35,14 @@ ios/bin/appstore status     # the build shows up about ten minutes later
 
 The script refuses an archive that points at another relay, another bundle id, or has no Satoshi, no demo or no privacy manifest. The internal group "Team" gets every build. Tell the person to install it from TestFlight and pair it with the Mac app they use, which needs a Mac release that has Settings, Phones.
 
+For people outside the team, who join through the public link of the group "Beta":
+
+```bash
+ios/bin/appstore beta
+```
+
+It writes what testers read from `[testflight]` in `ios/AppStore/listing.toml`, puts the newest build in the group and asks Apple's beta review for it, which is not the App Store review. The first build of a version waits for a person at Apple, often a day. The link lets nobody in until then.
+
 Stop here for TestFlight only, and tag nothing.
 
 ## 4. The listing
@@ -53,6 +61,8 @@ The first time only, and `ios/bin/appstore status` cannot see these, so walk the
 - **Pricing and availability.** Free. Every country but mainland China, which asks new apps that use AI for a filing first.
 - **App Review contact.** A name, phone and email the person picks. They stay out of this repository.
 - **Demo mode.** Guideline 2.1(a) asks for Apple's approval to review with a demo in place of a working account. The review notes explain it and how to pair a Mac. Offer to write to App Review ahead of the first submission.
+
+Apple turns on two more places by itself under Pricing and Availability: Apple silicon Macs and Vision Pro. Both are off, because the Mac has the real nurb and nobody tried the phone app on a Vision Pro.
 
 Encryption needs nothing: the app declares `ITSAppUsesNonExemptEncryption` NO, because it only uses Apple's CryptoKit.
 

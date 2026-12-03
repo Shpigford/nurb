@@ -185,7 +185,7 @@ Paper, the nurb product design file, page "47 · Ready alerts and the handoff": 
 
 ### Phase 6: Ship it
 **Status:** Completed
-**Verified:** Three criteria of four, each by an independent check. The fourth is proven up to the last step: a TestFlight build on a real phone has not been paired yet
+**Verified:** Yes. Three criteria each by an independent check, and the fourth by the maintainer: the TestFlight build on a real iPhone paired with a release build of the Mac app through `relay.nurb.app`, and the alert came with the phone locked
 
 #### Tasks completed
 - Relay: live at `relay.nurb.app`, with the sandbox and production push keys.
@@ -214,15 +214,16 @@ Paper, the nurb product design file, page "48 · The demo, nurb.app/ios and nurb
 - The privacy answer is one item: a part somebody makes a public link for.
 
 #### Not checked
-- The TestFlight build on a real iPhone or iPad, which also covers the production push key, the camera and the `nurb.app/pair` link. It needs a Mac release that has Settings, Phones.
+- Opening a `nurb.app/pair` link in the app on a real phone.
 - Whether Apple accepts the demo in place of a working account. The review notes explain both ways to test.
 
 #### Blockers
 
 ## Left for the App Store
-- A Mac release with Settings, Phones, close to the day the phone app comes out.
-- By hand in App Store Connect: the privacy answers, the price and countries, and who App Review can call. `/release-ios` says with what.
-- Submit, and after the approval the changes to the site, the README and the changelog.
+- Nurb 1.18.0 for the Mac, the first release with Settings, Phones. App Review needs it, so it comes before the submission.
+- The TestFlight build is with Apple's beta review, for the public link of the group "Beta".
+- App Store Connect is filled in: privacy answers, price, countries, age rating and the review contact. Submitting is one button.
+- The app goes live by itself when Apple approves it, so the pull request for the site, the README and the changelog has to be ready before that.
 
 ## Session log
 
