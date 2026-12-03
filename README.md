@@ -16,6 +16,10 @@ Then say something like:
 
 The part appears while you read the reply. When it looks right: drag the sliders if you want, click `3mf`, print.
 
+## On your phone
+
+[nurb for iPhone and iPad](https://nurb.app/ios) connects to the app on your Mac. Describe a part or photograph what it has to fit, answer a size when your AI asks, turn the part around, and open it in the slicer on your Mac from wherever you are. Your Mac does the work, so it has to be awake. To connect, open **Settings > Phones** on the Mac and scan the code. There is no account, and what passes between the two is encrypted. It's free on the [App Store](https://apps.apple.com/app/id6842592369).
+
 ## Bring your own AI
 
 The chat inside the app runs the agent you already have: Claude Code, Codex, Gemini, Cursor or Grok, on your own subscription. Prefer your own terminal? **Settings > Connect** has one copyable command each for Claude Code, the Codex CLI, and Cursor. Paste it once and that tool designs parts in your projects through the same tools the app uses, with the same live viewer showing you what it does.

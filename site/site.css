@@ -110,6 +110,10 @@ h3 { font-size: 36px; line-height: 40px; letter-spacing: -.028em; }
 .link { text-decoration: underline; text-decoration-color: var(--panel-edge); text-underline-offset: 3px; }
 .link:hover { text-decoration-color: currentColor; }
 
+/* A phone or a tablet around a real capture of the app. */
+.device { flex: none; padding: 7px; border-radius: 42px; background: var(--ink); }
+.device img { width: 240px; height: auto; border-radius: 35px; }
+
 /* ---- header ---- */
 .site-head { position: relative; z-index: 10; }
 .site-head .masthead { display: flex; align-items: center; gap: 32px; height: 72px; }

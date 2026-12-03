@@ -1,8 +1,8 @@
 # nurb iOS app: progress
 
-## Status: every phase is built. The App Store is left
+## Status: done. The app is in the App Store
 
-The next step is `/release-ios`.
+`/release-ios` ships the versions after this one.
 
 ### Phase 1: Turns that outlive the window
 **Status:** Completed (#444)
@@ -218,12 +218,6 @@ Paper, the nurb product design file, page "48 · The demo, nurb.app/ios and nurb
 - Whether Apple accepts the demo in place of a working account. The review notes explain both ways to test.
 
 #### Blockers
-
-## Left for the App Store
-- Nurb 1.18.0 for the Mac, the first release with Settings, Phones. App Review needs it, so it comes before the submission.
-- The TestFlight build is with Apple's beta review, for the public link of the group "Beta".
-- App Store Connect is filled in: privacy answers, price, countries, age rating and the review contact. Submitting is one button.
-- The app goes live by itself when Apple approves it, so the pull request for the site, the README and the changelog has to be ready before that.
 
 ## Session log
 

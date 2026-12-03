@@ -209,6 +209,12 @@
   .bed svg { width: 100%; height: auto; display: block; }
   .bed .cap { font: 500 10px/12px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--on-stage-muted); }
 
+  /* ---- the phone ---- */
+  .phone .wrap { display: flex; gap: 96px; align-items: center; }
+  .phone .shot { flex: 1; min-width: 0; display: flex; justify-content: center; gap: 32px; padding: 56px 32px; border-radius: 10px; background: var(--stage); }
+  .phone .copy { display: flex; flex-direction: column; gap: 20px; width: 520px; flex: none; }
+  .phone .cta { display: flex; align-items: center; gap: 20px; padding-top: 8px; }
+
   /* ---- the details ---- */
   .details .wrap { display: flex; flex-direction: column; gap: 56px; padding-top: 128px; padding-bottom: 64px; }
   .details .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 64px; }
@@ -236,6 +242,11 @@
   .also { display: flex; flex-wrap: wrap; gap: 10px 28px; padding: 24px 0 0; border-top: 1px solid var(--line); font-size: 15px; color: var(--ink-soft); }
   .also b { font-weight: 600; color: var(--ink); }
 
+  @media (max-width: 1300px) {
+    .phone .wrap { gap: 48px; }
+    .phone .copy { width: 420px; }
+    .phone .device + .device { display: none; }
+  }
   @media (max-width: 1100px) {
     .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .plate .wrap, .colors .wrap { gap: 48px; }
@@ -301,6 +312,10 @@
     .plate .wrap { flex-direction: column; align-items: stretch; gap: 28px; padding-top: 72px; padding-bottom: 72px; }
     .plate-stage { flex-direction: column-reverse; padding: 16px; }
     .plate-list { width: auto; }
+    .phone .wrap { flex-direction: column-reverse; align-items: stretch; gap: 28px; }
+    .phone .copy { width: auto; gap: 16px; }
+    .phone .shot { padding: 32px 20px; }
+    .phone .cta { flex-wrap: wrap; gap: 14px 20px; }
     .details .wrap { gap: 32px; padding-top: 72px; padding-bottom: 40px; }
     .details .head { flex-direction: column; align-items: stretch; gap: 16px; }
     .details .head .lede { width: auto; }
@@ -572,6 +587,28 @@
   </div>
 </section>
 
+<section class="phone" id="phone">
+  <div class="wrap">
+    <div class="shot">
+      <div class="device"><img src="ios-app/hook.jpg" width="598" height="1300" alt="A headphone hook in the nurb app on an iPhone, marked ready to print" loading="lazy"></div>
+      <div class="device"><img src="ios-app/measure.jpg" width="598" height="1300" alt="A card on the phone that asks for the inner diameter of a tube, with 22.3 mm typed in" loading="lazy"></div>
+    </div>
+    <div class="copy">
+      <h2>Ask from your phone.<br>Print at your desk.</h2>
+      <p class="lede">nurb for iPhone and iPad connects to nurb on your Mac. Describe what you need where you find out you need it, and the part is waiting when you sit down.</p>
+      <div class="facts">
+        <div><b>Photos of the real thing</b><span>Up to three, of whatever it has to fit.</span></div>
+        <div><b>Told when it's ready</b><span>Put the phone away while your Mac works.</span></div>
+        <div><b>No account</b><span>Scan a code on your Mac to connect them.</span></div>
+      </div>
+      <div class="cta">
+        <a class="btn ink" href="https://apps.apple.com/app/id6842592369"><svg><use href="#i-apple"/></svg>Get it on the App Store</a>
+        <a class="link" href="/ios">See how it works</a>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section class="details" id="details">
   <div class="wrap">
     <div class="head">
@@ -663,6 +700,8 @@
     <div class="left"><img src="vendor/brand/nurb-lockup.svg" alt="nurb"><span>© 2026 Ordinary Systems LLC</span></div>
     <nav>
       <a href="/changelog">What's new</a>
+      <a href="/ios">iPhone and iPad</a>
+      <a href="/privacy">Privacy</a>
       <a href="https://github.com/Shpigford/nurb">GitHub</a>
       <a href="https://x.com/Shpigford">@shpigford</a>
     </nav>

@@ -1,6 +1,6 @@
 ---
 name: release-ios
-description: Release the nurb iPhone and iPad app. Bumps its version, sends a build to TestFlight, writes the App Store listing and pictures from ios/AppStore, walks the person through what has no API, and after Apple approves it, makes nurb.app and the README say the app exists. Use when the user says "release the iOS app", "ship to TestFlight", "submit the phone app", "/release-ios", or asks what is left before the App Store.
+description: Release the nurb iPhone and iPad app. Bumps its version, sends a build to TestFlight, writes the App Store listing and pictures from ios/AppStore, walks the person through what has no API. Use when the user says "release the iOS app", "ship to TestFlight", "submit the phone app", "/release-ios", or asks what is left before the App Store.
 ---
 
 # Releasing the phone app
@@ -74,13 +74,4 @@ Show `ios/bin/appstore status`, and get an explicit yes. The person presses Add 
 git tag ios-vX.Y.Z origin/main && git push origin ios-vX.Y.Z
 ```
 
-## 7. Once it can be downloaded
-
-After Apple's approval and release, one PR makes the site and the README say so:
-
-- `site/ios.html`: put `hidden` on `#before-store` and take it off `#in-store`.
-- `site/index.html` and `site/changelog.html`: add "iPhone and iPad" and "Privacy" to the footer, as `site/ios.html` has them.
-- `site/changelog.html`: one entry for the phone app, under the Mac release that has Settings, Phones. Until now the `/changelog` skill leaves the phone out.
-- `README.md`: a short section that links nurb.app/ios.
-
-Check the store link in `site/ios.html` opens the app's page, then report what is live and what is not.
+It goes live by itself when Apple approves it. Check that the link on nurb.app/ios opens the new version, then report.

@@ -17,17 +17,13 @@
   .hero .copy { display: flex; flex-direction: column; align-items: flex-start; gap: 24px; max-width: 680px; }
   .hero .lede { max-width: 520px; font-size: 19px; }
   .hero .get { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding-top: 8px; }
-  .hero .get[hidden] { display: none; }
   .hero .get p { max-width: 460px; line-height: 24px; color: var(--on-stage-muted); text-wrap: pretty; }
-  /* A phone or a tablet around a real capture of the app. */
-  .device { flex: none; padding: 9px; border-radius: 52px; background: var(--ink); }
-  .device img { width: 300px; height: auto; border-radius: 43px; }
+  .hero .device { padding: 9px; border-radius: 52px; }
+  .hero .device img { width: 300px; border-radius: 43px; }
   .steps { padding-top: 112px; padding-bottom: 112px; display: flex; flex-direction: column; gap: 64px; }
   .steps ol { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 48px; }
   .steps li { display: flex; flex-direction: column; gap: 32px; }
   .steps .shot { display: flex; justify-content: center; padding: 40px 0; border-radius: 10px; background: var(--stage); }
-  .steps .device { padding: 7px; border-radius: 42px; }
-  .steps .device img { width: 240px; border-radius: 35px; }
   .steps h3, .needs h3 { font-size: 28px; line-height: 32px; letter-spacing: -.022em; }
   .steps li > div:last-child { display: flex; flex-direction: column; gap: 10px; }
   .steps p { font-size: 17px; line-height: 26px; color: var(--ink-soft); text-wrap: pretty; }
@@ -90,12 +86,7 @@
     <div class="copy">
       <h1>Make a part from your phone</h1>
       <p class="lede">Say what you need or photograph it. nurb on your Mac designs the part, and it shows up on your iPhone or iPad to turn around, change and send to your slicer.</p>
-      <!-- One of these two shows. The /release-ios skill moves `hidden` once the app can be downloaded. -->
-      <div class="get" id="before-store">
-        <a class="btn" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg"><svg><use href="#i-apple"/></svg>Download nurb for Mac</a>
-        <p>The phone app is on its way to the App Store. It works with nurb on your Mac, so that is where to start.</p>
-      </div>
-      <div class="get" id="in-store" hidden>
+      <div class="get">
         <a class="btn" href="https://apps.apple.com/app/id6842592369"><svg><use href="#i-apple"/></svg>Get it on the App Store</a>
         <p>Free, for iPhone and iPad with iOS 18 or later. It works with <a class="link" href="/#start">nurb on your Mac</a>.</p>
       </div>
@@ -157,6 +148,7 @@
   <div class="wrap">
     <div class="left"><img src="vendor/brand/nurb-lockup.svg" alt="nurb"><span>© 2026 Ordinary Systems LLC</span></div>
     <nav>
+      <a href="/changelog">What's new</a>
       <a href="/ios">iPhone and iPad</a>
       <a href="/privacy">Privacy</a>
       <a href="https://github.com/Shpigford/nurb">GitHub</a>
