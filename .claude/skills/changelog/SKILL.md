@@ -39,7 +39,7 @@ Yes: a new capability in the viewer or the modeling vocabulary, a new check, a b
 
 No: CI, tests, refactors, repo docs, CLAUDE.md, release plumbing, skill-file mechanics with no visible effect, marketing site tweaks.
 
-The phone app and Settings, Phones stay out until the iPhone app can be downloaded. The `/release-ios` skill writes that entry, because a line about an app nobody can get leads nowhere.
+What only the phone app does stays out of a Mac release's entry. The `/release-ios` skill adds that line when the phone version that has it goes to the App Store.
 
 Group by capability, not by PR. Several PRs polishing one feature collapse into one line. A version whose every PR is internal gets no entry at all; say so in the report rather than padding.
 

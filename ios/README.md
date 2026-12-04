@@ -15,7 +15,7 @@ DEVELOPMENT_TEAM = ABCDE12345
 NURB_BUNDLE_ID = com.example.nurb
 ```
 
-A release is `/release-ios`: `ios/bin/testflight` archives and uploads, and `ios/bin/appstore` writes the listing in `AppStore/`. `ios/bin/demo` copies parts and their real conversations from a simulator into the demo.
+A release is `/release-ios`: `ios/bin/testflight` archives and uploads, and `ios/bin/appstore` writes the listing in `AppStore/` and sends the version to App Review. `ios/bin/demo` copies parts and their real conversations from a simulator into the demo.
 
 Alerts on your own phone take a paid team and a relay with your own push key (`relay/README.md`). Add `CODE_SIGN_ENTITLEMENTS = Configs/nurb.entitlements` to that file for them, and the app offers none without it.
 
