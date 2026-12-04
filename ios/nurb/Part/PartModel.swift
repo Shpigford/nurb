@@ -84,7 +84,7 @@ enum PartModel {
     /// A body's color, which the engine writes as the node's name.
     private static func paint(_ node: String) -> (face: UIColor, edge: UIColor, dim: SIMD3<Float>) {
         // An assembly's piece names its part after the paint: text@sign@2.
-        let name = node.split(separator: "@", omittingEmptySubsequences: false).first.map(String.init) ?? node
+        let name = String(node.prefix { $0 != "@" })
         let whole = SIMD3<Float>.one
         if name == "text" { return (UIColor(hex: 0xd9dde4), UIColor(hex: 0x8b95a6), whole) }
         if name == "context" { return (UIColor(hex: 0x78818d, alpha: 0.3), .clear, whole) }

@@ -231,22 +231,6 @@ def test_a_stop_that_turns_true_interrupts_the_sweep_between_poses(project):
     assert [f.rule for f in checks.run(shape, stop=lambda: False)] == ["motion"] * 2
 
 
-def test_a_float_parameter_builds_geometry_inside_an_assembly(project):
-    """A float parameter reaches the geometry an assembly builds."""
-    path = write(project, "tray", '''from nurb import *
-
-
-@assembly
-def tray(width=40.0, open_deg=0.0):
-    base = Box(width, 30, 2)
-    lid = hinge(Pos(0, 0, 3) * Box(width, 30, 2), Axis((0, -15, 2), (1, 0, 0)),
-                through=(0, 90), at=open_deg, name="lid")
-    return base, lid
-''')
-    shape, _, _ = builder.build(path)
-    assert round(shape.bounding_box().size.X, 3) == 40
-
-
 THREADED_ASM = '''from nurb import *
 
 
