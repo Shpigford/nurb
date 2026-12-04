@@ -46,10 +46,24 @@ def _in_project(module, root):
     return path.is_relative_to(root) and "site-packages" not in path.parts
 
 
+# Every project folder a part has loaded from in this process.
+_roots = set()
+
+
 def load(path):
     """Import a part file fresh and return its @part function."""
     path = pathlib.Path(path).resolve()
     root = path.parent.parent if path.parent.name == "parts" else path.parent
+    _roots.add(root)
+    # Forget every project's own modules, so editing a shared one lands on the next
+    # rebuild, and one a part imported while its function ran, after the last load,
+    # cannot answer another project's `from system import`. Never nurb itself, and
+    # never a part module still loading (an assembly placing a sibling pops its own).
+    for name, module in list(sys.modules.items()):
+        if name.partition(".")[0] == "nurb" or name.startswith("_nurb_part_"):
+            continue
+        if any(_in_project(module, seen) for seen in _roots):
+            del sys.modules[name]
     modname = f"_nurb_part_{path.stem}_{time.time_ns()}"
     spec = importlib.util.spec_from_file_location(modname, path)
     if spec is None or spec.loader is None:
@@ -59,17 +73,11 @@ def load(path):
     written = sys.dont_write_bytecode
     sys.dont_write_bytecode = True  # keep __pycache__ out of the user's parts/
     sys.path.insert(0, str(root))  # so a part can `from system import ...`
-    known = set(sys.modules)
     try:
         spec.loader.exec_module(mod)
     finally:
         sys.dont_write_bytecode = written
         sys.path.remove(str(root))
-        # Forget the project's own modules, so editing a shared one lands on the
-        # next rebuild instead of the next restart.
-        for name in set(sys.modules) - known:
-            if _in_project(sys.modules[name], root):
-                del sys.modules[name]
         sys.modules.pop(modname, None)
 
     for value in vars(mod).values():
