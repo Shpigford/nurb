@@ -140,7 +140,7 @@ A message the computer answered for is in its memory, and then in the transcript
 
 A stop or a failure sends nothing that waited behind it. This phone's own are in `returned`, where they never run, until it takes them back with `chat.unsend`. A message that was taken back does nothing when a late copy of it arrives, so one that is sent again gets a new id.
 
-`asks` are the sizes the agent needs from the person: open ones, and answered ones that wait for the others. Every `chat.history` gives all of them as they are now, because an answer adds no row. One has an `id`, `name`, `measure`, `why`, `unit`, `guess_mm`, `open`, `guessed` and `mm`. `size` is what was typed, like `25.4` or `12 5/16`, and the computer reads it; without one the person does not know, and the guess is used, or with `skip` the question only goes away. `unit` is `mm` or `in`, and `how` is `calipers`, `ruler`, `lookup` or nothing.
+`asks` are the sizes the agent needs from the person: open ones, and answered ones that wait for the others. Every `chat.history` gives all of them as they are now, because an answer adds no row. One has an `id`, `name`, `measure`, `why`, `unit`, `guess_mm`, `open`, `guessed` and `mm`. `size` is what was typed, like `25.4` or `12 5/16`, and the computer reads it; without one the person does not know, and the guess is used, or with `skip` the question only goes away. `unit` is `mm` or `in`, and `how` is `calipers`, `ruler`, `camera`, `lookup` or nothing. A size from the camera is kept as provisional, because it is only good to about 2 mm.
 
 The first answer wins, from the phone or the computer, and a later one is refused with `size`, which also says when what was typed is not a size. `msg` names the answer, so the same one sent again gets the same reply. The last answer sends every one of them to the agent as a message under that id, which the phone then treats as one it sent.
 
@@ -148,7 +148,7 @@ Nothing is recorded while a turn runs, because the agent may be about to ask for
 
 A photo is a JPEG of at most 10 MB, and a message has at most three. Its last piece is refused with `photo_bad` when the whole does not match its hash. The computer keeps the last 12.
 
-`hello` carries `proto`, the version spoken, and `min`, the oldest still understood. A phone hides what is not in `ops`.
+`hello` carries `proto`, the version spoken, and `min`, the oldest still understood. A phone hides what is not in `ops`. Its answer's `how` lists the ways a size may be measured for `chat.size`, and a phone offers the camera only when `camera` is there.
 
 ## Alerts
 

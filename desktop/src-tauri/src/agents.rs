@@ -556,6 +556,8 @@ fn logout(kind: AgentKind) -> Result<(), String> {
                 .map_err(|_| failed())?;
             output.status.success().then_some(()).ok_or_else(failed)
         }
+        // agy has no sign-out command, and its Keychain entry is its own business.
+        AgentKind::Antigravity => Err("nurb can't sign out of Antigravity yet.".into()),
     }
 }
 

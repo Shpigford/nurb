@@ -195,3 +195,10 @@ def test_a_page_reads_the_card_and_answers_it(tmp_path, monkeypatch):
     assert client.post(f"/api/projects/{project}/asks", json={}).json() == {"closed": ["lip_height"]}
     row = client.get(f"/api/projects/{project}").json()["messages"][0]
     assert (row["payload"]["ask"]["state"], row["payload"]["ask"]["value_mm"], row["payload"]["ask"]["told"]) == ("measured", 50.8, True)
+
+
+def test_a_size_from_the_camera_is_provisional_and_says_so(conn, project):
+    ask_id = ask(conn, project)
+    said = mcp_server.answer_ask(conn, project, ask_id, "a", size="86.6", unit="mm", how="camera")
+    assert said["say"] == "Rail width: 86.6 mm, measured with the phone's camera, so give or take 2 mm."
+    assert kept(conn, project)["rail_width"] == (86.6, "mm", "the phone's camera, give or take 2 mm", True)

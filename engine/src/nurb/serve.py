@@ -1505,9 +1505,9 @@ def _routes(conn, lock, server, token, pid):
         answer_id = word(sent, "id", "id must name this answer", 64)
         size = word(sent, "size", "size must be what was typed", 40) or None
         unit = word(sent, "unit", "unit must be mm or in") or "mm"
-        how = word(sent, "how", "how must be calipers, ruler or lookup") or None
+        how = word(sent, "how", "how must be calipers, ruler, camera or lookup") or None
         if not answer_id or unit not in ("mm", "in") or how not in mcp_server.HOW:
-            raise _Refused(400, "an answer needs its id, mm or in, and calipers, ruler or lookup")
+            raise _Refused(400, "an answer needs its id, mm or in, and calipers, ruler, camera or lookup")
         # Not knowing is said out loud, so an empty field can never pass for it.
         skip = sent.get("skip") is True
         if [size is not None, sent.get("guess") is True, skip].count(True) != 1:

@@ -219,6 +219,28 @@ Paper, the nurb product design file, page "48 · The demo, nurb.app/ios and nurb
 
 #### Blockers
 
+### Phase 7: Measure with the camera
+**Status:** Completed
+**Verified:** Partly. The accuracy test ran on a real iPhone 18 Pro. The finished screen ran in the simulator with a real LiDAR photo standing in for the camera, through `ios/bin/e2e` to the agent's prompt. The finished screen's live camera on a phone is not checked yet
+
+#### Evidence
+- The simulator, paired with a debug desktop app, measured the box photo at 86.6 mm, the same as the test screen on the phone, and the stand-in agent got "Rail width: 86.6 mm, measured with the phone's camera, so give or take 2 mm."
+- Suites: 936 engine, 36 iOS, the Rust agents tests.
+
+#### Design
+Paper, the nurb product design file, page "50 · Measure with the camera": the card with the button, Aim, Tap both ends, This one may be off, and the card filled from the camera. References: [Apple Store](https://mobbin.com/screens/4adb6dcc-b91b-4ef0-b296-092fb82a8b5f) and [Binance](https://mobbin.com/screens/662c60aa-e93a-401a-bc3c-14bb0bef1707) for one line of coaching over the camera, and [Redfin](https://mobbin.com/screens/27208efe-2b6f-4315-9f17-892cb418ac05) for the size on the line between the points.
+
+#### Decisions
+- The person taps the ends, not the agent, and the photo is not sent: only the number is.
+- Both ends are placed at the depth read between them, because the depth at an edge mixes in what is behind it.
+- A camera size is provisional, like a guess, so builds list it and a long print gets a fit test.
+- No full scan. It can come back for curved shapes if people ask.
+- The phone offers the camera only when the computer's `hello` lists `camera` in `how`. An older nurb on the computer refuses the answer, which the first try on a real phone against nurb 1.18 showed.
+
+#### Not checked
+- The finished screen with the live camera on a phone.
+- iPad Pro with LiDAR.
+
 ## Left for the App Store
 - Nurb 1.18.0 for the Mac, the first release with Settings, Phones. App Review needs it, so it comes before the submission.
 - The TestFlight build is with Apple's beta review, for the public link of the group "Beta".

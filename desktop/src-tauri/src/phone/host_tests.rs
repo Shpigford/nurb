@@ -295,6 +295,8 @@ async fn a_paired_phone_reads_the_library_and_a_shape_in_pieces() {
     phone.send(&mut computer, "hello", json!({ "proto": 1, "epoch": "", "after": 0 }), 0);
     let hello = phone.hear(&computer.finish().await[0]);
     assert_eq!((&hello["ok"]["app"], &hello["ok"]["reset"]), (&json!("9.9.9"), &json!(true)));
+    // A phone offers the camera for a size only when the computer says it takes one.
+    assert_eq!(hello["ok"]["how"], json!(["calipers", "ruler", "camera", "lookup"]));
     phone.send(&mut computer, "library.list", json!({}), 0);
     let library = phone.hear(&computer.finish().await[0]);
     let blob = library["ok"]["parts"][0]["glb"].clone();
