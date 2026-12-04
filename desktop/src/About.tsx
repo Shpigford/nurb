@@ -151,7 +151,7 @@ export default function About({
               JetBrains Mono font (SIL OFL 1.1), each with its own licence file. Fetched at first launch
               rather than shipped: Node.js (MIT), the Codex chat adapter and the Gemini CLI under their
               publishers' own terms, a standalone CPython (PSF), and the CAD engine's dependencies, including
-              trimesh (MIT), websockets (BSD-3-Clause) and numpy (BSD-3-Clause).
+              trimesh (MIT), manifold3d (Apache-2.0), websockets (BSD-3-Clause) and numpy (BSD-3-Clause).
             </p>
           </License>
         </div>

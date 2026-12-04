@@ -15,6 +15,7 @@ classifiers = [
 ]
 dependencies = [
     "build123d>=0.11.1",
+    "manifold3d>=3.0",
     "mcp>=2.2.0",
     "pillow>=11.0",
     "trimesh>=4.12.2",

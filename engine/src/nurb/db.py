@@ -584,6 +584,7 @@ def move_part(conn, part_id, project_id):
             raise ValueError(
                 f"that project already has a part called {part['name']}; rename one of them first"
             )
+        _carry_meshes(conn, was, project_id, part["source"], everything=not part["folder"])
         conn.execute("UPDATE parts SET project_id = ? WHERE id = ?", (project_id, part_id))
         last = conn.execute(
             "SELECT COALESCE(MAX(sequence_number), 0) FROM messages WHERE project_id = ?",
@@ -614,6 +615,33 @@ def move_part(conn, part_id, project_id):
     changed("project", was, was)
     changed("project", project_id, project_id)
     return was
+
+
+def _carry_meshes(conn, was, project_id, source, everything):
+    """Copy the kept meshes a moving part opens, so it still builds where it lands.
+
+    Like measurements: all of a hidden container's, or the ones this part names out of
+    a folder its siblings still use. A copy, because a sibling may open the same file.
+    A different file already kept under the name, in any case, stops the move rather
+    than letting the part open the wrong triangles in its new home.
+    """
+    rows = conn.execute(
+        "SELECT path, content FROM project_files WHERE project_id = ? AND path LIKE 'meshes/%'", (was,)
+    ).fetchall()
+    for row in rows:
+        if not everything and row["path"] not in (source or ""):
+            continue
+        there = conn.execute(
+            "SELECT path, content FROM project_files WHERE project_id = ? AND lower(path) = lower(?)",
+            (project_id, row["path"]),
+        ).fetchone()
+        if there is None:
+            add_project_file(conn, project_id, row["path"], row["content"])
+        elif there["content"] != row["content"]:
+            raise ValueError(
+                f"that project already keeps a different {there['path']}; attach the file again "
+                "there under another name, or move the part somewhere else"
+            )
 
 
 def _check_name(name, kind):
@@ -1142,6 +1170,17 @@ def project_files_of(conn, project_id):
         "SELECT path, content, executable FROM project_files WHERE project_id = ? ORDER BY path",
         (project_id,),
     ).fetchall()
+
+
+def mesh_paths(conn, project_id):
+    """The meshes kept with a project, as the paths a part opens them by."""
+    return [
+        row["path"]
+        for row in conn.execute(
+            "SELECT path FROM project_files WHERE project_id = ? AND path LIKE 'meshes/%' ORDER BY path",
+            (project_id,),
+        )
+    ]
 
 
 def add_attachment(conn, project_id, name, mime, data):

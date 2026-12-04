@@ -217,6 +217,14 @@ def use(name, **overrides):
     key = (str(path), _stamp(root, path), tuple(sorted(overrides.items())), rec.draft)
     if key not in _built:
         _built[key] = builder.build(path, overrides=overrides or None, draft=rec.draft)[0]
+        from .meshpart import Mesh
+
+        if isinstance(_built[key], Mesh):
+            del _built[key]
+            raise ValueError(
+                f"{name} is a mesh part, and an assembly places solids with joints and "
+                "clearances that a mesh cannot carry. Join meshes inside one part with + instead"
+            )
         # One stamp per file: a save invalidates, history does not accumulate.
         stale = [k for k in _built if k[0] == key[0] and k[1] != key[1]]
         for k in stale:

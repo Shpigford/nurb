@@ -1639,6 +1639,49 @@ def test_an_attached_mesh_comes_back_as_a_picture_and_its_size(home, tmp_path):
             assert refused.value.code == 400
 
 
+def test_an_attached_mesh_is_kept_with_its_project_once(home, tmp_path):
+    """Kept under meshes/, so a part can open it with load_mesh now and in later chats."""
+    import trimesh
+
+    from nurb import db
+
+    conn = db.connect()
+    project_id = db.create_project(conn, "graft")
+    conn.close()
+    first = tmp_path / "Holster v2.STL"
+    trimesh.creation.box([10, 20, 30]).export(first, file_type="stl")
+    second = tmp_path / "other" / "Holster v2.STL"
+    second.parent.mkdir()
+    trimesh.creation.box([5, 5, 5]).export(second, file_type="stl")
+
+    with serving(home, free_port()) as url:
+        seen = json.loads(post(f"{url}/api/mesh", {"path": str(first), "project": project_id})[2])
+        assert seen["kept"] == "meshes/Holster-v2.stl"
+        assert 'load_mesh("meshes/Holster-v2.stl")' in seen["text"]
+        # The same file again is the same kept copy; a different one never replaces it.
+        again = json.loads(post(f"{url}/api/mesh", {"path": str(first), "project": project_id})[2])
+        assert again["kept"] == "meshes/Holster-v2.stl"
+        other = json.loads(post(f"{url}/api/mesh", {"path": str(second), "project": project_id})[2])
+        assert other["kept"] == "meshes/Holster-v2-2.stl"
+        # One letter's case apart is one file on the disk a build writes to, so it is taken.
+        lower = tmp_path / "lower" / "holster v2.stl"
+        lower.parent.mkdir()
+        trimesh.creation.box([7, 7, 7]).export(lower, file_type="stl")
+        cased = json.loads(post(f"{url}/api/mesh", {"path": str(lower), "project": project_id})[2])
+        assert cased["kept"] == "meshes/holster-v2-3.stl"
+        # Keeping is on top of describing, so a project the store lacks still gets the words.
+        stray = json.loads(post(f"{url}/api/mesh", {"path": str(first), "project": "nope"})[2])
+        assert stray["kept"] is None and "not stored" in stray["text"]
+
+    conn = db.connect()
+    assert db.mesh_paths(conn, project_id) == [
+        "meshes/Holster-v2-2.stl",
+        "meshes/Holster-v2.stl",
+        "meshes/holster-v2-3.stl",
+    ]
+    conn.close()
+
+
 def test_a_turn_remembers_the_files_sent_with_it(home):
     from nurb import db
 

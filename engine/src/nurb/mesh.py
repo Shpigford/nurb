@@ -90,12 +90,19 @@ def refusal(suffix, mesh):
     return None
 
 
-def _refuse(path, problem):
-    """The refusal, returned rather than raised so the `raise` stays at the call site."""
+def _refuse(path, problem, given=None):
+    """The refusal, returned rather than raised so the `raise` stays at the call site.
+
+    It names both ways forward, because they answer different requests: `load_mesh`
+    changes the file as it is, and measuring it is how its own sizes become parameters.
+    """
     path = pathlib.Path(path)
+    given = given if given is not None else path.name
     return ValueError(
-        f"{path.name} is {problem}. Measure {path.name} instead, and a part "
-        f"rebuilt from those measurements is the one with parameters"
+        f"{path.name} is {problem}. To cut, join or move it as it is, open it with "
+        f'load_mesh("{given}") instead, which keeps it as a mesh with no size limit. '
+        f"Measure {path.name} instead when its own sizes should be parameters, and "
+        f"rebuild it from those measurements"
     )
 
 
@@ -148,8 +155,13 @@ def import_stl(file_name, units=None):
     thing: the file's own unit, when the size guess would get it wrong.
     """
     from . import scan
+    from .meshpart import ROOT
 
-    path = pathlib.Path(file_name)
+    given = pathlib.Path(file_name)
+    root = ROOT.get()
+    # The same project-relative reading `load_mesh` gives a path, so the name the
+    # refusal suggests for one works for the other.
+    path = given if given.is_absolute() or root is None else pathlib.Path(root) / given
     # Read through `scan`, not trimesh directly, so a file that was measured and
     # then imported comes back at the size that was reported. An STL carries no unit,
     # scan apps export metres, and importing those raw is a part 1,000x too small that
@@ -163,9 +175,9 @@ def import_stl(file_name, units=None):
     # backwards.
     problem = refusal(path.suffix, mesh)
     if problem:
-        raise _refuse(path, problem)
+        raise _refuse(path, problem, given.as_posix())
     solid, problem = conversion(path)
     if problem:
-        raise _refuse(path, problem)
+        raise _refuse(path, problem, given.as_posix())
     factor = scan.UNITS[unit]
     return solid.scale(factor) if factor != 1.0 else solid

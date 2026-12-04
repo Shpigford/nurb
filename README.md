@@ -16,6 +16,10 @@ Then say something like:
 
 The part appears while you read the reply. When it looks right: drag the sliders if you want, click `3mf`, print.
 
+## On your iPhone and iPad
+
+[nurb for iPhone and iPad](https://nurb.app/ios) puts the conversation in your pocket. Ask for a part by typing, dictating or sending a photo, turn it around in 3D, and open it in your slicer on the Mac. Your Mac does the designing, so connect the phone from **Settings > Phones** in the app. It's free on the [App Store](https://apps.apple.com/app/id6842592369).
+
 ## Bring your own AI
 
 The chat inside the app runs the agent you already have: Claude Code, Codex, Gemini, Cursor or Grok, on your own subscription. Prefer your own terminal? **Settings > Connect** has one copyable command each for Claude Code, the Codex CLI, and Cursor. Paste it once and that tool designs parts in your projects through the same tools the app uses, with the same live viewer showing you what it does.
@@ -142,4 +146,4 @@ nurb **does** redistribute [three.js](https://threejs.org) (MIT), bundled into t
 
 nurb also redistributes the fonts it draws text on parts with, each with its license beside it in `engine/src/nurb/fonts/`: [Liberation Sans](https://github.com/liberationfonts/liberation-fonts) Bold, [Archivo Black](https://github.com/Omnibus-Type/ArchivoBlack) and [Stardos Stencil](https://fonts.google.com/specimen/Stardos+Stencil) Bold, all SIL OFL 1.1.
 
-Other dependencies: trimesh (MIT), websockets (BSD-3-Clause), numpy (BSD-3-Clause), and the official MCP SDK `mcp` (MIT), which brings starlette, uvicorn, httpx2, pydantic and jsonschema with it: 27 packages and about 27 MB in a bare venv, measured on mcp 2.2.0. Pillow (MIT-CMU) downscales reference photos before a model reads them.
+Other dependencies: trimesh (MIT), manifold3d (Apache-2.0) for the mesh booleans behind `load_mesh`, websockets (BSD-3-Clause), numpy (BSD-3-Clause), and the official MCP SDK `mcp` (MIT), which brings starlette, uvicorn, httpx2, pydantic and jsonschema with it: 27 packages and about 27 MB in a bare venv, measured on mcp 2.2.0. Pillow (MIT-CMU) downscales reference photos before a model reads them.

@@ -333,12 +333,13 @@ def _simplify(points, tolerance):
 PICTURED = 30_000
 
 
-def describe(path):
+def describe(path, kept=None):
     """A mesh someone attached to a chat, as (what it measures, a four-view PNG).
 
     This is how an agent sees a file it cannot open: the picture shows the shape, the
-    words carry the millimetres the picture cannot. Nothing here says how to import
-    it, because the agent may not have the file at all, only this.
+    words carry the millimetres the picture cannot. `kept` is where the project stored
+    the file, when it did, and only then does the text say how a part opens it: an
+    agent told to load a file that is not there writes a part that cannot build.
     """
     from . import raster
 
@@ -369,12 +370,30 @@ def describe(path):
             f"{len(mesh.faces):,} triangles, {surface}."
         ]
         pictured = mesh
+    # Rounded to a hundredth, because an exporter's -1.4e-06 is a zero to a person.
+    low, high = (np.round(corner, 2) + 0.0 for corner in mesh.bounds)
+    lines.append(
+        f"It sits at x {low[0]:g} to {high[0]:g}, y {low[1]:g} to {high[1]:g}, "
+        f"z {low[2]:g} to {high[2]:g} mm."
+    )
     lines.append(
         "The picture shows it from four sides: ISO from the front-left corner above, BACK "
-        "from the back-right corner above, TOP straight down, UNDER from below. A mesh "
-        "is only triangles, so it cannot be edited as it is: to change it, model it as "
-        "a part from these measurements."
+        "from the back-right corner above, TOP straight down, UNDER from below."
     )
+    if kept:
+        opened = f'load_mesh("{kept}", object=1)' if len(objects) > 1 else f'load_mesh("{kept}")'
+        lines.append(
+            f"Kept with this project as {kept}. To change it as it is (cut away, join to "
+            f"another mesh or solid, move, scale), a part starts from {opened}"
+            + (", naming one object by its number or name" if len(objects) > 1 else "")
+            + ", which keeps it as a mesh at any size; read_guide has the rules. To get a "
+            "part whose own sizes are parameters, model it from these measurements instead."
+        )
+    else:
+        lines.append(
+            "A mesh is only triangles, and this one is not stored with any project, so "
+            "to change it, model it as a part from these measurements."
+        )
     picture = raster.composite(_thinned(pictured, PICTURED).export(file_type="glb"))
     return "\n".join(lines), picture
 

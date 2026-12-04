@@ -141,6 +141,10 @@ def judged(shape, *, cosmetic=False):
 
 
 def run(shape, ctx=None, only=None, stop=None):
+    from . import meshpart
+
+    if isinstance(shape, meshpart.Mesh):
+        return meshpart.check(shape, ctx or Context(), only)
     # An assembly's compound carries its recorded joints, and motion is the only
     # thing worth judging about it: overhang and min_wall on an assembled scene
     # would report confident nonsense about parts that each checked clean alone.

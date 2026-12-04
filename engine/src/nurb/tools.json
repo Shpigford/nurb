@@ -17,7 +17,7 @@
  {
   "name": "get_project",
   "title": "Read a project",
-  "description": "Read a project: its pinned spec, measurements with provenance, and parts with current source and last build summary. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
+  "description": "Read a project: its pinned spec, measurements with provenance, meshes attached in chat and kept (a part opens one with load_mesh), and parts with current source and last build summary. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

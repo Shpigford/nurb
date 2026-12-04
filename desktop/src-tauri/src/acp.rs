@@ -812,7 +812,13 @@ pub(crate) fn is_mesh(path: &std::path::Path) -> bool {
 /// measurements in words and a picture from four sides.
 pub(crate) type Meshes = HashMap<String, (String, Vec<u8>)>;
 
-async fn describe_meshes(app: &tauri::AppHandle, project_id: &str, attachments: &[String]) -> Result<Meshes, String> {
+/// The serve keeps each mesh with the project as it describes it, so a part can
+/// open the file in this conversation and later ones, and the words say where.
+async fn describe_meshes(
+    app: &tauri::AppHandle,
+    project_id: &str,
+    attachments: &[String],
+) -> Result<Meshes, String> {
     use tauri::Manager;
     let mut meshes = Meshes::new();
     let wanted: Vec<_> = attachments.iter().filter(|path| is_mesh(Path::new(path))).collect();
@@ -827,7 +833,7 @@ async fn describe_meshes(app: &tauri::AppHandle, project_id: &str, attachments: 
     .map_err(|error| error.to_string())??;
     for path in wanted {
         let name = attachment_name(Path::new(path))?;
-        let (mut text, png) = mcp::describe_mesh(&serve, path)
+        let (mut text, png) = mcp::describe_mesh(&serve, path, project_id)
             .await
             .map_err(|error| format!("cannot read {name}: {error}"))?;
         // A mesh someone attaches is almost always the thing the part is for, so it

@@ -23,6 +23,7 @@
   .hero .cta { display: flex; align-items: center; gap: 16px; }
   .hero .cta .link { font-size: 15px; color: var(--ink-soft); }
   .hero .fine { margin-top: -12px; color: var(--on-stage-muted); }
+  .hero .phone-new { font-size: 15px; font-weight: 500; color: var(--accent-ink); }
   .window {
     aspect-ratio: 1440 / 830; overflow: hidden;
     border: 1px solid var(--panel-edge); border-bottom: 0; border-radius: 14px 14px 0 0;
@@ -48,6 +49,16 @@
   .facts b { width: 180px; flex: none; font: 700 16px/24px var(--display); }
   .facts span { font-size: 15px; line-height: 24px; color: var(--ink-soft); }
   .chat-stage { flex: 1; display: flex; justify-content: center; padding: 48px; border-radius: 10px; background-size: 32px 32px; }
+
+  /* ---- the phone app ---- */
+  .phone .wrap { display: flex; gap: 96px; align-items: center; padding-top: 32px; padding-bottom: 128px; }
+  .phone .copy { display: flex; flex-direction: column; gap: 20px; width: 520px; flex: none; }
+  .phone .cta { display: flex; align-items: center; gap: 20px; margin-top: 12px; }
+  .phone .cta .link { font-size: 15px; color: var(--ink-soft); }
+  .phones { flex: 1; display: flex; justify-content: center; align-items: flex-start; gap: 28px; padding: 56px 32px; border-radius: 10px; background-size: 32px 32px; }
+  .phones .device { flex: none; padding: 7px; border-radius: 42px; background: var(--ink); box-shadow: 0 12px 32px rgba(24, 42, 74, .18); }
+  .phones .device img { display: block; width: 236px; height: auto; border-radius: 35px; }
+  .phones .device + .device { margin-top: 64px; }
 
   /* A transcript drawn the way the app draws one. */
   .panel {
@@ -246,6 +257,8 @@
   @media (max-width: 1100px) {
     .convo .wrap { gap: 48px; }
     .convo .copy { width: 420px; }
+    .phone .wrap { gap: 48px; }
+    .phone .copy { width: 420px; }
     .grid8 { grid-template-columns: repeat(2, 1fr); }
     .grid8 > div:nth-child(n) { padding: 24px 24px 28px; border-right: 1px solid var(--ink-line); border-bottom: 1px solid var(--ink-line); }
     .grid8 > div:nth-child(2n+1) { padding-left: 0; }
@@ -264,6 +277,7 @@
     .hero .cta .btn { justify-content: center; }
     .hero .cta .link { text-align: center; }
     .hero .fine { margin-top: 0; text-align: center; font-size: 10px; }
+    .hero .phone-new { text-align: center; }
     /* On a phone the whole window is too small to read; show the part. */
     .window { aspect-ratio: 350 / 260; border-radius: 12px 12px 0 0; }
     .window img { width: 230%; max-width: none; left: var(--mx, -72%); top: var(--my, -32%); }
@@ -273,6 +287,15 @@
     .shot-caption { text-align: left; font-size: 14px; }
     .convo .wrap { flex-direction: column; gap: 28px; padding-top: 72px; padding-bottom: 56px; }
     .convo .copy { width: auto; gap: 16px; }
+    .phone .wrap { flex-direction: column; align-items: stretch; gap: 28px; padding-top: 0; padding-bottom: 72px; }
+    .phone .copy { width: auto; gap: 16px; }
+    .phone .cta { flex-direction: column; align-items: stretch; gap: 14px; }
+    .phone .cta .btn { justify-content: center; }
+    .phone .cta .link { text-align: center; }
+    .phones { padding: 32px 12px; gap: 12px; }
+    .phones .device { padding: 5px; border-radius: 30px; }
+    .phones .device img { width: min(150px, 38vw); border-radius: 25px; }
+    .phones .device + .device { margin-top: 40px; }
     .facts { margin-top: 8px; }
     .facts > div { flex-direction: column; gap: 2px; }
     .chat-stage { padding: 0; background: none; width: 100%; }
@@ -326,6 +349,7 @@
       <nav>
         <a href="#how">How it works</a>
         <a href="#details">Features</a>
+        <a href="#phone">iPhone</a>
         <a href="/changelog">What's new</a>
         <a href="https://github.com/Shpigford/nurb">GitHub</a>
         <a class="btn ink sm" href="#start"><svg><use href="#i-apple"/></svg>Download</a>
@@ -346,6 +370,7 @@
           <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">Intel Mac?</a>
         </div>
         <span class="mono-cap fine">Free · Apple silicon and Intel</span>
+        <a class="link phone-new" href="#phone">New: nurb for iPhone and iPad</a>
       </div>
     </div>
     <div class="shots">
@@ -397,6 +422,31 @@
         </div>
         <div class="composer"><div><span>Ask a follow-up…</span><i>SEND</i></div></div>
       </div>
+    </div>
+  </div>
+</section>
+
+<section class="phone" id="phone">
+  <div class="wrap">
+    <div class="copy">
+      <span class="label">New · iPhone and iPad</span>
+      <h2>Make a part<br>from your phone.</h2>
+      <p class="lede">Say what you need or photograph what it has to fit. nurb on your Mac designs it, and your phone tells you when it's ready.</p>
+      <div class="facts">
+        <div><b>Ask from anywhere</b><span>Type, dictate or send a photo. Your phone tells you when the part is ready.</span></div>
+        <div><b>Turn it around</b><span>See the real part in 3D. Touch a spot and say what should change there.</span></div>
+        <div><b>Measure when it asks</b><span>Answer in millimeters or inches, or measure with the camera on an iPhone with LiDAR.</span></div>
+        <div><b>Send it to the slicer</b><span>Open it in Bambu Studio, OrcaSlicer or PrusaSlicer on your Mac, from anywhere.</span></div>
+      </div>
+      <div class="cta">
+        <a class="btn ink" href="https://apps.apple.com/app/id6842592369"><svg><use href="#i-apple"/></svg>Get it on the App Store</a>
+        <a class="link" href="/ios">How it works with your Mac</a>
+      </div>
+      <span class="mono-cap">Free · iOS 18 or later · works with nurb on your Mac</span>
+    </div>
+    <div class="phones stage">
+      <div class="device"><img src="ios-app/ask.jpg" width="598" height="1300" loading="lazy" alt="The nurb library on an iPhone, with a box that asks what you want to make"></div>
+      <div class="device"><img src="ios-app/hook.jpg" width="598" height="1300" loading="lazy" alt="A headphone hook in the nurb app on an iPhone, marked ready to print, with a button that opens it in Bambu Studio on the Mac"></div>
     </div>
   </div>
 </section>
@@ -682,6 +732,8 @@
     <div class="left"><img src="vendor/brand/nurb-lockup.svg" alt="nurb"><span>© 2026 Ordinary Systems LLC</span></div>
     <nav>
       <a href="/changelog">What's new</a>
+      <a href="/ios">iPhone and iPad</a>
+      <a href="/privacy">Privacy</a>
       <a href="https://github.com/Shpigford/nurb">GitHub</a>
       <a href="https://x.com/Shpigford">@shpigford</a>
     </nav>

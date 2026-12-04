@@ -52,8 +52,11 @@ def apply(shape, bed):
     if asked is None:
         return shape
     from .color import bodies
+    from .meshpart import Mesh
     from .text import lettering
 
+    if isinstance(shape, Mesh):
+        raise ValueError("split_for_bed cuts a solid part, and this one is a mesh: make it fit the bed, or model it as a solid")
     if bodies(shape) is not None or lettering(shape) is not None:
         raise ValueError(
             "split_for_bed cannot keep colors or lettering yet, and a cut would print them in "
