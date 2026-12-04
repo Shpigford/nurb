@@ -73,6 +73,8 @@ export interface BuildStats {
     triangles?: number;
     build_s?: number;
     render_error?: string;
+    /** How many pieces a part cut to fit the bed prints as. */
+    pieces?: number;
 }
 export interface BuildEvent {
     id: string;

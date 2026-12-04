@@ -16,6 +16,7 @@ export declare const palette: {
     readonly warn: 14714624;
     readonly ghost: 8608554;
     readonly cap: 7169436;
+    readonly pieceAlt: 9382418;
 };
 export type Palette = typeof palette;
 export declare const stageColors: () => {
