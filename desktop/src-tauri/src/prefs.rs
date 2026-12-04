@@ -75,6 +75,17 @@ struct AgentPrefs {
 pub struct PrefStore {
     file: PathBuf,
     agents: Mutex<HashMap<String, AgentPrefs>>,
+    /// Who answers a new part. The window decides and says so here.
+    default_agent: Mutex<String>,
+}
+
+const DEFAULT_AGENT: &str = "default-agent";
+
+#[tauri::command]
+pub fn set_default_agent(prefs: tauri::State<PrefStore>, agent: String) -> Result<(), String> {
+    let agent = crate::agents::AgentKind::parse(&agent)?;
+    prefs.set_default_agent(agent.id());
+    Ok(())
 }
 
 impl PrefStore {
@@ -84,9 +95,26 @@ impl PrefStore {
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
+        let default_agent = fs::read_to_string(dir.join(DEFAULT_AGENT))
+            .ok()
+            .filter(|agent| crate::agents::AgentKind::parse(agent).is_ok())
+            .unwrap_or_else(|| "claude".into());
         Self {
             file,
             agents: Mutex::new(agents),
+            default_agent: Mutex::new(default_agent),
+        }
+    }
+
+    pub fn default_agent(&self) -> String {
+        self.default_agent.lock().unwrap().clone()
+    }
+
+    fn set_default_agent(&self, agent: &str) {
+        let mut now = self.default_agent.lock().unwrap();
+        if *now != agent {
+            *now = agent.into();
+            let _ = fs::write(self.file.with_file_name(DEFAULT_AGENT), agent);
         }
     }
 
@@ -265,6 +293,17 @@ mod tests {
         );
         // Permission mode is session-local, so it is never written.
         assert!(reloaded.chosen("codex").is_empty());
+    }
+
+    #[test]
+    fn the_default_agent_is_claude_until_the_window_says_otherwise() {
+        let dir = scratch("default-agent");
+        let store = PrefStore::load(&dir);
+        assert_eq!(store.default_agent(), "claude");
+        store.set_default_agent("codex");
+        assert_eq!(PrefStore::load(&dir).default_agent(), "codex");
+        std::fs::write(dir.join(super::DEFAULT_AGENT), "nobody").unwrap();
+        assert_eq!(PrefStore::load(&dir).default_agent(), "claude");
     }
 
     /// The two agents name the same option differently; the category is what

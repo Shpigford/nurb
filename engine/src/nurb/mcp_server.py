@@ -407,6 +407,19 @@ def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, ex
     )
     if timed_out:
         return _error(payload["error"])
+    uses = _measurement_uses(db.parts_of(conn, project_id), db.project_files_of(conn, project_id))[part_row["id"]]
+    unmeasured = [
+        {"name": row["name"], "value_mm": float(row["value"]), "how": row["how"]}
+        for row in db.measurements_of(conn, project_id)
+        if row["provisional"] and row["name"] in uses
+    ]
+    if unmeasured:
+        payload["unmeasured"] = unmeasured
+        payload["unmeasured_note"] = "Nobody has measured these yet. Say so when you report, and what to check before a long print."
+    closed = _retire_old_asks(conn, project_id) if tool in SETTLING else []
+    if closed:
+        payload["questions_closed"] = closed
+        payload["questions_closed_note"] = "The person wrote something after you asked for these, so their cards are gone. Ask again for one you still need."
     repeats = part_repeats(conn, project_id, part_row["name"])
     if repeats:
         payload["repeats"] = repeats
@@ -728,6 +741,7 @@ def read_measurements(conn, args, base_url):
     return _ok(
         {
             "measurements": [_measurement(row) for row in db.measurements_of(conn, project["id"])],
+            "waiting_for_the_person": [ask["name"] for _, ask, _ in _open_asks(conn, project["id"])],
             "parts": [
                 {"name": row["name"], "uses": uses[row["id"]]}
                 for row in rows
@@ -769,48 +783,35 @@ def _measurement_stale(conn, project_id, part_row, built_at):
     return any(changed.get(name, "") > built_at for name in uses)
 
 
-def record_measurement(conn, args, base_url):
-    project = _project(conn, args["project_id"])
-    requested_name = str(args["name"]).strip()
-    before = conn.execute(
-        "SELECT name, value, unit FROM measurements WHERE project_id = ? AND name = ?",
-        (project["id"], requested_name),
+def _measurement_name(conn, project_id, requested):
+    """The name a measurement goes by: an existing one exactly, else a Python-safe form."""
+    requested = str(requested).strip()
+    known = conn.execute(
+        "SELECT 1 FROM measurements WHERE project_id = ? AND name = ?", (project_id, requested)
     ).fetchone()
-    name = requested_name if before is not None else _normalize(requested_name)
+    name = requested if known else _normalize(requested)
     if not name:
         raise Refused("name is required")
-    value = float(args["value_mm"])
-    if not math.isfinite(value):
-        raise Refused("value_mm must be a finite number")
-    how = args["how"].strip()
-    if not how:
-        raise Refused("how is required: say where the number came from")
+    return name
 
-    if before is None and name != requested_name:
-        before = conn.execute(
-            "SELECT name, value, unit FROM measurements WHERE project_id = ? AND name = ?",
-            (project["id"], name),
-        ).fetchone()
-    db.set_measurement(
-        conn,
-        project["id"],
-        name,
-        value,
-        how,
-        provisional=args["provisional"],
-    )
+
+def _keep_measurement(conn, project_id, name, value, how, provisional):
+    """Write a value in mm, and say what it was before and which parts it made stale."""
+    before = conn.execute(
+        "SELECT name, value, unit FROM measurements WHERE project_id = ? AND name = ?", (project_id, name)
+    ).fetchone()
+    db.set_measurement(conn, project_id, name, value, how, provisional=provisional)
     if before is not None and before["unit"] != "mm":
         # Changing units changes the physical interpretation even when the two raw
         # numbers happen to match, so it must date staleness as a value change.
         with db.transaction(conn):
             conn.execute(
                 "UPDATE measurements SET value_changed_at = ? WHERE project_id = ? AND name = ?",
-                (db.now(), project["id"], name),
+                (db.now(), project_id, name),
             )
     row = conn.execute(
-        "SELECT * FROM measurements WHERE project_id = ? AND name = ?", (project["id"], name)
+        "SELECT * FROM measurements WHERE project_id = ? AND name = ?", (project_id, name)
     ).fetchone()
-
     changed = (
         before is None
         or before["value"] != row["value"]
@@ -826,14 +827,29 @@ def record_measurement(conn, args, base_url):
                 "unit": before["unit"],
             }
     payload["stale_parts"] = (
-        _stale_parts(conn, project["id"], name, row["value_changed_at"]) if changed else []
+        _stale_parts(conn, project_id, name, row["value_changed_at"]) if changed else []
     )
+    return payload
+
+
+def record_measurement(conn, args, base_url):
+    project = _project(conn, args["project_id"])
+    name = _measurement_name(conn, project["id"], args["name"])
+    value = float(args["value_mm"])
+    if not math.isfinite(value):
+        raise Refused("value_mm must be a finite number")
+    how = args["how"].strip()
+    if not how:
+        raise Refused("how is required: say where the number came from")
+    payload = _keep_measurement(conn, project["id"], name, value, how, args["provisional"])
+    # The person said it some other way, so the card that asked for it has its answer.
+    _retire_asks(conn, project["id"], lambda ask, at: ask["name"] == name)
     _record(
         conn,
         project["id"],
         "record_measurement",
         args.get("note"),
-        f"recorded {name} = {float(row['value'])} mm",
+        f"recorded {name} = {value} mm",
         {
             "measurement": name,
             "previous_value_mm": payload.get("previous_value_mm"),
@@ -841,6 +857,188 @@ def record_measurement(conn, args, base_url):
         },
     )
     return _ok(payload)
+
+
+# ------------------------------------------------------------------ asking for a size
+#
+# A question is a row of the transcript, and the answer is written into that row. It is
+# "open" until it is "measured", "guessed" or "dropped". The person may take an hour to
+# find the calipers, so the tool never waits: the answers come back as their next
+# message, all of them at once when the last open question has one.
+
+ASK_NOTE = (
+    "The person has a card for this size on their screen. Ask for any other size you need now, "
+    "then end your turn without building. Their answers arrive as their next message, already "
+    "recorded, so read them with measured() and do not record them again. If they write something "
+    "else instead, call read_measurements first, because they may have answered some of the cards. "
+    "If they talk to you outside the nurb app, ask them there too."
+)
+
+HOW = {
+    "calipers": ("calipers", "measured with calipers"),
+    "ruler": ("ruler or tape", "measured with a ruler"),
+    "lookup": ("the person looked it up", "looked up"),
+    None: ("the person measured it", "measured"),
+}
+
+# Writing the part after the person has said something else means the questions from
+# before that were settled in words, so their cards would only be in the way.
+SETTLING = {"write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source"}
+
+
+def _asks(conn, project_id):
+    rows = conn.execute(
+        "SELECT id, payload, sequence_number FROM messages WHERE project_id = ? AND content IS NULL"
+        " AND json_extract(payload, '$.type') = 'ask' ORDER BY sequence_number, created_at",
+        (project_id,),
+    ).fetchall()
+    return [(row["id"], json.loads(row["payload"])["ask"], row["sequence_number"]) for row in rows]
+
+
+def _open_asks(conn, project_id):
+    return [entry for entry in _asks(conn, project_id) if entry[1]["state"] == "open"]
+
+
+def _settle_ask(conn, ask_id, **fields):
+    row = conn.execute("SELECT project_id, payload FROM messages WHERE id = ?", (ask_id,)).fetchone()
+    payload = json.loads(row["payload"])
+    payload["ask"].update(fields)
+    with db.transaction(conn):
+        conn.execute("UPDATE messages SET payload = ? WHERE id = ?", (json.dumps(payload), ask_id))
+    db.changed("message", ask_id, row["project_id"])
+
+
+def _retire_asks(conn, project_id, which):
+    """Close the open cards `which` picks, and stop the answered ones among them from being
+    told later, when they may no longer be true. Returns the names of the ones closed."""
+    closed = []
+    for ask_id, ask, at in _asks(conn, project_id):
+        if ask["state"] == "dropped" or ask.get("told") or not which(ask, at):
+            continue
+        if ask["state"] == "open":
+            closed.append(ask["name"])
+            _settle_ask(conn, ask_id, state="dropped")
+        else:
+            _settle_ask(conn, ask_id, told=True)
+    return closed
+
+
+def _retire_old_asks(conn, project_id):
+    said = conn.execute(
+        "SELECT COALESCE(MAX(sequence_number), 0) FROM messages WHERE project_id = ? AND role = 'user'", (project_id,)
+    ).fetchone()[0]
+    # A size the source reads and nobody has given is still needed, whatever was said since.
+    known = {row["name"] for row in db.measurements_of(conn, project_id)}
+    needed = {name for row in db.parts_of(conn, project_id) for name in _uses(row["source"])} - known
+    return _retire_asks(conn, project_id, lambda ask, at: at < said and ask["name"] not in needed)
+
+
+def ask_measurement(conn, args, base_url):
+    project = _project(conn, args["project_id"])
+    name = _measurement_name(conn, project["id"], args["name"])
+    guess = float(args["guess_mm"])
+    if not math.isfinite(guess):
+        raise Refused("guess_mm must be a finite number")
+    ask = {
+        "name": name,
+        "measure": args["measure"].strip(),
+        "why": args["why"].strip(),
+        "unit": args["unit"],
+        # Asked again about a size somebody measured: not knowing now keeps that one.
+        "guess_mm": _on_file(conn, project["id"], name) or guess,
+        "state": "open",
+    }
+    with db.transaction(conn):
+        _retire_asks(conn, project["id"], lambda other, at: other["name"] == name)
+        # No content: the card is the question, and the agent's own words go around it.
+        _record(conn, project["id"], "ask_measurement", None, f"asked for {name}", {"type": "ask", "ask": ask})
+    return _ok({"asked": name, "note": ASK_NOTE})
+
+
+def _size_typed(text, unit):
+    """A size as a person types one, as (what was typed, its unit, mm): 25.4, 25,4, 5/16 or 12 5/16.
+    A unit they typed wins over the switch, because it is the one they were looking at."""
+    text = text.strip().lower()
+    marked = re.search(r'\s*(mm|in|inch|inches|["\u2033\u201d])\.?$', text)
+    if marked:
+        text, unit = text[: marked.start()], "mm" if marked[1] == "mm" else "in"
+    if re.fullmatch(r"\d+,\d{3}", text):
+        raise ValueError(f"Type it without the comma, like {text.replace(',', '')} or {text.replace(',', '.')}.")
+    text = text.replace(",", ".")
+    found = re.fullmatch(r"(?:(\d+)[\s-]+)?(\d+)\s*/\s*(\d+)|(\d+\.?\d*|\.\d+)", text)
+    if found and not found[4] and unit == "mm":
+        raise ValueError("That looks like inches. Choose in, or type the size in mm.")
+    value = 0.0
+    if found and found[4]:
+        value = float(found[4])
+    elif found and int(found[3]):
+        value = int(found[1] or 0) + int(found[2]) / int(found[3])
+    if not 0 < value < 100_000:
+        raise ValueError("That is not a size. Type a number, like 25.4" + (" or 5/16." if unit == "in" else "."))
+    return text, unit, round(value * 25.4 if unit == "in" else value, 3)
+
+
+def _on_file(conn, project_id, name):
+    """The value somebody already measured under this name, in mm, or None."""
+    row = conn.execute(
+        "SELECT value FROM measurements WHERE project_id = ? AND name = ? AND unit = 'mm' AND provisional = 0",
+        (project_id, name),
+    ).fetchone()
+    return float(row["value"]) if row else None
+
+
+def answer_ask(conn, project_id, ask_id, answer_id, size=None, unit="mm", how=None, skip=False):
+    """The person's answer to one card. Without a size they do not know, and the guess is used.
+    Skipping records nothing, and by itself says nothing to the agent either.
+
+    The first answer wins. The same answer sent again gets the same reply, so a lost one
+    can be repeated. `say` is the message that takes every answer back to the agent, and
+    comes only with the last one."""
+    with db.transaction(conn):
+        found = next((entry for entry in _asks(conn, project_id) if entry[0] == ask_id), None)
+        if found is None:
+            raise LookupError("That question is no longer here.")
+        ask = found[1]
+        if ask.get("answer_id") == answer_id:
+            return {"say": ask.get("say")}
+        if ask["state"] == "dropped":
+            raise LookupError("That size is no longer needed, so it was not saved.")
+        if ask["state"] != "open":
+            raise LookupError("That size was already answered.")
+        label = ask["name"].replace("_", " ").strip()
+        label = label[:1].upper() + label[1:]
+        line = None
+        stale = []
+        if skip:
+            value, state = None, "dropped"
+        elif size is None and (value := _on_file(conn, project_id, ask["name"])) is not None:
+            state, line = "measured", f"{label}: I don't know. Keep the {value:g} mm on file."
+        elif size is None:
+            value, state = ask["guess_mm"], "guessed"
+            kept = "a guess, nobody has measured it"
+            line = f"{label}: I don't know. Use {value:g} mm as a guess."
+            stale = _keep_measurement(conn, project_id, ask["name"], value, kept, True)["stale_parts"]
+        else:
+            typed, unit, value = _size_typed(size, unit)
+            state = "measured"
+            kept, said = HOW[how]
+            shown = f"{typed} in ({value:g} mm)" if unit == "in" else f"{value:g} mm"
+            kept += f", {typed} in" if unit == "in" else ""
+            line = f"{label}: {shown}, {said}."
+            stale = _keep_measurement(conn, project_id, ask["name"], value, kept, False)["stale_parts"]
+        _settle_ask(conn, ask_id, state=state, value_mm=value, line=line, answer_id=answer_id)
+        say = None
+        asks = _asks(conn, project_id)
+        if not any(other["state"] == "open" for _, other, _ in asks):
+            waiting = [(other_id, other) for other_id, other, _ in asks if other.get("line") and not other.get("told")]
+            say = "\n".join(other["line"] for _, other in waiting) or None
+            for other_id, _ in waiting:
+                _settle_ask(conn, other_id, told=True)
+            _settle_ask(conn, ask_id, say=say)
+    if stale:
+        names = set(stale)
+        engine_run.want_rebuild([row["id"] for row in db.parts_of(conn, project_id) if row["kind"] == "part" and row["name"] in names], project_id)
+    return {"say": say}
 
 
 def write_part_source(conn, args, base_url, deadline=None):
@@ -1431,6 +1629,7 @@ HANDLERS = {
     "find_photos": find_photos,
     "read_measurements": read_measurements,
     "record_measurement": record_measurement,
+    "ask_measurement": ask_measurement,
     "write_part_source": write_part_source,
     "edit_part_source": edit_part_source,
     "write_shared_source": write_shared_source,

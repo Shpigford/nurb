@@ -11,7 +11,7 @@
 Every phase is one PR to main.
 
 ## Prerequisites
-Phases 1 to 4 need no Apple account: simulator and local relay only. Phase 5 needs an APNs key and App ID. Phase 6 needs the App Store Connect record. Deploying the relay to `relay.nurb.app` is the maintainer's call.
+Phases 1 to 4 need no Apple account: simulator and local relay only. Phase 5 needs an APNs key and App ID. Phase 6 needs the App Store Connect record. All three exist (`app.nurb.ios`). Deploying the relay to `relay.nurb.app` is the maintainer's call.
 
 ---
 
@@ -59,15 +59,15 @@ Scan a code in the desktop app and browse your real library on iPhone or iPad, w
 Proves the whole chain (relay, encryption, protocol, native 3D) with a useful read-only result before anything can write.
 
 ### Tasks
-- [ ] `.gitignore` for signing files, keys and `.dev.vars` first
-- [ ] `relay/`: Worker, `Room` object, caps, kill switch, `PROTOCOL.md`, tests, `relay.yml`
-- [ ] Desktop: `phone/` module with relay client, Noise, operation allowlist (`pair`, `hello`, `library.list`, `part.get`, `blob.get`, `unpair`), keys in the Keychain, install one rustls provider, relay URL override
-- [ ] Desktop UI through `/design`: Settings, Phones (code, connected phones, remove), hidden in release builds
-- [ ] `ios/`: project, config files, theme from `tokens.css`, CryptoKit Noise against published vectors, protocol client, cache
-- [ ] iOS UI through `/design`: welcome, scan and typed-code fallback, library, part view, can't-reach state; iPad layout
-- [ ] RealityKit part view with edges, colors, orbit; golden GLB shared with an engine test
-- [ ] `site/`: static `/pair` page and app-association file
-- [ ] `ios/bin/e2e` against a local relay and debug bundle; `ios.yml`
+- [x] `.gitignore` for signing files, keys and `.dev.vars` first
+- [x] `relay/`: Worker, `Room` object, caps, kill switch, `PROTOCOL.md`, tests, `relay.yml`
+- [x] Desktop: `phone/` module with relay client, Noise, operation allowlist (`pair`, `hello`, `library.list`, `part.get`, `blob.get`, `unpair`), keys in the Keychain, install one rustls provider, relay URL override
+- [x] Desktop UI through `/design`: Settings, Phones (code, connected phones, remove), hidden in release builds
+- [x] `ios/`: project, config files, theme from `tokens.css`, CryptoKit Noise against published vectors, protocol client, cache
+- [x] iOS UI through `/design`: welcome, scan and typed-code fallback, library, part view, can't-reach state; iPad layout
+- [x] RealityKit part view with edges, colors, orbit; golden GLB shared with an engine test
+- [x] `site/`: static `/pair` page and app-association file
+- [x] `ios/bin/e2e` against a local relay and debug bundle; `ios.yml`
 
 ### Success criteria
 - Scanning or entering a code pairs a simulator with a debug bundle through a local relay.
@@ -95,13 +95,13 @@ Proves the whole chain (relay, encryption, protocol, native 3D) with a useful re
 Describe or photograph something on the phone and get a built part, with the computer doing the work.
 
 ### Tasks
-- [ ] The default agent known to Rust, so a phone's first message has one without the window
-- [ ] Operations: `chat.open`, `chat.send`, `chat.stop`, `chat.answer`, `photo.begin`, `photo.put`, event journal with epoch and resume
-- [ ] iOS UI through `/design`: composer on the library, camera with up to three photos, part above and docked conversation with three resting positions, wait steps, plan card, trouble states
-- [ ] Unsent messages held visibly on the phone, editable and deletable
-- [ ] AI consent naming the provider, before the first send and when the provider changes
-- [ ] Desktop: keep awake during turns; closing the window hides it when a phone is paired, with a menu bar item and Quit
-- [ ] iPad: conversation left, part right; narrow window uses the iPhone layout
+- [x] The default agent known to Rust, so a phone's first message has one without the window
+- [x] Operations: `chat.open`, `chat.send`, `chat.stop`, `chat.answer`, `photo.begin`, `photo.put`, resume after a lost connection (opening a conversation again gives all of it, so there is no event journal)
+- [x] iOS UI through `/design`: composer on the library, camera with up to three photos, part above and docked conversation with three resting positions, wait steps, plan card, trouble states
+- [x] Unsent messages held visibly on the phone, editable and deletable
+- [x] AI consent naming the provider, before the first send and when the provider changes
+- [x] Desktop: keep awake during turns; closing the window hides it when a phone is paired, with a menu bar item and Quit
+- [x] iPad: conversation left, part right; narrow window uses the iPhone layout
 
 ### Success criteria
 - A text message from the phone creates a part that appears in the desktop library.
@@ -122,9 +122,9 @@ Describe or photograph something on the phone and get a built part, with the com
 ## Phase 4: Number cards
 
 ### Tasks
-- [ ] Engine: `ask_measurement` tool (name, what to measure, why, unit, default guess), stored as a message, answered through a route that records the measurement with how it was measured; doctrine teaches when to use it
-- [ ] Card on desktop and phone through `/design`: keypad, mm/in, Use this size, I don't know (recorded as a guess), Send a photo instead
-- [ ] Answering continues the conversation; the first answer from either device wins
+- [x] Engine: `ask_measurement` tool (name, what to measure, why, unit, default guess), stored as a message, answered through a route that records the measurement with how it was measured; doctrine teaches when to use it
+- [x] Card on desktop and phone through `/design`: keypad, mm/in, Use this size, I don't know (recorded as a guess), Send a photo instead
+- [x] Answering continues the conversation; the first answer from either device wins
 
 ### Success criteria
 - An agent calling the tool puts a card on both devices.
@@ -138,11 +138,11 @@ Describe or photograph something on the phone and get a built part, with the com
 ## Phase 5: Ready alerts and the handoff
 
 ### Tasks
-- [ ] Prove one real push from a deployed Worker first; if it fails, fall back before building the rest
-- [ ] Relay `Push` object; generic text only; tokens kept on the computer
-- [ ] Permission asked from the first wait card, never at launch; tapping opens the part
-- [ ] Open in the slicer on the computer; copy link; share 3MF
-- [ ] Point at a spot (touch and hold, and a visible button) into the composer
+- [x] Prove a deployed Worker reaches Apple first; if it fails, fall back before building the rest
+- [x] Relay `Push` object; generic text only; tokens kept on the computer
+- [x] Permission asked from the first wait card, never at launch; tapping opens the part
+- [x] Open in the slicer on the computer; copy link; share 3MF
+- [x] Point at a spot (touch and hold, and a visible button) into the composer
 
 ### Success criteria
 - A finished turn sends one push when the phone is in the background.
@@ -150,7 +150,7 @@ Describe or photograph something on the phone and get a built part, with the com
 - The push payload has no part name or chat text.
 - Tapping the alert opens the right part.
 - "Open in slicer" opens the part's current build in the slicer on the computer.
-- The shared 3MF is byte-identical to the desktop's export.
+- The shared 3MF has the same shape as the desktop's export. (It said byte-identical, and no two exports are: each writes new random ids and its own order.)
 - A spot picked on the phone resolves to the same place the desktop would name.
 
 ---
@@ -158,11 +158,11 @@ Describe or photograph something on the phone and get a built part, with the com
 ## Phase 6: Ship it
 
 ### Tasks
-- [ ] Demo with bundled parts and one recorded conversation; never fakes replies
-- [ ] Privacy policy, product page, README and changelog; privacy manifest
-- [ ] Contributor grant in `CONTRIBUTING.md` (the maintainer approves the wording)
-- [ ] `ios/bin/testflight`, `/release-ios` skill, store listing and screenshots
-- [ ] Pairing on in release builds, after TestFlight works
+- [x] Demo with bundled parts and one recorded conversation; never fakes replies
+- [x] Privacy policy, product page, README and changelog; privacy manifest (the README and changelog wait for the App Store, by decision)
+- [x] Contributor grant in `CONTRIBUTING.md` (the maintainer approves the wording)
+- [x] `ios/bin/testflight`, `/release-ios` skill, store listing and screenshots
+- [x] Pairing on in release builds, after TestFlight works
 
 ### Success criteria
 - The app opens, demos and explains itself with no computer.

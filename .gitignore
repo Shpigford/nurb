@@ -27,3 +27,17 @@ packages/workbench/tmp/
 
 # Local state of `wrangler pages dev` for the share functions.
 .wrangler/
+
+# Relay: local secrets, and what a dry-run deploy writes
+.dev.vars*
+relay/dist/
+
+# iOS: signing files, keys and a person's own signing settings
+*.p8
+*.p12
+*.cer
+*.mobileprovision
+*.provisionprofile
+xcuserdata/
+ios/build/
+ios/Configs/*.local.xcconfig

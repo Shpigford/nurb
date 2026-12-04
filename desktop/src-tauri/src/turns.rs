@@ -50,6 +50,8 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn is_stored(&self, session: &str) -> bool;
     fn mark_stored(&self, session: &str);
     fn activity(&self, activity: Activity);
+    /// Something a person who is not looking would want to know.
+    fn news(&self, _project: &str, _news: News) {}
 }
 
 /// One thing a person sent. The id is made by whoever sent it and becomes the
@@ -72,6 +74,10 @@ pub(crate) struct Message {
     pub(crate) whole_project: bool,
     #[serde(default)]
     pub(crate) on_stage: Option<String>,
+    /// The phone that sent it, or none for this window. What a stopped turn leaves
+    /// unsent goes back to whoever wrote it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) from: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize)]
@@ -88,40 +94,40 @@ pub(crate) enum Phase {
 
 #[derive(Clone, Serialize)]
 pub(crate) struct Permission {
-    id: u32,
-    title: String,
-    options: Vec<PermissionChoice>,
+    pub(crate) id: u32,
+    pub(crate) title: String,
+    pub(crate) options: Vec<PermissionChoice>,
 }
 
 /// Everything about a turn except what the agent is saying.
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Status {
-    agent: Option<String>,
-    session: Option<String>,
-    phase: Phase,
+    pub(crate) agent: Option<String>,
+    pub(crate) session: Option<String>,
+    pub(crate) phase: Phase,
     /// Milliseconds since the epoch, when this phase began.
-    since: u64,
+    pub(crate) since: u64,
     /// The message this turn is about, for a screen to show before its row lands.
-    current: Option<Message>,
-    queue: Vec<Message>,
-    /// The queue waits for a person: the turn ahead of it was stopped or failed.
-    paused: bool,
-    permissions: Vec<Permission>,
+    pub(crate) current: Option<Message>,
+    pub(crate) queue: Vec<Message>,
+    /// Messages of this window's wait to go back to its composer.
+    pub(crate) paused: bool,
+    pub(crate) permissions: Vec<Permission>,
     /// Why the last turn did not finish, in the agent's or the app's own words.
-    trouble: Option<String>,
+    pub(crate) trouble: Option<String>,
     /// The last message is in the transcript and unanswered, so signing in can
     /// send it again without saying it twice.
-    retry: bool,
+    pub(crate) retry: bool,
 }
 
 #[derive(Clone, Serialize)]
 pub(crate) struct Entry {
-    at: u64,
+    pub(crate) at: u64,
     /// The transcript row a finished block of prose is being written to.
     #[serde(skip_serializing_if = "Option::is_none")]
-    row: Option<String>,
-    event: ChatEvent,
+    pub(crate) row: Option<String>,
+    pub(crate) event: ChatEvent,
 }
 
 #[derive(Clone, Serialize)]
@@ -144,7 +150,20 @@ pub(crate) struct Activity {
     pub(crate) completed: bool,
 }
 
-type Watcher = Box<dyn Fn(Update) + Send + Sync>;
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum News {
+    /// The agent cannot go on until somebody answers.
+    Asked,
+    /// Every message was answered. `since` is the first of them, and what was built after it
+    /// is in the transcript, whichever agent it was. `part` is the one that was on screen.
+    Done { since: String, part: Option<String> },
+    /// It ended some other way, and nobody stopped it.
+    Failed { since: String, part: Option<String> },
+    /// Somebody stopped it, so nobody is waiting to hear.
+    Stopped,
+}
+
+pub(crate) type Watcher = Box<dyn Fn(Update) + Send + Sync>;
 
 enum Job {
     Post { path: String, body: Value },
@@ -154,6 +173,8 @@ enum Job {
 /// How a turn ended.
 enum End {
     Done,
+    /// The message was already in the transcript, from before the app last closed.
+    Repeated,
     /// Nothing reached the transcript or the agent, so the message goes back.
     Unsent(Option<String>),
     /// The message is in the transcript, and the agent did not finish with it.
@@ -182,6 +203,8 @@ struct Live {
     started: Option<String>,
     writes: HashMap<String, Option<PartWrite>>,
     linked: HashSet<String>,
+    /// The message that ended the last quiet moment.
+    first: String,
     last: Option<Message>,
     seen: VecDeque<String>,
     /// The last agent that actually ran a turn (or owned the saved session) in
@@ -191,6 +214,11 @@ struct Live {
     /// Set when `fresh` switches away from `last_agent`, cleared once a turn
     /// lands on the new agent.
     switched_from: Option<String>,
+    /// What a stopped or failed turn left unsent, until whoever wrote it takes it back.
+    /// Nothing here runs, whatever is sent next.
+    returned: Vec<Message>,
+    /// Sent once and then taken back, so a copy that arrives late does nothing.
+    dropped: VecDeque<String>,
 }
 
 pub(crate) struct Project {
@@ -259,6 +287,30 @@ impl Live {
             }
         }
         self.entries.push(entry);
+    }
+
+    /// Only a turn that finished sends the next one. What waited behind any other is the
+    /// business of whoever wrote it.
+    fn set_aside(&mut self) {
+        self.returned.append(&mut self.status.queue);
+        self.status.paused = self.returned.iter().any(|message| message.from.is_none());
+    }
+
+    fn see(&mut self, id: &str) {
+        self.seen.push_back(id.into());
+        if self.seen.len() > SEEN {
+            self.seen.pop_front();
+        }
+    }
+
+    fn drop_id(&mut self, id: &str) {
+        if !self.seen.iter().any(|seen| seen == id) {
+            self.see(id);
+        }
+        self.dropped.push_back(id.into());
+        if self.dropped.len() > SEEN {
+            self.dropped.pop_front();
+        }
     }
 
     /// A finished block replaces its own streamed copy and the finished steps before
@@ -352,10 +404,13 @@ impl Project {
                 started: None,
                 writes: HashMap::new(),
                 linked: HashSet::new(),
+                first: String::new(),
                 last: None,
                 seen: VecDeque::new(),
                 last_agent: saved_agent,
                 switched_from: None,
+                returned: Vec::new(),
+                dropped: VecDeque::new(),
             }),
             jobs,
             gone: Notify::new(),
@@ -368,6 +423,38 @@ impl Project {
     // here with the agent's own locks held.
     fn live(&self) -> MutexGuard<'_, Live> {
         self.live.lock().unwrap()
+    }
+
+    /// What a new screen would be shown.
+    pub(crate) fn now(&self) -> (Status, Vec<Entry>) {
+        let live = self.live();
+        (live.status.clone(), live.entries.clone())
+    }
+
+    /// Whether this message has already come in.
+    pub(crate) fn knows(&self, id: &str) -> bool {
+        self.live().seen.iter().any(|seen| seen == id)
+    }
+
+    /// Whether this message was sent, or still will be.
+    pub(crate) fn has(&self, id: &str) -> bool {
+        let live = self.live();
+        live.seen.iter().any(|seen| seen == id)
+            && !live.dropped.iter().any(|dropped| dropped == id)
+            && !live.returned.iter().any(|message| message.id == id)
+    }
+
+    pub(crate) fn busy(&self) -> bool {
+        !matches!(self.live().status.phase, Phase::Idle | Phase::Restoring)
+    }
+
+    pub(crate) fn waiting(&self) -> usize {
+        self.live().status.queue.len()
+    }
+
+    /// The messages a phone should take back.
+    pub(crate) fn returned(&self, phone: &str) -> Vec<String> {
+        self.live().returned.iter().filter(|m| m.from.as_deref() == Some(phone)).map(|m| m.id.clone()).collect()
     }
 
     fn path(&self, rest: &str) -> String {
@@ -435,6 +522,8 @@ impl Project {
                 self.settle(&mut live);
                 live.status.permissions.push(Permission { id, title, options });
                 live.tell_status();
+                drop(live);
+                self.host.news(&self.id, News::Asked);
             }
             ChatEvent::PermissionResolved { id } => {
                 live.status.permissions.retain(|permission| permission.id != id);
@@ -498,10 +587,7 @@ impl Project {
             if live.seen.contains(&message.id) {
                 return;
             }
-            live.seen.push_back(message.id.clone());
-            if live.seen.len() > SEEN {
-                live.seen.pop_front();
-            }
+            live.see(&message.id);
             live.status.queue.push(message);
             if live.status.phase != Phase::Idle {
                 live.tell_status();
@@ -529,7 +615,7 @@ impl Project {
                 live.started = None;
             }
             live.stopped = false;
-            live.status.paused = false;
+            live.first = message.id.clone();
             // Reserved before anything is awaited: a second Enter must queue, not
             // start a second agent.
             self.begin(&mut live, &message);
@@ -569,8 +655,10 @@ impl Project {
             live.status.permissions.clear();
             live.writes.clear();
             let completed = matches!(end, End::Done);
+            let clear = completed || matches!(end, End::Repeated);
+            let failed = !clear && !live.stopped;
             match end {
-                End::Done => {
+                End::Done | End::Repeated => {
                     live.switched_from = None;
                     live.last_agent = live.status.agent.clone();
                 }
@@ -589,20 +677,27 @@ impl Project {
                     live.status.trouble = trouble.or(live.status.trouble.take());
                 }
             }
-            // Only a turn that finished sends the next one: a stopped or failed turn
-            // is the person's move, and nothing queued fires into it.
-            if completed && !live.stopped && !live.status.queue.is_empty() {
+            if clear && !live.stopped && !live.status.queue.is_empty() {
                 message = live.status.queue.remove(0);
                 stored = false;
                 live.started = None;
                 self.begin(&mut live, &message);
                 continue;
             }
-            live.status.paused = !live.status.queue.is_empty();
+            live.set_aside();
             live.status.current = None;
             live.enter(Phase::Idle);
+            let (since, part) = (live.first.clone(), message.on_stage);
             drop(live);
             self.report(false, completed);
+            let news = if completed {
+                News::Done { since, part }
+            } else if failed {
+                News::Failed { since, part }
+            } else {
+                News::Stopped
+            };
+            self.host.news(&self.id, news);
             self.rest();
             return;
         }
@@ -627,6 +722,10 @@ impl Project {
 
     async fn turn(self: &Arc<Self>, message: &Message, stored: bool) -> End {
         let agent = self.live().status.agent.clone().unwrap_or_else(|| message.agent.clone());
+        // A phone's message names the agent its sender agreed to send it to.
+        if message.from.is_some() && message.agent != agent {
+            return End::Unsent(Some("That message was written for another agent. Send it again if this one should have it.".into()));
+        }
         if !message.files.is_empty() {
             if let Err(refused) = self.host.check_files(&agent, message.files.clone()).await {
                 return End::Unsent(Some(refused));
@@ -642,8 +741,10 @@ impl Project {
             return if stored { End::Failed(None) } else { End::Unsent(None) };
         }
         if !stored {
-            if let Err(refused) = self.store(message, &agent).await {
-                return End::Unsent(Some(refused));
+            match self.store(message, &agent).await {
+                Err(refused) => return End::Unsent(Some(refused)),
+                Ok(false) => return End::Repeated,
+                Ok(true) => {}
             }
         }
         let text = {
@@ -697,8 +798,8 @@ impl Project {
     }
 
     /// Writes what the person said, which is also what puts a new part in the
-    /// library.
-    async fn store(self: &Arc<Self>, message: &Message, agent: &str) -> Result<(), String> {
+    /// library. False when it was there already.
+    async fn store(self: &Arc<Self>, message: &Message, agent: &str) -> Result<bool, String> {
         // The last turn's words come first, however long they waited on a build.
         self.flush().await;
         let mut body = json!({
@@ -723,6 +824,9 @@ impl Project {
             }
         }
         let said = self.host.post(self.path("messages"), body).await?;
+        if said["repeated"] == json!(true) {
+            return Ok(false);
+        }
         let part = said["part"].as_str().map(str::to_string);
         if said["drafted"] == json!(true) && !message.text.trim().is_empty() {
             // A short name from the same agent, while the real turn thinks. Best
@@ -749,7 +853,7 @@ impl Project {
                 live.tell(Update::PartStarted { name });
             }
         }
-        Ok(())
+        Ok(true)
     }
 
     /// The running session, or a new one, picking up the saved conversation.
@@ -842,7 +946,7 @@ impl Project {
                 let mut live = project.live();
                 if let Err(trouble) = &restored {
                     live.status.trouble = Some(trouble.clone());
-                    live.status.paused = !live.status.queue.is_empty();
+                    live.set_aside();
                 }
                 live.enter(Phase::Idle);
             }
@@ -879,20 +983,42 @@ impl Project {
         let mut live = self.live();
         let at = live.status.queue.iter().position(|message| message.id == id)?;
         let message = live.status.queue.remove(at);
-        live.status.paused = live.status.paused && !live.status.queue.is_empty();
+        live.drop_id(id);
         live.tell_status();
         Some(message)
     }
 
-    /// Takes back everything a stopped or failed turn left unsent, in order.
+    /// Takes back one phone's message, from the line or from what came back. True when it
+    /// will not run, also when it never arrived, so asking again is safe.
+    pub(crate) fn take_back(&self, id: &str, phone: &str) -> bool {
+        let mut live = self.live();
+        let mine = |message: &Message| message.id == id && message.from.as_deref() == Some(phone);
+        let queued = live.status.queue.len();
+        live.status.queue.retain(|message| !mine(message));
+        let returned = live.returned.len();
+        live.returned.retain(|message| !mine(message));
+        if live.status.queue.len() < queued {
+            live.tell_status();
+        } else if live.returned.len() == returned
+            && live.seen.iter().any(|seen| seen == id)
+            && !live.dropped.iter().any(|dropped| dropped == id)
+        {
+            // It is running, or it has.
+            return false;
+        }
+        live.drop_id(id);
+        true
+    }
+
+    /// Takes back what a stopped or failed turn left of this window's own, in order.
     pub(crate) fn reclaim(&self) -> Vec<Message> {
         let mut live = self.live();
-        if !live.status.paused {
-            return Vec::new();
+        let (unsent, others) = std::mem::take(&mut live.returned).into_iter().partition(|message| message.from.is_none());
+        live.returned = others;
+        if live.status.paused {
+            live.status.paused = false;
+            live.tell_status();
         }
-        live.status.paused = false;
-        let unsent = std::mem::take(&mut live.status.queue);
-        live.tell_status();
         unsent
     }
 
@@ -935,6 +1061,8 @@ impl Project {
             self.host.close(&session);
         }
         self.host.select(&self.id, None);
+        // Whoever asked for these sizes is not the one who would hear them.
+        let _ = self.jobs.send(Job::Post { path: self.path("asks"), body: json!({}) });
         let live = self.live();
         live.tell(live.snapshot());
         Ok(())
@@ -952,6 +1080,27 @@ impl Project {
             live.status.session.clone().ok_or("The agent is no longer running.")?
         };
         self.host.answer(&session, request, option)
+    }
+
+    /// The person's answer to a card that asked for a size. It is recorded at once, and the
+    /// first one wins. `message` goes to the agent when it was the last one missing, with
+    /// every answer in it. Saying it again is safe: the message's id names the answer too.
+    pub(crate) async fn answer_size(self: &Arc<Self>, ask: &str, size: Value, mut message: Message) -> Result<Option<String>, String> {
+        {
+            // The agent may be about to ask for another one, and they go back together.
+            let live = self.live();
+            let busy = !matches!(live.status.phase, Phase::Idle | Phase::Restoring);
+            if busy && !live.seen.contains(&message.id) {
+                return Err("Answer when this turn is done. What you typed stays here.".into());
+            }
+        }
+        let mut body = size;
+        body["id"] = json!(message.id);
+        let said = self.host.post(self.path(&format!("asks/{ask}")), body).await?;
+        let Some(say) = said["say"].as_str() else { return Ok(None) };
+        message.text = say.into();
+        self.send(message);
+        Ok(Some(say.into()))
     }
 
     /// The agent is signed in now, so whatever waited on that goes ahead.
@@ -1074,7 +1223,7 @@ impl Turns {
             .clone()
     }
 
-    fn working(&self) -> Vec<Activity> {
+    pub(crate) fn working(&self) -> Vec<Activity> {
         let projects: Vec<_> = self.projects.lock().unwrap().values().cloned().collect();
         projects
             .iter()
@@ -1182,6 +1331,12 @@ impl Host for AppHost {
     fn activity(&self, activity: Activity) {
         use tauri::Emitter;
         let _ = self.0.emit("turn-activity", activity);
+        crate::phone::stir(&self.0);
+        crate::background::settle(&self.0);
+    }
+
+    fn news(&self, project: &str, news: News) {
+        crate::phone::news(&self.0, project, news);
     }
 }
 
@@ -1225,6 +1380,12 @@ pub fn turn_fresh(turns: State<Turns>, project_id: String, agent: Option<String>
 #[tauri::command]
 pub fn turn_answer(turns: State<Turns>, project_id: String, request: u32, option: String) -> Result<(), String> {
     turns.project(&project_id).answer(request, option)
+}
+
+#[tauri::command]
+pub async fn turn_size(turns: State<'_, Turns>, project_id: String, ask: String, size: Value, message: Message) -> Result<(), String> {
+    let project = turns.project(&project_id);
+    project.answer_size(&ask, size, message).await.map(|_| ())
 }
 
 #[tauri::command]

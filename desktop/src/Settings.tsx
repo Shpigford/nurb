@@ -36,6 +36,8 @@ import { connectCommands, maskToken } from "./connect";
 import { readCrashReports, setCrashReports } from "./crashReports";
 import { syncWindowTheme } from "./windowTheme";
 import About from "./About";
+import PhonesSetting from "./PhonesSetting";
+import { onPhones, readPhones, type PhonesState } from "./phones";
 import SyncSetting from "./SyncSetting";
 import { AGENT_LABEL } from "./Chat";
 
@@ -46,12 +48,13 @@ type SettingsAgent = {
   detail: string | null;
 };
 
-export type SettingsSection = "agents" | "printers" | "connect" | "general" | "about";
+export type SettingsSection = "agents" | "printers" | "phones" | "connect" | "general" | "about";
 
 // The nav at the left, in the order a new user meets them.
 const SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: "agents", label: "Agents" },
   { id: "printers", label: "Printers" },
+  { id: "phones", label: "Phones" },
   { id: "connect", label: "Connect" },
   { id: "general", label: "General" },
   { id: "about", label: "About" },
@@ -135,6 +138,8 @@ export default function Settings({
   const [addingPrinter, setAddingPrinter] = useState(false);
   const [printerBusy, setPrinterBusy] = useState(false);
   const [printerError, setPrinterError] = useState<string | null>(null);
+  // Null until the shell has read its list, which leaves the section out of the nav.
+  const [phones, setPhones] = useState<PhonesState | null>(null);
   // One object so the rows read from a single non-null value.
   const connect = serve ? { ...connectCommands(serve), token: serve.token } : null;
   // The nav's trailing captions, present only once there is an answer to show.
@@ -142,6 +147,7 @@ export default function Settings({
   const counts: Partial<Record<SettingsSection, string>> = {
     agents: agentStatusState === "ready" ? `${signedIn}/${agents.length}` : undefined,
     printers: workshop ? String(workshop.printers.length) : undefined,
+    phones: phones?.phones.length ? String(phones.phones.length) : undefined,
   };
 
   useEffect(() => {
@@ -151,6 +157,16 @@ export default function Settings({
       .catch((e) => live && setPrinterError(e instanceof Error ? e.message : String(e)));
     return () => {
       live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    const off = onPhones((state) => live && setPhones(state));
+    readPhones().then((state) => live && setPhones(state), () => {});
+    return () => {
+      live = false;
+      void off.then((stop) => stop());
     };
   }, []);
 
@@ -253,7 +269,7 @@ export default function Settings({
               aria-label="Settings sections"
               className="flex w-[212px] shrink-0 flex-col gap-0.5 border-r border-line-soft px-2.5 py-3.5"
             >
-              {SECTIONS.map((entry) => {
+              {SECTIONS.filter((entry) => entry.id !== "phones" || phones).map((entry) => {
                 const selected = entry.id === section;
                 return (
                   <button
@@ -475,6 +491,8 @@ export default function Settings({
                 </section>
               ) : null}
 
+              {section === "phones" && phones ? <PhonesSetting state={phones} /> : null}
+
               {section === "about" && about ? <About {...about} onCheckUpdates={onCheckUpdates} /> : null}
 
               {section === "general" ? (
@@ -545,7 +563,7 @@ export default function Settings({
                         <div className="flex min-w-0 flex-col gap-0.5">
                           <span className="font-mono text-[11px] text-ink">Crash reports</span>
                           <span className="text-[13.5px] leading-[18px] text-muted">
-                            When something breaks, send the error to the nurb developers so it gets fixed. Your parts and chats are never included.
+                            When nurb itself breaks, send the error to the nurb developers so it gets fixed. Your parts and chats are not attached, though an error's own text can mention one by name.
                           </span>
                         </div>
                         <button

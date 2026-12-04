@@ -1,0 +1,7 @@
+/.well-known/apple-app-site-association
+  Content-Type: application/json
+
+# A pairing link keeps its secret after the #. Nothing on this page may run or load that could read it.
+/pair
+  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer

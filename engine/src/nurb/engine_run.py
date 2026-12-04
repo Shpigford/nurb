@@ -125,8 +125,11 @@ def _build_in_process(
         tb = _user_traceback(exc, path)
         hint = _import_hint(exc)
         if hint:
-            error = f"{error}\n{hint}"
-            tb = f"{tb.rstrip()}\n{hint}\n"
+            # Above the exception line, not after it: the app shows a failed
+            # build's last line to the person, and the hint is for the agent.
+            error = f"{hint}\n{error}"
+            *frames, last = tb.rstrip().split("\n")
+            tb = "\n".join([*frames, hint, last]) + "\n"
         result["error"] = error
         result["traceback"] = tb
         result["params"] = getattr(exc, "_nurb_params", [])

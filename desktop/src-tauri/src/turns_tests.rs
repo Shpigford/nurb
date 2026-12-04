@@ -28,8 +28,11 @@ struct Fake {
     answer: Mutex<Value>,
     slow_prose: Mutex<Option<Duration>>,
     activity: Mutex<Vec<Activity>>,
+    news: Mutex<Vec<News>>,
     title: Mutex<Option<String>>,
     bad_file: Mutex<Option<String>>,
+    /// What an answered size gives to tell the agent.
+    say: Mutex<Option<String>>,
 }
 
 struct FakeHost(Arc<Fake>);
@@ -86,6 +89,11 @@ impl Host for FakeHost {
             if let Some(wait) = wait {
                 tokio::time::sleep(wait).await;
             }
+            if path.contains("/asks/") {
+                let say = fake.say.lock().unwrap().clone();
+                fake.posts.lock().unwrap().push((path, body));
+                return Ok(json!({ "say": say }));
+            }
             let user = body["role"] == "user";
             fake.posts.lock().unwrap().push((path, body));
             Ok(if user { fake.answer.lock().unwrap().clone() } else { json!({}) })
@@ -106,6 +114,9 @@ impl Host for FakeHost {
     fn activity(&self, activity: Activity) {
         self.0.activity.lock().unwrap().push(activity);
     }
+    fn news(&self, _: &str, news: News) {
+        self.0.news.lock().unwrap().push(news);
+    }
 }
 
 fn bench() -> (Arc<Fake>, Turns) {
@@ -123,6 +134,7 @@ fn said(text: &str, agent: &str) -> Message {
         new_part: false,
         whole_project: false,
         on_stage: None,
+        from: None,
     }
 }
 
@@ -841,4 +853,142 @@ async fn a_switch_handoff_survives_signing_in_to_the_new_agent() {
     project.signed_in();
     let retried = fake.next().await;
     assert!(retried.text.contains("switched to you from Codex"));
+}
+
+#[tokio::test]
+async fn a_message_already_in_the_transcript_is_not_asked_again() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    // The app closed on this one's answer, and the phone that wrote it sent it again.
+    *fake.answer.lock().unwrap() = json!({ "repeated": true });
+    let mut again = said("a hook", "codex");
+    again.from = Some("phone".into());
+    project.send(again);
+    idle_after(&project).await;
+    assert!(fake.asked.lock().unwrap().is_empty());
+    let (status, _) = project.now();
+    assert!(status.queue.is_empty() && status.trouble.is_none());
+    assert_eq!(fake.activity.lock().unwrap().last().map(|a| (a.busy, a.completed)), Some((false, false)));
+}
+
+#[tokio::test]
+async fn a_phones_message_never_reaches_an_agent_it_was_not_written_for() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("a hook", "codex"));
+    let first = fake.next().await;
+    let mut phones = said("in red", "claude");
+    phones.from = Some("phone".into());
+    let id = phones.id.clone();
+    project.send(phones);
+    first.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    assert!(fake.asked.lock().unwrap().is_empty());
+    let (status, _) = project.now();
+    assert!(!status.paused && status.trouble.is_some(), "nothing of this window's to take back");
+    assert_eq!(project.returned("phone"), [id.clone()]);
+    assert!(project.reclaim().is_empty() && !project.take_back(&id, "another phone"));
+    assert!(!project.has(&id) && project.take_back(&id, "phone") && project.take_back(&id, "phone"));
+
+    // What nobody took back never runs, whoever sends next and to whatever agent.
+    let mut left = said("left behind", "codex");
+    left.from = Some("phone".into());
+    project.send(said("another", "codex"));
+    let second = fake.next().await;
+    project.send(left);
+    project.stop();
+    second.done.send(Ok("cancelled".into())).unwrap();
+    idle(&project).await;
+    project.fresh(Some("claude".into())).unwrap();
+    project.send(said("start over", "claude"));
+    let third = fake.next().await;
+    assert!(third.text.starts_with("start over\n\n"), "the switch from Codex briefs Claude");
+    third.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    assert!(fake.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_message_taken_back_does_not_run_when_a_copy_arrives_late() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    let mut late = said("a hook", "codex");
+    late.from = Some("phone".into());
+    assert!(project.take_back(&late.id, "phone"), "it never arrived, so it will not run");
+    project.send(late.clone());
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert!(fake.asked.lock().unwrap().is_empty() && !project.has(&late.id));
+    late.id = new_id();
+    project.send(late.clone());
+    fake.next().await;
+    assert!(!project.take_back(&late.id, "phone"), "this one is running");
+}
+
+#[tokio::test]
+async fn the_agent_hears_of_the_sizes_when_the_last_one_is_answered() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("a hook", "codex"));
+    let first = fake.next().await;
+    let answer = |message: Message| project.answer_size("ask", json!({ "size": "25", "unit": "mm" }), message);
+    // It may still be asking, and an answer now would go back without the others.
+    assert!(answer(said("", "codex")).await.is_err() && !fake.posts.lock().unwrap().iter().any(|(path, _)| path.contains("/asks/")));
+    first.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    // One answer is written down, and others are still missing.
+    assert_eq!(answer(said("", "codex")).await, Ok(None));
+    assert_eq!(project.now().0.phase, Phase::Idle);
+    // The last one goes to the agent, and nobody has to write. Again, for a reply that got lost.
+    *fake.say.lock().unwrap() = Some("Rail width: 25 mm.".into());
+    let last = said("", "codex");
+    for _ in 0..2 {
+        answer(last.clone()).await.unwrap();
+    }
+    let told = fake.next().await;
+    assert_eq!(told.text, "Rail width: 25 mm.");
+    told.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    let posts = fake.posts.lock().unwrap();
+    assert!(posts.iter().any(|(_, body)| body["role"] == "user" && body["id"] == last.id.as_str() && body["content"] == "Rail width: 25 mm."));
+}
+
+/// Idle again, once something has started.
+async fn idle_after(project: &Project) {
+    until("a turn came and went", || (project.live().turns > 0 && project.live().status.phase == Phase::Idle).then_some(())).await
+}
+
+#[tokio::test]
+async fn what_became_of_a_turn_is_said_once_and_a_stop_is_not_news() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    // Two messages and one part are one thing to tell.
+    let one = said("a hook", "codex");
+    project.send(one.clone());
+    let first = fake.next().await;
+    project.send(said("thanks", "codex"));
+    fake.say(ChatEvent::PermissionRequest { id: 7, title: "Run it".into(), options: Vec::new() });
+    first.done.send(Ok("end_turn".into())).unwrap();
+    fake.next().await.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    let two = Message { on_stage: Some("hook".into()), ..said("how tall is it", "codex") };
+    project.send(two.clone());
+    fake.next().await.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    let three = said("taller", "codex");
+    project.send(three.clone());
+    fake.next().await.done.send(Err("You have hit your limit.".into())).unwrap();
+    idle(&project).await;
+    project.send(said("wider", "codex"));
+    let stopped = fake.next().await;
+    project.stop();
+    stopped.done.send(Ok("cancelled".into())).unwrap();
+    idle(&project).await;
+    until("the news", || (fake.news.lock().unwrap().len() >= 5).then_some(())).await;
+    assert_eq!(*fake.news.lock().unwrap(), [
+        News::Asked,
+        News::Done { since: one.id, part: None },
+        News::Done { since: two.id, part: two.on_stage },
+        News::Failed { since: three.id, part: None },
+        News::Stopped,
+    ]);
 }

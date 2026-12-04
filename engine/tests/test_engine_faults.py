@@ -150,6 +150,9 @@ def test_a_missing_third_party_package_explains_nurbs_runtime_packages(conn):
     assert "no package installer" in row["error"]
     assert "nurb (build123d)" in row["error"]
     assert "no package installer" in result["error"]
+    # The app shows the person the last line, so the real error stays there.
+    assert row["error"].strip().split("\n")[-1].startswith("ModuleNotFoundError")
+    assert result["error"].strip().split("\n")[-1].startswith("ModuleNotFoundError")
 
 
 def test_import_hint_recognizes_binary_abi_mismatches_and_ignores_ordinary_name_errors():

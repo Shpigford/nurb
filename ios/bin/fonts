@@ -1,0 +1,10 @@
+#!/bin/sh
+# Puts the typefaces in the app being built. They come from packages/ui, where Satoshi is
+# fetched rather than kept: its license allows it in an app and not in a public repository.
+# Xcode runs this; NURB_REQUIRE_FONTS=1 makes a missing Satoshi stop the build.
+set -eu
+ui="$(cd "$(dirname "$0")/../../packages/ui" && pwd)"
+sh "$ui/scripts/fetch-satoshi.sh"
+out="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Fonts"
+mkdir -p "$out"
+cp "$ui"/fonts/*.ttf "$out/"

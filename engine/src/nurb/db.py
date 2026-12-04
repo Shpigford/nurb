@@ -513,8 +513,8 @@ def measurement_names(source):
 NAME_LIMIT = 100
 
 
-def create_project(conn, name, printer_toml=None, folder=False):
-    project_id = new_id()
+def create_project(conn, name, printer_toml=None, folder=False, project_id=None):
+    project_id = project_id or new_id()
     with transaction(conn):
         conn.execute(
             "INSERT INTO projects (id, name, printer_toml, folder, created_at) VALUES (?, ?, ?, ?, ?)",

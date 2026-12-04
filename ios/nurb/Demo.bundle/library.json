@@ -1,0 +1,73 @@
+{
+ "parts": [
+  {
+   "state": "built",
+   "glb": "desk_headphone_hook.glb",
+   "id": "desk_headphone_hook",
+   "pictureDark": "desk_headphone_hook-dark.png",
+   "revision": 4,
+   "sizeMm": [
+    62,
+    73.3,
+    25
+   ],
+   "slug": "desk_headphone_hook",
+   "project": {
+    "id": "desk_headphone_hook",
+    "name": "Quirky Gantry",
+    "folder": false
+   },
+   "name": "Desk headphone hook",
+   "picture": "desk_headphone_hook.png",
+   "builtAt": "2026-12-03T19:55:57.646191+00:00",
+   "checks": 0,
+   "verdict": "pass"
+  },
+  {
+   "state": "built",
+   "glb": "dog_name_tag.glb",
+   "id": "dog_name_tag",
+   "pictureDark": "dog_name_tag-dark.png",
+   "revision": 7,
+   "sizeMm": [
+    45,
+    18,
+    3
+   ],
+   "slug": "dog_name_tag",
+   "project": {
+    "id": "dog_name_tag",
+    "name": "Hasty First Layer",
+    "folder": false
+   },
+   "name": "Dog name tag",
+   "picture": "dog_name_tag.png",
+   "builtAt": "2026-12-03T19:58:38.923259+00:00",
+   "checks": 0,
+   "verdict": "pass"
+  },
+  {
+   "state": "built",
+   "glb": "desk_tray.glb",
+   "id": "desk_tray",
+   "pictureDark": "desk_tray-dark.png",
+   "revision": 4,
+   "sizeMm": [
+    180,
+    100,
+    35
+   ],
+   "slug": "desk_tray",
+   "project": {
+    "id": "desk_tray",
+    "name": "Cheeky Skirt",
+    "folder": false
+   },
+   "name": "Desk tray",
+   "picture": "desk_tray.png",
+   "builtAt": "2026-12-03T19:53:52.773642+00:00",
+   "checks": 0,
+   "verdict": "pass"
+  }
+ ]
+}

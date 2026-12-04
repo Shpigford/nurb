@@ -1,0 +1,16 @@
+#include "Base.xcconfig"
+
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG
+SWIFT_OPTIMIZATION_LEVEL = -Onone
+GCC_OPTIMIZATION_LEVEL = 0
+ONLY_ACTIVE_ARCH = YES
+ENABLE_TESTABILITY = YES
+DEBUG_INFORMATION_FORMAT = dwarf
+// A simulator gives out push tokens to a build with no team. On a phone it takes a paid one,
+// so a development build there does without alerts.
+CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*] = Configs/Simulator.entitlements
+// Lets a development build use a relay on this computer.
+INFOPLIST_FILE = Configs/Info-Debug.plist
+
+// A local relay, when there is one. Debug only, so localhost can never reach an archive.
+#include? "Relay.local.xcconfig"

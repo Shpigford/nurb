@@ -48,6 +48,8 @@ engine/     the Python engine and the local serve process (uv project; run every
 packages/   @nurb/ui (tokens, viewer, panels, cards) and @nurb/workbench (the part page the engine serves and the app embeds)
 desktop/    the Tauri app: Rust core, React shell, bundles the engine wheel
 site/       nurb.app marketing pages
+relay/      the Cloudflare Worker a phone and a computer meet at; its own lockfile and wrangler.jsonc, outside the npm workspace
+ios/        the iPhone and iPad app: SwiftUI, RealityKit, no packages (ios/README.md)
 functions/  nurb.app's Pages Functions: shared-part links at /s/<id>, stored in the R2 bucket bound as SHARES
 ```
 
@@ -108,6 +110,8 @@ engine/examples/notch/           the real parts, which are also the calibration 
 engine/tests/test_notch_fit.py   the hanging interface, asserted for every configuration
 engine/tests/                    rules and examples, both cases per rule
 ```
+
+The phone's side of the desktop is `desktop/src-tauri/src/phone/`, in Rust with no window involved, and `relay/PROTOCOL.md` is the contract it shares with `relay/` and `ios/`. A phone may ask only for what `ops.rs` lists, and no operation takes a path. `ios/bin/e2e` runs all three together against a scratch library, and `/release-ios` ships the phone app on its own version.
 
 The model leaderboard (tasks, scorer, runner, and every submitted run) lives in its own repo, [Shpigford/nurb-benchmarks](https://github.com/Shpigford/nurb-benchmarks): submissions dwarf everything else and keep growing, so they stay out of this repo. `site/benchmarks.html` here is regenerated from that repo's submissions by the `/leaderboard` skill.
 
