@@ -63,6 +63,12 @@ function formatValue(value: number, int: boolean, step: number): string {
 }
 
 // A python identifier as a rail label: shelf_width -> shelf width.
+/** "holster.stl and truck_insert.stl", the names the person attached them under. */
+export function meshNames(paths: string[]): string {
+  const names = paths.map((path) => path.split("/").pop() ?? path)
+  return names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
+}
+
 function label(name: string) {
   return name.replace(/_/g, " ")
 }
@@ -782,11 +788,18 @@ export default function ParamsPanel({
       </div>
 
       {stats?.size_mm ? (
-        <div className="chrome shrink-0 border-t border-line-soft px-4 py-2">
+        <div className="chrome flex shrink-0 flex-col gap-0.5 border-t border-line-soft px-4 py-2">
           <span className="mono-caption text-muted">
             {stats.size_mm.map((n) => Math.round(n * 10) / 10).join(" × ")} mm
             {building ? " · rebuilding" : null}
           </span>
+          {stats.meshes?.length ? (
+            // A part cut from an attached file is triangles, not a solid: say which
+            // files, so the missing chamfers and STEP export have a visible reason.
+            <span className="text-xs leading-4 text-ink-soft" data-testid="mesh-sources">
+              Made from {meshNames(stats.meshes)}
+            </span>
+          ) : null}
         </div>
       ) : null}
 

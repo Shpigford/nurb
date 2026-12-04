@@ -73,6 +73,8 @@ export interface BuildStats {
     triangles?: number;
     build_s?: number;
     render_error?: string;
+    /** The attached files a mesh part was cut from, as the project keeps them. */
+    meshes?: string[];
 }
 export interface BuildEvent {
     id: string;

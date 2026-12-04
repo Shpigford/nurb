@@ -24,6 +24,8 @@ export interface ParamsPanelProps {
     /** Asks the agent for colors. Given only where there is a chat to ask in. */
     onSuggestColors?: (hasColors: boolean) => void;
 }
+/** "holster.stl and truck_insert.stl", the names the person attached them under. */
+export declare function meshNames(paths: string[]): string;
 export declare function NumberRow({ id, param, value, dirty, measurements, nozzle, restLabel, onValue, }: {
     id: string;
     param: Param;

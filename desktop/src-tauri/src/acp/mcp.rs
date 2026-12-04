@@ -119,10 +119,14 @@ const DESCRIBE_TIMEOUT: Duration = Duration::from_secs(90);
 /// A mesh file as the serve sees it: its measurements in words, and a PNG of it
 /// from four sides. Claude cannot open a file at all, and no agent can be
 /// counted on to read a 3MF.
-pub(crate) async fn describe_mesh(serve: &ServeInfo, path: &str) -> Result<(String, Vec<u8>), String> {
+pub(crate) async fn describe_mesh(
+    serve: &ServeInfo,
+    path: &str,
+    project_id: &str,
+) -> Result<(String, Vec<u8>), String> {
     use base64::Engine;
     let port = serve.port;
-    let request = serde_json::json!({ "path": path }).to_string();
+    let request = serde_json::json!({ "path": path, "project": project_id }).to_string();
     tauri::async_runtime::spawn_blocking(move || {
         let (status, body) = loopback_post(port, "/api/mesh", &request, DESCRIBE_TIMEOUT)?;
         let json: serde_json::Value =

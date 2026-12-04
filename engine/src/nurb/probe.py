@@ -120,6 +120,10 @@ def finding_faces(shape, ctx, findings):
     downstream point at a finding instead of quoting its coordinate: the viewer paints
     the row's face, and `inspect --render` stands a camera along its normal.
     """
+    from .meshpart import Mesh
+
+    if isinstance(shape, Mesh):
+        return [None] * len(findings)  # a mesh has triangles, not faces to point at
     rows, _ = faces(shape, ctx)
     return [_on_face(rows, f.where) for f in findings]
 
@@ -140,6 +144,10 @@ def _face_line(row):
 
 
 def report(name, shape, ctx, findings, limit=12):
+    from . import meshpart
+
+    if isinstance(shape, meshpart.Mesh):
+        return meshpart.report(name, shape, ctx, findings)
     rows, bed = faces(shape, ctx)
     box = shape.bounding_box()
     concave = checks.concave_edges(shape)

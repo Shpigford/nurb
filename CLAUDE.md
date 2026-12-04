@@ -85,6 +85,7 @@ engine/src/nurb/printers.toml    shipped printer profiles, named by a project's 
 engine/src/nurb/card.py          the card's AUTO block
 engine/src/nurb/extract.py       duplication across sibling parts, up to alpha-equivalence
 engine/src/nurb/mesh.py          import_stl(), the flat-faced meshes that can be a solid
+engine/src/nurb/meshpart.py      load_mesh() and Mesh, a part that stays triangles and is cut and joined with mesh booleans
 engine/src/nurb/scan.py          a mesh file measured, and described as words plus a picture for a chat attachment
 engine/src/nurb/threemf.py       the 3MF reader, standard library only, Bambu multi-file layout included
 engine/src/nurb/measurements.py  measured(), and the refusal to guess
@@ -194,7 +195,7 @@ This is source-available under FSL-1.1-MIT, which converts each release to MIT t
 
 - **No secrets, ever.** No API keys, no absolute paths pointing into a home directory, no personal data in committed files or test fixtures.
 - **Public API is `engine/src/nurb/__init__.py`.** Anything exported there is a promise. Everything else is internal and free to change. Keep the surface small.
-- **Dependencies are a cost.** Five right now: build123d, mcp, pillow, trimesh, websockets. Adding a sixth needs a reason that survives being asked out loud.
+- **Dependencies are a cost.** Six right now: build123d, manifold3d, mcp, pillow, trimesh, websockets. manifold3d is the sixth because editing a downloaded mesh as it is needs mesh booleans, and converting a dense mesh to a solid costs a minute a save. Adding a seventh needs a reason that survives being asked out loud.
 - **Watch the transitive license surface.** build123d is Apache-2.0, but it pulls OCP, whose wheel bundles OCCT native libraries under LGPL-2.1-with-exception. That is fine while we dynamically link and do not redistribute them. It stops being automatic if nurb is ever bundled into a single-file binary, which would require shipping the OCCT license and keeping the library replaceable. Attribution lives in the README's third-party notices.
 - **Never commit Satoshi.** Its Fontshare license allows embedding it in the app and serving it on nurb.app, and forbids a public repository. `packages/ui/scripts/fetch-satoshi.sh` downloads it before the workbench and desktop builds (strict under `NURB_REQUIRE_FONTS=1`, which the release sets), and the site loads it from Fontshare's servers. The Nucleo icons in `Icon.tsx` are capped at 100 in public source by their license, and `@nurb/ui` stays private, because publishing it would make it an icon library.
 - **Errors are the interface.** Most users will meet this tool through a failure. Tracebacks get trimmed to the user's own file; messages say what went wrong and what to do, never just "invalid input".

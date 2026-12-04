@@ -693,7 +693,7 @@ pub(crate) async fn prompt(
         app.state::<crate::sessions::SessionStore>().mark_stored(&session_id);
         // The part and the audience live in the CLI's system prompt, set when
         // the session started, so the turn carries the user's words and files.
-        let meshes = describe_meshes(app, &attachments).await?;
+        let meshes = describe_meshes(app, &project_key(&driver.project), &attachments).await?;
         let mut content = crate::claude::user_content(text, &attachments, &meshes)?;
         if let Some(note) = updated {
             content = crate::claude::with_note(content, &note);
@@ -733,7 +733,7 @@ pub(crate) async fn prompt(
     if !text.trim().is_empty() {
         blocks.push(ContentBlock::Text(TextContent::new(text)));
     }
-    let meshes = describe_meshes(app, &attachments).await?;
+    let meshes = describe_meshes(app, &project_name, &attachments).await?;
     for path in &attachments {
         blocks.push(attachment_block(std::path::Path::new(path))?);
         // The agent gets the file, and also the view Claude gets, since none of
@@ -812,7 +812,13 @@ pub(crate) fn is_mesh(path: &std::path::Path) -> bool {
 /// measurements in words and a picture from four sides.
 pub(crate) type Meshes = HashMap<String, (String, Vec<u8>)>;
 
-async fn describe_meshes(app: &tauri::AppHandle, attachments: &[String]) -> Result<Meshes, String> {
+/// The serve keeps each mesh with the project as it describes it, so a part can
+/// open the file in this conversation and later ones, and the words say where.
+async fn describe_meshes(
+    app: &tauri::AppHandle,
+    project_id: &str,
+    attachments: &[String],
+) -> Result<Meshes, String> {
     use tauri::Manager;
     let mut meshes = Meshes::new();
     let wanted: Vec<_> = attachments.iter().filter(|path| is_mesh(Path::new(path))).collect();
@@ -827,7 +833,7 @@ async fn describe_meshes(app: &tauri::AppHandle, attachments: &[String]) -> Resu
     .map_err(|error| error.to_string())??;
     for path in wanted {
         let name = attachment_name(Path::new(path))?;
-        let described = mcp::describe_mesh(&serve, path)
+        let described = mcp::describe_mesh(&serve, path, project_id)
             .await
             .map_err(|error| format!("cannot read {name}: {error}"))?;
         meshes.insert(path.clone(), described);

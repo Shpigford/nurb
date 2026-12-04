@@ -138,6 +138,21 @@ def build(path, overrides=None, draft=False):
     and what kind of control it can carry. The keyword defaults are the parameters, so
     this list is derived, never declared.
     """
+    from .meshpart import ROOT
+
+    path = pathlib.Path(path).resolve()
+    # A part names a kept mesh by its place in the project, so the project root is
+    # what `load_mesh` resolves against, wherever the engine copied the project to.
+    # Set before the module runs, because a mesh loaded once at the top of a part file
+    # or a shared one is the natural way to write it.
+    token = ROOT.set(path.parent.parent if path.parent.name == "parts" else path.parent)
+    try:
+        return _build(path, overrides, draft)
+    finally:
+        ROOT.reset(token)
+
+
+def _build(path, overrides, draft):
     fn = load(path)
     defn = fn._nurb
     kwargs = dict(defn.params)
@@ -290,6 +305,11 @@ def to_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     weld them merges the box corners and smears the normals across perpendicular
     faces, which renders as a shadeless blob.
     """
+    from .meshpart import Mesh, shaded
+
+    # A mesh part is triangles already: the viewer, the plate and the ghost read it as is.
+    if isinstance(shape, Mesh):
+        return shaded(shape)
     points, faces, colors = _triangulate(shape, tolerance, up)
     faces = np.array(faces, dtype=np.int64).reshape(-1, 3)
     if len(faces):
@@ -396,6 +416,13 @@ def write_stl(shape, target):
     """
     from build123d import export_stl
 
+    from .meshpart import Mesh
+
+    if isinstance(shape, Mesh):
+        if not shape.triangles:
+            raise BuildError(f"{pathlib.Path(target).stem} has no geometry to export; the build's findings say why")
+        shape.trimesh.export(str(target), file_type="stl")
+        return
     export_stl(shape, str(target), tolerance=0.01, angular_tolerance=0.2)
 
 
@@ -629,6 +656,10 @@ def write_3mf(shape, target, colors=None):
 
 def _welded(shape):
     """The export tessellation with shared vertices, ready for lib3mf."""
+    from .meshpart import Mesh
+
+    if isinstance(shape, Mesh):
+        return shape.trimesh
     mesh = to_mesh(shape, 0.01)
     # A 3MF indexes shared vertices, while `to_mesh` splits them per face to keep the
     # viewer's edges crisp. Rebuilding welds them, which is both what the format wants
@@ -659,6 +690,10 @@ def stl_triangles(target):
 
 
 def stats(shape):
+    from . import meshpart
+
+    if isinstance(shape, meshpart.Mesh):
+        return meshpart.stats(shape)
     bb = shape.bounding_box()
     return {
         "bbox": [round(bb.size.X, 2), round(bb.size.Y, 2), round(bb.size.Z, 2)],

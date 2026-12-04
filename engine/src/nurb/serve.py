@@ -303,6 +303,8 @@ def _build_stats(stats):
         "volume_mm3": stats.get("volume"),
         "build_s": (stats["ms"] / 1000) if stats.get("ms") is not None else None,
         "render_error": stats.get("render_error"),
+        # The files a mesh part was cut from, so the page can say what it started as.
+        "meshes": stats.get("meshes") or None,
     }
     return {key: value for key, value in named.items() if value is not None}
 
@@ -463,6 +465,69 @@ def _part_row(conn, part_id):
     if row is None:
         raise _Refused(404, "no such part")
     return row
+
+
+# A kept mesh is rewritten into the build folder on every build, so this bounds that
+# copy as well as the database. Model-site downloads are a few megabytes; a scan with
+# millions of triangles can be measured but is not something a part should rebuild.
+MESH_KEEP_LIMIT = 100 * 2**20
+
+
+def _mesh_slot(conn, project_id, name, data):
+    """(path, needs writing) for a mesh kept with a project, or None when it cannot be.
+
+    The same file attached twice is kept once. A different file with a name already
+    taken gets the next free one, because a part already built from the first must not
+    change under the user when they attach a second. Taken means taken in any case:
+    the build folder is on a case-insensitive disk, where holster.stl and Holster.stl
+    are one file and the second would overwrite the first.
+    """
+    if db.get_project(conn, project_id) is None:
+        return None
+    plain = "".join(c if c.isascii() and (c.isalnum() or c in ".-_") else "-" for c in name).strip(".") or "mesh"
+    stem, dot, suffix = plain.rpartition(".")
+    stem, suffix = (stem, f".{suffix.lower()}") if dot and stem else (plain, "")
+    for n in range(1, 1000):
+        candidate = f"meshes/{stem}{'' if n == 1 else f'-{n}'}{suffix}"
+        row = conn.execute(
+            "SELECT path, content FROM project_files WHERE project_id = ? AND lower(path) = lower(?)",
+            (project_id, candidate),
+        ).fetchone()
+        if row is None:
+            return candidate, True
+        if row["content"] == data:
+            return row["path"], False
+    return None
+
+
+def _keep_mesh(project_id, name, data):
+    """Keep an attached mesh on a connection of its own; None when that did not work.
+
+    One transaction from choosing the name to writing it, so two attachments of one
+    name at once cannot both choose it. Any failure, a busy store or a project deleted
+    meanwhile, means the file is described without being kept, never a failed message.
+    """
+    conn = db.connect()
+    try:
+        with db.transaction(conn):
+            slot = _mesh_slot(conn, project_id, name, data)
+            if slot and slot[1]:
+                db.add_project_file(conn, project_id, slot[0], data)
+        return slot
+    except Exception as exc:
+        print(f"[mesh] not kept: {type(exc).__name__}: {exc}", flush=True)
+        return None
+    finally:
+        conn.close()
+
+
+def _forget_mesh(project_id, path):
+    conn = db.connect()
+    try:
+        with db.transaction(conn):
+            conn.execute("DELETE FROM project_files WHERE project_id = ? AND path = ?", (project_id, path))
+    finally:
+        conn.close()
 
 
 def _printers():
@@ -1372,8 +1437,11 @@ def _routes(conn, lock, server, token, pid):
     async def mesh_describe(request):
         """A mesh file attached to a chat, as its size in words and a four-view picture.
 
-        Off the database lock: it reads a file, not the store, and a dense mesh takes
-        seconds a build should not wait behind.
+        With `project`, the file is also kept with that project under meshes/, so a part
+        can open it with `load_mesh` in this conversation and every later one, and the
+        words say where. All of it stays off the serve's lock, the keeping included,
+        which uses its own connection: that lock is held for whole builds, and the app
+        gives up on a description after 90 seconds and fails the person's message.
         """
         from . import scan
 
@@ -1381,11 +1449,25 @@ def _routes(conn, lock, server, token, pid):
         path = word(sent, "path", "path must be the mesh file to describe")
         if not path:
             raise _Refused(400, "path must be the mesh file to describe")
+        file = pathlib.Path(path).expanduser()
+        project_id = word(sent, "project", "project must be the id of the project to keep it with") or None
+        kept, data = None, None
+        # Keeping is a convenience on top of the description, so a file too large to
+        # keep, or a project the store does not have, still gets described: refusing
+        # here would fail the person's whole message over a file they only showed.
+        if project_id is not None and file.is_file() and file.stat().st_size <= MESH_KEEP_LIMIT:
+            data = await anyio.to_thread.run_sync(file.read_bytes)
+            kept = await anyio.to_thread.run_sync(_keep_mesh, project_id, file.name, data)
         try:
-            text, picture = await anyio.to_thread.run_sync(scan.describe, pathlib.Path(path).expanduser())
+            text, picture = await anyio.to_thread.run_sync(scan.describe, file, kept and kept[0])
         except ValueError as exc:
+            if kept and kept[1]:
+                # Kept a moment ago and unreadable after all: not worth a project's room.
+                await anyio.to_thread.run_sync(_forget_mesh, project_id, kept[0])
             raise _Refused(400, str(exc)) from None
-        return JSONResponse({"text": text, "png": base64.b64encode(picture).decode()})
+        return JSONResponse(
+            {"text": text, "png": base64.b64encode(picture).decode(), "kept": kept and kept[0]}
+        )
 
     async def project_rename(request):
         """Call a project something else. The name is a label, so nothing on disk moves."""

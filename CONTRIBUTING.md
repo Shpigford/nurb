@@ -96,7 +96,7 @@ The workbench URL takes `?part=<name>&variant=<name>` to deep-link the exact con
 
 ## Dependencies are a cost
 
-Runtime dependencies: build123d, mcp, pillow, trimesh, websockets. Adding another dependency needs a strong, stated reason. Anything new the workbench imports is bundled into `engine/src/nurb/workbench/` by its own build, because the workbench must keep working with no network.
+Runtime dependencies: build123d, manifold3d, mcp, pillow, trimesh, websockets. Adding another dependency needs a strong, stated reason. Anything new the workbench imports is bundled into `engine/src/nurb/workbench/` by its own build, because the workbench must keep working with no network.
 
 ## Testing
 

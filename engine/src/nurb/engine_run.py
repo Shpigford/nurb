@@ -204,7 +204,14 @@ def _build_in_process(
     # Keep rendering in the killable worker. The same deadline now bounds geometry,
     # checks and the picture instead of letting rasterization run after the timer.
     try:
-        result["render"] = raster.composite(result["glb_bytes"])
+        from . import meshpart, scan
+
+        glb = result["glb_bytes"]
+        if isinstance(shape, meshpart.Mesh) and shape.triangles > scan.PICTURED:
+            # The rasterizer is linear in triangles, and a downloaded mesh has far more
+            # than a solid's tessellation: drawn whole, the picture is most of a rebuild.
+            glb = scan._thinned(shape.trimesh, scan.PICTURED).export(file_type="glb")
+        result["render"] = raster.composite(glb)
     except Exception as exc:
         result["stats"] = {
             **result["stats"],
@@ -329,6 +336,12 @@ def _export_in_process(
                 spill += "; a 3MF keeps each part separate for the slicer to move"
             note = ", ".join(n for n in (laid_out, spill) if n) or None
         elif fmt == "step":
+            from .meshpart import Mesh
+
+            if isinstance(shape, Mesh):
+                raise ValueError(
+                    f"{part_name} is a mesh, and STEP carries solids. Export it as STL or 3MF"
+                )
             export_step(shape, str(target))
         else:
             raise ValueError(f"nurb does not export {fmt!r}")

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
-import ParamsPanel from "./ParamsPanel"
+import ParamsPanel, { meshNames } from "./ParamsPanel"
 import type { Param, Params } from "../types"
 
 const params: Param[] = [
@@ -31,6 +31,23 @@ function Host({ onApply }: { onApply: (values: Params) => void }) {
 describe("ParamsPanel", () => {
   // vitest runs with globals off, so Testing Library never registers its own cleanup.
   afterEach(cleanup)
+
+  it("names the attached files a mesh part was made from, and nothing for a solid", () => {
+    const { rerender } = render(
+      <ParamsPanel
+        params={params}
+        values={{}}
+        onChange={vi.fn()}
+        onApply={vi.fn()}
+        stats={{ size_mm: [221.7, 124, 128.7], meshes: ["meshes/truck_insert.stl", "meshes/holster.stl"] }}
+      />
+    )
+    expect(screen.getByTestId("mesh-sources").textContent).toBe("Made from truck_insert.stl and holster.stl")
+    rerender(
+      <ParamsPanel params={params} values={{}} onChange={vi.fn()} onApply={vi.fn()} stats={{ size_mm: [10, 10, 10] }} />
+    )
+    expect(screen.queryByTestId("mesh-sources")).toBeNull()
+  })
 
   it("keeps control ids unique across two panels on one page", () => {
     render(
@@ -359,5 +376,12 @@ describe("ParamsPanel", () => {
     // A part with no parameters at all still gets the way to color it.
     rerender(<ParamsPanel params={[]} values={{}} onChange={vi.fn()} onApply={vi.fn()} onSuggestColors={vi.fn()} />)
     expect(screen.getByRole("button", { name: "Suggest colors" })).toBeInTheDocument()
+  })
+})
+
+describe("meshNames", () => {
+  it("reads as a list in words", () => {
+    expect(meshNames(["meshes/a.stl"])).toBe("a.stl")
+    expect(meshNames(["meshes/a.stl", "meshes/b.3mf", "meshes/c.obj"])).toBe("a.stl, b.3mf and c.obj")
   })
 })
