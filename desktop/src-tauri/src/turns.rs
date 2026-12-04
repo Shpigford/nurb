@@ -207,6 +207,13 @@ struct Live {
     first: String,
     last: Option<Message>,
     seen: VecDeque<String>,
+    /// The last agent that actually ran a turn (or owned the saved session) in
+    /// this project, so switching to another agent mid-project can warn the user
+    /// and brief the new agent on its first turn.
+    last_agent: Option<String>,
+    /// Set when `fresh` switches away from `last_agent`, cleared once a turn
+    /// lands on the new agent.
+    switched_from: Option<String>,
     /// What a stopped or failed turn left unsent, until whoever wrote it takes it back.
     /// Nothing here runs, whatever is sent next.
     returned: Vec<Message>,
@@ -234,6 +241,12 @@ fn now() -> u64 {
 
 fn new_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
+}
+
+fn agent_label(id: &str) -> &str {
+    crate::agents::AgentKind::parse(id)
+        .map(crate::agents::AgentKind::label)
+        .unwrap_or(id)
 }
 
 impl Live {
@@ -359,13 +372,14 @@ fn finished_write(writes: &mut HashMap<String, Option<PartWrite>>, event: &ChatE
 impl Project {
     fn open(id: &str, host: Arc<dyn Host>) -> Arc<Self> {
         let saved = host.saved(id);
+        let saved_agent = saved.as_ref().map(|(_, agent)| agent.clone());
         let (jobs, waiting) = mpsc::unbounded_channel();
         let project = Arc::new(Self {
             id: id.to_string(),
             host,
             live: Mutex::new(Live {
                 status: Status {
-                    agent: saved.as_ref().map(|(_, agent)| agent.clone()),
+                    agent: saved_agent.clone(),
                     session: None,
                     phase: Phase::Idle,
                     since: now(),
@@ -393,6 +407,8 @@ impl Project {
                 first: String::new(),
                 last: None,
                 seen: VecDeque::new(),
+                last_agent: saved_agent,
+                switched_from: None,
                 returned: Vec::new(),
                 dropped: VecDeque::new(),
             }),
@@ -642,13 +658,21 @@ impl Project {
             let clear = completed || matches!(end, End::Repeated);
             let failed = !clear && !live.stopped;
             match end {
-                End::Done | End::Repeated => {}
+                End::Done | End::Repeated => {
+                    live.switched_from = None;
+                    live.last_agent = live.status.agent.clone();
+                }
                 End::Unsent(trouble) => {
                     live.status.queue.insert(0, message.clone());
                     live.status.trouble = trouble.or(live.status.trouble.take());
                 }
                 End::Failed(trouble) => {
-                    live.status.retry = trouble.as_ref().is_some_and(|said| said.contains("auth_required"));
+                    let retry = trouble.as_ref().is_some_and(|said| said.contains("auth_required"));
+                    live.status.retry = retry;
+                    if !retry {
+                        live.switched_from = None;
+                        live.last_agent = live.status.agent.clone();
+                    }
                     live.last = Some(message.clone());
                     live.status.trouble = trouble.or(live.status.trouble.take());
                 }
@@ -732,7 +756,18 @@ impl Project {
             live.turn_id = Some(message.id.clone());
             live.linked.clear();
             let looking = if message.new_part { started.clone() } else { message.on_stage.clone() };
-            let note = match (&started, message.new_part) {
+            let mut notes = Vec::new();
+            if let Some(from) = live.switched_from.as_deref() {
+                let prev = agent_label(from);
+                notes.push(format!(
+                    "(The user switched to you from {prev}, starting a fresh conversation. \
+                    You do not have {prev}'s earlier chat memory or any local files or Python \
+                    environment outside nurb. Call get_project and read_guide first to inspect \
+                    the current parts, spec, and measurements before changing anything, and \
+                    build only through the nurb tools using nurb's built-in packages.)"
+                ));
+            }
+            let stage_note = match (&started, message.new_part) {
                 (Some(part), true) => Some(format!(
                     "(This starts a new part in the project, filed as \"{part}\". Write it as that part.)"
                 )),
@@ -742,12 +777,16 @@ impl Project {
                 }),
                 _ => None,
             };
+            if let Some(note) = stage_note {
+                notes.push(note);
+            }
             live.told = message.whole_project.then_some(looking);
             live.enter(Phase::Running);
-            match note {
+            if notes.is_empty() {
+                message.text.clone()
+            } else {
                 // For the agent only: the transcript holds what the person typed.
-                Some(note) => format!("{}\n\n{note}", message.text),
-                None => message.text.clone(),
+                format!("{}\n\n{}", message.text, notes.join("\n\n"))
             }
         };
         match self.host.prompt(&session, text, message.files.clone()).await {
@@ -990,12 +1029,29 @@ impl Project {
             if live.status.phase != Phase::Idle {
                 return Err("Wait for this turn to finish, or stop it first.".into());
             }
+            let switched_from = match (live.last_agent.as_deref(), agent.as_deref()) {
+                (Some(from), Some(to)) if from != to => Some(from.to_string()),
+                _ => None,
+            };
             live.epoch += 1;
             live.turns += 1;
             live.resume = None;
             live.last = None;
             live.entries.clear();
             live.text.clear();
+            live.switched_from = switched_from.clone();
+            if let (Some(_), Some(next)) = (&switched_from, agent.as_deref()) {
+                let next_label = agent_label(next);
+                live.entries.push(Entry {
+                    at: now(),
+                    row: None,
+                    event: ChatEvent::Note {
+                        text: format!(
+                            "Switched to {next_label}. This starts a fresh conversation, so {next_label} will read the saved part rather than the earlier chat."
+                        ),
+                    },
+                });
+            }
             live.status.agent = agent;
             live.status.trouble = None;
             live.status.retry = false;

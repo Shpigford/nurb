@@ -46,6 +46,13 @@ def test_the_build123d_reference_rides_along():
     assert "# build123d reference" in guide.text()
 
 
+def test_guide_documents_the_sandboxed_runtime_packages():
+    text = guide.text()
+    assert "no package installer" in text
+    assert "trimesh" in text
+    assert "external third-party packages" in text
+
+
 def test_read_guide_returns_the_markdown_itself(conn):
     result = mcp_server.dispatch(conn, "read_guide", {}, BASE)
     assert result.is_error is False

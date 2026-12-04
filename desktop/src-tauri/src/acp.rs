@@ -631,6 +631,32 @@ fn updated_note(engine: &str) -> String {
     )
 }
 
+/// The framing block appended to every ACP prompt (stripped again on replay by
+/// `events.rs`, which matches its `"Context: nurb project \""` prefix). Keeps
+/// shell-capable agents inside the nurb tools and nurb's bundled Python so a
+/// part can always build in nurb and be continued by another agent.
+fn acp_context(project_name: &str, has_mcp_tools: bool, updated: Option<&str>) -> String {
+    let tools_rule = if has_mcp_tools {
+        " Everything goes through the nurb tools; do not run shell commands, edit files on disk, \
+        install Python packages, or use another Python environment. Call read_guide once before \
+        writing a part."
+    } else {
+        " Do not install third-party Python packages or rely on another Python environment."
+    };
+    format!(
+        "Context: nurb project \"{project_name}\". \
+        The user is a 3D-printing hobbyist, not a programmer, and the app hides all files and code: \
+        in your replies, talk about the part, its features, and its dimensions in plain language, and \
+        never mention file names, paths, line numbers, code, or Python. The viewer is built into this \
+        app and already shows the part, so never mention server addresses, ports, or URLs, and never \
+        tell the user to open one.{tools_rule} Parts build inside nurb's own sandboxed Python with \
+        only the packages nurb ships (nurb/build123d, numpy, Pillow, trimesh, and the Python \
+        standard library), so never depend on extra libraries or outside scripts that nurb and \
+        other agents cannot run.{FIRST_WORD}{}",
+        updated.map(|note| format!(" {note}")).unwrap_or_default()
+    )
+}
+
 /// One user turn, from the prompt going out to the agent saying it is done.
 pub(crate) async fn prompt(
     app: &tauri::AppHandle,
@@ -686,15 +712,7 @@ pub(crate) async fn prompt(
     // answer that names a source file is the file system leaking into a product
     // that promises not to have one.
     let project_name = project_key(&project);
-    let context = format!(
-        "Context: nurb project \"{project_name}\". \
-        The user is a 3D-printing hobbyist, not a programmer, and the app hides all files and code: \
-        in your replies, talk about the part, its features, and its dimensions in plain language, and \
-        never mention file names, paths, line numbers, code, or Python. The viewer is built into this \
-        app and already shows the part, so never mention server addresses, ports, or URLs, and never \
-        tell the user to open one.{FIRST_WORD}{}",
-        updated.map(|note| format!(" {note}")).unwrap_or_default()
-    );
+    let context = acp_context(&project_name, capture.is_none(), updated.as_deref());
     // User text first: the agent's session store titles a conversation from
     // its first user text, and that should be the user's words, not the
     // context block (seen live: the rail titled a chat "Context: nurb…").
@@ -2578,5 +2596,22 @@ mod tests {
         assert!(full_access_mode(AgentKind::Codex, Some(&plain)).is_none());
         assert!(full_access_mode(AgentKind::Codex, None).is_none());
         assert!(full_access_mode(AgentKind::Claude, Some(&offered)).is_none());
+    }
+
+    #[test]
+    fn acp_context_keeps_agents_inside_nurb_tools_and_bundled_python() {
+        let with_mcp = super::acp_context("box", true, None);
+        assert!(with_mcp.starts_with("Context: nurb project \"box\". "));
+        assert!(with_mcp.contains("Everything goes through the nurb tools"));
+        assert!(with_mcp.contains("do not run shell commands"));
+        assert!(with_mcp.contains("nurb/build123d"));
+
+        // Folder fallback agents edit checked-out part files, so they must not be
+        // told there are no files to edit, while still keeping within nurb's Python.
+        let fallback = super::acp_context("box", false, Some("re-read guide"));
+        assert!(fallback.starts_with("Context: nurb project \"box\". "));
+        assert!(!fallback.contains("edit files on disk"));
+        assert!(fallback.contains("nurb/build123d"));
+        assert!(fallback.ends_with(" re-read guide"));
     }
 }
