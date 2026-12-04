@@ -40,7 +40,7 @@ One PR, riding the current branch when it has work in flight:
 
 - `MARKETING_VERSION` in `ios/Configs/Base.xcconfig`.
 - `whats_new` in `ios/AppStore/listing.toml`, plus the description, the review notes and the `[testflight]` words wherever the release makes them wrong. A new use of the camera or another permission always goes in the review notes.
-- For an App Store release, one line per thing a person would notice in `site/changelog.html`, added to the newest Mac release's entry and naming the phone app's version. Skip it for TestFlight only.
+- For an App Store release, the phone app's own entry in `site/changelog.html`: an `<article class="release" id="ios-vX.Y.Z">` at the top of `<main>`, whose `.meta` starts with `<span class="app">iPhone and iPad</span>`, dated today. Its lines follow the `/changelog` skill's voice and tags, and say the same things as `whats_new`. Copy the shape of the last `ios-v` entry. Skip it for TestFlight only. Look at the page before pushing, as the `/changelog` skill's Step 5 says.
 - `docs/ios-app/PROGRESS.md`: the status line at the top.
 
 Open the PR, wait for its checks (`gh pr checks <n> --watch`), squash-merge it, and move to the merged main. A red check is a stop: say which one.
