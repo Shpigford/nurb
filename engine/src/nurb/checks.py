@@ -43,6 +43,7 @@ LABELS = {
     "build_volume": "too big",
     # Covers both states of the rule: letters too small, and raised letters on the bed face.
     "text": "lettering",
+    "object": "cuts into it",
 }
 
 
@@ -126,7 +127,7 @@ def rule(name):
 
 
 # The rules that read the part with its text on; every other rule reads `judged`.
-WHOLE = ("solids", "mesh", "text", "build_volume")
+WHOLE = ("solids", "mesh", "text", "build_volume", "object")
 
 
 def judged(shape, *, cosmetic=False):
@@ -153,6 +154,21 @@ def run(shape, ctx=None, only=None, stop=None):
 
         return sweep(scene, stop)
     ctx = ctx or Context()
+    split = getattr(shape, "_nurb_pieces", None)
+    if split:
+        # A part cut for the bed prints as its pieces, so each is judged as its own
+        # print, and the whole once against what it is made for.
+        found = []
+        per_piece = [r for r in (only or RULES) if r != "object"]
+        for i, piece in enumerate(split if per_piece else [], 1):
+            for f in run(piece, ctx, per_piece, stop):
+                found.append(replace(f, message=f"piece {i}: {f.message}", plain=f"piece {i}: {f.said}"))
+        shown = getattr(shape, "_nurb_shown", None)
+        if shown and (not only or "object" in only):
+            from .objects import interference
+
+            found.extend(interference(shape, shown))
+        return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
     # Added lettering has its own rule; engraving still changes structural geometry.
     # Piece count, mesh integrity and printer fit all need the finished part.
     blank = judged(shape)
@@ -274,6 +290,21 @@ def solids(shape, ctx):
             where=tuple(round(v, 2) for v in stray.center()),
         )
     ]
+
+
+@rule("object")
+def object_(shape, ctx):
+    """A part that cuts into what it is made for.
+
+    What show_with() puts beside the part is never judged as print, but the part is
+    judged against it: a holder that cuts into the drill it holds does not hold it.
+    """
+    shown = getattr(shape, "_nurb_shown", None)
+    if not shown:
+        return []
+    from .objects import interference
+
+    return interference(shape, shown)
 
 
 @rule("text")

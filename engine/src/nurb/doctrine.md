@@ -89,7 +89,7 @@ bounding box and still exports, so nothing downstream catches it.
 
 Clearance is ISO 273, cap head is ISO 4762 socket head, nut is ISO 4032 hex. In mm. Across corners is the one a round pocket has to clear, and it is the number people reach for the wrong column of: an M3 nut is 5.5 across the flats and will not go into a 5.5 hole.
 
-**Reach for the medium column.** A printed hole comes out under its modelled size, by a few tenths that vary with the machine, the material and how fast the perimeter was laid, so the close column is a fit you have to earn with a fit test rather than one you can assume. Medium already carries that much slack, which is why it is the default here and close is the exception a fit test has justified.
+**Reach for the medium column.** A printed hole comes out under its modelled size, by a few tenths that vary with the machine, the material and how fast the perimeter was laid, so the close column is a fit you have to earn with a printed test rather than one you can assume. Medium already carries that much slack, which is why it is the default here and close is the exception a printed test has justified.
 
 **Give a screw head its pocket through `counterbore`, never a plain wider hole.** Head diameter plus about 0.4, head height plus a layer, and the pocket faces the bed with the shaft rising out of it: that is the shape the table above is sized for, and it is the shape `counterbore` cuts.
 
@@ -112,7 +112,7 @@ The fastener table covers steel meeting plastic. Two printed faces that work tog
 | moving | 0.3 | swings and slides through its whole travel, the hinge floor |
 | free | 0.5 | drops in every time, on any printer, in any material |
 
-In mm. The table is where a fit starts, never what lets it skip the fit test: the clearance is recorded as a provisional measurement, printed as a fit test when the part is a long print, and corrected before that print. Two limits: below 0.1 is not a tighter press, it is a bind that varies by machine, and a moving pair never ships at less than 0.3, because the 0.2 that swings freely on the printer that made it seizes on the next one.
+In mm. The table is where a fit starts, never proof of it: the clearance is recorded as a provisional measurement, so the app knows the fit is untested, and it is corrected when a print says it is off. Two limits: below 0.1 is not a tighter press, it is a bind that varies by machine, and a moving pair never ships at less than 0.3, because the 0.2 that swings freely on the printer that made it seizes on the next one.
 
 ## Print orientation
 
@@ -295,7 +295,7 @@ Specific to OCCT, and measured on real parts rather than reasoned about.
 
 ## Starting from a mesh
 
-A mesh attached in chat is kept with the project under `meshes/`, and `get_project` lists what is kept. There are three ways to use one, and the request picks between them, not the file. When the person wants a downloaded part changed as it is (cut a pocket, graft one part into another, trim a flange, scale it), open it with `load_mesh("meshes/holster.stl")`: it stays triangles, combines with `+`, `-` and `&` against another mesh or any solid, and moves with `Pos(...) * mesh` and `Rot(...) * mesh`. It has no size limit and rebuilds in well under a second at a hundred thousand triangles. When the file is small and flat-faced and the part needs chamfers or face selectors, `import_stl` makes it a real solid and refuses with the reason when it cannot. When its own sizes should be parameters, measure it and model it; nothing recovers a parameter from triangles.
+A mesh attached in chat is kept with the project under `meshes/`, and `get_project` lists what is kept. There are four ways to use one, and the request picks between them, not the file. When the part is made for the thing in the file, a holder, a mount, a case or a clamp around something the person owns, the file is the object and never the part: the turn names it as an object too, so read it with `scanned("name")` and build around it (see Designing around a scanned object). When the person wants a downloaded part changed as it is (cut a pocket, graft one part into another, trim a flange, scale it), open it with `load_mesh("meshes/holster.stl")`: it stays triangles, combines with `+`, `-` and `&` against another mesh or any solid, and moves with `Pos(...) * mesh` and `Rot(...) * mesh`. It has no size limit and rebuilds in well under a second at a hundred thousand triangles. When the file is small and flat-faced and the part needs chamfers or face selectors, `import_stl` makes it a real solid and refuses with the reason when it cannot. When its own sizes should be parameters, measure it and model it; nothing recovers a parameter from triangles.
 
 A mesh part is a part like any other: keyword defaults are its parameters, and they are where things sit and how big the cuts are (`pocket_width`, `holster_x`, `sink`), never the mesh's own dimensions. A mesh keeps the coordinates its file was drawn in, so read where it sits before placing anything against it: the attachment text gives its span on each axis, and the inspect report of a build gives the result's. A solid starts a mesh expression as `Mesh(Box(...))`, because build123d's operators raise on a mesh to their right.
 
@@ -402,13 +402,13 @@ moment to ask rather than to pick something plausible.
 
 **A photo is a shape, never a dimension.** It can identify the standard, that the siding is dutch lap, that the rail is 2020 extrusion, and the published profile carries the numbers from there. Pixels carry no millimetres, so a dimension read off a photo is a guess and gets marked like one.
 
-**A phone scan is reference geometry, not metrology.** Its error changes with the phone, capture mode, surface and technique, so no universal millimetre threshold makes it a caliper. nurb cannot read a scan file yet, so a number taken off one by the user is recorded with `how` naming the scan, and every scan-derived fit stays `provisional` until a fit test proves it against the real object.
+**A scan is reference geometry, not metrology.** Its error changes with the scanner, the surface and the technique: a dedicated scanner holds a few tenths, a phone a millimetre or so. Design around a scan with the clearances below, and never read a press fit or a snap off one: ask for that size with calipers.
 
 **A size measured with the phone's camera is good to about 2 mm.** The nurb app on a LiDAR iPhone can answer a size card from one photo, and that answer arrives saying so and is recorded as provisional. Use it as it is for the outside of a holder, a box or a cover, where a couple of millimetres of clearance absorbs it. For a press fit, a snap or anything that must not wobble, ask for that one size with calipers.
 
 **A fit against a real object is a guess until it is printed.** The object's number can be exact, a published spec or a caliper reading, and the fit is still not: a printer lays a bore a few tenths under its modelled size, by an amount that depends on the machine, the material and the speed. So the clearance a fit is modelled with is its own measurement, read through `measured()`, recorded `provisional = true` with `how` naming where it started ("snug, fit table, not printed yet"), never folded into the object's number.
 
-**Print a fit test before a long print, and only then.** A fit test is its own print of about 20 minutes, so it pays only when the real part runs well past an hour. A small part is its own fit test: when the part fits in a 100mm cube and its build stats show a `volume` under about 75000 (mm³), it prints in well under an hour on a current printer, so make no `_fit_test` part, and tell the person the first print is the test. When a part reads a provisional measurement and is bigger than that, build the fit test before calling the part ready: a second part in the same project named after the first with `_fit_test` on the end (`phone_stand_fit_test`), carrying only the mating surface, a thin ring or strip, a fraction of the part's filament. It reads the same measurements through `measured()`, which is how the app links the two: the long part shows Fit not tested above its download until the fit is confirmed, and the fit test asks the person Did it fit, with It fits, Too loose and Too tight. One fit test covers every untested fit it can reach, so put a puck ring and a pocket corner on one plate rather than testing one fit and sending the rest to the long print. In the workbench, download the current fit test as STL or 3MF at its saved dimensions. After the person prints that file and says it fits, the app clears the provisional flag on the measurements that went into it. For a loose or tight fit, correct the measurement, rebuild the fit test, and ask again.
+**Never make a fit test unless the person asks for one, and never bring one up.** The app offers a fit test itself, as a button above the download, when a sliced print runs past an hour and the part has a fit nobody has printed: a provisional measurement, or a scanned object it is shaped around. So do not build one, suggest one, or list one under Needs you. When the person asks (the button writes "Make a fit test for this part before I print it" into the chat), make a second part in the same project named after the first with `_fit_test` on the end (`phone_stand_fit_test`), carrying only the mating surface, a thin ring or strip, a fraction of the part's filament. It reads the same measurements through `measured()`, which is how the app links the two, and the fit test asks the person Did it fit, with It fits, Too loose and Too tight. One fit test covers every untested fit it can reach, so put a puck ring and a pocket corner on one plate rather than testing one fit at a time. After the person prints it and says it fits, the app clears the provisional flag on the measurements that went into it. For a loose or tight fit, correct the measurement, rebuild the fit test, and ask again.
 
 **When there is nobody to ask**, write the guess down and mark it `provisional = true`.
 The danger was never the guess, it is that a guess and a measurement look identical six
@@ -418,6 +418,37 @@ until somebody picks up a caliper.
 
 A measured value pays for itself across a family. Notch measured one bracket pitch and
 amortized it over sixteen parts.
+
+## Designing around a scanned object
+
+When the person brings in a scan, of a drill, a nailer, a bike handlebar, a game controller, the part is made for that thing: a holder, a wall mount, a cover, a clamp. The scan arrives with the turn as a picture and a size, already kept with the project under a name (get_project lists `objects`), in mm, sitting on the bed. It is never the part and never a solid to edit. A part reads it and builds around it:
+
+```python
+from nurb import *
+
+@part
+def drill_mount(depth=40.0, wall=4.0, fit: Literal["snug", "normal", "loose"] = "normal"):
+    drill = Pos(0, 0, wall) * scanned("drill")
+    pocket = extrude(drill.outline(along="-Z", fit=fit), amount=depth)
+    block = Box(drill.size.X + 2 * wall + 4, drill.size.Y + 2 * wall + 4, depth + wall, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    return show_with(block - pocket, drill)
+```
+
+**Four reads, and nothing else.** `scanned("name")` is the object; move it like a shape, `Pos(...) * Rot(...) * scanned("drill")`, so it sits where the part holds it. `.outline(along, fit)` is what it covers seen the way it goes in, grown by the fit, as a face at its leading end facing back, so `extrude(outline, amount=...)` is a pocket for a holder, a stand or a drawer insert. `.envelope(along, fit, step)` is the space it takes going in, built in layers, for a cover, a case or a sleeve to subtract; each layer holds everything that passes through it, so the object slides in along `along` without catching. `.fit(near=point)` says whether one spot is flat or round, with its diameter, axis and whether it is a hole, for a clamp around a handlebar or a bracket against a face; build from `.plane`, `.axis` and `.diameter`. `.size` and `.bounding_box()` give the overall numbers.
+
+**`along` is the way the object moves to go in.** "-Z" drops it in from above, which is a desk holder. A wall mount is the object turned so its back faces the wall and dropped in from above, or slid in sideways along "-X"; decide which with the person before modelling, because it decides the whole shape. When it is unclear which side goes against the wall, ask them to tap that side of the object and turn the scan so that side faces where the wall is.
+
+**The fit is a word the person can change.** Declare it as `fit: Literal["snug", "normal", "loose"] = "normal"` and pass it to `outline` and `envelope`, so the viewer shows it as a picker. Snug, normal and loose are 0.3, 0.6 and 1.0 mm, set for a scan's error; a number of mm works too when the person asks for one. Never invent a parameter called clearance or tolerance for the person to tune: the word is the control.
+
+**Show the object, always.** Return `show_with(part, drill)` with the object exactly where the part holds it. The person sees it see-through beside the part, and the `object` rule reports where the part cuts into it, in mm and where. A cut is a pocket placed wrong or too small; fix the placement before growing the fit.
+
+**A tap names a spot on the object.** "This spot on the object: x, y, z mm" is the person pointing at the scan where the part shows it. Read it with `measure_object` and that part's name before modelling against it, and in the source read the same spot with `.fit(near=(x, y, z))` on the object as the part placed it, so the read stays in the code and rebuilds with it.
+
+**No fit test unless they ask.** The app offers one for a long print shaped around a scan. When the person asks, make it a thin slice of the part where it meets the object, reading the scan the same way the part does.
+
+## Bigger than the bed
+
+A part longer than the bed, a mount for a nail gun, a shelf rail, a long drawer insert, stays one part and prints in pieces: return it through `split_for_bed`, last, after `show_with`: `return split_for_bed(show_with(mount, nailer))`. After it builds, the runtime cuts it into the fewest pieces that fit the project's printer with a margin, puts holes for short lengths of 1.75mm filament across each cut wherever the wall can hold one, judges each piece as its own print, tints neighbours apart in the viewer, and lays the pieces out apart in a download. Change the printer and the pieces change with it, so never hard-code a bed size or cut by hand. Tell the person how it goes together: a short piece of filament in each pin hole, glue on the faces. A part that already fits is left whole, so a part that might outgrow the bed with a slider can say it from the start. It cannot keep colors or lettering yet and refuses a part with `add_color` or `add_text`, so a part that splits stays one filament.
 
 ## Assemblies
 

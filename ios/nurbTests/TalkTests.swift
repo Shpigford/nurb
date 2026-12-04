@@ -2,6 +2,7 @@ import Foundation
 import ImageIO
 import Testing
 import UIKit
+import simd
 
 @testable import nurb
 
@@ -54,6 +55,25 @@ import UIKit
         #expect(again.messages.count == 1)
         again.landed([message.id])
         #expect(again.messages.isEmpty && again.photo(photo.id) == nil)
+    }
+
+    @Test func aScanWaitsWithItsMessageAndAMessageFromBeforeScansStillReads() throws {
+        let folder = folder()
+        let scan = Scan(data: try #require(Scan.stl(obj: "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")))
+        let outbox = Outbox(folder: folder)
+        let message = Outgoing(chat: .newID(), text: "", photos: [], scans: [scan.id], agent: "claude", new: true, part: nil)
+        outbox.add(message, photos: [], scans: [scan])
+        let again = Outbox(folder: folder)
+        again.load()
+        #expect(again.messages.first?.scans == [scan.id] && again.scan(scan.id) == scan)
+        again.landed([message.id])
+        #expect(again.scan(scan.id) == nil)
+
+        let old = #"[{"id":"a","chat":"b","text":"hi","photos":[],"agent":"claude","new":false,"state":{"waiting":{}}}]"#
+        try Data(old.utf8).write(to: folder.appending(path: "messages.json"))
+        let kept = Outbox(folder: folder)
+        kept.load()
+        #expect(kept.messages.first?.text == "hi" && kept.messages.first?.scans == nil)
     }
 
     private func now(said: String = "[]", text: String = "") throws -> ChatNow {
@@ -143,5 +163,54 @@ import UIKit
                 .paragraph("Slot, Width"), .paragraph("A, 14"), .code("x = 1"),
             ])
         #expect(String(Prose.inline("**14 mm** wide").characters) == "14 mm wide")
+    }
+}
+
+struct ScanTests {
+    /// A unit cube in metres with Y up, as Object Capture writes it: one quad, one triangle.
+    private let obj = """
+        # made by hand
+        mtllib model.mtl
+        v 0 0 0
+        v 0.04 0 0
+        v 0.04 0.03 0
+        v 0 0.03 0
+        v 0 0 -0.02
+        vt 0.1 0.2
+        vn 0 0 1
+        f 1/1/1 2/1/1 3/1/1 4/1/1
+        f -5//1 -4//1 -1//1
+        f 1 2 9
+        """
+
+    private func corners(_ stl: Data) -> [SIMD3<Float>] {
+        let count = Int(stl.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 80, as: UInt32.self) })
+        return (0..<count).flatMap { t in
+            (0..<3).map { c in
+                let at = 84 + t * 50 + 12 + c * 12
+                return stl.withUnsafeBytes { raw in
+                    SIMD3((0..<3).map { raw.loadUnaligned(fromByteOffset: at + $0 * 4, as: Float.self) })
+                }
+            }
+        }
+    }
+
+    @Test func turnsAnObjectCaptureModelIntoMillimetresWithZUp() throws {
+        let stl = try #require(Scan.stl(obj: obj))
+        let scan = Scan(data: stl)
+        // The quad is a fan of two, the triangle one more, and a face naming a missing corner is left out.
+        #expect(scan.triangles == 3)
+        #expect(stl.count == 84 + 3 * 50)
+        let points = corners(stl)
+        let low = points.reduce(SIMD3<Float>(repeating: .infinity)) { simd_min($0, $1) }
+        let high = points.reduce(SIMD3<Float>(repeating: -.infinity)) { simd_max($0, $1) }
+        // 40 mm across X, 20 deep along Y (the OBJ's -Z), 30 tall along Z (the OBJ's Y).
+        #expect(simd_distance(low, [0, 0, 0]) < 0.001)
+        #expect(simd_distance(high, [40, 20, 30]) < 0.001)
+        #expect(scan.sha256.count == 64)
+    }
+
+    @Test func aFileWithNoTrianglesIsNoScan() {
+        #expect(Scan.stl(obj: "v 0 0 0\nv 1 0 0\n") == nil)
     }
 }

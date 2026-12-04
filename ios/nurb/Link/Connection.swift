@@ -135,32 +135,64 @@ actor Connection {
         }
     }
 
+    /// The id goes under the kind's own name: `{"photo": …}` or `{"scan": …}`.
+    private struct Key: CodingKey {
+        var stringValue: String
+        init(_ name: String) { stringValue = name }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        var intValue: Int? { nil }
+        init?(intValue: Int) { nil }
+    }
+
     private struct BeginArgs: Encodable {
-        let photo: String
+        let kind, id: String
         let size: Int
         let sha256: String
+
+        func encode(to encoder: Encoder) throws {
+            var out = encoder.container(keyedBy: Key.self)
+            try out.encode(id, forKey: Key(kind))
+            try out.encode(size, forKey: Key("size"))
+            try out.encode(sha256, forKey: Key("sha256"))
+        }
     }
 
     private struct PutArgs: Encodable {
-        let photo: String
+        let kind, id: String
         let offset: Int
+
+        func encode(to encoder: Encoder) throws {
+            var out = encoder.container(keyedBy: Key.self)
+            try out.encode(id, forKey: Key(kind))
+            try out.encode(offset, forKey: Key("offset"))
+        }
     }
 
     private struct PutAnswer: Decodable { let offset: Int }
 
     /// Sends a photo, from where an earlier try stopped.
     func send(_ photo: Photo) async throws {
-        let begun: PutAnswer = try await ask("photo.begin", BeginArgs(photo: photo.id, size: photo.data.count, sha256: photo.sha256))
+        try await upload("photo", id: photo.id, photo.data, sha256: photo.sha256)
+    }
+
+    /// Sends a scan of an object the same way, under its own operations.
+    func send(_ scan: Scan) async throws {
+        try await upload("scan", id: scan.id, scan.data, sha256: scan.sha256)
+    }
+
+    /// `kind` is `photo` or `scan`: it names the operations and the id's field.
+    private func upload(_ kind: String, id: String, _ data: Data, sha256: String) async throws {
+        let begun: PutAnswer = try await ask("\(kind).begin", BeginArgs(kind: kind, id: id, size: data.count, sha256: sha256))
         var offset = begun.offset
-        while offset < photo.data.count {
-            let piece = photo.data.subdata(in: offset..<min(offset + Channel.pieceSize, photo.data.count))
-            offset = try await put(piece, of: photo.id, at: offset)
+        while offset < data.count {
+            let piece = data.subdata(in: offset..<min(offset + Channel.pieceSize, data.count))
+            offset = try await put(piece, kind: kind, of: id, at: offset)
         }
     }
 
-    private func put(_ piece: Data, of photo: String, at offset: Int) async throws -> Int {
+    private func put(_ piece: Data, kind: String, of id: String, at offset: Int) async throws -> Int {
         let data = try await withCheckedThrowingContinuation {
-            post("photo.put", PutArgs(photo: photo, offset: offset), .message($0), piece: piece)
+            post("\(kind).put", PutArgs(kind: kind, id: id, offset: offset), .message($0), piece: piece)
         }
         let reply = try JSONDecoder.nurb.decode(Reply<PutAnswer>.self, from: data)
         if let refusal = reply.err { throw Refusal(code: refusal.code, message: refusal.message) }

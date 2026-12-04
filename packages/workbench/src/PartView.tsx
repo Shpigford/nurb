@@ -74,6 +74,12 @@ const DEBOUNCE_MS = 250
 const FIRST_BUILD_KEY = "nurb-first-build"
 const CONVERSATION_HIDDEN_KEY = "nurb.conversation-hidden"
 const LABELS_HIDDEN_KEY = "nurb.labels-hidden"
+
+/** The scanned objects a build showed beside the part, by name, in words. */
+function scannedNames(stats: unknown): string[] {
+  const objects = (stats as { objects?: { name?: unknown }[] } | undefined)?.objects
+  return Array.isArray(objects) ? objects.map((o) => String(o.name ?? "")).filter(Boolean) : []
+}
 const MARKERS_HIDDEN_KEY = "nurb.markers-hidden"
 const SCENERY_HIDDEN_KEY = "nurb.scenery-hidden"
 
@@ -625,7 +631,9 @@ export default function PartView({
     return () => window.removeEventListener("keydown", onKey)
   }, [])
   const onPick = useCallback(
-    ({ point, normal }: { point: [number, number, number]; normal: [number, number, number] }) => {
+    ({ point, normal, on }: { point: [number, number, number]; normal: [number, number, number]; on: "part" | "object" }) => {
+      // A label names a place on the part; the object beside it is not the part.
+      if (labelling && on === "object") return
       if (labelling) {
         setLabelling(false)
         if (moving && part) {
@@ -638,7 +646,7 @@ export default function PartView({
       }
       setPointing(false)
       setChatHidden(false)
-      onPointAt?.(spotText(point, normal))
+      onPointAt?.(spotText(point, normal, on))
     },
     [labelling, moving, part, onPointAt, setChatHidden]
   )
@@ -1028,6 +1036,12 @@ export default function PartView({
                     : "Build it once and it appears here. Dragging a parameter rebuilds it from then on."
               }
             />
+            {/* Only where there is a composer to attach to: the app's, not the served page. */}
+            {(noDesign || drafting || (!part && !opening)) && !viewing && onPointAt ? (
+              <p className="max-w-[34ch] text-center text-[13px] leading-[19px] text-balance text-on-stage-muted">
+                Making it for something you own? Attach a 3D scan of it with + in the chat, and the part is built to fit around it.
+              </p>
+            ) : null}
             {part && !build && !noDesign && !viewing ? (
               <>
                 <Button
@@ -1229,6 +1243,7 @@ export default function PartView({
                   atSavedValues={Object.entries(values).every(([name, value]) => part.params.some((p) => p.name === name && p.default === value))}
                   onSelectPart={onSelectPart}
                   onAsk={ask}
+                  scanned={scannedNames(build?.stats)}
                 />
               ) : null}
             <div className="flex w-full gap-2">

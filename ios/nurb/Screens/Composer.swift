@@ -2,11 +2,16 @@ import SwiftUI
 
 /// Where a message is written, with its photos, on the library and under a part.
 struct Composer: View {
+    @Environment(AppState.self) private var state
     let placeholder: String
     @Binding var text: String
     @Binding var photos: [Photo]
     /// Places on the part that go with the words.
     var spots: Binding<[Spot]> = .constant([])
+    /// A scan of the object the part is for, made on this phone.
+    var scan: Binding<Scan?> = .constant(nil)
+    /// Opens the scanner. Nil where the screen offers none.
+    var scanning: Binding<Bool>? = nil
     var focus: FocusState<Bool>.Binding
     /// Stops the turn that is running. Nil when none is.
     var stop: (() -> Void)?
@@ -16,7 +21,7 @@ struct Composer: View {
     let send: () -> Void
 
     private var crowded: Bool { photos.count > Photo.most }
-    private var empty: Bool { photos.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var empty: Bool { photos.isEmpty && scan.wrappedValue == nil && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var open: Bool { focus.wrappedValue || !empty || !spots.wrappedValue.isEmpty }
 
     var body: some View {
@@ -33,6 +38,9 @@ struct Composer: View {
                     Text("Three photos at most. Take one out to send.").font(Theme.text(14, .footnote)).foregroundStyle(Theme.fail).padding(.horizontal, 6)
                 }
             }
+            if scan.wrappedValue != nil {
+                ScanChip { scan.wrappedValue = nil }.padding(.horizontal, 6).padding(.top, 6)
+            }
             if !spots.wrappedValue.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
@@ -46,7 +54,10 @@ struct Composer: View {
                 .padding(.top, 6)
             }
             layout {
-                if !open { camera }
+                if !open {
+                    camera
+                    scanner
+                }
                 TextField(placeholder, text: $text, prompt: Text(placeholder).foregroundStyle(Theme.muted), axis: .vertical)
                     .lineLimit(1...6)
                     .focused(focus)
@@ -63,6 +74,7 @@ struct Composer: View {
                 if open {
                     HStack(spacing: 8) {
                         camera
+                        scanner
                         Spacer()
                         stopButton
                         Button(action: send) {
@@ -106,6 +118,21 @@ struct Composer: View {
         .opacity(photos.count >= Photo.most ? 0.35 : 1)
         .accessibilityLabel("Add photos")
         .accessibilityIdentifier("add-photos")
+    }
+
+    /// Only on a phone that can scan, talking to a computer that takes scans, and one at a time.
+    @ViewBuilder private var scanner: some View {
+        if let scanning, state.scans, scan.wrappedValue == nil {
+            Button { scanning.wrappedValue = true } label: {
+                Image(systemName: "cube.transparent")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(Theme.ink)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel("Scan an object")
+            .accessibilityIdentifier("scan-object")
+        }
     }
 
     @ViewBuilder private var stopButton: some View {
@@ -168,6 +195,28 @@ struct SpotChip: View {
         .background(Theme.raised, in: .rect(cornerRadius: Theme.radius))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("spot-\(number)")
+    }
+}
+
+/// A scan not sent yet, with the way to take it out.
+struct ScanChip: View {
+    let remove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "cube.transparent").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+            Text("Scan of the object").font(Theme.text(15, .subheadline).weight(.semibold)).foregroundStyle(Theme.ink)
+            Button(action: remove) {
+                Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.muted)
+                    .contentShape(.rect.inset(by: -16))
+            }
+            .accessibilityLabel("Remove the scan")
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 36)
+        .background(Theme.raised, in: .rect(cornerRadius: Theme.radius))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("scan-chip")
     }
 }
 

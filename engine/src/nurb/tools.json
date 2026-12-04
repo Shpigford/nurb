@@ -1119,5 +1119,99 @@
    "readOnlyHint": false,
    "destructiveHint": true
   }
+ },
+ {
+  "name": "add_object",
+  "title": "Bring in a scan of the object",
+  "description": "Keep a mesh file (STL, OBJ, PLY, GLB or 3MF) with the project as an object: the real thing a part is made for, like the drill a holder holds or the handlebar a clamp grips. It is stored in mm with its base on the bed, so a part reads it with scanned(\"name\"). In the app a scan the person attaches to the chat is already kept this way and the turn says its name; call this only for a file the person names by path. A file that names no unit is read as metres when it is under 10 units across, and the result says when that was a guess.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "path"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "path": {
+     "type": "string",
+     "description": "The mesh file's path on this computer."
+    },
+    "name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "What to call it in the part, lowercase snake_case. By default the file's name."
+    },
+    "units": {
+     "type": "string",
+     "enum": [
+      "mm",
+      "cm",
+      "m",
+      "in"
+     ],
+     "description": "The file's unit, only when the person said it or the guessed size is wrong."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "measure_object",
+  "title": "Measure a spot on the object",
+  "description": "Say what one spot on a scanned object is: flat, with the way it faces, or round, with its diameter, its axis and whether it is a hole. Use it on the point the person taps on the object (\"This spot on the object: x, y, z mm\") before modelling a clamp, a bracket or a mount against that spot. A tap is in the part's coordinates, where the part shows the object, so pass that part_name; in the part source the same read is .fit(near=...) on the object as the part placed it. rms_mm is how far the scan sits from the fitted shape: a few tenths is a clean read, more means the spot is not one simple shape.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "object",
+    "point"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "object": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The object's name, from get_project's objects."
+    },
+    "point": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 3,
+     "maxItems": 3,
+     "description": "[x, y, z] in mm, on or near the object's surface: in the part's coordinates when part_name is given, else as the object was brought in."
+    },
+    "radius": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "description": "How far around the point to read, in mm. By default a twentieth of the object's size, between 4 and 20. Narrow it for a small feature, widen it for a big gentle curve."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part that shows the object, when the point is a tap on it there."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false
+  }
  }
 ]

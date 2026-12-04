@@ -25,3 +25,9 @@ describe("splitSpots", () => {
     expect(splitSpots("no spots here")).toEqual({ spots: [], rest: "no spots here" })
   })
 })
+
+it("names a spot on the object shown beside the part, and reads it back as a spot", () => {
+  const said = spotText([1, 2, 3], [0, 0, 1], "object")
+  expect(said).toBe("This spot on the object: 1, 2, 3 mm, on a face pointing up.")
+  expect(spotPlace(said)).toBe("1, 2, 3")
+})

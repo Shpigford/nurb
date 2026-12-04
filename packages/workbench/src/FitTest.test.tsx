@@ -19,17 +19,37 @@ const test = { ...part("phone_stand_fit_test", "/b.glb"), measures: ["puck_fit"]
 afterEach(() => vi.unstubAllGlobals())
 
 describe("FitTest", () => {
-  it("asks for a fit test before a long print with an untested fit", async () => {
+  it("offers a fit test before a long print with an untested fit", async () => {
     const ask = vi.fn()
     render(<FitTest part={stand} parts={[stand]} measurements={[guess("puck_fit")]} seconds={12600} onAsk={ask} />)
-    expect(screen.getByText(/a 3 h 30 min print/)).toBeTruthy()
+    expect(screen.getByText("Test the fit first?")).toBeVisible()
+    expect(screen.getByText(/before this 3 h 30 min print/)).toBeTruthy()
     await userEvent.click(screen.getByRole("button", { name: "Ask for a fit test" }))
     expect(ask).toHaveBeenCalledWith(expect.stringContaining("It should test puck fit and"))
   })
 
+  it("offers one for a long print shaped around a scan, with nothing measured", async () => {
+    const ask = vi.fn()
+    const holder = part("drill_holder", "/d.glb")
+    render(<FitTest part={holder} parts={[holder]} measurements={[]} seconds={7200} onAsk={ask} scanned={["cordless_drill"]} />)
+    await userEvent.click(screen.getByRole("button", { name: "Ask for a fit test" }))
+    expect(ask).toHaveBeenCalledWith(expect.stringContaining("the fit around the cordless drill"))
+  })
+
+  it("goes away for that part when the person says not now", async () => {
+    const values = new Map<string, string>()
+    vi.stubGlobal("localStorage", { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v) })
+    const props = { part: stand, parts: [stand], measurements: [guess("puck_fit")], seconds: 12600, onAsk: vi.fn() }
+    const { container, unmount } = render(<FitTest {...props} />)
+    await userEvent.click(screen.getByRole("button", { name: "Not now" }))
+    expect(container.textContent).toBe("")
+    unmount()
+    expect(render(<FitTest {...props} />).container.textContent).toBe("")
+  })
+
   it("opens the fit test once there is one", async () => {
     const open = vi.fn()
-    render(<FitTest part={stand} parts={[stand, test]} measurements={[guess("puck_fit")]} seconds={null} onSelectPart={open} />)
+    render(<FitTest part={stand} parts={[stand, test]} measurements={[guess("puck_fit")]} seconds={12600} onSelectPart={open} />)
     await userEvent.click(screen.getByRole("button", { name: "Open fit test" }))
     expect(open).toHaveBeenCalledWith("phone_stand_fit_test")
   })
@@ -52,14 +72,12 @@ describe("FitTest", () => {
     expect(open).toHaveBeenCalledWith(pocket.name)
   })
 
-  it("warns without chat and waits for a long estimate before offering to request a coupon", () => {
-    const ask = vi.fn()
+  it("says nothing until the slicer has a time, and nothing where it cannot ask", () => {
     const props = { part: stand, parts: [stand], measurements: [guess("puck_fit")] }
-    const { rerender } = render(<FitTest {...props} seconds={12600} />)
-    expect(screen.getByText("Fit not tested")).toBeVisible()
-    rerender(<FitTest {...props} seconds={null} onAsk={ask} />)
-    expect(screen.getByText(/estimate its print time/)).toBeVisible()
-    expect(screen.queryByRole("button", { name: "Ask for a fit test" })).toBeNull()
+    const { container, rerender } = render(<FitTest {...props} seconds={null} onAsk={vi.fn()} />)
+    expect(container.textContent).toBe("")
+    rerender(<FitTest {...props} seconds={12600} />)
+    expect(container.textContent).toBe("")
   })
 
   it("confirms the eligible print export and disables stale or modified settings", async () => {

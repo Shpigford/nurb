@@ -23,7 +23,9 @@ from .holes import counterbore  # noqa: E402
 from .measurements import measured  # noqa: E402
 from .mesh import import_stl  # noqa: E402  -- must win, see below
 from .meshpart import Mesh, load_mesh  # noqa: E402
+from .objects import scanned  # noqa: E402
 from .orient import stand  # noqa: E402
+from .pieces import split_for_bed  # noqa: E402
 from .polish import chamfer, polish  # noqa: E402  -- must win, see below
 from .registry import part, reject  # noqa: E402  -- must win over any build123d name
 from .text import add_text  # noqa: E402
@@ -40,6 +42,13 @@ from .text import add_text  # noqa: E402
 # `Literal` is here because a parameter with named options (a font, a style) is
 # declared as `style: Literal["raised", "flush"] = "raised"`, and the viewer shows it
 # as a picker. The keyword default is still the one declaration.
+# `scanned` is here because a holder, a mount or a cover is made for a real thing, and
+# a scan of it is the one source of its shape that is not a guess. It reads the object
+# by name from the project, already in mm and on the bed, and offers the outline, the
+# envelope and the fitted spot a part around it needs. It is never a solid to edit.
+# `split_for_bed` is here because a mount for a long tool is longer than most beds, and
+# the cut belongs after the build, against whichever printer the project has: the part
+# file marks itself, the runtime cuts it with pin holes for filament across each cut.
 # `polish` is here because the doctrine prescribes the algorithm and every project
 # would otherwise write it: chamfer is all or nothing, so one edge that cannot land
 # takes the pass down and the set gets narrowed by hand until it builds.
@@ -97,6 +106,8 @@ __all__ = [
     "hinge",
     "obstacle",
     "show_with",
+    "scanned",
+    "split_for_bed",
     "add_text",
     "add_color",
     "FilamentColor",

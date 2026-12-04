@@ -207,7 +207,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = nurb;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
-				INFOPLIST_KEY_NSCameraUsageDescription = "nurb uses the camera to read the code on your computer's screen, and for the photos you take for a part.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "nurb uses the camera to read the code on your computer's screen, for the photos you take for a part, and to scan the object a part is made for.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -228,7 +228,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = nurb;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
-				INFOPLIST_KEY_NSCameraUsageDescription = "nurb uses the camera to read the code on your computer's screen, and for the photos you take for a part.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "nurb uses the camera to read the code on your computer's screen, for the photos you take for a part, and to scan the object a part is made for.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

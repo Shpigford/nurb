@@ -86,6 +86,12 @@ def bundle(conn, part, run, values):
     texts = [part["source"], source, *(m["source"] for m in modules), *(p["source"] for p in parts)]
     texts.extend(row["content"].decode("utf-8", errors="replace") for row in files if row["path"].endswith(".py"))
     reads = set().union(*(db.measurement_names(text) for text in texts))
+    # A scan is the person's own object: it travels only when the shared part reads it.
+    scans = set(re.findall(r"""scanned\(\s*["']([a-z][a-z0-9_]*)["']""", "\n".join(t or "" for t in texts)))
+    files = [
+        row for row in files
+        if not row["path"].startswith("objects/") or row["path"][len("objects/") : -len(".stl")] in scans
+    ]
     return {
         "format": FORMAT,
         "name": part["name"],

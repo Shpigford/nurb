@@ -75,6 +75,8 @@ export interface BuildStats {
   triangles?: number
   build_s?: number
   render_error?: string
+  /** How many pieces a part cut to fit the bed prints as. */
+  pieces?: number
   /** The attached files a mesh part was cut from, as the project keeps them. */
   meshes?: string[]
 }

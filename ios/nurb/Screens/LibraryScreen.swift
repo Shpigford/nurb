@@ -19,6 +19,8 @@ struct LibraryScreen: View {
     @State private var photos: [Photo] = []
     @State private var asking: Agent?
     @State private var taking = false
+    @State private var scan: Scan?
+    @State private var scanning = false
     @FocusState private var writing: Bool
 
     var body: some View {
@@ -56,6 +58,7 @@ struct LibraryScreen: View {
         .sheet(isPresented: $showingComputer) { ComputerSheet(pair: pair) }
         .asks($asking, then: send)
         .fullScreenCover(isPresented: $taking) { CameraScreen(photos: $photos) }
+        .fullScreenCover(isPresented: $scanning) { ObjectScanScreen { scan = $0 } }
     }
 
     @ViewBuilder private var composer: some View {
@@ -67,7 +70,10 @@ struct LibraryScreen: View {
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity)
         } else if let agent = state.agent, state.reach != .refused {
-            Composer(placeholder: "What do you want to make?", text: $text, photos: $photos, focus: $writing, taking: $taking) {
+            Composer(
+                placeholder: "What do you want to make?", text: $text, photos: $photos, scan: $scan, scanning: $scanning, focus: $writing,
+                taking: $taking
+            ) {
                 if state.mayAsk(agent) { send(to: agent) } else { asking = agent }
             }
             .frame(maxWidth: 560)
@@ -93,8 +99,8 @@ struct LibraryScreen: View {
     /// To the agent the person said yes to, which the computer may have changed since.
     private func send(to agent: Agent) {
         let chat = String.newID()
-        state.send(text.trimmingCharacters(in: .whitespacesAndNewlines), photos: photos, to: agent, chat: chat, part: nil)
-        (text, photos, writing) = ("", [], false)
+        state.send(text.trimmingCharacters(in: .whitespacesAndNewlines), photos: photos, scan: scan, to: agent, chat: chat, part: nil)
+        (text, photos, scan, writing) = ("", [], nil, false)
         path.append(.new(chat))
     }
 
