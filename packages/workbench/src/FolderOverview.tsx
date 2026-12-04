@@ -1,4 +1,5 @@
 import { PartCard } from "@nurb/ui"
+import AssembleHint from "./AssembleHint"
 import type { Part } from "./api"
 import { partCard, priced, printTime } from "./cards"
 import { verdictOf } from "./verdict"
@@ -10,10 +11,12 @@ export default function FolderOverview({
   folder,
   parts,
   onOpen,
+  onAsk,
 }: {
   folder: string
   parts: Part[]
   onOpen: (name: string) => void
+  onAsk?: (text: string) => void
 }) {
   const prices = parts.map(priced)
   const seconds = prices.reduce((sum, p) => sum + (p?.seconds ?? 0), 0)
@@ -41,7 +44,9 @@ export default function FolderOverview({
         <p className="mono-caption pt-8 text-center text-on-stage-muted">
           Nothing in {folder} yet. Ask for a part in the conversation and it appears here.
         </p>
-      ) : (
+      ) : null}
+      <AssembleHint folder={folder} parts={parts} onAsk={onAsk} />
+      {parts.length > 0 ? (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">
           {parts.map((part) => (
             <PartCard
@@ -51,7 +56,7 @@ export default function FolderOverview({
             />
           ))}
         </div>
-      )}
+      ) : null}
     </div>
   )
 }

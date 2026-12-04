@@ -19,8 +19,8 @@ An assembly is a part file whose function returns placed solids instead of one s
         return mount, door, machine
 
 The joint parameter is an ordinary keyword default, so the viewer's existing slider
-already animates it: drag `open_deg` and the door swings in the browser. Nothing in the
-viewer knows assemblies exist.
+already animates it: drag `open_deg` and the door swings in the browser. All the viewer
+knows of an assembly is which part each piece is, so it can open one and pull them apart.
 
 Checking an assembly runs the sweep instead of the printability rules: each
 hinged solid is rotated through its declared range and intersected against everything
@@ -113,32 +113,6 @@ class PrintInstance:
     # The part as built, in the orientation it was modelled to print in. Kept so an
     # export can lay the set out on a plate without building every part again.
     solid: object = field(default=None, compare=False, repr=False)
-
-
-NODE = "joint{}"  # the GLB node for scene.hinges[i]; the exporter and the payload both speak it
-
-
-def wire(scene):
-    """The joints as the part payload carries them: which GLB node each hinge is,
-    about what axis it turns, and which slider drives it.
-
-    This is the viewer's half of the client-side posing contract. With it a joint
-    drag is a transform at whatever rate the screen paints, not a rebuild
-    round-trip per tick.
-    """
-    return [
-        {
-            "node": NODE.format(i),
-            "param": h.param,
-            "name": h.name,
-            "origin": [h.axis.position.X, h.axis.position.Y, h.axis.position.Z],
-            "dir": [h.axis.direction.X, h.axis.direction.Y, h.axis.direction.Z],
-            "lo": h.lo,
-            "hi": h.hi,
-            "at": h.at,
-        }
-        for i, h in enumerate(scene.hinges)
-    ]
 
 
 @dataclass

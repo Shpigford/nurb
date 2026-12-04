@@ -481,6 +481,7 @@ def _split(glb_bytes):
 
 def _paint_of(node):
     """A node's paint as an RGB row: the part's own tones, the text's, or a color."""
+    node = node.split("@")[0]  # an assembly's piece names its part after the paint
     if node == "text":
         return np.array([TEXT, TEXT, TEXT])
     if node.startswith("color-"):

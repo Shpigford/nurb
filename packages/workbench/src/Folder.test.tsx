@@ -79,6 +79,23 @@ describe("a folder", () => {
     expect(onSelectPart).toHaveBeenCalledWith("lid")
   })
 
+  it("offers to show its parts put together, and writes the request in the chat", () => {
+    const onPointAt = vi.fn()
+    render(<PartView project={shelf} partName={null} onSelectPart={() => {}} onPointAt={onPointAt} />)
+    fireEvent.click(screen.getByRole("button", { name: "Ask for an assembly" }))
+    expect(onPointAt).toHaveBeenCalledWith(expect.stringContaining("the 2 parts of Shelf put together"))
+  })
+
+  it("stops offering once the project has an assembly, or has one part to show", () => {
+    const together = { ...part("shelf_set", "/glb/set.glb"), id: "part-set", uses: ["bin", "lid"] }
+    const assembled = project("p1", "Shelf", [together, { ...bin, assembly: "shelf_set" }, { ...lid, assembly: "shelf_set" }])
+    const { rerender } = render(<PartView project={assembled} partName={null} onSelectPart={() => {}} onPointAt={() => {}} />)
+    expect(screen.queryByText("See them put together")).toBeNull()
+    const withTest = project("p1", "Shelf", [bin, { ...part("bin_fit_test", "/glb/t.glb"), id: "part-t" }])
+    rerender(<PartView project={withTest} partName={null} onSelectPart={() => {}} onPointAt={() => {}} />)
+    expect(screen.queryByText("See them put together")).toBeNull()
+  })
+
   it("moves about the project from the header's menu", async () => {
     const onSelectPart = vi.fn()
     render(<PartView project={shelf} partName="bin" onSelectPart={onSelectPart} />)

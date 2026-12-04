@@ -184,8 +184,8 @@ def test_a_shared_file_edit_reaches_through_the_use_cache(project):
     assert after != before  # the old entry was evicted, not joined
 
 
-def test_an_assembly_glb_keeps_its_movers_as_named_nodes(project):
-    """The node names are the viewer's contract for posing a joint client-side."""
+def test_an_assembly_glb_keeps_each_piece_as_its_own_nodes(project):
+    """The viewer opens a clicked piece and pulls pieces apart by these names."""
     import io
 
     import trimesh
@@ -195,8 +195,8 @@ def test_an_assembly_glb_keeps_its_movers_as_named_nodes(project):
     glb = builder.to_glb(shape)
     scene = trimesh.load(io.BytesIO(glb), file_type="glb")
     names = set(scene.geometry)
-    assert "joint0" in names
-    assert "fixed" in names
+    # Neither solid came from use(), so each is a piece with no part to open.
+    assert names == {"part@@0", "part@@1"}
     # A plain part stays one anonymous blob; nothing downstream should start
     # depending on node names existing for everything.
     write(project, "plate", PLATE)
@@ -369,6 +369,31 @@ def stand(lift=0.0):
 '''
 
 
+def test_an_assembly_glb_names_only_the_parts_use_placed(project):
+    """A label set by hand names no part, so a click on that piece opens nothing."""
+    import io
+
+    import trimesh
+
+    write(project, "plate", PLATE)
+    path = write(
+        project,
+        "shelf",
+        '''from nurb import *
+
+
+@assembly
+def shelf():
+    stand = Pos(0, 0, 10) * Box(10, 10, 10)
+    stand.label = "stand"
+    return Pos(0, 40, 0) * use("plate"), stand
+''',
+    )
+    shape, _, _ = builder.build(path)
+    scene = trimesh.load(io.BytesIO(builder.to_glb(shape)), file_type="glb")
+    assert set(scene.geometry) == {"part@plate@0", "part@@1"}
+
+
 def test_an_assembly_glb_keeps_the_colors_of_the_parts_it_moved(project):
     """A placed part is the same part somewhere else, so it shows in its own colors."""
     import io
@@ -381,9 +406,9 @@ def test_an_assembly_glb_keeps_the_colors_of_the_parts_it_moved(project):
     shape, _, _ = builder.build(path)
     scene = trimesh.load(io.BytesIO(builder.to_glb(shape)), file_type="glb")
     names = set(scene.geometry)
-    assert {"fixed", "color-d8c8a0-0", "color-222222-0"} <= names
+    assert names == {"color-d8c8a0-0@drive@0", "color-222222-0@drive@0", "part@plate@1"}
     # The colored bodies sit where the moved part sits, not where it was modelled.
-    knob = scene.geometry["color-222222-0"].bounds
+    knob = scene.geometry["color-222222-0@drive@0"].bounds
     assert knob[0][2] == pytest.approx(12.0, abs=0.01)
     assert knob[1][2] == pytest.approx(14.0, abs=0.01)
     assert (knob[0][:2] + knob[1][:2]) / 2 == pytest.approx((5.0, 0.0), abs=0.01)
