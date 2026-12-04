@@ -641,6 +641,14 @@ function App() {
     }
   };
 
+  const signOutAgent = async (id: string) => {
+    try {
+      await invoke("agent_logout", { agent: id });
+    } finally {
+      await refreshAgents();
+    }
+  };
+
   // A new part is its own container until the person puts it in a project, so
   // the library never shows an empty shelf waiting to be filled.
   // Inside a folder the part is asked for in the folder's conversation, so the agent
@@ -1200,6 +1208,7 @@ function App() {
             onSyncStatus={setSyncStatus}
             initialSection={settingsSection}
             onSignIn={signInAgent}
+            onSignOut={signOutAgent}
             onMoreAgents={() => setShowAddAgent(true)}
             onClose={() => setSettingsSection(null)}
           />

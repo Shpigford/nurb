@@ -475,6 +475,49 @@ pub async fn agent_login(
     }
 }
 
+/// Signs the agent out through its own CLI, so the next sign-in can be a different account.
+/// Its idle conversations let go of their processes first: a running agent keeps the account
+/// it started with, and the next turn starts a fresh one that reads the new store.
+#[tauri::command]
+pub async fn agent_logout(app: tauri::AppHandle, agent: String) -> Result<(), String> {
+    use tauri::Manager;
+    let kind = AgentKind::parse(&agent)?;
+    app.state::<crate::turns::Turns>().let_go_of(kind.id())?;
+    tauri::async_runtime::spawn_blocking(move || logout(kind))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn logout(kind: AgentKind) -> Result<(), String> {
+    let failed = || format!("Could not sign out of {}. Try again.", kind.label());
+    match kind {
+        // Codex's own logout deletes this file, and it is all the status check reads.
+        AgentKind::Codex => match std::fs::remove_file(auth_file(".codex")) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(failed()),
+            _ => Ok(()),
+        },
+        AgentKind::Gemini => {
+            let output = Command::new("/usr/bin/security")
+                .args(["delete-generic-password", "-a", GEMINI_KEYCHAIN_ACCOUNT, "-s", GEMINI_KEYCHAIN_SERVICE])
+                .output()
+                .map_err(|_| failed())?;
+            // A key that is already gone is the same as one just removed.
+            (output.status.success() || gemini_api_key().is_err()).then_some(()).ok_or_else(failed)
+        }
+        AgentKind::Claude | AgentKind::Cursor | AgentKind::Grok => {
+            let bin = kind.native_bin().ok_or_else(failed)?;
+            let args: &[&str] = if kind == AgentKind::Claude { &["auth", "logout"] } else { &["logout"] };
+            let output = Command::new(bin)
+                .args(args)
+                .env("PATH", crate::env::user_path())
+                .stdin(Stdio::null())
+                .output()
+                .map_err(|_| failed())?;
+            output.status.success().then_some(()).ok_or_else(failed)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::AgentKind;

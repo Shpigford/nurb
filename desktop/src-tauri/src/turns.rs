@@ -1121,9 +1121,14 @@ impl Project {
     }
 
     fn let_go(&self, turns: u64) {
+        self.release(|live| live.turns == turns && live.watchers.is_empty() && live.status.phase == Phase::Idle);
+    }
+
+    /// Ends the agent's process when `now` says so, keeping the conversation to resume.
+    fn release(&self, now: impl FnOnce(&Live) -> bool) {
         let session = {
             let mut live = self.live();
-            if live.turns != turns || !live.watchers.is_empty() || live.status.phase != Phase::Idle {
+            if !now(&live) {
                 return;
             }
             // One that left on its own has already said how to resume it.
@@ -1182,6 +1187,20 @@ impl Turns {
                 })
             })
             .collect()
+    }
+
+    /// Every idle conversation with `agent` lets go of its process, so none keeps the
+    /// account it started with. Refused while one is mid-turn, before anything is let go.
+    pub(crate) fn let_go_of(&self, agent: &str) -> Result<(), String> {
+        let projects: Vec<_> = self.projects.lock().unwrap().values().cloned().collect();
+        let theirs = |project: &Arc<Project>| project.live().status.agent.as_deref() == Some(agent);
+        if projects.iter().any(|project| theirs(project) && project.live().status.phase != Phase::Idle) {
+            return Err("Wait for the agent to finish answering, then sign out.".into());
+        }
+        for project in projects.iter().filter(|project| theirs(project)) {
+            project.release(|live| live.status.phase == Phase::Idle);
+        }
+        Ok(())
     }
 
     fn forget(&self, id: &str) {
