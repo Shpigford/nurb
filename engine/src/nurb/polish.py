@@ -13,6 +13,7 @@ to prevent.
 """
 
 import collections.abc
+import contextvars
 import functools
 
 from build123d import chamfer as _chamfer
@@ -21,6 +22,69 @@ from build123d import chamfer as _chamfer
 # matches on, because both are asking the same question: did the kernel refuse, or did
 # the part refuse in its own words.
 KERNEL = ("Failed creating a chamfer", "BRep_API")
+
+# What each polish() call in the running build kept and dropped, so the build can say
+# which edges were left sharp. A context the builder opens around the part function,
+# like `meshpart.ROOT`, rather than an attribute on the returned shape: a part goes on
+# to fuse, cut and color what polish hands back, and every one of those makes a new
+# shape that would drop the attribute. None outside a build, where nothing listens.
+LOG = contextvars.ContextVar("nurb_polish", default=None)
+
+
+# The viewer draws each dropped edge, so a list past this is a part where polish mostly
+# failed, and the count says that better than two hundred lines on screen.
+SHOWN = 200
+
+
+def sharp_edges(shape):
+    """(asked, kept, placed) across every polish() call in the build of `shape`, or None
+    when the part never called polish.
+
+    `placed` is the dropped edges that still sit on `shape`, in the part's own
+    coordinates, the same ones inspect and the findings use. An edge is recorded where
+    polish saw it, and a part that stands, moves or repeats what polish returned leaves
+    that place behind, and drawing it there would point at empty air. So an edge is
+    placed only when its start, middle or end still touches `shape`: any one, because a
+    chamfer that did land can eat into a dropped neighbor and leave only its foot.
+    The rest count toward `asked - kept` and are never placed.
+    """
+    log = getattr(shape, "_nurb_polish", None)
+    if not log:
+        return None
+    cached = getattr(shape, "_nurb_sharp", None)
+    if cached is not None:
+        return cached
+    dropped = [edge for _, _, gone in log for edge in gone]
+    # About half a millisecond a point on the notch parts, against builds of seconds.
+    placed = [
+        e for e in dropped[:SHOWN]
+        if any(shape.distance_to(e.position_at(t)) < 0.01 for t in (0.5, 0.0, 1.0))
+    ]
+    report = (sum(asked for asked, _, _ in log), sum(kept for _, kept, _ in log), placed)
+    shape._nurb_sharp = report
+    return report
+
+
+def stats(shape):
+    """The build stats entry: the counts, and each dropped edge's midpoint and path."""
+    report = sharp_edges(shape)
+    if report is None:
+        return None
+    asked, kept, placed = report
+    sharp = []
+    for edge in placed:
+        straight = edge.geom_type.name == "LINE"
+        steps = 1 if straight else 16
+        path = [edge.position_at(i / steps) for i in range(steps + 1)]
+        mid = edge.position_at(0.5)
+        sharp.append(
+            {
+                "at": [round(mid.X, 2), round(mid.Y, 2), round(mid.Z, 2)],
+                "length": round(edge.length, 2),
+                "line": [round(c, 3) for v in path for c in (v.X, v.Y, v.Z)],
+            }
+        )
+    return {"asked": asked, "kept": kept, "sharp": sharp}
 
 
 def _advice(count, size, word):
@@ -148,5 +212,11 @@ def polish(shape, edges, size):
         take(batch[:half])
         take(batch[half:])
 
-    take(sorted(edges, key=lambda e: (-e.length, e.center().X, e.center().Y, e.center().Z)))
+    ordered = sorted(edges, key=lambda e: (-e.length, e.center().X, e.center().Y, e.center().Z))
+    take(ordered)
+    log = LOG.get()
+    if log is not None:
+        # Identity, not equality: two distinct edges can compare equal in build123d.
+        landed = {id(e) for e in kept}
+        log.append((len(ordered), len(kept), [e for e in ordered if id(e) not in landed]))
     return best

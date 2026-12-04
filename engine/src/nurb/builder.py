@@ -139,6 +139,7 @@ def build(path, overrides=None, draft=False):
     this list is derived, never declared.
     """
     from .meshpart import ROOT
+    from .polish import LOG
 
     path = pathlib.Path(path).resolve()
     # A part names a kept mesh by its place in the project, so the project root is
@@ -146,9 +147,14 @@ def build(path, overrides=None, draft=False):
     # Set before the module runs, because a mesh loaded once at the top of a part file
     # or a shared one is the natural way to write it.
     token = ROOT.set(path.parent.parent if path.parent.name == "parts" else path.parent)
+    log = LOG.set([])
     try:
-        return _build(path, overrides, draft)
+        shape, params, ms = _build(path, overrides, draft)
+        if LOG.get():
+            shape._nurb_polish = LOG.get()
+        return shape, params, ms
     finally:
+        LOG.reset(log)
         ROOT.reset(token)
 
 

@@ -15,6 +15,13 @@ export interface Finding {
   where?: [number, number, number] | null
 }
 
+/** An edge polish() could not chamfer, in part coordinates: its midpoint and its path as flat xyz. */
+export interface SharpEdge {
+  at: [number, number, number]
+  length: number
+  line: number[]
+}
+
 export type ParamKind = "float" | "int" | "bool" | "str" | "choice" | "color"
 
 export interface Param {

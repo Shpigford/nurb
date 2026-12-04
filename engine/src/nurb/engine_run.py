@@ -16,6 +16,7 @@ import traceback
 from dataclasses import replace
 
 from . import builder, checks, db, materialize, pieces, probe, raster, registry, sandbox
+from .polish import stats as polish_stats
 
 BUILD_TIMEOUT_SECONDS = 240
 
@@ -138,7 +139,15 @@ def _build_in_process(
     ctx, card_error = _context(root, path, profile, params)
 
     try:
+        # Read before pieces.apply, which hands back a new Compound without the log.
+        try:
+            polished = polish_stats(shape)
+        except Exception:  # a report that cannot be read must not fail a build that worked
+            polished = None
+        log = getattr(shape, "_nurb_polish", None)
         shape = pieces.apply(shape, ctx.bed)
+        if log:
+            shape._nurb_polish = log
         glb = builder.to_glb(shape, tolerance, up=ctx.up)
         stats = {
             **builder.stats(shape),
@@ -159,6 +168,8 @@ def _build_in_process(
         split = getattr(shape, "_nurb_pieces", None)
         if split:
             stats["pieces"] = len(split)
+        if polished:
+            stats["polish"] = polished
     except Exception as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"
         result["traceback"] = _user_traceback(exc, path)
