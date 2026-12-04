@@ -123,6 +123,25 @@ def read(source, filename=None, units=None, name=None):
     return name, mesh, summary(name, mesh, unit, said)
 
 
+# File names that say nothing about the thing: every phone scan arrives as scan.stl.
+# Bringing in a second one adds it beside the first instead of replacing it.
+GENERIC = {"scan", "object", "model", "mesh", "untitled", "export", "object_3d_scan"}
+
+
+def free_name(conn, project_id, name):
+    """`name`, or for a generic one already taken, the next `name_2`, `name_3`."""
+    from . import db
+
+    if name not in GENERIC:
+        return name
+    taken = {row["path"] for row in db.project_files_of(conn, project_id)}
+    candidate, n = name, 1
+    while path_for(candidate) in taken:
+        n += 1
+        candidate = f"{name}_{n}"
+    return candidate
+
+
 def keep(conn, project_id, name, mesh):
     """Store an object with the project, replacing one of the same name, and queue every
     part that reads it: a part built against the old scan shows a fit that is gone."""
@@ -141,7 +160,10 @@ def keep(conn, project_id, name, mesh):
 
 def store(conn, project_id, source, filename=None, units=None, name=None):
     """Read a mesh file and keep it with the project as an object. Returns its summary."""
+    named = name
     name, mesh, found = read(source, filename, units, name)
+    if not named:
+        name = found["name"] = free_name(conn, project_id, name)
     keep(conn, project_id, name, mesh)
     return found
 
@@ -493,7 +515,9 @@ class Scan:
             start = top + (clearance if i == 0 else 0.0)
             # Layers overlap a hair, so the union fuses instead of meeting face to face.
             end = bottom - (0.01 if i < len(slabs) - 1 else 0.0)
-            face = _faces(loops, d * start, u, v, -d)
+            # Polygons, not splines: OCCT unions stacked spline prisms slowly and
+            # sometimes drops one, and a cover's inside is never looked at.
+            face = _faces(loops, d * start, u, v, -d, smooth=False)
             solids.append(extrude(face, amount=start - end))
         if not solids:
             raise ObjectError(f"{self.name} takes up no space along {along!r}")
@@ -614,18 +638,23 @@ def _circle(x, y):
     return xm + cx, ym + cy, r
 
 
-def _faces(loops, origin, u, v, normal):
+def _faces(loops, origin, u, v, normal, smooth=True):
     """Loops of (x, y) in the u-v frame, as one Face or a Sketch of several."""
-    from build123d import Face, Sketch, Vector, Wire
+    from build123d import Edge, Face, Sketch, Vector, Wire
 
     faces = []
     for loop in loops:
         points = [Vector(*(origin + u * x + v * y)) for x, y in loop]
-        # A polygon, not a spline: an interpolating spline overshoots wherever a
-        # straight run meets a corner, and an approximating one cuts the corner off,
-        # both by more than the fit. The loop is already thinned to the points that
-        # move it more than 0.05 mm, so a straight side is one edge.
-        wire = Wire.make_polygon(points, close=True)
+        # One smooth periodic spline through points a millimetre apart along the traced
+        # edge: it stays within a couple of tenths of it, and a pocket cut from it has
+        # one smooth wall. A polygon would be hundreds of narrow faces, which the
+        # checks rightly read as slivers and chamfers in inside corners.
+        try:
+            if not smooth:
+                raise ValueError("a polygon was asked for")
+            wire = Wire([Edge.make_spline(points, periodic=True)])
+        except Exception:
+            wire = Wire.make_polygon(points, close=True)
         face = Face(wire)
         if face.normal_at().dot(Vector(*normal)) < 0:
             face = -face
@@ -656,7 +685,8 @@ class _Grid:
         if len(faces):
             tx, ty = self.px[faces], self.py[faces]
             small = (np.ptp(tx, axis=1) < 1) & (np.ptp(ty, axis=1) < 1)
-            for corners in np.stack([tx[~small], ty[~small]], axis=2):
+            # Pillow puts a pixel's centre at +0.5, where this grid puts cell i at i.
+            for corners in np.stack([tx[~small] + 0.5, ty[~small] + 0.5], axis=2):
                 pen.polygon([tuple(p) for p in corners], fill=1, outline=1)
             mask = np.array(image, dtype=bool)
             # A triangle smaller than a cell lands on the cell under its corners.
@@ -689,18 +719,26 @@ class _Grid:
             if len(points) < 3 or _area(points) * self.cell**2 < 1.0:
                 continue
             xy = np.column_stack([self.x0 + points[:, 0] * self.cell, self.y0 + points[:, 1] * self.cell])
-            closed = np.vstack([xy, xy[:1]])
-            xy = scan._simplify(closed, straighten or STRAIGHTEN)[:-1]
+            xy = _resampled(xy, straighten or SPACING)
             out.append(xy)
         return out
 
 
-# How far a traced edge may be straightened, in mm: well under any fit, and enough that
-# a straight side of the object is one edge of the polygon rather than hundreds.
-STRAIGHTEN = 0.05
-# An envelope's layers are unioned, and the union's cost grows with their edges; a
+# How far apart the points an outline's spline runs through sit, in mm.
+SPACING = 1.0
+# An envelope's layers are unioned, and the union's cost grows with their poles; a
 # cover's inside is never seen, so its layers take a coarser line.
-STRAIGHTEN_LAYERS = 0.15
+STRAIGHTEN_LAYERS = 2.0
+
+
+def _resampled(loop, spacing):
+    """A closed loop as points evenly `spacing` apart along it."""
+    closed = np.vstack([loop, loop[:1]])
+    steps = np.linalg.norm(np.diff(closed, axis=0), axis=1)
+    along = np.concatenate([[0.0], np.cumsum(steps)])
+    count = max(8, int(along[-1] / spacing))
+    at = np.linspace(0.0, along[-1], count, endpoint=False)
+    return np.column_stack([np.interp(at, along, closed[:, 0]), np.interp(at, along, closed[:, 1])])
 # How much a layer may grow the slab it joins, as a fraction of that slab's area.
 GROWS = 0.03
 

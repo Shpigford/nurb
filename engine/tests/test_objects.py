@@ -77,9 +77,14 @@ def test_outline_is_the_silhouette_grown_by_the_fit():
     # Seen from above: the barrel, 120 by 40, grown half a millimetre all round.
     assert (box.min.X, box.max.X) == pytest.approx((-60.5, 60.5), abs=0.15)
     assert (box.min.Y, box.max.Y) == pytest.approx((-20.5, 20.5), abs=0.15)
-    assert face.area == pytest.approx(121 * 41, rel=0.01)
+    # Measured along the edge: OCCT's own area of a dense spline face is a few percent off.
+    edge = np.array([tuple(p) for p in face.outer_wire().positions(np.linspace(0, 1, 1500))])[:, :2]
+    area = abs(np.dot(edge[:, 0], np.roll(edge[:, 1], -1)) - np.dot(edge[:, 1], np.roll(edge[:, 0], -1))) / 2
+    assert area == pytest.approx(121 * 41, rel=0.01)
+    # One smooth wall, so a pocket cut from it is a few faces, not hundreds of slivers.
+    assert len(face.edges()) == 1
     # It lies at the bottom of the object and faces back up, so extruding it is a pocket.
-    assert box.min.Z == pytest.approx(0) and face.normal_at().Z == pytest.approx(1)
+    assert box.min.Z == pytest.approx(0, abs=1e-6) and face.normal_at().Z == pytest.approx(1)
 
 
 def test_outline_fit_words_are_clearances():
@@ -256,3 +261,20 @@ def test_a_tap_near_a_junction_closes_in_on_the_one_shape():
     found = Scan("handlebar", mesh).fit((28, 0, 11))
     assert found.kind == "round" and found.diameter == pytest.approx(22, abs=0.6)
     assert abs(found.direction.X) == pytest.approx(1, abs=0.02)
+
+
+def test_a_second_scan_with_a_generic_name_goes_beside_the_first(conn, tmp_path):
+    """Every phone scan is scan.stl; the second must not replace the first."""
+    project_id = db.create_project(conn, "two scans")
+    scanned = tmp_path / "scan.stl"
+    drill().export(scanned)
+    first = payload(call(conn, "add_object", {"project_id": project_id, "path": str(scanned)}))
+    second = payload(call(conn, "add_object", {"project_id": project_id, "path": str(scanned)}))
+    assert (first["name"], second["name"]) == ("scan", "scan_2")
+    # A named file brought in again is the same object, replaced.
+    named = tmp_path / "drill.stl"
+    drill().export(named)
+    payload(call(conn, "add_object", {"project_id": project_id, "path": str(named)}))
+    again = payload(call(conn, "add_object", {"project_id": project_id, "path": str(named)}))
+    assert again["name"] == "drill"
+    assert [o["name"] for o in payload(call(conn, "get_project", {"project_id": project_id}))["objects"]] == ["drill", "scan", "scan_2"]

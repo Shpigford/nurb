@@ -1406,8 +1406,10 @@ def _routes(conn, lock, server, token, pid):
         def work(conn):
             if db.get_project(conn, project_id) is None:
                 raise _Refused(404, "no project")
-            objects.keep(conn, project_id, name, mesh)
-            return JSONResponse({**found, "told": objects.told(found)}, status_code=201)
+            kept = objects.free_name(conn, project_id, name)
+            objects.keep(conn, project_id, kept, mesh)
+            said = {**found, "name": kept}
+            return JSONResponse({**said, "told": objects.told(said)}, status_code=201)
 
         return await acted(work)
 
