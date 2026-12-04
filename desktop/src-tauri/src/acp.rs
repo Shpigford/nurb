@@ -126,10 +126,11 @@ async fn serve_entry(
 /// The nurb MCP server for one session, or nothing when the serve is not up
 /// or the agent cannot reach it.
 fn mcp_entry(
+    kind: AgentKind,
     caps: &agent_client_protocol::schema::v1::McpCapabilities,
     serve: Option<&crate::supervisor::ServeInfo>,
 ) -> Option<agent_client_protocol::schema::v1::McpServer> {
-    mcp::nurb_mcp_server(caps, serve?)
+    mcp::nurb_mcp_server(kind, caps, serve?)
 }
 
 /// The folder fallback's bookkeeping: where the agent is working, where the
@@ -289,6 +290,18 @@ async fn probe_tools(
                 },
                 agent_client_protocol::on_receive_notification!(),
             )
+            // Antigravity asks before every MCP call. Unanswered, the probe
+            // waits out its timeout and the chat falls back to a folder copy.
+            .on_receive_request(
+                async move |request: RequestPermissionRequest, responder, _cx| {
+                    let outcome = match policy::auto_allow(&request) {
+                        Some(option) => RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(option)),
+                        None => RequestPermissionOutcome::Cancelled,
+                    };
+                    responder.respond(RequestPermissionResponse::new(outcome))
+                },
+                agent_client_protocol::on_receive_request!(),
+            )
             .connect_with(
                 ByteStreams::new(stdin, stdout),
                 move |cx: ConnectionTo<Agent>| async move {
@@ -297,8 +310,8 @@ async fn probe_tools(
                         .block_task()
                         .await?;
                     let caps = &init.agent_capabilities.mcp_capabilities;
-                    *chosen.lock().unwrap() = if caps.http { "http" } else { "none" }.to_string();
-                    let entry = mcp::nurb_mcp_server(caps, &serve);
+                    *chosen.lock().unwrap() = if mcp::speaks_http(kind, caps) { "http" } else { "none" }.to_string();
+                    let entry = mcp::nurb_mcp_server(kind, caps, &serve);
                     let mut opening = NewSessionRequest::new(cwd);
                     if let Some(entry) = entry {
                         opening = opening.mcp_servers(vec![entry]);
@@ -563,7 +576,7 @@ async fn agent_sessions(
                         .block_task()
                         .await?;
                     let entry =
-                        mcp_entry(&init.agent_capabilities.mcp_capabilities, serve.as_ref());
+                        mcp_entry(kind, &init.agent_capabilities.mcp_capabilities, serve.as_ref());
                     let menus = grok_model_menus(init.meta.as_ref()).unwrap_or_default();
                     let model_rows = grok_rows_by_model(&menus);
                     // Only a session knows what models the agent offers, and a
@@ -1997,7 +2010,7 @@ async fn run_chat(
                         // codex-acp forgets a loaded session's MCP servers
                         // unless they are sent again, so both paths carry it.
                         let entry =
-                            mcp_entry(&init.agent_capabilities.mcp_capabilities, serve.as_ref());
+                            mcp_entry(kind, &init.agent_capabilities.mcp_capabilities, serve.as_ref());
                         let menus = grok_model_menus(init.meta.as_ref()).unwrap_or_default();
                         let chosen = chat_app.state::<PrefStore>().chosen(kind.id());
                         let open_meta = grok_open_meta(kind, &chosen);

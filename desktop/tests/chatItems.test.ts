@@ -191,3 +191,20 @@ test("agent prose names a part by slug, by its words, or by its title", () => {
   ]);
   assert.deepEqual(mentionedParts("The lidded box and the puck fit are fine.", parts), []);
 });
+
+test("thinking between tool calls stays one Thinking row", () => {
+  const call = (id: string): ChatEvent => ({ type: "tool_call", id, title: "pwd", kind: "execute", status: "in_progress" });
+  const items = fold([
+    [{ type: "agent_thought", text: "Reading the guide. " }, START],
+    [call("t1"), START + 100],
+    [{ type: "agent_thought", text: "Listing the folder." }, START + 200],
+    [call("t2"), START + 300],
+    [{ type: "agent_text", text: "Done." }, START + 400],
+    [{ type: "agent_thought", text: "Checking it." }, START + 500],
+  ]);
+  const thoughts = items.filter((item) => item.kind === "thought");
+  assert.deepEqual(thoughts, [
+    { kind: "thought", text: "Reading the guide. Listing the folder." },
+    { kind: "thought", text: "Checking it." },
+  ]);
+});

@@ -54,7 +54,7 @@ fn command(launcher: &crate::env::Launcher, kind: AgentKind, prompt: String) -> 
             a.push(prompt);
             (native()?, a)
         }
-        AgentKind::Grok => (native()?, vec!["-p".into(), prompt]),
+        AgentKind::Grok | AgentKind::Antigravity => (native()?, vec!["-p".into(), prompt]),
     })
 }
 

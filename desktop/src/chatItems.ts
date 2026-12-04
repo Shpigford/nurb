@@ -224,6 +224,19 @@ export function applyChatEvent(items: Item[], event: ChatEvent, at: number, row?
       if (last && last.kind === kind && !("row" in last)) {
         return [...items.slice(0, -1), { ...last, text: last.text + event.text }];
       }
+      // Steps are not drawn, so a thought after a few tool calls would otherwise
+      // open a fresh Thinking row under the last one. Antigravity thinks between
+      // every call, which stacked a dozen of them.
+      if (kind === "thought") {
+        let at = items.length - 1;
+        while (at >= 0 && items[at].kind === "step") at--;
+        const prior = items[at];
+        if (prior?.kind === "thought") {
+          const next = [...items];
+          next[at] = { ...prior, text: prior.text + event.text };
+          return next;
+        }
+      }
       return [...items, { kind, text: event.text } as Item];
     }
     case "prose": {

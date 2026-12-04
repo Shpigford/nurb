@@ -76,6 +76,7 @@ export const AGENT_LABEL: Record<string, string> = {
   claude: "Claude",
   codex: "Codex",
   gemini: "Gemini",
+  antigravity: "Antigravity",
   cursor: "Cursor",
   grok: "Grok",
 };
@@ -1044,7 +1045,17 @@ function Chat({
   // tool calls in between are how it got there, and stay off the page.
   const flow: ({ kind: "stored"; message: Message } | { kind: "live"; item: Item; index: number })[] = [];
   for (const message of ordered) if (message.content || !isWork(message)) flow.push({ kind: "stored", message });
-  items.forEach((item, index) => item.kind !== "step" && flow.push({ kind: "live", item, index }));
+  items.forEach((item, index) => {
+    if (item.kind === "step") return;
+    // The prose between two thoughts moves into the transcript when it lands, which
+    // would leave two Thinking rows touching. They read as one.
+    const prior = flow[flow.length - 1];
+    if (item.kind === "thought" && prior?.kind === "live" && prior.item.kind === "thought") {
+      prior.item = { ...prior.item, text: prior.item.text + item.text };
+      return;
+    }
+    flow.push({ kind: "live", item, index });
+  });
 
   // A tool write owns its card's place in the transcript. Prose can link parts
   // the agent referred to without writing.
