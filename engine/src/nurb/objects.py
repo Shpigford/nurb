@@ -1,0 +1,719 @@
+"""The real object a part is made for, brought in as a scan.
+
+A holder, a mount, a cover or a clamp is designed around something that already
+exists. A scan of that thing carries its size and shape, and a mesh is never a
+solid worth editing (mesh.py says why), so this module never tries to make it one. It
+answers the three questions a part around an object actually asks:
+
+- What does it cover seen from one direction? `outline` is the shape a holder's
+  pocket needs, grown by the fit, as a face the part extrudes.
+- What space does it take up? `envelope` is a stepped solid around it, grown by the
+  fit, for a cover or a case to subtract.
+- What shape is it here? `fit` reads one spot: flat, or round with a diameter and an
+  axis, for a clamp around a handlebar or a bracket against a face.
+
+All three read the mesh through a picture of it. Unioning 200,000 projected triangles
+exactly is a geometry library this project does not carry; drawing them at a tenth of
+a millimetre and tracing the distance field around them is numpy, scipy and pillow,
+which are already here, and a scan's own error is several times that resolution.
+
+A scan comes into a project once, through `store`, and is kept as an STL in mm with
+its units settled and its base on the bed. A part reads it by name with `scanned()`,
+so the file it reads never carries a guess.
+"""
+
+import functools
+import math
+import pathlib
+import re
+import sys
+import tempfile
+from dataclasses import dataclass
+
+import numpy as np
+
+from . import scan
+
+FOLDER = "objects"
+
+# How a scan is kept. Enough triangles that nothing a scanner resolves is lost, few
+# enough that the project stays a size a sync folder carries without noticing.
+STORED = 300_000
+
+# What the viewer draws. Scenery is see-through and nobody inspects its facets, and
+# every build stores its GLB, so the drawn copy stays small.
+SHOWN = 40_000
+
+# The fit as words, for a person who has never measured a clearance. A scan is good to
+# a few tenths at best, so these sit above what a caliper-measured fit would use.
+FITS = {"snug": 0.3, "normal": 0.6, "loose": 1.0}
+
+NAME = re.compile(r"^[a-z][a-z0-9_]*\Z")
+
+
+class ObjectError(LookupError):
+    """A scan that is missing, or a request it cannot answer."""
+
+
+def name_for(filename):
+    """What a file is called as an object: its stem, lowercase, words joined by underscores."""
+    stem = pathlib.PurePath(str(filename)).stem.lower()
+    words = re.sub(r"[^a-z0-9]+", "_", stem).strip("_")
+    if not words or not words[0].isalpha():
+        words = f"object_{words}" if words else "object"
+    return words[:60]
+
+
+def path_for(name):
+    if not NAME.match(name or ""):
+        raise ObjectError(f"not an object name: {name!r}. Names are lowercase words joined by underscores")
+    return f"{FOLDER}/{name}.stl"
+
+
+def prepare(path, units=None):
+    """A mesh file as an object: in mm, thinned to what is worth keeping, base on the bed.
+
+    Returns the mesh, the unit it was read in, and where that unit came from
+    ("file", "guess" or "argument"), because a guessed unit is the one fact about a
+    scan worth saying out loud.
+    """
+    mesh, unit, source = scan.load(path, units=units)
+    mesh = thinned(mesh, STORED)
+    low, high = mesh.bounds
+    mesh.apply_translation([-(low[0] + high[0]) / 2, -(low[1] + high[1]) / 2, -low[2]])
+    return mesh, unit, source
+
+
+def thinned(mesh, limit):
+    """At most `limit` triangles, merged on the finest grid that gets there."""
+    import trimesh
+
+    if len(mesh.faces) <= limit:
+        return mesh
+    cells = 4096
+    while cells >= 8:
+        step = float(mesh.extents.max()) / cells
+        keys = np.floor((mesh.vertices - mesh.bounds[0]) / step).astype(np.int64)
+        _, first, inverse = np.unique(keys, axis=0, return_index=True, return_inverse=True)
+        faces = inverse.reshape(-1)[mesh.faces]
+        keep = (faces[:, 0] != faces[:, 1]) & (faces[:, 1] != faces[:, 2]) & (faces[:, 0] != faces[:, 2])
+        if keep.sum() <= limit:
+            return trimesh.Trimesh(vertices=mesh.vertices[first], faces=faces[keep], process=False)
+        cells //= 2
+    return mesh
+
+
+def read(source, filename=None, units=None, name=None):
+    """A mesh file as an object, ready to keep: (name, mesh in mm, what to say about it).
+
+    `source` is a path or the file's bytes. This is the slow half, kept apart from
+    `keep` so a server can do it without holding the database.
+    """
+    filename = filename or pathlib.Path(str(source)).name
+    name = name or name_for(filename)
+    path_for(name)
+    if isinstance(source, (bytes, bytearray)):
+        suffix = pathlib.PurePath(filename).suffix or ".stl"
+        with tempfile.TemporaryDirectory() as scratch:
+            path = pathlib.Path(scratch) / f"upload{suffix}"
+            path.write_bytes(bytes(source))
+            mesh, unit, said = prepare(path, units)
+    else:
+        mesh, unit, said = prepare(pathlib.Path(source).expanduser(), units)
+    return name, mesh, summary(name, mesh, unit, said)
+
+
+def keep(conn, project_id, name, mesh):
+    """Store an object with the project, replacing one of the same name, and queue every
+    part that reads it: a part built against the old scan shows a fit that is gone."""
+    from . import db, engine_run
+
+    db.set_project_file(conn, project_id, path_for(name), mesh.export(file_type="stl"))
+    reads = re.compile(rf"""scanned\(\s*["']{re.escape(name)}["']""")
+    readers = [
+        row["id"]
+        for row in db.parts_of(conn, project_id)
+        if row["kind"] == "part" and row["source"] and reads.search(row["source"])
+    ]
+    engine_run.want_rebuild(readers, project_id)
+    db.changed("project", project_id, project_id)
+
+
+def store(conn, project_id, source, filename=None, units=None, name=None):
+    """Read a mesh file and keep it with the project as an object. Returns its summary."""
+    name, mesh, found = read(source, filename, units, name)
+    keep(conn, project_id, name, mesh)
+    return found
+
+
+def summary(name, mesh, unit=None, said=None):
+    out = {
+        "name": name,
+        "size_mm": [round(float(v), 1) for v in mesh.extents],
+        "triangles": len(mesh.faces),
+    }
+    if unit:
+        out["unit"] = unit
+        out["unit_guessed"] = said == "guess"
+    return out
+
+
+def listed(conn, project_id):
+    """The project's objects, each with its size."""
+    from . import db
+
+    out = []
+    for row in db.project_files_of(conn, project_id):
+        path = row["path"]
+        if path.startswith(f"{FOLDER}/") and path.endswith(".stl"):
+            corners, count = _stl_corners(bytes(row["content"]))
+            out.append(
+                {
+                    "name": path[len(FOLDER) + 1 : -4],
+                    "size_mm": [round(float(v), 1) for v in np.ptp(corners, axis=0)] if count else [0.0, 0.0, 0.0],
+                    "triangles": count,
+                }
+            )
+    return out
+
+
+def _stl_corners(data):
+    """A binary STL's corners, read straight off the bytes: a listing should not parse a scan."""
+    count = int(np.frombuffer(data, dtype="<u4", count=1, offset=80)[0]) if len(data) >= 84 else 0
+    record = np.dtype([("normal", "<f4", 3), ("corners", "<f4", (3, 3)), ("attribute", "<u2")])
+    rows = np.frombuffer(data, dtype=record, count=count, offset=84)
+    return rows["corners"].reshape(-1, 3).astype(np.float64), count
+
+
+def told(found):
+    """One object, said for the agent: its name, its size, and the line that reads it."""
+    x, y, z = found["size_mm"]
+    line = (
+        f'Kept with the project as the object "{found["name"]}", {x:g} x {y:g} x {z:g} mm '
+        f"(x by y by z), sitting on the bed. In a part: "
+        f'`{found["name"]} = scanned("{found["name"]}")`.'
+    )
+    if found.get("unit_guessed"):
+        line += f" The file names no unit, so it was read as {scan.LONG[found['unit']]}; if that size is wrong, ask the person."
+    return line
+
+
+def _mesh_from_bytes(data):
+    import io
+
+    import trimesh
+
+    return trimesh.load(io.BytesIO(data), file_type="stl", force="mesh")
+
+
+# --- in a part ---------------------------------------------------------------
+
+
+def scanned(name):
+    """The scanned object called `name`, in mm, sitting on the bed where it was brought in.
+
+    Move it like any shape: `Pos(0, 0, 5) * Rot(90, 0, 0) * scanned("drill")`. Show
+    it beside the part with `show_with(part, drill)`, and the checks report anywhere
+    the part cuts into it.
+    """
+    start = _caller_dir(2)
+    root = _project_root(start)
+    if root is None:
+        raise ObjectError(f"no project above {start}, so there are no objects to read")
+    path = root / FOLDER / f"{name}.stl"
+    if not path.is_file():
+        folder = root / FOLDER
+        have = sorted(p.stem for p in folder.glob("*.stl")) if folder.is_dir() else []
+        raise ObjectError(
+            f"no object called {name!r} in this project. "
+            + (f"It has: {', '.join(have)}." if have else "It has none yet: the person brings one in by attaching a scan to the chat.")
+        )
+    stat = path.stat()
+    return Scan(name, _cached(str(path), stat.st_mtime_ns, stat.st_size))
+
+
+@functools.lru_cache(maxsize=8)
+def _cached(path, mtime, size):
+    mesh = _mesh_from_bytes(pathlib.Path(path).read_bytes())
+    mesh.vertices.flags.writeable = False
+    return mesh
+
+
+def _caller_dir(depth):
+    frame = sys._getframe(depth)
+    here = frame.f_globals.get("__file__")
+    return pathlib.Path(here).resolve().parent if here else pathlib.Path.cwd()
+
+
+def _project_root(start):
+    for d in [start, *start.parents]:
+        if (d / "parts").is_dir():
+            return d
+    return None
+
+
+def _direction(along):
+    """An axis name ("-Z", "x") or a vector, as a unit numpy vector."""
+    if isinstance(along, str):
+        text = along.strip().lower()
+        sign = -1.0 if text.startswith("-") else 1.0
+        axis = text.lstrip("+-")
+        if axis not in ("x", "y", "z"):
+            raise ObjectError(f'along is an axis like "-Z" or a vector, not {along!r}')
+        out = np.zeros(3)
+        out["xyz".index(axis)] = sign
+        return out
+    try:
+        out = np.array([float(v) for v in (along.X, along.Y, along.Z)] if hasattr(along, "X") else [float(v) for v in along])
+    except (TypeError, ValueError):
+        raise ObjectError(f'along is an axis like "-Z" or a vector, not {along!r}') from None
+    length = float(np.linalg.norm(out))
+    if out.shape != (3,) or length == 0:
+        raise ObjectError(f'along is an axis like "-Z" or a vector, not {along!r}')
+    return out / length
+
+
+def _basis(d):
+    """Two directions across `d`, right-handed with it, the first as close to world X as it can be."""
+    ref = np.array([1.0, 0, 0]) if abs(d[0]) < 0.9 else np.array([0, 1.0, 0])
+    u = ref - d * float(ref @ d)
+    u /= np.linalg.norm(u)
+    v = np.cross(d, u)
+    return u, v
+
+
+def clearance_of(fit):
+    """A fit as mm: "snug", "normal", "loose", or a number of mm."""
+    if isinstance(fit, str):
+        if fit.lower() not in FITS:
+            raise ObjectError(f'fit is "snug", "normal", "loose" or a number of mm, not {fit!r}')
+        return FITS[fit.lower()]
+    value = float(fit)
+    if value < 0:
+        raise ObjectError(f"fit is a gap in mm and cannot be negative, not {fit!r}")
+    return value
+
+
+@dataclass
+class Fitted:
+    """What one spot on an object is: flat, or round.
+
+    `center` is on the surface for flat and on the axis for round. `direction` is the
+    surface's outward normal for flat and the axis for round. `inside` says a round
+    spot is a hole or a bore rather than a rod or a handle. `rms` is how far the scan's
+    points sit from the fitted shape, in mm, which is how much to trust it.
+    """
+
+    kind: str
+    center: object
+    direction: object
+    radius: float | None
+    rms: float
+    points: int
+    inside: bool = False
+
+    @property
+    def diameter(self):
+        return None if self.radius is None else 2 * self.radius
+
+    @property
+    def plane(self):
+        from build123d import Plane
+
+        return Plane(origin=self.center, z_dir=self.direction)
+
+    @property
+    def axis(self):
+        from build123d import Axis
+
+        return Axis(self.center, self.direction)
+
+    def __str__(self):
+        c = ", ".join(f"{v:.1f}" for v in self.center)
+        d = ", ".join(f"{v:.2f}" for v in self.direction)
+        if self.kind == "flat":
+            return f"flat, through ({c}) facing ({d}); the scan sits within {self.rms:.2f} mm of it over {self.points} points"
+        what = "a hole" if self.inside else "round"
+        return (
+            f"{what}, {self.diameter:.1f} mm across, axis through ({c}) along ({d}); "
+            f"the scan sits within {self.rms:.2f} mm of it over {self.points} points"
+        )
+
+
+class Scan:
+    """A scanned object in a part: its mesh in mm, and the three ways a part reads it."""
+
+    def __init__(self, name, mesh):
+        self.name = name
+        self.mesh = mesh
+
+    def __repr__(self):
+        x, y, z = self.mesh.extents
+        return f"<scanned {self.name}: {x:.1f} x {y:.1f} x {z:.1f} mm>"
+
+    @property
+    def size(self):
+        from build123d import Vector
+
+        return Vector(*(float(v) for v in self.mesh.extents))
+
+    def bounding_box(self):
+        from build123d import BoundBox
+        from OCP.Bnd import Bnd_Box
+
+        box = Bnd_Box()
+        low, high = self.mesh.bounds
+        box.Update(*(float(v) for v in low), *(float(v) for v in high))
+        return BoundBox(box)
+
+    def __rmul__(self, location):
+        """`Pos(...) * Rot(...) * scan`: the scan moved, the way a shape moves."""
+        from build123d import Location
+
+        if not isinstance(location, Location):
+            return NotImplemented
+        t = location.wrapped.Transformation()
+        matrix = np.eye(4)
+        for i in range(3):
+            for j in range(4):
+                matrix[i, j] = t.Value(i + 1, j + 1)
+        moved = self.mesh.copy()
+        moved.vertices.flags.writeable = True
+        moved.apply_transform(matrix)
+        return Scan(self.name, moved)
+
+    def _samples(self):
+        """Points spread evenly over the surface, each with its outward normal."""
+        if not hasattr(self, "_sampled"):
+            import trimesh
+
+            count = int(min(200_000, max(20_000, self.mesh.area / 0.5)))
+            points, faces = trimesh.sample.sample_surface(self.mesh, count, seed=0)
+            self._sampled = (np.asarray(points), self.mesh.face_normals[faces])
+        return self._sampled
+
+    def shown(self):
+        """The copy the viewer draws."""
+        return thinned(self.mesh, SHOWN)
+
+    # --- outline and envelope ---------------------------------------------
+
+    def outline(self, along="-Z", fit="normal"):
+        """What the object covers seen along `along`, grown by the fit, as a face.
+
+        `along` is the way the object moves to go in: "-Z" drops it in from above.
+        The face lies across that direction at the object's leading end (the bottom,
+        for "-Z") and faces back the way it came, so `extrude(outline, amount=depth)`
+        is a pocket from the object's bottom up. More than one face comes back as a
+        Sketch when the object's silhouette is in separate pieces.
+        """
+        d = _direction(along)
+        clearance = clearance_of(fit)
+        u, v = _basis(d)
+        s = self.mesh.vertices @ d
+        grid = _Grid(self.mesh.vertices @ u, self.mesh.vertices @ v, clearance)
+        mask = grid.draw(self.mesh.faces)
+        loops = grid.loops(mask, clearance)
+        if not loops:
+            raise ObjectError(f"{self.name} covers nothing seen along {along!r}")
+        lead = float(s.max())
+        return _faces(loops, d * lead, u, v, -d)
+
+    def envelope(self, along="-Z", fit="normal", step=None):
+        """The space the object takes up going in, grown by the fit, as a solid.
+
+        Built in layers `step` mm thick across `along`. Each layer is everything that
+        passes through it on the way in, so the solid has no undercut the object
+        would catch on: subtract it from a block and the object slides in along
+        `along`. The leading end is grown by the fit too.
+        """
+        from build123d import extrude
+
+        d = _direction(along)
+        clearance = clearance_of(fit)
+        u, v = _basis(d)
+        vertices = self.mesh.vertices
+        s = vertices @ d
+        lo, hi = float(s.min()), float(s.max())
+        depth = hi - lo
+        step = float(step) if step else max(2.0, depth / 40)
+        count = max(1, math.ceil(depth / step))
+        grid = _Grid(vertices @ u, vertices @ v, clearance)
+        faces = self.mesh.faces
+        tri = s[faces]
+        lows, highs = tri.min(axis=1), tri.max(axis=1)
+        # The leading layer first: every layer behind it holds what passed through it.
+        swept = None
+        slabs = []
+        for k in range(count):
+            top = hi - k * step
+            bottom = max(lo, top - step)
+            inside = (highs >= bottom) & (lows <= top)
+            mask = grid.draw(faces[inside])
+            swept = mask if swept is None else (swept | mask)
+            if slabs and np.array_equal(slabs[-1][0], swept):
+                slabs[-1][2] = bottom
+                continue
+            slabs.append([swept.copy(), top, bottom])
+        solids = []
+        for i, (mask, top, bottom) in enumerate(slabs):
+            loops = grid.loops(mask, clearance)
+            if not loops:
+                continue
+            # The leading layer reaches past the object's end by the fit.
+            start = top + (clearance if i == 0 else 0.0)
+            # Layers overlap a hair, so the union fuses instead of meeting face to face.
+            end = bottom - (0.01 if i < len(slabs) - 1 else 0.0)
+            face = _faces(loops, d * start, u, v, -d)
+            solids.append(extrude(face, amount=start - end))
+        if not solids:
+            raise ObjectError(f"{self.name} takes up no space along {along!r}")
+        if len(solids) == 1:
+            return solids[0]
+        return solids[0].fuse(*solids[1:]).clean()
+
+    # --- one spot ------------------------------------------------------------
+
+    def fit(self, near, radius=None):
+        """What the object is around one point: flat, or round with its size and axis.
+
+        `near` is a point on or by the surface, in the part's mm: what a tap on the
+        object reports. `radius` is how far around it to read, by default a twentieth
+        of the object's size, between 4 and 25 mm.
+        """
+        from build123d import Vector
+        from scipy.spatial import cKDTree
+
+        at = np.array([float(v) for v in (near.X, near.Y, near.Z)] if hasattr(near, "X") else [float(v) for v in near])
+        radius = float(radius) if radius else min(25.0, max(4.0, float(self.mesh.extents.max()) / 20))
+        points, normals = self._samples()
+        tree = cKDTree(points)
+        picked = tree.query_ball_point(at, radius)
+        if len(picked) < 12:
+            nearest = float(tree.query(at)[0])
+            raise ObjectError(
+                f"{self.name} has too little surface within {radius:g} mm of that point "
+                f"(the nearest is {nearest:.1f} mm away). Read nearer the surface or wider"
+            )
+        picked = np.asarray(picked)
+        points, normals = points[picked], normals[picked]
+        weights = np.ones(len(picked))
+        spread = (normals * weights[:, None]).T @ normals / weights.sum()
+        _, vectors = np.linalg.eigh(spread)
+        center = np.average(points, axis=0, weights=weights)
+        normal = np.average(normals, axis=0, weights=weights)
+        normal /= np.linalg.norm(normal)
+        flat_rms = float(np.sqrt(np.average(((points - center) @ normal) ** 2, weights=weights)))
+        flat = Fitted("flat", Vector(*center), Vector(*normal), None, flat_rms, len(picked))
+        # Normals fanned around one direction are a curve around it: that is the axis.
+        axis = vectors[:, 0]
+        u, v = _basis(axis)
+        x, y = points @ u, points @ v
+        # Kasa's algebraic circle: exact on a full circle, still close on an arc.
+        A = np.column_stack([x, y, np.ones_like(x)])
+        (a, b, c), *_ = np.linalg.lstsq(A, -(x * x + y * y), rcond=None)
+        cx, cy = -a / 2, -b / 2
+        r = math.sqrt(max(cx * cx + cy * cy - c, 0.0))
+        radial = np.hypot(x - cx, y - cy)
+        rms = float(np.sqrt(np.average((radial - r) ** 2, weights=weights)))
+        # Round only when a circle explains the spot clearly better than a plane does.
+        # On a flat face the circle fit runs off to a huge radius at the same error.
+        if not (r < 40 * radius and rms < 0.5 * flat_rms):
+            return flat
+        along = float(np.average(points @ axis, weights=weights))
+        center = u * cx + v * cy + axis * along
+        outward = points - (center + np.outer((points - center) @ axis, axis))
+        inside = float(np.sum((outward * normals).sum(axis=1) * weights)) < 0
+        return Fitted("round", Vector(*center), Vector(*axis), r, rms, len(picked), inside)
+
+
+def _faces(loops, origin, u, v, normal):
+    """Loops of (x, y) in the u-v frame, as one Face or a Sketch of several."""
+    from build123d import Face, Sketch, Vector, Wire
+
+    faces = []
+    for loop in loops:
+        points = [Vector(*(origin + u * x + v * y)) for x, y in loop]
+        # A polygon, not a spline: an interpolating spline overshoots wherever a
+        # straight run meets a corner, and an approximating one cuts the corner off,
+        # both by more than the fit. The loop is already thinned to the points that
+        # move it more than 0.05 mm, so a straight side is one edge.
+        wire = Wire.make_polygon(points, close=True)
+        face = Face(wire)
+        if face.normal_at().dot(Vector(*normal)) < 0:
+            face = -face
+        faces.append(face)
+    return faces[0] if len(faces) == 1 else Sketch(faces)
+
+
+class _Grid:
+    """A drawing surface across one direction, fine enough for a fit, around the object."""
+
+    def __init__(self, x, y, clearance):
+        span = float(max(np.ptp(x), np.ptp(y), 1.0))
+        self.cell = min(0.5, max(0.1, span / 1500))
+        margin = clearance + 4 * self.cell
+        self.x0 = float(x.min()) - margin
+        self.y0 = float(y.min()) - margin
+        self.width = int(math.ceil((np.ptp(x) + 2 * margin) / self.cell)) + 1
+        self.height = int(math.ceil((np.ptp(y) + 2 * margin) / self.cell)) + 1
+        self.px = (x - self.x0) / self.cell
+        self.py = (y - self.y0) / self.cell
+
+    def draw(self, faces):
+        """Every triangle filled, as a boolean grid indexed [row (y), column (x)]."""
+        from PIL import Image, ImageDraw
+
+        image = Image.new("1", (self.width, self.height), 0)
+        pen = ImageDraw.Draw(image)
+        if len(faces):
+            tx, ty = self.px[faces], self.py[faces]
+            small = (np.ptp(tx, axis=1) < 1) & (np.ptp(ty, axis=1) < 1)
+            for corners in np.stack([tx[~small], ty[~small]], axis=2):
+                pen.polygon([tuple(p) for p in corners], fill=1, outline=1)
+            mask = np.array(image, dtype=bool)
+            # A triangle smaller than a cell lands on the cell under its corners.
+            cols = np.clip(np.rint(tx[small]).astype(int), 0, self.width - 1)
+            rows = np.clip(np.rint(ty[small]).astype(int), 0, self.height - 1)
+            mask[rows.ravel(), cols.ravel()] = True
+            return mask
+        return np.zeros((self.height, self.width), dtype=bool)
+
+    def loops(self, mask, clearance):
+        """The outer edges of the drawing grown by `clearance` mm, as smooth closed loops in mm."""
+        from scipy import ndimage
+
+        if not mask.any():
+            return []
+        filled = ndimage.binary_fill_holes(ndimage.binary_closing(mask, iterations=1) | mask)
+        outside = ndimage.distance_transform_edt(~filled)
+        inside = ndimage.distance_transform_edt(filled)
+        field = (outside - inside) * self.cell
+        segments = _contour(field, clearance)
+        if not len(segments):
+            return []
+        chains = scan._chains(segments)
+        out = []
+        for chain in chains:
+            closed = len(chain) > 3 and scan._key(chain[0]) == scan._key(chain[-1])
+            if not closed:
+                continue
+            points = np.asarray(chain)[:-1]
+            if len(points) < 3 or _area(points) * self.cell**2 < 1.0:
+                continue
+            xy = np.column_stack([self.x0 + points[:, 0] * self.cell, self.y0 + points[:, 1] * self.cell])
+            closed = np.vstack([xy, xy[:1]])
+            xy = scan._simplify(closed, STRAIGHTEN)[:-1]
+            out.append(xy)
+        return out
+
+
+# How far a traced edge may be straightened, in mm: well under any fit, and enough that
+# a straight side of the object is one edge of the polygon rather than hundreds.
+STRAIGHTEN = 0.05
+
+
+def _area(points):
+    x, y = points[:, 0], points[:, 1]
+    return abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))) / 2
+
+
+def _contour(field, level):
+    """Marching squares: segments where `field` crosses `level`, in (column, row) units.
+
+    Cells whose corners straddle the level twice (a saddle) are split the same way
+    every time, which joins the two crossings that keep the inside connected.
+    """
+    f = field - level
+    a, b = f[:-1, :-1], f[:-1, 1:]  # top-left, top-right
+    c, d = f[1:, 1:], f[1:, :-1]  # bottom-right, bottom-left
+    case = (a < 0) * 8 + (b < 0) * 4 + (c < 0) * 2 + (d < 0) * 1
+    rows, cols = np.nonzero((case != 0) & (case != 15))
+    if not len(rows):
+        return np.empty((0, 2, 2))
+    a, b, c, d = a[rows, cols], b[rows, cols], c[rows, cols], d[rows, cols]
+    k = case[rows, cols]
+
+    def cross(p, q):
+        return np.where(p == q, 0.5, p / np.where(p == q, 1, p - q))
+
+    # The four edges' crossing points, (column, row).
+    top = np.column_stack([cols + cross(a, b), rows.astype(float)])
+    right = np.column_stack([cols + 1.0, rows + cross(b, c)])
+    bottom = np.column_stack([cols + cross(d, c), rows + 1.0])
+    left = np.column_stack([cols.astype(float), rows + cross(a, d)])
+    edges = {"t": top, "r": right, "b": bottom, "l": left}
+    table = {
+        1: ["lb"], 2: ["br"], 3: ["lr"], 4: ["tr"], 5: ["lt", "br"], 6: ["tb"], 7: ["lt"],
+        8: ["lt"], 9: ["tb"], 10: ["tr", "lb"], 11: ["tr"], 12: ["lr"], 13: ["br"], 14: ["lb"],
+    }
+    out = []
+    for value, pairs in table.items():
+        sel = k == value
+        if not sel.any():
+            continue
+        for pair in pairs:
+            out.append(np.stack([edges[pair[0]][sel], edges[pair[1]][sel]], axis=1))
+    return np.concatenate(out)
+
+
+# --- the check -------------------------------------------------------------
+
+# Shallower than this is the scan's own noise or two faces that only touch.
+CUTS_INTO = 0.1
+# Deeper than this and the object does not go in at all.
+BLOCKS = 0.5
+SAMPLES = 2000
+
+
+def interference(shape, shown):
+    """Where the part cuts into what `show_with` put beside it, as findings.
+
+    Points on the object's surface that lie inside the part are the overlap; the
+    deepest one is how far it cuts in. Touching is fine: a phone rests on its stand.
+    """
+    import trimesh
+
+    from . import builder, checks, compare
+
+    part = builder.to_mesh(shape, 0.2)
+    if not len(part.faces):
+        return []
+    low, high = part.bounds
+    found = []
+    for item in shown:
+        name = getattr(item, "name", None) if isinstance(item, Scan) else None
+        mesh = item.mesh if isinstance(item, Scan) else builder.to_mesh(item, 0.2)
+        if not len(mesh.faces):
+            continue
+        points, _ = trimesh.sample.sample_surface(mesh, SAMPLES, seed=0)
+        points = np.vstack([points, mesh.vertices[:: max(1, len(mesh.vertices) // SAMPLES)]])
+        near = np.all((points > low - 1e-6) & (points < high + 1e-6), axis=1)
+        points = points[near]
+        if not len(points):
+            continue
+        depth, closest, normal = compare.nearest(points, part)
+        within = ((points - closest) * normal).sum(axis=1) < 0
+        depth = np.where(within, depth, 0.0)
+        worst = int(depth.argmax())
+        deep = float(depth[worst])
+        if deep <= CUTS_INTO:
+            continue
+        what = f"the {name.replace('_', ' ')}" if name else "the object shown with it"
+        severity = checks.FAIL if deep > BLOCKS else checks.WARN
+        found.append(
+            checks.Finding(
+                "object",
+                severity,
+                f"cuts {deep:.2f}mm into {what} (show_with); grow the pocket or opening there, "
+                f"or move the object if it sits in the wrong place",
+                value=round(deep, 2),
+                where=tuple(round(float(v), 2) for v in points[worst]),
+                plain=(
+                    f"the part cuts {deep:.1f} mm into {what} here, so it won't go in"
+                    if severity == checks.FAIL
+                    else f"the part cuts {deep:.1f} mm into {what} here, so it will be a tight fit"
+                ),
+            )
+        )
+    return found

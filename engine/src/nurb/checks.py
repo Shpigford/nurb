@@ -43,6 +43,7 @@ LABELS = {
     "build_volume": "too big",
     # Covers both states of the rule: letters too small, and raised letters on the bed face.
     "text": "lettering",
+    "object": "cuts into it",
 }
 
 
@@ -126,7 +127,7 @@ def rule(name):
 
 
 # The rules that read the part with its text on; every other rule reads `judged`.
-WHOLE = ("solids", "mesh", "text", "build_volume")
+WHOLE = ("solids", "mesh", "text", "build_volume", "object")
 
 
 def judged(shape, *, cosmetic=False):
@@ -270,6 +271,21 @@ def solids(shape, ctx):
             where=tuple(round(v, 2) for v in stray.center()),
         )
     ]
+
+
+@rule("object")
+def object_(shape, ctx):
+    """A part that cuts into what it is made for.
+
+    What show_with() puts beside the part is never judged as print, but the part is
+    judged against it: a holder that cuts into the drill it holds does not hold it.
+    """
+    shown = getattr(shape, "_nurb_shown", None)
+    if not shown:
+        return []
+    from .objects import interference
+
+    return interference(shape, shown)
 
 
 @rule("text")

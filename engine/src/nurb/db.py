@@ -1121,6 +1121,22 @@ def add_project_file(conn, project_id, path, content, executable=False):
         )
 
 
+def set_project_file(conn, project_id, path, content):
+    """Write one project file, replacing the one at that path."""
+    with transaction(conn):
+        conn.execute(
+            "INSERT INTO project_files (id, project_id, path, content) VALUES (?, ?, ?, ?)"
+            " ON CONFLICT (project_id, path) DO UPDATE SET content = excluded.content",
+            (new_id(), project_id, path, content),
+        )
+
+
+def project_file(conn, project_id, path):
+    return conn.execute(
+        "SELECT path, content FROM project_files WHERE project_id = ? AND path = ?", (project_id, path)
+    ).fetchone()
+
+
 def project_files_of(conn, project_id):
     return conn.execute(
         "SELECT path, content, executable FROM project_files WHERE project_id = ? ORDER BY path",

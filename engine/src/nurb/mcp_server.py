@@ -26,7 +26,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, db, engine_run, labels, plate, raster, spec as spec_module
+from . import __version__, db, engine_run, labels, objects, plate, raster, spec as spec_module
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -377,6 +377,57 @@ def set_label(conn, args, base_url):
     )
 
 
+OBJECTS_NOTE = (
+    "Scans of the real things these parts are made for, in mm, sitting on the bed. Read one in a "
+    'part with `scanned("name")` and show it with show_with; read_guide covers outline, envelope '
+    "and fit. When the person taps the object, measure_object says what that spot is."
+)
+
+
+def add_object(conn, args, base_url):
+    project = _project(conn, args["project_id"])
+    try:
+        found = objects.store(
+            conn, project["id"], pathlib.Path(args["path"]).expanduser(), units=args.get("units"), name=args.get("name")
+        )
+    except (ValueError, objects.ObjectError) as exc:
+        raise Refused(str(exc)) from None
+    _record(
+        conn,
+        project["id"],
+        "add_object",
+        args.get("note"),
+        f"brought in {found['name']} as an object",
+        {"object": found["name"]},
+    )
+    return _ok({**found, "note": objects.told(found)})
+
+
+def measure_object(conn, args, base_url):
+    project = _project(conn, args["project_id"])
+    row = db.project_file(conn, project["id"], objects.path_for(args["object"]))
+    if row is None:
+        have = ", ".join(o["name"] for o in objects.listed(conn, project["id"])) or "none"
+        raise Refused(f"no object called {args['object']} in this project. It has: {have}")
+    scan = objects.Scan(args["object"], objects._mesh_from_bytes(bytes(row["content"])))
+    try:
+        fitted = scan.fit(args["point"], args.get("radius"))
+    except objects.ObjectError as exc:
+        raise Refused(str(exc)) from None
+    out = {
+        "object": args["object"],
+        "kind": fitted.kind,
+        "center": [round(float(v), 2) for v in fitted.center],
+        "direction": [round(float(v), 3) for v in fitted.direction],
+        "rms_mm": round(fitted.rms, 3),
+        "said": str(fitted),
+    }
+    if fitted.kind == "round":
+        out["diameter_mm"] = round(fitted.diameter, 2)
+        out["inside"] = fitted.inside
+    return _ok(out)
+
+
 def delete_label(conn, args, base_url):
     project = _project(conn, args["project_id"])
     row = _part(conn, project["id"], args["part_name"])
@@ -563,6 +614,10 @@ def get_project(conn, args, base_url):
         "measurements": [_measurement(row) for row in db.measurements_of(conn, project["id"])],
         "parts": parts,
     }
+    found = objects.listed(conn, project["id"])
+    if found:
+        payload["objects"] = found
+        payload["objects_note"] = OBJECTS_NOTE
     if part_name is not None:
         offset = int(args.get("source_offset") or 0)
         limit = int(args.get("source_limit") or SOURCE_PAGE_CHARS)
@@ -1643,6 +1698,8 @@ HANDLERS = {
     "list_revisions": list_revisions,
     "restore_revision": restore_revision,
     "set_label": set_label,
+    "add_object": add_object,
+    "measure_object": measure_object,
     "delete_label": delete_label,
 }
 

@@ -1369,6 +1369,48 @@ def _routes(conn, lock, server, token, pid):
 
         return await acted(work)
 
+    async def project_object(request):
+        """Keep a scan with the project as the object its parts are made for.
+
+        Sent as a path on this computer (the app, which has the file) or as base64 bytes
+        with a file name (a page, which does not). Read off the database lock: a dense
+        scan takes seconds to load and thin.
+        """
+        from . import objects
+
+        sent = await body_of(request)
+        project_id = request.path_params["project_id"]
+        path = word(sent, "path", "path must be the mesh file to keep")
+        filename = word(sent, "filename", "filename must be the file's name")
+        units = word(sent, "units", "units must be mm, cm, m or in") or None
+        if units and units not in ("mm", "cm", "m", "in"):
+            raise _Refused(400, "units must be mm, cm, m or in")
+        if path:
+            source = pathlib.Path(path).expanduser()
+        else:
+            if not filename or pathlib.PurePosixPath(filename).name != filename:
+                raise _Refused(400, "filename must be a file name, not a path")
+            try:
+                source = base64.b64decode(word(sent, "data", "data must be base64"), validate=True)
+            except ValueError:
+                raise _Refused(400, "data must be base64") from None
+            if not source:
+                raise _Refused(400, "send path, or filename and data")
+        try:
+            name, mesh, found = await anyio.to_thread.run_sync(
+                lambda: objects.read(source, filename or None, units)
+            )
+        except (ValueError, objects.ObjectError) as exc:
+            raise _Refused(400, str(exc)) from None
+
+        def work(conn):
+            if db.get_project(conn, project_id) is None:
+                raise _Refused(404, "no project")
+            objects.keep(conn, project_id, name, mesh)
+            return JSONResponse({**found, "told": objects.told(found)}, status_code=201)
+
+        return await acted(work)
+
     async def mesh_describe(request):
         """A mesh file attached to a chat, as its size in words and a four-view picture.
 
@@ -2579,6 +2621,7 @@ def _routes(conn, lock, server, token, pid):
         Route("/api/projects/{project_id}/draft/title", endpoint=answering(project_draft_title), methods=["POST"]),
         Route("/api/projects/{project_id}/attachments", endpoint=answering(project_attachment), methods=["POST"]),
         Route("/api/mesh", endpoint=answering(mesh_describe), methods=["POST"]),
+        Route("/api/projects/{project_id}/objects", endpoint=answering(project_object), methods=["POST"]),
         Route("/api/projects/{project_id}/printer", endpoint=answering(project_printer), methods=["POST"]),
         Route("/api/projects/{project_id}/plate", endpoint=answering(project_plate)),
         Route("/api/projects/{project_id}/plate", endpoint=answering(project_plate_set), methods=["POST"]),

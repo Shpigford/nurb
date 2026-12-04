@@ -347,7 +347,7 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
             out.add_geometry(to_mesh(body, tolerance, up), node_name=name, geom_name=name)
         if shown:
             # What show_with() put beside the part is scenery, the same node an obstacle uses.
-            context = trimesh.util.concatenate([to_mesh(s, tolerance, up) for s in shown])
+            context = trimesh.util.concatenate([_scenery(s, tolerance, up) for s in shown])
             out.add_geometry(context, node_name="context", geom_name="context")
         return out.export(file_type="glb")
     from .assembly import NODE
@@ -365,6 +365,22 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
     if scene.obstacles:
         nodes["context"] = [to_mesh(s, tolerance, up) for s in scene.obstacles]
     return _nodes_glb(nodes)
+
+
+def _scenery(item, tolerance, up):
+    """One thing shown beside the part, as a mesh: a solid tessellated, a scan thinned."""
+    from .objects import Scan
+
+    if not isinstance(item, Scan):
+        return to_mesh(item, tolerance, up)
+    shown = item.shown()
+    # Painted the way a tessellated solid is, white being "no tint", so the two merge.
+    return trimesh.Trimesh(
+        vertices=shown.vertices,
+        faces=shown.faces,
+        vertex_colors=np.full((len(shown.vertices), 4), 255, dtype=np.uint8),
+        process=False,
+    )
 
 
 def _nodes_glb(nodes):

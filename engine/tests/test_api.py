@@ -49,6 +49,7 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "hinge",
         "obstacle",
         "show_with",
+        "scanned",
         "add_text",
         "Literal",
     }
