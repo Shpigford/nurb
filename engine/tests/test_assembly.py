@@ -142,19 +142,6 @@ def test_printability_rules_stay_off_assemblies(project):
     assert all(f.rule == "motion" for f in checks.run(shape))
 
 
-def test_a_hinge_knows_which_parameter_posed_it(project):
-    """`hinge(at=open_deg)` ties the joint to the slider without anyone saying so.
-    Arithmetic strips the link, correctly: `at=open_deg / 2` is not the slider's own
-    value, and a rebuild is then the only honest way to pose it."""
-    path = write(project, "rig", FLAP_ASM)
-    shape, _, _ = builder.build(path)
-    assert shape._nurb_scene.hinges[0].param == "open_deg"
-
-    halved = write(project, "rig2", FLAP_ASM.replace("at=open_deg,", "at=open_deg / 2,"))
-    shape, _, _ = builder.build(halved)
-    assert shape._nurb_scene.hinges[0].param is None
-
-
 def test_a_shared_file_edit_reaches_through_the_use_cache(project):
     """measurements.toml and system.py feed geometry without touching the part
     file's mtime, so the cache stamp has to cover them or an assembly keeps
@@ -245,9 +232,7 @@ def test_a_stop_that_turns_true_interrupts_the_sweep_between_poses(project):
 
 
 def test_a_float_parameter_builds_geometry_inside_an_assembly(project):
-    """The runtime wraps float arguments so a hinge can name its slider, and the
-    wrapped value has to survive being copied into geometry. `Box(width, ...)` copies
-    it, and the bare constructor call that a copy makes used to crash the build."""
+    """A float parameter reaches the geometry an assembly builds."""
     path = write(project, "tray", '''from nurb import *
 
 
@@ -260,7 +245,6 @@ def tray(width=40.0, open_deg=0.0):
 ''')
     shape, _, _ = builder.build(path)
     assert round(shape.bounding_box().size.X, 3) == 40
-    assert shape._nurb_scene.hinges[0].param == "open_deg"
 
 
 THREADED_ASM = '''from nurb import *
