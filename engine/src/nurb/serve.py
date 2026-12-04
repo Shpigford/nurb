@@ -42,9 +42,10 @@ EXPORTS = {
     "glb": "model/gltf-binary",
 }
 
-# What a print estimate assumes when nobody has said otherwise. Named here rather than
-# in the page, so what it says cannot drift from what was sliced.
-LAYER, MATERIAL = "0.20", "PLA"
+# The layer height a print estimate assumes. Named here rather than in the page, so
+# what it says cannot drift from what was sliced. The material and the nozzle are the
+# project's own, the same ones the 3MF download embeds.
+LAYER = "0.20"
 
 # The page itself: Vite writes it here from packages/workbench, and the wheel carries
 # it. It is not in git, so a checkout that has never run npm has no page to serve.
@@ -551,7 +552,17 @@ def _printer(printer_toml):
     name = mcp_server._printer_profile(printer_toml) or workshop.default_printer()
     if not name:
         return None
-    return {"name": name, "bed": checks.profiles().get(name, {}).get("bed")}
+    chosen = mcp_server.printer_choices(printer_toml)
+    return {
+        "name": name,
+        "bed": checks.profiles().get(name, {}).get("bed"),
+        "material": chosen.get("material") or "pla",
+        "nozzle": chosen.get("nozzle") or "0.4",
+        # What the picker offers, from the lists the checks and the slicer accept.
+        "materials": sorted(checks.SHRINK),
+        "nozzles": list(checks.NOZZLES),
+    }
+
 
 
 def _catalogue_entry(name, block):
@@ -2183,6 +2194,8 @@ def _routes(conn, lock, server, token, pid):
                 root = materialize.materialize(conn, part["project_id"], into=own)
                 try:
                     wanted, profile = checks.slicer_name(root)
+                    material = (checks.printer(root).material or "PLA").upper()
+                    nozzle = checks.nozzle(root)
                 except ValueError as exc:
                     return {"kind": "printer", "error": str(exc), "profiles": _printers()}
             if not wanted:
@@ -2193,14 +2206,15 @@ def _routes(conn, lock, server, token, pid):
             prusa = slicing.prusaslicer() if preset else None
             try:
                 if prusa:
-                    presets = slicing.prusa_presets(prusa, preset, LAYER, MATERIAL)
+                    preset = slicing.prusa_nozzle(preset, nozzle)
+                    presets = slicing.prusa_presets(prusa, preset, LAYER, material)
 
-                    def job(model, gcode, _colors):
-                        return slicing.prusa_run(model, gcode, prusa, presets)
+                    def job(model, gcode, _colors, tuned):
+                        return slicing.prusa_run(model, gcode, prusa, presets, settings=tuned)
 
-                    settings = f"{profile} / {presets[1][0]} / {presets[2][0]}"
+                    settings = f"{profile} {nozzle} nozzle / {presets[1][0]} / {presets[2][0]}"
                 else:
-                    exe = slicing.app(printer=wanted)
+                    exe = slicing.app(printer=wanted, nozzle=nozzle)
                     if exe is None:
                         raise slicing.Unavailable(
                             f"PrusaSlicer only slices Prusa printers here. Print time for {wanted} "
@@ -2213,13 +2227,15 @@ def _routes(conn, lock, server, token, pid):
                             "kind": "profile",
                             "error": f"found {slicing.label(exe)} but not its profile bundle",
                         }
-                    machine = slicing.machine(bundle, wanted)
-                    process, filament = slicing.profiles_for(machine, LAYER, MATERIAL)
+                    machine = slicing.machine(bundle, wanted, nozzle)
+                    process, filament = slicing.profiles_for(machine, LAYER, material)
 
-                    def job(model, gcode, colors):
-                        return slicing.run(model, gcode, machine, process, filament, exe, colors=colors)
+                    def job(model, gcode, colors, tuned):
+                        return slicing.run(
+                            model, gcode, machine, process, filament, exe, settings=tuned, colors=colors
+                        )
 
-                    settings = f"{profile} / {process.stem} / {filament.stem} / {slicing.PLATE}"
+                    settings = f"{profile} {nozzle} nozzle / {process.stem} / {filament.stem} / {slicing.PLATE}"
             except slicing.Unavailable as exc:
                 # The machines ride along: what fixes this is choosing a different one,
                 # not pressing the same button again.
@@ -2251,7 +2267,7 @@ def _routes(conn, lock, server, token, pid):
             # starts one; one at a time, because two would fight over the same cores.
             with one_slicer, tempfile.TemporaryDirectory() as scratch:
                 try:
-                    data, filename, colors = engine_run.slice_geometry(
+                    data, filename, colors, tuned = engine_run.slice_geometry(
                         identity, overrides=overrides, profile=profile, multicolor=multicolor,
                     )
                 except ValueError as exc:
@@ -2260,19 +2276,19 @@ def _routes(conn, lock, server, token, pid):
                 model.write_bytes(data)
                 try:
                     try:
-                        (seconds, grams), _ = job(model, model.with_suffix(".gcode"), colors)
+                        (seconds, grams), _ = job(model, model.with_suffix(".gcode"), colors, tuned["settings"])
                     except slicing.Unavailable:
                         if not colors:
                             raise
                         # Bambu Studio refuses some multi-filament slices from the command
                         # line, every one on a two-nozzle H2C. One filament still prices
                         # the part, without the purge, which beats no estimate at all.
-                        data, filename, colors = engine_run.slice_geometry(
+                        data, filename, colors, tuned = engine_run.slice_geometry(
                             identity, overrides=overrides, profile=profile, multicolor=False,
                         )
                         model = pathlib.Path(scratch) / filename
                         model.write_bytes(data)
-                        (seconds, grams), _ = job(model, model.with_suffix(".gcode"), colors)
+                        (seconds, grams), _ = job(model, model.with_suffix(".gcode"), colors, tuned["settings"])
                 except slicing.Unavailable as exc:
                     return {"kind": "build", "error": str(exc)}
                 except Exception as exc:
@@ -2286,7 +2302,7 @@ def _routes(conn, lock, server, token, pid):
                 # The machine alone on the row, because with two printers in the
                 # workshop that is the one word that changes how the number reads.
                 "profile": profile,
-                "settings": settings,
+                "settings": f"{settings} / {', '.join(tuned['notes'])}",
             }
 
         payload = await anyio.to_thread.run_sync(sliced)
@@ -2361,7 +2377,7 @@ def _routes(conn, lock, server, token, pid):
             ).fetchall()
             for row in rows:
                 if mcp_server._printer_profile(row["printer_toml"]) == name:
-                    db.set_printer(conn, row["id"], None)
+                    mcp_server.choose_printer(conn, row["id"], {"profile": None})
             db.changed("workshop", "workshop", None)
             return _workshop()
 
@@ -2389,18 +2405,11 @@ def _routes(conn, lock, server, token, pid):
             project_id = request.path_params["project_id"]
             if db.get_project(conn, project_id) is None:
                 raise _Refused(404, "no project")
-            if sent.get("profile") is None:
-                # Back to the workshop default, which is the answer for most projects.
-                db.set_printer(conn, project_id, None)
-                return {"printer": _printer(None)}
-            name = str(sent.get("profile") or "")
-            have = checks.profiles()
-            if name not in have:
-                raise _Refused(
-                    400, f"no printer profile called {name!r}. Have: {', '.join(sorted(have))}"
-                )
-            printer_toml = f'profile = "{name}"\n'
-            db.set_printer(conn, project_id, printer_toml)
+            changes = {k: sent[k] for k in ("profile", "material", "nozzle") if k in sent}
+            try:
+                printer_toml = mcp_server.choose_printer(conn, project_id, changes)
+            except mcp_server.Refused as exc:
+                raise _Refused(400, str(exc)) from None
             return {"printer": _printer(printer_toml)}
 
         return await acted(work)

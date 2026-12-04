@@ -1,5 +1,17 @@
 import type { Message } from "@nurb/ui"
-import type { Part, Project, ProjectSummary } from "./api"
+import type { Part, Printer, Project, ProjectSummary } from "./api"
+
+/** A project's printer as the serve sends it, on PLA through a 0.4 nozzle. */
+export function printer(name: string, bed: number[]): Printer {
+  return {
+    name,
+    bed,
+    material: "pla",
+    nozzle: "0.4",
+    materials: ["abs", "asa", "pc", "petg", "pla", "pp"],
+    nozzles: ["0.2", "0.4", "0.6", "0.8"],
+  }
+}
 
 export const summaries: ProjectSummary[] = [
   { id: "p1", name: "First", created_at: "2026-09-01T00:00:00Z", parts: 1, last_built: null, folder: true },
@@ -100,7 +112,7 @@ export function project(id: string, name: string, parts: Part[], msgs: Message[]
     name,
     created_at: "2026-09-01T00:00:00Z",
     folder: true,
-    printer: { name: "bambu_x1c", bed: [256, 256, 256] },
+    printer: printer("bambu_x1c", [256, 256, 256]),
     printers: ["bambu_x1c", "prusa_mk4"],
     spec: null,
     measurements: [{ name: "rail_width", value_mm: 25.16, unit: "mm", how: "calipers", provisional: true, value_changed_at: null }],

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import App from "./App"
-import { part, project, summaries } from "./fixtures"
+import { part, printer, project, summaries } from "./fixtures"
 import type { Part, Project } from "./api"
 import { FakeSocket, installSocket } from "./socket-stub"
 
@@ -262,7 +262,7 @@ describe("print time", () => {
     })
     install({
       "GET /api/printers": () => BENCH,
-      "POST /api/projects/p2/printer": () => ({ printer: { name: "prusa_mk4", bed: [250, 210, 220] } }),
+      "POST /api/projects/p2/printer": () => ({ printer: printer("prusa_mk4", [250, 210, 220]) }),
     })
     render(<App />)
 
@@ -280,7 +280,7 @@ describe("print time", () => {
     install({
       "GET /api/printers": () => ({ ...BENCH, printers: [] }),
       "POST /api/printers": () => BENCH,
-      "POST /api/projects/p2/printer": () => ({ printer: { name: "prusa_mk4", bed: [250, 210, 220] } }),
+      "POST /api/projects/p2/printer": () => ({ printer: printer("prusa_mk4", [250, 210, 220]) }),
       "POST /api/parts/part-lid/slice": () => ({ kind: "slice", profile: "prusa_mk4", grams: 42 }),
     })
     render(<App />)
@@ -297,12 +297,58 @@ describe("print time", () => {
     await waitFor(() => expect(sent("/printer")).toHaveLength(1))
   })
 
+  it("changes the material, keeps the machine, and prices again", async () => {
+    state = {
+      ...withPart({
+        build: { ...base.build!, slice: { kind: "slice", profile: "prusa_mk4", grams: 42, seconds: 4320 } },
+      }),
+      printer: printer("prusa_mk4", [250, 210, 220]),
+      printers: ["prusa_mk4"],
+    }
+    install({
+      "GET /api/printers": () => BENCH,
+      "POST /api/projects/p2/printer": () => ({ printer: { ...printer("prusa_mk4", [250, 210, 220]), material: "petg" } }),
+      "POST /api/parts/part-lid/slice": () => ({ kind: "slice", profile: "prusa_mk4", grams: 40, seconds: 4000 }),
+    })
+    render(<App />)
+
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Material" }), "petg")
+
+    await waitFor(() => expect(sent("/printer")).toHaveLength(1))
+    expect(sent("/printer")[0].body).toEqual({ material: "petg" })
+    await waitFor(() => expect(sent("/api/parts/part-lid/slice")).toHaveLength(1))
+    expect(screen.getByRole("combobox", { name: "Material" })).toHaveValue("petg")
+  })
+
+  it("prices again when an agent changes the nozzle", async () => {
+    state = {
+      ...withPart({
+        build: { ...base.build!, slice: { kind: "slice", profile: "prusa_mk4", grams: 42, seconds: 4320 } },
+      }),
+      printer: printer("prusa_mk4", [250, 210, 220]),
+      printers: ["prusa_mk4"],
+    }
+    install({
+      "GET /api/printers": () => BENCH,
+      "POST /api/parts/part-lid/slice": () => ({ kind: "slice", profile: "prusa_mk4", grams: 40, seconds: 3000 }),
+    })
+    render(<App />)
+    expect(await screen.findByRole("combobox", { name: "Nozzle" })).toHaveValue("0.4")
+    expect(sent("/api/parts/part-lid/slice")).toHaveLength(0)
+
+    state = { ...state, printer: { ...printer("prusa_mk4", [250, 210, 220]), nozzle: "0.6" } }
+    act(() => FakeSocket.instances[0].emit({ kind: "project", id: "p2", project_id: "p2" }))
+
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Nozzle" })).toHaveValue("0.6"))
+    await waitFor(() => expect(sent("/api/parts/part-lid/slice")).toHaveLength(1))
+  })
+
   it("shuts the picker on a second press of CHANGE", async () => {
     state = {
       ...withPart({
         build: { ...base.build!, slice: { kind: "slice", profile: "prusa_mk4", grams: 42, seconds: 4320 } },
       }),
-      printer: { name: "prusa_mk4", bed: [250, 210, 220] },
+      printer: printer("prusa_mk4", [250, 210, 220]),
       printers: ["prusa_mk4"],
     }
     install({ "GET /api/printers": () => BENCH })
@@ -339,7 +385,7 @@ describe("print time", () => {
   it("keeps the part's own printer out of the empty-bench state", async () => {
     state = {
       ...withPart({ build: { ...base.build!, slice: { kind: "slicer" } } }),
-      printer: { name: "prusa_mk4", bed: [250, 210, 220] },
+      printer: printer("prusa_mk4", [250, 210, 220]),
       printers: ["prusa_mk4"],
     }
     install({ "GET /api/printers": () => ({ ...BENCH, printers: [] }) })
@@ -357,7 +403,7 @@ describe("print time", () => {
           slice: { kind: "profile", error: "OrcaSlicer has no profile for prusa_mk4." },
         },
       }),
-      printer: { name: "prusa_mk4", bed: [250, 210, 220] },
+      printer: printer("prusa_mk4", [250, 210, 220]),
       printers: ["prusa_mk4"],
     }
     install({ "GET /api/printers": () => BENCH })
@@ -392,7 +438,7 @@ describe("print time", () => {
     async function secondBuildMidSlice() {
       state = {
         ...withPart({ build: { ...base.build!, slice: null } }),
-        printer: { name: "prusa_mk4", bed: [250, 210, 220] },
+        printer: printer("prusa_mk4", [250, 210, 220]),
         printers: ["prusa_mk4"],
       }
       const pending = slicer()
@@ -439,7 +485,7 @@ describe("print time", () => {
       ...withPart({
         build: { ...base.build!, slice: { kind: "slice", profile: "prusa_mk4", grams: 42, seconds: 4320 } },
       }),
-      printer: { name: "prusa_mk4", bed: [250, 210, 220] },
+      printer: printer("prusa_mk4", [250, 210, 220]),
       printers: ["prusa_mk4"],
     }
     install({ "GET /api/printers": () => BENCH })

@@ -544,6 +544,66 @@ def _printer_profile(printer_toml):
         return None
 
 
+def printer_choices(printer_toml):
+    """The material and nozzle a project's printer.toml names, which outlive a change
+    of machine: the spool and the nozzle are on the bench, not in the profile."""
+    if not printer_toml:
+        return {}
+    try:
+        block = tomllib.loads(printer_toml)
+    except tomllib.TOMLDecodeError:
+        return {}
+    return {k: str(block[k]).lower() for k in ("material", "nozzle") if block.get(k)}
+
+
+def choose_printer(conn, project_id, changes):
+    """Write the project's machine, material and nozzle, and return the printer.toml.
+
+    Each key in `changes` replaces what is there, None clears it, and a key left out
+    stays. No profile means the workshop default, which is the answer for most
+    projects; the material and nozzle stay through a change of machine.
+    """
+    from . import checks
+
+    # Only what is being changed is checked: a nozzle an imported folder named that the
+    # list does not offer stays, and the slicer says plainly what it lacks.
+    changes = {k: v if v is None or k == "profile" else str(v).lower() for k, v in changes.items()}
+    have = checks.profiles()
+    if changes.get("profile") is not None and changes["profile"] not in have:
+        raise Refused(f"no printer profile called {changes['profile']!r}. Have: {', '.join(sorted(have))}")
+    if changes.get("material") is not None and changes["material"] not in checks.SHRINK:
+        raise Refused(f"no material called {changes['material']!r}. Have: {', '.join(sorted(checks.SHRINK))}")
+    if changes.get("nozzle") is not None and changes["nozzle"] not in checks.NOZZLES:
+        raise Refused(f"no {changes['nozzle']}mm nozzle. Have: {', '.join(checks.NOZZLES)}")
+    project = db.get_project(conn, project_id)
+    chosen = {"profile": _printer_profile(project["printer_toml"])}
+    chosen.update(printer_choices(project["printer_toml"]))
+    chosen.update(changes)
+    printer_toml = "".join(f'{k} = "{v}"\n' for k, v in chosen.items() if v is not None) or None
+    db.set_printer(conn, project_id, printer_toml)
+    return printer_toml
+
+
+def set_printer(conn, args, base_url):
+    project = _project(conn, args["project_id"])
+    changes = {k: args[k] for k in ("profile", "material", "nozzle") if k in args}
+    printer_toml = choose_printer(conn, project["id"], changes)
+    said = ", ".join(f"{k} {v}" for k, v in changes.items() if v is not None) or "back to the default printer"
+    _record(conn, project["id"], "set_printer", args.get("note"), f"set the printer: {said}", {})
+    return _ok({"printer": _printer_summary(printer_toml)})
+
+
+def _printer_summary(printer_toml):
+    """What the project prints on, as an agent reads it: None until a machine is named."""
+    profile = _printer_profile(printer_toml)
+    chosen = printer_choices(printer_toml)
+    return {
+        "profile": profile,
+        "material": chosen.get("material", "pla"),
+        "nozzle": chosen.get("nozzle", "0.4"),
+    }
+
+
 def _last_build(conn, part_row):
     """The build of the source this part is holding right now, or None."""
     run = db.latest_run(conn, part_row["id"], part_row["current_revision_id"])
@@ -618,7 +678,7 @@ def get_project(conn, args, base_url):
         "name": project["name"],
         # First, so a new part starts from the family's system instead of rediscovering it.
         "system": _system_summary(conn, project["id"], rows),
-        "printer": _printer_profile(project["printer_toml"]),
+        "printer": _printer_summary(project["printer_toml"]),
         "spec": pinned,
         "measurements": [_measurement(row) for row in db.measurements_of(conn, project["id"])],
         # Files attached in chat and kept, which a part opens with load_mesh("meshes/...").
@@ -1712,6 +1772,7 @@ HANDLERS = {
     "add_object": add_object,
     "measure_object": measure_object,
     "delete_label": delete_label,
+    "set_printer": set_printer,
 }
 
 

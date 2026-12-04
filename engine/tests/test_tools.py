@@ -79,7 +79,27 @@ def test_get_project_reports_its_top_level_printer_profile(conn):
 
     body = payload(call(conn, "get_project", {"project_id": project_id}))
 
-    assert body["printer"] == "prusa_mk4s"
+    assert body["printer"] == {"profile": "prusa_mk4s", "material": "pla", "nozzle": "0.4"}
+
+
+def test_set_printer_keeps_what_it_was_not_sent(conn):
+    project_id = db.create_project(conn, "printer project", 'profile = "prusa_mk4s"\nmaterial = "asa"\n')
+
+    body = payload(call(conn, "set_printer", {"project_id": project_id, "nozzle": "0.6"}))
+    assert body["printer"] == {"profile": "prusa_mk4s", "material": "asa", "nozzle": "0.6"}
+
+    body = payload(call(conn, "set_printer", {"project_id": project_id, "profile": "bambu_p1s"}))
+    assert body["printer"] == {"profile": "bambu_p1s", "material": "asa", "nozzle": "0.6"}
+    assert "material" in message(call(conn, "set_printer", {"project_id": project_id, "material": "wood"}))
+
+
+def test_set_printer_checks_only_what_it_changes(conn):
+    # An imported folder can name a nozzle the list does not offer; a change of
+    # machine keeps it rather than refusing.
+    project_id = db.create_project(conn, "odd nozzle", 'profile = "prusa_mk4s"\nnozzle = "0.25"\n')
+
+    body = payload(call(conn, "set_printer", {"project_id": project_id, "profile": "bambu_p1s", "material": "petg"}))
+    assert body["printer"] == {"profile": "bambu_p1s", "material": "petg", "nozzle": "0.25"}
 
 
 def test_a_bad_enum_names_its_path(conn):

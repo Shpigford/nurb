@@ -1215,6 +1215,7 @@ export default function PartView({
                       partId={part.id}
                       projectId={projectId}
                       printer={project?.printer?.name ?? null}
+                      choice={project?.printer ?? null}
                       runId={runId}
                       seed={build?.slice ?? null}
                       onStatus={setSliceStatus}

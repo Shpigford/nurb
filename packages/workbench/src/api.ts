@@ -103,6 +103,11 @@ export interface ProjectMeasurement {
 export interface Printer {
   name: string
   bed: number[] | null
+  /** What the project prints in and through, which pick the slicer's presets. */
+  material: string
+  nozzle: string
+  materials: string[]
+  nozzles: string[]
 }
 
 /** A machine on the bench. The workshop list, not the project's one choice. */
@@ -473,6 +478,14 @@ export function setSyncFolder(folder: string | null): Promise<SyncStatus> {
 
 export function setPrinter(projectId: string, profile: string): Promise<{ printer: Printer }> {
   return post(`/api/projects/${encodeURIComponent(projectId)}/printer`, { profile })
+}
+
+/** Change the material or the nozzle and keep the machine. */
+export function setPrintChoice(
+  projectId: string,
+  choice: { material?: string; nozzle?: string }
+): Promise<{ printer: Printer }> {
+  return post(`/api/projects/${encodeURIComponent(projectId)}/printer`, choice)
 }
 
 /** A folder is a project the person named; without one the project holds a single part. */

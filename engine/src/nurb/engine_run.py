@@ -315,12 +315,19 @@ def _export_in_process(
     # colored part there still gets an estimate, one that leaves out the purge.
     if for_slice and len(colors or []) <= 1:
         fmt = "stl"
+    # The estimate slices with what the 3MF download embeds, so the number on the
+    # print time row is the number the file prints in.
+    tuned = None
+    if for_slice:
+        from . import slicing
+
+        tuned = dict(zip(("settings", "notes"), slicing.tuned(plate, ctx)))
     with tempfile.TemporaryDirectory() as scratch:
         target = pathlib.Path(scratch) / f"{part_name}.{fmt}"
         if fmt == "3mf":
             builder.write_3mf(plate_by_filament, target, colors)
             if for_slice:
-                return {"bytes": target.read_bytes(), "filename": target.name, "colors": colors}
+                return {"bytes": target.read_bytes(), "filename": target.name, "colors": colors, "tuned": tuned}
             lettered = lettering(shape)
             text_note = None
             if colors and len(colors) > 1:
@@ -355,7 +362,7 @@ def _export_in_process(
             export_step(shape, str(target))
         else:
             raise ValueError(f"nurb does not export {fmt!r}")
-        return {"bytes": target.read_bytes(), "filename": target.name, "note": note, "finish": finish, "colors": None}
+        return {"bytes": target.read_bytes(), "filename": target.name, "note": note, "finish": finish, "colors": None, "tuned": tuned}
 
 
 def _print_finish(root, plate, machine, colors):
@@ -768,12 +775,13 @@ def export_geometry(
 
 
 def slice_geometry(identity, *, overrides=None, profile=None, multicolor=True):
-    """The model and filament colors to load together for this estimate."""
+    """The model, the filament colors to load with it, and the tuned settings the 3MF
+    download would embed, as {"settings", "notes"}."""
     result = _geometry_result(
         identity, "3mf" if multicolor else "stl",
         overrides=overrides, profile=profile, for_slice=True,
     )
-    return result["bytes"], result["filename"], result["colors"]
+    return result["bytes"], result["filename"], result["colors"], result["tuned"]
 
 
 def _geometry_result(
