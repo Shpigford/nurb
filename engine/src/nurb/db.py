@@ -918,7 +918,8 @@ def _rename_function(source, old, new):
 
 
 def _rewire_uses(source, names):
-    """The source with every use("old") for an old name in `names` saying its new name.
+    """The source with every use("old") or cut_from("old", ...) for an old name in
+    `names` saying its new name.
 
     One pass over the source, so a swap (a to b while b goes to a) cannot rewrite a
     name it has just written. use() opens parts/{name}.py and accepts dashes for
@@ -927,8 +928,8 @@ def _rewire_uses(source, names):
     if not names:
         return source
     spelled = "|".join(re.escape(old).replace("_", "[_-]") for old in names)
-    called = re.compile(rf"""\buse\(\s*(["'])({spelled})\1""")
-    return called.sub(lambda m: f"use({m[1]}{names[m[2].replace('-', '_')]}{m[1]}", source)
+    called = re.compile(rf"""\b(use|cut_from)\(\s*(["'])({spelled})\2""")
+    return called.sub(lambda m: f"{m[1]}({m[2]}{names[m[3].replace('-', '_')]}{m[2]}", source)
 
 
 def rename_part(conn, part_id, name, title=None):

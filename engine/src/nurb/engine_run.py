@@ -391,7 +391,8 @@ PLATE_CACHE_LIMIT = 256
 
 def _part_digest(root, part_name, part_names):
     """Everything one part's build reads: the folder's files, less the other parts'
-    sources, except those it places (and those they place) when it is an assembly."""
+    sources, except those it places (and those they place) when it is an assembly, and
+    the part a fit test cuts from."""
     from . import shared
 
     parts = root / "parts"
@@ -403,7 +404,8 @@ def _part_digest(root, part_name, part_names):
         if name in need or not path.is_file():
             continue
         need.add(name)
-        todo += shared.placed(path.read_text())
+        source = path.read_text()
+        todo += [*shared.placed(source), *shared.cut(source)]
     digest = hashlib.blake2b(digest_size=16)
     for path in sorted(root.rglob("*")):
         if not path.is_file() or "__pycache__" in path.parts:
@@ -973,4 +975,23 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline):
             ),
         )
     db.changed("build", run_id, row["project_id"])
+    if not overrides:
+        _rebuild_cut_from(conn, row)
     return run_id, result
+
+
+def _rebuild_cut_from(conn, row):
+    """Queue the fit tests cut from a part that just built as saved, so a test never shows
+    the part as it was, whether its source, a measurement or a shared file changed. One
+    that has never built is the unbuilt pass's job."""
+    from . import shared
+
+    users = [
+        other["id"]
+        for other in db.parts_of(conn, row["project_id"])
+        if other["kind"] == "part" and other["id"] != row["id"] and row["name"] in shared.cut(other["source"])
+        and conn.execute(
+            "SELECT 1 FROM build_runs WHERE revision_id = ?", (other["current_revision_id"],)
+        ).fetchone()
+    ]
+    want_rebuild(users, row["project_id"])

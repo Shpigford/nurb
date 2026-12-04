@@ -787,7 +787,12 @@ def _measurement_uses(rows, project_files=()):
         for key, source in sources.items()
     }
     for part_id in parts.values():
-        imports[part_id].extend(parts[name] for name in shared.placed(sources[part_id]) if name in parts)
+        # A fit test cut from its part reads what that part reads, which is how the app
+        # knows which provisional measurements a print of it can confirm. One that names
+        # measurements itself tests only those, so It fits clears nothing its piece left out.
+        source = sources[part_id]
+        siblings = [*shared.placed(source), *([] if direct[part_id] else shared.cut(source))]
+        imports[part_id].extend(parts[name] for name in siblings if name in parts)
 
     def walk(name, seen):
         if name in seen:

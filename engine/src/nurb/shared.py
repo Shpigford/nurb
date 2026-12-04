@@ -112,11 +112,22 @@ def uses(source, module, piece):
     return False
 
 
-@functools.lru_cache(maxsize=4096)
 def placed(source):
     """The sibling parts an assembly places with `use("name")`, in source order. Read
     from the source rather than a build, so the library knows the grouping before
     anything has built, and a part that places nothing is simply a part."""
+    return _called(source, "use")
+
+
+def cut(source):
+    """The sibling parts a fit test cuts from with `cut_from("name", ...)`. Kept apart
+    from `placed`, because a fit test is a slice of its part and not an assembly that
+    owns it: the library keeps showing the part."""
+    return _called(source, "cut_from")
+
+
+@functools.lru_cache(maxsize=4096)
+def _called(source, function):
     try:
         tree = ast.parse(source or "")
     except SyntaxError:
@@ -126,7 +137,7 @@ def placed(source):
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
-            and node.func.id == "use"
+            and node.func.id == function
             and node.args
             and isinstance(node.args[0], ast.Constant)
             and isinstance(node.args[0].value, str)
