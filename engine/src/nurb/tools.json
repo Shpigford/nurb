@@ -1200,7 +1200,7 @@
     "radius": {
      "type": "number",
      "exclusiveMinimum": 0,
-     "description": "How far around the point to read, in mm. By default a twentieth of the object's size, between 4 and 25."
+     "description": "How far around the point to read, in mm. By default a twentieth of the object's size, between 4 and 20. Narrow it for a small feature, widen it for a big gentle curve."
     },
     "part_name": {
      "type": "string",

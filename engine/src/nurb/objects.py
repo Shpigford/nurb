@@ -465,7 +465,11 @@ class Scan:
         faces = self.mesh.faces
         tri = s[faces]
         lows, highs = tri.min(axis=1), tri.max(axis=1)
-        # The leading layer first: every layer behind it holds what passed through it.
+        # The leading layer first: every layer behind it holds what passed through it,
+        # so each is the one before it or bigger. A layer that grew the slab it would
+        # join by under GROWS of its area joins it, and the slab takes the bigger
+        # outline: a little looser where it started, never tighter, and a scan whose
+        # outline creeps a few cells a layer becomes a handful of slabs, not forty.
         swept = None
         slabs = []
         for k in range(count):
@@ -474,13 +478,15 @@ class Scan:
             inside = (highs >= bottom) & (lows <= top)
             mask = grid.draw(faces[inside])
             swept = mask if swept is None else (swept | mask)
-            if slabs and np.array_equal(slabs[-1][0], swept):
+            area = int(swept.sum())
+            if slabs and area <= slabs[-1][3] * (1 + GROWS):
+                slabs[-1][0] = swept.copy()
                 slabs[-1][2] = bottom
                 continue
-            slabs.append([swept.copy(), top, bottom])
+            slabs.append([swept.copy(), top, bottom, area])
         solids = []
-        for i, (mask, top, bottom) in enumerate(slabs):
-            loops = grid.loops(mask, clearance)
+        for i, (mask, top, bottom, _) in enumerate(slabs):
+            loops = grid.loops(mask, clearance, straighten=STRAIGHTEN_LAYERS)
             if not loops:
                 continue
             # The leading layer reaches past the object's end by the fit.
@@ -501,14 +507,33 @@ class Scan:
         """What the object is around one point: flat, or round with its size and axis.
 
         `near` is a point on or by the surface, in the part's mm: what a tap on the
-        object reports. `radius` is how far around it to read, by default a twentieth
-        of the object's size, between 4 and 25 mm.
+        object reports. `radius` is how far around it to read. By default the read
+        starts at a twentieth of the object's size, between 4 and 20 mm, and closes in
+        while the spot it sees is more than one simple shape, like a handle running
+        into the body.
         """
+        if radius:
+            return self._fit(near, float(radius))
+        radius = min(20.0, max(4.0, float(self.mesh.extents.max()) / 20))
+        best = None
+        while True:
+            try:
+                found = self._fit(near, radius)
+            except ObjectError:
+                if best is None:
+                    raise
+                return best
+            if best is None or found.rms < best.rms:
+                best = found
+            if found.rms <= CLEAN or radius <= 4.0:
+                return best
+            radius = max(4.0, radius / 2)
+
+    def _fit(self, near, radius):
         from build123d import Vector
         from scipy.spatial import cKDTree
 
         at = np.array([float(v) for v in (near.X, near.Y, near.Z)] if hasattr(near, "X") else [float(v) for v in near])
-        radius = float(radius) if radius else min(25.0, max(4.0, float(self.mesh.extents.max()) / 20))
         points, normals = self._samples()
         tree = cKDTree(points)
         picked = tree.query_ball_point(at, radius)
@@ -519,35 +544,74 @@ class Scan:
                 f"(the nearest is {nearest:.1f} mm away). Read nearer the surface or wider"
             )
         picked = np.asarray(picked)
-        points, normals = points[picked], normals[picked]
+        points, facing = points[picked], normals[picked]
         weights = np.ones(len(picked))
+        # A scan's triangles are small and noisy, so each one's own normal points almost
+        # anywhere. A point's normal is read from the patch around it instead: the
+        # direction its neighbours spread least in, turned to face the way the
+        # triangles do.
+        k = min(24, len(points))
+        _, near_ids = cKDTree(points).query(points, k)
+        patch = points[near_ids] - points[near_ids].mean(axis=1, keepdims=True)
+        _, frames = np.linalg.eigh(np.einsum("nki,nkj->nij", patch, patch))
+        normals = frames[:, :, 0]
+        normals *= np.where((normals * facing).sum(axis=1) < 0, -1.0, 1.0)[:, None]
         spread = (normals * weights[:, None]).T @ normals / weights.sum()
-        _, vectors = np.linalg.eigh(spread)
+        fanned, vectors = np.linalg.eigh(spread)
         center = np.average(points, axis=0, weights=weights)
-        normal = np.average(normals, axis=0, weights=weights)
-        normal /= np.linalg.norm(normal)
+        _, _, rows = np.linalg.svd(points - center, full_matrices=False)
+        normal = rows[2] if rows[2] @ facing.mean(axis=0) >= 0 else -rows[2]
         flat_rms = float(np.sqrt(np.average(((points - center) @ normal) ** 2, weights=weights)))
         flat = Fitted("flat", Vector(*center), Vector(*normal), None, flat_rms, len(picked))
+        # Normals that all agree are a face, whatever a circle fit would say about the
+        # noise on it. FANNED is about three degrees either way.
+        if fanned[1] / fanned[2] < FANNED:
+            return flat
         # Normals fanned around one direction are a curve around it: that is the axis.
         axis = vectors[:, 0]
         u, v = _basis(axis)
-        x, y = points @ u, points @ v
-        # Kasa's algebraic circle: exact on a full circle, still close on an arc.
-        A = np.column_stack([x, y, np.ones_like(x)])
-        (a, b, c), *_ = np.linalg.lstsq(A, -(x * x + y * y), rcond=None)
-        cx, cy = -a / 2, -b / 2
-        r = math.sqrt(max(cx * cx + cy * cy - c, 0.0))
-        radial = np.hypot(x - cx, y - cy)
+        cx, cy, r = _circle(points @ u, points @ v)
+        radial = np.hypot(points @ u - cx, points @ v - cy)
         rms = float(np.sqrt(np.average((radial - r) ** 2, weights=weights)))
-        # Round only when a circle explains the spot clearly better than a plane does.
-        # On a flat face the circle fit runs off to a huge radius at the same error.
-        if not (r < 40 * radius and rms < 0.5 * flat_rms):
+        if not (r < 40 * radius and rms < 0.75 * flat_rms):
             return flat
         along = float(np.average(points @ axis, weights=weights))
         center = u * cx + v * cy + axis * along
         outward = points - (center + np.outer((points - center) @ axis, axis))
         inside = float(np.sum((outward * normals).sum(axis=1) * weights)) < 0
         return Fitted("round", Vector(*center), Vector(*axis), r, rms, len(picked), inside)
+
+
+# A read whose shape the scan sits within this many mm of is one simple shape.
+CLEAN = 0.4
+
+# How far a spot's normals may fan out and it still reads as flat: the ratio of their
+# spread across to along, about three degrees either way.
+FANNED = 0.004
+
+
+def _circle(x, y):
+    """Taubin's circle through 2D points: (cx, cy, r).
+
+    Algebraic like Kasa's, which comes out short on the arc a tap sees of a pipe or a
+    handle; Taubin's normalisation all but removes that bias.
+    """
+    xm, ym = x.mean(), y.mean()
+    u, v = x - xm, y - ym
+    z = u * u + v * v
+    zm = z.mean()
+    if zm <= 0:
+        return xm, ym, 0.0
+    scale = 2 * math.sqrt(zm)
+    _, _, rows = np.linalg.svd(np.column_stack([(z - zm) / scale, u, v]), full_matrices=False)
+    a0, a1, a2 = rows[2]
+    a0 /= scale
+    if abs(a0) < 1e-12:
+        return xm, ym, float("inf")
+    a3 = -zm * a0
+    cx, cy = -a1 / (2 * a0), -a2 / (2 * a0)
+    r = math.sqrt(max(a1 * a1 + a2 * a2 - 4 * a0 * a3, 0.0)) / (2 * abs(a0))
+    return xm + cx, ym + cy, r
 
 
 def _faces(loops, origin, u, v, normal):
@@ -602,7 +666,7 @@ class _Grid:
             return mask
         return np.zeros((self.height, self.width), dtype=bool)
 
-    def loops(self, mask, clearance):
+    def loops(self, mask, clearance, straighten=None):
         """The outer edges of the drawing grown by `clearance` mm, as smooth closed loops in mm."""
         from scipy import ndimage
 
@@ -626,7 +690,7 @@ class _Grid:
                 continue
             xy = np.column_stack([self.x0 + points[:, 0] * self.cell, self.y0 + points[:, 1] * self.cell])
             closed = np.vstack([xy, xy[:1]])
-            xy = scan._simplify(closed, STRAIGHTEN)[:-1]
+            xy = scan._simplify(closed, straighten or STRAIGHTEN)[:-1]
             out.append(xy)
         return out
 
@@ -634,6 +698,11 @@ class _Grid:
 # How far a traced edge may be straightened, in mm: well under any fit, and enough that
 # a straight side of the object is one edge of the polygon rather than hundreds.
 STRAIGHTEN = 0.05
+# An envelope's layers are unioned, and the union's cost grows with their edges; a
+# cover's inside is never seen, so its layers take a coarser line.
+STRAIGHTEN_LAYERS = 0.15
+# How much a layer may grow the slab it joins, as a fraction of that slab's area.
+GROWS = 0.03
 
 
 def _area(points):

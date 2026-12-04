@@ -242,3 +242,17 @@ def test_the_doctrine_example_builds_clean_around_its_object(conn, tmp_path):
     built = payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "drill_mount", "source": source}))
     assert built["status"] == "ok", built
     assert not [f for f in built["findings"] if f["severity"] == "fail"], built["findings"]
+
+
+def test_a_tap_near_a_junction_closes_in_on_the_one_shape():
+    """A handlebar running into its stem: the default read starts wide, sees both, and
+    narrows until it sees the bar alone."""
+    bar = trimesh.creation.cylinder(radius=11, height=300, sections=256)
+    bar.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [0, 1, 0]))
+    stem = trimesh.creation.box(extents=[40, 60, 60])
+    stem.apply_translation([0, 0, -30])
+    mesh = trimesh.util.concatenate([bar, stem]).subdivide().subdivide()
+    mesh.vertices += np.random.default_rng(0).normal(0, 0.1, mesh.vertices.shape)
+    found = Scan("handlebar", mesh).fit((28, 0, 11))
+    assert found.kind == "round" and found.diameter == pytest.approx(22, abs=0.6)
+    assert abs(found.direction.X) == pytest.approx(1, abs=0.02)
