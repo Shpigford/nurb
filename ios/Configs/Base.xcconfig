@@ -17,7 +17,7 @@ CODE_SIGN_STYLE = Automatic
 DEVELOPMENT_TEAM =
 NURB_BUNDLE_ID = app.nurb.ios
 
-MARKETING_VERSION = 1.0.0
+MARKETING_VERSION = 1.1.0
 CURRENT_PROJECT_VERSION = 1
 
 // xcconfig reads // as a comment, so the empty $() keeps it out of the URL.

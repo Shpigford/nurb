@@ -20,7 +20,7 @@ nurb makes 3D-printable parts from a conversation. This app puts that conversati
 You need nurb on a Mac, which is a free download from nurb.app, and a plan with one of the AI tools it works with: Claude, Codex, Gemini, Cursor or Grok. Your Mac does the designing. There is a demo in the app, so you can look around before you connect anything.
 
 ASK WHERE YOU ARE
-Type what you need, dictate it, or photograph the thing it has to fit. You can put the phone away, and it tells you when the part is ready.
+Type what you need, dictate it, or photograph the thing it has to fit. With LiDAR, scan the object in 3D and the part is shaped around it. You can put the phone away, and it tells you when the part is ready.
 
 MEASURE ONCE
 When a size matters, you get a card that says what to measure and why. Answer in millimeters or inches. If you don't know, say so, and it stays marked as a guess.
@@ -38,7 +38,9 @@ Your Mac has to be awake with nurb open. While it isn't, you can still look at y
 """
 
 # What's new, from the second version on. Apple takes none for the first.
-whats_new = ""
+whats_new = """
+Scan the thing your part has to fit. On an iPhone or iPad with LiDAR, tap the cube next to the message field, walk around the object, and the scan goes with your next message. Your AI then shapes the holder, mount or cover around it. This needs nurb 1.20.0 or later on your Mac.
+"""
 
 review_notes = """
 nurb on iPhone and iPad goes with nurb on a Mac, a free download at https://nurb.app. There are no accounts and no purchases.
@@ -49,7 +51,7 @@ WITH A MAC: 1. Install nurb on a Mac with Apple silicon or Intel. 2. Open Settin
 
 This is not a remote desktop and shows no screen of the Mac. Every screen is native, over the person's own parts and messages. The app downloads no code: it receives text, pictures and 3D meshes.
 
-The camera reads the pairing code and takes photos for a part. Notifications are asked for only when somebody presses "Tell me when it's ready".
+The camera reads the pairing code, takes photos for a part, and on a device with LiDAR scans an object in 3D with Apple's Object Capture, built on the device. The scan button is next to the message field, so it is not in the demo. Notifications are asked for only when somebody presses "Tell me when it's ready".
 """
 
 # What people see in TestFlight, and what Apple's beta reviewers read. `ios/bin/appstore beta`
@@ -65,6 +67,7 @@ try = """
 Connect your Mac, then ask for a part you really need. Good things to try:
 
 - Add a photo of what the part has to fit.
+- With LiDAR, tap the cube and scan the object the part is for. This needs nurb 1.20.0 on the Mac.
 - Answer a size when your AI asks for one.
 - Touch a spot on the part and ask for a change there.
 - Tap "Tell me when it's ready" and lock the phone.
