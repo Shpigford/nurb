@@ -2,7 +2,7 @@
 // the dirty-value diff. Free of React and the DOM so a plain runner can drive it.
 
 import type { Detent } from "../motion/useSliderDetents"
-import type { Param, Params } from "../types"
+import type { Variant, Param, Params } from "../types"
 
 // No part annotates a range, so one is guessed the way the OSS viewer does:
 // half the default to double it, never a 0-based range (item_depth=0 is an
@@ -82,6 +82,15 @@ export function dirtyValues(params: Param[], values: Params): Params {
     out[param.name] = held
   }
   return out
+}
+
+/** The saved variant the sliders are standing on, if any: every adjustable parameter
+ * reads what that variant saved, or its default where the variant is silent. Two can
+ * hold the same values, so `prefer` (the one last picked or saved) wins a tie. */
+export function currentVariant(params: Param[], values: Params, variants: Variant[], prefer?: string | null): Variant | null {
+  const rows = params.filter(adjustable)
+  const matching = variants.filter((v) => rows.every((p) => (values[p.name] ?? p.default) === (v.values[p.name] ?? p.default)))
+  return matching.find((v) => v.name === prefer) ?? matching[0] ?? null
 }
 
 // A project measurement, narrowed to what a detent needs. Structural on purpose:

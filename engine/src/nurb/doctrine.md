@@ -349,27 +349,11 @@ sliver = 6
 
 ### Variants
 
-A catalog entry that is the same function at different numbers is a variant, not a new
-file. It goes in the same fence, and `build`, `check`, `card` and `export` all walk it
-exactly as they walk the part's own defaults, so it gets its own STL, its own baselines
-and its own line in the AUTO block.
+A version of a part that is the same function at different numbers is a variant, not a new part: a 0.4 and a 0.6 nozzle version, PETG and ASA versions, three sizes of a stand. Save it with `save_variant`, and read the part's variants with `list_variants`. The person picks a variant beside the sliders, saves their own there, and can put a part on the print plate at one (`set_plate` takes `variant` per part). A copy of the part per version drifts apart the first time one of them is fixed.
 
-```toml
-[variants.shelf_gridfinity_3x2]
-note = "The same shelf sized for the wide bin: three columns instead of two."
+A variant holds every slider value, so changing the part's defaults later leaves each variant as it was saved. A parameter added later reads its default in every variant; one removed is dropped from them. When a fix belongs in every version, change the geometry in the source, not the numbers in each variant.
 
-[variants.shelf_gridfinity_3x2.params]
-grid_x = 3
-bracket_count = 6
-
-[variants.shelf_gridfinity_3x2.accepted]
-sliver = 26
-```
-
-The test is whether it is the same geometry. A wider cradle on the same J is a variant.
-A different mechanism is a part, however similar the slab looks.
-
-`note` is one sentence saying why the variant exists, written in the user's words rather than the doctrine's, because the viewer shows it next to the variant and its reader is whoever is about to print the thing. The params are the how and never the why: `diagonal = true` explains nothing to someone who has not read the doctrine, and "prints tilted so it needs no supports" does.
+The test is whether it is the same geometry. A wider cradle on the same J is a variant. A different mechanism is a part, however similar the slab looks.
 
 ## Measurements
 

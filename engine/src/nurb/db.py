@@ -836,6 +836,46 @@ def add_revision(conn, part_id, source, card_md=None, note=None):
     return revision_id
 
 
+def params_of(conn, part_id):
+    """The part's parameter rows, from the newest build that reported any.
+
+    A build that raised before the signature was read stores none, so without the
+    fallback one failed edit takes the whole parameter panel away and every later
+    slider move is refused with "build it once first" about a part built all day.
+    """
+    run = latest_run(conn, part_id)
+    params = json.loads(run["params"]) if run is not None else []
+    if params or run is None:
+        return params
+    row = conn.execute(
+        "SELECT b.params FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id"
+        " WHERE r.part_id = ? AND b.params != '[]' ORDER BY b.started_at DESC LIMIT 1",
+        (part_id,),
+    ).fetchone()
+    return json.loads(row["params"]) if row is not None else []
+
+
+def edit_card(conn, part_id, change):
+    """Rewrite the card on the part's current revision with `change(card_md)`.
+
+    In place rather than as a new revision, because a card's variants are about the
+    part, not about its source: a new revision would mark the last build stale and
+    rebuild geometry that did not change. Returns the new card.
+    """
+    with transaction(conn):
+        row = conn.execute(
+            "SELECT p.project_id, p.current_revision_id, r.card_md FROM parts p"
+            " JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ?",
+            (part_id,),
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"no part {part_id!r}")
+        card_md = change(row["card_md"])
+        conn.execute("UPDATE part_revisions SET card_md = ? WHERE id = ?", (card_md, row["current_revision_id"]))
+    changed("part", part_id, row["project_id"])
+    return card_md
+
+
 def set_run_result(conn, run_id, column, payload):
     """Store a print result on the build it came from."""
     if column not in RUN_RESULTS:
@@ -1382,7 +1422,7 @@ def _names_then(conn, project_id, since):
 
 def restore_revision(conn, part_id, revision_id, expected=None):
     """Bring an earlier revision back as the newest one. Nothing is rewound: the old
-    source and card are written again on top, so the revisions in between stay in the
+    source is written again on top, so the revisions in between stay in the
     history and the restore can itself be undone the same way.
 
     `expected` is the revision the person was looking at as current when they chose
@@ -1412,8 +1452,14 @@ def restore_revision(conn, part_id, revision_id, expected=None):
         then, now = names.pop(part_id, (part["name"], part["name"]))
         source = _rename_function(old["source"], then, now) if then != now else old["source"]
         source = _rewire_uses(source, {was: name for was, name in names.values() if was != name})
+        # The card as it is now, not as it was: it carries the part's variants, which
+        # are about the part rather than its source, and bringing old code back must
+        # not take the person's saved variants away with it.
+        card_md = conn.execute(
+            "SELECT card_md FROM part_revisions WHERE id = ?", (part["current_revision_id"],)
+        ).fetchone()["card_md"]
         # Inside the same transaction, so no edit can land between the check and the write.
-        return add_revision(conn, part_id, source, card_md=old["card_md"], note=f"Restored rev {ordinal}")
+        return add_revision(conn, part_id, source, card_md=card_md, note=f"Restored rev {ordinal}")
 
 
 class RevisionMoved(Exception):

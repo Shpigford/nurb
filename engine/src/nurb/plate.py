@@ -8,7 +8,7 @@ agent always mean the same plate. The layout itself runs in the build worker
 import concurrent.futures
 import re
 
-from . import db, engine_run, shared
+from . import db, engine_run, shared, variants
 
 
 class PlateError(Exception):
@@ -37,28 +37,46 @@ def items(conn, project_id):
 
 
 def choice(settings, row):
-    """(count, on) for one part: once, and on, until someone says otherwise."""
+    """(count, on, variant) for one part: once, on, and at its defaults, until someone
+    says otherwise. A variant deleted since it was chosen is the defaults again."""
     saved = settings["parts"].get(row["id"], {})
-    return int(saved.get("count", 1)), bool(saved.get("on", True))
+    variant = saved.get("variant")
+    if variant is not None and variants.find(row["card_md"], variant) is None:
+        variant = None
+    return int(saved.get("count", 1)), bool(saved.get("on", True)), variant
+
+
+def _values(conn, row, variant):
+    """The overrides that build a part at `variant`, less any parameter it has lost."""
+    if variant is None:
+        return None
+    found = variants.find(row["card_md"], variant, db.params_of(conn, row["id"]) or None)
+    return found["values"] if found else None
 
 
 def inputs(conn, project_id):
     """(settings, rows, chosen, names, database path): what the worker needs to lay
-    the plate out, `chosen` being (part name, how many) for each part on it."""
+    the plate out, `chosen` being (part name, how many, overrides) for each part on it."""
     settings, rows, names = items(conn, project_id)
-    chosen = [(r["name"], count) for r in rows for count, on in [choice(settings, r)] if on and count > 0]
+    chosen = [
+        (r["name"], count, _values(conn, r, variant))
+        for r in rows
+        for count, on, variant in [choice(settings, r)]
+        if on and count > 0
+    ]
     database_path = str(conn.execute("PRAGMA database_list").fetchone()["file"])
     return settings, rows, chosen, names, database_path
 
 
 def change(conn, project_id, parts=None, split=None):
-    """Save how many of each part go on the plate, which are left off, and whether a set
-    too big for one plate is split. `parts` maps a part id to {"count", "on"}, either
-    one or both. Refuses with a sentence before saving anything."""
+    """Save how many of each part go on the plate, which are left off, which variant
+    each prints at, and whether a set too big for one plate is split. `parts` maps a
+    part id to {"count", "on", "variant"}, any of them, a variant of None being the
+    part's defaults. Refuses with a sentence before saving anything."""
     settings, rows, _ = items(conn, project_id)
-    ids = {r["id"] for r in rows}
+    by_id = {r["id"]: r for r in rows}
     for part_id, wanted in (parts or {}).items():
-        if part_id not in ids:
+        if part_id not in by_id:
             raise PlateError(400, f"no part {part_id!r} on this plate")
         if not isinstance(wanted, dict):
             raise PlateError(400, "each part's choice must be an object with count and on")
@@ -69,7 +87,10 @@ def change(conn, project_id, parts=None, split=None):
             raise PlateError(400, "count must be a whole number from 0 to 999")
         if not isinstance(on, bool):
             raise PlateError(400, "on must be true or false")
-        settings["parts"][part_id] = {"count": count, "on": on}
+        variant = wanted.get("variant", saved.get("variant"))
+        if variant is not None and variants.find(by_id[part_id]["card_md"], variant) is None:
+            raise PlateError(400, f"{by_id[part_id]['name']} has no variant called {variant!r}")
+        settings["parts"][part_id] = {"count": count, "on": on, **({"variant": variant} if variant else {})}
     if split is not None:
         if not isinstance(split, bool):
             raise PlateError(400, "split must be true or false")
@@ -119,12 +140,14 @@ def summary(read, laid):
                 "name": r["name"],
                 "count": count,
                 "on": on,
+                "variant": variant,
+                "variants": [v["name"] for v in variants.of(r["card_md"])],
                 "pieces": laid["pieces"].get(r["name"]),
                 "too_big": r["name"] in laid["too_big"],
                 "error": broken.get(r["name"]),
             }
             for r in rows
-            for count, on in [choice(settings, r)]
+            for count, on, variant in [choice(settings, r)]
         ],
         "plates": [{"pieces": p["pieces"]} for p in laid["plates"]],
     }

@@ -777,7 +777,7 @@
  {
   "name": "read_plate",
   "title": "Read the print plate",
-  "description": "Read the project's print plate: how many of each part go on it and which are left off, the printer's bed, and how the set lays out, plate by plate, with any piece that sits past the bed's edge. The person sets the plate up in the app too, so read it before changing it. A part bigger than the bed, or one that does not build, is named with the reason. Laying out builds each part the first time, so on a large project the layout can still be working when this answers; read it again shortly.",
+  "description": "Read the project's print plate: how many of each part go on it, which are left off and which variant each prints at, the printer's bed, and how the set lays out, plate by plate, with any piece that sits past the bed's edge. The person sets the plate up in the app too, so read it before changing it. A part bigger than the bed, or one that does not build, is named with the reason. Laying out builds each part the first time, so on a large project the layout can still be working when this answers; read it again shortly.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -799,7 +799,7 @@
  {
   "name": "set_plate",
   "title": "Set up the print plate",
-  "description": "Set how many of each part go on the project's print plate, leave a part off or put it back on, and choose whether a set too big for one plate is split across several. Name only the parts to change; the rest keep what they have (a part never set goes on once). Answers with the plate laid out, as read_plate does. When pieces sit past the bed's edge, ask the person whether to split onto more plates or print fewer before doing either. In the app the person exports the plates or opens them in their slicer.",
+  "description": "Set how many of each part go on the project's print plate, leave a part off or put it back on, print a part at one of its variants, and choose whether a set too big for one plate is split across several. Name only the parts to change; the rest keep what they have (a part never set goes on once). Answers with the plate laid out, as read_plate does. When pieces sit past the bed's edge, ask the person whether to split onto more plates or print fewer before doing either. In the app the person exports the plates or opens them in their slicer.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -835,6 +835,13 @@
        "on": {
         "type": "boolean",
         "description": "false leaves the part off and keeps its count for when it goes back on."
+       },
+       "variant": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "description": "Print the part at this variant, by its name from list_variants. null or an empty string prints it at its defaults."
        }
       }
      }
@@ -1210,6 +1217,116 @@
      "type": "string",
      "minLength": 1,
      "description": "The label's exact name."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true
+  }
+ },
+ {
+  "name": "list_variants",
+  "title": "List variants",
+  "description": "List the part's variants: named sets of parameter values the person or an agent saved, such as a 0.6 nozzle version or a large size. Each has every parameter's value as saved; a parameter the part has since added reads its default, and one it has lost is named under dropped. The person picks a variant beside the sliders in the app, and the print plate can print a part at one.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "save_variant",
+  "title": "Save a variant",
+  "description": "Save a named set of parameter values on the part, so the person can pick it beside the sliders instead of keeping a copy of the part. Use this when the person wants several versions of one part (two nozzle sizes, two materials, three sizes); a copy of the part per version drifts apart. Give the values that differ from the part's defaults; every other parameter is saved at its current default, so later changes to the defaults leave the variant as saved. Saving under an existing name replaces that variant's values. The part's defaults themselves are changed in its source, not here.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name",
+    "name",
+    "values"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore."
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "description": "What the person calls this version, in their words: \"0.6 nozzle\", \"Large\", \"PETG\"."
+    },
+    "values": {
+     "type": "object",
+     "description": "Parameter name to value, typed as the part's signature declares: numbers, true or false, text, a choice's option, or a color like \"#e8704a\"."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "delete_variant",
+  "title": "Remove a variant",
+  "description": "Remove one of the part's variants, with any findings it had accepted. Only when the person asks.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name",
+    "name"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore."
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "description": "The variant's exact name, from list_variants."
     },
     "note": {
      "type": "string",

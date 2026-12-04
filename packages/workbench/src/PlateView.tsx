@@ -1,6 +1,6 @@
 import clsx from "clsx"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Button, EmptyProject, Icon, PanelStrip, StageColumn, ViewerIsland } from "@nurb/ui"
+import { Button, EmptyProject, Icon, Menu, PanelStrip, StageColumn, ViewerIsland } from "@nurb/ui"
 import { absolute, exportPlate, fetchPlate, setPlate, slicerName, type Part, type PlateItem, type PlateLayout } from "./api"
 import { activity } from "./activity"
 import { priced, printTime, spokenName } from "./cards"
@@ -100,7 +100,8 @@ export default function PlateView({
   const byName = new Map(parts.map((p) => [p.name, p]))
   const costs = onPlate.map((item) => {
     const part = byName.get(item.name)
-    const price = part && priced(part)
+    // A part's price is for its defaults, so a part at a variant counts as not priced yet.
+    const price = part && !item.variant && priced(part)
     return price ? { seconds: price.seconds * item.count, grams: (price.grams ?? 0) * item.count } : null
   })
   const seconds = costs.reduce((sum, c) => sum + (c?.seconds ?? 0), 0)
@@ -267,7 +268,7 @@ function PlateRow({
   item: PlateItem
   part: Part | undefined
   busy: boolean
-  onChange: (change: { count?: number; on?: boolean }) => void
+  onChange: (change: { count?: number; on?: boolean; variant?: string | null }) => void
 }) {
   const name = part ? spokenName(part) : item.name
   const price = part ? priced(part) : null
@@ -285,12 +286,35 @@ function PlateRow({
         onChange={() => onChange({ on: !item.on })}
         className="size-4 shrink-0 accent-accent"
       />
-      <label htmlFor={id} className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-[13px] font-medium text-ink">{name}</span>
-        <span className={clsx("mono-caption", why ? "text-fail" : "text-muted")} title={item.error ?? undefined}>
-          {why ?? (price ? `${printTime(price.seconds)} each` : "Not sliced yet")}
-        </span>
-      </label>
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+        <label htmlFor={id} className="flex w-full min-w-0 flex-col">
+          <span className="truncate text-[13px] font-medium text-ink">{name}</span>
+          <span className={clsx("mono-caption", why ? "text-fail" : "text-muted")} title={item.error ?? undefined}>
+            {/* A price is for the part at its defaults, so a variant shows none rather than the wrong one. */}
+            {why ?? (price && !item.variant ? `${printTime(price.seconds)} each` : "Not sliced yet")}
+          </span>
+        </label>
+        {item.variants.length > 0 ? (
+          <Menu
+            label={`Which ${name} to print`}
+            align="left"
+            portal
+            disabled={busy}
+            menuClassName="min-w-[180px]"
+            triggerClassName="flex h-6 max-w-full items-center gap-1 rounded-[3px] border border-line px-2 text-ink-soft hover:border-accent hover:text-ink"
+            trigger={(open) => (
+              <>
+                <span className="truncate text-xs">{item.variant ?? "Defaults"}</span>
+                <Icon name={open ? "chevron-up" : "chevron-down"} className="shrink-0 text-muted" />
+              </>
+            )}
+            items={[
+              { label: "Defaults", checked: item.variant === null, onSelect: () => onChange({ variant: null }) },
+              ...item.variants.map((v) => ({ label: v, checked: item.variant === v, onSelect: () => onChange({ variant: v }) })),
+            ]}
+          />
+        ) : null}
+      </div>
       <div className="flex shrink-0 items-center rounded-[3px] border border-line">
         <button
           type="button"

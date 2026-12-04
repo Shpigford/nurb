@@ -24,8 +24,7 @@ import time
 import urllib.parse
 import uuid
 
-from . import __version__, db, edit, engine_run, fit_tests, labels, materialize, mcp_server, og, plate, share, spec, sync
-from .color import HEX
+from . import __version__, db, edit, engine_run, fit_tests, labels, materialize, mcp_server, og, plate, share, spec, sync, variants
 
 STATE = "serve.json"
 LOCK = "serve.lock"
@@ -600,90 +599,20 @@ def _workshop(printer=None):
 
 
 def _params_of(conn, part):
-    """The part's parameter rows, from the newest build that reported any.
-
-    A build that raised before the signature was read stores none, so without the
-    fallback one failed edit takes the whole parameter panel away and every later
-    slider move is refused with "build it once first" about a part built all day.
-    """
-    run = db.latest_run(conn, part["id"])
-    params = json.loads(run["params"]) if run is not None else []
-    if params or run is None:
-        return params
-    row = conn.execute(
-        "SELECT b.params FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id"
-        " WHERE r.part_id = ? AND b.params != '[]' ORDER BY b.started_at DESC LIMIT 1",
-        (part["id"],),
-    ).fetchone()
-    return json.loads(row["params"]) if row is not None else []
-
-
-# Text on a part is a name, a label, a line or two. A paragraph is not a print.
-TEXT_MAX = 200
+    return db.params_of(conn, part["id"])
 
 
 def _values(conn, part, values):
     """The page's slider values, typed the way the part's signature declares them."""
     if values in (None, {}):
         return {}
-    if not isinstance(values, dict):
-        raise _Refused(400, "values must be an object of parameter names to numbers")
-    rows = {p["name"]: p for p in _params_of(conn, part)}
+    rows = _params_of(conn, part)
     if not rows:
         raise _Refused(400, f"build {part['name']} once before changing its parameters")
-    typed = {}
-    for name, value in values.items():
-        kind = rows[name].get("kind") if name in rows else None
-        if kind is None:
-            raise _Refused(400, f"{part['name']} has no parameter named {name}")
-        if kind == "choice":
-            options = rows[name].get("options") or []
-            if value not in options:
-                raise _Refused(400, f"{name} is one of {', '.join(options)}, not {value!r}")
-            typed[name] = value
-            continue
-        if kind == "color":
-            if not isinstance(value, str) or not HEX.fullmatch(value):
-                raise _Refused(400, f'{name} is a color like "#e8704a", not {value!r}')
-            typed[name] = value
-            continue
-        if kind == "str":
-            if not isinstance(value, str):
-                raise _Refused(400, f"{name} takes text, not {value!r}")
-            if len(value) > TEXT_MAX:
-                raise _Refused(400, f"{name} is longer than {TEXT_MAX} characters")
-            # A line break is a second line of text; any other control character is
-            # nothing a font can draw and nothing a person meant to type.
-            # A lone surrogate is valid JSON from a broken paste, and no font, file or
-            # source can hold it.
-            if any(ord(c) < 32 and c != "\n" or 0xD800 <= ord(c) <= 0xDFFF for c in value):
-                raise _Refused(400, f"{name} has a character that cannot be printed")
-            typed[name] = value
-            continue
-        if kind == "bool":
-            # bool("false") is True, so a string here would build the wrong part and
-            # say nothing about it.
-            if not isinstance(value, bool):
-                raise _Refused(400, f"{name} is on or off, not {value!r}")
-            typed[name] = value
-            continue
-        if kind not in ("int", "float"):
-            raise _Refused(400, f"{name} cannot be changed from the panel")
-        wants = "a whole number" if kind == "int" else "a number"
-        try:
-            number = int(value) if kind == "int" else float(value)
-            # JSON carries NaN and Infinity, and an integer of any length at all. OCCT
-            # meets a NaN by grinding until the build deadline kills it with the whole
-            # page waiting behind the lock, and the value is then stored as an override
-            # no JSON reader will take back. isfinite is inside the try because an int
-            # too large to be a float overflows there rather than answering False.
-            finite = math.isfinite(number)
-        except (TypeError, ValueError, OverflowError):
-            raise _Refused(400, f"{name} takes {wants}, not {value!r}") from None
-        if not finite:
-            raise _Refused(400, f"{name} takes {wants}, not {value!r}")
-        typed[name] = number
-    return typed
+    try:
+        return edit.typed_values(rows, values, part["name"])
+    except ValueError as exc:
+        raise _Refused(400, str(exc)) from None
 
 
 def _said(run, part_name):
@@ -897,6 +826,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         ],
         # What the sliders are standing on: the values that last build used.
         "overrides": json.loads(run["overrides"]) if run is not None else {},
+        # The named sets of slider values saved on the part, for the picker.
+        "variants": variants.of(part["card_md"], params),
         "build": _part_build(conn, project_id, part, run),
         "share": _share_of(conn, part["id"], run),
     }
@@ -1834,6 +1765,34 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    async def part_variant_save(request):
+        """Save the slider values under a name on the part, or replace that variant's."""
+        sent = await body_of(request)
+
+        def work(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            params = _params_of(conn, part)
+            values = variants.snapshot(params, _values(conn, part, sent.get("values")))
+            try:
+                name = variants.check_name(sent.get("name"))
+                db.edit_card(conn, part["id"], lambda card: variants.save(card, name, values))
+            except ValueError as exc:
+                raise _Refused(400, str(exc)) from None
+            return {"name": name, "values": values}
+
+        return await acted(work)
+
+    async def part_variant_delete(request):
+        def work(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            try:
+                db.edit_card(conn, part["id"], lambda card: variants.delete(card, request.path_params["name"]))
+            except ValueError as exc:
+                raise _Refused(400, str(exc)) from None
+            return {"ok": True}
+
+        return await acted(work)
+
     async def part_apply(request):
         """Write the slider values into the signature, as a new revision."""
         sent = await body_of(request)
@@ -2743,6 +2702,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/labels/{name:path}", endpoint=answering(part_label_delete), methods=["DELETE"]),
         Route("/api/parts/{part_id}/params", endpoint=answering(part_params), methods=["POST"]),
         Route("/api/parts/{part_id}/apply", endpoint=answering(part_apply), methods=["POST"]),
+        Route("/api/parts/{part_id}/variants", endpoint=answering(part_variant_save), methods=["POST"]),
+        Route("/api/parts/{part_id}/variants/{name:path}", endpoint=answering(part_variant_delete), methods=["DELETE"]),
         Route("/api/parts/{part_id}/revisions", endpoint=answering(part_revisions)),
         Route("/api/parts/{part_id}/revisions/{revision_id}", endpoint=answering(part_revision)),
         Route("/api/parts/{part_id}/revisions/{revision_id}/restore", endpoint=answering(part_restore), methods=["POST"]),

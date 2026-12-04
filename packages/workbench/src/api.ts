@@ -1,4 +1,4 @@
-import type { ExportFormat, Finding, Message, Param, Params, Spec } from "@nurb/ui"
+import type { ExportFormat, Finding, Message, Param, Params, Spec, Variant } from "@nurb/ui"
 
 export interface ProjectSummary {
   id: string
@@ -58,6 +58,8 @@ export interface Part {
   params: Param[]
   /** The slider values the newest run was built at; empty when it ran on the defaults. */
   overrides: Params
+  /** Named sets of slider values saved on the part. */
+  variants?: Variant[]
   build: PartBuild | null
   labels?: PartLabel[]
   /** The sibling parts this assembly places; empty for a plain part. */
@@ -327,6 +329,17 @@ export function applyParams(partId: string, values: Params): Promise<ApplyResult
   return post(partUrl(partId, "apply"), { values })
 }
 
+/** Save the slider values under a name on the part, replacing a variant of that name. */
+export function saveVariant(partId: string, name: string, values: Params): Promise<{ name: string; values: Params }> {
+  return post(partUrl(partId, "variants"), { name, values })
+}
+
+export async function deleteVariant(partId: string, name: string): Promise<void> {
+  const url = partUrl(partId, `variants/${encodeURIComponent(name)}`)
+  const res = await fetch(base + url, { method: "DELETE" })
+  if (!res.ok) throw await refusal(res, "That variant did not come off.")
+}
+
 /** Every saved revision of the part, newest first. */
 export function fetchRevisions(partId: string): Promise<{ revisions: RevisionEntry[] }> {
   return get(partUrl(partId, "revisions"))
@@ -367,6 +380,10 @@ export interface PlateItem {
   name: string
   count: number
   on: boolean
+  /** The variant it prints at, or null for its defaults. */
+  variant: string | null
+  /** The variants it has to choose from. */
+  variants: string[]
   /** How many pieces one of it prints as: an assembly is its parts. Null until it builds. */
   pieces: number | null
   /** Bigger than the bed, so no plate can hold it. */
@@ -402,7 +419,7 @@ export function fetchPlate(projectId: string): Promise<PlateLayout> {
 /** Change counts, what is left off, or the split, and get the plate laid out again. */
 export function setPlate(
   projectId: string,
-  change: { parts?: Record<string, { count?: number; on?: boolean }>; split?: boolean }
+  change: { parts?: Record<string, { count?: number; on?: boolean; variant?: string | null }>; split?: boolean }
 ): Promise<PlateLayout> {
   return post(projectUrl(projectId, "plate"), change)
 }
