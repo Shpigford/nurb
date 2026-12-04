@@ -20,6 +20,7 @@
   .release { display: flex; gap: 64px; padding: 48px 0; border-bottom: 1px solid var(--line); scroll-margin-top: 24px; }
   .release .meta { display: flex; flex-direction: column; gap: 6px; width: 240px; flex: none; }
   .release .ver { font: 700 28px/32px var(--display); letter-spacing: -.022em; }
+  .release .app { font-size: 14px; line-height: 18px; font-weight: 600; color: var(--ink-soft); }
   .release time { font: 500 11px/14px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
   .release ul { list-style: none; display: flex; flex-direction: column; gap: 24px; max-width: 760px; }
   /* A fixed tag column, so every line's text starts on one edge. */
@@ -77,19 +78,24 @@
 </div>
 
 <main class="wrap">
+  <article class="release" id="ios-v1.1.0">
+    <div class="meta"><span class="app">iPhone and iPad</span><span class="ver">v1.1.0</span><time datetime="2026-12-04">December 4, 2026</time></div>
+    <ul>
+      <li><b class="tag new">new</b><span><b>Scan an object.</b> Scan the thing your part has to fit. On an iPhone or iPad with LiDAR, tap the cube next to the message field and walk around the object. The scan goes to your Mac with your next message, and your AI shapes the holder, mount or cover around it. This needs nurb 1.20.0 or later on your Mac.</span></li>
+    </ul>
+  </article>
   <article class="release" id="v1.20.0">
-    <div class="meta"><span class="ver">v1.20.0</span><time datetime="2026-12-04">December 4, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.20.0</span><time datetime="2026-12-04">December 4, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Design around a scan.</b> Attach a 3D scan of something you own in the part's chat, from any scanner, as an STL, OBJ, PLY, GLB or 3MF. Your AI builds the holder, mount, cover or clamp to fit it. The scanned object shows see-through beside the part, and a red pin marks any spot where the part cuts into it. Choose a snug, normal or loose fit.</span></li>
       <li><b class="tag new">new</b><span>Click a spot on the scanned object to point your AI at it. nurb reads the spot as flat or round, with its diameter, so a clamp or a bracket lands where you meant.</span></li>
-      <li><b class="tag new">new</b><span>Scan the object with your phone. Version 1.1.0 of nurb for iPhone and iPad scans the thing your part has to fit, on a device with LiDAR, and sends it to your Mac with your next message.</span></li>
       <li><b class="tag new">new</b><span><b>Change a downloaded model.</b> Attach an STL, 3MF or OBJ in chat and your AI can cut it, join it to another model or to your own part, move it or scale it. Large, detailed models work too.</span></li>
       <li><b class="tag new">new</b><span><b>Prints in pieces.</b> A part too big for your printer can print in pieces that each fit the bed, with holes for short lengths of 1.75 mm filament to line them up.</span></li>
       <li><b class="tag">improved</b><span>Your AI no longer makes a fit test unless you ask for one. nurb offers one above the download when a print runs past an hour and has a fit nobody has printed yet.</span></li>
     </ul>
   </article>
   <article class="release" id="v1.19.0">
-    <div class="meta"><span class="ver">v1.19.0</span><time datetime="2026-12-04">December 4, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.19.0</span><time datetime="2026-12-04">December 4, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>nurb for iPhone and iPad.</b> Ask for a part from wherever you are, by typing, dictating or sending a photo, and your phone tells you when it's ready. Turn it around in 3D, measure a size with the camera on an iPhone with LiDAR, and open it in your slicer on the Mac. Connect it in Settings, Phones. It's free on the <a class="link" href="https://apps.apple.com/app/id6842592369">App Store</a>.</span></li>
       <li><b class="tag new">new</b><span><b>Antigravity.</b> Design with Google's Antigravity, signed in with your Google account, free or with Google AI Pro.</span></li>
@@ -99,14 +105,14 @@
     </ul>
   </article>
   <article class="release" id="v1.18.1">
-    <div class="meta"><span class="ver">v1.18.1</span><time datetime="2026-12-03">December 3, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.18.1</span><time datetime="2026-12-03">December 3, 2026</time></div>
     <ul>
       <li><b class="tag">fixed</b><span>Setting up nurb for the first time on an Intel Mac works again. It stopped at "Engine" on most of them.</span></li>
     </ul>
   </article>
 
   <article class="release" id="v1.18.0">
-    <div class="meta"><span class="ver">v1.18.0</span><time datetime="2026-12-03">December 3, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.18.0</span><time datetime="2026-12-03">December 3, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Size cards.</b> When your AI needs a size only you can measure, it asks on a card in the chat that says what to measure and why. Type the size in millimeters or inches, and fractions like 5/16 work. If you don't know, use its guess, and the size stays marked as one.</span></li>
       <li><b class="tag">improved</b><span>After each build, your AI sees which sizes are still guesses, so it can ask you to measure them before you print.</span></li>
@@ -115,7 +121,7 @@
   </article>
 
   <article class="release" id="v1.17.0">
-    <div class="meta"><span class="ver">v1.17.0</span><time datetime="2026-12-02">December 2, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.17.0</span><time datetime="2026-12-02">December 2, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Chats keep going.</b> A reply your AI is working on now finishes even if you close its tab, and the messages you queued behind it still get sent. Open the part again and the conversation is there, including what was said while it was closed.</span></li>
       <li><b class="tag">improved</b><span>Conversations with Codex, Gemini, Cursor and Grok are now saved with the part, the way Claude's already were, and they stay visible after you switch to a different AI.</span></li>
@@ -127,13 +133,13 @@
   </article>
 
   <article class="release" id="v1.16.0">
-    <div class="meta"><span class="ver">v1.16.0</span><time datetime="2026-12-01">December 1, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.16.0</span><time datetime="2026-12-01">December 1, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Sync across computers.</b> In Settings, pick a folder you already sync with iCloud Drive, Dropbox, OneDrive or Syncthing, and your library stays the same on every computer that uses it. No account needed. Settings shows which computers are connected, and a dot on the Settings button tells you when sync needs you, like when two computers give a part in the same project the same name.</span></li>
     </ul>
   </article>
   <article class="release" id="v1.15.0">
-    <div class="meta"><span class="ver">v1.15.0</span><time datetime="2026-11-30">November 30, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.15.0</span><time datetime="2026-11-30">November 30, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Tabs.</b> Each part you open gets its own tab across the top of the window, so you can work on several at once without losing your place. A dot on a tab shows when your AI is working on that part or has replied. ⌘W closes a tab, ⌘⇧[ and ⌘⇧] move between them, and your tabs come back the next time you open the app.</span></li>
       <li><b class="tag new">new</b><span><b>Projects as a whole.</b> A project now opens in one tab with one conversation for all its parts, and your AI knows which part you are looking at. It starts on an overview with a card per part and what printing one of each takes. The library shows each project as a single card.</span></li>
@@ -142,13 +148,13 @@
     </ul>
   </article>
   <article class="release" id="v1.14.1">
-    <div class="meta"><span class="ver">v1.14.1</span><time datetime="2026-11-26">November 26, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.14.1</span><time datetime="2026-11-26">November 26, 2026</time></div>
     <ul>
       <li><b class="tag">fixed</b><span>The app's Codex chat now runs GPT-6.2 Sol. Before, a Codex account set to that model got an error on every message.</span></li>
     </ul>
   </article>
   <article class="release" id="v1.14.0">
-    <div class="meta"><span class="ver">v1.14.0</span><time datetime="2026-11-25">November 25, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.14.0</span><time datetime="2026-11-25">November 25, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Queued messages.</b> While your AI is working, press Enter to queue your next message. Queued messages send in order as each turn finishes. Click one to edit it, or remove it with the cross.</span></li>
       <li><b class="tag new">new</b><span>Start an empty project from the library with New project under the project list, then add parts to it.</span></li>
@@ -156,7 +162,7 @@
     </ul>
   </article>
   <article class="release" id="v1.13.0">
-    <div class="meta"><span class="ver">v1.13.0</span><time datetime="2026-11-21">November 21, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.13.0</span><time datetime="2026-11-21">November 21, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Stand-in objects.</b> A part can show the thing it holds, like the phone on a phone stand, as see-through scenery beside it. The stand-in is never printed or exported. Hide it with Stand-in objects in the View menu.</span></li>
       <li><b class="tag new">new</b><span>When a part shows several of its sibling parts together, a "Make it an assembly?" card appears above Download. One click asks your AI to turn it into an assembly.</span></li>
@@ -164,7 +170,7 @@
     </ul>
   </article>
   <article class="release" id="v1.12.0">
-    <div class="meta"><span class="ver">v1.12.0</span><time datetime="2026-11-19">November 19, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.12.0</span><time datetime="2026-11-19">November 19, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Fit tests.</b> Before your AI calls a part that takes over an hour to print ready, it makes a small test piece of the spots that have to fit. The long part shows "Fit not tested" above Download until you print the test and answer "Did it fit?". Too loose or Too tight tells your AI what went wrong in the chat.</span></li>
       <li><b class="tag new">new</b><span>When your AI makes or mentions another part, the chat shows a card that opens that part. The cards are still there after you restart the app.</span></li>
@@ -172,33 +178,33 @@
     </ul>
   </article>
   <article class="release" id="v1.11.1">
-    <div class="meta"><span class="ver">v1.11.1</span><time datetime="2026-11-18">November 18, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.11.1</span><time datetime="2026-11-18">November 18, 2026</time></div>
     <ul>
       <li><b class="tag">fixed</b><span>A conversation started before an update now picks up what the update taught your AI. Before, Suggest colors on an older conversation could answer with color codes and say only text can have its own color, instead of coloring regions of the part.</span></li>
     </ul>
   </article>
   <article class="release" id="v1.11.0">
-    <div class="meta"><span class="ver">v1.11.0</span><time datetime="2026-11-18">November 18, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.11.0</span><time datetime="2026-11-18">November 18, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Multi-color parts.</b> A part can have regions in their own color, like a dark screen inlay or red knobs. Pick each color from filament swatches or a custom picker, or press Suggest colors to have your AI pick a scheme. Each color gets its own filament in the 3MF, already loaded in the slicer project, and the print estimate includes the purge between colors. Raised text can take a color too.</span></li>
       <li><b class="tag">improved</b><span>A new part no longer looks frozen while your AI plans it. The viewer shows a print bed whose nozzle follows your cursor, with steps that tick off as your AI records sizes, settles the plan, and builds. Your AI also says in one sentence what it will make before it starts thinking.</span></li>
     </ul>
   </article>
   <article class="release" id="v1.10.0">
-    <div class="meta"><span class="ver">v1.10.0</span><time datetime="2026-11-18">November 18, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.10.0</span><time datetime="2026-11-18">November 18, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Share a part.</b> The Share button makes a public link anyone can open, no account needed. The page shows your part in 3D with its size and 3MF and STL downloads, and the link gets its own preview card when you paste it into a chat or post. Delete the part and its link comes down too.</span></li>
       <li><b class="tag new">new</b><span>Open in nurb on a shared link adds a copy of that part to your library, at the slider settings it was shared with, ready to change and print. Parts from other people build in a locked-down space with no internet access and no access to the rest of your Mac.</span></li>
     </ul>
   </article>
   <article class="release" id="v1.9.1">
-    <div class="meta"><span class="ver">v1.9.1</span><time datetime="2026-11-17">November 17, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.9.1</span><time datetime="2026-11-17">November 17, 2026</time></div>
     <ul>
       <li><b class="tag">fixed</b><span>Raised text is offered on every part again, including parts that print face-down. If raised letters would sit on the print bed, nurb now flags it and suggests Flush, Engraved, or turning the part over.</span></li>
     </ul>
   </article>
   <article class="release" id="v1.9.0">
-    <div class="meta"><span class="ver">v1.9.0</span><time datetime="2026-11-17">November 17, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.9.0</span><time datetime="2026-11-17">November 17, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Text on parts.</b> Ask your AI for a name tag or a labeled bin and the words become a box in the part's panel, with pickers for the font and style. Change the text and the part rebuilds, no chat needed. The letters print in a second color: they show white in the viewer and land on your second filament when you open the file in your slicer. nurb warns you when letters are too small to print.</span></li>
       <li><b class="tag">improved</b><span>History now shows one row per chat message, titled with what you asked, instead of every small edit your AI made along the way. Open a row to see each edit inside it.</span></li>
@@ -208,7 +214,7 @@
     </ul>
   </article>
   <article class="release" id="v1.8.0">
-    <div class="meta"><span class="ver">v1.8.0</span><time datetime="2026-11-16">November 16, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.8.0</span><time datetime="2026-11-16">November 16, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Part history.</b> Every save of a part is kept. Open History in the part header to look at an earlier version, then restore it if you want it back. Nothing saved after it is lost. Your AI can do the same when you ask it to go back to how a part was.</span></li>
       <li><b class="tag">improved</b><span>A new part gets a short name a few seconds after your first message, instead of showing the first words of your prompt until your AI writes it.</span></li>
@@ -218,21 +224,21 @@
     </ul>
   </article>
   <article class="release" id="v1.7.1">
-    <div class="meta"><span class="ver">v1.7.1</span><time datetime="2026-11-15">November 15, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.7.1</span><time datetime="2026-11-15">November 15, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Crash reports.</b> When the app or its engine crashes, hangs or fails to start, nurb sends a report so the problem can be fixed. Your computer's name and your folder paths are removed first. Turn it off in Settings, under General.</span></li>
     </ul>
   </article>
 
   <article class="release" id="v1.7.0">
-    <div class="meta"><span class="ver">v1.7.0</span><time datetime="2026-11-15">November 15, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.7.0</span><time datetime="2026-11-15">November 15, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Assemblies.</b> A part built from other parts now shows in your library as one card that says how many parts it holds, and search still finds each part inside. Open it and a strip above the 3D view moves between the assembled model and each part you print.</span></li>
     </ul>
   </article>
 
   <article class="release" id="v1.6.0">
-    <div class="meta"><span class="ver">v1.6.0</span><time datetime="2026-11-14">November 14, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.6.0</span><time datetime="2026-11-14">November 14, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Fast mode.</b> The chat's model menu has a Fast mode switch for Claude and Codex, and the button shows "Fast" while it's on. Claude bills fast mode as extra usage, so if your account can't use it, the chat tells you why.</span></li>
       <li><b class="tag">improved</b><span>When you point at the part, the spot appears in the chat box as a chip with its position in mm, and you can remove it like an attached file.</span></li>
@@ -241,7 +247,7 @@
   </article>
 
   <article class="release" id="v1.5.0">
-    <div class="meta"><span class="ver">v1.5.0</span><time datetime="2026-11-14">November 14, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.5.0</span><time datetime="2026-11-14">November 14, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Dark mode.</b> nurb now follows your Mac's light or dark setting, including the 3D view. To pick one yourself, open Settings, then General, then Appearance.</span></li>
       <li><b class="tag">improved</b><span>Projects in the library sidebar are sorted by name, so "Bin 2" comes before "Bin 10".</span></li>
@@ -249,7 +255,7 @@
   </article>
 
   <article class="release" id="v1.4.0">
-    <div class="meta"><span class="ver">v1.4.0</span><time datetime="2026-11-13">November 13, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.4.0</span><time datetime="2026-11-13">November 13, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Assemblies laid out to print.</b> Downloading an assembly as 3MF or STL now gives you each part in its print orientation, side by side on the bed as separate named objects, instead of the assembled pose fused into one mesh. STEP stays assembled, and the print time estimate covers the same set of parts.</span></li>
       <li><b class="tag new">new</b><span>A new check fails a part whose surface doesn't fully close, the kind of gap your slicer would otherwise "repair" into stray bits, and points at the spot.</span></li>
@@ -257,7 +263,7 @@
     </ul>
   </article>
   <article class="release" id="v1.3.0">
-    <div class="meta"><span class="ver">v1.3.0</span><time datetime="2026-11-12">November 12, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.3.0</span><time datetime="2026-11-12">November 12, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>View menu.</b> A View menu beside your part hides the conversation, the spot labels or the check markers, and remembers what you chose. Hiding the conversation gives the part the whole window, and a half-typed message is still there when you bring it back.</span></li>
       <li><b class="tag new">new</b><span><b>Keyboard shortcuts.</b> ⌘N starts a new part, ⌘O imports a folder, ⌘F finds a part, ⌘[ goes back to your library and ⌘, opens Settings. With a part open, L labels a spot, P points at the part, Esc stops either, and ⌘\ shows or hides the conversation.</span></li>
@@ -267,7 +273,7 @@
   </article>
 
   <article class="release" id="v1.2.2">
-    <div class="meta"><span class="ver">v1.2.2</span><time datetime="2026-11-12">November 12, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.2.2</span><time datetime="2026-11-12">November 12, 2026</time></div>
     <ul>
       <li><b class="tag">improved</b><span>A new part shows up in your library as soon as you describe it, titled with your first words and marked "Being designed" while your AI works on it. It used to appear only once your AI saved its first design.</span></li>
       <li><b class="tag">improved</b><span>Photos you attach to a chat message show as small pictures, both before you send and in the conversation, instead of just their file names.</span></li>
@@ -277,7 +283,7 @@
   </article>
 
   <article class="release" id="v1.2.1">
-    <div class="meta"><span class="ver">v1.2.1</span><time datetime="2026-11-04">November 4, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.2.1</span><time datetime="2026-11-04">November 4, 2026</time></div>
     <ul>
       <li><b class="tag">improved</b><span>The window opens right away when you launch nurb. This update runs the setup step one more time, and later updates skip it unless something it installs has changed.</span></li>
       <li><b class="tag">improved</b><span>A change to a part builds once instead of twice, so it finishes sooner and the rest of the app waits less.</span></li>
@@ -291,7 +297,7 @@
   </article>
 
   <article class="release" id="v1.2.0">
-    <div class="meta"><span class="ver">v1.2.0</span><time datetime="2026-11-02">November 2, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.2.0</span><time datetime="2026-11-02">November 2, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Named spots.</b> Click "Label a spot" and then a place on your part to give it a name, like "hinge pin" or "cable exit". You and your AI can now talk about the same place. You can rename, move or remove a label, and if a change moves the surface out from under it, the label says it is no longer on the part.</span></li>
       <li><b class="tag new">new</b><span><b>PrusaSlicer.</b> Parts for Prusa printers open in PrusaSlicer from the download menu and get their weight and print time from it. nurb now picks whichever installed slicer knows your printer, so an MK4S or XL no longer fails to slice when Bambu Studio is also installed. Your own PrusaSlicer settings are never changed.</span></li>
@@ -300,7 +306,7 @@
   </article>
 
   <article class="release" id="v1.1.0">
-    <div class="meta"><span class="ver">v1.1.0</span><time datetime="2026-11-02">November 2, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.1.0</span><time datetime="2026-11-02">November 2, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>New part in a project.</b> Start a part right inside a project from the library, the sidebar, or the workspace's project menu. Your AI can reuse the sizes the other parts in that project share, and the conversation becomes the new part's own.</span></li>
       <li><b class="tag new">new</b><span><b>Attach any file.</b> Photos, PDFs and text files now reach Claude too, not just the other AIs. An attached 3MF, STL or other mesh reaches every AI as a picture of the model plus its size in mm, so you can drop in a file from your slicer and talk about it.</span></li>
@@ -319,7 +325,7 @@
     </ul>
   </article>
   <article class="release" id="v1.0.1">
-    <div class="meta"><span class="ver">v1.0.1</span><time datetime="2026-11-01">November 1, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.0.1</span><time datetime="2026-11-01">November 1, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Point at the part.</b> Click the button on the stage, then click a spot on the model. That spot goes into your message, so you can say "make this thicker" and your AI knows where you mean.</span></li>
       <li><b class="tag new">new</b><span><b>Open in your slicer.</b> The download menu can now open a part straight in Bambu Studio or OrcaSlicer, with its print settings. The 3MF is saved to Downloads too.</span></li>
@@ -328,7 +334,7 @@
     </ul>
   </article>
   <article class="release" id="v1.0.0">
-    <div class="meta"><span class="ver">v1.0.0</span><time datetime="2026-11-01">November 1, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v1.0.0</span><time datetime="2026-11-01">November 1, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>nurb 1.0.</b> Your parts now live inside the app, and every part keeps its history: each version, every build, and the conversation that made it. The app and your AI can no longer overwrite each other's changes.</span></li>
       <li><b class="tag new">new</b><span><b>Your projects come with you.</b> The first time 1.0 opens, it brings over the projects you had in 0.x, with their parts, notes and measurements. A folder that can't come across is named on screen, and Import folder brings it over by hand.</span></li>
@@ -346,7 +352,7 @@
     </ul>
   </article>
   <article class="release" id="v0.26.0">
-    <div class="meta"><span class="ver">v0.26.0</span><time datetime="2026-09-05">September 5, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.26.0</span><time datetime="2026-09-05">September 5, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Your printer, remembered.</b> Pick a printer once and every project on this computer uses its bed. The plate is labelled with the machine, and your AI knows the size before it designs. A new project with no printer shows the picker right on the plate.</span></li>
       <li><b class="tag new">new</b><span><b>Creality K2 Plus.</b> It is in the printer list, so print time and downloads use its real build volume and settings.</span></li>
@@ -356,7 +362,7 @@
     </ul>
   </article>
   <article class="release" id="v0.25.0">
-    <div class="meta"><span class="ver">v0.25.0</span><time datetime="2026-09-04">September 4, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.25.0</span><time datetime="2026-09-04">September 4, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Fable 5.1.</b> The app's chat can now run Claude's newest model. Picking Fable used to fail with a version error, and the model list showed it twice.</span></li>
       <li><b class="tag new">new</b><span><b>Geometry unchanged.</b> When your AI edits a part and the rebuilt shape is identical, the viewer says so instead of looking like it stopped updating. A cut that misses the part entirely is the usual cause.</span></li>
@@ -365,7 +371,7 @@
     </ul>
   </article>
   <article class="release" id="v0.24.0">
-    <div class="meta"><span class="ver">v0.24.0</span><time datetime="2026-08-29">August 29, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.24.0</span><time datetime="2026-08-29">August 29, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Two more Bambu printers.</b> The P2S and the X2D are in the printer list, so print time and downloads use their real build volume and settings.</span></li>
       <li><b class="tag">improved</b><span>The printer question lets you back out. Press Escape or click the part to close the list and return to the print time button without choosing a machine.</span></li>
@@ -377,7 +383,7 @@
   </article>
 
   <article class="release" id="v0.23.0">
-    <div class="meta"><span class="ver">v0.23.0</span><time datetime="2026-08-25">August 25, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.23.0</span><time datetime="2026-08-25">August 25, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Paste an image into chat.</b> A screenshot, or a photo copied from another app, now attaches to your message the same way a dropped file does. Show your AI the thing you are trying to fit instead of describing it.</span></li>
       <li><b class="tag">improved</b><span>You can write your next message while your AI is still working. It sends once the current work stops, and nothing you typed gets thrown away if you have to sign in again partway through.</span></li>
@@ -386,7 +392,7 @@
   </article>
 
   <article class="release" id="v0.22.2">
-    <div class="meta"><span class="ver">v0.22.2</span><time datetime="2026-08-19">August 19, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.22.2</span><time datetime="2026-08-19">August 19, 2026</time></div>
     <ul>
       <li><b class="tag">fixed</b><span>When setup fails the first time you open the app, the screen now names the piece that failed and shows what it said, instead of one generic message for every failure. Setup also waits longer for a newly installed tool to start, which was one cause of those failures.</span></li>
       <li><b class="tag new">new</b><span><b>Report a broken setup.</b> A report this button sits next to try again on that screen. It opens a bug report already filled in with the error and your Mac's details, so you do not have to describe what went wrong.</span></li>
@@ -394,14 +400,14 @@
   </article>
 
   <article class="release" id="v0.22.1">
-    <div class="meta"><span class="ver">v0.22.1</span><time datetime="2026-08-19">August 19, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.22.1</span><time datetime="2026-08-19">August 19, 2026</time></div>
     <ul>
       <li><b class="tag">fixed</b><span>Saving a variant from the sliders failed on variants your AI had set up, so your numbers never got written back. It saves them now.</span></li>
     </ul>
   </article>
 
   <article class="release" id="v0.22.0">
-    <div class="meta"><span class="ver">v0.22.0</span><time datetime="2026-08-19">August 19, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.22.0</span><time datetime="2026-08-19">August 19, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Print settings come with the file.</b> The 3MF you download now opens in Bambu Studio or Orca already set up for that part: gyroid infill, three walls, no supports, and a brim only when the part is tall enough or warp-prone enough to earn one. The print time and filament estimate describes the same file you got. This needs a slicer installed and a printer picked, and the download tells you when either one is missing.</span></li>
       <li><b class="tag new">new</b><span><b>Save a variant from the sliders.</b> Move a slider while a variant is selected and the app now offers to write those numbers back into that variant. Until you do, the variant stays marked so you can see your values have drifted from the saved ones.</span></li>
@@ -411,7 +417,7 @@
   </article>
 
   <article class="release" id="v0.21.0">
-    <div class="meta"><span class="ver">v0.21.0</span><time datetime="2026-08-18">August 18, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.21.0</span><time datetime="2026-08-18">August 18, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>A first run that starts you off.</b> Opening the app with no projects yet now shows what a project is and a form to make one, instead of an empty window with nothing to click. There is a link to add a folder you already have.</span></li>
       <li><b class="tag">improved</b><span>Parts are easier to read. Edges are drawn on the shape now, so faces stop blending into one grey blob and you can see where a chamfer or a step actually is.</span></li>
@@ -420,7 +426,7 @@
   </article>
 
   <article class="release" id="v0.20.0">
-    <div class="meta"><span class="ver">v0.20.0</span><time datetime="2026-08-15">August 15, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.20.0</span><time datetime="2026-08-15">August 15, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Intel Macs.</b> The Mac app now comes in two downloads, one for Apple silicon and one for Intel. The download page names which is which, so an older Mac gets a build that runs.</span></li>
       <li><b class="tag">fixed</b><span>A part with variants shows every one of them in the Mac app's part list, each with its own row under the part. The active one is marked, and the mark follows a slider drag or an edit by your AI, not just the last row you clicked.</span></li>
@@ -429,7 +435,7 @@
   </article>
 
   <article class="release" id="v0.19.2">
-    <div class="meta"><span class="ver">v0.19.2</span><time datetime="2026-08-14">August 14, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.19.2</span><time datetime="2026-08-14">August 14, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Completion chime.</b> A short chime plays when your AI finishes a task that took a while, so you can look away and still hear the part is ready. Quick back and forth stays quiet. Settings has a Sound switch that turns it off, and plays it once when you turn it back on.</span></li>
       <li><b class="tag">fixed</b><span>Typing a new project or part name no longer capitalizes the first letter for you.</span></li>
@@ -437,7 +443,7 @@
   </article>
 
   <article class="release" id="v0.19.1">
-    <div class="meta"><span class="ver">v0.19.1</span><time datetime="2026-08-14">August 14, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.19.1</span><time datetime="2026-08-14">August 14, 2026</time></div>
     <ul>
       <li><b class="tag">improved</b><span><b>Faster motion checks.</b> A part that swings all the way round took about fourteen seconds to check, and nothing else in the project would rebuild while it ran. The check now skips the parts that are nowhere near the one that moves, and a save or a slider drag interrupts it instead of queueing behind it.</span></li>
       <li><b class="tag">fixed</b><span>Saving several parts at once left all but the last one without check results.</span></li>
@@ -446,7 +452,7 @@
   </article>
 
   <article class="release" id="v0.19.0">
-    <div class="meta"><span class="ver">v0.19.0</span><time datetime="2026-08-13">August 13, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.19.0</span><time datetime="2026-08-13">August 13, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>3MF downloads.</b> Download now gives you a 3mf file. It states its own units, so Bambu Studio and Orca open it at the right size instead of guessing. Stl and step are still one click away, behind the arrow beside the button.</span></li>
       <li><b class="tag">fixed</b><span>Downloading a part that took more than ten seconds to build never finished, and the button sat there waiting.</span></li>
@@ -455,7 +461,7 @@
   </article>
 
   <article class="release" id="v0.18.2">
-    <div class="meta"><span class="ver">v0.18.2</span><time datetime="2026-08-13">August 13, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.18.2</span><time datetime="2026-08-13">August 13, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Chats keep going.</b> Your AI now keeps working when you switch to another project, so a long run no longer stops the moment you look somewhere else. The project list shows an amber dot while an agent is busy there, and a green dot when a reply is waiting for you.</span></li>
       <li><b class="tag">fixed</b><span>Picking Grok in the Mac app failed straight away with a permission error, and Cursor would have hit the same wall. Both can save their own sign-in now, so they start like the rest.</span></li>
@@ -463,7 +469,7 @@
   </article>
 
   <article class="release" id="v0.18.1">
-    <div class="meta"><span class="ver">v0.18.1</span><time datetime="2026-08-12">August 12, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.18.1</span><time datetime="2026-08-12">August 12, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>One-paste bug reports.</b> The About window has a copy debug info button that puts the app and system versions on your clipboard together, and the report links now open a form that asks for what someone needs to see the problem you saw.</span></li>
       <li><b class="tag">fixed</b><span>A sign-in that expired on the server left the Mac app on an error note with nothing to click. It shows the sign-in button now, so you can sign back in and keep working.</span></li>
@@ -471,7 +477,7 @@
   </article>
 
   <article class="release" id="v0.18.0">
-    <div class="meta"><span class="ver">v0.18.0</span><time datetime="2026-08-12">August 12, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.18.0</span><time datetime="2026-08-12">August 12, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Talk about the whole project.</b> The Mac app puts a project row above your parts, and it opens a conversation about everything you are making instead of one part. Ask there for a new part and it makes one, and it can move the shapes your parts have in common into one place they all share.</span></li>
       <li><b class="tag new">new</b><span><b>Shared with siblings.</b> When three or more of your parts build the same thing the same way, the viewer says so under the parameters and shows you what repeats. In the Mac app, unify hands it to the project chat with the request already written, ready for you to send or change.</span></li>
@@ -479,7 +485,7 @@
   </article>
 
   <article class="release" id="v0.17.0">
-    <div class="meta"><span class="ver">v0.17.0</span><time datetime="2026-08-12">August 12, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.17.0</span><time datetime="2026-08-12">August 12, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Corners lift.</b> A wide flat part pulls its corners off the bed as it cools, and nurb catches it before you print. It measures how sharp the corners are looking down at the part, names the worst one, and says what to do: round the corners, rib the floor instead of leaving it solid, print with a brim. Tell nurb you print in ABS and it expects the lift on smaller parts, because that plastic pulls harder.</span></li>
       <li><b class="tag new">new</b><span><b>Thin posts.</b> A skinny post standing straight up off the bed breaks along the layers. Under 3mm across it fails, under 5mm it warns, and a post lying down or merged into a wall is left alone.</span></li>
@@ -490,14 +496,14 @@
   </article>
 
   <article class="release" id="v0.16.0">
-    <div class="meta"><span class="ver">v0.16.0</span><time datetime="2026-08-10">August 10, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.16.0</span><time datetime="2026-08-10">August 10, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Will it hold?</b> Press stress in the viewer, say how many kilos press on it and what plastic it prints in, then click where the weight lands and where the part is held. The part colors in where the stress gathers, and you get the peak stress, how far it sags, and how much is left before it breaks. Printed parts are weaker across the layers, and that is counted. Your AI can run the same check while it models, and a part can record the load it is meant to carry so the answer comes back the same every time.</span></li>
     </ul>
   </article>
 
   <article class="release" id="v0.15.1">
-    <div class="meta"><span class="ver">v0.15.1</span><time datetime="2026-08-10">August 10, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.15.1</span><time datetime="2026-08-10">August 10, 2026</time></div>
     <ul>
       <li><b class="tag">improved</b><span>The columns in the Mac app resize. Drag the seam beside the parts list or the chat to give the part more room, and double-click a seam to put it back. The widths are remembered.</span></li>
       <li><b class="tag">fixed</b><span>The list of problems folds away now. In a narrow window it used to cover the buttons above it with no way past. Fold it and you keep the count and the pins on the part, and it stays folded through a save and a reload.</span></li>
@@ -505,7 +511,7 @@
   </article>
 
   <article class="release" id="v0.15.0">
-    <div class="meta"><span class="ver">v0.15.0</span><time datetime="2026-08-08">August 8, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.15.0</span><time datetime="2026-08-08">August 8, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Match the original.</b> Point a part at the phone scan or downloaded model it is meant to replace, and nurb tells you how close you are. The original sits over your part as an amber ghost you can switch on and off, and two numbers refresh on every save: how far your part strays outside the original, and how much of the original it does not cover yet. They stay separate on purpose, because extra material and missing detail are different problems, and a single average would hide both.</span></li>
       <li><b class="tag">improved</b><span>Print time is a button in the viewer now, instead of something you had to know to ask for. Press it and the estimate takes its place, with the filament weight in grams. Move a slider and the number clears, so you never read an estimate for a part you no longer have.</span></li>
@@ -516,7 +522,7 @@
   </article>
 
   <article class="release" id="v0.14.0">
-    <div class="meta"><span class="ver">v0.14.0</span><time datetime="2026-08-07">August 7, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.14.0</span><time datetime="2026-08-07">August 7, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Print time and filament.</b> Find out what a part costs before you print it. nurb hands it to the OrcaSlicer or Bambu Studio you already have, on the printer you already told it about, and reads back how long the print takes and how much filament it uses. It all happens on your machine, with no account to make.</span></li>
       <li><b class="tag new">new</b><span><b>Parts in pieces.</b> A part that came out as two pieces touching looks like one part from every angle, and used to pass every check. Now it is caught and said first, ahead of the checks that would only have described one of the pieces.</span></li>
@@ -530,7 +536,7 @@
   </article>
 
   <article class="release" id="v0.13.0">
-    <div class="meta"><span class="ver">v0.13.0</span><time datetime="2026-08-06">August 6, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.13.0</span><time datetime="2026-08-06">August 6, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Phone scans.</b> Scan an object with your phone, hand nurb the file, and it reads the shape in millimeters. Your AI can slice a cross-section to trace the profile you need to fit, and it tells you when to print a small test piece to prove the fit before you commit to the whole part.</span></li>
       <li><b class="tag new">new</b><span><b>Downloaded models.</b> A model you downloaded now comes in as a real solid, so you can cut holes in it, chamfer its edges, and build around it. Files that can't be one, like a scan or a hollow surface, are turned away with the reason instead of taking the preview down.</span></li>
@@ -540,7 +546,7 @@
   </article>
 
   <article class="release" id="v0.12.0">
-    <div class="meta"><span class="ver">v0.12.0</span><time datetime="2026-08-04">August 4, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.12.0</span><time datetime="2026-08-04">August 4, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Design limits.</b> A part can now refuse a configuration it knows can't work, like a hole narrower than the tool it holds. Instead of an error, the viewer shows a plain message, marks the slider that went too far, and keeps the last good shape on screen.</span></li>
       <li><b class="tag">improved</b><span>The Mac app checks for updates every six hours and downloads them in the background, so updating is one click when the prompt appears. A Check for Updates item in the app menu answers on demand either way.</span></li>
@@ -549,7 +555,7 @@
   </article>
 
   <article class="release" id="v0.11.0">
-    <div class="meta"><span class="ver">v0.11.0</span><time datetime="2026-08-04">August 4, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.11.0</span><time datetime="2026-08-04">August 4, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>The desktop app.</b> A Mac app that puts your projects, your AI, and the live viewer in one window. Chat with Claude, Codex, Cursor, or Grok on the left and watch the part change on the right. It sets everything up on first launch and updates itself with one click.</span></li>
       <li><b class="tag new">new</b><span><b>Inspection reports.</b> Your AI can now show you exactly where a problem lives: each finding is drawn on the face it belongs to, parts can be cut open to see inside, and a verify run bundles the full checklist with rendered stills.</span></li>
@@ -562,7 +568,7 @@
   </article>
 
   <article class="release" id="v0.10.0">
-    <div class="meta"><span class="ver">v0.10.0</span><time datetime="2026-08-02">August 2, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.10.0</span><time datetime="2026-08-02">August 2, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Rounded rims.</b> The top of a wall that rises and falls can now be rounded over in one step. Ask for it by name when you want the softer edge; everything else still gets a chamfer by default.</span></li>
       <li><b class="tag new">new</b><span><b>Screw pockets.</b> A recessed pocket for a screw head can print facing the bed. The hole above it used to begin on thin air, and now two thin throwaway layers carry it, which the screw pushes straight through.</span></li>
@@ -577,7 +583,7 @@
   </article>
 
   <article class="release" id="v0.9.0">
-    <div class="meta"><span class="ver">v0.9.0</span><time datetime="2026-07-31">July 31, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.9.0</span><time datetime="2026-07-31">July 31, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Diagonal printing.</b> A part that prints better tilted can now be stood on its corner, with a small flat facet cut where it meets the bed. It's offered as a variant with a plain note about the trade-off, never forced, since only you know whether that corner shows.</span></li>
       <li><b class="tag new">new</b><span>Tall diagonal stances grow break-away fins: thin blades that steady the lean during the print and snap off after.</span></li>
@@ -587,7 +593,7 @@
   </article>
 
   <article class="release" id="v0.8.0">
-    <div class="meta"><span class="ver">v0.8.0</span><time datetime="2026-07-30">July 30, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.8.0</span><time datetime="2026-07-30">July 30, 2026</time></div>
     <ul>
       <li><b class="tag">improved</b><span>Sliders are named in your words. Call it a lip when you describe the part and the slider says lip, not something technical.</span></li>
       <li><b class="tag">improved</b><span>Your AI asks for the permissions it needs once, up front, instead of stopping to ask in the middle of the first build.</span></li>
@@ -596,7 +602,7 @@
   </article>
 
   <article class="release" id="v0.7.0">
-    <div class="meta"><span class="ver">v0.7.0</span><time datetime="2026-07-29">July 29, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.7.0</span><time datetime="2026-07-29">July 29, 2026</time></div>
     <ul>
       <li><b class="tag">fixed</b><span>When your browser can't do 3D, the viewer says so and explains what to try, instead of showing a blank page.</span></li>
       <li><b class="tag">improved</b><span>nurb notices when your installed skill is older than the tool and says how to bring it current.</span></li>
@@ -604,14 +610,14 @@
   </article>
 
   <article class="release" id="v0.6.1">
-    <div class="meta"><span class="ver">v0.6.1</span><time datetime="2026-07-29">July 29, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.6.1</span><time datetime="2026-07-29">July 29, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span>Exporting an assembly downloads one zip containing each of its parts.</span></li>
     </ul>
   </article>
 
   <article class="release" id="v0.6.0">
-    <div class="meta"><span class="ver">v0.6.0</span><time datetime="2026-07-29">July 29, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.6.0</span><time datetime="2026-07-29">July 29, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Assemblies.</b> Put parts together and check the motion between them, so a lid that would collide with its hinge gets caught before you print it.</span></li>
       <li><b class="tag new">new</b><span>nurb.dev, with a live demo you can drag, a one-line installer, and <b>nurb update</b> to upgrade everything in one go.</span></li>
@@ -620,7 +626,7 @@
   </article>
 
   <article class="release" id="v0.5.0">
-    <div class="meta"><span class="ver">v0.5.0</span><time datetime="2026-07-28">July 28, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.5.0</span><time datetime="2026-07-28">July 28, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>Variants.</b> Named configurations of a part you can flip between in the viewer, each with a link that opens exactly that configuration.</span></li>
       <li><b class="tag">improved</b><span>Your AI starts the viewer at the beginning of every session and keeps its link in every reply.</span></li>
@@ -628,14 +634,14 @@
   </article>
 
   <article class="release" id="v0.4.1">
-    <div class="meta"><span class="ver">v0.4.1</span><time datetime="2026-07-28">July 28, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.4.1</span><time datetime="2026-07-28">July 28, 2026</time></div>
     <ul>
       <li><b class="tag">improved</b><span>A viewer design pass: a cleaner toolbar and clearer icons on the printability checks.</span></li>
     </ul>
   </article>
 
   <article class="release" id="v0.4.0">
-    <div class="meta"><span class="ver">v0.4.0</span><time datetime="2026-07-28">July 28, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.4.0</span><time datetime="2026-07-28">July 28, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span>The viewer's update badge upgrades nurb when you click it.</span></li>
       <li><b class="tag new">new</b><span>A double-clickable launcher that opens the viewer without touching a terminal.</span></li>
@@ -644,7 +650,7 @@
   </article>
 
   <article class="release" id="v0.3.0">
-    <div class="meta"><span class="ver">v0.3.0</span><time datetime="2026-07-28">July 28, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.3.0</span><time datetime="2026-07-28">July 28, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span>Your AI can now inspect a part the way the print checks see it, with every finding tied to the exact face it's about.</span></li>
       <li><b class="tag">improved</b><span>When a chamfer won't fit, the error names the real cause and the edges involved, not a cryptic kernel code.</span></li>
@@ -652,14 +658,14 @@
   </article>
 
   <article class="release" id="v0.2.0">
-    <div class="meta"><span class="ver">v0.2.0</span><time datetime="2026-07-27">July 27, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.2.0</span><time datetime="2026-07-27">July 27, 2026</time></div>
     <ul>
       <li><b class="tag">improved</b><span>The viewer shows the finished part, chamfers and all, by default, with a toggle for the raw draft.</span></li>
     </ul>
   </article>
 
   <article class="release" id="v0.1.1">
-    <div class="meta"><span class="ver">v0.1.1</span><time datetime="2026-07-27">July 27, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.1.1</span><time datetime="2026-07-27">July 27, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span>An installable skill that teaches any AI assistant to design printable parts with nurb.</span></li>
       <li><b class="tag">improved</b><span>Your AI asks for real measurements before it models a fit, instead of guessing.</span></li>
@@ -668,7 +674,7 @@
   </article>
 
   <article class="release" id="v0.1.0">
-    <div class="meta"><span class="ver">v0.1.0</span><time datetime="2026-07-27">July 27, 2026</time></div>
+    <div class="meta"><span class="app">Mac</span><span class="ver">v0.1.0</span><time datetime="2026-07-27">July 27, 2026</time></div>
     <ul>
       <li><b class="tag new">new</b><span><b>The first release.</b> Describe a part in plain words, watch your AI model it live in the browser, drag sliders, get checks against real print physics, and download a file your printer understands.</span></li>
     </ul>
