@@ -640,6 +640,32 @@ async fn an_unwatched_agent_is_let_go_and_picked_back_up() {
 }
 
 #[tokio::test]
+async fn signing_out_lets_go_of_that_agent_and_waits_for_a_running_turn() {
+    let (fake, turns) = bench();
+    let (codex, claude) = (turns.project("p1"), turns.project("p2"));
+    codex.send(said("one", "codex"));
+    fake.next().await.done.send(Ok("end_turn".into())).unwrap();
+    idle(&codex).await;
+    claude.send(said("two", "claude"));
+    let running = fake.next().await;
+    // A watched screen keeps it too: the account it started with is the reason to go.
+    let _watcher = codex.watch(Box::new(|_| {}));
+
+    assert!(turns.let_go_of("claude").is_err());
+    assert!(fake.closed.lock().unwrap().is_empty());
+    turns.let_go_of("codex").unwrap();
+    assert_eq!(*fake.closed.lock().unwrap(), ["session-1"]);
+
+    running.done.send(Ok("end_turn".into())).unwrap();
+    idle(&claude).await;
+    turns.let_go_of("claude").unwrap();
+    assert_eq!(*fake.closed.lock().unwrap(), ["session-1", "session-2"]);
+    codex.send(said("three", "codex"));
+    fake.next().await;
+    assert_eq!(fake.started.lock().unwrap()[2].1.as_deref(), Some("session-1"));
+}
+
+#[tokio::test]
 async fn a_queued_message_can_be_taken_back() {
     let (fake, turns) = bench();
     let project = turns.project("p1");

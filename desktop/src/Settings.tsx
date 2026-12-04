@@ -86,6 +86,7 @@ type Props = {
   // Which section opens first, so the printer row in the rail lands on Printers.
   initialSection?: SettingsSection;
   onSignIn: (id: string) => Promise<boolean>;
+  onSignOut: (id: string) => Promise<void>;
   onMoreAgents: () => void;
   onClose: () => void;
 };
@@ -120,6 +121,7 @@ export default function Settings({
   onSyncStatus,
   initialSection = "agents",
   onSignIn,
+  onSignOut,
   onMoreAgents,
   onClose,
 }: Props) {
@@ -130,6 +132,8 @@ export default function Settings({
   const [crashReports, setCrashReportsShown] = useState<boolean | null>(null);
   // The rail's error line is on another screen, so a failed sign-in reports here.
   const [signInError, setSignInError] = useState<string | null>(null);
+  // Which agent is signing out, so only its row waits.
+  const [signingOut, setSigningOut] = useState<string | null>(null);
   // One key per copyable row, so only the row you pressed says so.
   const [copied, setCopied] = useState<string | null>(null);
   const [revealed, setRevealed] = useState(false);
@@ -300,7 +304,7 @@ export default function Settings({
                 <section className="flex flex-col gap-3.5 px-7 py-5.5">
                   <SectionHead
                     title="Agents"
-                    note="The agent does the modelling. Sign in once; it stays signed in."
+                    note="The agent does the modelling. Sign in once; it stays signed in until you sign out."
                   />
                   {agentStatusState === "loading" && (
                     <p className="mono-label text-muted" role="status">
@@ -348,9 +352,34 @@ export default function Settings({
                                 }}
                               />
                             ) : agent.loggedIn ? (
-                              <span className="btn-label flex items-center gap-1.5 text-pass" title={agent.detail ?? undefined}>
-                                <Icon name="check" />
-                                Signed in
+                              <span className="flex items-center gap-4">
+                                <span className="btn-label flex items-center gap-1.5 text-pass" title={agent.detail ?? undefined}>
+                                  <Icon name="check" />
+                                  Signed in
+                                </span>
+                                {/* Signing out is how a different account gets in. */}
+                                <button
+                                  type="button"
+                                  disabled={signingOut !== null || signingIn !== null}
+                                  onClick={async () => {
+                                    setSignInError(null);
+                                    setSigningOut(agent.id);
+                                    try {
+                                      await onSignOut(agent.id);
+                                    } catch (e) {
+                                      setSignInError(String(e));
+                                    } finally {
+                                      setSigningOut(null);
+                                    }
+                                  }}
+                                  className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-faint uppercase transition-colors hover:text-fail disabled:opacity-50"
+                                >
+                                  {signingOut === agent.id
+                                    ? "Signing out"
+                                    : agent.id === "gemini"
+                                      ? "Remove key"
+                                      : "Sign out"}
+                                </button>
                               </span>
                             ) : (
                               <span className="btn-label text-muted" title={agent.detail ?? undefined}>

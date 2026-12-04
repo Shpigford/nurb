@@ -453,6 +453,7 @@ pub fn run() {
             phone::phones_remove,
             agents::agent_statuses,
             agents::agent_login,
+            agents::agent_logout,
             provision::provision_status,
             provision::parts_import_ok,
             provision::provision,
