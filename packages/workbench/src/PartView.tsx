@@ -195,6 +195,7 @@ export default function PartView({
   onManagePrinters,
   onSaveFile,
   onPointAt,
+  onAddScan,
   onOpenInSlicer,
   onCopyText,
   onOpenLink,
@@ -245,6 +246,9 @@ export default function PartView({
   onSaveFile?: (filename: string, blob: Blob) => Promise<string | void>
   /** Puts a sentence naming a clicked spot on the part into this part's chat. */
   onPointAt?: (text: string) => void
+  /** Picks a 3D scan of the thing the part is for and attaches it to this part's chat.
+   * Only the desktop can; the served page leaves it out. */
+  onAddScan?: () => void
   /** Saves a file and opens it in the named slicer app. Only the desktop can. */
   onOpenInSlicer?: (filename: string, blob: Blob, app: string) => Promise<void>
   /** The desktop's clipboard and browser; a page in a browser uses its own. */
@@ -1030,6 +1034,16 @@ export default function PartView({
                     : "Build it once and it appears here. Dragging a parameter rebuilds it from then on."
               }
             />
+            {(noDesign || drafting) && !viewing && onAddScan ? (
+              <div className="flex flex-col items-center gap-2">
+                <p className="max-w-[34ch] text-center text-[13px] leading-[19px] text-balance text-on-stage-muted">
+                  Making it for something you own? A 3D scan of it lets the part fit around it.
+                </p>
+                <Button variant="outline" size="md" icon="plus" onClick={onAddScan}>
+                  Add a scan
+                </Button>
+              </div>
+            ) : null}
             {part && !build && !noDesign && !viewing ? (
               <>
                 <Button

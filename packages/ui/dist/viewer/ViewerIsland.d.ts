@@ -30,9 +30,11 @@ export interface ViewerIslandProps {
     /** Called when the user clicks a finding's glow (index) or empty space (null). */
     onHighlight?: (index: number | null) => void;
     /** While set, a click on the part reports that spot instead, in the part's own mm. */
+    /** `on` says whether the spot is on the part or on the object shown beside it. */
     onPick?: ((pick: {
         point: Vec3;
         normal: Vec3;
+        on: "part" | "object";
     }) => void) | null;
     /** Printer bed [width, depth] in mm; null hides the plate. */
     bed?: [number, number] | null;

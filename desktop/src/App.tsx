@@ -72,6 +72,8 @@ const PROJECT_KEY = "nurb.project";
 // One empty list, so a project still loading does not look like a new transcript on
 // every render.
 const NO_MESSAGES: Message[] = [];
+// What the serve reads as a scan of the object a part is for (acp.rs MESHES).
+const SCAN_EXTENSIONS = ["stl", "obj", "ply", "glb", "3mf", "off"];
 
 // motion's types want a tuple; ease.out is a plain number[].
 const OUT = ease.out as [number, number, number, number];
@@ -179,7 +181,7 @@ function App() {
     setNewPartIn(null);
     setPartName(name);
   }, []);
-  const [composerSeed, setComposerSeed] = useState<{ projectId: string; text: string } | null>(null);
+  const [composerSeed, setComposerSeed] = useState<{ projectId: string; text: string; files?: string[] } | null>(null);
   const [chatHidden, setChatHidden] = useState(conversationHidden);
   const [showAddAgent, setShowAddAgent] = useState(false);
   const [showGeminiKey, setShowGeminiKey] = useState(false);
@@ -1076,6 +1078,14 @@ function App() {
               : undefined
           }
           onPointAt={(text) => projectId && setComposerSeed({ projectId, text })}
+          onAddScan={async () => {
+            const picked = await pickFolder({
+              multiple: false,
+              title: "Add a scan of the object",
+              filters: [{ name: "3D scans", extensions: SCAN_EXTENSIONS }],
+            });
+            if (typeof picked === "string" && projectId) setComposerSeed({ projectId, text: "", files: [picked] });
+          }}
           onPartRenamed={(was, name) => projectId && partRenamed(projectId, was, name)}
           onManagePrinters={() => setSettingsSection("printers")}
           onSaveFile={saveToDownloads}
@@ -1130,6 +1140,7 @@ function App() {
                 agents={chatAgents}
                 hidden={!chatVisible}
                 seed={chatVisible && composerSeed?.projectId === projectId ? composerSeed.text : null}
+                seedFiles={chatVisible && composerSeed?.projectId === projectId ? composerSeed.files ?? null : null}
                 onSeed={() => setComposerSeed(null)}
                 onAgent={chooseAgent}
                 onSignIn={signInAgent}

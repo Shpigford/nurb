@@ -351,6 +351,7 @@ function Chat({
   agents,
   hidden,
   seed,
+  seedFiles,
   onSeed,
   onAgent,
   onSignIn,
@@ -379,6 +380,8 @@ function Chat({
   // Text waiting for the composer, from a viewer nudge. Prefilled when the column
   // is visible, never sent; onSeed reports it landed so the owner clears it.
   seed?: string | null;
+  /** Files to attach to the composer, like a scan picked from the part's stage. */
+  seedFiles?: string[] | null;
   onSeed?: () => void;
   // Picking an agent before anything is said makes it the new default.
   onAgent: (id: string) => void;
@@ -619,9 +622,15 @@ function Chat({
   useEffect(() => {
     // A seed lands once the column is visible. Below any half-typed draft rather
     // than over it; the user's own words outrank a nudge's.
-    if (hidden || !seed) return;
+    if (hidden || (!seed && !seedFiles?.length)) return;
     const box = inputRef.current;
-    if (spotPlace(seed)) {
+    if (seedFiles?.length) {
+      attachmentDraft.add(seedFiles);
+      box?.focus();
+    }
+    if (!seed) {
+      // Nothing to write: the files are the seed.
+    } else if (spotPlace(seed)) {
       addSpots([seed]);
       box?.focus();
     } else if (box) {
@@ -634,7 +643,7 @@ function Chat({
       box.focus();
     }
     onSeed?.();
-  }, [hidden, seed, onSeed, addSpots]);
+  }, [hidden, seed, seedFiles, onSeed, addSpots, attachmentDraft]);
 
   useEffect(() => {
     // OS file drags arrive as Tauri window events with paths, not HTML5 drops.
@@ -1189,7 +1198,7 @@ function Chat({
             dropping ? "border-accent bg-accent-wash" : "border-line bg-ground",
           )}
         >
-          <DropHint active={dropping} />
+          <DropHint active={dropping} label="Drop the photo or scan here" />
           {queued.length > 0 && (
             <ol className="flex flex-col gap-1.5 border-b border-line pb-2" aria-label="queued messages">
               {queued.map((entry, at) => (
