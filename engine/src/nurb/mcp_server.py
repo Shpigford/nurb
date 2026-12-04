@@ -74,6 +74,19 @@ class Refused(Exception):
     """What the model is told when a tool cannot do what was asked."""
 
 
+# Tools whose work is the app's own: the serve lends them its slice and export, which
+# take seconds to minutes and must not hold the lock the app reads and builds under.
+LENT_TOOLS = {"slice_part", "export_part", "export_plate"}
+
+
+class Later:
+    """What a lent tool hands back instead of a result: its slow part, which the
+    dispatcher runs after letting go of the lock."""
+
+    def __init__(self, work):
+        self.work = work
+
+
 def load_tools():
     return [
         types.Tool.model_validate(entry)
@@ -551,13 +564,128 @@ def _last_build(conn, part_row):
         return None
     findings = json.loads(run["findings"])
     fails = [f for f in findings if f.get("severity") == "fail"]
-    return {
+    summary = {
         "status": run["status"],
         "passed": run["status"] == "ok" and not fails,
         "started_at": run["started_at"],
         "findings": len(findings),
         "fails": len(fails),
     }
+    # The last price the app's print time row got for this build, when it has one.
+    sliced = json.loads(run["slice"]) if run["slice"] else None
+    if sliced:
+        summary["print"] = {k: sliced.get(k) for k in ("seconds", "spoken", "grams", "settings")}
+    return summary
+
+
+def _lent_action(lent, name):
+    if name not in lent:
+        raise Refused("this needs the nurb app's engine running, which slices and exports the part")
+    return lent[name]
+
+
+def _part_to_print(conn, args):
+    project = _project(conn, args["project_id"])
+    row = _part(conn, project["id"], args["part_name"])
+    if row is None:
+        raise Refused(f"no part called {args['part_name']} in this project")
+    return project, row
+
+
+def slice_part(conn, args, base_url, lent):
+    _, row = _part_to_print(conn, args)
+    slicer = _lent_action(lent, "slice")
+
+    def work():
+        answer = slicer(row["id"])
+        if answer["kind"] == "slice":
+            return _ok({k: answer[k] for k in ("seconds", "spoken", "grams", "weight", "settings")})
+        if answer["kind"] == "choose":
+            raise Refused("this project has no printer chosen. Ask the person to choose theirs in the app's print time row, then slice again.")
+        raise Refused(answer["error"])
+
+    return Later(work)
+
+
+def _export_folder(folder):
+    """Where an export lands: the folder the person named, or Downloads, where the
+    app's own download menu puts the same file."""
+    path = pathlib.Path(folder).expanduser() if folder else pathlib.Path.home() / "Downloads"
+    if not path.is_absolute():
+        raise Refused(f"folder must be a full path, like ~/Desktop, not {folder!r}")
+    if not path.is_dir():
+        raise Refused(f"there is no folder at {path}")
+    return path
+
+
+def _save_export(folder, filename, data):
+    """The way the Finder names the next copy, never over an earlier file, the same as
+    the app's downloads."""
+    stem, dot, ext = filename.rpartition(".")
+    for n in range(1, 1000):
+        path = folder / (filename if n == 1 else f"{stem} {n}{dot}{ext}")
+        try:
+            with open(path, "xb") as made:
+                made.write(data)
+            return path
+        except FileExistsError:
+            continue
+        except OSError as exc:
+            # A half-written file would read as a good one and push the next to "2".
+            path.unlink(missing_ok=True)
+            raise Refused(f"could not write to {folder}: {exc.strerror or exc}") from None
+    raise Refused(f"{folder} already holds 999 copies of {filename}")
+
+
+def _export_answer(saved):
+    """Each file written and the print settings it carries, in the same words the app's
+    download menu shows under the button."""
+    return {
+        "files": [
+            {"path": str(path), "print_settings": note or "none: the file carries geometry only"}
+            for path, note in saved
+        ]
+    }
+
+
+def export_part(conn, args, base_url, lent):
+    _, row = _part_to_print(conn, args)
+    folder = _export_folder(args.get("folder"))
+    # The values the newest build used, as the app's download does, so the file is the
+    # part the person sees and the one slice_part priced.
+    run = db.latest_ok_run(conn, row["id"])
+    values = (json.loads(run["overrides"]) or None) if run else None
+    exporter = _lent_action(lent, "export_part")
+
+    def work():
+        name, fmt, data, note = exporter(row["id"], args.get("format", "3mf"), values)
+        return _ok(_export_answer([(_save_export(folder, f"{name}.{fmt}", data), note)]))
+
+    return Later(work)
+
+
+def export_plate(conn, args, base_url, lent):
+    project = _project(conn, args["project_id"])
+    folder = _export_folder(args.get("folder"))
+    read = plate.inputs(conn, project["id"])
+    exporter = _lent_action(lent, "export_plate")
+
+    def work():
+        count = max(len(plate.lay_out(project["id"], read)["plates"]), 1) if read[0]["split"] else 1
+        if "plate" in args:
+            if args["plate"] > count:
+                raise Refused(f"there {'is 1 plate' if count == 1 else f'are {count} plates'}; read_plate numbers them from 1")
+            indexes = [args["plate"] - 1]
+        else:
+            # Every plate, one file each, as the app's Export button does.
+            indexes = range(count)
+        saved = []
+        for index in indexes:
+            data, filename, note = exporter(project["id"], index)
+            saved.append((_save_export(folder, filename, data), note))
+        return _ok(_export_answer(saved))
+
+    return Later(work)
 
 
 def _system_summary(conn, project_id, rows):
@@ -1712,6 +1840,9 @@ HANDLERS = {
     "add_object": add_object,
     "measure_object": measure_object,
     "delete_label": delete_label,
+    "slice_part": slice_part,
+    "export_part": export_part,
+    "export_plate": export_plate,
 }
 
 
@@ -1722,8 +1853,11 @@ def _sequence(conn, project_id):
     ).fetchone()[0]
 
 
-def dispatch(conn, name, arguments, base_url, deadline=None):
-    """One tool call. Returns a result for every outcome, including its own failure."""
+def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked=None):
+    """One tool call. Returns a result for every outcome, including its own failure.
+
+    `lent` is the serve's slice and export for the tools in LENT_TOOLS, and `unlocked`
+    runs a Later's work with the caller's lock let go."""
     tool = BY_NAME.get(name)
     if tool is None:
         return _error(f"unknown tool {name}")
@@ -1737,6 +1871,7 @@ def dispatch(conn, name, arguments, base_url, deadline=None):
         project_id = None
     before = _sequence(conn, project_id) if project_id else 0
     started = time.monotonic()
+    lent_call = False
     try:
         # Saving under the old name would make a second part and leave the real one unchanged.
         renamed = project_id and db.renamed_to(conn, project_id, arguments.get("part_name"))
@@ -1747,15 +1882,22 @@ def dispatch(conn, name, arguments, base_url, deadline=None):
             )
         if name in BUILD_TOOLS:
             result = HANDLERS[name](conn, arguments, base_url, deadline=deadline)
+        elif name in LENT_TOOLS:
+            result = HANDLERS[name](conn, arguments, base_url, lent or {})
         else:
             result = HANDLERS[name](conn, arguments, base_url)
+        lent_call = isinstance(result, Later)
+        if lent_call:
+            result = unlocked(result.work) if unlocked else result.work()
     except (Refused, plate.PlateError) as exc:
         result = _error(str(exc))
     except Exception as exc:
         result = _error(f"{name} failed: {type(exc).__name__}: {exc}")
     # A tool that wrote its own line is already in the transcript; the rest would
     # otherwise leave the chat column with nothing to show for the call.
-    if project_id and _sequence(conn, project_id) == before:
+    # A lent call let go of the lock, so another line may have landed meanwhile; it
+    # never writes its own, so it always gets one.
+    if project_id and (lent_call or _sequence(conn, project_id) == before):
         db.add_message(
             conn,
             project_id,
@@ -1783,9 +1925,17 @@ INSTRUCTIONS = (
 )
 
 
-def make_server(conn, base_url, lock=None):
-    """The MCP server for one database. `base_url` only addresses the GLB link."""
+def make_server(conn, base_url, lock=None, lent=None):
+    """The MCP server for one database. `base_url` only addresses the GLB link, and
+    `lent` is what the serve lends LENT_TOOLS, filled once its routes exist."""
     guard = lock or threading.Lock()
+
+    def unlocked(work):
+        guard.release()
+        try:
+            return work()
+        finally:
+            guard.acquire()
 
     async def on_list_tools(ctx, params):
         return types.ListToolsResult(tools=TOOLS)
@@ -1808,6 +1958,8 @@ def make_server(conn, base_url, lock=None):
                     params.arguments or {},
                     base_url,
                     deadline=deadline,
+                    lent=lent,
+                    unlocked=unlocked,
                 )
             finally:
                 guard.release()

@@ -970,6 +970,68 @@ def test_a_slice_in_flight_leaves_the_server_free(home):
         assert sliced["kind"] == "slice" and sliced["seconds"] == 3600
 
 
+def call_mcp(url, home, name, arguments):
+    """One tool call over HTTP, as a connected agent makes it: (is_error, text)."""
+    status, answer = post_mcp(
+        url,
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}},
+        token=state_of(home)["token"],
+    )
+    assert status == 200, answer
+    result = answer["result"]
+    return result.get("isError") is True, result["content"][0]["text"]
+
+
+def test_an_agent_slices_and_exports_what_the_app_does(home, tmp_path):
+    """A connected agent reads the print time the app would show, without holding the
+    serve while the slicer runs, and writes the same files the download menu gives."""
+    import threading
+
+    project_id, _ = a_slab()
+    with serving(home, free_port(), command=SLOW_SLICER) as url:
+        post(f"{url}/api/projects/{project_id}/printer", {"profile": "bambu_x1c"})
+        part = {"project_id": project_id, "part_name": "slab"}
+        _, before = call_mcp(url, home, "get_project", part)
+        assert "print" not in json.loads(before)["parts"][0]["last_build"]
+
+        sliced = {}
+        slicing = threading.Thread(target=lambda: sliced.update(answer=call_mcp(url, home, "slice_part", part)))
+        slicing.start()
+        time.sleep(1.5)  # the slice is under way
+        started = time.monotonic()
+        get(f"{url}/api/projects/{project_id}")
+        assert time.monotonic() - started < 2
+        slicing.join()
+        failed, text = sliced["answer"]
+        assert not failed, text
+        assert json.loads(text)["seconds"] == 3600 and json.loads(text)["grams"] == 12.0
+
+        # Kept, so the next read has it without slicing again.
+        _, after = call_mcp(url, home, "get_project", part)
+        price = json.loads(after)["parts"][0]["last_build"]["print"]
+        assert price["seconds"] == 3600 and price["spoken"] and "bambu_x1c" in price["settings"]
+
+        out = tmp_path / "out"
+        out.mkdir()
+        failed, text = call_mcp(url, home, "export_part", {**part, "format": "stl", "folder": str(out)})
+        assert not failed, text
+        [saved] = json.loads(text)["files"]
+        assert saved["path"] == str(out / "slab.stl") and "geometry only" in saved["print_settings"]
+        failed, text = call_mcp(url, home, "export_part", {**part, "format": "stl", "folder": str(out)})
+        assert json.loads(text)["files"][0]["path"] == str(out / "slab 2.stl")  # never over the first
+        assert (out / "slab.stl").read_bytes() == (out / "slab 2.stl").read_bytes()
+
+        failed, text = call_mcp(url, home, "export_plate", {"project_id": project_id, "folder": str(out)})
+        assert not failed, text
+        [plate_file] = json.loads(text)["files"]
+        assert plate_file["path"].endswith(".3mf") and pathlib.Path(plate_file["path"]).stat().st_size > 0
+
+        failed, text = call_mcp(url, home, "export_plate", {"project_id": project_id, "plate": 2, "folder": str(out)})
+        assert failed and "there is 1 plate" in text
+        failed, text = call_mcp(url, home, "export_part", {**part, "folder": "relative/dir"})
+        assert failed and "full path" in text
+
+
 def test_slice_loads_the_current_filament_assignments(home):
     from nurb import db, engine_run
 
