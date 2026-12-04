@@ -232,7 +232,7 @@ def test_the_doctrine_example_builds_clean_around_its_object(conn, tmp_path):
     """The part the doctrine shows for a scanned object is a real part, not prose."""
     from importlib.resources import files
 
-    doctrine = files("nurb").joinpath("doctrine.md").read_text()
+    doctrine = files("nurb").joinpath("doctrine.md").read_text(encoding="utf-8")
     section = doctrine[doctrine.index("## Designing around a scanned object") :]
     source = section[section.index("```python\n") + 10 : section.index("```\n", section.index("```python"))]
     project_id = db.create_project(conn, "drill mount")

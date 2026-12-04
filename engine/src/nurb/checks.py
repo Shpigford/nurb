@@ -150,6 +150,20 @@ def run(shape, ctx=None, only=None, stop=None):
 
         return sweep(scene, stop)
     ctx = ctx or Context()
+    split = getattr(shape, "_nurb_pieces", None)
+    if split:
+        # A part cut for the bed prints as its pieces, so each is judged as its own
+        # print, and the whole once against what it is made for.
+        found = []
+        for i, piece in enumerate(split, 1):
+            for f in run(piece, ctx, [r for r in (only or RULES) if r != "object"], stop):
+                found.append(replace(f, message=f"piece {i}: {f.message}", plain=f"piece {i}: {f.said}"))
+        shown = getattr(shape, "_nurb_shown", None)
+        if shown and (not only or "object" in only):
+            from .objects import interference
+
+            found.extend(interference(shape, shown))
+        return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
     # Added lettering has its own rule; engraving still changes structural geometry.
     # Piece count, mesh integrity and printer fit all need the finished part.
     blank = judged(shape)

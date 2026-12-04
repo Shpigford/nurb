@@ -50,6 +50,7 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "obstacle",
         "show_with",
         "scanned",
+        "split_for_bed",
         "add_text",
         "Literal",
     }

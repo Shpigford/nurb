@@ -785,6 +785,7 @@ export default function ParamsPanel({
         <div className="chrome shrink-0 border-t border-line-soft px-4 py-2">
           <span className="mono-caption text-muted">
             {stats.size_mm.map((n) => Math.round(n * 10) / 10).join(" × ")} mm
+            {stats.pieces && stats.pieces > 1 ? ` · prints in ${stats.pieces} pieces` : null}
             {building ? " · rebuilding" : null}
           </span>
         </div>

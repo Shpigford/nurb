@@ -332,6 +332,14 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
     which is what lets a slider pose a joint client-side without a rebuild.
     """
     scene = getattr(shape, "_nurb_scene", None)
+    split = getattr(shape, "_nurb_pieces", None)
+    if split:
+        # A part cut to fit the bed: one node per piece, assembled, tinted in turn.
+        nodes = {f"piece-{i}-{getattr(p, '_nurb_tint', i % 2)}": [to_mesh(p, tolerance, up)] for i, p in enumerate(split)}
+        shown = getattr(shape, "_nurb_shown", None)
+        if shown:
+            nodes["context"] = [_scenery(s, tolerance, up) for s in shown]
+        return _nodes_glb(nodes)
     if scene is None:
         from .color import bodies
 
@@ -427,6 +435,12 @@ def print_set(shape, bed=(256.0, 256.0, 256.0), gap=5.0):
     Laid out by `plates`, on one plate. A slicer that arranges on load will repack
     them, and one that does not still opens a plate with nothing overlapping.
     """
+    split = getattr(shape, "_nurb_pieces", None)
+    if split:
+        (placed,) = plates([(f"piece {i + 1}", p) for i, p in enumerate(split)], bed, gap)
+        for name, solid in placed:
+            solid.label = name
+        return [solid for _, solid in placed]
     scene = getattr(shape, "_nurb_scene", None)
     if scene is None:
         return [shape]

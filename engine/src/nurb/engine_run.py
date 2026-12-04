@@ -15,7 +15,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import builder, checks, db, materialize, probe, raster, registry, sandbox
+from . import builder, checks, db, materialize, pieces, probe, raster, registry, sandbox
 
 BUILD_TIMEOUT_SECONDS = 240
 
@@ -138,6 +138,7 @@ def _build_in_process(
     ctx, card_error = _context(root, path, profile, params)
 
     try:
+        shape = pieces.apply(shape, ctx.bed)
         glb = builder.to_glb(shape, tolerance, up=ctx.up)
         stats = {
             **builder.stats(shape),
@@ -155,6 +156,9 @@ def _build_in_process(
         shown = placed(shape)
         if shown:
             stats["objects"] = shown
+        split = getattr(shape, "_nurb_pieces", None)
+        if split:
+            stats["pieces"] = len(split)
     except Exception as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"
         result["traceback"] = _user_traceback(exc, path)
@@ -256,7 +260,8 @@ def _solid(scratch_root, part_name, overrides, profile, database_path, project_i
     # Always the polished build, whatever the page is showing: draft is a preview
     # economy, and a file somebody downloads is on its way to a slicer.
     shape, params, _ = builder.build(path, overrides=overrides)
-    return root, shape, _context(root, path, profile, params)[0]
+    ctx = _context(root, path, profile, params)[0]
+    return root, pieces.apply(shape, ctx.bed), ctx
 
 
 def _export_in_process(

@@ -56,6 +56,9 @@ export const palette = {
   // Amber and violet are lit by the same key, so both are pre-darkened the same way.
   ghost: 0x835b2a,
   cap: 0x6d659c,
+  // Every other piece of a part cut to fit the bed: the accent's darker neighbour, so the
+  // cuts read without any piece looking like a second filament.
+  pieceAlt: 0x8f2a12,
 } as const
 
 export type Palette = typeof palette
@@ -195,6 +198,8 @@ export function cameraSeesBox(camera: PerspectiveCamera, box: Box3): boolean {
 
 // A body the part gave its own color is a `color-<rrggbb>-<i>` node (builder.to_glb).
 const COLOR_NODE = /^color-([0-9a-f]{6})-/
+// A piece of a part cut to fit the bed is `piece-<i>-<tint>`, tint 0 or 1 by checkerboard.
+const PIECE_NODE = /^piece-\d+-1$/
 
 /** The color a node's name carries, or null for the part's own and the text's. */
 export function chosenColor(name: string): number | null {
@@ -250,6 +255,7 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
     } else {
       const own = chosenColor(mesh.name)
       if (mesh.name === "text") material.color.setHex(pal.text)
+      if (PIECE_NODE.test(mesh.name)) material.color.setHex(pal.pieceAlt)
       if (own !== null) material.color.setHex(own).multiplyScalar(CHOSEN_EXPOSURE)
       const outline = new LineSegments(
         new EdgesGeometry(geometry, EDGE_ANGLE),
