@@ -243,7 +243,7 @@ Paper, the nurb product design file, page "50 · Measure with the camera": the c
 
 ### Phase 8: Scan an object
 **Status:** Built
-**Verified:** Partly. The app builds for the simulator and hides the button there, since Object Capture needs a LiDAR phone. The OBJ to STL step, the outbox and the computer's side are tested. A real capture on a phone is not checked yet
+**Verified:** Yes. On an iPhone 18 Pro, a computer mouse scanned on the phone reached the desktop as a 114.6 x 79.4 x 49.4 mm object, 4,736 triangles, standing on its flat underside, and the agent built a case around it. The simulator hides the button, since Object Capture needs a LiDAR phone.
 
 #### Evidence
 - iOS: `ScanTests` turns an Object Capture style OBJ in metres with Y up into an STL in mm with Z up; `TalkTests` keeps a scan with its message through a restart and still reads messages saved before scans. 39 iOS tests pass.
@@ -253,11 +253,11 @@ Paper, the nurb product design file, page "50 · Measure with the camera": the c
 #### Decisions
 - The phone builds the shape itself at Apple's reduced detail and sends only that, a few megabytes as an STL in mm. A hundred photos through the relay to build on the Mac would take minutes and a protocol for it.
 - The model is turned from the OBJ's Y up to Z up on the phone, so the object stands on the bed the way it stood on the table.
-- One scan a message. It arrives named `scan`, so a second scan in the same project takes the first one's place.
+- One scan a message. It arrives named `scan`; a second one in the same project becomes `scan_2` beside it.
 - The phone offers it only when the computer's `hello` lists `scan.begin`, and only on a phone where `ObjectCaptureSession.isSupported`.
 
 #### Not checked
-- A real capture: that Object Capture's model is in metres and the right way up, and how long the build takes on a phone.
+- How long the build takes on older LiDAR phones.
 - A large object, near the 40 MB limit, through the relay.
 
 ## Left for the App Store
