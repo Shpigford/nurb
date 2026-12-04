@@ -1,86 +1,92 @@
 ---
 name: release-ios
-description: Release the nurb iPhone and iPad app. Bumps its version, sends a build to TestFlight, writes the App Store listing and pictures from ios/AppStore, walks the person through what has no API, and after Apple approves it, makes nurb.app and the README say the app exists. Use when the user says "release the iOS app", "ship to TestFlight", "submit the phone app", "/release-ios", or asks what is left before the App Store.
+description: Release the nurb iPhone and iPad app. One question, then it bumps the version, writes the release notes, merges the PR, sends a build to TestFlight, makes the version in App Store Connect, pushes the listing and submits it to App Review. Use when the user says "release the iOS app", "ship to TestFlight", "submit the phone app", "/release-ios", or asks what is left before the App Store.
 ---
 
 # Releasing the phone app
 
 The phone app versions on its own: `MARKETING_VERSION` in `ios/Configs/Base.xcconfig`, tagged `ios-vX.Y.Z`. It never gets a GitHub release, because a release marked Latest would take over the site's `/releases/latest/download/nurb.dmg`. The Mac app's `/release` is a separate ceremony.
 
-Ask first which way this goes, with AskUserQuestion: **TestFlight only**, or **the App Store**. Never press Submit for Review yourself, and never call anything that would: `ios/bin/appstore` cannot.
+The person answers one question. Everything else is yours: the PR, its merge, the build, App Store Connect and the submission. Do not hand a step back unless it is in "What only a person can do" below, and do not stop to confirm between steps.
 
-## 1. Preflight
+## 1. Look, then ask once
+
+Do all the reading first, so the one question carries everything the person has to judge.
 
 ```bash
-git status --porcelain            # clean
-git fetch origin main && git log -1 origin/main
+git status --porcelain            # clean, or only this release's own work
+git fetch origin main --tags
 test -f desktop/.env              # the App Store Connect key, the same one release.sh uses
-ios/bin/appstore status
+ios/bin/appstore status           # "not in App Store Connect yet" is fine: submit makes the version
+git tag -l 'ios-v*' | sort -V | tail -1
+git log --oneline <that tag>..origin/main -- ios/
 ```
 
-Xcode has to be signed in to the team's Apple account on this Mac, because the archive is signed through it. The App Store Connect key cannot sign for distribution.
+Pick the version: minor for something a person can newly do, patch for fixes. Draft `whats_new` in the site's voice (see the `/changelog` skill): what a person would notice, no internals, no em-dashes. If a feature needs a newer nurb on the Mac, say which.
 
-## 2. The version
+Then ask with AskUserQuestion, one question, with the version and the drafted notes in it:
 
-Read the last tag (`git tag -l 'ios-v*' | sort -V | tail -1`) and what changed in `ios/` since. Propose a version with one line of why. For every version after the first, write `whats_new` in `ios/AppStore/listing.toml` in the site's voice (see the `/changelog` skill): what a person would notice, no internals, no em-dashes. Change `MARKETING_VERSION`, and land both in a PR the person merges.
+- **App Store, on sale when approved (Recommended)**: `--auto`
+- **App Store, hold for me to release**: `--hold`
+- **TestFlight only**
 
-## 3. TestFlight
+"Other" is how the person names a different version or changes the notes. The answer is the yes for all of it: merging the release PR, uploading the build, and sending it to App Review. Ask nothing else.
 
-From the merged main:
+If nothing in `ios/` changed since the last tag, say so and stop without asking.
+
+## 2. The release PR
+
+One PR, riding the current branch when it has work in flight:
+
+- `MARKETING_VERSION` in `ios/Configs/Base.xcconfig`.
+- `whats_new` in `ios/AppStore/listing.toml`, plus the description, the review notes and the `[testflight]` words wherever the release makes them wrong. A new use of the camera or another permission always goes in the review notes.
+- For an App Store release, one line per thing a person would notice in `site/changelog.html`, added to the newest Mac release's entry and naming the phone app's version. Skip it for TestFlight only.
+- `docs/ios-app/PROGRESS.md`: the status line at the top.
+
+Open the PR, wait for its checks (`gh pr checks <n> --watch`), squash-merge it, and move to the merged main. A red check is a stop: say which one.
+
+## 3. The build
 
 ```bash
-ios/bin/testflight          # archives, checks the archive, uploads
-ios/bin/appstore status     # the build shows up about ten minutes later
+ios/bin/testflight
 ```
 
-The script refuses an archive that points at another relay, another bundle id, or has no Satoshi, no demo or no privacy manifest. The internal group "Team" gets every build. Tell the person to install it from TestFlight and pair it with the Mac app they use, which needs a Mac release that has Settings, Phones.
+It archives, checks the archive, uploads, and prints the build number. It refuses an archive that points at another relay, another bundle id, or has no Satoshi, no demo or no privacy manifest. Xcode has to be signed in to the team's Apple account on this Mac, because the App Store Connect key cannot sign for distribution. If it fails, report the error and stop: do not retry an upload blind.
 
-For people outside the team, who join through the public link of the group "Beta":
+## 4. TestFlight
+
+The internal group "Team" gets every build with no step from you. For the people who join through the public link of the group "Beta":
 
 ```bash
-ios/bin/appstore beta
+ios/bin/appstore beta --build <N>
 ```
 
-It writes what testers read from `[testflight]` in `ios/AppStore/listing.toml`, puts the newest build in the group and asks Apple's beta review for it, which is not the App Store review. The first build of a version waits for a person at Apple, often a day. The link lets nobody in until then.
+Run it once the build has processed (about ten minutes; the command says when no build is ready). It writes what testers read from `[testflight]` in the listing and asks Apple's beta review, which is not the App Store review.
 
-Stop here for TestFlight only, and tag nothing.
+For TestFlight only, stop here, tag nothing, and report.
 
-## 4. The listing
-
-```bash
-ios/bin/appstore push
-```
-
-It writes `ios/AppStore/listing.toml` and the pictures in `ios/AppStore/iphone` and `ipad` (the 6.9 inch iPhone and the 13 inch iPad), and attaches the newest build of this version. Change the words in that file, never in App Store Connect, or the next push undoes it. New pictures come from `ios/bin/e2e --pair` with `NURB_TEST_COMPUTER` set for the computer's name; leave the simulator's clock at 9:41 with `xcrun simctl status_bar <sim> override --time 9:41`.
-
-## 5. What has no API
-
-The first time only, and `ios/bin/appstore status` cannot see these, so walk the person through each:
-
-- **App Privacy.** Data collected: Other User Content, not linked to the person, not used for tracking, for App Functionality. That is a part somebody makes a public link for. Nothing else: the relay keeps no messages, keeps no push token, and the app has no analytics. It must match `ios/nurb/PrivacyInfo.xcprivacy` and `site/privacy.html`.
-- **Pricing and availability.** Free. Every country but mainland China, which asks new apps that use AI for a filing first.
-- **App Review contact.** A name, phone and email the person picks. They stay out of this repository.
-- **Demo mode.** Guideline 2.1(a) asks for Apple's approval to review with a demo in place of a working account. The review notes explain it and how to pair a Mac. Offer to write to App Review ahead of the first submission.
-
-Apple turns on two more places by itself under Pricing and Availability: Apple silicon Macs and Vision Pro. Both are off, because the Mac has the real nurb and nobody tried the phone app on a Vision Pro.
-
-Encryption needs nothing: the app declares `ITSAppUsesNonExemptEncryption` NO, because it only uses Apple's CryptoKit.
-
-## 6. Submit
-
-Show `ios/bin/appstore status`, and get an explicit yes. The person presses Add for Review in App Store Connect. Then:
+## 5. The App Store
 
 ```bash
+ios/bin/appstore submit --auto --build <N>     # or --hold
 git tag ios-vX.Y.Z origin/main && git push origin ios-vX.Y.Z
 ```
 
-## 7. Once it can be downloaded
+`submit` waits for Apple to process the build (up to 45 minutes, so run it in the background with a long timeout), makes the version if App Store Connect has none, writes `ios/AppStore/listing.toml` and the pictures in `ios/AppStore/iphone` and `ipad`, carries the App Review contact over from the last version, attaches the build, sets when it goes on sale, and sends it to App Review. It sends nothing if anything it can see is missing, and says what. After a rejection, the same command resubmits the open submission with the new build.
 
-After Apple's approval and release, one PR makes the site and the README say so:
+Change the words in the listing file, never in App Store Connect, or the next push undoes it. New pictures come from `ios/bin/e2e --pair` with `NURB_TEST_COMPUTER` set for the computer's name; leave the simulator's clock at 9:41 with `xcrun simctl status_bar <sim> override --time 9:41`. Retake them only when the release changes what the existing ones show.
 
-- `site/ios.html`: put `hidden` on `#before-store` and take it off `#in-store`.
-- `site/index.html` and `site/changelog.html`: add "iPhone and iPad" and "Privacy" to the footer, as `site/ios.html` has them.
-- `site/changelog.html`: one entry for the phone app, under the Mac release that has Settings, Phones. Until now the `/changelog` skill leaves the phone out.
-- `README.md`: a short section that links nurb.app/ios.
+## 6. Report
 
-Check the store link in `site/ios.html` opens the app's page, then report what is live and what is not.
+The version and build, the tag, whether it is with App Review and when it goes on sale, and the App Store Connect link `submit` printed. Name anything that did not happen.
+
+## What only a person can do
+
+These have no API. They were all answered for 1.0.0 and carry over, so they come up only if Apple asks again or the app starts collecting something new:
+
+- **App Privacy.** Data collected: Other User Content, not linked to the person, not used for tracking, for App Functionality. That is a part somebody makes a public link for. Nothing else: the relay keeps no messages, keeps no push token, and the app has no analytics. It must match `ios/nurb/PrivacyInfo.xcprivacy` and `site/privacy.html`.
+- **Pricing and availability.** Free. Every country but mainland China, which asks new apps that use AI for a filing first. Apple silicon Macs and Vision Pro are off.
+- **App Review contact.** A person's name, phone and email, which stay out of this repository. `submit` copies them from the last version.
+- **With `--hold`**, pressing Release in App Store Connect after approval.
+
+Encryption needs nothing: the app declares `ITSAppUsesNonExemptEncryption` NO, because it only uses Apple's CryptoKit.
