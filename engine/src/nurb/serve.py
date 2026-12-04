@@ -877,6 +877,11 @@ def _all_parts(conn):
     return out
 
 
+def _fit_steps(run):
+    stepped = fit_tests.steps(run)
+    return {"name": stepped[0], "values": stepped[1]} if stepped else None
+
+
 def _project(conn, project_id, part=None):
     """Everything one page draws, in one read: the project, its parts with their last
     build, and the transcript. Name a part to read only that part's side of the chat."""
@@ -895,6 +900,8 @@ def _project(conn, project_id, part=None):
             "fit_export_id": fit_tests.export_id(
                 entry, db.latest_run(conn, entry["id"]), measurements, reads[entry["id"]]
             ) if fit_tests.is_coupon(entry) else None,
+            # A stepped fit test's printed values, which the page offers as "Which one fit?".
+            "fit_steps": _fit_steps(db.latest_run(conn, entry["id"])) if fit_tests.is_coupon(entry) else None,
             # Only the part page draws labels, so the library's read never measures them.
             # Against the geometry on screen, the same run the build's glb_url names.
             "labels": labels.placed(
@@ -991,6 +998,7 @@ def _system(conn, project_id):
         )
     reads = mcp_server._measurement_uses(rows, db.project_files_of(conn, project_id))
     names = {row["id"]: row["name"] for row in parts}
+    offers = fit_tests.printed_before(conn, project_id)
     return {
         "files": files,
         # What sibling parts say twice: the moment a system is waiting to be lifted.
@@ -1001,6 +1009,8 @@ def _system(conn, project_id):
                 "value_mm": float(m["value"]),
                 "how": m["how"],
                 "provisional": bool(m["provisional"]),
+                # What a fit test on this printer in this material turned the same start into.
+                "printed_before": offers.get(m["name"]),
                 "used_by": _rolled_up(
                     [names[part_id] for part_id, used in reads.items() if part_id in names and m["name"] in used], owner
                 ),
@@ -1598,6 +1608,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def confirm_fit(request):
         sent = await body_of(request)
         export_id = word(sent, "export_id", "choose the downloaded fit test")
+        value = sent.get("value_mm")
 
         def work(conn):
             part = _part_row(conn, request.path_params["part_id"])
@@ -1606,7 +1617,25 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 run = db.latest_run(conn, part["id"])
                 if not export_id or export_id != fit_tests.export_id(part, run, measurements, names):
                     raise _Refused(409, "Download the current fit test at its saved dimensions and print it before confirming.")
-                fit_tests.confirm(conn, part["project_id"], measurements, names)
+                stepped = fit_tests.steps(run)
+                guesses = {row["name"]: row["value"] for row in measurements if row["provisional"] and row["name"] in names}
+                chosen = None
+                # The steps are the question only while the stepped value is still a guess;
+                # once it is settled, the same print confirms whatever else it tests.
+                if stepped and stepped[0] in guesses:
+                    if value not in stepped[1] or isinstance(value, bool):
+                        raise _Refused(400, f"choose which step fit: {', '.join(f'{v:g}' for v in stepped[1])}")
+                    chosen = (stepped[0], float(value))
+                elif value is not None and not stepped:
+                    raise _Refused(400, "this fit test prints one size, so there is no step to choose")
+                printer_toml = db.get_project(conn, part["project_id"])["printer_toml"]
+                fit_tests.confirm(conn, part["project_id"], measurements, names, chosen, printer_toml)
+            if chosen and chosen[1] != guesses[chosen[0]]:
+                rows = list(db.parts_of(conn, part["project_id"]))
+                reads = mcp_server._measurement_uses(rows, db.project_files_of(conn, part["project_id"]))
+                engine_run.want_rebuild(
+                    [r["id"] for r in rows if r["kind"] == "part" and chosen[0] in reads.get(r["id"], [])], part["project_id"]
+                )
             return {"confirmed": True}
 
         return await acted(work)

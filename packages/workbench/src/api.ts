@@ -72,6 +72,8 @@ export interface Part {
   measures?: string[]
   /** The latest print export eligible to confirm this coupon's measurements. */
   fit_export_id?: string | null
+  /** A stepped fit test's printed values: the person picks the one that fit. */
+  fit_steps?: { name: string; values: number[] } | null
 }
 
 /** A part's public link. `current` is false once the part has built again since. */
@@ -524,7 +526,15 @@ export interface ProjectSystem {
   }[]
   /** What sibling parts build twice: a system waiting to be lifted. */
   repeats: { parts: string[]; statements: number; source: string }[]
-  measurements: { name: string; value_mm: number; how: string; provisional: boolean; used_by: string[] }[]
+  measurements: {
+    name: string
+    value_mm: number
+    how: string
+    provisional: boolean
+    used_by: string[]
+    /** What a fit test on this printer in this material turned the same start into, in another project. */
+    printed_before?: { value_mm: number; project: string; printer: string; material: string } | null
+  }[]
 }
 
 export async function getSystem(id: string): Promise<ProjectSystem> {
@@ -547,19 +557,20 @@ export async function setSetting(id: string, file: string, name: string, value: 
 }
 
 /** Correct a measurement's value; every part that reads it rebuilds. */
-export async function setMeasurement(id: string, name: string, valueMm: number): Promise<ProjectSystem> {
+export async function setMeasurement(id: string, name: string, valueMm: number, how?: string): Promise<ProjectSystem> {
   const url = `/api/projects/${encodeURIComponent(id)}/measurements/${encodeURIComponent(name)}`
   const res = await fetch(base + url, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ value_mm: valueMm }),
+    body: JSON.stringify(how ? { value_mm: valueMm, how } : { value_mm: valueMm }),
   })
   if (!res.ok) throw await refusal(res, `${url} answered ${res.status}`)
   return (await res.json()) as ProjectSystem
 }
 
-export function confirmFit(partId: string, exportId: string): Promise<{ confirmed: boolean }> {
-  return post(partUrl(partId, "confirm-fit"), { export_id: exportId })
+/** Confirm a printed fit test. A stepped one names the step that fit, by its value. */
+export function confirmFit(partId: string, exportId: string, valueMm?: number): Promise<{ confirmed: boolean }> {
+  return post(partUrl(partId, "confirm-fit"), valueMm === undefined ? { export_id: exportId } : { export_id: exportId, value_mm: valueMm })
 }
 
 /** Write a project out as a folder of part files (the 0.x layout) at `directory`,

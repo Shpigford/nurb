@@ -138,6 +138,8 @@ def _build_in_process(
         return result
 
     ctx, card_error = _context(root, path, profile, params)
+    # Read before anything rebuilds the shape: the steps ride on the part's own result.
+    fit_steps = getattr(shape, "_nurb_fit_steps", None)
 
     try:
         # Read before pieces.apply, which hands back a new Compound without the log.
@@ -171,6 +173,8 @@ def _build_in_process(
             stats["pieces"] = len(split)
         if polished:
             stats["polish"] = polished
+        if fit_steps:
+            stats["fit_steps"] = fit_steps
     except Exception as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"
         result["traceback"] = _user_traceback(exc, path)

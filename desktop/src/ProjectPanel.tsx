@@ -263,7 +263,7 @@ export default function ProjectPanel({
                     <MeasurementRow
                       key={m.name}
                       measurement={m}
-                      onValue={(value) => setMeasurement(projectId, m.name, value).then(settled).catch(fail)}
+                      onValue={(value, how) => setMeasurement(projectId, m.name, value, how).then(settled).catch(fail)}
                     />
                   ))}
                   {measurements.length > SHOWN_MEASUREMENTS ? (
@@ -316,7 +316,7 @@ function MeasurementRow({
   onValue,
 }: {
   measurement: ProjectSystem["measurements"][number];
-  onValue: (value: number) => void;
+  onValue: (value: number, how?: string) => void;
 }) {
   const [text, setText] = useState(String(measurement.value_mm));
   useEffect(() => setText(String(measurement.value_mm)), [measurement.value_mm]);
@@ -328,8 +328,9 @@ function MeasurementRow({
     }
     onValue(value);
   };
-  return (
-    <div className="flex h-[52px] items-center gap-3.5 border-b border-line-soft">
+  const before = measurement.provisional ? measurement.printed_before : null;
+  const row = (
+    <div className={`flex h-[52px] items-center gap-3.5 ${before ? "" : "border-b border-line-soft"}`}>
       <div className="flex min-w-0 flex-1 flex-col gap-[3px]">
         <span className="mono-id flex items-center gap-2 text-ink">
           {measurement.name}
@@ -362,6 +363,30 @@ function MeasurementRow({
         />
         <span className="mono-caption text-faint">mm</span>
       </label>
+    </div>
+  );
+  if (!before) return row;
+  // A clearance this printer already settled in this material, offered as the start, still provisional.
+  return (
+    <div className="flex flex-col border-b border-line-soft pb-2">
+      {row}
+      <div className="flex items-center gap-2 rounded-[4px] bg-raised px-2 py-1.5">
+        <span className="min-w-0 flex-1 text-xs leading-4 text-ink-soft">
+          {`${before.project} also started at ${measurement.value_mm}, and its fit test on this printer in ${before.material.toUpperCase()} settled on ${before.value_mm}.`}
+        </span>
+        <Button
+          size="sm"
+          title="Starts from that value. It stays a guess until this part's fit test is printed."
+          onClick={() =>
+            onValue(
+              before.value_mm,
+              `${before.value_mm} from the fit test in ${before.project}, same printer and material, not printed yet`,
+            )
+          }
+        >
+          {`Use ${before.value_mm}`}
+        </Button>
+      </div>
     </div>
   );
 }

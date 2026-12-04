@@ -80,17 +80,67 @@ export default function FitTest({
       )
     }
     const exportId = atSavedValues ? part.fit_export_id : null
-    const confirm = async () => {
+    const confirm = async (value?: number) => {
       if (!exportId) return
       setSaving(true)
       setError(null)
       try {
-        await confirmFit(part.id, exportId)
+        await confirmFit(part.id, exportId, value)
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e))
       } finally {
         setSaving(false)
       }
+    }
+    const back =
+      parent && onSelectPart ? (
+        <button
+          type="button"
+          onClick={() => onSelectPart(parent.name)}
+          className="mono-caption flex items-center gap-1 self-start text-muted transition-colors hover:text-ink"
+        >
+          <Icon name="chevron-left" />
+          Back to {title(parent)}
+        </button>
+      ) : null
+    const steps = part.fit_steps
+    if (steps && owed.includes(steps.name)) {
+      const [low, high] = [steps.values[0], steps.values[steps.values.length - 1]]
+      return (
+        <Card icon="ruler" heading="Which one fit?">
+          <p className="text-xs leading-4 text-muted">
+            {exportId
+              ? `Print the latest download and try each step on the real thing. Each is marked with its ${words(steps.name).toLowerCase()} in mm.`
+              : `Download an STL or 3MF at the saved dimensions, then print it and try each step on the real thing.`}
+          </p>
+          <div className="mt-1 flex gap-1.5">
+            {steps.values.map((value) => (
+              <Button
+                key={value}
+                size="sm"
+                className="min-w-0 flex-1 justify-center"
+                disabled={saving || !exportId}
+                title={`Record ${value} mm and mark the fit as printed`}
+                onClick={() => void confirm(value)}
+              >
+                {String(value)}
+              </Button>
+            ))}
+          </div>
+          {onAsk ? (
+            <div className="grid grid-cols-2 gap-1.5">
+              <Button size="sm" variant="ghost" title="Writes it in the chat for you to send" onClick={() => onAsk(allLoose(low))}>
+                All too loose
+              </Button>
+              <Button size="sm" variant="ghost" title="Writes it in the chat for you to send" onClick={() => onAsk(allTight(high))}>
+                All too tight
+              </Button>
+            </div>
+          ) : null}
+          {error ? <p className="text-xs leading-4 text-fail">{error}</p> : null}
+          {back}
+        </Card>
+      )
     }
     return (
       <Card icon="ruler" heading="Did it fit?">
@@ -115,16 +165,7 @@ export default function FitTest({
           ) : null}
         </div>
         {error ? <p className="text-xs leading-4 text-fail">{error}</p> : null}
-        {parent && onSelectPart ? (
-          <button
-            type="button"
-            onClick={() => onSelectPart(parent.name)}
-            className="mono-caption flex items-center gap-1 self-start text-muted transition-colors hover:text-ink"
-          >
-            <Icon name="chevron-left" />
-            Back to {title(parent)}
-          </button>
-        ) : null}
+        {back}
       </Card>
     )
   }
@@ -163,6 +204,8 @@ export default function FitTest({
 
 const LOOSE = "The fit test came out too loose. "
 const TIGHT = "The fit test came out too tight. "
+const allLoose = (low: number) => `Every step of the fit test was too loose, even ${low}. `
+const allTight = (high: number) => `Every step of the fit test was too tight, even ${high}. `
 const askFor = (testing: string) =>
   `Make a fit test for this part before I print it. It should test ${testing} and take a few minutes of filament.`
 

@@ -26,7 +26,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, db, edit, engine_run, labels, objects, plate, raster, spec as spec_module, variants
+from . import __version__, db, edit, engine_run, fit_tests, labels, objects, plate, raster, spec as spec_module, variants
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -1006,9 +1006,13 @@ def read_measurements(conn, args, base_url):
     project = _project(conn, args["project_id"])
     rows = list(db.parts_of(conn, project["id"]))
     uses = _measurement_uses(rows, db.project_files_of(conn, project["id"]))
+    offers = fit_tests.printed_before(conn, project["id"])
     return _ok(
         {
-            "measurements": [_measurement(row) for row in db.measurements_of(conn, project["id"])],
+            "measurements": [
+                {**_measurement(row), **({"printed_before": offers[row["name"]]} if row["name"] in offers else {})}
+                for row in db.measurements_of(conn, project["id"])
+            ],
             "waiting_for_the_person": [ask["name"] for _, ask, _ in _open_asks(conn, project["id"])],
             "parts": [
                 {"name": row["name"], "uses": uses[row["id"]]}

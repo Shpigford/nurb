@@ -481,7 +481,7 @@ def now():
 
 
 def measurement_names(source):
-    """Literal names read with `measured()`, in first-use order."""
+    """Literal names read with `measured()` or `fit_steps()`, in first-use order."""
     try:
         tree = ast.parse(source or "")
     except (SyntaxError, ValueError):
@@ -494,7 +494,7 @@ def measurement_names(source):
             for node in ast.walk(tree)
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
-            and node.func.id == "measured"
+            and node.func.id in ("measured", "fit_steps")
         ),
         key=lambda node: (node.lineno, node.col_offset),
     )

@@ -2304,6 +2304,83 @@ def test_a_fit_test_confirms_only_the_measurements_used_for_its_current_print_fi
     conn.close()
 
 
+def test_a_stepped_fit_test_records_the_step_that_fit_and_offers_it_to_the_next_project(tmp_path, monkeypatch):
+    import threading
+
+    from starlette.applications import Starlette
+    from starlette.testclient import TestClient
+
+    from nurb import db, engine_run, fit_tests, serve
+
+    monkeypatch.setenv("NURB_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    conn = db.connect(check_same_thread=False)
+    project_id = db.create_project(conn, "dock")
+    db.set_printer(conn, project_id, 'profile = "bambu_x1c"\nmaterial = "PETG"\n')
+    db.set_measurement(conn, project_id, "slot_fit", 0.2, "snug, fit table, not printed yet", provisional=True)
+    db.set_measurement(conn, project_id, "mic_width", 30.0, "guessed", provisional=True)
+    coupon = db.create_part(
+        conn, project_id, "dock_fit_test",
+        "from nurb import *\n@part\ndef dock_fit_test():\n"
+        "    w = measured(\"mic_width\")\n"
+        "    return Part() + [Pos(i * 12, 0, 0) * Box(10, w + c, 2) for i, c in enumerate(fit_steps(\"slot_fit\"))]\n",
+    )
+    reader = db.create_part(
+        conn, project_id, "dock", 'from nurb import *\n@part\ndef dock(c=measured("slot_fit")):\n    return Box(10, 10, 10 + c)\n',
+    )
+    while engine_run.take_rebuild():
+        pass
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    client = TestClient(Starlette(routes=[r for r in routes if "/api/" in getattr(r, "path", "")]))
+    confirm = f"/api/parts/{coupon}/confirm-fit"
+
+    def part():
+        return {p["name"]: p for p in client.get(f"/api/projects/{project_id}").json()["parts"]}["dock_fit_test"]
+
+    assert part()["measures"] == ["mic_width", "slot_fit"]
+    engine_run.run_build(conn, coupon)
+    assert part()["fit_steps"] == {"name": "slot_fit", "values": [0.1, 0.2, 0.3, 0.4, 0.5]}
+    assert client.post(f"/api/parts/{coupon}/export", json={"format": "stl"}).status_code == 200
+    printed = part()["fit_export_id"]
+    assert printed
+    assert client.post(confirm, json={"export_id": printed}).status_code == 400
+    assert client.post(confirm, json={"export_id": printed, "value_mm": 0.25}).status_code == 400
+    assert client.post(confirm, json={"export_id": printed, "value_mm": 0.4}).status_code == 200
+    rows = {m["name"]: m for m in client.get(f"/api/projects/{project_id}/system").json()["measurements"]}
+    assert (rows["slot_fit"]["value_mm"], rows["slot_fit"]["provisional"]) == (0.4, False)
+    assert rows["slot_fit"]["how"] == "snug, fit table, started at 0.2 on bambu_x1c in petg" + fit_tests.PROVENANCE
+    assert (rows["mic_width"]["value_mm"], rows["mic_width"]["provisional"]) == (30.0, False)
+    queued = {engine_run.take_rebuild(), engine_run.take_rebuild(), engine_run.take_rebuild()}
+    assert queued == {coupon, reader, None}
+
+    # The next project on the same printer and material starts from 0.2 too, and is offered 0.4.
+    later = db.create_project(conn, "amp mount")
+    db.set_printer(conn, later, 'profile = "bambu_x1c"\nmaterial = "petg"\n')
+    db.set_measurement(conn, later, "rail_fit", 0.2, "snug, fit table, not printed yet", provisional=True)
+    db.set_measurement(conn, later, "rail_gap", 0.3, "moving, fit table, not printed yet", provisional=True)
+    [offered, plain] = sorted(client.get(f"/api/projects/{later}/system").json()["measurements"], key=lambda m: m["name"])
+    assert offered["printed_before"] == {"value_mm": 0.4, "project": "Dock", "printer": "bambu_x1c", "material": "petg"}
+    assert plain["printed_before"] is None
+    # The machine is the one the fit was printed on, not whatever that project says now.
+    db.set_printer(conn, project_id, 'profile = "bambu_p1s"\n')
+    assert client.get(f"/api/projects/{later}/system").json()["measurements"][0]["printed_before"]["value_mm"] == 0.4
+    # Another material is another fit.
+    db.set_printer(conn, later, 'profile = "bambu_x1c"\nmaterial = "asa"\n')
+    assert all(m["printed_before"] is None for m in client.get(f"/api/projects/{later}/system").json()["measurements"])
+
+    # Once the stepped value is settled, a later guess the same print tests confirms plainly.
+    db.set_measurement(conn, project_id, "mic_width", 30.5, "corrected", provisional=True)
+    engine_run.run_build(conn, coupon)
+    assert client.post(f"/api/parts/{coupon}/export", json={"format": "stl"}).status_code == 200
+    again = part()["fit_export_id"]
+    assert client.post(confirm, json={"export_id": again}).status_code == 200
+    rows = {m["name"]: m for m in client.get(f"/api/projects/{project_id}/system").json()["measurements"]}
+    assert (rows["mic_width"]["provisional"], rows["slot_fit"]["value_mm"]) == (False, 0.4)
+    while engine_run.take_rebuild():
+        pass
+    conn.close()
+
+
 def test_measurement_metadata_edits_keep_units_and_validate_provenance(tmp_path, monkeypatch):
     import threading
 
