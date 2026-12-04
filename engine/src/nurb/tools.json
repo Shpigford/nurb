@@ -1169,7 +1169,7 @@
  {
   "name": "measure_object",
   "title": "Measure a spot on the object",
-  "description": "Say what one spot on a scanned object is: flat, with the way it faces, or round, with its diameter, its axis and whether it is a hole. Use it on the point the person taps on the object (\"On the drill at (x, y, z)\") before modelling a clamp, a bracket or a mount against that spot, and use the same point in the part as scanned(\"name\").fit(near=...). rms_mm is how far the scan sits from the fitted shape: a few tenths is a clean read, more means the spot is not one simple shape.",
+  "description": "Say what one spot on a scanned object is: flat, with the way it faces, or round, with its diameter, its axis and whether it is a hole. Use it on the point the person taps on the object (\"This spot on the object: x, y, z mm\") before modelling a clamp, a bracket or a mount against that spot. A tap is in the part's coordinates, where the part shows the object, so pass that part_name; in the part source the same read is .fit(near=...) on the object as the part placed it. rms_mm is how far the scan sits from the fitted shape: a few tenths is a clean read, more means the spot is not one simple shape.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -1195,12 +1195,17 @@
      },
      "minItems": 3,
      "maxItems": 3,
-     "description": "[x, y, z] in mm, on or near the object's surface, as it sits on the bed."
+     "description": "[x, y, z] in mm, on or near the object's surface: in the part's coordinates when part_name is given, else as the object was brought in."
     },
     "radius": {
      "type": "number",
      "exclusiveMinimum": 0,
      "description": "How far around the point to read, in mm. By default a twentieth of the object's size, between 4 and 25."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part that shows the object, when the point is a tap on it there."
     }
    }
   },

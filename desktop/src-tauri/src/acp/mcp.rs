@@ -140,6 +140,25 @@ pub(crate) async fn describe_mesh(serve: &ServeInfo, path: &str) -> Result<(Stri
     .map_err(|error| error.to_string())?
 }
 
+/// Keep an attached mesh with the project as the object its parts are made for.
+/// Returns the sentence that tells the agent its name and how a part reads it.
+pub(crate) async fn keep_object(serve: &ServeInfo, project_id: &str, path: &str) -> Result<String, String> {
+    let port = serve.port;
+    let route = format!("/api/projects/{project_id}/objects");
+    let request = serde_json::json!({ "path": path }).to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (status, body) = loopback_post(port, &route, &request, DESCRIBE_TIMEOUT)?;
+        let json: serde_json::Value =
+            serde_json::from_str(&body).map_err(|_| format!("the serve answered {status}: {body}"))?;
+        if !(200..300).contains(&status) {
+            return Err(json["error"].as_str().unwrap_or(body.trim()).to_string());
+        }
+        Ok(json["told"].as_str().unwrap_or_default().to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 /// The tool names the serve publishes, read at compile time so this list and
 /// the server's cannot drift.
 fn tool_names() -> &'static [String] {

@@ -198,6 +198,19 @@ def told(found):
     return line
 
 
+def matrix_of(values):
+    return np.array(values, dtype=float).reshape(4, 4)
+
+
+def placed(shape):
+    """Where each scan shown with the part sits in it: [{name, matrix}], for a build's stats."""
+    return [
+        {"name": item.name, "matrix": [round(float(v), 6) for v in item.matrix.ravel()]}
+        for item in getattr(shape, "_nurb_shown", None) or []
+        if isinstance(item, Scan)
+    ]
+
+
 def _mesh_from_bytes(data):
     import io
 
@@ -343,9 +356,12 @@ class Fitted:
 class Scan:
     """A scanned object in a part: its mesh in mm, and the three ways a part reads it."""
 
-    def __init__(self, name, mesh):
+    def __init__(self, name, mesh, matrix=None):
         self.name = name
         self.mesh = mesh
+        # Where the part put it, from where it was brought in: what a tap on the shown
+        # object needs to be read against the stored scan.
+        self.matrix = np.eye(4) if matrix is None else matrix
 
     def __repr__(self):
         x, y, z = self.mesh.extents
@@ -380,7 +396,14 @@ class Scan:
         moved = self.mesh.copy()
         moved.vertices.flags.writeable = True
         moved.apply_transform(matrix)
-        return Scan(self.name, moved)
+        return Scan(self.name, moved, matrix @ self.matrix)
+
+    def shown_at(self, matrix):
+        """The scan moved by a 4x4 matrix, as a part placed it."""
+        moved = self.mesh.copy()
+        moved.vertices.flags.writeable = True
+        moved.apply_transform(matrix)
+        return Scan(self.name, moved, matrix)
 
     def _samples(self):
         """Points spread evenly over the surface, each with its outward normal."""

@@ -394,7 +394,7 @@ moment to ask rather than to pick something plausible.
 
 **A photo is a shape, never a dimension.** It can identify the standard, that the siding is dutch lap, that the rail is 2020 extrusion, and the published profile carries the numbers from there. Pixels carry no millimetres, so a dimension read off a photo is a guess and gets marked like one.
 
-**A phone scan is reference geometry, not metrology.** Its error changes with the phone, capture mode, surface and technique, so no universal millimetre threshold makes it a caliper. nurb cannot read a scan file yet, so a number taken off one by the user is recorded with `how` naming the scan, and every scan-derived fit stays `provisional` until a fit test proves it against the real object.
+**A scan is reference geometry, not metrology.** Its error changes with the scanner, the surface and the technique: a dedicated scanner holds a few tenths, a phone a millimetre or so. Design around a scan with the clearances below, and never read a press fit or a snap off one: ask for that size with calipers.
 
 **A size measured with the phone's camera is good to about 2 mm.** The nurb app on a LiDAR iPhone can answer a size card from one photo, and that answer arrives saying so and is recorded as provisional. Use it as it is for the outside of a holder, a box or a cover, where a couple of millimetres of clearance absorbs it. For a press fit, a snap or anything that must not wobble, ask for that one size with calipers.
 
@@ -410,6 +410,33 @@ until somebody picks up a caliper.
 
 A measured value pays for itself across a family. Notch measured one bracket pitch and
 amortized it over sixteen parts.
+
+## Designing around a scanned object
+
+When the person brings in a scan, of a drill, a nailer, a bike handlebar, a game controller, the part is made for that thing: a holder, a wall mount, a cover, a clamp. The scan arrives with the turn as a picture and a size, already kept with the project under a name (get_project lists `objects`), in mm, sitting on the bed. It is never the part and never a solid to edit. A part reads it and builds around it:
+
+```python
+from nurb import *
+
+@part
+def drill_mount(depth=40.0, wall=4.0, fit: Literal["snug", "normal", "loose"] = "normal"):
+    drill = Pos(0, 0, wall) * scanned("drill")
+    pocket = extrude(drill.outline(along="-Z", fit=fit), amount=depth)
+    block = Box(drill.size.X + 2 * wall + 4, drill.size.Y + 2 * wall + 4, depth + wall, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    return show_with(block - pocket, drill)
+```
+
+**Four reads, and nothing else.** `scanned("name")` is the object; move it like a shape, `Pos(...) * Rot(...) * scanned("drill")`, so it sits where the part holds it. `.outline(along, fit)` is what it covers seen the way it goes in, grown by the fit, as a face at its leading end facing back, so `extrude(outline, amount=...)` is a pocket for a holder, a stand or a drawer insert. `.envelope(along, fit, step)` is the space it takes going in, built in layers, for a cover, a case or a sleeve to subtract; each layer holds everything that passes through it, so the object slides in along `along` without catching. `.fit(near=point)` says whether one spot is flat or round, with its diameter, axis and whether it is a hole, for a clamp around a handlebar or a bracket against a face; build from `.plane`, `.axis` and `.diameter`. `.size` and `.bounding_box()` give the overall numbers.
+
+**`along` is the way the object moves to go in.** "-Z" drops it in from above, which is a desk holder. A wall mount is the object turned so its back faces the wall and dropped in from above, or slid in sideways along "-X"; decide which with the person before modelling, because it decides the whole shape. When it is unclear which side goes against the wall, ask them to tap that side of the object and turn the scan so that side faces where the wall is.
+
+**The fit is a word the person can change.** Declare it as `fit: Literal["snug", "normal", "loose"] = "normal"` and pass it to `outline` and `envelope`, so the viewer shows it as a picker. Snug, normal and loose are 0.3, 0.6 and 1.0 mm, set for a scan's error; a number of mm works too when the person asks for one. Never invent a parameter called clearance or tolerance for the person to tune: the word is the control.
+
+**Show the object, always.** Return `show_with(part, drill)` with the object exactly where the part holds it. The person sees it see-through beside the part, and the `object` rule reports where the part cuts into it, in mm and where. A cut is a pocket placed wrong or too small; fix the placement before growing the fit.
+
+**A tap names a spot on the object.** "This spot on the object: x, y, z mm" is the person pointing at the scan where the part shows it. Read it with `measure_object` and that part's name before modelling against it, and in the source read the same spot with `.fit(near=(x, y, z))` on the object as the part placed it, so the read stays in the code and rebuilds with it.
+
+**No fit test unless they ask.** Reading a scan is not a measurement and puts no "Fit not tested" card up. Offer a fit test only when the person asks for one or after a print did not fit, and then make it a thin slice of the part where it meets the object.
 
 ## Assemblies
 

@@ -187,6 +187,12 @@ def test_a_part_reads_its_object_by_name_and_shows_it(conn, tmp_path):
 
     spot = payload(call(conn, "measure_object", {"project_id": project_id, "object": "drill", "point": [0, 20, 90]}))
     assert spot["kind"] == "round" and spot["diameter_mm"] == pytest.approx(40, abs=0.2)
+    # A tap where the part shows it, 4 mm up, reads the same spot with its axis moved too.
+    tapped = payload(
+        call(conn, "measure_object", {"project_id": project_id, "object": "drill", "point": [0, 20, 94], "part_name": "holder"})
+    )
+    assert tapped["diameter_mm"] == pytest.approx(40, abs=0.2)
+    assert tapped["center"][2] == pytest.approx(94, abs=0.2)
 
 
 def test_a_part_that_cuts_into_its_object_fails_where_it_does(conn, tmp_path):
@@ -220,3 +226,19 @@ def test_bringing_in_a_new_scan_rebuilds_the_parts_that_read_it(conn, tmp_path, 
     monkeypatch.setattr(engine_run, "want_rebuild", lambda ids, project: queued.extend(ids))
     payload(call(conn, "add_object", {"project_id": project_id, "path": str(scanned)}))
     assert queued == [part_id(conn, project_id, "holder")]
+
+
+def test_the_doctrine_example_builds_clean_around_its_object(conn, tmp_path):
+    """The part the doctrine shows for a scanned object is a real part, not prose."""
+    from importlib.resources import files
+
+    doctrine = files("nurb").joinpath("doctrine.md").read_text()
+    section = doctrine[doctrine.index("## Designing around a scanned object") :]
+    source = section[section.index("```python\n") + 10 : section.index("```\n", section.index("```python"))]
+    project_id = db.create_project(conn, "drill mount")
+    scanned = tmp_path / "drill.stl"
+    drill().export(scanned)
+    payload(call(conn, "add_object", {"project_id": project_id, "path": str(scanned)}))
+    built = payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "drill_mount", "source": source}))
+    assert built["status"] == "ok", built
+    assert not [f for f in built["findings"] if f["severity"] == "fail"], built["findings"]

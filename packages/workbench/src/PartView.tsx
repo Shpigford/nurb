@@ -625,7 +625,9 @@ export default function PartView({
     return () => window.removeEventListener("keydown", onKey)
   }, [])
   const onPick = useCallback(
-    ({ point, normal }: { point: [number, number, number]; normal: [number, number, number] }) => {
+    ({ point, normal, on }: { point: [number, number, number]; normal: [number, number, number]; on: "part" | "object" }) => {
+      // A label names a place on the part; the object beside it is not the part.
+      if (labelling && on === "object") return
       if (labelling) {
         setLabelling(false)
         if (moving && part) {
@@ -638,7 +640,7 @@ export default function PartView({
       }
       setPointing(false)
       setChatHidden(false)
-      onPointAt?.(spotText(point, normal))
+      onPointAt?.(spotText(point, normal, on))
     },
     [labelling, moving, part, onPointAt, setChatHidden]
   )

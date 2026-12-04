@@ -74,7 +74,8 @@ export interface ViewerIslandProps {
   /** Called when the user clicks a finding's glow (index) or empty space (null). */
   onHighlight?: (index: number | null) => void
   /** While set, a click on the part reports that spot instead, in the part's own mm. */
-  onPick?: ((pick: { point: Vec3; normal: Vec3 }) => void) | null
+  /** `on` says whether the spot is on the part or on the object shown beside it. */
+  onPick?: ((pick: { point: Vec3; normal: Vec3; on: "part" | "object" }) => void) | null
   /** Printer bed [width, depth] in mm; null hides the plate. */
   bed?: [number, number] | null
   /** Print-up axis of the part's coordinates. Default [0,0,1]. */
@@ -1018,16 +1019,17 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const ray = new Raycaster()
         ray.setFromCamera(ndc, h.camera)
         if (pick) {
-          // The part's own meshes, never the scenery around it. Their vertices are the
-          // GLB's, so the local hit point is the part's coordinates in mm.
-          const meshes = (h.part?.children ?? []).filter((o) => (o as Mesh).isMesh && o.name !== "context")
-          const spot = ray
-            .intersectObjects(meshes, false)
-            .find((i) => !h.cutting || h.plane.distanceToPoint(i.point) >= 0)
+          // The part first, then the object shown beside it: a click that misses the part
+          // can still mean the drill it holds. Their vertices are the GLB's, so the local
+          // hit point is in the part's coordinates in mm.
+          const meshes = (h.part?.children ?? []).filter((o) => (o as Mesh).isMesh)
+          const visible = (i: { point: Vector3 }) => !h.cutting || h.plane.distanceToPoint(i.point) >= 0
+          const onPart = ray.intersectObjects(meshes.filter((o) => o.name !== "context"), false).find(visible)
+          const spot = onPart ?? ray.intersectObjects(meshes.filter((o) => o.name === "context" && o.visible), false).find(visible)
           if (spot?.face) {
             const at = spot.object.worldToLocal(spot.point.clone())
             const n = spot.face.normal
-            pick({ point: [at.x, at.y, at.z], normal: [n.x, n.y, n.z] })
+            pick({ point: [at.x, at.y, at.z], normal: [n.x, n.y, n.z], on: onPart ? "part" : "object" })
           }
           return
         }

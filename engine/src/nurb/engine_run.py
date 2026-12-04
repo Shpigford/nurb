@@ -150,6 +150,11 @@ def _build_in_process(
         pose = getattr(shape, "_nurb_pose", None)
         if pose is not None:
             stats["pose"] = pose
+        from .objects import placed
+
+        shown = placed(shape)
+        if shown:
+            stats["objects"] = shown
     except Exception as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"
         result["traceback"] = _user_traceback(exc, path)

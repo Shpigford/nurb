@@ -410,6 +410,15 @@ def measure_object(conn, args, base_url):
         have = ", ".join(o["name"] for o in objects.listed(conn, project["id"])) or "none"
         raise Refused(f"no object called {args['object']} in this project. It has: {have}")
     scan = objects.Scan(args["object"], objects._mesh_from_bytes(bytes(row["content"])))
+    if args.get("part_name"):
+        # The person tapped the object where the part shows it, which may be moved.
+        part = _part(conn, project["id"], args["part_name"])
+        run = db.latest_ok_run(conn, part["id"]) if part else None
+        stats = json.loads(run["stats"]) if run and run["stats"] else {}
+        shown = next((o for o in stats.get("objects", []) if o["name"] == args["object"]), None)
+        if shown is None:
+            raise Refused(f"{args['part_name']} does not show {args['object']}; leave out part_name to read the object as it was brought in")
+        scan = scan.shown_at(objects.matrix_of(shown["matrix"]))
     try:
         fitted = scan.fit(args["point"], args.get("radius"))
     except objects.ObjectError as exc:
