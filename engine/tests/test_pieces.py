@@ -23,8 +23,9 @@ def test_the_fewest_pieces_that_fit():
     assert pieces.counts((200, 200), (256, 256, 256)) == (1, 1)
     assert pieces.counts((360, 60), (256, 256, 256)) == (2, 1)
     assert pieces.counts((600, 300), (256, 256, 256)) == (3, 2)
-    # Turned a quarter on the bed, a 300 x 200 piece fits a 320 x 220 bed's long side.
-    assert pieces.counts((200, 300), (330, 230, 250)) == (1, 1)
+    # As it lies, never turned: a download lays pieces out unturned, so on a 250 x 210
+    # bed a 180 x 460 part is three pieces, not two that only fit sideways.
+    assert pieces.counts((180, 460), (250, 210, 220)) == (1, 3)
     with pytest.raises(ValueError, match="more than 64 pieces"):
         pieces.counts((5000, 5000), (256, 256, 256))
 
@@ -64,3 +65,11 @@ def test_a_part_that_fits_stays_whole(tmp_path):
     (tmp_path / "parts" / "rail.py").write_text(LONG.replace("length=360.0", "length=200.0"))
     result = engine_run._build_in_process(tmp_path, "rail")
     assert result["error"] is None and "pieces" not in result["stats"]
+
+
+def test_a_part_with_colors_says_it_cannot_split_rather_than_losing_them(tmp_path):
+    (tmp_path / "parts").mkdir()
+    colored = LONG.replace("return split_for_bed(rail)", 'return split_for_bed(add_color(rail, "#d8ceb6"))')
+    (tmp_path / "parts" / "rail.py").write_text(colored)
+    result = engine_run._build_in_process(tmp_path, "rail")
+    assert result["error"] and "cannot keep colors or lettering" in result["error"]

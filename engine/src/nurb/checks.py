@@ -155,8 +155,9 @@ def run(shape, ctx=None, only=None, stop=None):
         # A part cut for the bed prints as its pieces, so each is judged as its own
         # print, and the whole once against what it is made for.
         found = []
-        for i, piece in enumerate(split, 1):
-            for f in run(piece, ctx, [r for r in (only or RULES) if r != "object"], stop):
+        per_piece = [r for r in (only or RULES) if r != "object"]
+        for i, piece in enumerate(split if per_piece else [], 1):
+            for f in run(piece, ctx, per_piece, stop):
                 found.append(replace(f, message=f"piece {i}: {f.message}", plain=f"piece {i}: {f.said}"))
         shown = getattr(shape, "_nurb_shown", None)
         if shown and (not only or "object" in only):

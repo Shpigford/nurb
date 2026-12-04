@@ -128,15 +128,19 @@ def read(source, filename=None, units=None, name=None):
 GENERIC = {"scan", "object", "model", "mesh", "untitled", "export", "object_3d_scan"}
 
 
-def free_name(conn, project_id, name):
-    """`name`, or for a generic one already taken, the next `name_2`, `name_3`."""
+def free_name(conn, project_id, name, mesh=None):
+    """`name`, or for a generic one already taken, the next `name_2`, `name_3`. The same
+    scan sent again (a turn retried) keeps the name it already has, not a second copy."""
     from . import db
 
     if name not in GENERIC:
         return name
-    taken = {row["path"] for row in db.project_files_of(conn, project_id)}
+    taken = {row["path"]: bytes(row["content"]) for row in db.project_files_of(conn, project_id)}
+    same = mesh.export(file_type="stl") if mesh is not None else None
     candidate, n = name, 1
     while path_for(candidate) in taken:
+        if same is not None and taken[path_for(candidate)] == same:
+            return candidate
         n += 1
         candidate = f"{name}_{n}"
     return candidate
@@ -163,7 +167,7 @@ def store(conn, project_id, source, filename=None, units=None, name=None):
     named = name
     name, mesh, found = read(source, filename, units, name)
     if not named:
-        name = found["name"] = free_name(conn, project_id, name)
+        name = found["name"] = free_name(conn, project_id, name, mesh)
     keep(conn, project_id, name, mesh)
     return found
 
@@ -200,8 +204,15 @@ def listed(conn, project_id):
 
 
 def _stl_corners(data):
-    """A binary STL's corners, read straight off the bytes: a listing should not parse a scan."""
+    """A binary STL's corners, read straight off the bytes: a listing should not parse a scan.
+    Anything else under objects/ (a text STL from an imported folder) is parsed instead."""
     count = int(np.frombuffer(data, dtype="<u4", count=1, offset=80)[0]) if len(data) >= 84 else 0
+    if len(data) != 84 + 50 * count:
+        try:
+            mesh = _mesh_from_bytes(data)
+            return np.asarray(mesh.vertices, dtype=np.float64), len(mesh.faces)
+        except Exception:
+            return np.zeros((0, 3)), 0
     record = np.dtype([("normal", "<f4", 3), ("corners", "<f4", (3, 3)), ("attribute", "<u2")])
     rows = np.frombuffer(data, dtype=record, count=count, offset=84)
     return rows["corners"].reshape(-1, 3).astype(np.float64), count
@@ -864,6 +875,20 @@ BLOCKS = 0.5
 SAMPLES = 2000
 
 
+def _winding(points, mesh, chunk=200):
+    """The generalised winding number of a closed mesh around each point: 1 inside, 0 out."""
+    triangles = np.asarray(mesh.triangles)
+    out = np.empty(len(points))
+    for start in range(0, len(points), chunk):
+        rel = triangles[None, :, :, :] - points[start : start + chunk, None, None, :]
+        a, b, c = rel[:, :, 0], rel[:, :, 1], rel[:, :, 2]
+        la, lb, lc = (np.linalg.norm(v, axis=2) for v in (a, b, c))
+        num = np.einsum("pti,pti->pt", a, np.cross(b, c))
+        den = la * lb * lc + (a * b).sum(2) * lc + (b * c).sum(2) * la + (c * a).sum(2) * lb
+        out[start : start + chunk] = np.arctan2(num, den).sum(axis=1) / (2 * np.pi)
+    return out
+
+
 def interference(shape, shown):
     """Where the part cuts into what `show_with` put beside it, as findings.
 
@@ -890,8 +915,13 @@ def interference(shape, shown):
         points = points[near]
         if not len(points):
             continue
-        depth, closest, normal = compare.nearest(points, part)
-        within = ((points - closest) * normal).sum(axis=1) < 0
+        depth, _, _ = compare.nearest(points, part)
+        # Inside or out by winding number, never by the nearest face's normal: at an
+        # edge sharper than square, like the lip of a slot that holds the object, the
+        # nearest face is as often the wrong one and space reads as material.
+        deep = depth > CUTS_INTO
+        within = np.zeros(len(points), dtype=bool)
+        within[deep] = _winding(points[deep], part) > 0.5
         depth = np.where(within, depth, 0.0)
         worst = int(depth.argmax())
         deep = float(depth[worst])

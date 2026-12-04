@@ -270,7 +270,10 @@ def test_a_second_scan_with_a_generic_name_goes_beside_the_first(conn, tmp_path)
     scanned = tmp_path / "scan.stl"
     drill().export(scanned)
     first = payload(call(conn, "add_object", {"project_id": project_id, "path": str(scanned)}))
-    second = payload(call(conn, "add_object", {"project_id": project_id, "path": str(scanned)}))
+    other = tmp_path / "other" / "scan.stl"
+    other.parent.mkdir()
+    trimesh.creation.box(extents=[40, 30, 20]).export(other)
+    second = payload(call(conn, "add_object", {"project_id": project_id, "path": str(other)}))
     assert (first["name"], second["name"]) == ("scan", "scan_2")
     # A named file brought in again is the same object, replaced.
     named = tmp_path / "drill.stl"
@@ -302,3 +305,51 @@ def holder(wall=4.0, depth=30.0):
     built = payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "holder", "source": source}))
     assert built["status"] == "ok", built
     assert not [f for f in built["findings"] if f["rule"] in ("concave_cosmetic", "sliver", "object")], built["findings"]
+
+
+def test_a_lip_that_holds_the_object_is_not_read_as_cutting_into_it():
+    """A dovetail slot's 45 degree lip: the nearest face's normal points the wrong way at
+    that edge, and a rod clear of every wall must still read clear."""
+    from build123d import Plane, Polygon
+
+    block = Box(80, 30, 40, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    slot = Plane.XZ * Polygon((-15, 40.01), (15, 40.01), (25, 20), (-25, 20), align=None)
+    holder = block - extrude(slot, 20, both=True)
+    rod = trimesh.creation.cylinder(radius=3, height=28)
+    rod.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [1, 0, 0]))
+    rod.apply_translation((10, 0, 33))
+    assert objects.interference(holder, [Scan("rod", rod)]) == []
+    rod.apply_translation((0, 0, -12))  # now through the slot's floor
+    assert objects.interference(holder, [Scan("rod", rod)])[0].severity == "fail"
+
+
+def test_a_text_stl_left_in_objects_does_not_break_the_listing(conn, tmp_path):
+    project_id = db.create_project(conn, "imported")
+    text = trimesh.creation.box(extents=[10, 20, 30]).export(file_type="stl_ascii")
+    db.set_project_file(conn, project_id, "objects/block.stl", text.encode() if isinstance(text, str) else text)
+    assert objects.listed(conn, project_id)[0]["size_mm"] == [10.0, 20.0, 30.0]
+
+
+def test_the_same_phone_scan_sent_twice_is_kept_once(conn, tmp_path):
+    project_id = db.create_project(conn, "retried")
+    scanned = tmp_path / "scan.stl"
+    drill().export(scanned)
+    first = payload(call(conn, "add_object", {"project_id": project_id, "path": str(scanned)}))
+    again = payload(call(conn, "add_object", {"project_id": project_id, "path": str(scanned)}))
+    assert first["name"] == again["name"] == "scan"
+
+
+def test_sharing_a_part_carries_only_the_scans_it_reads(conn, tmp_path):
+    """A scan is the person's own object: a shared link must not publish one the part never uses."""
+    from nurb import share
+
+    project_id = db.create_project(conn, "two parts", folder=True)
+    for name in ("drill", "saw"):
+        path = tmp_path / f"{name}.stl"
+        drill().export(path)
+        payload(call(conn, "add_object", {"project_id": project_id, "path": str(path)}))
+    payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "holder", "source": HOLDER}))
+    row = next(r for r in db.parts_of(conn, project_id) if r["name"] == "holder")
+    run = db.latest_ok_run(conn, row["id"])
+    paths = [f["path"] for f in share.bundle(conn, row, run, {})["files"]]
+    assert "objects/drill.stl" in paths and "objects/saw.stl" not in paths

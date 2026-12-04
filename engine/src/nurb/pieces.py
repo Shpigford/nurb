@@ -51,6 +51,14 @@ def apply(shape, bed):
     asked = getattr(shape, "_nurb_split", None)
     if asked is None:
         return shape
+    from .color import bodies
+    from .text import lettering
+
+    if bodies(shape) is not None or lettering(shape) is not None:
+        raise ValueError(
+            "split_for_bed cannot keep colors or lettering yet, and a cut would print them in "
+            "one filament: leave out add_color and add_text on a part that splits, or make it fit the bed"
+        )
     shown = getattr(shape, "_nurb_shown", None)
     pieces = cut(shape, bed, pins=asked["pins"])
     if len(pieces) < 2:
@@ -64,12 +72,13 @@ def apply(shape, bed):
 
 def counts(size, bed):
     """How many pieces across X and Y: the fewest, with every piece inside the bed's
-    usable area, trying the part turned a quarter on the bed too."""
+    usable area as it lies. Not turned: the download lays pieces out unturned, so a
+    piece that only fits turned would hang off a rectangular bed."""
     usable = [max(1.0, b - 2 * MARGIN) for b in bed[:2]]
     best = None
     for nx, ny in itertools.product(range(1, 9), repeat=2):
         cell = (size[0] / nx, size[1] / ny)
-        fits = (cell[0] <= usable[0] and cell[1] <= usable[1]) or (cell[0] <= usable[1] and cell[1] <= usable[0])
+        fits = cell[0] <= usable[0] and cell[1] <= usable[1]
         if fits and (best is None or nx * ny < best[0] * best[1] or (nx * ny == best[0] * best[1] and max(nx, ny) < max(best))):
             best = (nx, ny)
     if best is None:
