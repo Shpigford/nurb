@@ -501,22 +501,23 @@ class Scan:
             mask = grid.draw(faces[inside])
             swept = mask if swept is None else (swept | mask)
             area = int(swept.sum())
-            if slabs and area <= slabs[-1][3] * (1 + GROWS):
+            # A slab thinner than THINNEST would give its walls faces too narrow to
+            # tell from a chamfer in an inside corner, so it takes the next layer too.
+            if slabs and (area <= slabs[-1][3] * (1 + GROWS) or slabs[-1][1] - slabs[-1][2] < THINNEST):
                 slabs[-1][0] = swept.copy()
                 slabs[-1][2] = bottom
                 continue
             slabs.append([swept.copy(), top, bottom, area])
         solids = []
         for i, (mask, top, bottom, _) in enumerate(slabs):
-            loops = grid.loops(mask, clearance, straighten=STRAIGHTEN_LAYERS)
+            loops = grid.loops(mask, clearance, straighten=STRAIGHTEN)
             if not loops:
                 continue
             # The leading layer reaches past the object's end by the fit.
             start = top + (clearance if i == 0 else 0.0)
             # Layers overlap a hair, so the union fuses instead of meeting face to face.
             end = bottom - (0.01 if i < len(slabs) - 1 else 0.0)
-            # Polygons, not splines: OCCT unions stacked spline prisms slowly and
-            # sometimes drops one, and a cover's inside is never looked at.
+            # Polygons: OCCT cuts with stacked spline prisms slowly or not at all.
             face = _faces(loops, d * start, u, v, -d, smooth=False)
             solids.append(extrude(face, amount=start - end))
         if not solids:
@@ -706,7 +707,9 @@ class _Grid:
         outside = ndimage.distance_transform_edt(~filled)
         inside = ndimage.distance_transform_edt(filled)
         field = (outside - inside) * self.cell
-        segments = _contour(field, clearance)
+        # Straightened, the edge is traced that much wider first, so the straight
+        # lines that cut its curves never cut inside the fit.
+        segments = _contour(field, clearance + (straighten or 0.0))
         if not len(segments):
             return []
         chains = scan._chains(segments)
@@ -719,16 +722,16 @@ class _Grid:
             if len(points) < 3 or _area(points) * self.cell**2 < 1.0:
                 continue
             xy = np.column_stack([self.x0 + points[:, 0] * self.cell, self.y0 + points[:, 1] * self.cell])
-            xy = _resampled(xy, straighten or SPACING)
+            if straighten:
+                xy = _squared(scan._simplify(np.vstack([xy, xy[:1]]), straighten)[:-1])
+            else:
+                xy = _resampled(xy, SPACING)
             out.append(xy)
         return out
 
 
 # How far apart the points an outline's spline runs through sit, in mm.
 SPACING = 1.0
-# An envelope's layers are unioned, and the union's cost grows with their poles; a
-# cover's inside is never seen, so its layers take a coarser line.
-STRAIGHTEN_LAYERS = 2.0
 
 
 def _resampled(loop, spacing):
@@ -741,6 +744,71 @@ def _resampled(loop, spacing):
     return np.column_stack([np.interp(at, along, closed[:, 0]), np.interp(at, along, closed[:, 1])])
 # How much a layer may grow the slab it joins, as a fraction of that slab's area.
 GROWS = 0.03
+# An envelope's layers are polygons, straightened this far outside the traced edge: a
+# straight side is one face, and no face is narrow enough to read as a chamfer.
+STRAIGHTEN = 0.3
+# The thinnest an envelope's slab may be, in mm.
+THINNEST = 4.0
+
+
+# An envelope's edge shorter than this is a corner, squared off.
+SHORTEST = 2.5
+# How far squaring a corner may move it out, in mm.
+SQUARED = 0.6
+
+
+def _squared(loop):
+    """A polygon with each short edge at an outside corner replaced by its neighbours
+    run on until they meet.
+
+    A wall face a millimetre wide between two inside corners of the part is exactly
+    what a polish chamfer laid in the wrong place looks like, and the checks say so.
+    Running the neighbours on only ever moves an outside corner further out, so the
+    space stays around the object; a corner that would move more than SQUARED, or one
+    that turns inward, keeps its short edge.
+    """
+    points = [np.asarray(p, dtype=float) for p in loop]
+    if len(points) < 5:
+        return np.asarray(points)
+    turn = np.sign(_signed_area(np.asarray(points)))
+    changed = True
+    while changed and len(points) >= 5:
+        changed = False
+        for i in range(len(points)):
+            a, b = points[i], points[(i + 1) % len(points)]
+            if np.linalg.norm(b - a) >= SHORTEST:
+                continue
+            before, after = points[i - 1], points[(i + 2) % len(points)]
+            # Both ends of the short edge must turn the way the loop does: an outside corner.
+            if _cross(a - before, b - a) * turn <= 0 or _cross(b - a, after - b) * turn <= 0:
+                continue
+            meet = _meet(before, a, b, after)
+            if meet is None or abs(_cross(b - a, meet - a)) / np.linalg.norm(b - a) > SQUARED:
+                continue
+            points[i] = meet
+            del points[(i + 1) % len(points)]
+            changed = True
+            break
+    return np.asarray(points)
+
+
+def _cross(p, q):
+    return float(p[0] * q[1] - p[1] * q[0])
+
+
+def _meet(p1, p2, q1, q2):
+    """Where the line through p1, p2 meets the line through q1, q2, or None if parallel."""
+    d1, d2 = p2 - p1, q2 - q1
+    det = _cross(d1, d2)
+    if abs(det) < 1e-9:
+        return None
+    t = _cross(q1 - p1, d2) / det
+    return p1 + t * d1
+
+
+def _signed_area(points):
+    x, y = points[:, 0], points[:, 1]
+    return float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) / 2
 
 
 def _area(points):

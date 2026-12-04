@@ -105,12 +105,13 @@ def test_envelope_carries_what_passes_through_each_layer():
     assert box.min.Z == pytest.approx(-0.5, abs=0.01)
     assert box.max.Z == pytest.approx(110, abs=0.01)
     # A thin slice near the bottom is the handle grown by the fit, not the barrel.
+    # Its straight sides sit up to a few tenths outside the fit, never inside it.
     bottom = space & Pos(0, 0, 10) * Box(300, 300, 1)
     size = bottom.bounding_box().size
-    assert (size.X, size.Y) == pytest.approx((31, 26), abs=0.3)
+    assert 31 <= size.X <= 31 + 2 * objects.STRAIGHTEN + 0.1 and 26 <= size.Y <= 26 + 2 * objects.STRAIGHTEN + 0.1
     # Near the top it is the whole barrel.
     top = space & Pos(0, 0, 105) * Box(300, 300, 1)
-    assert top.bounding_box().size.X == pytest.approx(121, abs=0.3)
+    assert 121 <= top.bounding_box().size.X <= 121 + 2 * objects.STRAIGHTEN + 0.1
 
 
 def test_fit_reads_flat_round_and_holes():
@@ -278,3 +279,26 @@ def test_a_second_scan_with_a_generic_name_goes_beside_the_first(conn, tmp_path)
     again = payload(call(conn, "add_object", {"project_id": project_id, "path": str(named)}))
     assert again["name"] == "drill"
     assert [o["name"] for o in payload(call(conn, "get_project", {"project_id": project_id}))["objects"]] == ["drill", "scan", "scan_2"]
+
+
+def test_a_holder_cut_from_an_envelope_has_no_strips_that_read_as_chamfers(conn, tmp_path):
+    """A traced edge is noisy and its corners are tight; the envelope's walls must not
+    come out as millimetre-wide faces the checks call polish in an inside corner."""
+    project_id = db.create_project(conn, "drill holder")
+    scanned = tmp_path / "drill.stl"
+    mesh = drill()
+    mesh.vertices += np.random.default_rng(2).normal(0, 0.2, mesh.vertices.shape)
+    mesh.export(scanned)
+    payload(call(conn, "add_object", {"project_id": project_id, "path": str(scanned)}))
+    source = """from nurb import *
+
+
+@part
+def holder(wall=4.0, depth=30.0):
+    drill = Pos(0, 0, wall) * scanned("drill")
+    base = Box(50, 40, depth + wall, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    return show_with(base - drill.envelope(along="-Z"), drill)
+"""
+    built = payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "holder", "source": source}))
+    assert built["status"] == "ok", built
+    assert not [f for f in built["findings"] if f["rule"] in ("concave_cosmetic", "sliver", "object")], built["findings"]
