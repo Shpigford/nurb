@@ -21,6 +21,7 @@ use agent_client_protocol::schema::v1::{
     HttpHeader, McpCapabilities, McpServer, McpServerHttp, SessionUpdate, ToolCallStatus,
 };
 
+use crate::agents::AgentKind;
 use crate::supervisor::ServeInfo;
 
 /// The name the entry carries, and the prefix a tool call wears once a model
@@ -31,10 +32,16 @@ pub(crate) const SERVER: &str = "nurb";
 /// answer means something is wrong rather than something is far away.
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Whether the agent takes an http MCP server. Antigravity does but stopped
+/// saying so in 1.5.24, so it is taken at its word only when the word is yes.
+pub(crate) fn speaks_http(kind: AgentKind, caps: &McpCapabilities) -> bool {
+    caps.http || kind == AgentKind::Antigravity
+}
+
 /// The MCP entry for one session, or nothing when the agent cannot speak
 /// http. The serve publishes its tools over http alone.
-pub(crate) fn nurb_mcp_server(caps: &McpCapabilities, serve: &ServeInfo) -> Option<McpServer> {
-    if !caps.http {
+pub(crate) fn nurb_mcp_server(kind: AgentKind, caps: &McpCapabilities, serve: &ServeInfo) -> Option<McpServer> {
+    if !speaks_http(kind, caps) {
         return None;
     }
     let mut http = McpServerHttp::new(SERVER, format!("{}/mcp", serve.url.trim_end_matches('/')));
@@ -153,15 +160,16 @@ fn tool_names() -> &'static [String] {
 /// `nurb/run_build`), and some pass the name through untouched, so the
 /// namespace is peeled off a separator at a time.
 pub(crate) fn nurb_tool(title: &str) -> Option<String> {
-    let mut rest = title;
-    for host in ["mcp__", "mcp.", "mcp:"] {
+    // Antigravity titles a call "Run mcp_nurb_list_projects".
+    let mut rest = title.strip_prefix("Run ").unwrap_or(title);
+    for host in ["mcp__", "mcp.", "mcp:", "mcp_"] {
         if let Some(without) = rest.strip_prefix(host) {
             rest = without;
             break;
         }
     }
     let rest = rest.strip_prefix(SERVER).unwrap_or(rest);
-    for separator in ["__", "/", ".", ":"] {
+    for separator in ["__", "/", ".", ":", "_"] {
         if let Some(tool) = rest.strip_prefix(separator) {
             if !tool.is_empty() {
                 return Some(tool.to_string());
@@ -475,7 +483,7 @@ mod tests {
 
     #[test]
     fn an_http_agent_gets_the_serve_endpoint_with_its_token() {
-        let entry = nurb_mcp_server(&caps(true), &serve());
+        let entry = nurb_mcp_server(AgentKind::Codex, &caps(true), &serve());
 
         assert_eq!(
             serde_json::to_value(entry.unwrap()).unwrap(),
@@ -492,7 +500,8 @@ mod tests {
     /// rather than carrying a transport the serve does not speak.
     #[test]
     fn an_agent_without_http_gets_no_server() {
-        assert!(nurb_mcp_server(&caps(false), &serve()).is_none());
+        assert!(nurb_mcp_server(AgentKind::Codex, &caps(false), &serve()).is_none());
+        assert!(nurb_mcp_server(AgentKind::Antigravity, &caps(false), &serve()).is_some());
     }
 
     #[test]
@@ -505,6 +514,7 @@ mod tests {
             "nurb/run_build",
             "nurb.run_build",
             "nurb:run_build",
+            "Run mcp_nurb_run_build",
             "run_build",
         ] {
             assert_eq!(
@@ -520,6 +530,10 @@ mod tests {
         assert_eq!(
             named("Read".into(), "read".into()),
             ("Read".to_string(), "read".to_string())
+        );
+        assert_eq!(
+            named("Run ls".into(), "execute".into()),
+            ("Run ls".to_string(), "execute".to_string())
         );
     }
 

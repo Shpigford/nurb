@@ -5,10 +5,10 @@
 //! Codex runs through an npm adapter the app provisions, and that adapter
 //! bundles its agent's real CLI (codex-acp carries @openai/codex). Gemini's
 //! official CLI speaks ACP itself and is provisioned beside it, so nothing has
-//! to be on the user's PATH except node/npx. Cursor and Grok ship CLIs that speak ACP natively, and Claude's CLI is driven directly in stream-json (see claude.rs), so the app never installs those three: it finds the binary the
+//! to be on the user's PATH except node/npx. Cursor, Grok and Antigravity ship CLIs that speak ACP natively, and Claude's CLI is driven directly in stream-json (see claude.rs), so the app never installs those four: it finds the binary the
 //! vendor's own installer put on the machine. Signing in through the app
 //! shares credentials with any terminal install either way, because every
-//! agent reads its own store (~/.claude, ~/.codex, Cursor's, ~/.grok).
+//! agent reads its own store (~/.claude, ~/.codex, Cursor's, ~/.grok, and Antigravity's Keychain entry).
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -24,12 +24,16 @@ pub enum AgentKind {
     Gemini,
     Cursor,
     Grok,
+    /// Google's Antigravity CLI, `agy`, which signs in with a Google account
+    /// instead of the API key Gemini needs.
+    Antigravity,
 }
 
-pub const ALL: [AgentKind; 5] = [
+pub const ALL: [AgentKind; 6] = [
     AgentKind::Claude,
     AgentKind::Codex,
     AgentKind::Gemini,
+    AgentKind::Antigravity,
     AgentKind::Cursor,
     AgentKind::Grok,
 ];
@@ -42,6 +46,7 @@ impl AgentKind {
             "gemini" => Ok(Self::Gemini),
             "cursor" => Ok(Self::Cursor),
             "grok" => Ok(Self::Grok),
+            "antigravity" => Ok(Self::Antigravity),
             other => Err(format!("unknown agent: {other}")),
         }
     }
@@ -53,6 +58,7 @@ impl AgentKind {
             Self::Gemini => "gemini",
             Self::Cursor => "cursor",
             Self::Grok => "grok",
+            Self::Antigravity => "antigravity",
         }
     }
 
@@ -65,6 +71,7 @@ impl AgentKind {
             Self::Gemini => "Gemini",
             Self::Cursor => "Cursor",
             Self::Grok => "Grok",
+            Self::Antigravity => "Antigravity",
         }
     }
 
@@ -76,6 +83,7 @@ impl AgentKind {
             Self::Gemini => "Google",
             Self::Cursor => "Cursor",
             Self::Grok => "xAI",
+            Self::Antigravity => "Google",
         }
     }
 
@@ -85,7 +93,7 @@ impl AgentKind {
         match self {
             Self::Codex => Some("@agentclientprotocol/codex-acp@2.12.1"),
             Self::Gemini => Some("@google/gemini-cli@0.66.0"),
-            Self::Claude | Self::Cursor | Self::Grok => None,
+            Self::Claude | Self::Cursor | Self::Grok | Self::Antigravity => None,
         }
     }
 
@@ -95,7 +103,7 @@ impl AgentKind {
         match self {
             Self::Codex => Some("codex-acp"),
             Self::Gemini => Some("gemini"),
-            Self::Claude | Self::Cursor | Self::Grok => None,
+            Self::Claude | Self::Cursor | Self::Grok | Self::Antigravity => None,
         }
     }
 
@@ -111,6 +119,7 @@ impl AgentKind {
             // sure to be Cursor's.
             Self::Cursor => Some(("cursor-agent", &["acp"])),
             Self::Grok => Some(("grok", &["agent", "stdio"])),
+            Self::Antigravity => Some(("agy", &["acp"])),
             Self::Codex | Self::Gemini => None,
         }
     }
@@ -125,6 +134,7 @@ impl AgentKind {
             Self::Claude => &[".local/bin", ".claude/local"],
             Self::Cursor => &[".local/bin"],
             Self::Grok => &[".grok/bin"],
+            Self::Antigravity => &[".local/bin"],
             Self::Codex | Self::Gemini => return None,
         };
         let home = PathBuf::from(std::env::var("HOME").ok()?);
@@ -139,6 +149,7 @@ impl AgentKind {
             Self::Gemini => "works with a Gemini API key from Google AI Studio",
             Self::Cursor => "works with a Cursor subscription (Pro, from $20/month)",
             Self::Grok => "works with an xAI subscription (SuperGrok, from $30/month)",
+            Self::Antigravity => "works with a Google account, free or with Google AI Pro for more use",
         }
     }
 
@@ -150,6 +161,7 @@ impl AgentKind {
             Self::Claude => Some("curl -fsSL https://claude.ai/install.sh | bash"),
             Self::Cursor => Some("curl https://cursor.com/install -fsSL | bash"),
             Self::Grok => Some("curl -fsSL https://x.ai/cli/install.sh | bash"),
+            Self::Antigravity => Some("curl -fsSL https://antigravity.google/cli/install.sh | bash"),
             Self::Codex | Self::Gemini => None,
         }
     }
@@ -205,6 +217,7 @@ pub async fn agent_statuses(app: tauri::AppHandle) -> Vec<AgentStatus> {
                     AgentKind::Gemini => (Some(gemini_api_key().is_ok()), None),
                     AgentKind::Cursor => cursor_auth_status(agent),
                     AgentKind::Grok => (Some(auth_file(".grok").is_file()), None),
+                    AgentKind::Antigravity => antigravity_auth_status(),
                 }
             } else {
                 (None, None)
@@ -364,6 +377,29 @@ fn cursor_auth_status(kind: AgentKind) -> (Option<bool>, Option<String>) {
     }
 }
 
+/// Antigravity keeps its sign-in in the Keychain and has no status command,
+/// but `agy models` exits 0 signed in and asks you to sign in otherwise.
+fn antigravity_auth_status() -> (Option<bool>, Option<String>) {
+    let Some(bin) = AgentKind::Antigravity.native_bin() else {
+        return (None, None);
+    };
+    let Ok(output) = Command::new(bin)
+        .arg("models")
+        .env("PATH", crate::env::user_path())
+        .stdin(Stdio::null())
+        .output() else {
+        return (None, None);
+    };
+    let text = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+    if output.status.success() {
+        (Some(true), None)
+    } else if text.contains("sign in") {
+        (Some(false), None)
+    } else {
+        (None, None)
+    }
+}
+
 /// Login children still running at app exit, killed by process group like
 /// every other child the app spawns.
 pub struct Logins(Mutex<Vec<i32>>);
@@ -406,6 +442,11 @@ pub async fn agent_login(
         crate::acp::authenticate(app, kind, "gemini-api-key", Some(&key)).await?;
         return save_gemini_api_key(&key);
     }
+    // agy has no login subcommand; its ACP `authenticate` opens Google's
+    // sign-in in the browser and answers once it lands in the Keychain.
+    if kind == AgentKind::Antigravity {
+        return crate::acp::authenticate(app, kind, "oauth-personal", None).await;
+    }
     let launcher = app.state::<crate::env::Launcher>();
     let (program, mut args) = launcher.adapter(kind);
     let adapter_path = launcher.adapter_path();
@@ -425,7 +466,7 @@ pub async fn agent_login(
         // Native CLIs: drop the ACP args the launcher put on, login is its
         // own subcommand.
         AgentKind::Cursor | AgentKind::Grok => args = vec!["login".into()],
-        AgentKind::Gemini | AgentKind::Claude => unreachable!(),
+        AgentKind::Gemini | AgentKind::Claude | AgentKind::Antigravity => unreachable!(),
     }
     let (pgid_tx, pgid_rx) = std::sync::mpsc::channel::<i32>();
     let done = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
