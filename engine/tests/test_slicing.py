@@ -429,12 +429,12 @@ def test_a_prusa_opens_in_prusaslicer_and_everything_else_in_the_slicer_that_has
     bambu = pathlib.Path("/Applications/BambuStudio.app/Contents/MacOS/BambuStudio")
     prusa = pathlib.Path("/Applications/PrusaSlicer.app")
     monkeypatch.setattr(slicing, "installed", lambda: [("BambuStudio", bambu), ("PrusaSlicer", prusa)])
-    monkeypatch.setattr(slicing, "app", lambda search=None, printer=None: bambu)
+    monkeypatch.setattr(slicing, "app", lambda search=None, printer=None, nozzle=None: bambu)
     assert slicing.opener("Prusa MK4S", "Prusa") == ("PrusaSlicer", prusa)
     assert slicing.opener("Bambu Lab X1 Carbon", "Bambu Lab") == ("BambuStudio", bambu)
     # PrusaSlicer alone still opens a Bambu part: it is the slicer that is here.
     monkeypatch.setattr(slicing, "installed", lambda: [("PrusaSlicer", prusa)])
-    monkeypatch.setattr(slicing, "app", lambda search=None, printer=None: None)
+    monkeypatch.setattr(slicing, "app", lambda search=None, printer=None, nozzle=None: None)
     assert slicing.opener("Bambu Lab X1 Carbon", "Bambu Lab") == ("PrusaSlicer", prusa)
     monkeypatch.setattr(slicing, "installed", lambda: [])
     assert slicing.opener("Prusa MK4S", "Prusa") is None
@@ -541,11 +541,11 @@ def test_the_overrides_land_in_the_process_profile_alone(tmp_path):
 
 
 def test_the_kit_says_what_a_bare_3mf_is_missing(tmp_path, monkeypatch):
-    monkeypatch.setattr(slicing, "app", lambda search=None, printer=None: None)
+    monkeypatch.setattr(slicing, "app", lambda search=None, printer=None, nozzle=None: None)
     kit, why = slicing.kit(tmp_path)
     assert kit is None and "no slicer" in why
 
-    monkeypatch.setattr(slicing, "app", lambda search=None, printer=None: tmp_path / "slicer")
+    monkeypatch.setattr(slicing, "app", lambda search=None, printer=None, nozzle=None: tmp_path / "slicer")
     kit, why = slicing.kit(tmp_path)  # a slicer but no printer named anywhere
     assert kit is None and "no printer" in why
 
@@ -553,10 +553,10 @@ def test_the_kit_says_what_a_bare_3mf_is_missing(tmp_path, monkeypatch):
 def test_the_kit_reason_is_one_line(tmp_path, monkeypatch):
     """A missing machine explains itself over several lines; the kit keeps the first (#301)."""
     (tmp_path / "printer.toml").write_text('profile = "prusa_mk4s"\n')
-    monkeypatch.setattr(slicing, "app", lambda search=None, printer=None: tmp_path / "slicer")
+    monkeypatch.setattr(slicing, "app", lambda search=None, printer=None, nozzle=None: tmp_path / "slicer")
     monkeypatch.setattr(slicing, "vendors", lambda exe: tmp_path)
 
-    def missing(bundle, name):
+    def missing(bundle, name, nozzle="0.4"):
         raise slicing.Unavailable(f"this slicer has no profile for {name!r}.\n  It has: others.")
 
     monkeypatch.setattr(slicing, "machine", missing)
@@ -586,6 +586,17 @@ inherits = *common*; *mk4s*
 nozzle_diameter = 0.4
 default_filament_profile = "Prusament PLA @MK4S"
 
+[printer:Original Prusa MK4S 0.6 nozzle]
+inherits = *common*; *mk4s*
+default_print_profile = 0.30mm QUALITY @MK4S 0.6
+default_filament_profile = "Prusament PLA @MK4S 0.6"
+
+[print:0.25mm SPEED @MK4S 0.6]
+layer_height = 0.25
+
+[print:0.20mm SPEED @MK4S 0.6]
+layer_height = 0.2
+
 [print:0.15mm QUALITY @MK4S 0.4]
 layer_height = 0.15
 
@@ -593,6 +604,9 @@ layer_height = 0.15
 layer_height = 0.2
 
 [filament:Generic PLA @MK4S]
+filament_type = PLA
+
+[filament:Generic PLA @MK4S 0.6]
 filament_type = PLA
 
 [filament:Generic PETG @MK4S HF0.4]
@@ -630,6 +644,21 @@ def test_prusa_parents_apply_left_to_right_and_the_preset_wins(tmp_path):
     assert petg == "Generic PETG @MK4S HF0.4"
     with pytest.raises(slicing.Unavailable, match="no printer profile 'Original Prusa XL'"):
         slicing.prusa_presets(exe, "Original Prusa XL")
+
+
+def test_a_prusa_default_print_that_was_never_defined_falls_to_its_kin(tmp_path):
+    exe = _fake_prusa(tmp_path, "")
+    _, (process, _), _ = slicing.prusa_presets(exe, "Original Prusa MK4S 0.6 nozzle")
+    assert process == "0.20mm SPEED @MK4S 0.6"
+
+
+def test_the_prusa_preset_for_a_nozzle_names_its_size():
+    assert slicing.prusa_nozzle("Original Prusa MK4S 0.4 nozzle", "0.6") == "Original Prusa MK4S 0.6 nozzle"
+    assert slicing.prusa_nozzle("Original Prusa MK4S 0.4 nozzle", "0.4") == "Original Prusa MK4S 0.4 nozzle"
+    # The MINI's 0.4 preset carries no size, and every other size is named.
+    mini = "Original Prusa MINI & MINI+ Input Shaper"
+    assert slicing.prusa_nozzle(mini, "0.4") == mini
+    assert slicing.prusa_nozzle(mini, "0.6") == f"{mini} 0.6 nozzle"
 
 
 def test_prusa_totals_are_read_past_the_config_dump(tmp_path):

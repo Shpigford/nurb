@@ -938,9 +938,9 @@ from nurb import slicing
 def run(model, target, *args, **kwargs):
     time.sleep(5)
     return (3600, 12.0), pathlib.Path(target)
-slicing.app = lambda search=None, printer=None: pathlib.Path("/slow/OrcaSlicer")
+slicing.app = lambda search=None, printer=None, nozzle=None: pathlib.Path("/slow/OrcaSlicer")
 slicing.vendors = lambda exe: pathlib.Path("/slow")
-slicing.machine = lambda bundle, name: pathlib.Path("/slow/machine.json")
+slicing.machine = lambda bundle, name, nozzle="0.4": pathlib.Path("/slow/machine.json")
 slicing.profiles_for = lambda *a: (pathlib.Path("/slow/process.json"), pathlib.Path("/slow/pla.json"))
 slicing.run = run
 sys.argv = ["nurb.serve", *sys.argv[1:]]
@@ -1116,8 +1116,10 @@ def tile():
     engine_run.run_build(conn, part_id)
     identity = engine_run.part_identity(conn, part_id)
     conn.close()
-    data, filename, colors = engine_run.slice_geometry(identity, multicolor=False)
+    data, filename, colors, tuned = engine_run.slice_geometry(identity, multicolor=False)
     assert filename.endswith(".stl") and colors is None and data
+    # The estimate carries what the 3MF download embeds.
+    assert tuned["settings"]["sparse_infill_pattern"] == "gyroid"
 
 
 # A serve whose export is slow and whose slicer is instant, which is a cold build
@@ -1137,9 +1139,9 @@ engine_run.export_geometry = slow(engine_run.export_geometry)
 engine_run.slice_geometry = slow(engine_run.slice_geometry)
 def run(model, target, *args, **kwargs):
     return (3600, 12.0), pathlib.Path(target)
-slicing.app = lambda search=None, printer=None: pathlib.Path("/slow/OrcaSlicer")
+slicing.app = lambda search=None, printer=None, nozzle=None: pathlib.Path("/slow/OrcaSlicer")
 slicing.vendors = lambda exe: pathlib.Path("/slow")
-slicing.machine = lambda bundle, name: pathlib.Path("/slow/machine.json")
+slicing.machine = lambda bundle, name, nozzle="0.4": pathlib.Path("/slow/machine.json")
 slicing.profiles_for = lambda *a: (pathlib.Path("/slow/process.json"), pathlib.Path("/slow/pla.json"))
 slicing.run = run
 sys.argv = ["nurb.serve", *sys.argv[1:]]
@@ -1204,7 +1206,7 @@ from nurb import slicing
 def run(model, target, exe, presets, settings=None, timeout=None):
     assert presets[0][0] == "Original Prusa MK4S 0.4 nozzle"
     return (1800, 9.0), pathlib.Path(target)
-slicing.app = lambda search=None, printer=None: None
+slicing.app = lambda search=None, printer=None, nozzle=None: None
 slicing.prusaslicer = lambda: pathlib.Path("/prusa/PrusaSlicer")
 slicing.prusa_presets = lambda exe, preset, *a: ((preset, {}), ("0.20mm SPEED @MK4S 0.4", {}), ("Generic PLA @MK4S", {}))
 slicing.prusa_run = run
@@ -1222,7 +1224,7 @@ def test_a_prusa_slices_in_prusaslicer_and_anything_else_says_what_it_needs(home
         post(f"{url}/api/projects/{project_id}/printer", {"profile": "prusa_mk4s"})
         sliced = json.loads(post(f"{url}/api/parts/{part_id}/slice", {})[2])
         assert sliced["kind"] == "slice" and sliced["seconds"] == 1800
-        assert sliced["settings"] == "prusa_mk4s / 0.20mm SPEED @MK4S 0.4 / Generic PLA @MK4S"
+        assert sliced["settings"] == "prusa_mk4s 0.4 nozzle / 0.20mm SPEED @MK4S 0.4 / Generic PLA @MK4S / gyroid 10%, 3 walls"
 
         post(f"{url}/api/projects/{project_id}/printer", {"profile": "bambu_x1c"})
         other = json.loads(post(f"{url}/api/parts/{part_id}/slice", {})[2])
@@ -1997,10 +1999,19 @@ def test_the_workshop_holds_the_printers_and_names_the_default(home):
             post(f"{url}/api/projects/{project_id}/printer", {"profile": "prusa_xl"})[2]
         )
         assert named["printer"]["name"] == "prusa_xl"
+        # The spool and the nozzle are the project's, so they outlive a change of machine.
+        made = json.loads(
+            post(f"{url}/api/projects/{project_id}/printer", {"material": "ASA", "nozzle": "0.6"})[2]
+        )
+        assert (made["printer"]["name"], made["printer"]["material"], made["printer"]["nozzle"]) == ("prusa_xl", "asa", "0.6")
         cleared = json.loads(
             post(f"{url}/api/projects/{project_id}/printer", {"profile": None})[2]
         )
         assert cleared["printer"]["name"] == "bambu_p1s"
+        assert (cleared["printer"]["material"], cleared["printer"]["nozzle"]) == ("asa", "0.6")
+        with pytest.raises(urllib.error.HTTPError) as unknown:
+            post(f"{url}/api/projects/{project_id}/printer", {"nozzle": "0.5"})
+        assert unknown.value.code == 400 and "0.6" in json.loads(unknown.value.read())["error"]
 
         # Taking a machine off the bench takes it off every project that named it.
         post(f"{url}/api/printers", {"profile": "prusa_xl"})

@@ -80,7 +80,7 @@ label = "Bambu Lab H2S"
 brand = "Bambu Lab"
 
 # Machines that share a build volume share one entry, which slices with the newest
-# one's presets. The check reads only the bed, and slicing always uses a 0.4mm nozzle.
+# one's presets. The check reads only the bed, and slicing uses the project's nozzle.
 [prusa_mk4s]
 bed = [250.0, 210.0, 220.0]
 slicer = "Prusa MK4S"

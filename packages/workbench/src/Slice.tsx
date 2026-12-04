@@ -3,8 +3,10 @@ import { AddPrinterDialog, Button, ProgressBar, PrinterMenu, ValueFlash, cue, ty
 import {
   addPrinter,
   fetchPrinters,
+  setPrintChoice,
   setPrinter,
   slicePart,
+  type Printer,
   type SliceResult,
   type Workshop,
 } from "./api"
@@ -12,6 +14,8 @@ import { useLive } from "./live"
 
 // "42g" is how the engine writes a weight; a row reads it with the unit off the number.
 const spacedGrams = (weight?: string | null) => weight?.replace(/g$/, " g") ?? null
+
+const keyOf = (p: Printer | null) => (p ? `${p.name} ${p.material} ${p.nozzle}` : "")
 
 // The layer height belongs to the server's preset chain, so it is read back out of the
 // chain rather than guessed: "prusa_mk4 / 0.20mm Standard @MK4 / PLA Basic" reads 0.2 mm.
@@ -27,6 +31,7 @@ export default function Slice({
   partId,
   projectId,
   printer,
+  choice,
   runId,
   seed,
   onStatus,
@@ -36,6 +41,8 @@ export default function Slice({
   projectId: string
   /** The machine this part prices against: the project's, or the bench's default. */
   printer: string | null
+  /** The material and nozzle the project prints with, and what it could pick. */
+  choice: Printer | null
   runId: string | null
   seed: SliceResult | null
   onStatus: (status: ExportStatus | null) => void
@@ -52,6 +59,11 @@ export default function Slice({
   const [busy, setBusy] = useState(false)
   const [workshop, setWorkshop] = useState<Workshop | null>(null)
   const [benchError, setBenchError] = useState<string | null>(null)
+  const [made, setMade] = useState(choice)
+  // What the number on the row was priced for. A change made anywhere else, such as
+  // an agent's set_printer, prices again, so the number never names a spool or a
+  // nozzle that is no longer chosen.
+  const pricedFor = useRef(keyOf(choice))
   const shownFor = useRef(runId)
   const askedFor = useRef<string | null>(seed ? runId : null)
   // One trigger is on screen at a time: the menu is placed from it, and a press on
@@ -142,6 +154,14 @@ export default function Slice({
     }
   }, [partId])
 
+  useEffect(() => {
+    setMade(choice)
+    const key = keyOf(choice)
+    if (key === pricedFor.current) return
+    pricedFor.current = key
+    if (runId) void ask()
+  }, [choice?.name, choice?.material, choice?.nozzle])
+
   // A bench with a printer on it has already answered the only question the slice
   // needs, so the row carries the number rather than a button that fetches it.
   useEffect(() => {
@@ -151,15 +171,30 @@ export default function Slice({
     void ask()
   }, [printer, runId, result, running, error])
 
+  // A new machine, spool or nozzle prices again, unless the project's change event
+  // got here first and already did.
+  const priceFor = async (now: Printer) => {
+    setMade(now)
+    if (keyOf(now) === pricedFor.current) return
+    pricedFor.current = keyOf(now)
+    await ask()
+  }
+
   const pick = async (profile: string) => {
     setPicking(false)
     try {
-      await setPrinter(projectId, profile)
+      await priceFor((await setPrinter(projectId, profile)).printer)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "That printer did not stick.")
-      return
     }
-    await ask()
+  }
+
+  const choose = async (change: { material?: string; nozzle?: string }) => {
+    try {
+      await priceFor((await setPrintChoice(projectId, change)).printer)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "That did not stick.")
+    }
   }
 
   // The dialog owns the add itself and keeps its own refusal. Everything after the
@@ -208,22 +243,59 @@ export default function Slice({
   const empty = workshop !== null && bench.length === 0 && !printer
 
   // Whatever else the row is saying, the machine it is saying it about stays named
-  // and stays changeable. An error with no way back out of it is a dead end.
+  // and stays changeable, and so do the spool and the nozzle the number assumes. An
+  // error with no way back out of it is a dead end.
+  const selectClass =
+    "mono-value -mr-1 rounded-control bg-transparent px-1 text-right uppercase text-ink hover:bg-raised focus-visible:outline-2 focus-visible:outline-accent"
   const printerLine = chosen ? (
-    <div className="flex items-center justify-between gap-2" title={sliced?.settings}>
-      <span className="mono-value uppercase text-ink">
-        {[labelOf(chosen), layer].filter(Boolean).join(" · ")}
-      </span>
-      <button
-        ref={triggerRef}
-        type="button"
-        onClick={() => setPicking((v) => !v)}
-        aria-expanded={picking}
-        className="btn-label shrink-0 text-accent-ink transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-      >
-        change
-      </button>
-    </div>
+    <>
+      <div className="flex items-center justify-between gap-2" title={sliced?.settings}>
+        <span className="mono-value uppercase text-ink">{labelOf(chosen)}</span>
+        <button
+          ref={triggerRef}
+          type="button"
+          onClick={() => setPicking((v) => !v)}
+          aria-expanded={picking}
+          className="btn-label shrink-0 text-accent-ink transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+        >
+          change
+        </button>
+      </div>
+      {made ? (
+        <>
+          <label className="flex items-center justify-between gap-2">
+            <span className="mono-label text-muted">Material</span>
+            <select
+              aria-label="Material"
+              value={made.material}
+              onChange={(e) => void choose({ material: e.target.value })}
+              className={selectClass}
+            >
+              {made.materials.map((m) => (
+                <option key={m} value={m}>
+                  {m.toUpperCase()}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center justify-between gap-2">
+            <span className="mono-label text-muted">Nozzle</span>
+            <select
+              aria-label="Nozzle"
+              value={made.nozzle}
+              onChange={(e) => void choose({ nozzle: e.target.value })}
+              className={selectClass}
+            >
+              {made.nozzles.map((n) => (
+                <option key={n} value={n}>
+                  {n} mm
+                </option>
+              ))}
+            </select>
+          </label>
+        </>
+      ) : null}
+    </>
   ) : null
 
   const dialog = adding && workshop ? (
@@ -266,6 +338,7 @@ export default function Slice({
               ) : sliced.spoken ? (
                 <span>{sliced.spoken}</span>
               ) : null}
+              {layer ? <span>· {layer} layers</span> : null}
             </span>
           </>
         ) : benchError ? (

@@ -17,7 +17,7 @@
  {
   "name": "get_project",
   "title": "Read a project",
-  "description": "Read a project: its pinned spec, measurements with provenance, meshes attached in chat and kept (a part opens one with load_mesh), and parts with current source and last build summary. A build the app or slice_part has priced carries print: the print time in seconds and in words, the filament in grams, and the settings it was sliced with. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
+  "description": "Read a project: its pinned spec, measurements with provenance, meshes attached in chat and kept (a part opens one with load_mesh), the printer, material and nozzle it prints with, and parts with current source and last build summary. A build the app or slice_part has priced carries print: the print time in seconds and in words, the filament in grams, and the settings it was sliced with. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -772,6 +772,58 @@
   },
   "_meta": {
    "anthropic/maxResultSizeChars": 100000
+  }
+ },
+ {
+  "name": "set_printer",
+  "title": "Set the printer, material and nozzle",
+  "description": "Name what this project prints on: the machine, the material and the nozzle size. They pick the slicer presets for the print time and the 3MF download, and the material tightens warp_risk for plastics that shrink more than PLA. Send only what changes; the rest stays. get_project shows the current choice. Set it when the person tells you their printer, spool or nozzle, never on a guess.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "profile": {
+     "type": "string",
+     "description": "A shipped printer profile name, such as bambu_p1s."
+    },
+    "material": {
+     "type": "string",
+     "enum": [
+      "abs",
+      "asa",
+      "pc",
+      "petg",
+      "pla",
+      "pp"
+     ],
+     "description": "What the part prints in. PLA when never set."
+    },
+    "nozzle": {
+     "type": "string",
+     "enum": [
+      "0.2",
+      "0.4",
+      "0.6",
+      "0.8"
+     ],
+     "description": "Nozzle diameter in mm. 0.4 when never set."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
   }
  },
  {

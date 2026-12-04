@@ -1037,11 +1037,18 @@ def renamed_to(conn, project_id, name, within=datetime.timedelta(minutes=15)):
 
 
 def set_printer(conn, project_id, printer_toml):
-    """Name the machine this project prints on."""
+    """Name the machine this project prints on, and what it prints in and through."""
     with transaction(conn):
         updated = conn.execute(
             "UPDATE projects SET printer_toml = ? WHERE id = ?", (printer_toml, project_id)
         ).rowcount
+        # A stored print time was priced for the old choice, and a number that outlived
+        # its settings is worse than none: the row prices again instead.
+        conn.execute(
+            "UPDATE build_runs SET slice = NULL WHERE slice IS NOT NULL AND revision_id IN"
+            " (SELECT r.id FROM part_revisions r JOIN parts p ON p.id = r.part_id WHERE p.project_id = ?)",
+            (project_id,),
+        )
     if not updated:
         raise ValueError(f"no project {project_id!r}")
     changed("project", project_id, project_id)

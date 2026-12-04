@@ -93,7 +93,7 @@ def tuned(shape, ctx=None):
     return settings, notes
 
 
-def app(search=None, printer=None):
+def app(search=None, printer=None, nozzle=NOZZLE):
     """The installed slicer's executable, or None.
 
     With `printer`, the first installed slicer whose bundle carries that machine,
@@ -106,7 +106,7 @@ def app(search=None, printer=None):
     if printer:
         for exe in found:
             bundle = vendors(exe)
-            if bundle and any(bundle.glob(f"*/machine/{printer} {NOZZLE} nozzle.json")):
+            if bundle and any(bundle.glob(f"*/machine/{printer} {nozzle} nozzle.json")):
                 return exe
     return found[0] if found else None
 
@@ -228,6 +228,14 @@ def _prusa_flat(sections, kind, name, seen=()):
     return full
 
 
+def prusa_nozzle(preset, nozzle):
+    """The PrusaSlicer printer preset for `nozzle`. Prusa names the 0.4 one either with
+    the size (`MK4S 0.4 nozzle`) or without it (`MINI & MINI+ Input Shaper`), and every
+    other size with it."""
+    bare = preset.removesuffix(f" {NOZZLE} nozzle")
+    return bare if nozzle == NOZZLE and bare == preset else f"{bare} {nozzle} nozzle"
+
+
 def prusa_presets(exe, preset, layer="0.20", filament="PLA"):
     """The printer, print and filament PrusaSlicer slices this machine with.
 
@@ -243,7 +251,11 @@ def prusa_presets(exe, preset, layer="0.20", filament="PLA"):
     printer = _prusa_flat(sections, "printer", preset)
     default = printer.get("default_print_profile", "")
     at_layer = re.sub(r"^\d\.\d+mm", f"{layer}mm", default)
-    process = at_layer if ("print", at_layer) in sections else default
+    # Prusa's bundle can name a default that it never defines (the MINI's 0.6 nozzle
+    # does), so a print for the same machine and nozzle stands in, at `layer` if any is.
+    tag = default.rsplit("@", 1)[-1]
+    kin = sorted((n for k, n in sections if k == "print" and n.endswith(f"@{tag}")), key=lambda n: not n.startswith(f"{layer}mm"))
+    process = next((p for p in (at_layer, default, *kin) if ("print", p) in sections), default)
     stock = printer.get("default_filament_profile", "").strip('"')
     suffix = stock.split("@", 1)[1] if "@" in stock else None
     model = sections.get(("printer_model", printer.get("printer_model", "")), {})
@@ -559,11 +571,12 @@ def kit(root):
         wanted, _ = checks.slicer_name(root)
         if not wanted:
             return None, "no printer named in printer.toml to tune settings for"
-        exe = app(printer=wanted)
+        size = checks.nozzle(root)
+        exe = app(printer=wanted, nozzle=size)
         bundle = vendors(exe)
         if bundle is None:
             return None, f"found {label(exe)} but not its profile bundle"
-        machine_path = machine(bundle, wanted)
+        machine_path = machine(bundle, wanted, size)
         material = (checks.printer(root).material or "PLA").upper()
         process, filament = profiles_for(machine_path, filament=material)
     except (ValueError, Unavailable) as exc:
