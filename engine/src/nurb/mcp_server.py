@@ -561,6 +561,8 @@ def get_project(conn, args, base_url):
         "printer": _printer_profile(project["printer_toml"]),
         "spec": pinned,
         "measurements": [_measurement(row) for row in db.measurements_of(conn, project["id"])],
+        # Files attached in chat and kept, which a part opens with load_mesh("meshes/...").
+        "meshes": db.mesh_paths(conn, project["id"]),
         "parts": parts,
     }
     if part_name is not None:

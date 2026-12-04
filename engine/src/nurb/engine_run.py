@@ -329,6 +329,12 @@ def _export_in_process(
                 spill += "; a 3MF keeps each part separate for the slicer to move"
             note = ", ".join(n for n in (laid_out, spill) if n) or None
         elif fmt == "step":
+            from .meshpart import Mesh
+
+            if isinstance(shape, Mesh):
+                raise ValueError(
+                    f"{part_name} is a mesh, and STEP carries solids. Export it as STL or 3MF"
+                )
             export_step(shape, str(target))
         else:
             raise ValueError(f"nurb does not export {fmt!r}")

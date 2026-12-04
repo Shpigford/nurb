@@ -22,6 +22,7 @@ from .crown import crown  # noqa: E402
 from .holes import counterbore  # noqa: E402
 from .measurements import measured  # noqa: E402
 from .mesh import import_stl  # noqa: E402  -- must win, see below
+from .meshpart import Mesh, load_mesh  # noqa: E402
 from .orient import stand  # noqa: E402
 from .polish import chamfer, polish  # noqa: E402  -- must win, see below
 from .registry import part, reject  # noqa: E402  -- must win over any build123d name
@@ -75,6 +76,11 @@ from .text import add_text  # noqa: E402
 # anything. It is also the first name a model tries when a downloaded
 # file lands in a project. This one returns a real solid for the flat-faced meshes that
 # survive the trip, and refuses the rest pointing at measurement.
+# `load_mesh` is the other door for a downloaded file, the one with no size limit: the
+# mesh stays triangles and is cut and joined with mesh booleans, because the files
+# people want to change are curved and dense, and converting those to a solid costs
+# a minute a save. `Mesh` is here so a solid can start a mesh expression, since
+# build123d's operators raise on a mesh on their right.
 __all__ = [
     *getattr(_b3d, "__all__", [n for n in dir(_b3d) if not n.startswith("_")]),
     "part",
@@ -95,6 +101,8 @@ __all__ = [
     "add_color",
     "FilamentColor",
     "Literal",
+    "load_mesh",
+    "Mesh",
 ]
 # The version lives in pyproject.toml and nowhere else; a second copy here would drift.
 try:
