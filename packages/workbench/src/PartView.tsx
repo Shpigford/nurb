@@ -74,6 +74,12 @@ const DEBOUNCE_MS = 250
 const FIRST_BUILD_KEY = "nurb-first-build"
 const CONVERSATION_HIDDEN_KEY = "nurb.conversation-hidden"
 const LABELS_HIDDEN_KEY = "nurb.labels-hidden"
+
+/** The scanned objects a build showed beside the part, by name, in words. */
+function scannedNames(stats: unknown): string[] {
+  const objects = (stats as { objects?: { name?: unknown }[] } | undefined)?.objects
+  return Array.isArray(objects) ? objects.map((o) => String(o.name ?? "")).filter(Boolean) : []
+}
 const MARKERS_HIDDEN_KEY = "nurb.markers-hidden"
 const SCENERY_HIDDEN_KEY = "nurb.scenery-hidden"
 
@@ -1237,6 +1243,7 @@ export default function PartView({
                   atSavedValues={Object.entries(values).every(([name, value]) => part.params.some((p) => p.name === name && p.default === value))}
                   onSelectPart={onSelectPart}
                   onAsk={ask}
+                  scanned={scannedNames(build?.stats)}
                 />
               ) : null}
             <div className="flex w-full gap-2">
