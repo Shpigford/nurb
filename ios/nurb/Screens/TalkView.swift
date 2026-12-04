@@ -158,7 +158,7 @@ struct TalkView: View {
 
     private func pending(_ message: Outgoing) -> some View {
         VStack(alignment: .trailing, spacing: 6) {
-            Mine(text: message.text, photos: message.photos, dashed: true)
+            Mine(text: message.text, photos: message.photos, scans: message.scans?.count ?? 0, dashed: true)
             switch message.state {
             case .held(let why):
                 caption(why).foregroundStyle(Theme.inkSoft)
@@ -207,13 +207,16 @@ private struct Mine: View {
     var photos: [String] = []
     /// Photos this phone has no picture of.
     var more = 0
+    /// Scans of the object still on this phone.
+    var scans = 0
     var dashed = false
     @Environment(AppState.self) private var state
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
             let pictures = files.compactMap { $0.picture.flatMap { Data(base64Encoded: $0) } } + photos.compactMap { state.outbox.photo($0)?.data }
-            let names = files.filter { $0.picture == nil }.map(\.name)
+            // A scan arrives as a mesh file, which a person knows as the scan they made.
+            let names = files.filter { $0.picture == nil }.map { $0.name.lowercased().hasSuffix(".stl") ? "Scan of the object" : $0.name }
             if !pictures.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(Array(pictures.enumerated()), id: \.offset) { Thumb(data: $1) }
@@ -224,6 +227,7 @@ private struct Mine: View {
             }
             if !names.isEmpty { Text(names.joined(separator: ", ")).font(Theme.text(14, .footnote)).foregroundStyle(Theme.muted) }
             if more > 0 { Text(more == 1 ? "1 photo" : "\(more) photos").font(Theme.text(14, .footnote)).foregroundStyle(Theme.muted) }
+            if scans > 0 { Text("Scan of the object").font(Theme.text(14, .footnote)).foregroundStyle(Theme.muted) }
             let (spots, words) = Spot.split(text)
             if !spots.isEmpty {
                 VStack(alignment: .trailing, spacing: 6) {

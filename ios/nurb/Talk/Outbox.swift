@@ -18,6 +18,8 @@ struct Outgoing: Codable, Identifiable, Equatable, Sendable {
     let chat: String
     let text: String
     let photos: [String]
+    /// A scan of the object the part is for, at most one. Missing from messages kept before scans.
+    var scans: [String]? = nil
     /// The agent the person agreed to send it to.
     let agent: String
     /// Starts a part of its own.
@@ -43,16 +45,20 @@ final class Outbox {
 
     private var list: URL { folder.appending(path: "messages.json") }
     private func file(_ photo: String) -> URL { folder.appending(path: photo + ".jpg") }
+    private func scanFile(_ scan: String) -> URL { folder.appending(path: scan + ".stl") }
 
     func load() {
         guard messages.isEmpty, let data = try? Data(contentsOf: list) else { return }
         messages = (try? JSONDecoder().decode([Outgoing].self, from: data)) ?? []
     }
 
-    func add(_ message: Outgoing, photos: [Photo]) {
+    func add(_ message: Outgoing, photos: [Photo], scans: [Scan] = []) {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for photo in photos {
             try? photo.data.write(to: file(photo.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+        for scan in scans {
+            try? scan.data.write(to: scanFile(scan.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
         messages.append(message)
         save()
@@ -60,6 +66,10 @@ final class Outbox {
 
     func photo(_ id: String) -> Photo? {
         (try? Data(contentsOf: file(id))).map { Photo(saved: $0, id: id) }
+    }
+
+    func scan(_ id: String) -> Scan? {
+        (try? Data(contentsOf: scanFile(id))).map { Scan(id: id, data: $0) }
     }
 
     func mark(_ id: String, _ state: Outgoing.State) {
@@ -74,6 +84,8 @@ final class Outbox {
         let message = messages.remove(at: at)
         let kept = Set(messages.flatMap(\.photos))
         for photo in message.photos where !kept.contains(photo) { try? FileManager.default.removeItem(at: file(photo)) }
+        let keptScans = Set(messages.flatMap { $0.scans ?? [] })
+        for scan in message.scans ?? [] where !keptScans.contains(scan) { try? FileManager.default.removeItem(at: scanFile(scan)) }
         save()
         return message
     }

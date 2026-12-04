@@ -241,6 +241,25 @@ Paper, the nurb product design file, page "50 · Measure with the camera": the c
 - The finished screen with the live camera on a phone.
 - iPad Pro with LiDAR.
 
+### Phase 8: Scan an object
+**Status:** Built
+**Verified:** Partly. The app builds for the simulator and hides the button there, since Object Capture needs a LiDAR phone. The OBJ to STL step, the outbox and the computer's side are tested. A real capture on a phone is not checked yet
+
+#### Evidence
+- iOS: `ScanTests` turns an Object Capture style OBJ in metres with Y up into an STL in mm with Z up; `TalkTests` keeps a scan with its message through a restart and still reads messages saved before scans. 39 iOS tests pass.
+- Desktop: `a_scan_rides_with_a_message_and_reaches_the_agent_as_a_mesh_file` sends one through `scan.begin` and `scan.put`, refuses a torn STL and one over 40 MB, and checks the agent gets `scan.stl`. The turn then keeps it as the project's object, as for a scan attached on the computer.
+- Not run: `ios/bin/e2e`, which needs the desktop debug bundle.
+
+#### Decisions
+- The phone builds the shape itself at Apple's reduced detail and sends only that, a few megabytes as an STL in mm. A hundred photos through the relay to build on the Mac would take minutes and a protocol for it.
+- The model is turned from the OBJ's Y up to Z up on the phone, so the object stands on the bed the way it stood on the table.
+- One scan a message. It arrives named `scan`, so a second scan in the same project takes the first one's place.
+- The phone offers it only when the computer's `hello` lists `scan.begin`, and only on a phone where `ObjectCaptureSession.isSupported`.
+
+#### Not checked
+- A real capture: that Object Capture's model is in metres and the right way up, and how long the build takes on a phone.
+- A large object, near the 40 MB limit, through the relay.
+
 ## Left for the App Store
 - Nurb 1.18.0 for the Mac, the first release with Settings, Phones. App Review needs it, so it comes before the submission.
 - The TestFlight build is with Apple's beta review, for the public link of the group "Beta".

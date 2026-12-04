@@ -90,7 +90,8 @@ fn message(message: &Message, phone: &str) -> Value {
     json!({
         "id": message.id,
         "text": message.text,
-        "photos": message.files.len(),
+        // A scan rides as a file too, and it is not a photo.
+        "photos": message.files.iter().filter(|file| !file.to_lowercase().ends_with(".stl")).count(),
         "mine": message.from.as_deref() == Some(phone),
     })
 }

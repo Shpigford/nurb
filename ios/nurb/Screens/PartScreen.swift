@@ -41,6 +41,8 @@ struct PartScreen: View {
     @State private var sized: (ask: ChatAsk, given: Sizing.Given)?
     @FocusState private var measuring: Bool
     @State private var taking = false
+    @State private var scan: Scan?
+    @State private var scanning = false
     @FocusState private var writing: Bool
 
     /// How much of the screen the conversation takes.
@@ -89,6 +91,7 @@ struct PartScreen: View {
         }
         .sheet(item: $handoff.file) { ShareSheet(file: $0).presentationDetents([.medium, .large]).presentationBackground(Theme.ground) }
         .fullScreenCover(isPresented: $taking) { CameraScreen(photos: $photos) }
+        .fullScreenCover(isPresented: $scanning) { ObjectScanScreen { scan = $0 } }
     }
 
     private var screen: some View {
@@ -267,7 +270,7 @@ struct PartScreen: View {
                     }
                     Composer(
                         placeholder: busy ? "Add something for \(agentName)" : part == nil || part?.state == .draft ? "Say more about it" : "Ask for a change",
-                        text: $text, photos: $photos, spots: $spots, focus: $writing, stop: conversation?.busy == true ? { state.stop(chat) } : nil, taking: $taking, send: submit)
+                        text: $text, photos: $photos, spots: $spots, scan: $scan, scanning: $scanning, focus: $writing, stop: conversation?.busy == true ? { state.stop(chat) } : nil, taking: $taking, send: submit)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -400,8 +403,8 @@ struct PartScreen: View {
 
     /// To the agent the person said yes to, which the computer may have changed since.
     private func send(to agent: Agent) {
-        state.send(Spot.join(spots, text.trimmingCharacters(in: .whitespacesAndNewlines)), photos: photos, to: agent, chat: chat, part: part)
-        (text, photos, spots, checking, writing) = ("", [], [], false, false)
+        state.send(Spot.join(spots, text.trimmingCharacters(in: .whitespacesAndNewlines)), photos: photos, scan: scan, to: agent, chat: chat, part: part)
+        (text, photos, spots, scan, checking, writing) = ("", [], [], nil, false, false)
     }
 
     private func again(_ message: Outgoing) {
@@ -439,6 +442,7 @@ struct PartScreen: View {
         Task {
             guard let message = await state.take(message) else { return }
             photos = message.photos.compactMap(state.outbox.photo) + photos
+            if let back = message.scans?.first.flatMap(state.outbox.scan) { scan = back }
             let (back, words) = Spot.split(message.text)
             spots = back + spots.filter { !back.contains($0) }
             text = [words, text].filter { !$0.isEmpty }.joined(separator: "\n")
