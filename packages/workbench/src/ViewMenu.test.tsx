@@ -248,22 +248,20 @@ describe("the stage keys", () => {
 
 describe("a new part's stage", () => {
   const draft = project("p2", "New part", [{ ...part("draft", "/glb/p2/draft.glb"), source: null, build: null }], [])
+  const hint = /Attach a 3D scan of it with \+ in the chat/
 
-  it("offers to add a scan of the object when the host can pick one", () => {
-    const onAddScan = vi.fn()
-    render(<PartView project={draft} partName="draft" onAddScan={onAddScan} />)
-    expect(screen.getByText(/A 3D scan of it lets the part fit around it/)).toBeVisible()
-    fireEvent.click(screen.getByRole("button", { name: "Add a scan" }))
-    expect(onAddScan).toHaveBeenCalledOnce()
+  it("says a scan of the object can be attached in the chat", () => {
+    render(<PartView project={draft} partName="draft" onPointAt={vi.fn()} />)
+    expect(screen.getByText(hint)).toBeVisible()
   })
 
-  it("offers it on a fresh tab that has no part yet", () => {
-    render(<PartView project={{ ...project("p3", "New part", [], []), folder: false }} partName={null} onAddScan={vi.fn()} />)
-    expect(screen.getByRole("button", { name: "Add a scan" })).toBeVisible()
+  it("says it on a fresh tab that has no part yet", () => {
+    render(<PartView project={{ ...project("p3", "New part", [], []), folder: false }} partName={null} onPointAt={vi.fn()} />)
+    expect(screen.getByText(hint)).toBeVisible()
   })
 
-  it("says nothing about scans where nothing can pick one", () => {
+  it("says nothing where there is no chat to attach to", () => {
     render(<PartView project={draft} partName="draft" />)
-    expect(screen.queryByRole("button", { name: "Add a scan" })).not.toBeInTheDocument()
+    expect(screen.queryByText(hint)).not.toBeInTheDocument()
   })
 })

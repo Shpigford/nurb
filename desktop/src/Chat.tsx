@@ -351,7 +351,6 @@ function Chat({
   agents,
   hidden,
   seed,
-  seedFiles,
   onSeed,
   onAgent,
   onSignIn,
@@ -380,8 +379,6 @@ function Chat({
   // Text waiting for the composer, from a viewer nudge. Prefilled when the column
   // is visible, never sent; onSeed reports it landed so the owner clears it.
   seed?: string | null;
-  /** Files to attach to the composer, like a scan picked from the part's stage. */
-  seedFiles?: string[] | null;
   onSeed?: () => void;
   // Picking an agent before anything is said makes it the new default.
   onAgent: (id: string) => void;
@@ -622,15 +619,9 @@ function Chat({
   useEffect(() => {
     // A seed lands once the column is visible. Below any half-typed draft rather
     // than over it; the user's own words outrank a nudge's.
-    if (hidden || (!seed && !seedFiles?.length)) return;
+    if (hidden || !seed) return;
     const box = inputRef.current;
-    if (seedFiles?.length) {
-      attachmentDraft.add(seedFiles);
-      box?.focus();
-    }
-    if (!seed) {
-      // Nothing to write: the files are the seed.
-    } else if (spotPlace(seed)) {
+    if (spotPlace(seed)) {
       addSpots([seed]);
       box?.focus();
     } else if (box) {
@@ -643,7 +634,7 @@ function Chat({
       box.focus();
     }
     onSeed?.();
-  }, [hidden, seed, seedFiles, onSeed, addSpots, attachmentDraft]);
+  }, [hidden, seed, onSeed, addSpots]);
 
   useEffect(() => {
     // OS file drags arrive as Tauri window events with paths, not HTML5 drops.
@@ -1288,7 +1279,7 @@ function Chat({
             <div className="flex min-w-0 items-center gap-0.5">
               <IconButton
                 icon="plus"
-                label="attach photos or files"
+                label="attach photos, scans or files"
                 className="size-6.5"
                 onClick={attach}
               />
