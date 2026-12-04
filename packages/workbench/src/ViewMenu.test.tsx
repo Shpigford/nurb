@@ -257,6 +257,11 @@ describe("a new part's stage", () => {
     expect(onAddScan).toHaveBeenCalledOnce()
   })
 
+  it("offers it on a fresh tab that has no part yet", () => {
+    render(<PartView project={{ ...project("p3", "New part", [], []), folder: false }} partName={null} onAddScan={vi.fn()} />)
+    expect(screen.getByRole("button", { name: "Add a scan" })).toBeVisible()
+  })
+
   it("says nothing about scans where nothing can pick one", () => {
     render(<PartView project={draft} partName="draft" />)
     expect(screen.queryByRole("button", { name: "Add a scan" })).not.toBeInTheDocument()

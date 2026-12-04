@@ -1034,7 +1034,7 @@ export default function PartView({
                     : "Build it once and it appears here. Dragging a parameter rebuilds it from then on."
               }
             />
-            {(noDesign || drafting) && !viewing && onAddScan ? (
+            {(noDesign || drafting || (!part && !opening)) && !viewing && onAddScan ? (
               <div className="flex flex-col items-center gap-2">
                 <p className="max-w-[34ch] text-center text-[13px] leading-[19px] text-balance text-on-stage-muted">
                   Making it for something you own? A 3D scan of it lets the part fit around it.
