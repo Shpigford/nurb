@@ -63,7 +63,7 @@ export declare function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: P
 /** How many pieces are on screen: none for a part, or for an assembly built before pieces had names. */
 export declare function pieceCount(group: Object3D): number;
 /** Each piece moved apart from the rest by `amount`, 0 to 1; 0 puts them back. */
-export declare function explodePieces(group: Object3D, amount: number, up: [number, number, number]): void;
+export declare function explodePieces(group: Object3D, amount: number, up?: [number, number, number]): void;
 /** The part a ray first meets as a piece, or null over nothing, scenery, or a piece no part placed. */
 export declare function pieceUnder(group: Object3D, ray: Raycaster, plane: Plane, cutting: boolean): string | null;
 /** Light every piece of `part`, the ones a change to it would change, and only those. */

@@ -44,19 +44,20 @@ export default function FolderOverview({
         <p className="mono-caption pt-8 text-center text-on-stage-muted">
           Nothing in {folder} yet. Ask for a part in the conversation and it appears here.
         </p>
-      ) : null}
-      <AssembleHint folder={folder} parts={parts} onAsk={onAsk} />
-      {parts.length > 0 ? (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">
-          {parts.map((part) => (
-            <PartCard
-              key={part.id}
-              part={partCard(part)}
-              onOpen={() => onOpen(part.name)}
-            />
-          ))}
-        </div>
-      ) : null}
+      ) : (
+        <>
+          <AssembleHint folder={folder} parts={parts} onAsk={onAsk} />
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">
+            {parts.map((part) => (
+              <PartCard
+                key={part.id}
+                part={partCard(part)}
+                onOpen={() => onOpen(part.name)}
+              />
+            ))}
+          </div>
+        </>
+      )}
     </div>
   )
 }

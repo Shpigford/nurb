@@ -369,8 +369,8 @@ function fittedBed(h: Holder): [number, number] | null {
 }
 
 /** The pieces pulled apart by `amount`, with the check markers hidden while they are, because those sit where the pieces were. */
-function pullApart(h: Holder, amount: number, up: Vec3): void {
-  h.explode = h.part && pieceCount(h.part) ? amount : 0
+function pullApart(h: Holder, amount: number, up?: Vec3): void {
+  h.explode = h.part && h.pieces ? amount : 0
   if (h.part) explodePieces(h.part, h.explode, up)
   h.marks.visible = h.explode === 0
   keepInView(h)
@@ -419,21 +419,19 @@ function keepInView(h: Holder): void {
 }
 
 /** Plate the part and decide the camera: keep it when it still sees the part, else restore the caller's, else frame. */
-function settle(h: Holder, wanted: CameraState | null | undefined, up: Vec3 = [0, 0, 1]): void {
+function settle(h: Holder, wanted: CameraState | null | undefined): void {
   if (!h.part) return
   // Plated and framed as assembled, so pulling the pieces apart never moves the bed, and
-  // the camera is judged as the person left it.
+  // the camera is judged as the person left it. The caller pulls them apart again after.
   unease(h)
-  if (h.explode) explodePieces(h.part, 0, up)
+  if (h.explode) explodePieces(h.part, 0)
   h.box = plateGroup(h.part)
-  if (h.explode) explodePieces(h.part, h.explode, up)
   h.size = h.box.getSize(new Vector3()).length()
   h.quiet = true
   const taken = h.framed ? keepCamera(h, h.box) : wanted ? applyCamera(h, wanted, h.box) : false
   if (!taken && h.controls) frameCamera(h.camera, h.controls, h.box)
   h.quiet = false
   h.framed = true
-  if (h.explode) keepInView(h)
 }
 
 /** A fade belongs to the generation that started it, so a newer build ends it now rather than stacking stale geometry. */
@@ -908,8 +906,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         h.part = part
         light(h, null)
         h.pieces = pieceCount(part)
-        settle(h, latest.current.camera, latest.current.up)
-        pullApart(h, latest.current.explode ?? 0, latest.current.up ?? [0, 0, 1])
+        settle(h, latest.current.camera)
+        pullApart(h, latest.current.explode ?? 0, latest.current.up)
         latest.current.onPieces?.(h.pieces)
         syncPlate(h, latest.current.bed)
         tryPurge(h, latest.current.purge, purged)
@@ -1059,7 +1057,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     h.root.quaternion.setFromUnitVectors(from, new Vector3(0, 0, 1))
     h.root.updateMatrixWorld(true)
     if (h.part) {
-      settle(h, latest.current.camera, latest.current.up)
+      settle(h, latest.current.camera)
+      pullApart(h, h.explode, latest.current.up)
       syncPlate(h, latest.current.bed)
       applySection(h, latest.current.section)
       rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight)
@@ -1076,7 +1075,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   useEffect(() => {
     const h = holderRef.current
     if (!h) return
-    pullApart(h, explode ?? 0, latest.current.up ?? [0, 0, 1])
+    pullApart(h, explode ?? 0, latest.current.up)
   }, [explode])
 
   // A click that marks a spot is not one that opens a piece, so nothing stays lit for it.

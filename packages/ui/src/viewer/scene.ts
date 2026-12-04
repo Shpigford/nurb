@@ -320,7 +320,7 @@ const overlaps = (a: Extent, b: Extent) =>
 const footprint = (e: Extent) => (e.hi[0] - e.lo[0]) * (e.hi[1] - e.lo[1])
 
 /** Each piece moved apart from the rest by `amount`, 0 to 1; 0 puts them back. */
-export function explodePieces(group: Object3D, amount: number, up: [number, number, number]): void {
+export function explodePieces(group: Object3D, amount: number, up: [number, number, number] = [0, 0, 1]): void {
   const meshes = pieceMeshes(group)
   const axis = new Vector3(...up).normalize()
   const one = new Vector3().crossVectors(axis, Math.abs(axis.z) < 0.9 ? new Vector3(0, 0, 1) : new Vector3(1, 0, 0)).normalize()

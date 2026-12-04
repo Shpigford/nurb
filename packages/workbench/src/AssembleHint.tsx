@@ -4,7 +4,7 @@ import { Card } from "./FitTest"
 import { isFitTest } from "./fits"
 
 /** The parts a project could show put together, or nothing once it has an assembly. */
-export function assemblable(parts: Part[]): Part[] {
+function assemblable(parts: Part[]): Part[] {
   if (parts.some((p) => p.uses?.length || p.assembly)) return []
   const real = parts.filter((p) => !isFitTest(p.name))
   return real.length >= 2 ? real : []

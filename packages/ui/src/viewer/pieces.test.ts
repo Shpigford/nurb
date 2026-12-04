@@ -2,23 +2,28 @@ import { BoxGeometry, Box3, Group, Mesh, MeshStandardMaterial, Plane, Raycaster,
 import { expect, it } from "vitest"
 import { buildPartGroup, explodePieces, lightPiece, palette, pieceCount, pieceUnder } from "./scene"
 
-// The chore chart in miniature: a board on the bed, a token on it, a peg through the token.
-function chart() {
+// Pieces from boxes: [node name, size, center].
+function set(pieces: [string, [number, number, number], [number, number, number]][]) {
   const source = new Group()
-  const add = (name: string, size: [number, number, number], z: number) => {
-    const mesh = new Mesh(new BoxGeometry(...size).translate(0, 0, z))
+  for (const [name, size, at] of pieces) {
+    const mesh = new Mesh(new BoxGeometry(...size).translate(...at))
     mesh.name = name
     source.add(mesh)
   }
-  add("part@board@0", [100, 60, 4], 0)
-  add("color-ff0000-1@token@1", [24, 24, 3], 3.5)
-  add("part@peg@2", [6, 6, 14], 9)
-  add("text@peg@2", [2, 2, 1], 16.5)
   return buildPartGroup(source, new Plane(new Vector3(0, 0, -1), 1e6), palette)
 }
 
+// The chore chart in miniature: a board on the bed, a token on it, a peg through the token.
+const chart = () =>
+  set([
+    ["part@board@0", [100, 60, 4], [0, 0, 0]],
+    ["color-ff0000-1@token@1", [24, 24, 3], [0, 0, 3.5]],
+    ["part@peg@2", [6, 6, 14], [0, 0, 9]],
+    ["text@peg@2", [2, 2, 1], [0, 0, 16.5]],
+  ])
+
 const named = (group: Group, part: string) => group.children.filter((c) => c.userData.piece?.part === part) as Mesh[]
-const bottom = (mesh: Mesh) => new Box3().setFromObject(mesh).min.z
+const extent = (mesh: Mesh) => new Box3().setFromObject(mesh)
 
 it("reads each piece's paint and part from its node name", () => {
   const group = chart()
@@ -40,27 +45,15 @@ it("pulls what stacks apart upward, keeps the lowest piece on the bed, and puts 
   const [board] = named(group, "board")
   const [token] = named(group, "token")
   const [peg, lettering] = named(group, "peg")
-  expect(bottom(board)).toBeCloseTo(-2)
-  expect(bottom(token)).toBeGreaterThan(2 + 3)
-  expect(bottom(peg)).toBeGreaterThan(new Box3().setFromObject(token).max.z + 3)
+  expect(extent(board).min.z).toBeCloseTo(-2)
+  expect(extent(token).min.z).toBeGreaterThan(2 + 3)
+  expect(extent(peg).min.z).toBeGreaterThan(extent(token).max.z + 3)
   // A piece moves whole, lettering and all.
   expect(lettering.position.toArray()).toEqual(peg.position.toArray())
 
   explodePieces(group, 0, [0, 0, 1])
   for (const mesh of group.children) expect(mesh.position.length()).toBe(0)
 })
-
-// Pieces from boxes: [node name, size, center].
-function set(pieces: [string, [number, number, number], [number, number, number]][]) {
-  const source = new Group()
-  for (const [name, size, at] of pieces) {
-    const mesh = new Mesh(new BoxGeometry(...size).translate(...at))
-    mesh.name = name
-    source.add(mesh)
-  }
-  return buildPartGroup(source, new Plane(new Vector3(0, 0, -1), 1e6), palette)
-}
-const extent = (mesh: Mesh) => new Box3().setFromObject(mesh)
 
 it("lifts a drawer clear out of the box it sits in", () => {
   // The drawer's middle is the box's middle, so only stacking order can tell them apart.
@@ -114,8 +107,6 @@ it("names the part under a ray, and lights every piece of it", () => {
 })
 
 it("has no part under a ray over a piece nothing placed", () => {
-  const source = new Group()
-  source.add(Object.assign(new Mesh(new BoxGeometry(10, 10, 10)), { name: "part@@0" }))
-  const group = buildPartGroup(source, new Plane(new Vector3(0, 0, -1), 1e6), palette)
+  const group = set([["part@@0", [10, 10, 10], [0, 0, 0]]])
   expect(pieceUnder(group, new Raycaster(new Vector3(0, 0, 100), new Vector3(0, 0, -1)), new Plane(), false)).toBeNull()
 })

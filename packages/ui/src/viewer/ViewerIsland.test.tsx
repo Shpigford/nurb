@@ -68,7 +68,7 @@ vi.mock(import("three/addons/loaders/GLTFLoader.js"), async () => {
       // A held load stays in flight until the test releases it.
       while (loads.hold) await new Promise((r) => setTimeout(r, 1))
       const scene = new three.Group()
-      if (url === "/set.glb") {
+      if (url.startsWith("/set.glb")) {
         // An assembly: a board on the bed and a peg standing on it, each its own piece.
         for (const [name, size, z] of [
           ["part@board@0", [60, 40, 4], 2],
@@ -517,4 +517,50 @@ it("keeps pulled-apart pieces in view, and gives the camera back at 0", async ()
   await settle()
   expect(h.camera.position.distanceTo(before)).toBeLessThan(1e-6)
   expect(h.controls.target.distanceTo(aim)).toBeLessThan(1e-6)
+})
+
+it("rebuilds pulled apart on the bed it had assembled, and still gives the camera back", async () => {
+  const view = render(<ViewerIsland glbUrl="/set.glb" />)
+  await settle()
+  const h = viewer(view.container) as Holder & { camera: PerspectiveCamera; controls: { target: Vector3 }; marks: { visible: boolean } }
+  const box = h.box.clone()
+  const before = h.camera.position.clone()
+  const aim = h.controls.target.clone()
+
+  view.rerender(<ViewerIsland glbUrl="/set.glb" explode={1} />)
+  await settle()
+  view.rerender(<ViewerIsland glbUrl="/set.glb?2" explode={1} />)
+  await settle()
+  const peg = h.part!.children.find((c) => c.userData.piece?.part === "peg")!
+  expect(peg.position.z).toBeGreaterThan(0)
+  expect(h.marks.visible).toBe(false)
+  expect(h.box.equals(box)).toBe(true)
+
+  view.rerender(<ViewerIsland glbUrl="/set.glb?2" explode={0} />)
+  await settle()
+  expect(peg.position.z).toBe(0)
+  expect(h.camera.position.distanceTo(before)).toBeLessThan(1e-6)
+  expect(h.controls.target.distanceTo(aim)).toBeLessThan(1e-6)
+})
+
+it("turns pulled-apart pieces with the part's up, plated as assembled", async () => {
+  const view = render(<ViewerIsland glbUrl="/set.glb" />)
+  await settle()
+  const h = viewer(view.container)
+  view.rerender(<ViewerIsland glbUrl="/set.glb" up={[0, 1, 0]} />)
+  await settle()
+  const sideways = h.box.clone()
+  view.rerender(<ViewerIsland glbUrl="/set.glb" explode={1} />)
+  await settle()
+
+  view.rerender(<ViewerIsland glbUrl="/set.glb" up={[0, 1, 0]} explode={1} />)
+  await settle()
+  const peg = h.part!.children.find((c) => c.userData.piece?.part === "peg")!
+  expect(peg.position.length()).toBeGreaterThan(0)
+  expect(h.box.equals(sideways)).toBe(true)
+
+  view.rerender(<ViewerIsland glbUrl="/set.glb" up={[0, 1, 0]} explode={0} />)
+  await settle()
+  expect(peg.position.length()).toBe(0)
+  expect(h.box.equals(sideways)).toBe(true)
 })
