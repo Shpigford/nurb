@@ -7,21 +7,41 @@ final class Sizing {
     /// What was typed, that they do not know, or that they will not say.
     enum Given { case size, guess, skip }
 
-    var text = "" { didSet { if text != oldValue { problem = nil } } }
+    var text = "" {
+        didSet {
+            guard text != oldValue else { return }
+            problem = nil
+            // A size typed over the camera's is no longer the camera's.
+            if how == "camera", text != measured { (how, measured) = (nil, nil) }
+        }
+    }
     /// What the person picked, which then holds for the sizes after it.
-    var unit: String?
+    var unit: String? {
+        // The camera's number is in mm, so switching to inches would send it as inches.
+        didSet { if how == "camera", unit != "mm" { text = "" } }
+    }
     var how: String?
+    /// The measuring screen is up. Kept here, because the card is made anew when an iPhone turns.
+    var measuring = false
+    private var measured: String?
     private(set) var problem: String?
     private(set) var sending = false
     private var ask: String?
     private var id = String.newID()
 
-    func unit(for ask: ChatAsk) -> String { unit ?? ask.unit }
+    func unit(for ask: ChatAsk) -> String { how == "camera" ? "mm" : unit ?? ask.unit }
+
+    /// What the camera measured, in mm, in the field.
+    func fromCamera(_ mm: String) {
+        (measured, how) = (mm, "camera")
+        text = mm
+    }
 
     /// What was typed belongs to the question it was typed for.
     func turn(to ask: ChatAsk) {
         guard self.ask != ask.id else { return }
-        (self.ask, id, text, problem) = (ask.id, .newID(), "", nil)
+        (self.ask, id, text, problem, measured, measuring) = (ask.id, .newID(), "", nil, nil, false)
+        if how == "camera" { how = nil }
     }
 
     /// True when the computer has it. The answer keeps its id until then, so trying again
@@ -130,7 +150,34 @@ struct SizeCard: View {
                     Text(problem).font(Theme.text(14, .footnote)).foregroundStyle(Theme.fail).accessibilityIdentifier("size-problem")
                 }
             }
-            Choice(label: "Measured with", options: [("calipers", "Calipers"), ("ruler", "Ruler"), ("lookup", "Looked up")], picked: sizing.how) { sizing.how = $0 }
+            if sizing.how == "camera" {
+                HStack(spacing: 12) {
+                    Text("From the camera, ±2 mm").font(Theme.text(15, .subheadline)).foregroundStyle(Theme.inkSoft)
+                    Spacer(minLength: 0)
+                    Button("Measure again") { sizing.measuring = true }
+                        .font(Theme.text(15, .subheadline).weight(.semibold))
+                        .foregroundStyle(Theme.ink)
+                        .buttonStyle(Roomy())
+                        .fixedSize()
+                }
+                .padding(.horizontal, 4)
+                .frame(minHeight: 44)
+            } else {
+                // An older nurb on the computer refuses a size from the camera.
+                if MeasureScreen.possible, state.measures.contains("camera") {
+                    Button { sizing.measuring = true } label: {
+                        Label("Measure with the camera", systemImage: "camera.viewfinder")
+                            .font(Theme.text(16, .callout).weight(.semibold))
+                            .foregroundStyle(Theme.ink)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay { RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.panelEdge, lineWidth: 1) }
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("measure-size")
+                }
+                Choice(label: "Measured with", options: [("calipers", "Calipers"), ("ruler", "Ruler"), ("lookup", "Looked up")], picked: sizing.how) { sizing.how = $0 }
+            }
             VStack(spacing: 8) {
                 let empty = sizing.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 Button("Use this size") { answer(ask, .size) }
@@ -167,6 +214,7 @@ struct SizeCard: View {
         .background(Theme.ground, in: .rect(cornerRadius: 14))
         .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.panelEdge, lineWidth: 1) }
         .onChange(of: ask.id, initial: true) { sizing.turn(to: ask) }
+        .fullScreenCover(isPresented: $sizing.measuring) { MeasureScreen { sizing.fromCamera($0) } }
     }
 
     private func guessButton(_ ask: ChatAsk, off: Bool) -> some View {

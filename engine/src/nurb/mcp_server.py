@@ -878,6 +878,9 @@ HOW = {
     "calipers": ("calipers", "measured with calipers"),
     "ruler": ("ruler or tape", "measured with a ruler"),
     "lookup": ("the person looked it up", "looked up"),
+    # A LiDAR photo square-on lands within about 1.5 mm of calipers, and much worse at an
+    # angle, so it is kept provisional like a guess and the agent is told how far to trust it.
+    "camera": ("the phone's camera, give or take 2 mm", "measured with the phone's camera, so give or take 2 mm"),
     None: ("the person measured it", "measured"),
 }
 
@@ -1025,7 +1028,7 @@ def answer_ask(conn, project_id, ask_id, answer_id, size=None, unit="mm", how=No
             shown = f"{typed} in ({value:g} mm)" if unit == "in" else f"{value:g} mm"
             kept += f", {typed} in" if unit == "in" else ""
             line = f"{label}: {shown}, {said}."
-            stale = _keep_measurement(conn, project_id, ask["name"], value, kept, False)["stale_parts"]
+            stale = _keep_measurement(conn, project_id, ask["name"], value, kept, how == "camera")["stale_parts"]
         _settle_ask(conn, ask_id, state=state, value_mm=value, line=line, answer_id=answer_id)
         say = None
         asks = _asks(conn, project_id)

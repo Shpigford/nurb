@@ -122,6 +122,9 @@ start_desktop
 # The first run makes its Python environment, which takes a while.
 until_ok 600 engine GET /health || fail "the engine did not start; see $out/desktop.log"
 until_ok 60 page "'up'" || fail "the window does not answer. A hidden window pauses: bring nurb to the front once"
+# Every debug app on this Mac shares one window store, so an agent picked in another run sticks.
+page "localStorage.setItem('nurb-default-agent', 'claude')" >/dev/null
+tauri set_default_agent "{agent: 'claude'}" >/dev/null
 for example in notch tags; do
   engine GET /api/parts | grep "\"project_name\": *\"$example\"" >/dev/null || engine POST /api/import "{\"path\": \"$root/engine/examples/$example\"}" >/dev/null
 done

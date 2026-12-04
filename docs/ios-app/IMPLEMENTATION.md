@@ -7,6 +7,7 @@
 4. **Number cards.** The agent asks for a size and you answer on a card, phone or desktop.
 5. **Ready alerts and the handoff.** Push, open in the slicer on the computer, share, point at a spot.
 6. **Ship it.** Demo, site, privacy, App Store setup, release script, pairing on in release builds.
+7. **Measure with the camera.** On a LiDAR iPhone, a number card can be answered from one photo: tap both ends, get millimetres.
 
 Every phase is one PR to main.
 
@@ -169,3 +170,24 @@ Describe or photograph something on the phone and get a built part, with the com
 - A TestFlight build pairs with a release desktop build through `relay.nurb.app`.
 - The privacy policy matches what the relay stores and logs.
 - An iOS release leaves `/releases/latest/download/nurb.dmg` working.
+
+---
+
+## Phase 7: Measure with the camera
+
+### Objective
+On a LiDAR iPhone, a number card can be answered from one photo. The person looks straight down at the thing, taps both ends, and the photo's depth turns that into millimetres. The agent is told the size came from the camera and is good to about 2 mm.
+
+### Rationale
+A full 3D scan takes a walk around the object and a flip, which is more work than photos. Sending depth photos to the agent was tested and rejected: a photo is accurate only when taken square-on, and an agent cannot pick exact points in a picture. The person can, and the number card is already where a size is asked for.
+
+### Tasks
+- [x] Accuracy test on an iPhone 18 Pro with calipers (below)
+- [x] `MeasureScreen`: the LiDAR photo, pinch to zoom, both ends, and a warning when an end is at another distance
+- [x] "Measure with the camera" on the card on LiDAR phones, and "From the camera, ±2 mm" once used
+- [x] Engine: `how = camera`, kept provisional, said to the agent with its error
+
+### Success criteria
+- Square-on readings within about 2 mm of calipers. Measured: 7 readings, the 4 square-on ones within 1.5 mm (box 168.3 to 167.2, box 87.9 to 86.6, tube 52.0 to 51.2, USB stick 39.9 to 38.4). The 3 at an angle or standing were 5 to 15% off, and each had an end more than 14% from the middle's depth, which is what the warning checks (at 8%).
+- A phone without LiDAR shows the card exactly as before.
+- The agent gets the size with where it came from.

@@ -35,6 +35,8 @@ final class AppState {
     private(set) var agent: Agent?
     /// What the computer's nurb can do, as it last said.
     private(set) var ops: Set<String> = []
+    /// The ways of measuring a size that the computer's nurb takes, as it last said.
+    private(set) var measures: Set<String> = []
     /// Whether an alert would get here, which takes a relay that can send one.
     private(set) var alertable = false
     /// The computer knows where to send alerts for this phone.
@@ -213,6 +215,7 @@ final class AppState {
         let agent: Agent?
         let working: [Working]?
         let alerts: [String]?
+        let how: [String]?
     }
 
     private func hello(_ connection: Connection) async throws -> HelloAnswer {
@@ -271,6 +274,7 @@ final class AppState {
         reach = .connected
         heard(answer.working ?? [])
         ops = Set(answer.ops)
+        measures = Set(answer.how ?? [])
         alertable = ops.contains("alerts.set") && answer.alerts?.contains(Alerts.env) == true
         let next = answer.ops.contains("chat.send") ? answer.agent : nil
         if next != agent {
@@ -771,7 +775,7 @@ final class AppState {
         library = nil
         lastConnected = nil
         agent = nil
-        (ops, alertable, alerting) = ([], false, false)
+        (ops, measures, alertable, alerting) = ([], [], false, false)
         working = [:]
         conversation = nil
         if forgetting { outbox.clear() }

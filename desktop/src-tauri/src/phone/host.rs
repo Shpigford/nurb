@@ -747,6 +747,9 @@ impl Phones {
                 // Nothing is kept to replay yet, so a phone that missed any event reads again.
                 "reset": epoch != self.epoch || after != seq,
                 "ops": ops::OPS,
+                // The ways a size can be measured that this engine takes, so a newer phone
+                // offers only those.
+                "how": ["calipers", "ruler", "camera", "lookup"],
                 "alerts": self.inner().reaches,
                 "agent": chat::agent(&self.desk.default_agent()),
                 "working": self.working(),
