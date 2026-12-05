@@ -46,6 +46,7 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "counterbore",
         "assembly",
         "use",
+        "cut_from",
         "hinge",
         "obstacle",
         "show_with",
