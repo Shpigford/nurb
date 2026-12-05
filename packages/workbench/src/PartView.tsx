@@ -57,7 +57,7 @@ import { ShareMenu } from "./Share"
 import { activity } from "./activity"
 import { loadCamera, saveCamera } from "./camera"
 import { LabelEditor, LabelTag } from "./Labels"
-import AssemblyStrip, { assemblyOf } from "./AssemblyStrip"
+import AssemblyStrip, { assemblyOf, partTree } from "./AssemblyStrip"
 import FolderOverview from "./FolderOverview"
 import NameField from "./NameField"
 import ProjectNav, { type FolderView } from "./ProjectNav"
@@ -332,9 +332,7 @@ export default function PartView({
     (partName ? parts.find((p) => p.id === shownId.current) : undefined) ??
     (inFolder ? null : parts.find((p) => !p.assembly) ?? parts[0] ?? null)
   shownId.current = part?.id ?? null
-  // A part inside an assembly is reached from the assembly's strip.
-  const menuParts = parts.filter((p) => !p.assembly || p.name === part?.name)
-  const partAdded = seenParts?.id === project?.id && menuParts.some((p) => !seenParts?.ids.has(p.id))
+  const partAdded = seenParts?.id === project?.id && parts.some((p) => !seenParts?.ids.has(p.id))
   // The folder's own views: its overview, or its print plate. Choosing a part leaves both.
   const [plateOpen, setPlateOpen] = useState(false)
   useEffect(() => {
@@ -829,7 +827,7 @@ export default function PartView({
             <>
               <ProjectNav
                 project={project.name}
-                parts={menuParts}
+                parts={parts}
                 view={folderView}
                 onView={showFolderView}
                 onRename={
@@ -927,7 +925,7 @@ export default function PartView({
                   <Icon name="folder" />
                   <span className="mono-label">In {project.name}</span>
                   <span className="mono-caption text-faint">
-                    · {menuParts.length} {menuParts.length === 1 ? "part" : "parts"}
+                    · {parts.length} {parts.length === 1 ? "part" : "parts"}
                   </span>
                   {partAdded ? (
                     <span className="size-1.5 rounded-full bg-accent" title="A part was added" aria-label="A part was added" />
@@ -937,9 +935,10 @@ export default function PartView({
               )}
               items={[
                 ...(onNewPart ? [{ label: `New part in ${project.name}`, onSelect: onNewPart }] : []),
-                ...menuParts.map((p, index) => ({
+                ...partTree(parts).map(({ part: p, depth }, index) => ({
                   separated: Boolean(onNewPart) && index === 0,
                   label: p.title ?? p.name,
+                  depth,
                   checked: p.name === part?.name,
                   onSelect: () => onSelectPart?.(p.name),
                 })),
@@ -976,7 +975,8 @@ export default function PartView({
           <PlateView
             projectId={project.id}
             folder={project.name}
-            parts={menuParts}
+            // An assembly goes on the plate as its parts, so the plate takes the top level.
+            parts={parts.filter((p) => !p.assembly)}
             buildKey={buildKey}
             settingsKey={JSON.stringify(project.plate ?? null)}
             save={save}
@@ -988,7 +988,7 @@ export default function PartView({
           <StageColumn>
             <FolderOverview
               folder={project.name}
-              parts={menuParts}
+              parts={parts}
               onOpen={(name) => onSelectPart?.(name)}
             />
           </StageColumn>

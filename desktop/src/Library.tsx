@@ -394,7 +394,7 @@ export default function Library({
             <span className="mono-value min-w-0 flex-1 truncate text-left uppercase text-ink">
               Everything
             </span>
-            <span className="mono-caption shrink-0 text-muted">{allParts.filter((p) => !p.assembly).length}</span>
+            <span className="mono-caption shrink-0 text-muted">{allParts.length}</span>
           </button>
         </div>
         {/* Projects are rare, so the rail only names them once one exists. The empty list stays to hold the settings strip at the bottom. */}
@@ -608,7 +608,9 @@ export default function Library({
                 {grouped && projectCount
                   ? `${projectCount} ${projectCount === 1 ? "project" : "projects"}` +
                     (partCount ? ` · ${partCount} ${partCount === 1 ? "part" : "parts"} on their own` : "")
-                  : `${shown.length} ${shown.length === 1 ? "part" : "parts"}`}
+                  : `${shown.length} ${shown.length === 1 ? "part" : "parts"}` +
+                    // An assembly's card stands for its parts, so the project's own count is larger.
+                    (selected && !showAll && !query.trim() && selected.parts > shown.length ? ` · ${selected.parts} in all` : "")}
               </span>
               <Menu
                 portal
@@ -659,7 +661,7 @@ export default function Library({
                             project={{
                               id: item.summary.id,
                               name: item.summary.name,
-                              parts: item.held.length,
+                              parts: item.summary.parts,
                               builtAt: item.build?.finished_at,
                               pictures: item.held.map(cardPicture),
                               designing: designing.has(item.summary.id),

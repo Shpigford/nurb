@@ -1,6 +1,8 @@
-import { PartCard } from "@nurb/ui"
+import { useState } from "react"
+import { PartCard, SegmentedControl } from "@nurb/ui"
 import type { Part } from "./api"
-import { partCard, priced, printTime } from "./cards"
+import { partTree } from "./AssemblyStrip"
+import { partCard, priced, printTime, spokenName } from "./cards"
 import { verdictOf } from "./verdict"
 
 // A folder's home: every part at a glance, and what printing all of them takes.
@@ -12,24 +14,45 @@ export default function FolderOverview({
   onOpen,
 }: {
   folder: string
+  /** Every part in the project, the ones inside assemblies included. */
   parts: Part[]
   onOpen: (name: string) => void
 }) {
-  const prices = parts.map(priced)
+  // The top level is what gets made: an assembly prints as its parts, so the totals
+  // count it once and never its parts again.
+  const top = parts.filter((p) => !p.assembly)
+  const nested = parts.length > top.length
+  const [view, setView] = useState<"top" | "all">("top")
+  const all = nested && view === "all"
+  // In outline order, so an assembly's parts follow it and each card says whose it is.
+  const cards = all ? partTree(parts) : top.map((part) => ({ part, parent: null }))
+  const prices = top.map(priced)
   const seconds = prices.reduce((sum, p) => sum + (p?.seconds ?? 0), 0)
   const grams = prices.reduce((sum, p) => sum + (p?.grams ?? 0), 0)
   const unpriced = prices.filter((p) => p === null).length
-  const needs = parts.filter((p) => ["warn", "fail"].includes(verdictOf(p.build))).length
+  const needs = cards.filter(({ part }) => ["warn", "fail"].includes(verdictOf(part.build))).length
+  const summary = [
+    nested ? null : `${parts.length} ${parts.length === 1 ? "part" : "parts"}`,
+    seconds > 0 ? `${printTime(seconds)} to print one of each` : null,
+    grams > 0 ? `${Math.round(grams)} g` : null,
+    unpriced > 0 && seconds > 0 ? `${unpriced} not sliced yet` : null,
+  ].filter(Boolean)
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pt-6 pb-6">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <h2 className="text-[20px] leading-7 font-semibold text-ink">{folder}</h2>
-        <span className="mono-caption text-on-stage-muted">
-          {parts.length} {parts.length === 1 ? "part" : "parts"}
-          {seconds > 0 ? ` · ${printTime(seconds)} to print one of each` : ""}
-          {grams > 0 ? ` · ${Math.round(grams)} g` : ""}
-          {unpriced > 0 && seconds > 0 ? ` · ${unpriced} not sliced yet` : ""}
-        </span>
+        {nested ? (
+          <SegmentedControl
+            label="Which parts to show"
+            options={[
+              { value: "top", label: `Top level · ${top.length}` },
+              { value: "all", label: `All parts · ${parts.length}` },
+            ]}
+            value={view}
+            onValueChange={(next) => setView(next as "top" | "all")}
+          />
+        ) : null}
+        {summary.length ? <span className="mono-caption text-on-stage-muted">{summary.join(" · ")}</span> : null}
         {needs > 0 ? (
           <span className="mono-caption flex items-center gap-1.5 text-ink-soft">
             <span className="size-1.5 rounded-full bg-warn" />
@@ -43,10 +66,14 @@ export default function FolderOverview({
         </p>
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">
-          {parts.map((part) => (
+          {cards.map(({ part, parent }) => (
             <PartCard
               key={part.id}
-              part={partCard(part)}
+              part={partCard(part, {
+                folder: parent ? `In ${spokenName(parent)}` : null,
+                // An assembly at the top stands for everything inside it, nested ones included.
+                pieces: part.assembly ? 0 : parts.filter((p) => p.assembly === part.name).length,
+              })}
               onOpen={() => onOpen(part.name)}
             />
           ))}

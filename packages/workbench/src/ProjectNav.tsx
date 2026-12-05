@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { HeaderCell, HeaderStack, Icon, Menu, type MenuItem } from "@nurb/ui"
 import type { Part } from "./api"
+import { partTree } from "./AssemblyStrip"
 import { spokenName } from "./cards"
 import NameField from "./NameField"
 
@@ -25,7 +26,7 @@ export default function ProjectNav({
   showProject = true,
 }: {
   project: string
-  /** The parts the project lists: a part inside an assembly is reached from the assembly. */
+  /** Every part in the project; the menu nests each under the assembly that places it. */
   parts: Part[]
   view: FolderView
   onView: (view: FolderView) => void
@@ -48,8 +49,9 @@ export default function ProjectNav({
     { label: "Overview", icon: "folder", checked: view.kind === "overview", onSelect: () => onView({ kind: "overview" }) },
     { label: "Print plate", icon: "box", checked: view.kind === "plate", trailing: plateNote, onSelect: () => onView({ kind: "plate" }) },
     ...(onNewPart ? [{ label: "New part", icon: "plus" as const, separated: true, checked: view.kind === "new", onSelect: onNewPart }] : []),
-    ...parts.map((part, i) => ({
+    ...partTree(parts).map(({ part, depth }, i) => ({
       label: spokenName(part),
+      depth,
       section: i === 0 ? `${parts.length} ${parts.length === 1 ? "part" : "parts"}` : undefined,
       separated: !onNewPart && i === 0,
       checked: view.kind === "part" && view.name === part.name,

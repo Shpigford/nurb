@@ -2536,9 +2536,9 @@ def test_an_assembly_keeps_its_parts_inside_it(home):
         assert library["arm"]["assembly"] == "holder" and library["roller"]["assembly"] == "holder"
         assert library["loose"]["assembly"] is None and library["loose"]["uses"] == []
 
-        # The rail counts what the grid shows: the holder and the loose part.
+        # The rail counts every part, the ones inside the holder included.
         listed = {row["id"]: row for row in json.loads(get(f"{url}/api/projects")[2])["projects"]}
-        assert listed[towel]["parts"] == 2
+        assert listed[towel]["parts"] == 4
 
         page = {p["name"]: p for p in json.loads(get(f"{url}/api/projects/{towel}")[2])["parts"]}
         assert page["arm"]["assembly"] == "holder" and page["holder"]["uses"] == ["arm", "roller"]

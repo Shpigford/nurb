@@ -812,11 +812,9 @@ def _projects(conn):
         "  JOIN parts pa ON pa.id = r.part_id WHERE pa.project_id = p.id) AS last_built"
         " FROM projects p ORDER BY p.created_at"
     ).fetchall()
-    # The count is what the grid shows: an assembly's parts live inside its card.
-    return [
-        {**dict(row), "folder": bool(row["folder"]), "parts": row["parts"] - len(_grouping(conn, row["id"])[0])}
-        for row in rows
-    ]
+    # Every part, the ones inside assemblies included, so a project of ten assemblies
+    # does not read as ten parts.
+    return [{**dict(row), "folder": bool(row["folder"])} for row in rows]
 
 
 def _grouping(conn, project_id, rows=None):

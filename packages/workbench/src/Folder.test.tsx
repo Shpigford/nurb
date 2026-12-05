@@ -87,6 +87,23 @@ describe("a folder", () => {
     expect(onSelectPart).toHaveBeenLastCalledWith("lid")
   })
 
+  it("finds a part inside an assembly from the overview and the menu", async () => {
+    const onSelectPart = vi.fn()
+    const drawer = { ...part("drawer", "/glb/d.glb"), id: "part-drawer", uses: ["handle"] }
+    const handle = { ...part("handle", "/glb/h.glb"), id: "part-handle", assembly: "drawer" }
+    const wall = project("p1", "Wall", [bin, drawer, handle])
+    render(<PartView project={wall} partName={null} onSelectPart={onSelectPart} />)
+    expect(screen.getByRole("button", { name: "Open Drawer" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Open Handle" })).toBeNull()
+    fireEvent.click(screen.getByRole("radio", { name: "All parts · 3" }))
+    fireEvent.click(screen.getByRole("button", { name: "Open Handle" }))
+    expect(onSelectPart).toHaveBeenLastCalledWith("handle")
+    expect(screen.getByText("In Drawer")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Everything in Wall" }))
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Handle" }))
+    expect(onSelectPart).toHaveBeenLastCalledWith("handle")
+  })
+
   it("renames the part from the header's menu", async () => {
     const onRename = vi.fn()
     render(<ProjectNav project="Shelf" parts={shelf.parts} view={{ kind: "part", name: "bin" }} onView={() => {}} onRename={onRename} />)
