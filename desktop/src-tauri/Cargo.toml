@@ -56,3 +56,12 @@ tauri-plugin-deep-link = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Credentials", "Win32_System_JobObjects", "Win32_System_Power", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# nurb:// links: macOS hands them to the running app as RunEvent::Opened; Linux
+# starts a second process with the link, which forwards it to the first.
+tauri-plugin-deep-link = "2"
+tauri-plugin-single-instance = "2"
+# Photos a prompt cannot take (TIFF, BMP), converted in process where there is no
+# sips; HEIC and AVIF go through ImageMagick when installed.
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp", "tiff", "bmp"] }

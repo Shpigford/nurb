@@ -134,6 +134,7 @@ pub fn slicer(printers: &Value) -> Option<(String, &'static str)> {
 }
 
 /// Resolve a stable desktop choice only from the engine's installed slicers.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn named_slicer(printers: &Value, wanted: &str) -> Option<String> {
     let (_, expected_label) = SLICERS.into_iter().find(|(name, _)| *name == wanted)?;
     printers["slicers"].as_array()?.iter().find_map(|candidate| {
@@ -141,6 +142,16 @@ pub fn named_slicer(printers: &Value, wanted: &str) -> Option<String> {
         let (path, label) = slicer(&json!({ "opener": candidate }))?;
         (label == expected_label).then_some(path)
     })
+}
+
+/// On Linux the engine's own entry for a stable slicer name: a command, an
+/// AppImage or a Flatpak's command line, which the page never supplies.
+#[cfg(target_os = "linux")]
+pub fn installed_slicer(printers: &Value, wanted: &str) -> Option<String> {
+    SLICERS.into_iter().find(|(name, _)| *name == wanted)?;
+    printers["slicers"].as_array()?.iter()
+        .find(|candidate| candidate["name"].as_str() == Some(wanted))?["path"]
+        .as_str().filter(|path| path.starts_with('/') && !path.contains('\0')).map(str::to_string)
 }
 
 /// A message from a phone. `msg` and, for a new part, `chat` are made there, so the same
@@ -482,6 +493,17 @@ mod tests {
         assert_eq!(named_slicer(&json!({ "slicers": [{ "name": "OrcaSlicer", "path": r"C:\Windows\cmd.exe" }] }), "OrcaSlicer"), None);
         assert_eq!(named_slicer(&json!({ "slicers": [{ "name": "OrcaSlicer", "path": r"C:\Apps\bambu-studio.exe" }] }), "OrcaSlicer"), None);
         assert_eq!(named_slicer(&json!({ "slicers": [{ "name": "PrusaSlicer", "path": "/Applications/PrusaSlicer.app" }] }), "PrusaSlicer"), Some("PrusaSlicer".into()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_linux_slicer_is_only_one_the_engine_found() {
+        let flatpak = "/usr/bin/flatpak run com.prusa3d.PrusaSlicer";
+        let printers = json!({ "slicers": [{ "name": "PrusaSlicer", "path": flatpak }, { "name": "Other", "path": "/bin/sh" }] });
+        assert_eq!(installed_slicer(&printers, "PrusaSlicer"), Some(flatpak.into()));
+        assert_eq!(installed_slicer(&printers, "OrcaSlicer"), None);
+        assert_eq!(installed_slicer(&printers, "Other"), None);
+        assert_eq!(installed_slicer(&printers, flatpak), None);
     }
 
     #[test]

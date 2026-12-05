@@ -10,6 +10,8 @@ mod env;
 mod engine_shutdown;
 #[cfg(windows)]
 mod images;
+#[cfg(target_os = "linux")]
+mod linux;
 mod naming;
 mod phone;
 mod prefs;
@@ -31,8 +33,8 @@ pub use process::managed_child;
 fn platform_info() -> serde_json::Value {
     serde_json::json!({
         "os": std::env::consts::OS,
-        "agentSandbox": if cfg!(target_os = "macos") { "seatbelt" } else { "none" },
-        "workerSandbox": if cfg!(target_os = "macos") { "seatbelt" } else { "none" },
+        "agentSandbox": if cfg!(target_os = "macos") { "seatbelt" } else if cfg!(target_os = "linux") { "bubblewrap" } else { "none" },
+        "workerSandbox": if cfg!(target_os = "macos") { "seatbelt" } else if cfg!(target_os = "linux") { "landlock" } else { "none" },
     })
 }
 
@@ -275,7 +277,7 @@ fn test_hook(app: AppHandle) {
 /// The app's keyboard shortcuts live here too, as menu items, so the menu bar is
 /// where a person finds them. Each one is forwarded to the webview, which owns
 /// the screens, as `menu:<action>`.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn install_menu(app: &AppHandle) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID};
     let menu = Menu::default(app)?;
@@ -409,12 +411,21 @@ fn show_snap_layouts() {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Before any thread starts, so no reader races the removal.
+    #[cfg(target_os = "linux")]
+    linux::forget_appimage_interpreters();
     let builder = tauri::Builder::default();
     // Windows hands a custom URL to a new process. Forward it to the window
     // that already owns the library, including when it is hidden in the tray.
     #[cfg(windows)]
     let builder = builder
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| background::show(app)))
+        .plugin(tauri_plugin_deep_link::init());
+    // First, so a second launch hands its arguments to this one and exits
+    // before it does anything else.
+    #[cfg(target_os = "linux")]
+    let builder = builder
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| linux::second_launch(app, argv)))
         .plugin(tauri_plugin_deep_link::init());
     builder
         .plugin(tauri_plugin_opener::init())
@@ -472,10 +483,14 @@ pub fn run() {
             // panics on the first connection unless the app has chosen.
             let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
             app.manage(background::Background::default());
-            phone::start(app.handle(), &dir);
-            // Windows draws its own title bar with no menu bar in it; the window's
-            // keydown answers the shortcuts the menu carries elsewhere.
-            #[cfg(not(windows))]
+            // A phone's pairing key needs a system credential store; Linux has none
+            // nurb uses yet, so only a debug build offers phones, keeping the key in a file.
+            if cfg!(any(not(target_os = "linux"), debug_assertions)) {
+                phone::start(app.handle(), &dir);
+            }
+            // Windows draws its own title bar with no menu bar in it, and Linux has no
+            // menu bar; the window's keydown answers the shortcuts the menu carries elsewhere.
+            #[cfg(target_os = "macos")]
             install_menu(app.handle())?;
             #[cfg(windows)]
             {
@@ -488,6 +503,8 @@ pub fn run() {
                     opened_links(app.handle(), urls.iter().map(ToString::to_string).collect());
                 }
             }
+            #[cfg(target_os = "linux")]
+            linux::take_links(app.handle());
             #[cfg(debug_assertions)]
             test_hook(app.handle().clone());
             Ok(())

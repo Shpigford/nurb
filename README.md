@@ -8,7 +8,9 @@ nurb turns the AI you already pay for into a CAD partner for 3D printing. You de
 
 ## Get it
 
-[**Download the app**](https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg) for Apple silicon ([Intel Macs here](https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg)), open it, and describe what you want to print. Everything is in that one window: your projects, the conversation, and the live viewer. It sets itself up the first time you open it and updates itself after that. The Windows desktop port is a [source preview with a native build workflow](desktop/WINDOWS.md); full native validation is pending and a Windows release has not been published. Linux desktop builds are not released.
+[**Download the app**](https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg) for Apple silicon ([Intel Macs here](https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg)), open it, and describe what you want to print. Everything is in that one window: your projects, the conversation, and the live viewer. It sets itself up the first time you open it and updates itself after that. The Windows desktop port is a [source preview with a native build workflow](desktop/WINDOWS.md); full native validation is pending and a Windows release has not been published.
+
+**On Linux**, build it from this repo: with Rust, Node 22 or newer, uv and the WebKitGTK 4.1 development files, `sh desktop/scripts/release-linux.sh` writes an AppImage, a .deb and an .rpm to `desktop/dist-linux/`. They do not update themselves. Agents need `bubblewrap`, the sandbox that keeps their writes inside your project, and parts need a kernel with Landlock on; without either, nurb says so rather than run unguarded. Phones are Mac-only for now. An AppImage needs FUSE 2 (`libfuse2`) to run directly, or start it with `APPIMAGE_EXTRACT_AND_RUN=1`.
 
 Then say something like:
 

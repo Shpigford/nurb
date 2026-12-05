@@ -10,6 +10,7 @@
 //! shares credentials with any terminal install either way, because every
 //! agent reads its own store (~/.claude, ~/.codex, Cursor's, ~/.grok, and Antigravity's Keychain entry).
 
+#[cfg(target_os = "macos")]
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -584,10 +585,15 @@ fn save_gemini_api_key(key: &str) -> Result<(), String> {
     crate::credentials::write(GEMINI_KEYCHAIN_SERVICE, GEMINI_KEYCHAIN_ACCOUNT, key.as_bytes())
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+mod keyring;
+#[cfg(target_os = "linux")]
+pub(crate) use keyring::{gemini_api_key, save_gemini_api_key, secrets_dir, write_private};
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub(crate) fn gemini_api_key() -> Result<String, String> { Err("No system credential store is supported on this platform".into()) }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn save_gemini_api_key(_key: &str) -> Result<(), String> { Err("No system credential store is supported on this platform".into()) }
 
 fn remove_gemini_api_key() -> Result<(), String> {
@@ -601,10 +607,13 @@ fn remove_gemini_api_key() -> Result<(), String> {
         return (output.status.success() || gemini_api_key().is_err()).then_some(())
             .ok_or_else(|| "Could not sign out of Gemini. Try again.".into());
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    { keyring::delete_gemini_api_key() }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     { Err("No system credential store is supported on this platform".into()) }
 }
 
+#[cfg(not(target_os = "linux"))]
 fn security_interactive_argument(value: &str) -> Result<String, String> {
     if value.contains(['\r', '\n']) {
         return Err("Gemini API key contains an invalid line break".into());
@@ -842,6 +851,7 @@ fn logout(kind: AgentKind) -> Result<(), String> {
 mod tests {
     use super::AgentKind;
 
+    #[cfg(not(target_os = "linux"))]
     #[test]
     fn keychain_input_quotes_the_key_as_one_interactive_argument() {
         assert_eq!(

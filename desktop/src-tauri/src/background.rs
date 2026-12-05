@@ -42,6 +42,7 @@ pub fn closing(window: &Window, api: &CloseRequestApi) {
     }
     api.prevent_close();
     // A full-screen window has a space of its own, which hiding it would leave black.
+    // Only macOS can hide the whole app; elsewhere hiding the window is the same thing.
     #[cfg(target_os = "macos")]
     let hidden = if window.is_fullscreen().unwrap_or(false) { app.hide() } else { window.hide() };
     #[cfg(not(target_os = "macos"))]

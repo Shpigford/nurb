@@ -542,7 +542,7 @@ pub(crate) fn spawn(
         args,
         project,
         engine_root,
-    );
+    )?;
     let mut command = tokio::process::Command::new(program);
     #[cfg(unix)]
     command.process_group(0);

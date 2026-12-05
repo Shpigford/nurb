@@ -94,6 +94,7 @@ pub enum Vault {
     File(PathBuf),
 }
 
+#[cfg(any(target_os = "macos", windows))]
 const ACCOUNT: &str = "this computer";
 
 impl Vault {

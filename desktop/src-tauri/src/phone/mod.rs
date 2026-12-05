@@ -257,6 +257,7 @@ fn slicer_export(folder: &Path, path: &Path) -> Result<std::path::PathBuf, Strin
 /// never an executable; the file must still be a 3MF inside Downloads.
 #[tauri::command]
 pub async fn open_in_slicer(app: AppHandle, path: String, slicer: String) -> Result<(), String> {
+    #[cfg(not(target_os = "linux"))]
     use tauri_plugin_opener::OpenerExt;
     let folder = app.path().download_dir().map_err(|error| error.to_string())?;
     let file = slicer_export(&folder, Path::new(&path))?;
@@ -266,9 +267,17 @@ pub async fn open_in_slicer(app: AppHandle, path: String, slicer: String) -> Res
         .map_err(|_| "The local engine did not answer the slicer lookup.".to_string())?;
     if status != 200 { return Err("The local engine could not find an installed slicer.".into()); }
     let printers: Value = serde_json::from_slice(&bytes).map_err(|_| "The local engine returned an unreadable slicer list.".to_string())?;
-    let with = ops::named_slicer(&printers, &slicer).ok_or("That slicer is no longer installed. Your exported file is in Downloads.")?;
-    app.opener().open_path(file.to_string_lossy().into_owned(), Some(with))
-        .map_err(|_| "The file is in Downloads, and the slicer would not open it.".to_string())
+    #[cfg(target_os = "linux")]
+    {
+        let command = ops::installed_slicer(&printers, &slicer).ok_or("That slicer is no longer installed. Your exported file is in Downloads.")?;
+        crate::linux::open_in_slicer(&command, &file, &folder.canonicalize().map_err(|error| error.to_string())?)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let with = ops::named_slicer(&printers, &slicer).ok_or("That slicer is no longer installed. Your exported file is in Downloads.")?;
+        app.opener().open_path(file.to_string_lossy().into_owned(), Some(with))
+            .map_err(|_| "The file is in Downloads, and the slicer would not open it.".to_string())
+    }
 }
 
 fn phones(app: &AppHandle) -> Result<Arc<Phones>, String> {
