@@ -128,6 +128,8 @@ def test_process_isolation_does_not_claim_windows_filesystem_or_network_confinem
     assert sandbox.capabilities() == {"kind": "process", "filesystem": False, "network": False, "programs": False}
     monkeypatch.setattr(sandbox, "sys", SimpleNamespace(platform="darwin"))
     assert sandbox.capabilities() == {"kind": "seatbelt", "filesystem": True, "network": True, "programs": True}
+    monkeypatch.setattr(sandbox, "sys", SimpleNamespace(platform="linux"))
+    assert sandbox.capabilities() == {"kind": "landlock", "filesystem": True, "network": True, "programs": True}
 
 
 def test_temp_locations_are_all_inside_the_worker_scratch(tmp_path, monkeypatch):

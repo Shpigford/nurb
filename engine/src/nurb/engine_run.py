@@ -56,7 +56,7 @@ def _import_hint(exc):
         "nurb (build123d), numpy, PIL (Pillow), trimesh, the Python standard library, "
         "and this project's own shared modules"
     )
-    isolation = "sandboxed" if sandbox.capabilities()["kind"] == "seatbelt" else "separate"
+    isolation = "sandboxed" if sandbox.capabilities()["filesystem"] else "separate"
     if isinstance(exc, ModuleNotFoundError):
         return (
             f"nurb builds parts in its own {isolation} Python {version} with no package installer; "

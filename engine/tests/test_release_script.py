@@ -3,6 +3,7 @@
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 
@@ -124,6 +125,10 @@ printf dmg > "$bundle/dmg/nurb_{VERSION}_${{dmg_arch}}.dmg"
     for command in ("rustup", "codesign", "spctl", "xcrun"):
         write_executable(fake_bin / command, "exit 0\n")
     write_executable(fake_bin / "shlock", '[ "${RELEASE_LOCKED:-}" = 1 ] && exit 1 || exit 0\n')
+    # macOS ships shasum; on Linux the same digests come from sha256sum, so the
+    # script's stamp logic runs the same on either system.
+    if shutil.which("shasum") is None:
+        write_executable(fake_bin / "shasum", '[ "$1" = -a ] && shift 2; exec sha256sum "$@"\n')
     write_executable(
         fake_bin / "git",
         """

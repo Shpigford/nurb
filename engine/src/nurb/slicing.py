@@ -35,7 +35,7 @@ SLICERS = ("OrcaSlicer", "BambuStudio")
 COMMANDS = {
     "OrcaSlicer": ("OrcaSlicer", "orcaslicer", "orca-slicer"),
     "BambuStudio": ("BambuStudio", "bambustudio", "bambu-studio", "bambu-studio.exe"),
-    "PrusaSlicer": ("prusa-slicer", "PrusaSlicer"),
+    "PrusaSlicer": ("prusa-slicer", "PrusaSlicer", "prusaslicer"),
 }
 WINDOWS_INSTALLS = {
     "OrcaSlicer": (("OrcaSlicer", "orca-slicer.exe"), ("OrcaSlicer", "OrcaSlicer.exe")),
@@ -45,6 +45,7 @@ WINDOWS_INSTALLS = {
 FLATPAKS = {
     "OrcaSlicer": "com.orcaslicer.OrcaSlicer",
     "BambuStudio": "com.bambulab.BambuStudio",
+    "PrusaSlicer": "com.prusa3d.PrusaSlicer",
 }
 
 # What each shipped profile is called in a slicer's own vendor bundle. It lives beside
@@ -125,7 +126,7 @@ def app(search=None, printer=None, nozzle=NOZZLE):
 def _installed(name):
     """One slicer's executable: macOS keeps it in a bundle. Windows installers use
     Program Files or the user's Programs folder. Linux uses a command, an
-    AppImage on PATH, or one of the two official Flatpaks. A Flatpak is returned as its
+    AppImage on PATH, or its official Flatpak. A Flatpak is returned as its
     command prefix; `run` appends the slicing arguments in exactly the same way it does
     for an executable.
     """
@@ -160,10 +161,15 @@ def _windows_installs(name):
     return [root.joinpath(*relative) for root in dict.fromkeys(roots) for relative in WINDOWS_INSTALLS.get(name, ())]
 
 
-def _cli_command(exe):
-    """Keep GUI discovery separate from Windows' console wrapper for captured output."""
+def _cli_command(exe, *paths):
+    """Keep GUI discovery separate from Windows' console wrapper for captured output.
+    A Flatpak has a private /tmp, where the scratch folders usually are, so it is
+    handed each folder the slice reads or writes."""
     if isinstance(exe, tuple):
-        return list(exe)
+        flatpak, run, *rest = exe
+        folders = {pathlib.Path(p).resolve() for p in paths}
+        shared = sorted({str(f.parent if f.is_file() else f) for f in folders})
+        return [flatpak, run, *(f"--filesystem={folder}" for folder in shared), *rest]
     path = pathlib.Path(exe)
     if sys.platform == "win32" and path.suffix.lower() == ".exe":
         console = path.with_name(f"{path.stem}-console.exe")
@@ -212,10 +218,12 @@ def opener(printer=None, brand=None):
 
 
 def prusaslicer():
-    """PrusaSlicer's executable, or None."""
+    """PrusaSlicer's executable (or Flatpak command prefix), or None."""
     for name, path in installed():
         if name == "PrusaSlicer":
-            return path / "Contents" / "MacOS" / "PrusaSlicer" if path.suffix == ".app" else path
+            if isinstance(path, tuple) or path.suffix != ".app":
+                return path
+            return path / "Contents" / "MacOS" / "PrusaSlicer"
     return None
 
 
@@ -230,14 +238,36 @@ PRUSA_KEYS = {
 
 
 def _prusa_bundle(exe):
-    """Prusa's own vendor bundle: one INI holding every printer, print and filament."""
-    path = pathlib.Path(exe)
-    candidates = (
-        path.parent.parent / "Resources" / "profiles" / "PrusaResearch.ini",
-        path.parent / "resources" / "profiles" / "PrusaResearch.ini",
-        path.parent / "resources" / "profiles" / "PrusaResearch" / "PrusaResearch.ini",
-    )
-    return next((bundle for bundle in candidates if bundle.is_file()), None)
+    """Prusa's own vendor bundle: one INI holding every printer, print and filament.
+
+    Inside the .app on a Mac, beside the executable on Windows. On Linux, in a
+    package's share folder, inside the Flatpak, or, for an AppImage that is only
+    mounted while it runs, the copy PrusaSlicer keeps in its config folder after its
+    first launch.
+    """
+    name = "PrusaResearch.ini"
+    candidates = []
+    if not isinstance(exe, tuple):
+        exe = pathlib.Path(exe)
+        for path in dict.fromkeys([exe, exe.resolve()]):
+            candidates += [
+                path.parent.parent / "Resources" / "profiles" / name,
+                path.parent / "resources" / "profiles" / name,
+                path.parent / "resources" / "profiles" / "PrusaResearch" / name,
+                path.parent.parent / "share" / "PrusaSlicer" / "profiles" / name,
+                path.parent.parent / "share" / "prusa-slicer" / "profiles" / name,
+            ]
+    else:
+        for root in _flatpak_roots(FLATPAKS["PrusaSlicer"]):
+            candidates.append(root / "files" / "share" / "PrusaSlicer" / "profiles" / name)
+    if sys.platform.startswith("linux"):
+        home = pathlib.Path.home()
+        config = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+        candidates += [
+            config / "PrusaSlicer" / "vendor" / name,
+            home / ".var" / "app" / FLATPAKS["PrusaSlicer"] / "config" / "PrusaSlicer" / "vendor" / name,
+        ]
+    return next((c for c in candidates if c.is_file()), None)
 
 
 def _ini(path):
@@ -361,7 +391,7 @@ def prusa_run(model, target, exe, presets, settings=None, timeout=None):
             full.write_text("".join(f"{k} = {v}\n" for k, v in data.items()), encoding="utf-8")
             loads += ["--load", str(full)]
         done = subprocess.run(
-            [*_cli_command(exe), "--datadir", str(out_dir / "data"), *loads, "--export-gcode", "--output", str(target), str(model)],
+            [*_cli_command(exe, out_dir, model, target.parent), "--datadir", str(out_dir / "data"), *loads, "--export-gcode", "--output", str(target), str(model)],
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -655,7 +685,7 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
     for stale in ("plate_1.gcode", "result.json"):
         (out_dir / stale).unlink(missing_ok=True)
     try:
-        command = _cli_command(exe)
+        command = _cli_command(exe, out_dir, model)
         done = subprocess.run(
             [
                 *command,
@@ -744,7 +774,7 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
     shutil.rmtree(out_dir, ignore_errors=True)
     out_dir.mkdir(parents=True)
     try:
-        command = _cli_command(exe)
+        command = _cli_command(exe, out_dir, model)
         done = subprocess.run(
             [
                 *command,
