@@ -12,6 +12,7 @@ still one solid, the base and letters fused: that is what prints, so it is what 
 check judges.
 """
 
+import contextvars
 import dataclasses
 import functools
 import math
@@ -51,6 +52,12 @@ MARGIN = 0.2
 MARGIN_MIN = 1.5
 # The shortest run a flattened outline keeps, in mm.
 SHORTEST = 0.01
+
+# Every raised or flush `add_text` in the build running now, as (style, letter body,
+# record). A part that labels its pieces and then joins them, like each step of a fit
+# test, builds a new shape that has lost its record; this is how the letters are found
+# again. None outside a build.
+DRAWN = contextvars.ContextVar("nurb_drawn", default=None)
 
 
 @dataclass
@@ -233,8 +240,9 @@ def add_text(body, text, face=None, *, size=None, depth=0.6, style="raised", fon
         to make it adjustable. Leave it out for light letters.
 
     Call it last. Raised and flush text are carried on the returned part so they show,
-    and export, in their own color; a later boolean or move builds a new shape and the
-    text becomes the part's color. Empty text returns the part unchanged.
+    and export, in their own color. Labelled pieces joined into the part keep their
+    letters, like each step of a fit test; a move, or a cut into the letters, after it
+    makes the text the part's color. Empty text returns the part unchanged.
     """
     from build123d import Pos, Text, extrude
 
@@ -280,7 +288,7 @@ def add_text(body, text, face=None, *, size=None, depth=0.6, style="raised", fon
     sketch = plane.location * (Pos(room.center().X - middle.X, room.center().Y - middle.Y) * sketch)
     normal = plane.z_dir
 
-    before = lettering(body)
+    before = lettering(body) or recovered(body)
     structure = before.structure if before else body
     base = before.base if before else body
     letters = before.letters if before else None
@@ -327,6 +335,9 @@ def add_text(body, text, face=None, *, size=None, depth=0.6, style="raised", fon
         color=color,
     )
     carry(body, whole, cut)
+    drawn = DRAWN.get()
+    if drawn is not None and style != "engraved":
+        drawn.append((style, new if style == "raised" else cut, whole._nurb_text))
     return whole
 
 
@@ -337,6 +348,59 @@ def lettering(shape):
     if found is None or wrapped is None or not wrapped.IsPartner(found.owner) or shape.location != found.location:
         return None
     return found
+
+
+def recovered(shape):
+    """The lettering of `shape` rebuilt from this build's `add_text` calls, or None.
+
+    For a part whose labelled pieces were joined after `add_text`: the join is a new
+    shape, so its record is gone, and without one the checks judge every letter as part
+    of the print (five labelled fit-test steps raised 359 inside-corner warnings). The
+    letters inside the shape's box count when all of them still lie whole inside it;
+    once one was moved or cut into, the part keeps no lettering, as before.
+    """
+    drawn = DRAWN.get()
+    if not drawn or getattr(shape, "wrapped", None) is None:
+        return None
+    room = shape.bounding_box()
+
+    def within(body):
+        box = body.bounding_box()
+        return all(
+            lo - 1e-3 <= a and b <= hi + 1e-3
+            for lo, a, b, hi in zip(room.min, box.min, box.max, room.max)
+        )
+
+    inside = [(style, body, record) for style, body, record in drawn if within(body)]
+    if not inside or len({r.color for _, _, r in inside}) > 1:
+        return None
+    bodies = [b for _, b, _ in inside]
+    letters = bodies[0].fuse(*bodies[1:]) if len(bodies) > 1 else bodies[0]
+    # One cut, which also proves the letters are inside: then it takes out exactly them.
+    base = shape - letters
+    if abs(shape.volume - base.volume - letters.volume) > 1e-3 * letters.volume:
+        return None
+    # Raised letters stand on the part, so the part without them is what was labelled;
+    # flush letters fill a cut level with the face, so the blank keeps them.
+    raised = [b for s, b, _ in inside if s == "raised"]
+    if len(raised) == len(bodies):
+        blank = base
+    elif raised:
+        blank = shape - (raised[0].fuse(*raised[1:]) if len(raised) > 1 else raised[0])
+    else:
+        blank = shape
+    return Lettering(
+        blank=blank,
+        structure=blank,
+        base=base,
+        letters=letters,
+        smallest=min(r.smallest for _, _, r in inside),
+        stroke=min(r.stroke for _, _, r in inside),
+        font=inside[-1][2].font,
+        color=inside[0][2].color,
+        owner=shape.wrapped,
+        location=shape.location,
+    )
 
 
 def moved(shape, location):

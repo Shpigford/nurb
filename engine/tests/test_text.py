@@ -246,3 +246,33 @@ def test_kerned_letters_that_touch_still_export_closed(font, pair):
     """Glyphs that touch at a point crack the mesh the slicer gets; they are merged first."""
     shape = add_text(Box(40, 20, 3), pair, font=font, size=14)
     assert shape.is_valid and builder._welded(shape).is_watertight
+
+
+LABELLED_STEPS = '''
+from nurb import *
+
+
+@part
+def steps(corner=False):
+    strip = Pos(20, 0, 1) * Box(60, 20, 2)
+    for i, c in enumerate([0.1, 0.2, 0.3]):
+        strip = strip + add_text(Pos(i * 20, 0, 3) * Box(16, 16, 6), f"{c:g}")
+    if corner:
+        block = Box(20, 20, 20) - Pos(6, 0, 6) * Box(10, 30, 10)
+        inner = [e for e in block.edges() if abs(e.center().X - 1) < 1e-6 and abs(e.center().Z - 1) < 1e-6]
+        strip = strip + Pos(60, 0, 10) * chamfer(inner, 1)
+    return strip
+'''
+
+
+@pytest.mark.parametrize("corner, inside_corners", [(False, 0), (True, 1)])
+def test_labelling_pieces_before_joining_them_keeps_the_letters_out_of_the_checks(tmp_path, corner, inside_corners):
+    """Each step of a fit test is labelled, then the steps are joined into one strip.
+    The join is a new shape, which dropped the letters, and five labelled steps then
+    raised 359 inside-corner warnings off the glyphs. A real inside corner still counts."""
+    path = tmp_path / "steps.py"
+    path.write_text(LABELLED_STEPS)
+    shape, _, _ = builder.build(path, overrides={"corner": corner})
+    found = lettering(shape)
+    assert found is not None and found.letters is not None
+    assert [f.rule for f in checks.run(shape) if f.rule == "concave_cosmetic"] == ["concave_cosmetic"] * inside_corners
