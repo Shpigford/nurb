@@ -148,6 +148,7 @@ def build(path, overrides=None, draft=False):
     and what kind of control it can carry. The keyword defaults are the parameters, so
     this list is derived, never declared.
     """
+    from .gears import TEETH, Teeth
     from .measurements import STEPPED
     from .meshpart import ROOT
     from .polish import LOG
@@ -161,14 +162,18 @@ def build(path, overrides=None, draft=False):
     log = LOG.set([])
     # Open before the module runs, so a `fit_steps` call at the top of the file counts too.
     stepped = STEPPED.set({})
+    teeth = TEETH.set(set())
     try:
         shape, params, ms = _build(path, overrides, draft)
         if LOG.get():
             shape._nurb_polish = LOG.get()
+        if TEETH.get():
+            shape._nurb_teeth = Teeth(TEETH.get())
         return shape, params, ms
     finally:
         LOG.reset(log)
         STEPPED.reset(stepped)
+        TEETH.reset(teeth)
         ROOT.reset(token)
 
 
@@ -212,6 +217,12 @@ def _build(path, overrides, draft):
         raise BuildError(f"{defn.name}() returned None")
     if steps:
         shape._nurb_fit_steps = steps
+    drive = getattr(getattr(shape, "_nurb_scene", None), "drive", None)
+    if drive is not None:
+        # The slider spans the range the drive claims, the range the sweep checks.
+        for row in params:
+            if row["name"] == drive.param:
+                row.update(min=drive.lo, max=drive.hi)
 
     return shape, params, elapsed
 

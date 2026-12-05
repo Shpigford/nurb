@@ -46,6 +46,8 @@ LABELS = {
     # Covers both states of the rule: letters too small, and raised letters on the bed face.
     "text": "lettering",
     "object": "cuts into it",
+    "in_place": "pieces fuse",
+    "motion": "jams",
 }
 
 
@@ -115,9 +117,17 @@ class Context:
     warp_radius: float = 8.0  # a plan corner rounded under this is still a peel point
     material: str | None = None  # what this prints in; scales warp_area, see SHRINK
     accepted: dict = field(default_factory=dict)  # rule -> how many are already known
+    # Faces gear(), ring_gear() and rack() made, which the face rules leave alone: a tooth is
+    # thin at its tip, small in its facets and tilted where it meets the bed by design,
+    # and the generator already holds it to the nozzle.
+    teeth: frozenset = frozenset()
 
 
 RULES = {}
+
+# Judged across several solids rather than per part, so they are not in RULES: how an
+# assembly moves, and how a print-in-place set holds apart. Each still has a label.
+ACROSS = ("motion", "in_place")
 
 
 def rule(name):
@@ -161,6 +171,25 @@ def _run(shape, ctx=None, only=None, stop=None):
 
         return sweep(scene, stop)
     ctx = ctx or Context()
+    teeth = getattr(shape, "_nurb_teeth", None)
+    if teeth:
+        ctx = replace(ctx, teeth=ctx.teeth | teeth)
+    if getattr(shape, "_nurb_in_place", None):
+        # Bodies printed together on purpose: each is judged as its own print, and the
+        # set on the gap between them and their footing on the bed.
+        from .inplace import bodies
+        from .inplace import findings as in_place
+
+        found = in_place(shape, ctx) if not only or "in_place" in only else []
+        # The bed and what the part is made for are questions about the whole set.
+        for name in ("build_volume", "object"):
+            if not only or name in only:
+                found.extend(RULES[name](shape, ctx))
+        per_body = [r for r in (only or RULES) if r not in ("object", "in_place", "build_volume")]
+        for i, body in enumerate(bodies(shape) if per_body else [], 1):
+            for f in run(body, ctx, per_body, stop):
+                found.append(replace(f, message=f"body {i}: {f.message}", plain=f"piece {i}: {f.said}"))
+        return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
     split = getattr(shape, "_nurb_pieces", None)
     if split:
         # A part cut for the bed prints as its pieces, so each is judged as its own
@@ -196,6 +225,10 @@ def _run(shape, ctx=None, only=None, stop=None):
 
 
 # --- geometry helpers --------------------------------------------------------
+
+
+def _tooth(face, ctx):
+    return bool(ctx.teeth) and face.wrapped.TShape() in ctx.teeth
 
 
 def edge_faces(shape):
@@ -424,7 +457,7 @@ def sliver(shape, ctx):
     silence. The count is the assertion, not the individual faces, because which face
     is which shifts as soon as anything upstream of the polish pass moves.
     """
-    small = [f for f in shape.faces() if f.area < ctx.sliver_area]
+    small = [f for f in shape.faces() if f.area < ctx.sliver_area and not _tooth(f, ctx)]
     allowed = ctx.accepted.get("sliver", 0)
     if len(small) <= allowed:
         return []
@@ -1773,6 +1806,8 @@ def bed_bevel(shape, ctx):
         return []
     found = []
     for face in shape.faces():
+        if _tooth(face, ctx):
+            continue  # a helical flank leans where it meets the bed, and it is not polish
         low, high = _span(face, up)
         if low > bed + 1e-4:
             continue  # does not reach the plate
@@ -1832,8 +1867,8 @@ def concave_cosmetic(shape, ctx):
     limit = ctx.cosmetic_chamfer * 1.42 * 1.15
     found = []
     for face in shape.faces():
-        if face.geom_type != GeomType.PLANE:
-            continue
+        if face.geom_type != GeomType.PLANE or _tooth(face, ctx):
+            continue  # the land between a rack's teeth is a tooth space, not a polish strip
         perimeter = sum(e.length for e in face.edges())
         if perimeter <= 0:
             continue
@@ -1967,8 +2002,8 @@ def min_wall(shape, ctx, probe_shape=None):
     thinnest, spot = None, None
     floor = ctx.min_wall * 0.01
     for face in (probe_shape if probe_shape is not None else shape).faces():
-        if face.area < ctx.sliver_area:
-            continue  # a face this small has no wall to speak of
+        if face.area < ctx.sliver_area or _tooth(face, ctx):
+            continue  # a face this small has no wall to speak of, and a tooth's is gear()'s
         for point, normal in _probes(face):
             inward = -normal
             hits = shape.find_intersection_points(Axis(point + inward * PROBE, inward))

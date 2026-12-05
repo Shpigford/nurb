@@ -863,6 +863,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
                 "default": p.get("default"),
                 "description": p.get("doc"),
                 **({"options": p["options"]} if p.get("options") else {}),
+                # A drive's slider spans exactly the range its sweep checks.
+                **{k: p[k] for k in ("min", "max") if p.get(k) is not None},
             }
             for p in params
         ],

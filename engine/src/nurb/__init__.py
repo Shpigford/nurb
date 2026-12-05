@@ -15,11 +15,13 @@ from typing import Literal  # noqa: F401  -- a choice parameter: style: Literal[
 import build123d as _b3d
 from build123d import *  # noqa: F401,F403  -- geometry vocabulary
 
-from .assembly import assembly, cut_from, hinge, obstacle, show_with, use  # noqa: E402
+from .assembly import assembly, cut_from, drive, hinge, obstacle, show_with, use  # noqa: E402
 from .checks import concave_edges, is_convex  # noqa: E402
 from .color import FilamentColor, add_color  # noqa: E402
 from .crown import crown  # noqa: E402
+from .gears import center_distance, gear, mesh_angle, pitch_radius, planetary, rack, ring_gear  # noqa: E402
 from .holes import counterbore  # noqa: E402
+from .inplace import print_in_place  # noqa: E402
 from .measurements import fit_steps, measured  # noqa: E402
 from .mesh import import_stl  # noqa: E402  -- must win, see below
 from .meshpart import Mesh, load_mesh  # noqa: E402
@@ -49,6 +51,15 @@ from .text import add_text  # noqa: E402
 # `split_for_bed` is here because a mount for a long tool is longer than most beds, and
 # the cut belongs after the build, against whichever printer the project has: the part
 # file marks itself, the runtime cuts it with pin holes for filament across each cut.
+# The gears are here because an involute tooth is the one shape an agent cannot
+# eyeball: trapezoid teeth render like gears and grind the first time they turn. The
+# maths is fixed and short, and `planetary` refuses the tooth counts that cannot
+# assemble before anything is printed. `drive` is here because a gear train moves many
+# solids at once by rules the assembly already writes, so the parameter is the joint,
+# and the sweep re-poses the whole mechanism along it to find the angle where teeth clash.
+# `print_in_place` is here because a gear cartridge or a captive hinge is several bodies
+# on purpose, and without a declaration the `solids` rule cannot tell that from a part
+# that came apart. The declaration names the gap, and the gap is what gets checked.
 # `polish` is here because the doctrine prescribes the algorithm and every project
 # would otherwise write it: chamfer is all or nothing, so one edge that cannot land
 # takes the pass down and the set gets narrowed by hand until it builds.
@@ -109,6 +120,15 @@ __all__ = [
     "use",
     "cut_from",
     "hinge",
+    "drive",
+    "gear",
+    "ring_gear",
+    "rack",
+    "planetary",
+    "mesh_angle",
+    "pitch_radius",
+    "center_distance",
+    "print_in_place",
     "obstacle",
     "show_with",
     "scanned",

@@ -766,9 +766,9 @@ def test_every_rule_has_a_label():
     moment a check ships without its plain-English name, this fails rather than the
     vocabulary leaking into the viewer.
     """
-    from nurb.checks import LABELS, LABEL_WIDTH, RULES
+    from nurb.checks import ACROSS, LABELS, LABEL_WIDTH, RULES
 
-    assert set(RULES) == set(LABELS), "every rule needs a label, and every label a rule"
+    assert set(RULES) | set(ACROSS) == set(LABELS), "every rule needs a label, and every label a rule"
     for rule, said in LABELS.items():
         assert said.islower(), f"{rule}: labels read as prose, not as headings"
         assert "_" not in said, f"{rule}: {said!r} is still an identifier"
