@@ -115,7 +115,8 @@ def lay_out(project_id, read, wait=None):
         return EMPTY
     job = _laying.submit(engine_run.plate_geometry, database_path, project_id, chosen, names, split=settings["split"])
     try:
-        return job.result(timeout=wait)
+        with engine_run.store_released():
+            return job.result(timeout=wait)
     except concurrent.futures.TimeoutError:
         return None
     except ValueError as exc:

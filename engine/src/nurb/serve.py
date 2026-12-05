@@ -1085,7 +1085,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         races a build that is halfway through writing its rows."""
 
         def go():
-            with lock:
+            with lock, engine_run.holding(lock):
                 return work(conn)
 
         return await anyio.to_thread.run_sync(go)
@@ -2009,6 +2009,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
             run = _run_row(conn, run_id)
             if run["status"] != "ok" or run["glb"] is None:
                 raise _Refused(409, _said(run, part["name"]))
+            # The build let go of the lock, so the part may have moved on meanwhile, and
+            # the link's files have to come from one source.
+            if run["revision_id"] != _part_row(conn, part["id"])["current_revision_id"]:
+                raise _Refused(409, f"{part['name']} changed while it built. Share it again.")
             row = next(r for r in db.parts_of(conn, part["project_id"]) if r["id"] == part["id"])
             try:
                 shared = share.bundle(conn, row, run, values)
