@@ -12,13 +12,12 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # The serve tests boot a fresh engine each and are half the suite's time, so they get
-    # their own runner. Public repos run parallel jobs for free.
+    # The suite is about 28 CPU-minutes on a runner, so it is split six ways by a hash of
+    # each test's id (tests/conftest.py). Public repos run parallel jobs for free.
     strategy:
+      fail-fast: false
       matrix:
-        shard:
-          - tests/test_serve.py
-          - tests --ignore=tests/test_serve.py
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
 
@@ -40,6 +39,9 @@ jobs:
       - run: npm run build --workspace packages/workbench
 
       # The suite is CPU-bound OCCT builds and parallelizes almost perfectly: -n auto
-      # cut it 3x on a laptop and the runner has four cores.
-      - run: uv run pytest -q -n auto ${{ matrix.shard }}
+      # cut it 3x on a laptop and the runner has four cores. worksteal keeps one slow
+      # test from leaving the other workers idle at the end.
+      - run: uv run pytest -q -n auto --dist worksteal
         working-directory: engine
+        env:
+          NURB_TEST_SHARD: ${{ matrix.shard }}/6
