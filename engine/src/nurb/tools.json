@@ -445,7 +445,7 @@
  {
   "name": "read_measurements",
   "title": "Read measurements",
-  "description": "Read the project's measurements with provenance and whether each value is provisional, plus the project's parts and which measurements each reads. Millimetre rows return value_mm. A provisional row can carry printed_before: the value a fit test on the same printer and material turned the same starting value into, in another project. An imported row in another unit returns its honest value and unit plus conversion instructions. Use measured(\"<name>\") in the part source to reference one.",
+  "description": "Read the project's measurements with provenance and whether each value is provisional, plus the project's parts and which measurements each reads. Millimetre rows return value_mm. A provisional row can carry printed_before: the value a fit test on the same printer, material and nozzle turned the same starting value into, in another project. An imported row in another unit returns its honest value and unit plus conversion instructions. Use measured(\"<name>\") in the part source to reference one.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

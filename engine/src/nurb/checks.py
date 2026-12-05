@@ -1469,7 +1469,11 @@ NOZZLES = ("0.2", "0.25", "0.3", "0.4", "0.5", "0.6", "0.8")
 def nozzle(root):
     """The nozzle this project prints with, from printer.toml, or 0.4. It picks the
     slicer's machine preset, never a check setting."""
-    block = _read_toml(pathlib.Path(root) / PRINTER_FILE, PRINTER_FILE)
+    return nozzle_of(_read_toml(pathlib.Path(root) / PRINTER_FILE, PRINTER_FILE))
+
+
+def nozzle_of(block):
+    """`nozzle` for an already-read printer.toml."""
     size = str(block.get("nozzle") or "0.4")
     if size not in NOZZLES:
         raise ValueError(f"{PRINTER_FILE}: no {size}mm nozzle. have: {', '.join(NOZZLES)}")

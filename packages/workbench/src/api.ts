@@ -558,8 +558,8 @@ export interface ProjectSystem {
     how: string
     provisional: boolean
     used_by: string[]
-    /** What a fit test on this printer in this material turned the same start into, in another project. */
-    printed_before?: { value_mm: number; project: string; printer: string; material: string } | null
+    /** What a fit test on this printer, material and nozzle turned the same start into, in another project. */
+    printed_before?: { value_mm: number; project: string; printer: string; material: string; nozzle: string } | null
   }[]
 }
 

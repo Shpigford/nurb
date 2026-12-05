@@ -97,6 +97,10 @@ def test_fit_tests_stay_behind_and_a_confirmed_clearance_arrives_as_a_guess(libr
     opened, _ = share.land(conn, old)
     [m] = db.measurements_of(conn, opened)
     assert (m["how"], m["provisional"]) == ("snug, fit table", 1)
+    # And one whose fit test named its nozzle.
+    old["measurements"][0]["how"] = confirmed.replace(" in petg", " in petg with a 0.6mm nozzle")
+    opened, _ = share.land(conn, old)
+    assert db.measurements_of(conn, opened)[0]["how"] == "snug, fit table"
     with pytest.raises(share.ShareError, match="can't be shared"):
         share.land(conn, {**old, "name": "slab_fit_test"})
 

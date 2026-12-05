@@ -2359,7 +2359,7 @@ def test_a_stepped_fit_test_records_the_step_that_fit_and_offers_it_to_the_next_
     assert client.post(confirm, json={"export_id": printed, "value_mm": 0.4}).status_code == 200
     rows = {m["name"]: m for m in client.get(f"/api/projects/{project_id}/system").json()["measurements"]}
     assert (rows["slot_fit"]["value_mm"], rows["slot_fit"]["provisional"]) == (0.4, False)
-    assert rows["slot_fit"]["how"] == "snug, fit table, started at 0.2 on bambu_x1c in petg" + fit_tests.PROVENANCE
+    assert rows["slot_fit"]["how"] == "snug, fit table, started at 0.2 on bambu_x1c in petg with a 0.4mm nozzle" + fit_tests.PROVENANCE
     assert (rows["mic_width"]["value_mm"], rows["mic_width"]["provisional"]) == (30.0, False)
     queued = {engine_run.take_rebuild(), engine_run.take_rebuild(), engine_run.take_rebuild()}
     assert queued == {coupon, reader, None}
@@ -2370,11 +2370,21 @@ def test_a_stepped_fit_test_records_the_step_that_fit_and_offers_it_to_the_next_
     db.set_measurement(conn, later, "rail_fit", 0.2, "snug, fit table, not printed yet", provisional=True)
     db.set_measurement(conn, later, "rail_gap", 0.3, "moving, fit table, not printed yet", provisional=True)
     [offered, plain] = sorted(client.get(f"/api/projects/{later}/system").json()["measurements"], key=lambda m: m["name"])
-    assert offered["printed_before"] == {"value_mm": 0.4, "project": "Dock", "printer": "bambu_x1c", "material": "petg"}
+    assert offered["printed_before"] == {"value_mm": 0.4, "project": "Dock", "printer": "bambu_x1c", "material": "petg", "nozzle": "0.4"}
     assert plain["printed_before"] is None
     # The machine is the one the fit was printed on, not whatever that project says now.
     db.set_printer(conn, project_id, 'profile = "bambu_p1s"\n')
     assert client.get(f"/api/projects/{later}/system").json()["measurements"][0]["printed_before"]["value_mm"] == 0.4
+    # Another nozzle is another fit.
+    db.set_printer(conn, later, 'profile = "bambu_x1c"\nmaterial = "petg"\nnozzle = "0.6"\n')
+    assert all(m["printed_before"] is None for m in client.get(f"/api/projects/{later}/system").json()["measurements"])
+    # A fit confirmed before nozzles could be chosen was printed on a 0.4.
+    old = db.create_project(conn, "old")
+    db.set_measurement(conn, old, "rail_fit", 0.35, "snug, started at 0.2 on bambu_x1c in petg" + fit_tests.PROVENANCE)
+    db.set_printer(conn, later, 'profile = "bambu_x1c"\nmaterial = "petg"\nnozzle = "0.4"\n')
+    assert client.get(f"/api/projects/{later}/system").json()["measurements"][0]["printed_before"]["value_mm"] == 0.35
+    db.set_printer(conn, later, 'profile = "bambu_x1c"\nmaterial = "petg"\nnozzle = "0.6"\n')
+    assert all(m["printed_before"] is None for m in client.get(f"/api/projects/{later}/system").json()["measurements"])
     # Another material is another fit.
     db.set_printer(conn, later, 'profile = "bambu_x1c"\nmaterial = "asa"\n')
     assert all(m["printed_before"] is None for m in client.get(f"/api/projects/{later}/system").json()["measurements"])
