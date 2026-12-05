@@ -416,7 +416,8 @@ def _part_material(root, part_name, machine):
         own = checks.part_material(pathlib.Path(root) / "parts" / f"{part_name}.py")
     except ValueError:
         own = None  # a card that does not parse is its build's finding to report
-    return own or machine.material or "pla"
+    # A material the checks do not know is the build's finding too, not the plate's.
+    return own if own in checks.SHRINK else machine.material or "pla"
 
 
 NOTHING_ON_PLATE ="Nothing is on the plate yet. Put a part on it first."

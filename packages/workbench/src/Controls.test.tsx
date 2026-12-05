@@ -32,6 +32,10 @@ function withPart(over: Partial<Part>): Project {
   return project("p2", "Second", [{ ...base, ...over }])
 }
 
+function withPartIn(p: Project, over: Partial<Part>): Project {
+  return { ...p, parts: p.parts.map((part) => ({ ...part, ...over })) }
+}
+
 function sent(tail: string) {
   return calls.filter((c) => c.url.endsWith(tail) && c.method === "POST")
 }
@@ -401,7 +405,7 @@ describe("print time", () => {
     })
     render(<App />)
 
-    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Material" }), "petg")
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Material" }), "PETG")
     await waitFor(() => expect(sent("/printer")).toHaveLength(1))
     const fetched = () => calls.filter((c) => c.method === "GET" && c.url.endsWith("/api/projects/p2")).length
     const before = fetched()
@@ -410,6 +414,35 @@ describe("print time", () => {
     await waitFor(() => expect(fetched()).toBeGreaterThan(before))
     await act(() => new Promise((done) => setTimeout(done, 50)))
     expect(screen.getByRole("button", { name: /SLICE/ })).toHaveAttribute("aria-expanded", "true")
+  })
+
+  it("prices the rebuilt part once, whichever lands first", async () => {
+    const priced = { kind: "slice" as const, profile: "prusa_mk4", grams: 42, seconds: 4320 }
+    state = {
+      ...withPart({ build: { ...base.build!, slice: priced } }),
+      folder: true,
+      printer: { ...printer("prusa_mk4", [250, 210, 220]), material: "petg" },
+      printers: ["prusa_mk4"],
+    }
+    const rebuilt = { ...base.build!, id: "run-asa", slice: null }
+    install({
+      "GET /api/printers": () => BENCH,
+      "POST /api/parts/part-lid/material": () => {
+        // The change event beats the answer here, the order a slow request takes.
+        state = withPartIn(state, { material: "asa", build: rebuilt })
+        act(() => FakeSocket.instances[0].emit({ kind: "project", id: "p2", project_id: "p2" }))
+        return { material: "asa", build: rebuilt }
+      },
+      "POST /api/parts/part-lid/slice": () => ({ ...priced, grams: 35 }),
+    })
+    render(<App />)
+
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Material" }), "part:asa")
+
+    await waitFor(() => expect(sent("/api/parts/part-lid/slice")).toHaveLength(1))
+    expect(await screen.findByText("Only this part. Project: PETG.")).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 300))
+    expect(sent("/api/parts/part-lid/slice")).toHaveLength(1)
   })
 
   it("prices again when an agent changes the nozzle", async () => {

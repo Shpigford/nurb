@@ -347,3 +347,11 @@ def test_a_material_edit_keeps_the_rest_of_the_block():
     # An existing [printer] table takes the line rather than a second header.
     again = card.with_material(edited, "asa")
     assert again.count("[printer]") == 1 and checks.part_material(block=checks.settings_of(again)) == "asa"
+
+
+def test_a_spaced_or_commented_printer_header_takes_the_line():
+    from nurb import checks
+
+    text = '```toml\n[ printer ]  # mine\nbed = [200, 200, 200]\n```\n'
+    edited = card.with_material(text, "asa")
+    assert checks.settings_of(edited)["printer"] == {"material": "asa", "bed": [200, 200, 200]}

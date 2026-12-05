@@ -273,16 +273,17 @@ def with_material(text, material):
     head, rest = text.split(opening, 1)
     block, tail = rest.split("```", 1)
     out, table = [], None
+    header = re.compile(r"^\[\s*([^\[\]]+?)\s*\]\s*(#.*)?$")
     for line in block.split("\n"):
         stripped = line.strip()
-        if stripped.startswith("["):
-            table = stripped.strip("[]").strip()
+        if found := header.match(stripped):
+            table = found.group(1)
         # `_apply` reads material from either table, so both lose it.
         elif table in ("printer", "part") and re.match(r"material\s*=", stripped):
             continue
         out.append(line)
     if material:
-        at = next((i for i, line in enumerate(out) if line.strip() == "[printer]"), None)
+        at = next((i for i, line in enumerate(out) if (h := header.match(line.strip())) and h.group(1) == "printer"), None)
         if at is not None:
             out.insert(at + 1, f'material = "{material}"')
         else:

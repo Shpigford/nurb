@@ -308,3 +308,11 @@ def test_by_material_gives_each_material_slots_after_the_last():
     entries, colors, kinds = builder.by_material([plain, other], ["petg", "asa"])
     assert colors == [None, None] and kinds == ["petg", "asa"]
     assert [[slot for slot, _, _ in e] for e in entries] == [[1], [2]]
+
+
+def test_a_card_material_the_checks_do_not_know_falls_to_the_project_s(tmp_path):
+    from nurb import checks, engine_run
+
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "knob.md").write_text('```toml\n[printer]\nmaterial = "tpu"\n```\n')
+    assert engine_run._part_material(tmp_path, "knob", checks.Context(material="petg")) == "petg"

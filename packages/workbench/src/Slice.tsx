@@ -80,8 +80,9 @@ export default function Slice({
   const pricedFor = useRef(keyOf(choice))
   const shownFor = useRef(runId)
   const askedFor = useRef<string | null>(seed ? runId : null)
-  // The run a change of material made, which the row waits for before it prices.
-  const waitingFor = useRef<string | null>(null)
+  // The run on screen when a change of material started. Set, the row waits for any
+  // newer run before it prices, whatever order the answer and the change event land in.
+  const waitingFrom = useRef<string | null | undefined>(undefined)
   // One trigger is on screen at a time: the menu is placed from it, and a press on
   // it must not count as a press outside the menu.
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -108,8 +109,8 @@ export default function Slice({
   })
 
   useEffect(() => {
-    if (runId && runId === waitingFor.current) {
-      waitingFor.current = null
+    if (waitingFrom.current !== undefined && runId !== waitingFrom.current) {
+      waitingFrom.current = undefined
       setRunning(false)
     }
     if (runId === shownFor.current) return
@@ -224,6 +225,7 @@ export default function Slice({
   const chooseOwn = async (material: string | null) => {
     const was = own
     const had = result
+    const startedOn = shownFor.current
     setOwn(material)
     setResult(null)
     setError(null)
@@ -231,10 +233,10 @@ export default function Slice({
     try {
       const said = await setPartMaterial(partId, material)
       setOwn(said.material)
-      // The bar stays up until the rebuilt part is the one on screen, which then
-      // prices itself.
-      if (said.build?.id && said.build.id !== shownFor.current) {
-        waitingFor.current = said.build.id
+      // A new run prices itself once it is on screen, and the bar stays up until then.
+      if (said.build?.id && said.build.id !== startedOn) {
+        if (shownFor.current === startedOn) waitingFrom.current = startedOn
+        else setRunning(false)
         return
       }
     } catch (failure) {
