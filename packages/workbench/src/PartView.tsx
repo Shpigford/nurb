@@ -615,6 +615,9 @@ export default function PartView({
   }, [])
   useEffect(resetStageTools, [part?.id])
   const toggleSection = () => setSection((was) => (was ? null : { axis: "z", t: 0.5 }))
+  // Picking a spot shows the whole part, but the cut keeps its side for when it comes back.
+  const picking = pointing || labelling
+  const shownSection = useMemo(() => (section && picking ? { ...section, hidden: true } : section), [section, picking])
   const toggleLabelling = () => {
     setPointing(false)
     setDraft(null)
@@ -649,6 +652,9 @@ export default function PartView({
       // Labels and pointing are about the part as it is now, not the one on stage.
       if ((event.key === "s" || event.key === "S") && glbUrl) {
         toggleSection()
+      } else if (event.key === "Escape" && section) {
+        // The cut closes first, the same as on the current part; the next Escape leaves the revision.
+        setSection(null)
       } else if (event.key === "Escape") {
         history.back()
       } else return
@@ -1040,8 +1046,7 @@ export default function PartView({
             // Spots and labels are where the pieces sit assembled, so marking one puts them
             // back, and a past revision shows assembled, with no slider to pull it apart.
             explode={pointing || labelling || viewing ? 0 : apart}
-            // Picking raycasts against the uncut mesh, so show the full part while picking a spot.
-            section={pointing || labelling ? null : section}
+            section={shownSection}
             anchors={anchors}
             scenery={!sceneryHidden}
             bed={bedOf(project)}
@@ -1113,7 +1118,7 @@ export default function PartView({
         )}
         {glbUrl ? (
           <div ref={tools} className="pointer-events-none absolute right-4 bottom-4 left-4 z-10 flex flex-wrap items-center justify-end gap-2 [&>*]:pointer-events-auto">
-            {section ? (
+            {section && !picking ? (
               <div
                 role="group"
                 aria-label="Section cut"
@@ -1455,8 +1460,15 @@ function Shortcut({ keys }: { keys: string }) {
 /** Whether these stage tools are shown and nothing covers them. */
 function stageOnTop(tools: HTMLElement | null): boolean {
   if (!tools || tools.closest("[hidden]")) return false
-  const box = tools.getBoundingClientRect()
   // jsdom has no layout, so a missing hit test counts as uncovered.
-  const hit = document.elementFromPoint?.(box.left + box.width / 2, box.top + box.height / 2)
-  return !hit || tools.contains(hit)
+  if (!document.elementFromPoint) return true
+  // A row that lets clicks through to the stage is mostly empty, and a hit test skips it,
+  // so ask about the controls in it instead.
+  const probes = getComputedStyle(tools).pointerEvents === "none" ? Array.from(tools.children) : [tools]
+  return probes.some((probe) => {
+    const box = probe.getBoundingClientRect()
+    if (!box.width || !box.height) return false
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+    return !hit || tools.contains(hit)
+  })
 }

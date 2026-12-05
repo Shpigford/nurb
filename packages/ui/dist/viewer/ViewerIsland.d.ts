@@ -10,6 +10,8 @@ export interface Section {
     axis: "x" | "y" | "z";
     /** 0..1 along the axis; dragging right keeps more material */
     t: number;
+    /** Drawn whole for now, while the cut keeps the side it chose, so the same half survives when it shows again. */
+    hidden?: boolean;
 }
 /** Page content pinned to a spot on the part: it rides along as the camera orbits. */
 export interface ViewerAnchor {

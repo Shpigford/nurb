@@ -59,6 +59,8 @@ export interface Section {
   axis: "x" | "y" | "z"
   /** 0..1 along the axis; dragging right keeps more material */
   t: number
+  /** Drawn whole for now, while the cut keeps the side it chose, so the same half survives when it shows again. */
+  hidden?: boolean
 }
 
 /** Page content pinned to a spot on the part: it rides along as the camera orbits. */
@@ -277,6 +279,8 @@ interface Holder {
   cutting: boolean
   cutAxis: "x" | "y" | "z"
   cutSign: number
+  /** A hidden section's side is kept for when it shows again. */
+  cutHeld: boolean
   framed: boolean
   generation: number
   /** The generation whose GLB is on screen; findings wait for it to catch up. */
@@ -545,9 +549,10 @@ function attachWriters(h: Holder) {
 }
 
 function applySection(h: Holder, section: Section | null | undefined) {
-  if (!section) {
+  if (!section || section.hidden) {
     h.cutting = false
-    h.cutSign = 0
+    h.cutHeld = !!section
+    if (!section) h.cutSign = 0
     h.cap.visible = false
     for (const writer of h.writers) writer.visible = false
     h.plane.constant = PARKED
@@ -556,11 +561,12 @@ function applySection(h: Holder, section: Section | null | undefined) {
   }
   // The cut side is chosen once, from where the camera stood when the section opened or
   // the axis changed. A side that follows the camera swaps the surviving half mid-orbit (v1:1068-1073).
-  if (!h.cutting || h.cutAxis !== section.axis) {
-    h.cutting = true
+  if (!(h.cutting || h.cutHeld) || h.cutAxis !== section.axis) {
     h.cutAxis = section.axis
     h.cutSign = 0
   }
+  h.cutting = true
+  h.cutHeld = false
   if (!h.part) {
     h.cap.visible = false
     h.plane.constant = PARKED
@@ -698,6 +704,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       cutting: false,
       cutAxis: "z",
       cutSign: 0,
+      cutHeld: false,
       framed: false,
       generation: 0,
       loaded: 0,
