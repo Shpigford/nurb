@@ -366,13 +366,13 @@ function MeasurementRow({
     </div>
   );
   if (!before) return row;
-  // A clearance this printer already settled in this material, offered as the start, still provisional.
+  // A clearance this printer already settled in this material and nozzle, offered as the start, still provisional.
   return (
     <div className="flex flex-col border-b border-line-soft pb-2">
       {row}
       <div className="flex items-center gap-2 rounded-[4px] bg-raised px-2 py-1.5">
         <span className="min-w-0 flex-1 text-xs leading-4 text-ink-soft">
-          {`${before.project} also started at ${measurement.value_mm}, and its fit test on this printer in ${before.material.toUpperCase()} settled on ${before.value_mm}.`}
+          {`${before.project} also started at ${measurement.value_mm}, and its fit test on this printer in ${before.material.toUpperCase()}${before.nozzle === "0.4" ? "" : ` with a ${before.nozzle} mm nozzle`} settled on ${before.value_mm}.`}
         </span>
         <Button
           size="sm"
@@ -380,7 +380,7 @@ function MeasurementRow({
           onClick={() =>
             onValue(
               before.value_mm,
-              `${before.value_mm} from the fit test in ${before.project}, same printer and material, not printed yet`,
+              `${before.value_mm} from the fit test in ${before.project}, same printer, material and nozzle, not printed yet`,
             )
           }
         >
