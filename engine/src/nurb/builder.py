@@ -9,6 +9,8 @@ import time
 import numpy as np
 import trimesh
 
+from . import text
+
 
 class BuildError(Exception):
     pass
@@ -168,13 +170,22 @@ def _build(path, overrides, draft):
     params = describe(defn, kwargs)
 
     started = time.perf_counter()
+    token = text.DRAWN.set([])
     try:
         shape = fn(**call)
+        # Letters put on pieces that were joined afterwards are still letters: found
+        # again here, they keep their color and stay out of the geometry rules.
+        if shape is not None and text.lettering(shape) is None and not hasattr(shape, "_nurb_pieces") and not hasattr(shape, "_nurb_scene"):
+            found = text.recovered(shape)
+            if found is not None:
+                shape._nurb_text = found
     except Exception as exc:
         # A refused or broken build still needs to describe the attempted values: they
         # are the controls the parameter panel offers to get back to a part that builds.
         exc._nurb_params = params
         raise
+    finally:
+        text.DRAWN.reset(token)
     elapsed = (time.perf_counter() - started) * 1000
     if shape is None:
         raise BuildError(f"{defn.name}() returned None")
