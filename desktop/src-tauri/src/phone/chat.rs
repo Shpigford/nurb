@@ -65,6 +65,7 @@ fn doing(entries: &[Entry]) -> Option<&'static str> {
         "ask_measurement" => "asking for a size",
         "find_photos" => "looking at the photos",
         "set_label" | "delete_label" => "labeling the part",
+        "list_variants" | "save_variant" | "delete_variant" => "saving variants of the part",
         "write_part_source" | "edit_part_source" | "write_shared_source" | "edit_shared_source" | "run_build" => "building the part",
         _ if starts(&["render", "inspect", "check", "verify", "compare"]) => "checking the part",
         _ if starts(&["export", "slice"]) => "preparing the print",
@@ -90,7 +91,8 @@ fn message(message: &Message, phone: &str) -> Value {
     json!({
         "id": message.id,
         "text": message.text,
-        "photos": message.files.len(),
+        // A scan rides as a file too, and it is not a photo.
+        "photos": message.files.iter().filter(|file| !file.to_lowercase().ends_with(".stl")).count(),
         "mine": message.from.as_deref() == Some(phone),
     })
 }

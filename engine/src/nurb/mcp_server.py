@@ -26,7 +26,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, db, engine_run, labels, plate, raster, spec as spec_module
+from . import __version__, db, edit, engine_run, fit_tests, labels, objects, plate, raster, spec as spec_module, variants
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -72,6 +72,19 @@ LATER = {}
 
 class Refused(Exception):
     """What the model is told when a tool cannot do what was asked."""
+
+
+# Tools whose work is the app's own: the serve lends them its slice and export, which
+# take seconds to minutes and must not hold the lock the app reads and builds under.
+LENT_TOOLS = {"slice_part", "export_part", "export_plate"}
+
+
+class Later:
+    """What a lent tool hands back instead of a result: its slow part, which the
+    dispatcher runs after letting go of the lock."""
+
+    def __init__(self, work):
+        self.work = work
 
 
 def load_tools():
@@ -282,6 +295,16 @@ def _render_link(project_id, name):
     )
 
 
+def _agent_stats(stats):
+    """Build stats without the dropped edges' paths, which only the viewer draws: the
+    agent gets the counts here and each midpoint in inspect."""
+    polished = stats.get("polish")
+    if not polished:
+        return stats
+    trimmed = {"asked": polished["asked"], "kept": polished["kept"]}
+    return {**stats, "polish": trimmed}
+
+
 def _build(conn, project_id, part_row, base_url, deadline):
     """Build one part and shape the run into what the model reads back."""
     run_id, result = engine_run.run_build(conn, part_row["id"], deadline=deadline)
@@ -292,7 +315,7 @@ def _build(conn, project_id, part_row, base_url, deadline):
         "passed": status == "ok" and not any(f["severity"] == "fail" for f in findings),
         "error": result.get("traceback") or result["error"],
         "findings": findings,
-        "stats": result["stats"],
+        "stats": _agent_stats(result["stats"]),
         "inspect": "\n".join(result["inspect"]) if result["inspect"] else None,
         "total_findings": len(findings),
     }
@@ -377,6 +400,66 @@ def set_label(conn, args, base_url):
     )
 
 
+OBJECTS_NOTE = (
+    "Scans of the real things these parts are made for, in mm, sitting on the bed. Read one in a "
+    'part with `scanned("name")` and show it with show_with; read_guide covers outline, envelope '
+    "and fit. When the person taps the object, measure_object says what that spot is."
+)
+
+
+def add_object(conn, args, base_url):
+    project = _project(conn, args["project_id"])
+    try:
+        found = objects.store(
+            conn, project["id"], pathlib.Path(args["path"]).expanduser(), units=args.get("units"), name=args.get("name")
+        )
+    except (ValueError, objects.ObjectError) as exc:
+        raise Refused(str(exc)) from None
+    _record(
+        conn,
+        project["id"],
+        "add_object",
+        args.get("note"),
+        f"brought in {found['name']} as an object",
+        {"object": found["name"]},
+    )
+    return _ok({**found, "note": objects.told(found)})
+
+
+def measure_object(conn, args, base_url):
+    project = _project(conn, args["project_id"])
+    row = db.project_file(conn, project["id"], objects.path_for(args["object"]))
+    if row is None:
+        have = ", ".join(o["name"] for o in objects.listed(conn, project["id"])) or "none"
+        raise Refused(f"no object called {args['object']} in this project. It has: {have}")
+    scan = objects.Scan(args["object"], objects._mesh_from_bytes(bytes(row["content"])))
+    if args.get("part_name"):
+        # The person tapped the object where the part shows it, which may be moved.
+        part = _part(conn, project["id"], args["part_name"])
+        run = db.latest_ok_run(conn, part["id"]) if part else None
+        stats = json.loads(run["stats"]) if run and run["stats"] else {}
+        shown = next((o for o in stats.get("objects", []) if o["name"] == args["object"]), None)
+        if shown is None:
+            raise Refused(f"{args['part_name']} does not show {args['object']}; leave out part_name to read the object as it was brought in")
+        scan = scan.shown_at(objects.matrix_of(shown["matrix"]))
+    try:
+        fitted = scan.fit(args["point"], args.get("radius"))
+    except objects.ObjectError as exc:
+        raise Refused(str(exc)) from None
+    out = {
+        "object": args["object"],
+        "kind": fitted.kind,
+        "center": [round(float(v), 2) for v in fitted.center],
+        "direction": [round(float(v), 3) for v in fitted.direction],
+        "rms_mm": round(fitted.rms, 3),
+        "said": str(fitted),
+    }
+    if fitted.kind == "round":
+        out["diameter_mm"] = round(fitted.diameter, 2)
+        out["inside"] = fitted.inside
+    return _ok(out)
+
+
 def delete_label(conn, args, base_url):
     project = _project(conn, args["project_id"])
     row = _part(conn, project["id"], args["part_name"])
@@ -392,6 +475,66 @@ def delete_label(conn, args, base_url):
         "delete_label",
         args.get("note"),
         f"removed the label {args['name']} from {row['name']}",
+        {"part_name": row["name"]},
+    )
+    return _ok({"deleted": args["name"]})
+
+
+def _variant_part(conn, args):
+    """(project, part row, parameter rows) for a variant tool. A part with no build
+    yet has no parameters to save, so it is refused with what to do first."""
+    project = _project(conn, args["project_id"])
+    row = _part(conn, project["id"], args["part_name"])
+    if row is None:
+        raise Refused(f"no part called {args['part_name']} in this project")
+    params = db.params_of(conn, row["id"])
+    if not params:
+        raise Refused(f"{row['name']} has no parameters from a build yet; build it first")
+    return project, row, params
+
+
+def list_variants(conn, args, base_url):
+    _, row, params = _variant_part(conn, args)
+    found = variants.of(row["card_md"], params)
+    for variant in found:
+        if not variant["dropped"]:
+            del variant["dropped"]
+    return _ok({"part_name": row["name"], "variants": found})
+
+
+def save_variant(conn, args, base_url):
+    project, row, params = _variant_part(conn, args)
+    try:
+        values = variants.snapshot(params, edit.typed_values(params, args.get("values") or {}, row["name"]))
+        name = variants.check_name(args["name"])
+        existed = variants.find(row["card_md"], name) is not None
+        db.edit_card(conn, row["id"], lambda card: variants.save(card, name, values))
+    except ValueError as exc:
+        raise Refused(str(exc)) from None
+    _record(
+        conn,
+        project["id"],
+        "save_variant",
+        args.get("note"),
+        f"{'updated' if existed else 'saved'} the {name} variant of {row['name']}",
+        {"part_name": row["name"]},
+    )
+    return _ok({"part_name": row["name"], "name": name, "values": values, "replaced": existed})
+
+
+def delete_variant(conn, args, base_url):
+    project, row, _ = _variant_part(conn, args)
+    try:
+        db.edit_card(conn, row["id"], lambda card: variants.delete(card, args["name"]))
+    except ValueError as exc:
+        raise Refused(str(exc)) from None
+    plate.forget(conn, row, args["name"])
+    _record(
+        conn,
+        project["id"],
+        "delete_variant",
+        args.get("note"),
+        f"removed the {args['name']} variant of {row['name']}",
         {"part_name": row["name"]},
     )
     return _ok({"deleted": args["name"]})
@@ -484,6 +627,165 @@ def _printer_profile(printer_toml):
         return None
 
 
+def printer_choices(printer_toml):
+    """The material, nozzle and own slicer presets a project's printer.toml names, which
+    outlive a change of machine: the spool and the nozzle are on the bench, not in the
+    profile."""
+    if not printer_toml:
+        return {}
+    try:
+        block = tomllib.loads(printer_toml)
+    except tomllib.TOMLDecodeError:
+        return {}
+    said = {k: str(block[k]).lower() for k in ("material", "nozzle") if block.get(k)}
+    # Preset names are the person's own words in their slicer, so their case stays.
+    said.update({k: str(block[k]) for k in ("process", "filament") if block.get(k)})
+    return said
+
+
+def choose_printer(conn, project_id, changes):
+    """Write the project's machine, material and nozzle, and return the printer.toml.
+
+    Each key in `changes` replaces what is there, None clears it, and a key left out
+    stays. No profile means the workshop default, which is the answer for most
+    projects; the material and nozzle stay through a change of machine.
+    """
+    from . import checks
+
+    # Only what is being changed is checked: a nozzle an imported folder named that the
+    # list does not offer stays, and the slicer says plainly what it lacks.
+    changes = {
+        k: v if v is None or k == "profile" else str(v) if k in ("process", "filament") else str(v).lower()
+        for k, v in changes.items()
+    }
+    have = checks.profiles()
+    if changes.get("profile") is not None and changes["profile"] not in have:
+        raise Refused(f"no printer profile called {changes['profile']!r}. Have: {', '.join(sorted(have))}")
+    if changes.get("material") is not None and changes["material"] not in checks.SHRINK:
+        raise Refused(f"no material called {changes['material']!r}. Have: {', '.join(sorted(checks.SHRINK))}")
+    if changes.get("nozzle") is not None and changes["nozzle"] not in checks.NOZZLES:
+        raise Refused(f"no {changes['nozzle']}mm nozzle. Have: {', '.join(checks.NOZZLES)}")
+    project = db.get_project(conn, project_id)
+    chosen = {"profile": _printer_profile(project["printer_toml"])}
+    chosen.update(printer_choices(project["printer_toml"]))
+    # A saved preset belongs to one machine and nozzle, and a filament preset to one
+    # spool, so a change under it lets it go rather than slicing with the wrong one.
+    current = {"material": "pla", "nozzle": "0.4", **{k: v for k, v in chosen.items() if v is not None}}
+    for key, under in (("process", ("profile", "nozzle")), ("filament", ("profile", "nozzle", "material"))):
+        if key not in changes and any(k in changes and changes[k] != current.get(k) for k in under):
+            changes[key] = None
+    chosen.update({k: v or None for k, v in changes.items()})
+    printer_toml = _rewrite(project["printer_toml"], chosen)
+    db.set_printer(conn, project_id, printer_toml)
+    return printer_toml
+
+
+def _rewrite(printer_toml, chosen):
+    """printer.toml with the chosen keys replaced and every other line kept as written,
+    so an imported folder's bed or check overrides outlive a pick in the app. The
+    chosen keys go first, where TOML reads them as top-level whatever tables follow."""
+    head = "".join(f"{k} = {json.dumps(v, ensure_ascii=False)}\n" for k, v in chosen.items() if v is not None)
+    kept, top = [], True
+    for line in (printer_toml or "").splitlines(keepends=True):
+        top = top and not re.match(r"\s*\[\[?[^\[\]]*\]\]?\s*(#.*)?$", line)
+        key = line.split("=", 1)[0].strip()
+        if top and "=" in line and key in chosen:
+            continue
+        kept.append(line)
+    text = head + "".join(kept)
+    return text if text.strip() else None
+
+
+def card_material(card_md):
+    """The material a part's card names for that part alone, or None when it prints in
+    its project's. A card that does not parse names none; its build says why."""
+    from . import checks
+
+    try:
+        return checks.part_material(block=checks.settings_of(card_md or ""))
+    except ValueError:
+        return None
+
+
+def choose_part_material(conn, part_row, material):
+    """Give one part its own material, or None to print in its project's, as a new
+    revision of its card, which the warp check and the slicer both read. Returns the
+    revision id, or None when the card already says so.
+
+    Only the material: one machine prints the whole project, through one nozzle.
+    """
+    from . import card, checks
+
+    material = str(material).lower() if material else None
+    if material is not None and material not in checks.SHRINK:
+        raise Refused(f"no material called {material!r}. Have: {', '.join(sorted(checks.SHRINK))}")
+    if part_row["source"] is None:
+        raise Refused(f"{part_row['name']} has no design yet, so there is nothing to print in a material")
+    if card_material(part_row["card_md"]) == material:
+        return None
+    try:
+        card_md = card.with_material(part_row["card_md"], material)
+    except ValueError as exc:
+        raise Refused(f"{part_row['name']}: {exc}") from None
+    note = f"Prints in {material.upper()}" if material else "Prints in the project's material"
+    return db.add_revision(conn, part_row["id"], part_row["source"], card_md=card_md, note=note)
+
+
+def set_printer(conn, args, base_url):
+    project = _project(conn, args["project_id"])
+    if "part_name" in args:
+        return _set_part_material(conn, project, args)
+    changes = {k: args[k] for k in ("profile", "material", "nozzle", "process", "filament") if k in args}
+    printer_toml = choose_printer(conn, project["id"], changes)
+    said = ", ".join(f"{k} {v}" for k, v in changes.items() if v is not None) or "back to the default printer"
+    _record(conn, project["id"], "set_printer", args.get("note"), f"set the printer: {said}", {})
+    return _ok({"printer": _printer_summary(printer_toml)})
+
+
+def _set_part_material(conn, project, args):
+    name = args["part_name"]
+    if {"profile", "nozzle", "process", "filament"} & set(args):
+        raise Refused(
+            "a part can have its own material only: one machine prints the whole project, "
+            "through one nozzle, with one set of presets. Leave out part_name to change the project's."
+        )
+    if "material" not in args:
+        raise Refused("part_name needs material: one to print this part in, or null for the project's")
+    row = _part(conn, project["id"], name)
+    if row is None:
+        raise Refused(f"no part called {name} in this project")
+    choose_part_material(conn, row, args["material"])
+    own = card_material(_part(conn, project["id"], name)["card_md"])
+    printer = _printer_summary(project["printer_toml"])
+    said = f"{name} prints in {own.upper()}" if own else f"{name} prints in the project's {printer['material'].upper()}"
+    _record(conn, project["id"], "set_printer", args.get("note"), said, {"part_name": name})
+    return _ok({
+        "printer": printer,
+        "part": {"name": name, "material": own},
+        "note": "the part builds again on its own; run_build waits for it and shows warp_risk in the new material",
+    })
+
+
+def _printer_summary(printer_toml):
+    """What the project prints on, as an agent reads it: profile None until a machine is
+    named. The material falls back to the machine's config.toml the way the checks and
+    the slicer read it, so what is shown is what is used."""
+    from . import checks
+
+    chosen = printer_choices(printer_toml)
+    try:
+        home = checks._read_toml(checks.global_file(), "config.toml")
+    except ValueError:
+        home = {}
+    return {
+        "profile": _printer_profile(printer_toml),
+        "material": chosen.get("material") or str(home.get("material") or "pla").lower(),
+        "nozzle": chosen.get("nozzle", "0.4"),
+        "process": chosen.get("process"),
+        "filament": chosen.get("filament"),
+    }
+
+
 def _last_build(conn, part_row):
     """The build of the source this part is holding right now, or None."""
     run = db.latest_run(conn, part_row["id"], part_row["current_revision_id"])
@@ -491,13 +793,128 @@ def _last_build(conn, part_row):
         return None
     findings = json.loads(run["findings"])
     fails = [f for f in findings if f.get("severity") == "fail"]
-    return {
+    summary = {
         "status": run["status"],
         "passed": run["status"] == "ok" and not fails,
         "started_at": run["started_at"],
         "findings": len(findings),
         "fails": len(fails),
     }
+    # The last price the app's print time row got for this build, when it has one.
+    sliced = json.loads(run["slice"]) if run["slice"] else None
+    if sliced:
+        summary["print"] = {k: sliced.get(k) for k in ("seconds", "spoken", "grams", "settings")}
+    return summary
+
+
+def _lent_action(lent, name):
+    if name not in lent:
+        raise Refused("this needs the nurb app's engine running, which slices and exports the part")
+    return lent[name]
+
+
+def _part_to_print(conn, args):
+    project = _project(conn, args["project_id"])
+    row = _part(conn, project["id"], args["part_name"])
+    if row is None:
+        raise Refused(f"no part called {args['part_name']} in this project")
+    return project, row
+
+
+def slice_part(conn, args, base_url, lent):
+    _, row = _part_to_print(conn, args)
+    slicer = _lent_action(lent, "slice")
+
+    def work():
+        answer = slicer(row["id"])
+        if answer["kind"] == "slice":
+            return _ok({k: answer[k] for k in ("seconds", "spoken", "grams", "weight", "settings")})
+        if answer["kind"] == "choose":
+            raise Refused("this project has no printer chosen. Ask the person to choose theirs in the app's print time row, then slice again.")
+        raise Refused(answer["error"])
+
+    return Later(work)
+
+
+def _export_folder(folder):
+    """Where an export lands: the folder the person named, or Downloads, where the
+    app's own download menu puts the same file."""
+    path = pathlib.Path(folder).expanduser() if folder else pathlib.Path.home() / "Downloads"
+    if not path.is_absolute():
+        raise Refused(f"folder must be a full path, like ~/Desktop, not {folder!r}")
+    if not path.is_dir():
+        raise Refused(f"there is no folder at {path}")
+    return path
+
+
+def _save_export(folder, filename, data):
+    """The way the Finder names the next copy, never over an earlier file, the same as
+    the app's downloads."""
+    stem, dot, ext = filename.rpartition(".")
+    for n in range(1, 1000):
+        path = folder / (filename if n == 1 else f"{stem} {n}{dot}{ext}")
+        try:
+            with open(path, "xb") as made:
+                made.write(data)
+            return path
+        except FileExistsError:
+            continue
+        except OSError as exc:
+            # A half-written file would read as a good one and push the next to "2".
+            path.unlink(missing_ok=True)
+            raise Refused(f"could not write to {folder}: {exc.strerror or exc}") from None
+    raise Refused(f"{folder} already holds 999 copies of {filename}")
+
+
+def _export_answer(saved):
+    """Each file written and the print settings it carries, in the same words the app's
+    download menu shows under the button."""
+    return {
+        "files": [
+            {"path": str(path), "print_settings": note or "none: the file carries geometry only"}
+            for path, note in saved
+        ]
+    }
+
+
+def export_part(conn, args, base_url, lent):
+    _, row = _part_to_print(conn, args)
+    folder = _export_folder(args.get("folder"))
+    # The values the newest build used, as the app's download does, so the file is the
+    # part the person sees and the one slice_part priced.
+    run = db.latest_ok_run(conn, row["id"])
+    values = (json.loads(run["overrides"]) or None) if run else None
+    exporter = _lent_action(lent, "export_part")
+
+    def work():
+        name, fmt, data, note = exporter(row["id"], args.get("format", "3mf"), values)
+        return _ok(_export_answer([(_save_export(folder, f"{name}.{fmt}", data), note)]))
+
+    return Later(work)
+
+
+def export_plate(conn, args, base_url, lent):
+    project = _project(conn, args["project_id"])
+    folder = _export_folder(args.get("folder"))
+    read = plate.inputs(conn, project["id"])
+    exporter = _lent_action(lent, "export_plate")
+
+    def work():
+        count = max(len(plate.lay_out(project["id"], read)["plates"]), 1) if read[0]["split"] else 1
+        if "plate" in args:
+            if args["plate"] > count:
+                raise Refused(f"there {'is 1 plate' if count == 1 else f'are {count} plates'}; read_plate numbers them from 1")
+            indexes = [args["plate"] - 1]
+        else:
+            # Every plate, one file each, as the app's Export button does.
+            indexes = range(count)
+        saved = []
+        for index in indexes:
+            data, filename, note = exporter(project["id"], index)
+            saved.append((_save_export(folder, filename, data), note))
+        return _ok(_export_answer(saved))
+
+    return Later(work)
 
 
 def _system_summary(conn, project_id, rows):
@@ -544,6 +961,8 @@ def get_project(conn, args, base_url):
             "kind": row["kind"],
             "source": row["source"],
             "last_build": _last_build(conn, row),
+            # Only when it differs from the project's: the bracket in ASA, the rest in PETG.
+            **({"material": own} if (own := card_material(row["card_md"])) else {}),
             **(_labels_of(conn, row["id"], db.latest_ok_run(conn, row["id"])) if row["kind"] == "part" else {}),
             **(
                 {"note": DRAFT_NOTE}
@@ -558,13 +977,17 @@ def get_project(conn, args, base_url):
         "name": project["name"],
         # First, so a new part starts from the family's system instead of rediscovering it.
         "system": _system_summary(conn, project["id"], rows),
-        "printer": _printer_profile(project["printer_toml"]),
+        "printer": _printer_summary(project["printer_toml"]),
         "spec": pinned,
         "measurements": [_measurement(row) for row in db.measurements_of(conn, project["id"])],
         # Files attached in chat and kept, which a part opens with load_mesh("meshes/...").
         "meshes": db.mesh_paths(conn, project["id"]),
         "parts": parts,
     }
+    found = objects.listed(conn, project["id"])
+    if found:
+        payload["objects"] = found
+        payload["objects_note"] = OBJECTS_NOTE
     if part_name is not None:
         offset = int(args.get("source_offset") or 0)
         limit = int(args.get("source_limit") or SOURCE_PAGE_CHARS)
@@ -723,7 +1146,12 @@ def _measurement_uses(rows, project_files=()):
         for key, source in sources.items()
     }
     for part_id in parts.values():
-        imports[part_id].extend(parts[name] for name in shared.placed(sources[part_id]) if name in parts)
+        # A fit test cut from its part reads what that part reads, which is how the app
+        # knows which provisional measurements a print of it can confirm. One that names
+        # measurements itself tests only those, so It fits clears nothing its piece left out.
+        source = sources[part_id]
+        siblings = [*shared.placed(source), *([] if direct[part_id] else shared.cut(source))]
+        imports[part_id].extend(parts[name] for name in siblings if name in parts)
 
     def walk(name, seen):
         if name in seen:
@@ -740,9 +1168,13 @@ def read_measurements(conn, args, base_url):
     project = _project(conn, args["project_id"])
     rows = list(db.parts_of(conn, project["id"]))
     uses = _measurement_uses(rows, db.project_files_of(conn, project["id"]))
+    offers = fit_tests.printed_before(conn, project["id"])
     return _ok(
         {
-            "measurements": [_measurement(row) for row in db.measurements_of(conn, project["id"])],
+            "measurements": [
+                {**_measurement(row), **({"printed_before": offers[row["name"]]} if row["name"] in offers else {})}
+                for row in db.measurements_of(conn, project["id"])
+            ],
             "waiting_for_the_person": [ask["name"] for _, ask, _ in _open_asks(conn, project["id"])],
             "parts": [
                 {"name": row["name"], "uses": uses[row["id"]]}
@@ -1127,7 +1559,10 @@ def edit_part_source(conn, args, base_url, deadline=None):
 
 
 def importers(conn, project_id, module_id):
-    """The project's parts that import a shared file, directly or through another one."""
+    """The project's parts that import a shared file, directly or through another one,
+    then the assemblies that place them."""
+    from . import shared
+
     rows = list(db.parts_of(conn, project_id))
     modules, current = {}, {}
     for row in rows:
@@ -1143,7 +1578,19 @@ def importers(conn, project_id, module_id):
             return False
         return any(dep == module_id or reaches(dep, {*seen, key}) for dep in imports.get(key, ()))
 
-    return [row for row in rows if row["kind"] == "part" and reaches(row["id"], set())]
+    using = [row for row in rows if row["kind"] == "part" and reaches(row["id"], set())]
+    # An assembly imports nothing itself but builds the parts it places, so it reads
+    # whatever they import and has to rebuild after them.
+    names = {row["name"] for row in using}
+    grew = True
+    while grew:
+        grew = False
+        for row in rows:
+            if row["kind"] == "part" and row["name"] not in names and names & set(shared.placed(row["source"])):
+                using.append(row)
+                names.add(row["name"])
+                grew = True
+    return using
 
 
 def _shared(conn, project_id, name):
@@ -1238,7 +1685,11 @@ def _plate_answer(conn, project_id, deadline):
     wait = None if deadline is None else max(deadline - time.monotonic() - PLATE_MARGIN_SECONDS, 1.0)
     laid = plate.lay_out(project_id, read, wait=wait)
     settings, rows, _, _, _ = read
-    parts = [{"part_name": r["name"], "count": count, "on": on} for r in rows for count, on in [plate.choice(settings, r)]]
+    parts = [
+        {"part_name": r["name"], **({"variant": variant} if variant else {}), "count": count, "on": on}
+        for r in rows
+        for variant, count, on in plate.choices(settings, r)
+    ]
     if laid is None:
         return {"parts": parts, "laying_out": "Some parts are building for the first time. Call read_plate again shortly for the layout."}
     drawn = plate.summary(read, laid)
@@ -1276,7 +1727,9 @@ def set_plate(conn, args, base_url, deadline=None):
             if _part(conn, project["id"], name) is None:
                 raise Refused(f"no part called {name} in this project")
             raise Refused(f"{name} cannot go on the plate by itself: it has nothing written yet, or it sits inside an assembly, which goes on by its own name")
-        changes[by_name[name]] = {k: wanted[k] for k in ("count", "on") if k in wanted}
+        # No variant, or an empty name, is the part at its own defaults.
+        row = plate.key(by_name[name], wanted.get("variant") or None)
+        changes[row] = None if wanted.get("remove") else {k: wanted[k] for k in ("count", "on") if k in wanted}
     plate.change(conn, project["id"], changes, args.get("split"))
     _record(conn, project["id"], "set_plate", args.get("note"), "set up the print plate")
     return _ok(_plate_answer(conn, project["id"], deadline))
@@ -1302,7 +1755,7 @@ def read_findings(conn, args, base_url):
         "status": run["status"],
         "error": run["error"],
         "findings": page,
-        "stats": json.loads(run["stats"]),
+        "stats": _agent_stats(json.loads(run["stats"])),
         "inspect": "\n".join(inspect) if inspect and offset == 0 else None,
         "offset": offset,
         "total_findings": len(findings),
@@ -1645,7 +2098,16 @@ HANDLERS = {
     "list_revisions": list_revisions,
     "restore_revision": restore_revision,
     "set_label": set_label,
+    "add_object": add_object,
+    "measure_object": measure_object,
     "delete_label": delete_label,
+    "slice_part": slice_part,
+    "export_part": export_part,
+    "export_plate": export_plate,
+    "list_variants": list_variants,
+    "save_variant": save_variant,
+    "delete_variant": delete_variant,
+    "set_printer": set_printer,
 }
 
 
@@ -1656,8 +2118,11 @@ def _sequence(conn, project_id):
     ).fetchone()[0]
 
 
-def dispatch(conn, name, arguments, base_url, deadline=None):
-    """One tool call. Returns a result for every outcome, including its own failure."""
+def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked=None):
+    """One tool call. Returns a result for every outcome, including its own failure.
+
+    `lent` is the serve's slice and export for the tools in LENT_TOOLS, and `unlocked`
+    runs a Later's work with the caller's lock let go."""
     tool = BY_NAME.get(name)
     if tool is None:
         return _error(f"unknown tool {name}")
@@ -1671,6 +2136,7 @@ def dispatch(conn, name, arguments, base_url, deadline=None):
         project_id = None
     before = _sequence(conn, project_id) if project_id else 0
     started = time.monotonic()
+    lent_call = False
     try:
         # Saving under the old name would make a second part and leave the real one unchanged.
         renamed = project_id and db.renamed_to(conn, project_id, arguments.get("part_name"))
@@ -1681,15 +2147,22 @@ def dispatch(conn, name, arguments, base_url, deadline=None):
             )
         if name in BUILD_TOOLS:
             result = HANDLERS[name](conn, arguments, base_url, deadline=deadline)
+        elif name in LENT_TOOLS:
+            result = HANDLERS[name](conn, arguments, base_url, lent or {})
         else:
             result = HANDLERS[name](conn, arguments, base_url)
+        lent_call = isinstance(result, Later)
+        if lent_call:
+            result = unlocked(result.work) if unlocked else result.work()
     except (Refused, plate.PlateError) as exc:
         result = _error(str(exc))
     except Exception as exc:
         result = _error(f"{name} failed: {type(exc).__name__}: {exc}")
     # A tool that wrote its own line is already in the transcript; the rest would
     # otherwise leave the chat column with nothing to show for the call.
-    if project_id and _sequence(conn, project_id) == before:
+    # A lent call let go of the lock, so another line may have landed meanwhile; it
+    # never writes its own, so it always gets one.
+    if project_id and (lent_call or _sequence(conn, project_id) == before):
         db.add_message(
             conn,
             project_id,
@@ -1717,9 +2190,14 @@ INSTRUCTIONS = (
 )
 
 
-def make_server(conn, base_url, lock=None):
-    """The MCP server for one database. `base_url` only addresses the GLB link."""
+def make_server(conn, base_url, lock=None, lent=None):
+    """The MCP server for one database. `base_url` only addresses the GLB link, and
+    `lent` is what the serve lends LENT_TOOLS, filled once its routes exist."""
     guard = lock or threading.Lock()
+
+    def unlocked(work):
+        with engine_run.store_released():
+            return work()
 
     async def on_list_tools(ctx, params):
         return types.ListToolsResult(tools=TOOLS)
@@ -1736,13 +2214,16 @@ def make_server(conn, base_url, lock=None):
                     f"tool call exceeded the {TOOL_TIMEOUT_SECONDS:g} second deadline; retry"
                 )
             try:
-                return dispatch(
-                    conn,
-                    params.name,
-                    params.arguments or {},
-                    base_url,
-                    deadline=deadline,
-                )
+                with engine_run.holding(guard):
+                    return dispatch(
+                        conn,
+                        params.name,
+                        params.arguments or {},
+                        base_url,
+                        deadline=deadline,
+                        lent=lent,
+                        unlocked=unlocked,
+                    )
             finally:
                 guard.release()
 

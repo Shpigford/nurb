@@ -10,12 +10,13 @@ function facing([x, y, z]: Vec3): string {
   return "a sloped face"
 }
 
-/** The sentence a click on the part drops into the chat, ahead of whatever the person asks. */
-export function spotText(point: Vec3, normal: Vec3): string {
-  return `This spot on the part: ${point.map(mm).join(", ")} mm, on ${facing(normal)}.`
+/** The sentence a click drops into the chat, ahead of whatever the person asks: on the
+ * part, or on the object shown beside it (a scan of the thing the part is for). */
+export function spotText(point: Vec3, normal: Vec3, on: "part" | "object" = "part"): string {
+  return `This spot on the ${on}: ${point.map(mm).join(", ")} mm, on ${facing(normal)}.`
 }
 
-const SPOT_LINE = /^This spot on the part: (.+) mm, on .+\.$/
+const SPOT_LINE = /^This spot on the (?:part|object): (.+) mm, on .+\.$/
 
 /** Where a spot sentence sits, as the chip shows it, or null for any other line. */
 export function spotPlace(line: string): string | null {

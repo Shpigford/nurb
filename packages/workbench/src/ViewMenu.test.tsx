@@ -24,7 +24,8 @@ vi.mock("@nurb/ui", async (importOriginal) => {
       scenery?: boolean
     }) => (
       <div data-testid="viewer" data-scenery={String(scenery)} data-anchors={anchors?.length ?? 0} data-findings={findings?.length ?? 0} data-highlight={highlight ?? ""}>
-        <button onClick={() => onPick?.({ point: [1, 2, 3], normal: [0, 0, 1] })}>Pick a spot</button>
+        <button onClick={() => onPick?.({ point: [1, 2, 3], normal: [0, 0, 1], on: "part" })}>Pick a spot</button>
+        <button onClick={() => onPick?.({ point: [4, 5, 6], normal: [1, 0, 0], on: "object" })}>Pick the object</button>
       </div>
     ),
   }
@@ -186,6 +187,14 @@ describe("the View menu", () => {
     expect(screen.getByText("Conversation text")).toBeVisible()
   })
 
+  it("names a tap on the object shown beside the part as a spot on the object", () => {
+    const onPointAt = vi.fn()
+    render(<PartView project={bracket} partName="bracket" chat={<p>Conversation text</p>} onPointAt={onPointAt} />)
+    fireEvent.click(screen.getByRole("button", { name: "Point at the part" }))
+    fireEvent.click(screen.getByRole("button", { name: "Pick the object" }))
+    expect(onPointAt).toHaveBeenCalledWith("This spot on the object: 4, 5, 6 mm, on a side face pointing +X.")
+  })
+
   it("does not offer the conversation when there is none", () => {
     render(<PartView project={bracket} partName="bracket" />)
     item("Spot labels")
@@ -234,5 +243,25 @@ describe("the stage keys", () => {
     container.firstElementChild!.setAttribute("hidden", "")
     press("l")
     expect(screen.getByRole("button", { name: "Label a spot", hidden: true })).toBeInTheDocument()
+  })
+})
+
+describe("a new part's stage", () => {
+  const draft = project("p2", "New part", [{ ...part("draft", "/glb/p2/draft.glb"), source: null, build: null }], [])
+  const hint = /Attach a 3D scan of it with \+ in the chat/
+
+  it("says a scan of the object can be attached in the chat", () => {
+    render(<PartView project={draft} partName="draft" onPointAt={vi.fn()} />)
+    expect(screen.getByText(hint)).toBeVisible()
+  })
+
+  it("says it on a fresh tab that has no part yet", () => {
+    render(<PartView project={{ ...project("p3", "New part", [], []), folder: false }} partName={null} onPointAt={vi.fn()} />)
+    expect(screen.getByText(hint)).toBeVisible()
+  })
+
+  it("says nothing where there is no chat to attach to", () => {
+    render(<PartView project={draft} partName="draft" />)
+    expect(screen.queryByText(hint)).not.toBeInTheDocument()
   })
 })

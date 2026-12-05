@@ -12,10 +12,10 @@ use super::book::{hex, Alerts};
 use super::channel::{Say, CHUNK};
 
 pub const PROTO: u32 = 1;
-pub const OPS: [&str; 22] = [
+pub const OPS: [&str; 24] = [
     "pair", "hello", "library.list", "part.get", "blob.get", "unpair", "chat.open", "chat.close", "chat.history",
     "chat.send", "chat.stop", "chat.answer", "chat.unsend", "chat.retry", "chat.size", "photo.begin", "photo.put",
-    "alerts.set", "part.open", "part.file", "part.link", "part.unlink",
+    "alerts.set", "part.open", "part.file", "part.link", "part.unlink", "scan.begin", "scan.put",
 ];
 
 #[derive(Debug, Deserialize, PartialEq)]
@@ -68,6 +68,11 @@ pub enum Op {
     Begin { photo: Id, size: usize, sha256: String },
     #[serde(rename = "photo.put")]
     Put { photo: Id, offset: usize },
+    /// A 3D scan of the thing a part is for, made on the phone, sent like a photo.
+    #[serde(rename = "scan.begin")]
+    ScanBegin { scan: Id, size: usize, sha256: String },
+    #[serde(rename = "scan.put")]
+    ScanPut { scan: Id, offset: usize },
     #[serde(rename = "alerts.set")]
     Alerts {
         /// None when the person turned them off.
@@ -117,6 +122,9 @@ pub struct Sent {
     pub text: String,
     #[serde(default)]
     pub photos: Vec<Id>,
+    /// 3D scans sent ahead with `scan.begin`.
+    #[serde(default)]
+    pub scans: Vec<Id>,
     /// The agent the person agreed to send it to.
     pub agent: String,
     /// Starts a part of its own.

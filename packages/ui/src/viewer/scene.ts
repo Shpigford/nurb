@@ -56,6 +56,12 @@ export const palette = {
   // Amber and violet are lit by the same key, so both are pre-darkened the same way.
   ghost: 0x835b2a,
   cap: 0x6d659c,
+  // Every other piece of a part cut to fit the bed: the accent's darker neighbour, so the
+  // cuts read without any piece looking like a second filament.
+  pieceAlt: 0x8f2a12,
+  // An edge polish left sharp: the one cool color on the stage, so it reads against the
+  // red part, the amber and red findings, and both stage grounds.
+  sharp: 0x4da3ff,
 } as const
 
 export type Palette = typeof palette
@@ -195,6 +201,8 @@ export function cameraSeesBox(camera: PerspectiveCamera, box: Box3): boolean {
 
 // A body the part gave its own color is a `color-<rrggbb>-<i>` node (builder.to_glb).
 const COLOR_NODE = /^color-([0-9a-f]{6})-/
+// A piece of a part cut to fit the bed is `piece-<i>-<tint>`, tint 0 or 1 by checkerboard.
+const PIECE_NODE = /^piece-\d+-1$/
 
 /** The color a node's name carries, or null for the part's own and the text's. */
 export function chosenColor(name: string): number | null {
@@ -253,6 +261,7 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
     } else {
       const own = chosenColor(mesh.name)
       if (mesh.name === "text") material.color.setHex(pal.text)
+      if (PIECE_NODE.test(mesh.name)) material.color.setHex(pal.pieceAlt)
       if (own !== null) material.color.setHex(own).multiplyScalar(CHOSEN_EXPOSURE)
       const outline = new LineSegments(
         new EdgesGeometry(geometry, EDGE_ANGLE),
@@ -514,6 +523,32 @@ export function glowOutline(face: number[], plane: Plane, pal: Palette): LineSeg
   outline.renderOrder = 998
   geometry.dispose()
   return outline
+}
+
+/**
+ * An edge polish() could not chamfer: its path, solid where it can be seen and faint
+ * where the part hides it, and a dot at its midpoint, the point inspect reports.
+ * The hidden pass draws through the solid like a pin, so an edge on the far side is
+ * still on screen without passing for one on the near side.
+ */
+export function sharpEdgeMark(line: number[], at: [number, number, number], scale: number, plane: Plane, pal: Palette): Group {
+  const segments: number[] = []
+  for (let i = 0; i + 5 < line.length; i += 3) segments.push(...line.slice(i, i + 6))
+  const geometry = new BufferGeometry()
+  geometry.setAttribute("position", new BufferAttribute(new Float32Array(segments), 3))
+  const mark = new Group()
+  const seen = new LineSegments(geometry, new LineBasicMaterial({ color: pal.sharp, clippingPlanes: [plane] }))
+  const hidden = new LineSegments(
+    geometry,
+    new LineBasicMaterial({ color: pal.sharp, transparent: true, opacity: 0.35, depthTest: false, depthWrite: false, clippingPlanes: [plane] })
+  )
+  hidden.renderOrder = 997
+  const dot = new Mesh(new SphereGeometry(1, 12, 8), new MeshBasicMaterial({ color: pal.sharp, depthTest: false, depthWrite: false }))
+  dot.position.set(at[0], at[1], at[2])
+  dot.scale.setScalar(scale * 0.8)
+  dot.renderOrder = 999
+  mark.add(seen, hidden, dot)
+  return mark
 }
 
 /**

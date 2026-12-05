@@ -106,7 +106,7 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 | `chat.open` | `chat` | the conversation now, and a `chat` event each time it moves on, until another is opened |
 | `chat.close` | none | empty |
 | `chat.history` | `chat`, `after`, `sent` | `rows` of the transcript past that number, `last`, `sizes`, `planned`, `asks`, and `lost` |
-| `chat.send` | `chat`, `msg`, `text`, `photos`, `agent`, `new`, `part` | empty, once the message is in the computer's hands |
+| `chat.send` | `chat`, `msg`, `text`, `photos`, `scans`, `agent`, `new`, `part` | empty, once the message is in the computer's hands |
 | `chat.stop` | `chat` | empty |
 | `chat.answer` | `chat`, `question`, `option` | empty |
 | `chat.unsend` | `chat`, `msg` | `taken`, true when it will not run, also when it never arrived |
@@ -114,6 +114,8 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 | `chat.size` | `chat`, `ask`, `msg`, `agent`, `size`, `unit`, `how`, `skip`, `part` | `say`, the message that went to the agent, or null while other sizes are missing |
 | `photo.begin` | `photo`, `size`, `sha256` | `offset`, how much of it is here already |
 | `photo.put` | `photo`, `offset`, then one `0x02` piece with the same request id | `offset`, how much is here now |
+| `scan.begin` | `scan`, `size`, `sha256` | `offset`, how much of it is here already |
+| `scan.put` | `scan`, `offset`, then one `0x02` piece with the same request id | `offset`, how much is here now |
 
 `state` is `draft`, `unbuilt`, `building`, `built` or `failed`. `verdict` is `none`, `pass`, `warn` or `fail`. After a failed build the blobs are still those of the last one that worked.
 
@@ -147,6 +149,8 @@ The first answer wins, from the phone or the computer, and a later one is refuse
 Nothing is recorded while a turn runs, because the agent may be about to ask for another size and the answers go back together.
 
 A photo is a JPEG of at most 10 MB, and a message has at most three. Its last piece is refused with `photo_bad` when the whole does not match its hash. The computer keeps the last 12.
+
+A scan is a 3D scan of the object a part is for, made on the phone: a binary STL in millimetres with Z up, of at most 40 MB, sent the same way under `scan.begin` and `scan.put`, and a message has at most one in `scans`. It is refused with `scan_bad` when it does not match its hash or its length does not match its triangle count. The computer hands it to the turn as a mesh file, and keeps it as the project's object. A phone offers scanning only when `scan.begin` is in `ops`.
 
 `hello` carries `proto`, the version spoken, and `min`, the oldest still understood. A phone hides what is not in `ops`. Its answer's `how` lists the ways a size may be measured for `chat.size`, and a phone offers the camera only when `camera` is there.
 

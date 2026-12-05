@@ -144,6 +144,80 @@ def _stamp(root, path):
     return max(times)
 
 
+def _sibling(root, name):
+    path = root / "parts" / f"{name.replace('-', '_')}.py"
+    if not path.is_file():
+        raise FileNotFoundError(f"no part named {name!r} ({path} does not exist)")
+    return path
+
+
+def _build(root, path, overrides, draft):
+    """A sibling part as built, cached on its file and the shared files that feed it."""
+    from . import builder
+
+    key = (str(path), _stamp(root, path), tuple(sorted(overrides.items())), draft)
+    if key not in _built:
+        _built[key] = builder.build(path, overrides=overrides or None, draft=draft)[0]
+        # One stamp per file: a save invalidates, history does not accumulate.
+        stale = [k for k in _built if k[0] == key[0] and k[1] != key[1]]
+        for k in stale:
+            del _built[k]
+    return _built[key]
+
+
+def cut_from(name, region):
+    """The piece of the sibling part `name` inside `region`, for a fit test.
+
+    A fit test prints the part's real mating surface, so it should be the part's own
+    geometry and not a redrawing that can drift from it. Only a part whose name ends
+    in `_fit_test` may call this, and it gets the part as saved, at its own defaults,
+    so a print of the test answers for the part that will be printed. The result is a
+    new solid that keeps nothing of the part but its shape: a whole part's split,
+    scenery or placements can never ride along into the test's export.
+    """
+    from .meshpart import Mesh
+
+    frame = sys._getframe(1)
+    here = pathlib.Path(frame.f_globals.get("__file__") or "")
+    if here.parent.name != "parts":
+        # The library reads the call from the fit test's own source, to rebuild it and
+        # link its measurements, so a call from a shared helper would go unseen.
+        raise ValueError('call cut_from("<part>", region) in the fit test\'s own file, not from a helper')
+    if not here.stem.endswith("_fit_test"):
+        raise ValueError(
+            "cut_from() is for fit tests: name the part <part>_fit_test. A part that "
+            "places whole siblings is an @assembly with use()"
+        )
+    if name.replace("-", "_").endswith("_fit_test"):
+        raise ValueError("cut a fit test from the part it tests, not from another fit test")
+    root = project_root(here.resolve().parent)
+    path = _sibling(root, name)
+    built = _build(root, path, {}, False)
+    if getattr(built, "_nurb_scene", None) is not None:
+        raise ValueError(f"{name} is an assembly; cut from one of the parts it places")
+    piece = built & region
+    empty = not piece.trimesh.volume if isinstance(piece, Mesh) else not piece or piece.volume <= 0
+    if empty:
+        raise ValueError(
+            f"the region does not overlap {name}; place the box over the surface to test "
+            f"(the part spans {_span(built)})"
+        )
+    # A boolean already returns a fresh shape, but copy() and moved() carry these
+    # markers, and a split or a scene riding along is how a test exports as the part.
+    for marker in [a for a in vars(piece) if a.startswith("_nurb_")]:
+        delattr(piece, marker)
+    return piece
+
+
+def _span(shape):
+    try:
+        bb = shape.bounding_box()
+    except AttributeError:
+        lo, hi = shape.trimesh.bounds
+        return f"X {lo[0]:.1f} to {hi[0]:.1f}, Y {lo[1]:.1f} to {hi[1]:.1f}, Z {lo[2]:.1f} to {hi[2]:.1f}"
+    return f"X {bb.min.X:.1f} to {bb.max.X:.1f}, Y {bb.min.Y:.1f} to {bb.max.Y:.1f}, Z {bb.min.Z:.1f} to {bb.max.Z:.1f}"
+
+
 def use(name, **overrides):
     """Build a sibling part by name and return its solid, placed where it was modelled.
 
@@ -154,35 +228,24 @@ def use(name, **overrides):
     about to move it and two assemblies sharing one Python object would move each
     other.
     """
-    from . import builder
+    from .meshpart import Mesh
 
     rec = _recorder("use()")
     root = _caller_root()
-    path = root / "parts" / f"{name.replace('-', '_')}.py"
-    if not path.is_file():
-        raise FileNotFoundError(f"no part named {name!r} ({path} does not exist)")
+    path = _sibling(root, name)
     rec.uses.add(str(path))
-    key = (str(path), _stamp(root, path), tuple(sorted(overrides.items())), rec.draft)
-    if key not in _built:
-        _built[key] = builder.build(path, overrides=overrides or None, draft=rec.draft)[0]
-        from .meshpart import Mesh
-
-        if isinstance(_built[key], Mesh):
-            del _built[key]
-            raise ValueError(
-                f"{name} is a mesh part, and an assembly places solids with joints and "
-                "clearances that a mesh cannot carry. Join meshes inside one part with + instead"
-            )
-        # One stamp per file: a save invalidates, history does not accumulate.
-        stale = [k for k in _built if k[0] == key[0] and k[1] != key[1]]
-        for k in stale:
-            del _built[k]
-    shape = copy.copy(_built[key])
+    built = _build(root, path, overrides, rec.draft)
+    if isinstance(built, Mesh):
+        raise ValueError(
+            f"{name} is a mesh part, and an assembly places solids with joints and "
+            "clearances that a mesh cannot carry. Join meshes inside one part with + instead"
+        )
+    shape = copy.copy(built)
     shape.label = name
     nested = getattr(shape, "_nurb_scene", None)
     if nested is None:
         rec.instances.append(
-            PrintInstance(str(path), tuple(sorted(overrides.items())), _built[key])
+            PrintInstance(str(path), tuple(sorted(overrides.items())), built)
         )
     else:
         # A nested assembly is not itself printable. Its leaf instances already carry

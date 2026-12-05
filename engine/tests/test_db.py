@@ -283,6 +283,18 @@ def test_a_run_carries_its_slice(tmp_path):
         conn.close()
 
 
+def test_a_new_printer_choice_drops_the_print_times_priced_for_the_old_one(tmp_path):
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        project, _, run_id = _one_run(conn)
+        db.set_run_result(conn, run_id, "slice", {"seconds": 1200})
+        db.set_printer(conn, project, 'nozzle = "0.6"\n')
+        row = conn.execute("SELECT slice FROM build_runs WHERE id = ?", (run_id,)).fetchone()
+        assert row["slice"] is None
+    finally:
+        conn.close()
+
+
 def test_a_fresh_run_carries_none(tmp_path):
     conn = db.connect(tmp_path / "x.db")
     try:

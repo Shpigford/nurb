@@ -184,13 +184,16 @@ def test_a_restore_from_before_a_rename_keeps_the_new_name(conn, history, client
     assert "def block(width=10.0)" in source and "def cube" not in source
 
 
-def test_restore_carries_the_card_including_none(conn):
+def test_restore_brings_the_source_back_and_keeps_the_current_card(conn):
+    """The card holds the part's saved variants, which are about the part, not its
+    code: restoring old code must not take them away."""
     project_id = db.create_project(conn, "cards")
     part_id = db.create_part(conn, project_id, "cube", cube(10.0), card_md="# first")
     first = db.parts_of(conn, project_id)[0]["current_revision_id"]
-    db.add_revision(conn, part_id, cube(20.0), card_md=None)
+    db.add_revision(conn, part_id, cube(20.0), card_md="# now")
     new = db.restore_revision(conn, part_id, first)
-    assert conn.execute("SELECT card_md FROM part_revisions WHERE id = ?", (new,)).fetchone()[0] == "# first"
+    row = conn.execute("SELECT source, card_md FROM part_revisions WHERE id = ?", (new,)).fetchone()
+    assert row["source"] == cube(10.0) and row["card_md"] == "# now"
 
 
 def test_events_fire_on_restore_and_not_on_reading(conn, history, client):

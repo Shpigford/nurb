@@ -9,6 +9,8 @@ import time
 import numpy as np
 import trimesh
 
+from . import text
+
 
 class BuildError(Exception):
     pass
@@ -46,10 +48,24 @@ def _in_project(module, root):
     return path.is_relative_to(root) and "site-packages" not in path.parts
 
 
+# Every project folder a part has loaded from in this process.
+_roots = set()
+
+
 def load(path):
     """Import a part file fresh and return its @part function."""
     path = pathlib.Path(path).resolve()
     root = path.parent.parent if path.parent.name == "parts" else path.parent
+    _roots.add(root)
+    # Forget every project's own modules, so editing a shared one lands on the next
+    # rebuild, and one a part imported while its function ran, after the last load,
+    # cannot answer another project's `from system import`. Never nurb itself, and
+    # never a part module still loading (an assembly placing a sibling pops its own).
+    for name, module in list(sys.modules.items()):
+        if name.partition(".")[0] == "nurb" or name.startswith("_nurb_part_"):
+            continue
+        if any(_in_project(module, seen) for seen in _roots):
+            del sys.modules[name]
     modname = f"_nurb_part_{path.stem}_{time.time_ns()}"
     spec = importlib.util.spec_from_file_location(modname, path)
     if spec is None or spec.loader is None:
@@ -59,17 +75,11 @@ def load(path):
     written = sys.dont_write_bytecode
     sys.dont_write_bytecode = True  # keep __pycache__ out of the user's parts/
     sys.path.insert(0, str(root))  # so a part can `from system import ...`
-    known = set(sys.modules)
     try:
         spec.loader.exec_module(mod)
     finally:
         sys.dont_write_bytecode = written
         sys.path.remove(str(root))
-        # Forget the project's own modules, so editing a shared one lands on the
-        # next rebuild instead of the next restart.
-        for name in set(sys.modules) - known:
-            if _in_project(sys.modules[name], root):
-                del sys.modules[name]
         sys.modules.pop(modname, None)
 
     for value in vars(mod).values():
@@ -138,7 +148,9 @@ def build(path, overrides=None, draft=False):
     and what kind of control it can carry. The keyword defaults are the parameters, so
     this list is derived, never declared.
     """
+    from .measurements import STEPPED
     from .meshpart import ROOT
+    from .polish import LOG
 
     path = pathlib.Path(path).resolve()
     # A part names a kept mesh by its place in the project, so the project root is
@@ -146,9 +158,17 @@ def build(path, overrides=None, draft=False):
     # Set before the module runs, because a mesh loaded once at the top of a part file
     # or a shared one is the natural way to write it.
     token = ROOT.set(path.parent.parent if path.parent.name == "parts" else path.parent)
+    log = LOG.set([])
+    # Open before the module runs, so a `fit_steps` call at the top of the file counts too.
+    stepped = STEPPED.set({})
     try:
-        return _build(path, overrides, draft)
+        shape, params, ms = _build(path, overrides, draft)
+        if LOG.get():
+            shape._nurb_polish = LOG.get()
+        return shape, params, ms
     finally:
+        LOG.reset(log)
+        STEPPED.reset(stepped)
         ROOT.reset(token)
 
 
@@ -167,17 +187,31 @@ def _build(path, overrides, draft):
 
     params = describe(defn, kwargs)
 
+    from .measurements import STEPPED
+
     started = time.perf_counter()
+    token = text.DRAWN.set([])
     try:
         shape = fn(**call)
+        # Letters put on pieces that were joined afterwards are still letters: found
+        # again here, they keep their color and stay out of the geometry rules.
+        if shape is not None and text.lettering(shape) is None and not hasattr(shape, "_nurb_pieces") and not hasattr(shape, "_nurb_scene"):
+            found = text.recovered(shape)
+            if found is not None:
+                shape._nurb_text = found
     except Exception as exc:
         # A refused or broken build still needs to describe the attempted values: they
         # are the controls the parameter panel offers to get back to a part that builds.
         exc._nurb_params = params
         raise
+    finally:
+        text.DRAWN.reset(token)
+    steps = STEPPED.get()
     elapsed = (time.perf_counter() - started) * 1000
     if shape is None:
         raise BuildError(f"{defn.name}() returned None")
+    if steps:
+        shape._nurb_fit_steps = steps
 
     return shape, params, elapsed
 
@@ -353,6 +387,14 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
     A piece no use() placed has no part, and stays a piece without one.
     """
     scene = getattr(shape, "_nurb_scene", None)
+    split = getattr(shape, "_nurb_pieces", None)
+    if split:
+        # A part cut to fit the bed: one node per piece, assembled, tinted in turn.
+        nodes = {f"piece-{i}-{getattr(p, '_nurb_tint', i % 2)}": [to_mesh(p, tolerance, up)] for i, p in enumerate(split)}
+        shown = getattr(shape, "_nurb_shown", None)
+        if shown:
+            nodes["context"] = [_scenery(s, tolerance, up) for s in shown]
+        return _nodes_glb(nodes)
     if scene is None:
         from .color import bodies
 
@@ -368,7 +410,7 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
             out.add_geometry(to_mesh(body, tolerance, up), node_name=name, geom_name=name)
         if shown:
             # What show_with() put beside the part is scenery, the same node an obstacle uses.
-            context = trimesh.util.concatenate([to_mesh(s, tolerance, up) for s in shown])
+            context = trimesh.util.concatenate([_scenery(s, tolerance, up) for s in shown])
             out.add_geometry(context, node_name="context", geom_name="context")
         return out.export(file_type="glb")
     from .color import placed_bodies
@@ -388,6 +430,22 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
     if scene.obstacles:
         nodes["context"] = [to_mesh(s, tolerance, up) for s in scene.obstacles]
     return _nodes_glb(nodes)
+
+
+def _scenery(item, tolerance, up):
+    """One thing shown beside the part, as a mesh: a solid tessellated, a scan thinned."""
+    from .objects import Scan
+
+    if not isinstance(item, Scan):
+        return to_mesh(item, tolerance, up)
+    shown = item.shown()
+    # Painted the way a tessellated solid is, white being "no tint", so the two merge.
+    return trimesh.Trimesh(
+        vertices=shown.vertices,
+        faces=shown.faces,
+        vertex_colors=np.full((len(shown.vertices), 4), 255, dtype=np.uint8),
+        process=False,
+    )
 
 
 def _nodes_glb(nodes):
@@ -441,6 +499,12 @@ def print_set(shape, bed=(256.0, 256.0, 256.0), gap=5.0):
     Laid out by `plates`, on one plate. A slicer that arranges on load will repack
     them, and one that does not still opens a plate with nothing overlapping.
     """
+    split = getattr(shape, "_nurb_pieces", None)
+    if split:
+        (placed,) = plates([(f"piece {i + 1}", p) for i, p in enumerate(split)], bed, gap)
+        for name, solid in placed:
+            solid.label = name
+        return [solid for _, solid in placed]
     scene = getattr(shape, "_nurb_scene", None)
     if scene is None:
         return [shape]
@@ -558,6 +622,27 @@ def by_filament(plate):
     return out, (colors if len(colors) > 1 or (colors and colors[0]) else None)
 
 
+def by_material(plate, materials):
+    """`by_filament` for a plate whose parts print in different materials, as
+    (entries, colors, slot_materials). Each material gets its own slots after the last
+    one's, so a part's colors stay on its own plastic, and every entry names its slot,
+    because slot 1 is no longer every plain part's."""
+    out, colors, kinds = [], [], []
+    for material in dict.fromkeys(materials):
+        group = [shape for shape, m in zip(plate, materials) if m == material]
+        entries, found = by_filament(group)
+        found = found or [None]
+        offset = len(colors)
+        for entry in entries:
+            if isinstance(entry, list):
+                out.append([(slot + offset, body, name) for slot, body, name in entry])
+            else:
+                out.append([(offset + 1, entry, getattr(entry, "label", "") or "")])
+        colors += found
+        kinds += [material] * len(found)
+    return out, colors, kinds
+
+
 def write_3mf(shape, target, colors=None):
     """Write a 3MF from the same tessellation the viewer and the STL already use.
 
@@ -638,8 +723,10 @@ def write_3mf(shape, target, colors=None):
         for _, obj in objects:
             group.AddComponent(obj, identity)
         model.AddBuildItem(group, identity)
+        # The object's own slot is its base body's: Bambu Studio keeps it and drops a
+        # lone part's, so a part on a material's own filament says so here too.
         config.append(
-            f'  <object id="{group.GetResourceID()}">\n    <metadata key="extruder" value="1"/>\n'
+            f'  <object id="{group.GetResourceID()}">\n    <metadata key="extruder" value="{objects[0][0]}"/>\n'
             + "".join(
                 f'    <part id="{obj.GetResourceID()}" subtype="normal_part">\n'
                 f'      <metadata key="name" value={quoteattr(obj.GetName())}/>\n'

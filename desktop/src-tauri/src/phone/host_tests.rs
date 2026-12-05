@@ -435,10 +435,17 @@ impl TestPhone {
     }
 
     async fn upload(&mut self, computer: &mut Computer, photo: &[u8], sha256: &str) -> Value {
-        let begun = self.get(computer, "photo.begin", json!({ "photo": PHOTO_ID, "size": photo.len(), "sha256": sha256 })).await;
-        let mut at = begun["ok"]["offset"].as_u64().unwrap() as usize;
+        self.upload_as(computer, "photo", photo, sha256).await
+    }
+
+    /// Sends a photo or a scan the way the app does: `kind` is `photo` or `scan`.
+    async fn upload_as(&mut self, computer: &mut Computer, kind: &str, photo: &[u8], sha256: &str) -> Value {
+        let begun =
+            self.get(computer, &format!("{kind}.begin"), json!({ kind: PHOTO_ID, "size": photo.len(), "sha256": sha256 })).await;
+        let Some(start) = begun["ok"]["offset"].as_u64() else { return begun };
+        let mut at = start as usize;
         loop {
-            assert!(self.send(computer, "photo.put", json!({ "photo": PHOTO_ID, "offset": at }), 0).is_empty());
+            assert!(self.send(computer, &format!("{kind}.put"), json!({ kind: PHOTO_ID, "offset": at }), 0).is_empty());
             let bytes = photo[at..(at + CHUNK).min(photo.len())].to_vec();
             let frame = self.channel.as_mut().unwrap().seal(&Say::Chunk { id: 1, bytes }).unwrap().remove(0);
             let out = computer.line.frame(self.conn, &frame, 0);
@@ -491,6 +498,44 @@ async fn a_message_with_a_photo_starts_a_part_and_only_once() {
     let posts = computer.desk.posts.lock().unwrap();
     assert_eq!(posts[0], ("/api/projects".into(), json!({ "id": CHAT, "folder": false })));
     assert_eq!(posts.iter().filter(|(path, _)| path.ends_with("/messages")).map(|(_, body)| &body["id"]).collect::<Vec<_>>(), [MSG]);
+}
+
+/// A binary STL with `count` triangles, the shape the phone sends.
+fn stl(count: u32) -> Vec<u8> {
+    let mut out = vec![0u8; 80];
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend((0..count as usize * 50).map(|i| i as u8));
+    out
+}
+
+#[tokio::test]
+async fn a_scan_rides_with_a_message_and_reaches_the_agent_as_a_mesh_file() {
+    let mut computer = Computer::new();
+    let mut phone = paired(&mut computer, 1);
+    let agent = computer.desk.agent.clone();
+    let scan = stl(3000);
+
+    let mut message = sent("a wall mount for this");
+    message["scans"] = json!([PHOTO_ID]);
+    assert_eq!(phone.get(&mut computer, "chat.send", message.clone()).await["err"]["code"], "scan_gone");
+    // Bytes that are not a whole STL are refused once they are all here, whatever the hash.
+    let torn = &scan[..scan.len() - 7];
+    assert_eq!(phone.upload_as(&mut computer, "scan", torn, &hex(&Sha256::digest(torn))).await["err"]["code"], "scan_bad");
+    let big = json!({ "scan": PHOTO_ID, "size": 41 << 20, "sha256": "0".repeat(64) });
+    assert_eq!(phone.get(&mut computer, "scan.begin", big).await["err"]["code"], "scan_size");
+    let good = phone.upload_as(&mut computer, "scan", &scan, &hex(&Sha256::digest(&scan))).await;
+    assert_eq!(good["ok"]["offset"], scan.len());
+    // A scan is not a photo: the same id as a photo has nothing here.
+    let mut as_photo = sent("a wall mount for this");
+    as_photo["photos"] = json!([PHOTO_ID]);
+    as_photo["msg"] = json!("33333333333333333333333333333333");
+    assert_eq!(phone.get(&mut computer, "chat.send", as_photo).await["err"]["code"], "photo_gone");
+
+    assert_eq!(phone.get(&mut computer, "chat.send", message).await["ok"], json!({}));
+    until("the agent was asked", || !agent.asked.lock().unwrap().is_empty()).await;
+    let asked = agent.asked.lock().unwrap().clone();
+    assert!(asked[0].1[0].ends_with("/scan.stl"), "{:?}", asked[0].1);
+    assert_eq!(std::fs::read(&asked[0].1[0]).unwrap(), scan);
 }
 
 #[tokio::test]

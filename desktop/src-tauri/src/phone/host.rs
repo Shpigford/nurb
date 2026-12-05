@@ -55,6 +55,10 @@ const SESSION_MS: u64 = 24 * 60 * 60 * 1000;
 const BUSY: usize = 24;
 /// A photo the phone already made smaller.
 const PHOTO: usize = 10 << 20;
+/// A 3D scan the phone made, as a binary STL. The phone's own reconstruction is far smaller.
+const SCAN: usize = 40 << 20;
+/// Scans a message may carry: one object at a time.
+const SCANS: usize = 1;
 /// What a message may carry, which is also as many as the agent looks at.
 const PHOTOS: usize = 3;
 /// Messages in line behind one turn.
@@ -69,6 +73,27 @@ const ALERTS: usize = 20;
 /// A phone in front says hello every 20 seconds. One quiet for longer is not looking,
 /// whatever its socket says.
 const LOOKING_MS: u64 = 30_000;
+
+/// A binary STL whose triangle count matches its length, the only kind the phone makes.
+fn is_stl(bytes: &[u8]) -> bool {
+    let Some(count) = bytes.get(80..84) else { return false };
+    let count = u32::from_le_bytes([count[0], count[1], count[2], count[3]]) as usize;
+    count > 0 && bytes.len() == 84 + 50 * count
+}
+
+/// Puts a scan where the turn can attach it. Named for what it is, so the agent and the
+/// project call the object "scan" until somebody says otherwise.
+fn write_scan(bytes: &[u8]) -> Result<std::path::PathBuf, String> {
+    let dir = std::env::temp_dir().join(format!(
+        "nurb-scan-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).map_err(|e| format!("could not save the scan: {e}"))?;
+    let path = dir.join("scan.stl");
+    std::fs::write(&path, bytes).map_err(|e| format!("could not save the scan: {e}"))?;
+    Ok(path)
+}
 
 pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
@@ -127,10 +152,11 @@ pub struct Code {
     pub ready: bool,
 }
 
-/// A photo arriving in pieces.
+/// A photo or a scan arriving in pieces.
 struct Upload {
     phone: String,
     id: Id,
+    scan: bool,
     size: usize,
     sha256: String,
     bytes: Vec<u8>,
@@ -547,40 +573,51 @@ impl Phones {
         Who { computer: self.desk.name(), agent: self.desk.default_agent() }
     }
 
-    /// Makes room for a photo, and says how much of it is already here.
-    fn begin(&self, phone: &str, id: Id, size: usize, sha256: String) -> Result<Value, Trouble> {
-        if !(1..=PHOTO).contains(&size) {
+    /// Makes room for a photo or a scan, and says how much of it is already here.
+    fn begin(&self, phone: &str, id: Id, size: usize, sha256: String, scan: bool) -> Result<Value, Trouble> {
+        if scan && !(84..=SCAN).contains(&size) {
+            return Err(trouble("scan_size", "That scan is too big to send. Scan a smaller area around the object."));
+        }
+        if !scan && !(1..=PHOTO).contains(&size) {
             return Err(trouble("photo_size", "That photo is too big. Try a smaller one."));
         }
         let mut inner = self.inner();
         let known = |upload: &Upload| upload.phone == phone && upload.id == id;
-        if let Some(upload) = inner.uploads.iter().find(|upload| known(upload) && upload.size == size && upload.sha256 == sha256) {
+        if let Some(upload) =
+            inner.uploads.iter().find(|upload| known(upload) && upload.scan == scan && upload.size == size && upload.sha256 == sha256)
+        {
             return Ok(json!({ "offset": upload.bytes.len() }));
         }
         inner.uploads.retain(|upload| !known(upload));
         if inner.uploads.len() >= UPLOADS {
             inner.uploads.pop_front();
         }
-        inner.uploads.push_back(Upload { phone: phone.into(), id, size, sha256, bytes: Vec::new() });
+        inner.uploads.push_back(Upload { phone: phone.into(), id, scan, size, sha256, bytes: Vec::new() });
         Ok(json!({ "offset": 0 }))
     }
 
-    /// The next piece of a photo. The last one is checked before the photo counts as here.
-    fn put(&self, phone: &str, id: &Id, offset: usize, piece: &[u8]) -> Result<Value, Trouble> {
+    /// The next piece of a photo or a scan. The last one is checked before it counts as here.
+    fn put(&self, phone: &str, id: &Id, offset: usize, piece: &[u8], scan: bool) -> Result<Value, Trouble> {
+        // The codes are fixed words, so each kind has its own.
+        let [gone, order, bad] = if scan {
+            ["scan_gone", "scan_offset", "scan_bad"]
+        } else {
+            ["photo_gone", "photo_offset", "photo_bad"]
+        };
+        let what = if scan { "scan" } else { "photo" };
         let mut inner = self.inner();
-        let at = inner.uploads.iter().position(|upload| upload.phone == phone && upload.id == *id);
-        let Some(at) = at else { return Err(trouble("photo_gone", "That photo has to be sent again.")) };
+        let at = inner.uploads.iter().position(|upload| upload.phone == phone && upload.id == *id && upload.scan == scan);
+        let Some(at) = at else { return Err(trouble(gone, &format!("That {what} has to be sent again."))) };
         let upload = &mut inner.uploads[at];
         if offset != upload.bytes.len() || piece.is_empty() || offset + piece.len() > upload.size {
-            return Err(trouble("photo_offset", "That photo did not arrive in order."));
+            return Err(trouble(order, &format!("That {what} did not arrive in order.")));
         }
         upload.bytes.extend_from_slice(piece);
         let had = upload.bytes.len();
-        if had == upload.size
-            && (hex(&Sha256::digest(&upload.bytes)) != upload.sha256 || !upload.bytes.starts_with(&[0xff, 0xd8, 0xff]))
-        {
+        let shaped = if scan { is_stl(&upload.bytes) } else { upload.bytes.starts_with(&[0xff, 0xd8, 0xff]) };
+        if had == upload.size && (hex(&Sha256::digest(&upload.bytes)) != upload.sha256 || !shaped) {
             inner.uploads.remove(at);
-            return Err(trouble("photo_bad", "That photo did not arrive whole."));
+            return Err(trouble(bad, &format!("That {what} did not arrive whole.")));
         }
         Ok(json!({ "offset": had }))
     }
@@ -625,22 +662,37 @@ impl Phones {
         if project.waiting() >= WAITING {
             return Err(trouble("busy", "Too many messages are waiting here already."));
         }
-        if sent.text.len() > TEXT || sent.photos.len() > PHOTOS || (sent.text.trim().is_empty() && sent.photos.is_empty()) {
+        if sent.text.len() > TEXT
+            || sent.photos.len() > PHOTOS
+            || sent.scans.len() > SCANS
+            || (sent.text.trim().is_empty() && sent.photos.is_empty() && sent.scans.is_empty())
+        {
             return Err(trouble("bad_request", "That message can't be sent as it is. Make it shorter."));
         }
         self.agreed(&project, &sent.agent)?;
         let photos: Option<Vec<Vec<u8>>> = {
             let inner = self.inner();
-            let whole = |id: &Id| inner.uploads.iter().find(|u| u.phone == phone && u.id == *id && u.bytes.len() == u.size);
+            let whole = |id: &Id| inner.uploads.iter().find(|u| u.phone == phone && u.id == *id && !u.scan && u.bytes.len() == u.size);
             sent.photos.iter().map(|id| whole(id).map(|upload| upload.bytes.clone())).collect()
         };
         let photos = photos.ok_or_else(|| trouble("photo_gone", "The photos have to be sent again."))?;
+        let scans: Option<Vec<Vec<u8>>> = {
+            let inner = self.inner();
+            let whole =
+                |id: &Id| inner.uploads.iter().find(|u| u.phone == phone && u.id == *id && u.scan && u.bytes.len() == u.size);
+            sent.scans.iter().map(|id| whole(id).map(|upload| upload.bytes.clone())).collect()
+        };
+        let scans = scans.ok_or_else(|| trouble("scan_gone", "The scan has to be sent again."))?;
         if sent.new {
             self.desk.post("/api/projects".into(), json!({ "id": sent.chat.as_str(), "folder": false })).await?;
         }
         let mut files = Vec::new();
         for photo in &photos {
             let path = crate::write_pasted_image(Some("image/jpeg"), photo).map_err(|error| trouble("photo_bad", &error))?;
+            files.push(path.to_string_lossy().into_owned());
+        }
+        for scan in &scans {
+            let path = write_scan(scan).map_err(|error| trouble("scan_bad", &error))?;
             files.push(path.to_string_lossy().into_owned());
         }
         self.await_end(phone, sent.chat.as_str());
@@ -654,7 +706,9 @@ impl Phones {
             on_stage: sent.part,
             from: Some(phone.into()),
         });
-        self.inner().uploads.retain(|upload| upload.phone != phone || !sent.photos.contains(&upload.id));
+        self.inner()
+            .uploads
+            .retain(|upload| upload.phone != phone || !(sent.photos.contains(&upload.id) || sent.scans.contains(&upload.id)));
         Ok(json!({}))
     }
 
@@ -789,14 +843,17 @@ impl Phones {
                 chat(&id).signed_in();
                 Ok(json!({}))
             }
-            Op::Begin { photo, size, sha256 } => self.begin(phone, photo, size, sha256),
+            Op::Begin { photo, size, sha256 } => self.begin(phone, photo, size, sha256, false),
+            Op::ScanBegin { scan, size, sha256 } => self.begin(phone, scan, size, sha256, true),
             Op::Alerts { token, env } => self.set_alerts(phone, token, env),
             Op::OpenPart { part } => self.open_part(&part).await,
             Op::File { part } => self.file(&part).await,
             Op::Link { part } => self.link(&part).await,
             Op::Unlink { part } => self.desk.unlink(part.as_str()).await.map(|()| json!({})),
             // Answered where they arrive, in order.
-            Op::Open { .. } | Op::Close {} | Op::Put { .. } => Err(trouble("bad_request", "That can't be asked like this.")),
+            Op::Open { .. } | Op::Close {} | Op::Put { .. } | Op::ScanPut { .. } => {
+                Err(trouble("bad_request", "That can't be asked like this."))
+            }
             Op::Pair { .. } | Op::Unpair {} => Err(trouble("bad_request", "This phone is already connected.")),
         };
         reply(id, said)
@@ -830,8 +887,8 @@ struct Open {
     listening: bool,
     /// The conversation on its screen.
     watching: Option<Watching>,
-    /// Requests whose piece of a photo is the next thing to come.
-    pieces: HashMap<u32, (Id, usize)>,
+    /// Requests whose piece of a photo, or of a scan when true, is the next thing to come.
+    pieces: HashMap<u32, (Id, usize, bool)>,
 }
 
 /// Something to say to a phone, and whether it answers one of its requests.
@@ -1005,10 +1062,10 @@ impl Line {
     /// A piece of a photo, which follows the request that said where it goes.
     fn piece(&mut self, conn: u32, id: u32, bytes: &[u8], phone: Option<String>) -> Vec<Put> {
         let Some(Conn::Open(open)) = self.conns.get_mut(&conn) else { return Vec::new() };
-        let (Some((photo, offset)), Some(phone)) = (open.pieces.remove(&id), phone) else {
+        let (Some((upload, offset, scan)), Some(phone)) = (open.pieces.remove(&id), phone) else {
             return self.drop_conn(conn, "a piece nobody asked to send");
         };
-        self.say(conn, &reply(id, self.phones.put(&phone, &photo, offset, bytes)))
+        self.say(conn, &reply(id, self.phones.put(&phone, &upload, offset, bytes, scan)))
     }
 
     fn request(&mut self, conn: u32, id: u32, op: Result<Op, Trouble>, phone: Option<String>, key: &Key, at: u64) -> Vec<Put> {
@@ -1038,9 +1095,10 @@ impl Line {
         };
         let phone = phone.expect("matched above");
         let Some(Conn::Open(open)) = self.conns.get_mut(&conn) else { return Vec::new() };
+        let scan = matches!(op, Op::ScanPut { .. });
         match op {
-            Op::Put { photo, offset } => {
-                open.pieces.insert(id, (photo, offset));
+            Op::Put { photo: upload, offset } | Op::ScanPut { scan: upload, offset } => {
+                open.pieces.insert(id, (upload, offset, scan));
                 if open.pieces.len() > BUSY {
                     return self.drop_conn(conn, "too many pieces at once");
                 }

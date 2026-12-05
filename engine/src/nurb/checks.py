@@ -43,6 +43,7 @@ LABELS = {
     "build_volume": "too big",
     # Covers both states of the rule: letters too small, and raised letters on the bed face.
     "text": "lettering",
+    "object": "cuts into it",
 }
 
 
@@ -126,7 +127,7 @@ def rule(name):
 
 
 # The rules that read the part with its text on; every other rule reads `judged`.
-WHOLE = ("solids", "mesh", "text", "build_volume")
+WHOLE = ("solids", "mesh", "text", "build_volume", "object")
 
 
 def judged(shape, *, cosmetic=False):
@@ -153,6 +154,21 @@ def run(shape, ctx=None, only=None, stop=None):
 
         return sweep(scene, stop)
     ctx = ctx or Context()
+    split = getattr(shape, "_nurb_pieces", None)
+    if split:
+        # A part cut for the bed prints as its pieces, so each is judged as its own
+        # print, and the whole once against what it is made for.
+        found = []
+        per_piece = [r for r in (only or RULES) if r != "object"]
+        for i, piece in enumerate(split if per_piece else [], 1):
+            for f in run(piece, ctx, per_piece, stop):
+                found.append(replace(f, message=f"piece {i}: {f.message}", plain=f"piece {i}: {f.said}"))
+        shown = getattr(shape, "_nurb_shown", None)
+        if shown and (not only or "object" in only):
+            from .objects import interference
+
+            found.extend(interference(shape, shown))
+        return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
     # Added lettering has its own rule; engraving still changes structural geometry.
     # Piece count, mesh integrity and printer fit all need the finished part.
     blank = judged(shape)
@@ -274,6 +290,21 @@ def solids(shape, ctx):
             where=tuple(round(v, 2) for v in stray.center()),
         )
     ]
+
+
+@rule("object")
+def object_(shape, ctx):
+    """A part that cuts into what it is made for.
+
+    What show_with() puts beside the part is never judged as print, but the part is
+    judged against it: a holder that cuts into the drill it holds does not hold it.
+    """
+    shown = getattr(shape, "_nurb_shown", None)
+    if not shown:
+        return []
+    from .objects import interference
+
+    return interference(shape, shown)
 
 
 @rule("text")
@@ -1430,6 +1461,32 @@ def machine_only(block):
     return {k: v for k, v in block.items() if k not in NOT_SETTINGS}
 
 
+# The nozzle sizes a slicer ships machine presets for: Bambu's four and Prusa's three
+# more. The picker offers only the ones the installed slicer has for the machine.
+NOZZLES = ("0.2", "0.25", "0.3", "0.4", "0.5", "0.6", "0.8")
+
+
+def nozzle(root):
+    """The nozzle this project prints with, from printer.toml, or 0.4. It picks the
+    slicer's machine preset, never a check setting."""
+    return nozzle_of(_read_toml(pathlib.Path(root) / PRINTER_FILE, PRINTER_FILE))
+
+
+def nozzle_of(block):
+    """`nozzle` for an already-read printer.toml."""
+    size = str(block.get("nozzle") or "0.4")
+    if size not in NOZZLES:
+        raise ValueError(f"{PRINTER_FILE}: no {size}mm nozzle. have: {', '.join(NOZZLES)}")
+    return size
+
+
+def presets(root):
+    """(process, filament): the names of the person's own slicer presets this project
+    prints with, from printer.toml, each None for the stock pick."""
+    block = _read_toml(pathlib.Path(root) / PRINTER_FILE, PRINTER_FILE)
+    return block.get("process") or None, block.get("filament") or None
+
+
 def slicer_name(root, name=None):
     """What a slicer calls this project's machine, and the nurb profile it came from.
 
@@ -1476,7 +1533,7 @@ def printer(root, name=None):
         _apply(ctx, {"printer": machine_only(have[name])}, f"profile {name!r}")
     # profile is resolved above; export is a workflow preference cmd_export reads
     for settings_block, where in ((home, str(global_file())), (block, PRINTER_FILE)):
-        facts = {k: v for k, v in settings_block.items() if k not in ("profile", "printers", "export")}
+        facts = {k: v for k, v in settings_block.items() if k not in ("profile", "printers", "export", "nozzle", "process", "filament")}
         _apply(ctx, {"printer": facts}, where)
     return ctx
 
@@ -1488,20 +1545,25 @@ CARD_SETTINGS = "toml"  # the fence a card uses to carry them
 
 def settings(part_path):
     """The card's settings block, parsed. An empty dict when there is none."""
-    import tomllib
-
     card = pathlib.Path(part_path).with_suffix(".md")
     if not card.is_file():
         return {}
-    text = card.read_text(encoding="utf-8")  # cards say mm², so never the locale default
+    # Cards say mm², so never the locale default.
+    return settings_of(card.read_text(encoding="utf-8"), card.name)
+
+
+def settings_of(text, where="the card"):
+    """A card's settings block parsed from its text. An empty dict when there is none."""
+    import tomllib
+
     opening = f"```{CARD_SETTINGS}"
-    if opening not in text:
+    if not text or opening not in text:
         return {}
     block = text.split(opening, 1)[1].split("```", 1)[0]
     try:
         return tomllib.loads(block)
     except tomllib.TOMLDecodeError as exc:
-        raise ValueError(f"{card.name}: settings block is not valid TOML ({exc})") from exc
+        raise ValueError(f"{where}: settings block is not valid TOML ({exc})") from exc
 
 
 def _apply(ctx, block, where):
@@ -1522,6 +1584,14 @@ def _apply(ctx, block, where):
                 f"have: {', '.join(sorted(SHRINK))}"
             )
     return ctx
+
+
+def part_material(part_path=None, block=None):
+    """The material a part's card names for that part alone, or None when it prints in
+    its project's. Mixed sets are why: the bracket in ASA, the knob in PETG."""
+    block = settings(part_path) if block is None else block
+    named = {**block.get("printer", {}), **block.get("part", {})}.get("material")
+    return str(named).lower() if named else None
 
 
 def from_card(part_path, base=None):

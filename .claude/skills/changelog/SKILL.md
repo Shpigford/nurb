@@ -39,7 +39,7 @@ Yes: a new capability in the viewer or the modeling vocabulary, a new check, a b
 
 No: CI, tests, refactors, repo docs, CLAUDE.md, release plumbing, skill-file mechanics with no visible effect, marketing site tweaks.
 
-The phone app and Settings, Phones stay out until the iPhone app can be downloaded. The `/release-ios` skill writes that entry, because a line about an app nobody can get leads nowhere.
+The page holds two apps' releases, and every entry's `.meta` starts with which: `<span class="app">Mac</span>` here. What only the phone app does stays out of a Mac release's entry: the `/release-ios` skill writes the phone's own entries, with `id="ios-vX.Y.Z"` and `<span class="app">iPhone and iPad</span>`. Leave those alone, and insert a Mac entry above them when it is newer.
 
 Group by capability, not by PR. Several PRs polishing one feature collapse into one line. A version whose every PR is internal gets no entry at all; say so in the report rather than padding.
 
@@ -60,7 +60,7 @@ Insert the new `<article class="release" id="vX.Y.Z">` at the **top** of `<main>
 
 ```html
 <article class="release" id="v0.9.0">
-  <div class="meta"><span class="ver">v0.9.0</span><time datetime="2026-07-31">July 31, 2026</time></div>
+  <div class="meta"><span class="app">Mac</span><span class="ver">v0.9.0</span><time datetime="2026-07-31">July 31, 2026</time></div>
   <ul>
     <li><b class="tag new">new</b><span><b>Diagonal printing.</b> A part that prints better tilted...</span></li>
     <li><b class="tag">fixed</b><span>...</span></li>

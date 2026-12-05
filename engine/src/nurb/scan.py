@@ -326,10 +326,10 @@ def _simplify(points, tolerance):
     return points[keep]
 
 
-# What a picture of an attached mesh draws at most. The rasterizer walks triangles one
-# at a time, about 70 microseconds each across the four views, and a download off a
-# model site can carry a million of them: a minute of waiting for a picture that looks
-# the same thinned. The measurements are always taken on the full mesh.
+# What a picture of an attached mesh draws at most. The rasterizer costs a few
+# microseconds a triangle across the four views, and a download off a model site can
+# carry a million of them: seconds on every build of a mesh part, for a picture that
+# looks the same thinned. The measurements are always taken on the full mesh.
 PICTURED = 30_000
 
 
@@ -430,17 +430,10 @@ def _thinned(mesh, limit):
     Vertex clustering: crude next to quadric decimation, but it is numpy alone and
     plenty for a picture a few hundred pixels across.
     """
-    import trimesh
+    from . import raster
 
-    cells = 512
-    while len(mesh.faces) > limit and cells >= 8:
-        step = float(mesh.extents.max()) / cells
-        keys = np.floor((mesh.vertices - mesh.bounds[0]) / step).astype(np.int64)
-        _, first, inverse = np.unique(keys, axis=0, return_index=True, return_inverse=True)
-        faces = inverse.reshape(-1)[mesh.faces]
-        keep = (faces[:, 0] != faces[:, 1]) & (faces[:, 1] != faces[:, 2]) & (faces[:, 0] != faces[:, 2])
-        thinned = trimesh.Trimesh(vertices=mesh.vertices[first], faces=faces[keep], process=False)
-        if len(thinned.faces) <= limit:
-            return thinned
-        cells //= 2
+    cell = float(mesh.extents.max()) / 512
+    while len(mesh.faces) > limit:
+        mesh = raster._coarsened(mesh, cell)
+        cell *= 2
     return mesh

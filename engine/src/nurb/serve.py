@@ -24,8 +24,7 @@ import time
 import urllib.parse
 import uuid
 
-from . import __version__, db, edit, engine_run, fit_tests, labels, materialize, mcp_server, og, plate, share, spec, sync
-from .color import HEX
+from . import __version__, db, edit, engine_run, fit_tests, labels, materialize, mcp_server, og, plate, share, spec, sync, variants
 
 STATE = "serve.json"
 LOCK = "serve.lock"
@@ -42,9 +41,10 @@ EXPORTS = {
     "glb": "model/gltf-binary",
 }
 
-# What a print estimate assumes when nobody has said otherwise. Named here rather than
-# in the page, so what it says cannot drift from what was sliced.
-LAYER, MATERIAL = "0.20", "PLA"
+# The layer height a print estimate assumes. Named here rather than in the page, so
+# what it says cannot drift from what was sliced. The material and the nozzle are the
+# project's own, the same ones the 3MF download embeds.
+LAYER = "0.20"
 
 # The page itself: Vite writes it here from packages/workbench, and the wheel carries
 # it. It is not in git, so a checkout that has never run npm has no page to serve.
@@ -551,7 +551,48 @@ def _printer(printer_toml):
     name = mcp_server._printer_profile(printer_toml) or workshop.default_printer()
     if not name:
         return None
-    return {"name": name, "bed": checks.profiles().get(name, {}).get("bed")}
+    from . import slicing
+
+    block = checks.profiles().get(name, {})
+    shown = mcp_server._printer_summary(printer_toml)
+    # The sizes this machine has presets for in the slicer that is here, and always the
+    # one already chosen, so an imported odd size still reads true in the picker.
+    have = slicing.nozzle_sizes(block.get("slicer"), block.get("prusaslicer"))
+    nozzles = [n for n in checks.NOZZLES if have is None or n in have or n == shown["nozzle"]]
+    if shown["nozzle"] not in nozzles:
+        nozzles.append(shown["nozzle"])
+    return {
+        "name": name,
+        "bed": block.get("bed"),
+        "material": shown["material"],
+        "nozzle": shown["nozzle"],
+        "materials": sorted(checks.SHRINK),
+        "nozzles": nozzles,
+        "process": shown["process"],
+        "filament": shown["filament"],
+        **_own_presets(block.get("slicer"), shown["nozzle"]),
+    }
+
+
+def _own_presets(slicer, nozzle):
+    """The presets the person saved in their slicer that fit this machine and nozzle,
+    as the picker offers them. Empty lists when there are none, or no slicer knows the
+    machine, and the picker then shows nothing for them."""
+    from . import slicing
+
+    try:
+        exe = slicing.app(printer=slicer, nozzle=nozzle) if slicer else None
+        bundle = slicing.vendors(exe) if exe else None
+        machine = slicing.machine(bundle, slicer, nozzle) if bundle else None
+    except slicing.Unavailable:
+        machine = None
+    if machine is None:
+        return {"processes": [], "filaments": []}
+    return {
+        "processes": sorted(slicing.user_presets(exe, "process", machine)),
+        "filaments": sorted(slicing.user_presets(exe, "filament", machine)),
+    }
+
 
 
 def _catalogue_entry(name, block):
@@ -600,90 +641,20 @@ def _workshop(printer=None):
 
 
 def _params_of(conn, part):
-    """The part's parameter rows, from the newest build that reported any.
-
-    A build that raised before the signature was read stores none, so without the
-    fallback one failed edit takes the whole parameter panel away and every later
-    slider move is refused with "build it once first" about a part built all day.
-    """
-    run = db.latest_run(conn, part["id"])
-    params = json.loads(run["params"]) if run is not None else []
-    if params or run is None:
-        return params
-    row = conn.execute(
-        "SELECT b.params FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id"
-        " WHERE r.part_id = ? AND b.params != '[]' ORDER BY b.started_at DESC LIMIT 1",
-        (part["id"],),
-    ).fetchone()
-    return json.loads(row["params"]) if row is not None else []
-
-
-# Text on a part is a name, a label, a line or two. A paragraph is not a print.
-TEXT_MAX = 200
+    return db.params_of(conn, part["id"])
 
 
 def _values(conn, part, values):
     """The page's slider values, typed the way the part's signature declares them."""
     if values in (None, {}):
         return {}
-    if not isinstance(values, dict):
-        raise _Refused(400, "values must be an object of parameter names to numbers")
-    rows = {p["name"]: p for p in _params_of(conn, part)}
+    rows = _params_of(conn, part)
     if not rows:
         raise _Refused(400, f"build {part['name']} once before changing its parameters")
-    typed = {}
-    for name, value in values.items():
-        kind = rows[name].get("kind") if name in rows else None
-        if kind is None:
-            raise _Refused(400, f"{part['name']} has no parameter named {name}")
-        if kind == "choice":
-            options = rows[name].get("options") or []
-            if value not in options:
-                raise _Refused(400, f"{name} is one of {', '.join(options)}, not {value!r}")
-            typed[name] = value
-            continue
-        if kind == "color":
-            if not isinstance(value, str) or not HEX.fullmatch(value):
-                raise _Refused(400, f'{name} is a color like "#e8704a", not {value!r}')
-            typed[name] = value
-            continue
-        if kind == "str":
-            if not isinstance(value, str):
-                raise _Refused(400, f"{name} takes text, not {value!r}")
-            if len(value) > TEXT_MAX:
-                raise _Refused(400, f"{name} is longer than {TEXT_MAX} characters")
-            # A line break is a second line of text; any other control character is
-            # nothing a font can draw and nothing a person meant to type.
-            # A lone surrogate is valid JSON from a broken paste, and no font, file or
-            # source can hold it.
-            if any(ord(c) < 32 and c != "\n" or 0xD800 <= ord(c) <= 0xDFFF for c in value):
-                raise _Refused(400, f"{name} has a character that cannot be printed")
-            typed[name] = value
-            continue
-        if kind == "bool":
-            # bool("false") is True, so a string here would build the wrong part and
-            # say nothing about it.
-            if not isinstance(value, bool):
-                raise _Refused(400, f"{name} is on or off, not {value!r}")
-            typed[name] = value
-            continue
-        if kind not in ("int", "float"):
-            raise _Refused(400, f"{name} cannot be changed from the panel")
-        wants = "a whole number" if kind == "int" else "a number"
-        try:
-            number = int(value) if kind == "int" else float(value)
-            # JSON carries NaN and Infinity, and an integer of any length at all. OCCT
-            # meets a NaN by grinding until the build deadline kills it with the whole
-            # page waiting behind the lock, and the value is then stored as an override
-            # no JSON reader will take back. isfinite is inside the try because an int
-            # too large to be a float overflows there rather than answering False.
-            finite = math.isfinite(number)
-        except (TypeError, ValueError, OverflowError):
-            raise _Refused(400, f"{name} takes {wants}, not {value!r}") from None
-        if not finite:
-            raise _Refused(400, f"{name} takes {wants}, not {value!r}")
-        typed[name] = number
-    return typed
+    try:
+        return edit.typed_values(rows, values, part["name"])
+    except ValueError as exc:
+        raise _Refused(400, str(exc)) from None
 
 
 def _said(run, part_name):
@@ -841,11 +812,9 @@ def _projects(conn):
         "  JOIN parts pa ON pa.id = r.part_id WHERE pa.project_id = p.id) AS last_built"
         " FROM projects p ORDER BY p.created_at"
     ).fetchall()
-    # The count is what the grid shows: an assembly's parts live inside its card.
-    return [
-        {**dict(row), "folder": bool(row["folder"]), "parts": row["parts"] - len(_grouping(conn, row["id"])[0])}
-        for row in rows
-    ]
+    # Every part, the ones inside assemblies included, so a project of ten assemblies
+    # does not read as ten parts.
+    return [{**dict(row), "folder": bool(row["folder"])} for row in rows]
 
 
 def _grouping(conn, project_id, rows=None):
@@ -882,6 +851,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         "revision": db.revision_ordinal(conn, part["current_revision_id"]),
         "source": part["source"],
         "card_md": part["card_md"],
+        # Its own material, when its card names one; None prints in the project's.
+        "material": mcp_server.card_material(part["card_md"]),
         # An assembly names the parts it places; a part inside one names the assembly.
         "uses": placed.get(part["name"], []),
         "assembly": owner.get(part["name"]),
@@ -897,6 +868,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         ],
         # What the sliders are standing on: the values that last build used.
         "overrides": json.loads(run["overrides"]) if run is not None else {},
+        # The named sets of slider values saved on the part, for the picker.
+        "variants": variants.of(part["card_md"], params),
         "build": _part_build(conn, project_id, part, run),
         "share": _share_of(conn, part["id"], run),
     }
@@ -946,6 +919,11 @@ def _all_parts(conn):
     return out
 
 
+def _fit_steps(run):
+    stepped = fit_tests.steps(run)
+    return {"name": stepped[0], "values": stepped[1]} if stepped else None
+
+
 def _project(conn, project_id, part=None):
     """Everything one page draws, in one read: the project, its parts with their last
     build, and the transcript. Name a part to read only that part's side of the chat."""
@@ -964,6 +942,8 @@ def _project(conn, project_id, part=None):
             "fit_export_id": fit_tests.export_id(
                 entry, db.latest_run(conn, entry["id"]), measurements, reads[entry["id"]]
             ) if fit_tests.is_coupon(entry) else None,
+            # A stepped fit test's printed values, which the page offers as "Which one fit?".
+            "fit_steps": _fit_steps(db.latest_run(conn, entry["id"])) if fit_tests.is_coupon(entry) else None,
             # Only the part page draws labels, so the library's read never measures them.
             # Against the geometry on screen, the same run the build's glb_url names.
             "labels": labels.placed(
@@ -1060,6 +1040,7 @@ def _system(conn, project_id):
         )
     reads = mcp_server._measurement_uses(rows, db.project_files_of(conn, project_id))
     names = {row["id"]: row["name"] for row in parts}
+    offers = fit_tests.printed_before(conn, project_id)
     return {
         "files": files,
         # What sibling parts say twice: the moment a system is waiting to be lifted.
@@ -1070,6 +1051,8 @@ def _system(conn, project_id):
                 "value_mm": float(m["value"]),
                 "how": m["how"],
                 "provisional": bool(m["provisional"]),
+                # What a fit test on this printer in this material turned the same start into.
+                "printed_before": offers.get(m["name"]),
                 "used_by": _rolled_up(
                     [names[part_id] for part_id, used in reads.items() if part_id in names and m["name"] in used], owner
                 ),
@@ -1124,7 +1107,7 @@ def _finite(value):
     return value
 
 
-def _routes(conn, lock, server, token, pid):
+def _routes(conn, lock, server, token, pid, lent=None):
     import anyio
     from mcp.server.streamable_http_manager import StreamableHTTPASGIApp, StreamableHTTPSessionManager
     from mcp.server.transport_security import TransportSecuritySettings
@@ -1154,7 +1137,7 @@ def _routes(conn, lock, server, token, pid):
         races a build that is halfway through writing its rows."""
 
         def go():
-            with lock:
+            with lock, engine_run.holding(lock):
                 return work(conn)
 
         return await anyio.to_thread.run_sync(go)
@@ -1434,6 +1417,50 @@ def _routes(conn, lock, server, token, pid):
 
         return await acted(work)
 
+    async def project_object(request):
+        """Keep a scan with the project as the object its parts are made for.
+
+        Sent as a path on this computer (the app, which has the file) or as base64 bytes
+        with a file name (a page, which does not). Read off the database lock: a dense
+        scan takes seconds to load and thin.
+        """
+        from . import objects
+
+        sent = await body_of(request)
+        project_id = request.path_params["project_id"]
+        path = word(sent, "path", "path must be the mesh file to keep")
+        filename = word(sent, "filename", "filename must be the file's name")
+        units = word(sent, "units", "units must be mm, cm, m or in") or None
+        if units and units not in ("mm", "cm", "m", "in"):
+            raise _Refused(400, "units must be mm, cm, m or in")
+        if path:
+            source = pathlib.Path(path).expanduser()
+        else:
+            if not filename or pathlib.PurePosixPath(filename).name != filename:
+                raise _Refused(400, "filename must be a file name, not a path")
+            try:
+                source = base64.b64decode(word(sent, "data", "data must be base64"), validate=True)
+            except ValueError:
+                raise _Refused(400, "data must be base64") from None
+            if not source:
+                raise _Refused(400, "send path, or filename and data")
+        try:
+            name, mesh, found = await anyio.to_thread.run_sync(
+                lambda: objects.read(source, filename or None, units)
+            )
+        except (ValueError, objects.ObjectError) as exc:
+            raise _Refused(400, str(exc)) from None
+
+        def work(conn):
+            if db.get_project(conn, project_id) is None:
+                raise _Refused(404, "no project")
+            kept = objects.free_name(conn, project_id, name, mesh)
+            objects.keep(conn, project_id, kept, mesh)
+            said = {**found, "name": kept}
+            return JSONResponse({**said, "told": objects.told(said)}, status_code=201)
+
+        return await acted(work)
+
     async def mesh_describe(request):
         """A mesh file attached to a chat, as its size in words and a four-view picture.
 
@@ -1623,6 +1650,7 @@ def _routes(conn, lock, server, token, pid):
     async def confirm_fit(request):
         sent = await body_of(request)
         export_id = word(sent, "export_id", "choose the downloaded fit test")
+        value = sent.get("value_mm")
 
         def work(conn):
             part = _part_row(conn, request.path_params["part_id"])
@@ -1631,7 +1659,25 @@ def _routes(conn, lock, server, token, pid):
                 run = db.latest_run(conn, part["id"])
                 if not export_id or export_id != fit_tests.export_id(part, run, measurements, names):
                     raise _Refused(409, "Download the current fit test at its saved dimensions and print it before confirming.")
-                fit_tests.confirm(conn, part["project_id"], measurements, names)
+                stepped = fit_tests.steps(run)
+                guesses = {row["name"]: row["value"] for row in measurements if row["provisional"] and row["name"] in names}
+                chosen = None
+                # The steps are the question only while the stepped value is still a guess;
+                # once it is settled, the same print confirms whatever else it tests.
+                if stepped and stepped[0] in guesses:
+                    if value not in stepped[1] or isinstance(value, bool):
+                        raise _Refused(400, f"choose which step fit: {', '.join(f'{v:g}' for v in stepped[1])}")
+                    chosen = (stepped[0], float(value))
+                elif value is not None and not stepped:
+                    raise _Refused(400, "this fit test prints one size, so there is no step to choose")
+                printer_toml = db.get_project(conn, part["project_id"])["printer_toml"]
+                fit_tests.confirm(conn, part["project_id"], measurements, names, chosen, printer_toml)
+            if chosen and chosen[1] != guesses[chosen[0]]:
+                rows = list(db.parts_of(conn, part["project_id"]))
+                reads = mcp_server._measurement_uses(rows, db.project_files_of(conn, part["project_id"]))
+                engine_run.want_rebuild(
+                    [r["id"] for r in rows if r["kind"] == "part" and chosen[0] in reads.get(r["id"], [])], part["project_id"]
+                )
             return {"confirmed": True}
 
         return await acted(work)
@@ -1790,6 +1836,35 @@ def _routes(conn, lock, server, token, pid):
 
         return await acted(work)
 
+    async def part_variant_save(request):
+        """Save the slider values under a name on the part, or replace that variant's."""
+        sent = await body_of(request)
+
+        def work(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            params = _params_of(conn, part)
+            values = variants.snapshot(params, _values(conn, part, sent.get("values")))
+            try:
+                name = variants.check_name(sent.get("name"))
+                db.edit_card(conn, part["id"], lambda card: variants.save(card, name, values))
+            except ValueError as exc:
+                raise _Refused(400, str(exc)) from None
+            return {"name": name, "values": values}
+
+        return await acted(work)
+
+    async def part_variant_delete(request):
+        def work(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            try:
+                db.edit_card(conn, part["id"], lambda card: variants.delete(card, request.path_params["name"]))
+            except ValueError as exc:
+                raise _Refused(400, str(exc)) from None
+            plate.forget(conn, part, request.path_params["name"])
+            return {"ok": True}
+
+        return await acted(work)
+
     async def part_apply(request):
         """Write the slider values into the signature, as a new revision."""
         sent = await body_of(request)
@@ -1850,6 +1925,29 @@ def _routes(conn, lock, server, token, pid):
                 "written": written,
                 "skipped": skipped,
                 "build": build,
+            }
+
+        return await acted(work)
+
+    async def part_material(request):
+        """Give this part its own material, or null to print in the project's, as a
+        new revision of its card, and build it, since the warp check reads it."""
+        sent = await body_of(request)
+
+        def work(conn):
+            row = _part_row(conn, request.path_params["part_id"])
+            part = mcp_server._part(conn, row["project_id"], row["name"])
+            try:
+                revision_id = mcp_server.choose_part_material(conn, part, sent.get("material"))
+            except mcp_server.Refused as exc:
+                raise _Refused(400, str(exc)) from None
+            if revision_id is not None:
+                engine_run.run_build(conn, part["id"])
+            part = mcp_server._part(conn, row["project_id"], row["name"])
+            run = db.latest_run(conn, part["id"])
+            return {
+                "material": mcp_server.card_material(part["card_md"]),
+                "build": _part_build(conn, part["project_id"], part, run),
             }
 
         return await acted(work)
@@ -1923,14 +2021,28 @@ def _routes(conn, lock, server, token, pid):
     async def part_export(request):
         """The part as a file, built at the values the page is holding."""
         sent = await body_of(request)
+        name, fmt, body, note = await export_part(request.path_params["part_id"], sent.get("format"), sent.get("values"))
+        headers = {
+            "Content-Disposition": f'attachment; filename="{name}.{fmt}"',
+            "Cache-Control": "no-store",
+        }
+        if note:
+            # What the 3MF carries besides geometry, for the note under the button.
+            # A header is one line, and a slicer's reason can run to several.
+            headers["X-Nurb-Print-Settings"] = " ".join(note.split())
+        return Response(body, media_type=EXPORTS[fmt], headers=headers)
+
+    async def export_part(part_id, wanted, sent_values):
+        """(name, format, bytes, note): the part as a file, for the page's download and
+        the agent's export_part alike, so both carry the same settings and say so."""
 
         def prepare(conn):
             """Everything the file needs that the store knows, and nothing slower."""
-            part = _part_row(conn, request.path_params["part_id"])
-            fmt = str(sent.get("format") or "").lower()
+            part = _part_row(conn, part_id)
+            fmt = str(wanted or "").lower()
             if fmt not in EXPORTS:
                 raise _Refused(400, f"nurb exports {', '.join(EXPORTS)}, not {fmt!r}")
-            values = _values(conn, part, sent.get("values"))
+            values = _values(conn, part, sent_values)
             if fmt == "glb":
                 # The viewer's geometry is already stored; only a different set of
                 # values is worth a rebuild.
@@ -1977,15 +2089,7 @@ def _routes(conn, lock, server, token, pid):
                 db.set_run_result(conn, run_id, "fit_export", payload)
 
             await query(remember)
-        headers = {
-            "Content-Disposition": f'attachment; filename="{name}.{fmt}"',
-            "Cache-Control": "no-store",
-        }
-        if note:
-            # What the 3MF carries besides geometry, for the note under the button.
-            # A header is one line, and a slicer's reason can run to several.
-            headers["X-Nurb-Print-Settings"] = " ".join(note.split())
-        return Response(body, media_type=EXPORTS[fmt], headers=headers)
+        return name, fmt, body, note
 
     async def part_share(request):
         """Put the part on nurb.app as a link, at the values the page is holding. A part
@@ -2000,6 +2104,10 @@ def _routes(conn, lock, server, token, pid):
             run = _run_row(conn, run_id)
             if run["status"] != "ok" or run["glb"] is None:
                 raise _Refused(409, _said(run, part["name"]))
+            # The build let go of the lock, so the part may have moved on meanwhile, and
+            # the link's files have to come from one source.
+            if run["revision_id"] != _part_row(conn, part["id"])["current_revision_id"]:
+                raise _Refused(409, f"{part['name']} changed while it built. Share it again.")
             row = next(r for r in db.parts_of(conn, part["project_id"]) if r["id"] == part["id"])
             try:
                 shared = share.bundle(conn, row, run, values)
@@ -2110,6 +2218,9 @@ def _routes(conn, lock, server, token, pid):
         return await acted(work)
 
     async def part_slice(request):
+        return JSONResponse(await slice_part(request.path_params["part_id"]))
+
+    async def slice_part(part_id):
         """What this print costs: the two numbers only a slicer knows.
 
         Anything other than a number is a state the page can act on rather than a
@@ -2123,7 +2234,7 @@ def _routes(conn, lock, server, token, pid):
         def work(conn):
             from . import checks, slicing
 
-            part = _part_row(conn, request.path_params["part_id"])
+            part = _part_row(conn, part_id)
             if slicing.app() is None and slicing.prusaslicer() is None:
                 # Not a fault and not the user's mistake: nurb reads these numbers out
                 # of a slicer rather than re-deriving them, so without one there is no
@@ -2139,6 +2250,14 @@ def _routes(conn, lock, server, token, pid):
                 root = materialize.materialize(conn, part["project_id"], into=own)
                 try:
                     wanted, profile = checks.slicer_name(root)
+                    path = root / "parts" / f"{part['name']}.py"
+                    project_material = (checks.printer(root).material or "PLA").upper()
+                    material = (checks.part_material(path) or project_material).upper()
+                    nozzle = checks.nozzle(root)
+                    own_process, own_filament = checks.presets(root)
+                    if material != project_material:
+                        # A saved filament is the project's plastic, not this part's.
+                        own_filament = None
                 except ValueError as exc:
                     return {"kind": "printer", "error": str(exc), "profiles": _printers()}
             if not wanted:
@@ -2146,17 +2265,20 @@ def _routes(conn, lock, server, token, pid):
             # A Prusa slices in PrusaSlicer when it is here, the same slicer it opens in,
             # because Prusa's own profiles are the ones its owner prints with.
             preset = checks.profiles().get(profile, {}).get("prusaslicer")
-            prusa = slicing.prusaslicer() if preset else None
+            # A saved preset lives in Bambu Studio or OrcaSlicer, so naming one slices there.
+            prusa = slicing.prusaslicer() if preset and not (own_process or own_filament) else None
             try:
                 if prusa:
-                    presets = slicing.prusa_presets(prusa, preset, LAYER, MATERIAL)
+                    preset = slicing.prusa_nozzle(preset, nozzle)
+                    presets = slicing.prusa_presets(prusa, preset, LAYER, material)
 
-                    def job(model, gcode, _colors):
-                        return slicing.prusa_run(model, gcode, prusa, presets)
+                    def job(model, gcode, _colors, tuned):
+                        return slicing.prusa_run(model, gcode, prusa, presets, settings=tuned)
 
-                    settings = f"{profile} / {presets[1][0]} / {presets[2][0]}"
+                    settings = f"{profile} {nozzle} nozzle / {presets[1][0]} / {presets[2][0]}"
+                    layer = presets[1][1].get("layer_height")
                 else:
-                    exe = slicing.app(printer=wanted)
+                    exe = slicing.app(printer=wanted, nozzle=nozzle)
                     if exe is None:
                         raise slicing.Unavailable(
                             f"PrusaSlicer only slices Prusa printers here. Print time for {wanted} "
@@ -2169,13 +2291,21 @@ def _routes(conn, lock, server, token, pid):
                             "kind": "profile",
                             "error": f"found {slicing.label(exe)} but not its profile bundle",
                         }
-                    machine = slicing.machine(bundle, wanted)
-                    process, filament = slicing.profiles_for(machine, LAYER, MATERIAL)
+                    machine = slicing.machine(bundle, wanted, nozzle)
+                    process, filament = slicing.profiles_for(machine, LAYER, material)
+                    process = slicing.own_preset(exe, "process", own_process, machine) or process
+                    filament = slicing.own_preset(exe, "filament", own_filament, machine) or filament
 
-                    def job(model, gcode, colors):
-                        return slicing.run(model, gcode, machine, process, filament, exe, colors=colors)
+                    def job(model, gcode, colors, tuned):
+                        return slicing.run(
+                            model, gcode, machine, process, filament, exe, settings=tuned, colors=colors
+                        )
 
-                    settings = f"{profile} / {process.stem} / {filament.stem} / {slicing.PLATE}"
+                    # A saved preset's name need not say its layer height, so the row reads
+                    # it from the settings, never out of a name the person wrote.
+                    layer = slicing.layer_height(process)
+                    named = f"{process.stem} ({layer}mm)" if own_process and layer else process.stem
+                    settings = f"{profile} {nozzle} nozzle / {named} / {filament.stem} / {slicing.PLATE}"
             except slicing.Unavailable as exc:
                 # The machines ride along: what fixes this is choosing a different one,
                 # not pressing the same button again.
@@ -2193,12 +2323,12 @@ def _routes(conn, lock, server, token, pid):
                 identity = engine_run.part_identity(conn, part["id"])
             except ValueError as exc:
                 return {"kind": "build", "error": str(exc)}
-            return run["id"], identity, overrides, job, settings, profile, prusa is None
+            return run["id"], identity, overrides, job, settings, profile, prusa is None, layer
 
         prepared = await query(work)
         if isinstance(prepared, dict):
-            return JSONResponse(prepared)
-        run_id, identity, overrides, job, settings, profile, multicolor = prepared
+            return prepared
+        run_id, identity, overrides, job, settings, profile, multicolor, layer = prepared
 
         def sliced():
             from . import slicing
@@ -2207,7 +2337,7 @@ def _routes(conn, lock, server, token, pid):
             # starts one; one at a time, because two would fight over the same cores.
             with one_slicer, tempfile.TemporaryDirectory() as scratch:
                 try:
-                    data, filename, colors = engine_run.slice_geometry(
+                    data, filename, colors, tuned = engine_run.slice_geometry(
                         identity, overrides=overrides, profile=profile, multicolor=multicolor,
                     )
                 except ValueError as exc:
@@ -2216,19 +2346,19 @@ def _routes(conn, lock, server, token, pid):
                 model.write_bytes(data)
                 try:
                     try:
-                        (seconds, grams), _ = job(model, model.with_suffix(".gcode"), colors)
+                        (seconds, grams), _ = job(model, model.with_suffix(".gcode"), colors, tuned["settings"])
                     except slicing.Unavailable:
                         if not colors:
                             raise
                         # Bambu Studio refuses some multi-filament slices from the command
                         # line, every one on a two-nozzle H2C. One filament still prices
                         # the part, without the purge, which beats no estimate at all.
-                        data, filename, colors = engine_run.slice_geometry(
+                        data, filename, colors, tuned = engine_run.slice_geometry(
                             identity, overrides=overrides, profile=profile, multicolor=False,
                         )
                         model = pathlib.Path(scratch) / filename
                         model.write_bytes(data)
-                        (seconds, grams), _ = job(model, model.with_suffix(".gcode"), colors)
+                        (seconds, grams), _ = job(model, model.with_suffix(".gcode"), colors, tuned["settings"])
                 except slicing.Unavailable as exc:
                     return {"kind": "build", "error": str(exc)}
                 except Exception as exc:
@@ -2242,12 +2372,13 @@ def _routes(conn, lock, server, token, pid):
                 # The machine alone on the row, because with two printers in the
                 # workshop that is the one word that changes how the number reads.
                 "profile": profile,
-                "settings": settings,
+                "settings": f"{settings} / {', '.join(tuned['notes'])}",
+                "layer": layer,
             }
 
         payload = await anyio.to_thread.run_sync(sliced)
         if payload["kind"] != "slice":
-            return JSONResponse(payload)
+            return payload
 
         def save(conn):
             try:
@@ -2256,7 +2387,7 @@ def _routes(conn, lock, server, token, pid):
                 return {"kind": "build", "error": str(exc)}
             return {**payload, "run_id": run_id}
 
-        return await acted(save)
+        return await query(save)
 
     async def sync_read(request):
         """Where this computer syncs, when it last did, and anything that needs the person."""
@@ -2317,7 +2448,7 @@ def _routes(conn, lock, server, token, pid):
             ).fetchall()
             for row in rows:
                 if mcp_server._printer_profile(row["printer_toml"]) == name:
-                    db.set_printer(conn, row["id"], None)
+                    mcp_server.choose_printer(conn, row["id"], {"profile": None})
             db.changed("workshop", "workshop", None)
             return _workshop()
 
@@ -2345,18 +2476,11 @@ def _routes(conn, lock, server, token, pid):
             project_id = request.path_params["project_id"]
             if db.get_project(conn, project_id) is None:
                 raise _Refused(404, "no project")
-            if sent.get("profile") is None:
-                # Back to the workshop default, which is the answer for most projects.
-                db.set_printer(conn, project_id, None)
-                return {"printer": _printer(None)}
-            name = str(sent.get("profile") or "")
-            have = checks.profiles()
-            if name not in have:
-                raise _Refused(
-                    400, f"no printer profile called {name!r}. Have: {', '.join(sorted(have))}"
-                )
-            printer_toml = f'profile = "{name}"\n'
-            db.set_printer(conn, project_id, printer_toml)
+            changes = {k: sent[k] for k in ("profile", "material", "nozzle", "process", "filament") if k in sent}
+            try:
+                printer_toml = mcp_server.choose_printer(conn, project_id, changes)
+            except mcp_server.Refused as exc:
+                raise _Refused(400, str(exc)) from None
             return {"printer": _printer(printer_toml)}
 
         return await acted(work)
@@ -2387,8 +2511,9 @@ def _routes(conn, lock, server, token, pid):
         return JSONResponse(await plate_layout(request.path_params["project_id"]))
 
     async def project_plate_set(request):
-        """Change how many of a part go on the plate, leave one off, or split the set
-        across plates. Answers with the plate laid out again."""
+        """Change how many of a row go on the plate (a part at its defaults or at one
+        variant), leave one off, add or remove a variant's row, or split the set across
+        plates. Answers with the plate laid out again."""
         sent = await body_of(request)
         project_id = request.path_params["project_id"]
         await query(lambda conn: plate.change(conn, project_id, sent.get("parts"), sent.get("split")))
@@ -2406,8 +2531,14 @@ def _routes(conn, lock, server, token, pid):
     async def project_plate_export(request):
         """One plate as a 3MF, with print settings when the project can have them."""
         sent = await body_of(request)
-        project_id = request.path_params["project_id"]
-        index = sent.get("plate", 0)
+        body, filename, note = await export_plate(request.path_params["project_id"], sent.get("plate", 0))
+        headers = {"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"}
+        if note:
+            headers["X-Nurb-Print-Settings"] = " ".join(note.split())
+        return Response(body, media_type=EXPORTS["3mf"], headers=headers)
+
+    async def export_plate(project_id, index):
+        """(bytes, filename, note): one plate as a 3MF, for the page and export_plate."""
         if index != "all" and (not isinstance(index, int) or isinstance(index, bool)):
             raise _Refused(400, 'plate must be the plate\'s number, counting from 0, or "all" for the slicer to arrange')
 
@@ -2427,10 +2558,7 @@ def _routes(conn, lock, server, token, pid):
             )
         except ValueError as exc:
             raise _Refused(409, str(exc)) from None
-        headers = {"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"}
-        if note:
-            headers["X-Nurb-Print-Settings"] = " ".join(note.split())
-        return Response(body, media_type=EXPORTS["3mf"], headers=headers)
+        return body, filename, note
 
     async def part_source(request):
         """Capture a part file written in a working folder as a new revision."""
@@ -2661,6 +2789,7 @@ def _routes(conn, lock, server, token, pid):
         Route("/api/projects/{project_id}/draft/title", endpoint=answering(project_draft_title), methods=["POST"]),
         Route("/api/projects/{project_id}/attachments", endpoint=answering(project_attachment), methods=["POST"]),
         Route("/api/mesh", endpoint=answering(mesh_describe), methods=["POST"]),
+        Route("/api/projects/{project_id}/objects", endpoint=answering(project_object), methods=["POST"]),
         Route("/api/projects/{project_id}/printer", endpoint=answering(project_printer), methods=["POST"]),
         Route("/api/projects/{project_id}/plate", endpoint=answering(project_plate)),
         Route("/api/projects/{project_id}/plate", endpoint=answering(project_plate_set), methods=["POST"]),
@@ -2686,6 +2815,9 @@ def _routes(conn, lock, server, token, pid):
         Route("/api/parts/{part_id}/labels/{name:path}", endpoint=answering(part_label_delete), methods=["DELETE"]),
         Route("/api/parts/{part_id}/params", endpoint=answering(part_params), methods=["POST"]),
         Route("/api/parts/{part_id}/apply", endpoint=answering(part_apply), methods=["POST"]),
+        Route("/api/parts/{part_id}/variants", endpoint=answering(part_variant_save), methods=["POST"]),
+        Route("/api/parts/{part_id}/variants/{name:path}", endpoint=answering(part_variant_delete), methods=["DELETE"]),
+        Route("/api/parts/{part_id}/material", endpoint=answering(part_material), methods=["POST"]),
         Route("/api/parts/{part_id}/revisions", endpoint=answering(part_revisions)),
         Route("/api/parts/{part_id}/revisions/{revision_id}", endpoint=answering(part_revision)),
         Route("/api/parts/{part_id}/revisions/{revision_id}/restore", endpoint=answering(part_restore), methods=["POST"]),
@@ -2705,6 +2837,20 @@ def _routes(conn, lock, server, token, pid):
         # because the bundle may not be built yet.
         Mount("/assets", app=StaticFiles(directory=WORKBENCH / "assets", check_dir=False)),
     ]
+    def lend(action):
+        """A route's work for the agent's tools, called from their worker thread once
+        they have let go of the lock, so the slicer runs exactly as it does for the page."""
+
+        def run(*args):
+            try:
+                return anyio.from_thread.run(action, *args)
+            except _Refused as refused:
+                raise mcp_server.Refused(refused.said) from None
+
+        return run
+
+    if lent is not None:
+        lent.update(slice=lend(slice_part), export_part=lend(export_part), export_plate=lend(export_plate))
     return manager, routes, events
 
 
@@ -2790,8 +2936,9 @@ def run(port=None):
     _write_connect(home, token, port)
     conn = db.connect(check_same_thread=False)
     lock = threading.Lock()
-    server = mcp_server.make_server(conn, url, lock=lock)
-    manager, routes, events = _routes(conn, lock, server, token, os.getpid())
+    lent = {}
+    server = mcp_server.make_server(conn, url, lock=lock, lent=lent)
+    manager, routes, events = _routes(conn, lock, server, token, os.getpid(), lent)
     # Set once for whatever is already unbuilt, then again whenever a part lands.
     wake, stop = threading.Event(), threading.Event()
     wake.set()

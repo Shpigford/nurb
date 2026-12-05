@@ -3,8 +3,12 @@ import { AddPrinterDialog, Button, ProgressBar, PrinterMenu, ValueFlash, cue, ty
 import {
   addPrinter,
   fetchPrinters,
+  setPartMaterial,
+  setPrintChoice,
   setPrinter,
   slicePart,
+  type PrintChoice,
+  type Printer,
   type SliceResult,
   type Workshop,
 } from "./api"
@@ -12,6 +16,9 @@ import { useLive } from "./live"
 
 // "42g" is how the engine writes a weight; a row reads it with the unit off the number.
 const spacedGrams = (weight?: string | null) => weight?.replace(/g$/, " g") ?? null
+
+const keyOf = (p: Printer | null) =>
+  p ? [p.name, p.material, p.nozzle, p.process, p.filament].join("\u0000") : ""
 
 // The layer height belongs to the server's preset chain, so it is read back out of the
 // chain rather than guessed: "prusa_mk4 / 0.20mm Standard @MK4 / PLA Basic" reads 0.2 mm.
@@ -27,18 +34,30 @@ export default function Slice({
   partId,
   projectId,
   printer,
+  choice,
+  ownMaterial = null,
+  folder = false,
   runId,
   seed,
   onStatus,
+  onChoose,
   onManagePrinters,
 }: {
   partId: string
   projectId: string
   /** The machine this part prices against: the project's, or the bench's default. */
   printer: string | null
+  /** The material and nozzle the project prints with, and what it could pick. */
+  choice: Printer | null
+  /** The part's own material, when it differs from the project's. */
+  ownMaterial?: string | null
+  /** A project of several parts, where one part can print in its own material. */
+  folder?: boolean
   runId: string | null
   seed: SliceResult | null
   onStatus: (status: ExportStatus | null) => void
+  /** Called as the person changes the machine, material, nozzle or a preset here. */
+  onChoose?: () => void
   /** Only the app has a Settings screen, so the menu's footer is only there. */
   onManagePrinters?: () => void
 }) {
@@ -52,8 +71,18 @@ export default function Slice({
   const [busy, setBusy] = useState(false)
   const [workshop, setWorkshop] = useState<Workshop | null>(null)
   const [benchError, setBenchError] = useState<string | null>(null)
+  const [made, setMade] = useState(choice)
+  const [own, setOwn] = useState(ownMaterial)
+  useEffect(() => setOwn(ownMaterial), [ownMaterial])
+  // What the number on the row was priced for. A change made anywhere else, such as
+  // an agent's set_printer, prices again, so the number never names a spool or a
+  // nozzle that is no longer chosen.
+  const pricedFor = useRef(keyOf(choice))
   const shownFor = useRef(runId)
   const askedFor = useRef<string | null>(seed ? runId : null)
+  // The run on screen when a change of material started. Set, the row waits for any
+  // newer run before it prices, whatever order the answer and the change event land in.
+  const waitingFrom = useRef<string | null | undefined>(undefined)
   // One trigger is on screen at a time: the menu is placed from it, and a press on
   // it must not count as a press outside the menu.
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -80,6 +109,10 @@ export default function Slice({
   })
 
   useEffect(() => {
+    if (waitingFrom.current !== undefined && runId !== waitingFrom.current) {
+      waitingFrom.current = undefined
+      setRunning(false)
+    }
     if (runId === shownFor.current) return
     shownFor.current = runId
     setError(null)
@@ -142,6 +175,14 @@ export default function Slice({
     }
   }, [partId])
 
+  useEffect(() => {
+    setMade(choice)
+    const key = keyOf(choice)
+    if (key === pricedFor.current) return
+    pricedFor.current = key
+    if (runId) void ask()
+  }, [choice?.name, choice?.material, choice?.nozzle, choice?.process, choice?.filament, choice?.processes.length, choice?.filaments.length])
+
   // A bench with a printer on it has already answered the only question the slice
   // needs, so the row carries the number rather than a button that fetches it.
   useEffect(() => {
@@ -151,15 +192,60 @@ export default function Slice({
     void ask()
   }, [printer, runId, result, running, error])
 
+  // A new machine, spool or nozzle prices again, unless the project's change event
+  // got here first and already did.
+  const priceFor = async (now: Printer) => {
+    setMade(now)
+    if (keyOf(now) === pricedFor.current) return
+    pricedFor.current = keyOf(now)
+    await ask()
+  }
+
   const pick = async (profile: string) => {
     setPicking(false)
+    onChoose?.()
     try {
-      await setPrinter(projectId, profile)
+      await priceFor((await setPrinter(projectId, profile)).printer)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "That printer did not stick.")
-      return
     }
-    await ask()
+  }
+
+  const choose = async (change: PrintChoice) => {
+    onChoose?.()
+    try {
+      await priceFor((await setPrintChoice(projectId, change)).printer)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "That did not stick.")
+    }
+  }
+
+  // The part builds again in its new material, and the new run prices itself. Until
+  // then the old number names a plastic that is no longer chosen, so it goes.
+  const chooseOwn = async (material: string | null) => {
+    const was = own
+    const had = result
+    const startedOn = shownFor.current
+    setOwn(material)
+    setResult(null)
+    setError(null)
+    setRunning(true)
+    try {
+      const said = await setPartMaterial(partId, material)
+      setOwn(said.material)
+      // A new run prices itself once it is on screen, and the bar stays up until then.
+      if (said.build?.id && said.build.id !== startedOn) {
+        if (shownFor.current === startedOn) waitingFrom.current = startedOn
+        else setRunning(false)
+        return
+      }
+    } catch (failure) {
+      setOwn(was)
+      setError(failure instanceof Error ? failure.message : "That did not stick.")
+    }
+    // No new run means nothing was rebuilt, so the number on screen still stands.
+    setResult(had)
+    setRunning(false)
   }
 
   // The dialog owns the add itself and keeps its own refusal. Everything after the
@@ -202,28 +288,144 @@ export default function Slice({
   const kind = running ? null : result?.kind
   const sliced = kind === "slice" && result ? result : null
   const chosen = sliced?.profile ?? printer ?? null
-  const layer = layerOf(sliced?.settings ?? undefined)
+  const layer = sliced?.layer ? `${Number(sliced.layer)} mm` : layerOf(sliced?.settings ?? undefined)
   // Nothing on the bench is the one state that has an answer the person can act on.
   // A part that already names a printer is not in it, whatever the bench list says.
   const empty = workshop !== null && bench.length === 0 && !printer
 
   // Whatever else the row is saying, the machine it is saying it about stays named
-  // and stays changeable. An error with no way back out of it is a dead end.
+  // and stays changeable, and so do the spool and the nozzle the number assumes. An
+  // error with no way back out of it is a dead end.
+  const selectClass =
+    "mono-value -mr-1 rounded-control bg-transparent px-1 text-right uppercase text-ink hover:bg-raised focus-visible:outline-2 focus-visible:outline-accent"
   const printerLine = chosen ? (
-    <div className="flex items-center justify-between gap-2" title={sliced?.settings}>
-      <span className="mono-value uppercase text-ink">
-        {[labelOf(chosen), layer].filter(Boolean).join(" · ")}
-      </span>
-      <button
-        ref={triggerRef}
-        type="button"
-        onClick={() => setPicking((v) => !v)}
-        aria-expanded={picking}
-        className="btn-label shrink-0 text-accent-ink transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-      >
-        change
-      </button>
-    </div>
+    <>
+      <div className="flex items-center justify-between gap-2" title={sliced?.settings}>
+        <span className="mono-value uppercase text-ink">{labelOf(chosen)}</span>
+        <button
+          ref={triggerRef}
+          type="button"
+          onClick={() => setPicking((v) => !v)}
+          aria-expanded={picking}
+          className="btn-label shrink-0 text-accent-ink transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+        >
+          change
+        </button>
+      </div>
+      {made ? (
+        <>
+          <div className="flex flex-col gap-0.5">
+            <label className="flex items-center justify-between gap-2">
+              <span className="mono-label text-muted">Material</span>
+              {/* In a project of several parts the choice names its scope: the whole
+               * project, or this part alone, which the bracket in ASA needs. */}
+              <select
+                aria-label="Material"
+                value={own ? `part:${own}` : `project:${made.material}`}
+                onChange={(e) => {
+                  const [scope, material] = e.target.value.split(":")
+                  void (scope === "part" ? chooseOwn(material) : choose({ material }))
+                }}
+                className={own ? `${selectClass} bg-accent-wash! text-accent-ink!` : selectClass}
+              >
+                {folder || own ? (
+                  <>
+                    <optgroup label="Whole project">
+                      {made.materials.map((m) => (
+                        <option key={m} value={`project:${m}`}>
+                          {m.toUpperCase()}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Only this part">
+                      {made.materials
+                        .filter((m) => m !== made.material || m === own)
+                        .map((m) => (
+                          <option key={m} value={`part:${m}`}>
+                            {m.toUpperCase()}
+                          </option>
+                        ))}
+                    </optgroup>
+                  </>
+                ) : (
+                  made.materials.map((m) => (
+                    <option key={m} value={`project:${m}`}>
+                      {m.toUpperCase()}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+            {own ? (
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[12px] leading-[17px] text-ink-soft">
+                  Only this part. Project: {made.material.toUpperCase()}.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void chooseOwn(null)}
+                  className="btn-label shrink-0 text-accent-ink transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                >
+                  use {made.material.toUpperCase()}
+                </button>
+              </div>
+            ) : null}
+          </div>
+          <label className="flex items-center justify-between gap-2">
+            <span className="mono-label text-muted">Nozzle</span>
+            <select
+              aria-label="Nozzle"
+              value={made.nozzle}
+              onChange={(e) => void choose({ nozzle: e.target.value })}
+              className={selectClass}
+            >
+              {made.nozzles.map((n) => (
+                <option key={n} value={n}>
+                  {n} mm
+                </option>
+              ))}
+            </select>
+          </label>
+          {/* Only someone who saved presets in their slicer has anything to pick here. */}
+          {made.processes.length || made.process ? (
+            <label className="flex items-center justify-between gap-2">
+              <span className="mono-label shrink-0 text-muted">Print preset</span>
+              <select
+                aria-label="Print preset"
+                value={made.process ?? ""}
+                onChange={(e) => void choose({ process: e.target.value })}
+                className={`${selectClass} min-w-0 truncate`}
+              >
+                <option value="">Standard</option>
+                {[...new Set([...(made.process ? [made.process] : []), ...made.processes])].map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {made.filaments.length || made.filament ? (
+            <label className="flex items-center justify-between gap-2">
+              <span className="mono-label shrink-0 text-muted">Filament preset</span>
+              <select
+                aria-label="Filament preset"
+                value={made.filament ?? ""}
+                onChange={(e) => void choose({ filament: e.target.value })}
+                className={`${selectClass} min-w-0 truncate`}
+              >
+                <option value="">Standard</option>
+                {[...new Set([...(made.filament ? [made.filament] : []), ...made.filaments])].map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+        </>
+      ) : null}
+    </>
   ) : null
 
   const dialog = adding && workshop ? (
@@ -266,6 +468,7 @@ export default function Slice({
               ) : sliced.spoken ? (
                 <span>{sliced.spoken}</span>
               ) : null}
+              {layer ? <span>· {layer} layers</span> : null}
             </span>
           </>
         ) : benchError ? (

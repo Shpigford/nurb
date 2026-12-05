@@ -16,7 +16,7 @@ struct Spot: Equatable, Identifiable, Sendable {
     /// Reads the sentence back, or nothing from any other line.
     init?(_ line: some StringProtocol) {
         let line = line.trimmingCharacters(in: .whitespaces)
-        guard let found = line.wholeMatch(of: #/This spot on the part: (.+) mm, on .+\./#) else { return nil }
+        guard let found = line.wholeMatch(of: #/This spot on the (?:part|object): (.+) mm, on .+\./#) else { return nil }
         let place = found.1.components(separatedBy: ", ").compactMap { Float($0) }
         guard place.count == 3 else { return nil }
         (self.line, point) = (line, SIMD3(place[0], place[1], place[2]))

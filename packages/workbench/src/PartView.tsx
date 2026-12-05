@@ -5,6 +5,7 @@ import {
   EmptyProject,
   ExportMenu,
   FindingsList,
+  SharpEdges,
   FloatingHeader,
   HeaderDivider,
   HeaderIcons,
@@ -29,6 +30,7 @@ import {
   type Param,
   type Params,
   type PinnedParam,
+  type SharpEdge,
   type ViewerAnchor,
 } from "@nurb/ui"
 import DesignWait from "./DesignWait"
@@ -37,10 +39,12 @@ import {
   applyParams,
   buildWithParams,
   deleteLabel,
+  deleteVariant,
   exportPart,
   fetchPrinters,
   renameLabel,
   renamePart,
+  saveVariant,
   setLabel,
   slicerName,
   type ApplyResult,
@@ -53,7 +57,7 @@ import { ShareMenu } from "./Share"
 import { activity } from "./activity"
 import { loadCamera, saveCamera } from "./camera"
 import { LabelEditor, LabelTag } from "./Labels"
-import AssemblyStrip, { assemblyOf } from "./AssemblyStrip"
+import AssemblyStrip, { assemblyOf, partTree } from "./AssemblyStrip"
 import FolderOverview from "./FolderOverview"
 import NameField from "./NameField"
 import ProjectNav, { type FolderView } from "./ProjectNav"
@@ -61,6 +65,7 @@ import PlateView, { type PlateCount } from "./PlateView"
 import AssemblyHint, { redrawnSiblings } from "./AssemblyHint"
 import Slice from "./Slice"
 import FitTest from "./FitTest"
+import { isFitTest } from "./fits"
 import { spotText } from "./spot"
 import { verdictOf } from "./verdict"
 
@@ -74,6 +79,12 @@ const DEBOUNCE_MS = 250
 const FIRST_BUILD_KEY = "nurb-first-build"
 const CONVERSATION_HIDDEN_KEY = "nurb.conversation-hidden"
 const LABELS_HIDDEN_KEY = "nurb.labels-hidden"
+
+/** The scanned objects a build showed beside the part, by name, in words. */
+function scannedNames(stats: unknown): string[] {
+  const objects = (stats as { objects?: { name?: unknown }[] } | undefined)?.objects
+  return Array.isArray(objects) ? objects.map((o) => String(o.name ?? "")).filter(Boolean) : []
+}
 const MARKERS_HIDDEN_KEY = "nurb.markers-hidden"
 const SCENERY_HIDDEN_KEY = "nurb.scenery-hidden"
 
@@ -270,6 +281,7 @@ export default function PartView({
   const [markersHidden, setMarkersHidden] = useHidden(MARKERS_HIDDEN_KEY)
   const [sceneryHidden, setSceneryHidden] = useHidden(SCENERY_HIDDEN_KEY)
   const [highlight, setHighlight] = useState<number | null>(null)
+  const [sharpShown, setSharpShown] = useState(false)
   // A refused rename or label move says why for a few seconds, then gets out of the way.
   const [stageError, setStageError] = useState<string | null>(null)
   useEffect(() => {
@@ -320,9 +332,7 @@ export default function PartView({
     (partName ? parts.find((p) => p.id === shownId.current) : undefined) ??
     (inFolder ? null : parts.find((p) => !p.assembly) ?? parts[0] ?? null)
   shownId.current = part?.id ?? null
-  // A part inside an assembly is reached from the assembly's strip.
-  const menuParts = parts.filter((p) => !p.assembly || p.name === part?.name)
-  const partAdded = seenParts?.id === project?.id && menuParts.some((p) => !seenParts?.ids.has(p.id))
+  const partAdded = seenParts?.id === project?.id && parts.some((p) => !seenParts?.ids.has(p.id))
   // The folder's own views: its overview, or its print plate. Choosing a part leaves both.
   const [plateOpen, setPlateOpen] = useState(false)
   useEffect(() => {
@@ -388,6 +398,8 @@ export default function PartView({
   const verdict = verdictOf(shownBuild)
   const glbUrl = shownBuild?.glb_url ?? null
   const findings = shownBuild?.findings ?? []
+  // What polish() kept, from the same run as the findings, so it goes when that run does.
+  const polished = shownBuild?.stats?.polish as { asked: number; kept: number; sharp: SharpEdge[] } | undefined
   const failedBuild = !viewing && build?.status === "error"
   // Described and not written yet: the person's words are all there is.
   const noDesign = part != null && part.source == null
@@ -433,6 +445,7 @@ export default function PartView({
     }
     setCamera(loadCamera(part.id, projectId, part.name))
     setHighlight(null)
+    setSharpShown(false)
   }, [part?.id])
 
   // A part carries the overrides its newest run was built at, so the sliders open
@@ -446,6 +459,20 @@ export default function PartView({
     // The child's own effect runs before this one, so clearing here would wipe the
     // price it just reported and leave the readouts disagreeing with the row.
     setSliceStatus(seedStatus(part?.build?.slice))
+  }, [projectId, part?.name])
+
+  // ?variant=<name> opens the part at that saved variant: a link to one configuration.
+  useEffect(() => {
+    const query = new URLSearchParams(location.search)
+    const wanted = query.get("variant")
+    const found = wanted ? part?.variants?.find((v) => v.name === wanted) : undefined
+    if (!part || !found) return
+    // Once: the link names one configuration, not every part switched to after it.
+    query.delete("variant")
+    window.history.replaceState(null, "", `${location.pathname}?${query}`)
+    paramsPending.current = true
+    setValues({ ...found.values })
+    void sendParams(part.id, { ...found.values })
   }, [projectId, part?.name])
 
   // A chat edit, a shared setting or a measurement rebuilds the part at its own
@@ -633,7 +660,9 @@ export default function PartView({
     return () => window.removeEventListener("keydown", onKey)
   }, [])
   const onPick = useCallback(
-    ({ point, normal }: { point: [number, number, number]; normal: [number, number, number] }) => {
+    ({ point, normal, on }: { point: [number, number, number]; normal: [number, number, number]; on: "part" | "object" }) => {
+      // A label names a place on the part; the object beside it is not the part.
+      if (labelling && on === "object") return
       if (labelling) {
         setLabelling(false)
         if (moving && part) {
@@ -646,7 +675,7 @@ export default function PartView({
       }
       setPointing(false)
       setChatHidden(false)
-      onPointAt?.(spotText(point, normal))
+      onPointAt?.(spotText(point, normal, on))
     },
     [labelling, moving, part, onPointAt, setChatHidden]
   )
@@ -806,7 +835,7 @@ export default function PartView({
             <>
               <ProjectNav
                 project={project.name}
-                parts={menuParts}
+                parts={parts}
                 view={folderView}
                 onView={showFolderView}
                 onRename={
@@ -868,7 +897,7 @@ export default function PartView({
       }
       end={
         <>
-          {part && build?.glb_url && !viewing ? (
+          {part && build?.glb_url && !viewing && !isFitTest(part.name) ? (
             <ShareMenu
               partId={part.id}
               share={part.share ?? null}
@@ -904,7 +933,7 @@ export default function PartView({
                   <Icon name="folder" />
                   <span className="mono-label">In {project.name}</span>
                   <span className="mono-caption text-faint">
-                    · {menuParts.length} {menuParts.length === 1 ? "part" : "parts"}
+                    · {parts.length} {parts.length === 1 ? "part" : "parts"}
                   </span>
                   {partAdded ? (
                     <span className="size-1.5 rounded-full bg-accent" title="A part was added" aria-label="A part was added" />
@@ -914,9 +943,10 @@ export default function PartView({
               )}
               items={[
                 ...(onNewPart ? [{ label: `New part in ${project.name}`, onSelect: onNewPart }] : []),
-                ...menuParts.map((p, index) => ({
+                ...partTree(parts).map(({ part: p, depth }, index) => ({
                   separated: Boolean(onNewPart) && index === 0,
                   label: p.title ?? p.name,
+                  depth,
                   checked: p.name === part?.name,
                   onSelect: () => onSelectPart?.(p.name),
                 })),
@@ -953,7 +983,8 @@ export default function PartView({
           <PlateView
             projectId={project.id}
             folder={project.name}
-            parts={menuParts}
+            // An assembly goes on the plate as its parts, so the plate takes the top level.
+            parts={parts.filter((p) => !p.assembly)}
             buildKey={buildKey}
             settingsKey={JSON.stringify(project.plate ?? null)}
             save={save}
@@ -965,7 +996,7 @@ export default function PartView({
           <StageColumn>
             <FolderOverview
               folder={project.name}
-              parts={menuParts}
+              parts={parts}
               onOpen={(name) => onSelectPart?.(name)}
               onAsk={ask}
             />
@@ -986,6 +1017,7 @@ export default function PartView({
             // A finding picked in the checks panel still shows its marker while the rest are hidden.
             findings={!markersHidden ? findings : highlight != null && findings[highlight] ? [findings[highlight]] : []}
             highlight={markersHidden && highlight != null ? 0 : highlight}
+            sharpEdges={sharpShown ? polished?.sharp : null}
             // With one marker shown, its index in the viewer is 0, not its index in the checks.
             onHighlight={markersHidden ? (index) => index == null && setHighlight(null) : setHighlight}
             onPick={pointing || labelling ? onPick : null}
@@ -1043,6 +1075,12 @@ export default function PartView({
                     : "Build it once and it appears here. Dragging a parameter rebuilds it from then on."
               }
             />
+            {/* Only where there is a composer to attach to: the app's, not the served page. */}
+            {(noDesign || drafting || (!part && !opening)) && !viewing && onPointAt ? (
+              <p className="max-w-[34ch] text-center text-[13px] leading-[19px] text-balance text-on-stage-muted">
+                Making it for something you own? Attach a 3D scan of it with + in the chat, and the part is built to fit around it.
+              </p>
+            ) : null}
             {part && !build && !noDesign && !viewing ? (
               <>
                 <Button
@@ -1176,6 +1214,17 @@ export default function PartView({
                 // While the banner is open it carries the reason; this is for a rebuild that never answered.
                 error={failedBuild ? null : buildError}
                 note={note}
+                variants={part.variants}
+                onSaveVariant={async (name) => {
+                  await saveVariant(part.id, name, values)
+                  setNote(`Saved ${name}. Pick it beside the sliders any time.`)
+                }}
+                onDeleteVariant={(name) => {
+                  deleteVariant(part.id, name).then(
+                    () => setNote(`Deleted ${name}. The sliders keep its values until you change them.`),
+                    (failure: Error) => setNote(failure.message)
+                  )
+                }}
                 onSuggestColors={
                   onPointAt
                     ? (hasColors) => {
@@ -1214,6 +1263,15 @@ export default function PartView({
                   highlight={highlight}
                   onHighlight={setHighlight}
                 />
+                {polished ? (
+                  <SharpEdges
+                    asked={polished.asked}
+                    kept={polished.kept}
+                    placed={polished.sharp.length}
+                    shown={sharpShown}
+                    onToggle={() => setSharpShown((v) => !v)}
+                  />
+                ) : null}
               </RailDisclosure>
 
               {/* Hidden, not unmounted: the row prices the current run when it mounts,
@@ -1235,9 +1293,15 @@ export default function PartView({
                       partId={part.id}
                       projectId={projectId}
                       printer={project?.printer?.name ?? null}
+                      choice={project?.printer ?? null}
+                      ownMaterial={part.material ?? null}
+                      folder={project?.folder ?? false}
                       runId={runId}
                       seed={build?.slice ?? null}
                       onStatus={setSliceStatus}
+                      // A choice clears the stored price, and an untouched row follows the
+                      // stored price, so without this it closes under the hand that chose.
+                      onChoose={() => (touched.current.slice = true)}
                       onManagePrinters={onManagePrinters}
                     />
                   ) : (
@@ -1263,6 +1327,7 @@ export default function PartView({
                   atSavedValues={Object.entries(values).every(([name, value]) => part.params.some((p) => p.name === name && p.default === value))}
                   onSelectPart={onSelectPart}
                   onAsk={ask}
+                  scanned={scannedNames(build?.stats)}
                 />
               ) : null}
             <div className="flex w-full gap-2">

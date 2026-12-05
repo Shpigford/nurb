@@ -19,7 +19,7 @@ import {
 import type { BufferGeometry, Material, Object3D } from "three"
 import { OrbitControls } from "three/addons/controls/OrbitControls.js"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
-import type { Finding } from "../types"
+import type { Finding, SharpEdge } from "../types"
 import { duration, ease } from "../motion/tokens"
 import { words } from "../format"
 import {
@@ -31,6 +31,7 @@ import {
   disposeGroup,
   explodePieces,
   frameCamera,
+  sharpEdgeMark,
   glowMesh,
   glowOutline,
   lightPiece,
@@ -77,10 +78,13 @@ export interface ViewerIslandProps {
   findings?: Finding[]
   /** Index into `findings` of the one to emphasize. */
   highlight?: number | null
+  /** Edges polish() left sharp, drawn as lines with a dot at each midpoint. */
+  sharpEdges?: SharpEdge[] | null
   /** Called when the user clicks a finding's glow (index) or empty space (null). */
   onHighlight?: (index: number | null) => void
   /** While set, a click on the part reports that spot instead, in the part's own mm. */
-  onPick?: ((pick: { point: Vec3; normal: Vec3 }) => void) | null
+  /** `on` says whether the spot is on the part or on the object shown beside it. */
+  onPick?: ((pick: { point: Vec3; normal: Vec3; on: "part" | "object" }) => void) | null
   /** An assembly's piece is lit and named under the pointer, and a click on it reports the part it is. */
   onPiece?: ((part: string) => void) | null
   /** How many pieces the model on screen has, each time a model lands: 0 for a part. */
@@ -588,7 +592,7 @@ function applySection(h: Holder, section: Section | null | undefined) {
   h.render()
 }
 
-function rebuildMarks(h: Holder, findings: Finding[], highlight: number | null | undefined) {
+function rebuildMarks(h: Holder, findings: Finding[], highlight: number | null | undefined, sharp: SharpEdge[] | null | undefined) {
   for (const child of h.marks.children) disposeGroup(child)
   h.marks.clear()
   h.glows = []
@@ -619,6 +623,11 @@ function rebuildMarks(h: Holder, findings: Finding[], highlight: number | null |
     )
     h.marks.add(pin)
   })
+  for (const edge of sharp ?? []) {
+    const mark = sharpEdgeMark(edge.line, edge.at, scale, h.plane, palette)
+    mark.position.copy(shift)
+    h.marks.add(mark)
+  }
   h.render()
 }
 
@@ -628,7 +637,7 @@ function showScenery(group: Group | null, shown: boolean) {
 }
 
 export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
-  const { glbUrl, targetUrl, targetOffset, findings, highlight, bed, up, section, camera, settleKey, purge, explode, className } = props
+  const { glbUrl, targetUrl, targetOffset, findings, highlight, sharpEdges, bed, up, section, camera, settleKey, purge, explode, className } = props
   const [gridfinity, setGridfinity] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const holderRef = useRef<Holder | null>(null)
@@ -873,7 +882,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       latest.current.onPieces?.(0)
       syncPlate(h, latest.current.bed)
       clearWriters(h)
-      rebuildMarks(h, [], null)
+      rebuildMarks(h, [], null, null)
       applySection(h, latest.current.section)
       return
     }
@@ -892,7 +901,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           drop()
           disposeGroup(part)
           clearWriters(h)
-          rebuildMarks(h, [], null)
+          rebuildMarks(h, [], null, null)
           applySection(h, latest.current.section)
           return
         }
@@ -914,7 +923,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         appliedCamera.current = latest.current.camera ?? null
         attachWriters(h)
         applySection(h, latest.current.section)
-        rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight)
+        rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight, latest.current.sharpEdges)
         if (previous && reducedMotion()) {
           h.root.remove(previous)
           disposeGroup(previous)
@@ -993,8 +1002,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   useEffect(() => {
     const h = holderRef.current
     if (!h || h.loaded !== h.generation) return // the load's own pass draws them on the new part
-    rebuildMarks(h, findings ?? [], highlight)
-  }, [findings, highlight])
+    rebuildMarks(h, findings ?? [], highlight, sharpEdges)
+  }, [findings, highlight, sharpEdges])
 
   useEffect(() => {
     const h = holderRef.current
@@ -1061,7 +1070,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       pullApart(h, h.explode, latest.current.up)
       syncPlate(h, latest.current.bed)
       applySection(h, latest.current.section)
-      rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight)
+      rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight, latest.current.sharpEdges)
     }
     h.render()
   }, [upKey])
@@ -1153,16 +1162,17 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const ray = rayAt(e, h)
         if (!ray) return
         if (pick) {
-          // The part's own meshes, never the scenery around it. Their vertices are the
-          // GLB's, so the local hit point is the part's coordinates in mm.
-          const meshes = (h.part?.children ?? []).filter((o) => (o as Mesh).isMesh && o.name !== "context")
-          const spot = ray
-            .intersectObjects(meshes, false)
-            .find((i) => !h.cutting || h.plane.distanceToPoint(i.point) >= 0)
+          // The part first, then the object shown beside it: a click that misses the part
+          // can still mean the drill it holds. Their vertices are the GLB's, so the local
+          // hit point is in the part's coordinates in mm.
+          const meshes = (h.part?.children ?? []).filter((o) => (o as Mesh).isMesh)
+          const visible = (i: { point: Vector3 }) => !h.cutting || h.plane.distanceToPoint(i.point) >= 0
+          const onPart = ray.intersectObjects(meshes.filter((o) => o.name !== "context"), false).find(visible)
+          const spot = onPart ?? ray.intersectObjects(meshes.filter((o) => o.name === "context" && o.visible), false).find(visible)
           if (spot?.face) {
             const at = spot.object.worldToLocal(spot.point.clone())
             const n = spot.face.normal
-            pick({ point: [at.x, at.y, at.z], normal: [n.x, n.y, n.z] })
+            pick({ point: [at.x, at.y, at.z], normal: [n.x, n.y, n.z], on: onPart ? "part" : "object" })
           }
           return
         }

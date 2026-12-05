@@ -19,7 +19,7 @@ const bin = { ...part("bin", "/glb/bin.glb"), id: "part-bin" }
 const lid = { ...part("lid", "/glb/lid.glb"), id: "part-lid" }
 const shelf = project("p1", "Shelf", [bin, lid])
 
-const item = (name: string, count = 1) => ({ part_id: `part-${name}`, name, count, on: true, pieces: 1, too_big: false, error: null })
+const item = (name: string, count = 1) => ({ key: `part-${name}`, part_id: `part-${name}`, name, count, on: true, pieces: 1, too_big: false, error: null, variant: null, variants: [] })
 
 // Six bins on a bed that holds four: one plate, two of them past its edge.
 const overflowing: PlateLayout = {
@@ -104,6 +104,23 @@ describe("a folder", () => {
     expect(onSelectPart).toHaveBeenLastCalledWith("lid")
   })
 
+  it("finds a part inside an assembly from the overview and the menu", async () => {
+    const onSelectPart = vi.fn()
+    const drawer = { ...part("drawer", "/glb/d.glb"), id: "part-drawer", uses: ["handle"] }
+    const handle = { ...part("handle", "/glb/h.glb"), id: "part-handle", assembly: "drawer" }
+    const wall = project("p1", "Wall", [bin, drawer, handle])
+    render(<PartView project={wall} partName={null} onSelectPart={onSelectPart} />)
+    expect(screen.getByRole("button", { name: "Open Drawer" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Open Handle" })).toBeNull()
+    fireEvent.click(screen.getByRole("radio", { name: "All parts · 3" }))
+    fireEvent.click(screen.getByRole("button", { name: "Open Handle" }))
+    expect(onSelectPart).toHaveBeenLastCalledWith("handle")
+    expect(screen.getByText("In Drawer")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Everything in Wall" }))
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Handle" }))
+    expect(onSelectPart).toHaveBeenLastCalledWith("handle")
+  })
+
   it("renames the part from the header's menu", async () => {
     const onRename = vi.fn()
     render(<ProjectNav project="Shelf" parts={shelf.parts} view={{ kind: "part", name: "bin" }} onView={() => {}} onRename={onRename} />)
@@ -156,6 +173,33 @@ describe("the print plate", () => {
     await openPlate()
     fireEvent.click(await screen.findByRole("button", { name: "Keep what fits" }))
     await waitFor(() => expect(posted).toEqual([{ parts: { "part-bin": { count: 4 } } }]))
+  })
+
+  it("puts a part on at another variant, and takes that row off again", async () => {
+    const sizes: PlateLayout = {
+      ...overflowing,
+      items: [
+        { ...item("bin", 1), variants: ["Small", "Large"] },
+        { ...item("bin", 2), key: "part-bin/Small", variant: "Small", variants: ["Small", "Large"] },
+        item("lid"),
+      ],
+    }
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects/p1/plate" && init?.method === "POST") posted.push(JSON.parse(String(init.body)))
+      return new Response(JSON.stringify(sizes))
+    })
+    render(<PartView project={shelf} partName={null} onSelectPart={() => {}} />)
+    await openPlate()
+    expect(await screen.findByRole("button", { name: "One more Bin, Small" })).toBeInTheDocument()
+    // Only the variant not on yet is offered, under the part's last row.
+    fireEvent.click(screen.getByRole("button", { name: "Add Bin at another variant" }))
+    expect(screen.queryByRole("menuitem", { name: "Small" })).toBeNull()
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Large" }))
+    await waitFor(() => expect(posted).toEqual([{ parts: { "part-bin/Large": {} } }]))
+    // The defaults row has no remove; a variant's row does.
+    expect(screen.queryByRole("button", { name: "Take Bin off the plate" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Take Bin, Small off the plate" }))
+    await waitFor(() => expect(posted[1]).toEqual({ parts: { "part-bin/Small": null } }))
   })
 
   it("lays the plate out again when its settings change elsewhere, as the agent's do", async () => {

@@ -481,7 +481,7 @@ def now():
 
 
 def measurement_names(source):
-    """Literal names read with `measured()`, in first-use order."""
+    """Literal names read with `measured()` or `fit_steps()`, in first-use order."""
     try:
         tree = ast.parse(source or "")
     except (SyntaxError, ValueError):
@@ -494,7 +494,7 @@ def measurement_names(source):
             for node in ast.walk(tree)
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
-            and node.func.id == "measured"
+            and node.func.id in ("measured", "fit_steps")
         ),
         key=lambda node: (node.lineno, node.col_offset),
     )
@@ -836,6 +836,46 @@ def add_revision(conn, part_id, source, card_md=None, note=None):
     return revision_id
 
 
+def params_of(conn, part_id):
+    """The part's parameter rows, from the newest build that reported any.
+
+    A build that raised before the signature was read stores none, so without the
+    fallback one failed edit takes the whole parameter panel away and every later
+    slider move is refused with "build it once first" about a part built all day.
+    """
+    run = latest_run(conn, part_id)
+    params = json.loads(run["params"]) if run is not None else []
+    if params or run is None:
+        return params
+    row = conn.execute(
+        "SELECT b.params FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id"
+        " WHERE r.part_id = ? AND b.params != '[]' ORDER BY b.started_at DESC LIMIT 1",
+        (part_id,),
+    ).fetchone()
+    return json.loads(row["params"]) if row is not None else []
+
+
+def edit_card(conn, part_id, change):
+    """Rewrite the card on the part's current revision with `change(card_md)`.
+
+    In place rather than as a new revision, because a card's variants are about the
+    part, not about its source: a new revision would mark the last build stale and
+    rebuild geometry that did not change. Returns the new card.
+    """
+    with transaction(conn):
+        row = conn.execute(
+            "SELECT p.project_id, p.current_revision_id, r.card_md FROM parts p"
+            " JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ?",
+            (part_id,),
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"no part {part_id!r}")
+        card_md = change(row["card_md"])
+        conn.execute("UPDATE part_revisions SET card_md = ? WHERE id = ?", (card_md, row["current_revision_id"]))
+    changed("part", part_id, row["project_id"])
+    return card_md
+
+
 def set_run_result(conn, run_id, column, payload):
     """Store a print result on the build it came from."""
     if column not in RUN_RESULTS:
@@ -918,7 +958,8 @@ def _rename_function(source, old, new):
 
 
 def _rewire_uses(source, names):
-    """The source with every use("old") for an old name in `names` saying its new name.
+    """The source with every use("old") or cut_from("old", ...) for an old name in
+    `names` saying its new name.
 
     One pass over the source, so a swap (a to b while b goes to a) cannot rewrite a
     name it has just written. use() opens parts/{name}.py and accepts dashes for
@@ -927,8 +968,8 @@ def _rewire_uses(source, names):
     if not names:
         return source
     spelled = "|".join(re.escape(old).replace("_", "[_-]") for old in names)
-    called = re.compile(rf"""\buse\(\s*(["'])({spelled})\1""")
-    return called.sub(lambda m: f"use({m[1]}{names[m[2].replace('-', '_')]}{m[1]}", source)
+    called = re.compile(rf"""\b(use|cut_from)\(\s*(["'])({spelled})\2""")
+    return called.sub(lambda m: f"{m[1]}({m[2]}{names[m[3].replace('-', '_')]}{m[2]}", source)
 
 
 def rename_part(conn, part_id, name, title=None):
@@ -996,19 +1037,27 @@ def renamed_to(conn, project_id, name, within=datetime.timedelta(minutes=15)):
 
 
 def set_printer(conn, project_id, printer_toml):
-    """Name the machine this project prints on."""
+    """Name the machine this project prints on, and what it prints in and through."""
     with transaction(conn):
         updated = conn.execute(
             "UPDATE projects SET printer_toml = ? WHERE id = ?", (printer_toml, project_id)
         ).rowcount
+        # A stored print time was priced for the old choice, and a number that outlived
+        # its settings is worse than none: the row prices again instead.
+        conn.execute(
+            "UPDATE build_runs SET slice = NULL WHERE slice IS NOT NULL AND revision_id IN"
+            " (SELECT r.id FROM part_revisions r JOIN parts p ON p.id = r.part_id WHERE p.project_id = ?)",
+            (project_id,),
+        )
     if not updated:
         raise ValueError(f"no project {project_id!r}")
     changed("project", project_id, project_id)
 
 
 def plate_of(conn, project_id):
-    """The folder's plate settings: {"parts": {part id: {"count", "on"}}, "split"}.
-    A part with no entry goes on the plate once."""
+    """The folder's plate settings: {"parts": {row key: {"count", "on"}}, "split"}, a
+    row key being a part id, or a part id, a slash and a variant (`plate.key`). A part
+    with no entry goes on the plate once at its defaults."""
     row = conn.execute("SELECT plate FROM projects WHERE id = ?", (project_id,)).fetchone()
     if row is None:
         raise ValueError(f"no project {project_id!r}")
@@ -1147,6 +1196,22 @@ def add_project_file(conn, project_id, path, content, executable=False):
             "INSERT INTO project_files (id, project_id, path, content, executable) VALUES (?, ?, ?, ?, ?)",
             (new_id(), project_id, path, content, bool(executable)),
         )
+
+
+def set_project_file(conn, project_id, path, content):
+    """Write one project file, replacing the one at that path."""
+    with transaction(conn):
+        conn.execute(
+            "INSERT INTO project_files (id, project_id, path, content) VALUES (?, ?, ?, ?)"
+            " ON CONFLICT (project_id, path) DO UPDATE SET content = excluded.content",
+            (new_id(), project_id, path, content),
+        )
+
+
+def project_file(conn, project_id, path):
+    return conn.execute(
+        "SELECT path, content FROM project_files WHERE project_id = ? AND path = ?", (project_id, path)
+    ).fetchone()
 
 
 def project_files_of(conn, project_id):
@@ -1365,7 +1430,7 @@ def _names_then(conn, project_id, since):
 
 def restore_revision(conn, part_id, revision_id, expected=None):
     """Bring an earlier revision back as the newest one. Nothing is rewound: the old
-    source and card are written again on top, so the revisions in between stay in the
+    source is written again on top, so the revisions in between stay in the
     history and the restore can itself be undone the same way.
 
     `expected` is the revision the person was looking at as current when they chose
@@ -1395,8 +1460,14 @@ def restore_revision(conn, part_id, revision_id, expected=None):
         then, now = names.pop(part_id, (part["name"], part["name"]))
         source = _rename_function(old["source"], then, now) if then != now else old["source"]
         source = _rewire_uses(source, {was: name for was, name in names.values() if was != name})
+        # The card as it is now, not as it was: it carries the part's variants, which
+        # are about the part rather than its source, and bringing old code back must
+        # not take the person's saved variants away with it.
+        card_md = conn.execute(
+            "SELECT card_md FROM part_revisions WHERE id = ?", (part["current_revision_id"],)
+        ).fetchone()["card_md"]
         # Inside the same transaction, so no edit can land between the check and the write.
-        return add_revision(conn, part_id, source, card_md=old["card_md"], note=f"Restored rev {ordinal}")
+        return add_revision(conn, part_id, source, card_md=card_md, note=f"Restored rev {ordinal}")
 
 
 class RevisionMoved(Exception):

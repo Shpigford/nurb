@@ -833,10 +833,18 @@ async fn describe_meshes(
     .map_err(|error| error.to_string())??;
     for path in wanted {
         let name = attachment_name(Path::new(path))?;
-        let described = mcp::describe_mesh(&serve, path, project_id)
+        let (mut text, png) = mcp::describe_mesh(&serve, path, project_id)
             .await
             .map_err(|error| format!("cannot read {name}: {error}"))?;
-        meshes.insert(path.clone(), described);
+        // A mesh someone attaches is almost always the thing the part is for, so it
+        // is kept as the project's object and the agent is told what to call it. The
+        // description still goes when keeping it fails.
+        match mcp::keep_object(&serve, project_id, path).await {
+            Ok(told) if !told.is_empty() => text = format!("{text}\n{told}"),
+            Ok(_) => {}
+            Err(error) => eprintln!("[objects] {name}: {error}"),
+        }
+        meshes.insert(path.clone(), (text, png));
     }
     Ok(meshes)
 }

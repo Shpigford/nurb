@@ -12,6 +12,31 @@ export function assemblyOf(part: Part | null, parts: Part[]): Part[] {
   return [top, ...top.uses.flatMap((name) => parts.filter((p) => p.name === name))]
 }
 
+export type Branch = { part: Part; depth: number; parent: Part | null }
+
+/**
+ * Every part of a project as an outline: each top-level part, then the parts it
+ * places indented under it, all the way down. A part two assemblies place sits
+ * under the first, so each part appears once.
+ */
+export function partTree(parts: Part[]): Branch[] {
+  const byName = new Map(parts.map((p) => [p.name, p]))
+  const seen = new Set<string>()
+  const out: Branch[] = []
+  // A part goes under the top-level assembly the engine gave it to, so the outline
+  // agrees with the strip and the assembly's count when two assemblies place it.
+  const visit = (part: Part | undefined, depth: number, parent: Part | null, root: string) => {
+    if (!part || seen.has(part.name) || (parent && part.assembly !== root)) return
+    seen.add(part.name)
+    out.push({ part, depth, parent })
+    for (const name of part.uses ?? []) visit(byName.get(name), depth + 1, part, root)
+  }
+  for (const part of parts) if (!part.assembly) visit(part, 0, null, part.name)
+  // A part whose assembly the outline never reached (a use() loop) still shows.
+  for (const part of parts) visit(part, 0, null, part.name)
+  return out
+}
+
 const named = (part: Part) => part.title ?? part.name.charAt(0).toUpperCase() + part.name.slice(1).replace(/_/g, " ")
 
 // An assembly is the thing being made and its parts are what gets printed, so the

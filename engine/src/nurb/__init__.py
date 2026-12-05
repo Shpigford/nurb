@@ -15,15 +15,17 @@ from typing import Literal  # noqa: F401  -- a choice parameter: style: Literal[
 import build123d as _b3d
 from build123d import *  # noqa: F401,F403  -- geometry vocabulary
 
-from .assembly import assembly, hinge, obstacle, show_with, use  # noqa: E402
+from .assembly import assembly, cut_from, hinge, obstacle, show_with, use  # noqa: E402
 from .checks import concave_edges, is_convex  # noqa: E402
 from .color import FilamentColor, add_color  # noqa: E402
 from .crown import crown  # noqa: E402
 from .holes import counterbore  # noqa: E402
-from .measurements import measured  # noqa: E402
+from .measurements import fit_steps, measured  # noqa: E402
 from .mesh import import_stl  # noqa: E402  -- must win, see below
 from .meshpart import Mesh, load_mesh  # noqa: E402
+from .objects import scanned  # noqa: E402
 from .orient import stand  # noqa: E402
+from .pieces import split_for_bed  # noqa: E402
 from .polish import chamfer, polish  # noqa: E402  -- must win, see below
 from .registry import part, reject  # noqa: E402  -- must win over any build123d name
 from .text import add_text  # noqa: E402
@@ -40,6 +42,13 @@ from .text import add_text  # noqa: E402
 # `Literal` is here because a parameter with named options (a font, a style) is
 # declared as `style: Literal["raised", "flush"] = "raised"`, and the viewer shows it
 # as a picker. The keyword default is still the one declaration.
+# `scanned` is here because a holder, a mount or a cover is made for a real thing, and
+# a scan of it is the one source of its shape that is not a guess. It reads the object
+# by name from the project, already in mm and on the bed, and offers the outline, the
+# envelope and the fitted spot a part around it needs. It is never a solid to edit.
+# `split_for_bed` is here because a mount for a long tool is longer than most beds, and
+# the cut belongs after the build, against whichever printer the project has: the part
+# file marks itself, the runtime cuts it with pin holes for filament across each cut.
 # `polish` is here because the doctrine prescribes the algorithm and every project
 # would otherwise write it: chamfer is all or nothing, so one edge that cannot land
 # takes the pass down and the set gets narrowed by hand until it builds.
@@ -47,7 +56,10 @@ from .text import add_text  # noqa: E402
 # convexity test, and `measured`. The convexity test is here because a polish pass cannot
 # be written without it: chamfering an inside corner is the one polish mistake that looks
 # fine in code. `measured` is here because the alternative to asking for a dimension is
-# inventing one, and an invented one builds, checks clean and prints.
+# inventing one, and an invented one builds, checks clean and prints. `fit_steps` is
+# here because a stepped fit test only works when the app knows exactly which
+# clearances were printed: the values come from the engine and ride on the build, so
+# the "Which one fit?" buttons always match the labels on the plate.
 # `stand` is here because a diagonal print variant cannot be written without it: the
 # rotation is trivial, but the bed facet it cuts is a doctrine rule (2mm of flat, or the
 # first layer is one extrusion line wide and peels), and a part file left to tilt by
@@ -88,15 +100,19 @@ __all__ = [
     "is_convex",
     "concave_edges",
     "measured",
+    "fit_steps",
     "polish",
     "crown",
     "stand",
     "counterbore",
     "assembly",
     "use",
+    "cut_from",
     "hinge",
     "obstacle",
     "show_with",
+    "scanned",
+    "split_for_bed",
     "add_text",
     "add_color",
     "FilamentColor",

@@ -16,6 +16,8 @@ export declare const palette: {
     readonly warn: 14714624;
     readonly ghost: 8608554;
     readonly cap: 7169436;
+    readonly pieceAlt: 9382418;
+    readonly sharp: 5088255;
 };
 export type Palette = typeof palette;
 export declare const stageColors: () => {
@@ -89,6 +91,13 @@ export declare function placeCap(cap: Mesh, plane: Plane, box: Box3): void;
 export declare function glowMesh(face: number[], severity: Severity, plane: Plane, pal: Palette): Mesh;
 /** The outline that says which finding is the emphasized one. */
 export declare function glowOutline(face: number[], plane: Plane, pal: Palette): LineSegments;
+/**
+ * An edge polish() could not chamfer: its path, solid where it can be seen and faint
+ * where the part hides it, and a dot at its midpoint, the point inspect reports.
+ * The hidden pass draws through the solid like a pin, so an edge on the far side is
+ * still on screen without passing for one on the near side.
+ */
+export declare function sharpEdgeMark(line: number[], at: [number, number, number], scale: number, plane: Plane, pal: Palette): Group;
 /**
  * Pins draw through the solid on purpose: a rule reports a point on a face, so the pin
  * sits half inside the material and a marker you cannot see is worse than none (v1:798-808).

@@ -9,6 +9,7 @@ asking for one that is not on file raises. That failure is the feature. It is th
 to ask rather than to pick something plausible.
 """
 
+import contextvars
 import pathlib
 import sys
 import tomllib
@@ -123,3 +124,44 @@ def measured(name, start=None):
     if unit != "mm":
         raise MeasurementError(f"{path.name}: {name} is in {unit!r}, and nurb works in mm")
     return entry["value"]
+
+
+# The stepped values a fit test printed, collected while its part builds so the app can
+# offer exactly the steps that are on the plate. The builder opens a fresh dict per build.
+STEPPED = contextvars.ContextVar("nurb_fit_steps", default=None)
+
+# Below this a fit is not a tighter press but a bind that varies by machine (the doctrine).
+FLOOR = 0.1
+
+
+def fit_steps(name, by=0.1, count=5):
+    """The clearances a stepped fit test prints, around the measured starting value.
+
+    A fit test that prints one clearance answers yes or no, and a miss costs another
+    print. Printing the mating feature at a few clearances side by side names the value
+    in one print. These are those clearances: `count` values `by` apart with the
+    measured one among them, lifted so none is under 0.1. Label each step with its
+    value (`add_text(tab, f"{c:g}")`) so the person can say which one fit.
+
+    The values are recorded on the build, so the app asks "Which one fit?" with exactly
+    these numbers and writes the chosen one back as `name`. One fit test steps one
+    measurement.
+    """
+    if not isinstance(count, int) or isinstance(count, bool) or not 2 <= count <= 9:
+        raise MeasurementError(f"fit_steps: count must be a whole number from 2 to 9, not {count!r}")
+    if not isinstance(by, (int, float)) or isinstance(by, bool) or not 0.01 <= by <= 1:
+        raise MeasurementError(f"fit_steps: by must be from 0.01 to 1 mm, not {by!r}")
+    start = measured(name, start=_caller_dir(2))
+    values = [start + (i - count // 2) * by for i in range(count)]
+    lift = max(0.0, FLOOR - values[0])
+    values = [round(v + lift, 3) for v in values]
+    seen = STEPPED.get()
+    if seen is not None:
+        other = next((n for n in seen if n != name), None)
+        if other is not None:
+            raise MeasurementError(
+                f"fit_steps: this fit test already steps {other!r}. One fit test steps one "
+                f"measurement, so make a second fit test for {name!r}."
+            )
+        seen[name] = values
+    return values

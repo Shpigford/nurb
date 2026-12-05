@@ -56,3 +56,4 @@ cat >build/ExportOptions.plist <<EOF
 EOF
 xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist build/ExportOptions.plist -exportPath build/export -allowProvisioningUpdates
 echo "Sent $version ($build). It shows up in TestFlight once Apple has processed it, which takes about ten minutes."
+echo "To send it to App Review: ios/bin/appstore submit --auto --build $build   (or --hold)"

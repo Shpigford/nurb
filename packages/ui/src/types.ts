@@ -15,6 +15,13 @@ export interface Finding {
   where?: [number, number, number] | null
 }
 
+/** An edge polish() could not chamfer, in part coordinates: its midpoint and its path as flat xyz. */
+export interface SharpEdge {
+  at: [number, number, number]
+  length: number
+  line: number[]
+}
+
 export type ParamKind = "float" | "int" | "bool" | "str" | "choice" | "color"
 
 export interface Param {
@@ -31,6 +38,15 @@ export interface Param {
 
 /** Current slider values keyed by parameter name. */
 export type Params = Record<string, number | boolean | string>
+
+/** A named set of slider values saved on a part. */
+export interface Variant {
+  name: string
+  /** Every parameter the part still has, as saved. */
+  values: Params
+  /** Parameters saved in it that the part no longer has. */
+  dropped: string[]
+}
 
 export interface SpecDimension {
   name: string
@@ -75,6 +91,8 @@ export interface BuildStats {
   triangles?: number
   build_s?: number
   render_error?: string
+  /** How many pieces a part cut to fit the bed prints as. */
+  pieces?: number
   /** The attached files a mesh part was cut from, as the project keeps them. */
   meshes?: string[]
 }

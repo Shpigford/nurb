@@ -1189,7 +1189,7 @@ function Chat({
             dropping ? "border-accent bg-accent-wash" : "border-line bg-ground",
           )}
         >
-          <DropHint active={dropping} />
+          <DropHint active={dropping} label="Drop the photo or scan here" />
           {queued.length > 0 && (
             <ol className="flex flex-col gap-1.5 border-b border-line pb-2" aria-label="queued messages">
               {queued.map((entry, at) => (
@@ -1279,7 +1279,7 @@ function Chat({
             <div className="flex min-w-0 items-center gap-0.5">
               <IconButton
                 icon="plus"
-                label="attach photos or files"
+                label="attach photos, scans or files"
                 className="size-6.5"
                 onClick={attach}
               />
