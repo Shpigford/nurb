@@ -22,6 +22,8 @@ export interface SliceResult {
   profile?: string
   /** The full preset chain, worth having next to the number it produced. */
   settings?: string
+  /** The process's layer height in mm, from its settings rather than its name. */
+  layer?: string | null
   run_id?: string
 }
 
