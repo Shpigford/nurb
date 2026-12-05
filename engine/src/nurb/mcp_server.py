@@ -2015,11 +2015,8 @@ def make_server(conn, base_url, lock=None, lent=None):
     guard = lock or threading.Lock()
 
     def unlocked(work):
-        guard.release()
-        try:
+        with engine_run.store_released():
             return work()
-        finally:
-            guard.acquire()
 
     async def on_list_tools(ctx, params):
         return types.ListToolsResult(tools=TOOLS)
@@ -2036,15 +2033,16 @@ def make_server(conn, base_url, lock=None, lent=None):
                     f"tool call exceeded the {TOOL_TIMEOUT_SECONDS:g} second deadline; retry"
                 )
             try:
-                return dispatch(
-                    conn,
-                    params.name,
-                    params.arguments or {},
-                    base_url,
-                    deadline=deadline,
-                    lent=lent,
-                    unlocked=unlocked,
-                )
+                with engine_run.holding(guard):
+                    return dispatch(
+                        conn,
+                        params.name,
+                        params.arguments or {},
+                        base_url,
+                        deadline=deadline,
+                        lent=lent,
+                        unlocked=unlocked,
+                    )
             finally:
                 guard.release()
 

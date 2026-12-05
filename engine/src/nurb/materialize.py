@@ -65,7 +65,10 @@ def write_project_files(conn, project_id, root):
             target.chmod(target.stat().st_mode | 0o111)
 
 
-def materialize(conn, project_id, into=None):
+def materialize(conn, project_id, into=None, revision_id=None):
+    """The project written out as the folder the engine builds from. `revision_id`
+    pins one part to that revision, rather than whatever is current by the time
+    this runs, so a build records the source it actually built."""
     private = into is None and not os.environ.get("NURB_HOME")
     directory_mode = 0o700 if private else 0o777
     if into:
@@ -91,7 +94,14 @@ def materialize(conn, project_id, into=None):
         parts.chmod(0o700)
     write_project_files(conn, project_id, root)
 
+    pinned = None
+    if revision_id is not None:
+        pinned = conn.execute(
+            "SELECT part_id, source, card_md FROM part_revisions WHERE id = ?", (revision_id,)
+        ).fetchone()
     for row in db.parts_of(conn, project_id):
+        if pinned is not None and row["id"] == pinned["part_id"]:
+            row = {**dict(row), "source": pinned["source"], "card_md": pinned["card_md"]}
         if row["source"] is None:
             continue
         name, kind = row["name"], row["kind"]

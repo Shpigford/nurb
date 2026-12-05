@@ -1194,6 +1194,75 @@ def test_a_download_in_flight_leaves_the_server_free(home):
         assert downloaded["status"] == 200
 
 
+NAPPER = """import time
+
+from nurb import *
+
+
+@part
+def napper(width=10.0, nap=0.0):
+    time.sleep(nap)
+    return Box(width, width, width)
+"""
+
+
+def test_a_build_in_flight_leaves_the_server_free(home):
+    """A build can take a minute, and the app reads the library the whole time: the
+    rail, the part page, the chat. Two builds of the same values share one, so the
+    second waits on the first, and neither may hold up a read while it waits."""
+    import threading
+
+    from nurb import db, engine_run
+
+    conn = db.connect()
+    project_id = db.create_project(conn, "naps")
+    part_id = db.create_part(conn, project_id, "napper", NAPPER)
+    engine_run.run_build(conn, part_id)
+    conn.close()
+
+    with serving(home, free_port()) as url:
+        built = []
+
+        def build():
+            built.append(json.loads(post(f"{url}/api/parts/{part_id}/params", {"values": {"nap": 6.0}})[2]))
+
+        building = [threading.Thread(target=build) for _ in range(2)]
+        for thread in building:
+            thread.start()
+        time.sleep(1.5)  # both builds are under way
+        for path in ("/api/projects", f"/api/projects/{project_id}"):
+            started = time.monotonic()
+            get(f"{url}{path}")
+            assert time.monotonic() - started < 2, path
+        for thread in building:
+            thread.join()
+        assert [answer["build"]["status"] for answer in built] == ["ok", "ok"]
+
+        # The agent builds through a tool, under the same lock.
+        call = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "write_part_source",
+                "arguments": {
+                    "project_id": project_id,
+                    "part_name": "napper",
+                    "source": NAPPER.replace("nap=0.0", "nap=6.0"),
+                },
+            },
+        }
+        tool = threading.Thread(target=lambda: built.append(post_mcp(url, call, token=state_of(home)["token"])))
+        tool.start()
+        time.sleep(1.5)
+        started = time.monotonic()
+        get(f"{url}/api/projects")
+        assert time.monotonic() - started < 2
+        tool.join()
+        status, answer = built[-1]
+        assert status == 200 and not answer["result"].get("isError"), answer
+
+
 # A serve with PrusaSlicer and nothing else, so a Prusa takes Prusa's route.
 PRUSA_ONLY = [
     sys.executable,

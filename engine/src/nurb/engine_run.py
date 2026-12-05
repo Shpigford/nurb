@@ -5,6 +5,7 @@ sequence `nurb dev` runs, and write what came back into build_runs.
 """
 
 import atexit
+import contextlib
 import hashlib
 import json
 import multiprocessing
@@ -83,13 +84,13 @@ def _user_traceback(exc, path):
     return "".join(traceback.format_exception(type(exc), exc, tb))
 
 
-def _root_for(scratch_root, database_path, project_id):
+def _root_for(scratch_root, database_path, project_id, revision_id=None):
     """The folder the engine builds from, written out fresh when rows are the truth."""
     if database_path is None:
         return pathlib.Path(scratch_root)
     connection = db.connect(database_path)
     try:
-        return pathlib.Path(materialize.materialize(connection, project_id))
+        return pathlib.Path(materialize.materialize(connection, project_id, revision_id=revision_id))
     finally:
         connection.close()
 
@@ -613,9 +614,12 @@ class _EngineWorker:
     def run(self, request, timeout):
         # The worker never opens the library: written out here, the project is all it
         # can see, and nothing a part does inside the walls reaches the database.
+        revision_id = request.pop("revision_id", None)
         if request.get("database_path") is not None:
             try:
-                request["scratch_root"] = str(_root_for(None, request.pop("database_path"), request["project_id"]))
+                request["scratch_root"] = str(
+                    _root_for(None, request.pop("database_path"), request["project_id"], revision_id)
+                )
             except Exception as exc:
                 return _empty_result(str(exc) if isinstance(exc, ValueError) else f"{type(exc).__name__}: {exc}")
         if self.process is None or not self.process.is_alive():
@@ -638,6 +642,59 @@ class _EngineWorker:
 
 _WORKER = _EngineWorker()
 _WORKER_LOCK = threading.Lock()
+
+# The serve's store lock, while this thread holds it. A build is a round trip to the
+# worker that can take minutes, and held through it the lock froze every read the app
+# makes: the rail, the part page, the chat. So the slow waits let it go, the way a
+# slice and a download already do (issue #296), and take it back before touching the
+# store again. Writes stay one at a time; only the wait is shared.
+_store = threading.local()
+
+
+@contextlib.contextmanager
+def holding(lock):
+    """Mark `lock`, already acquired by this thread, as the store lock that slow
+    worker waits may release."""
+    before, _store.lock = getattr(_store, "lock", None), lock
+    try:
+        yield
+    finally:
+        _store.lock = before
+
+
+@contextlib.contextmanager
+def store_released():
+    """Let go of the store lock, when this thread holds one, for a wait that touches
+    no connection. A wait for another build of the same revision counts: that build
+    takes the lock back to record its run."""
+    lock = getattr(_store, "lock", None)
+    if lock is None:
+        yield
+        return
+    _store.lock = None
+    lock.release()
+    try:
+        yield
+    finally:
+        lock.acquire()
+        _store.lock = lock
+
+
+@contextlib.contextmanager
+def _taken(lock):
+    """`lock`, waited for with the store lock let go."""
+    with store_released():
+        lock.acquire()
+    try:
+        yield
+    finally:
+        lock.release()
+
+
+def _on_worker(request, timeout):
+    with store_released(), _WORKER_LOCK:
+        return _WORKER.run(request, timeout)
+
 
 # Parts whose own source did not change but whose build is out of date, because a
 # shared file they import did. The serve's background builder works through them.
@@ -680,8 +737,7 @@ def build(
         "profile": profile,
         "tolerance": tolerance,
     }
-    with _WORKER_LOCK:
-        return _WORKER.run(request, timeout)
+    return _on_worker(request, timeout)
 
 
 def _part_row(conn, part_id):
@@ -727,8 +783,7 @@ def plate_geometry(database_path, project_id, items, part_names, *, split=False,
     }
     # Each part on the plate is a build of its own the first time it is laid out.
     timeout = BUILD_TIMEOUT_SECONDS * max(1, len(items))
-    with _WORKER_LOCK:
-        result = _WORKER.run(request, timeout)
+    result = _on_worker(request, timeout)
     if result.get("error"):
         raise ValueError(result["error"])
     if fmt == "glb":
@@ -816,8 +871,7 @@ def _geometry_result(
             "fmt": fmt,
             "for_slice": for_slice,
         }
-        with _WORKER_LOCK:
-            result = _WORKER.run(request, remaining)
+        result = _on_worker(request, remaining)
     if result.get("error") or not result.get("bytes"):
         raise ValueError(result.get("error") or "the export came back empty")
     return result
@@ -864,19 +918,21 @@ def export_part(conn, part_id, fmt, overrides=None, profile=None, timeout=BUILD_
     )
 
 
-def _build_project(database_path, project_id, part_name, overrides, profile, timeout):
+def _build_project(database_path, project_id, part_name, overrides, profile, timeout, revision_id=None):
     request = {
         "op": "build",
         "scratch_root": None,
         "database_path": str(database_path),
         "project_id": project_id,
+        # The store lock is let go while this waits for the worker, and an edit in
+        # that window must not become the source this run is filed under.
+        "revision_id": revision_id,
         "part_name": part_name,
         "overrides": overrides,
         "profile": profile,
         "tolerance": 0.1,
     }
-    with _WORKER_LOCK:
-        return _WORKER.run(request, timeout)
+    return _on_worker(request, timeout)
 
 
 def run_build(
@@ -903,7 +959,7 @@ def run_build(
         gate = _INFLIGHT.setdefault(revision_id, _Inflight())
         gate.waiters += 1
     try:
-        with gate.lock:
+        with _taken(gate.lock):
             if gate.run_id is not None and gate.overrides == (overrides or {}):
                 done = conn.execute(
                     "SELECT * FROM build_runs WHERE id = ?", (gate.run_id,)
@@ -965,8 +1021,11 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline):
             overrides,
             profile,
             remaining,
+            row["current_revision_id"],
         )
 
+    if conn.execute("SELECT 1 FROM part_revisions WHERE id = ?", (row["current_revision_id"],)).fetchone() is None:
+        raise ValueError(f"{row['name']} was deleted while it built")
     run_id = db.new_id()
     with conn:
         conn.execute(
