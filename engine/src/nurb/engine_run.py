@@ -182,37 +182,40 @@ def _build_in_process(
     result["glb_bytes"] = glb
     result["stats"] = stats
 
-    try:
-        found = checks.run(shape, ctx)
-        rows = probe.finding_faces(shape, ctx, found) if found else []
-        if any(row is not None for row in rows):
-            shape.mesh(tolerance)  # checks.run destroys the GLB's tessellation
-        result["findings"] = [
-            {
-                "rule": f.rule,
-                "label": f.label,
-                "severity": f.severity,
-                "message": f.said,
-                "where": list(f.where) if f.where else None,
-                "face": [round(v, 2) for v in builder.face_triangles(row["face"])] if row is not None else None,
-            }
-            for f, row in zip(found, rows)
-        ]
+    # The rules and the measurements that pin their findings ask the same spans of the
+    # same faces, so they share one memo for this unchanged shape.
+    with checks.shared_spans():
         try:
-            result["inspect"] = probe.report(part_name, shape, ctx, found, limit=12)
-        except Exception as exc:  # a measuring failure must not hide the build
-            result["inspect"] = [f"  inspect failed: {type(exc).__name__}: {exc}"]
-    except Exception as exc:
-        result["findings"] = [
-            {
-                "rule": "check",
-                "label": "the check itself failed",
-                "severity": checks.FAIL,
-                "message": f"{type(exc).__name__}: {exc}",
-                "where": None,
-                "face": None,
-            }
-        ]
+            found = checks.run(shape, ctx)
+            rows = probe.finding_faces(shape, ctx, found) if found else []
+            if any(row is not None for row in rows):
+                shape.mesh(tolerance)  # checks.run destroys the GLB's tessellation
+            result["findings"] = [
+                {
+                    "rule": f.rule,
+                    "label": f.label,
+                    "severity": f.severity,
+                    "message": f.said,
+                    "where": list(f.where) if f.where else None,
+                    "face": [round(v, 2) for v in builder.face_triangles(row["face"])] if row is not None else None,
+                }
+                for f, row in zip(found, rows)
+            ]
+            try:
+                result["inspect"] = probe.report(part_name, shape, ctx, found, limit=12)
+            except Exception as exc:  # a measuring failure must not hide the build
+                result["inspect"] = [f"  inspect failed: {type(exc).__name__}: {exc}"]
+        except Exception as exc:
+            result["findings"] = [
+                {
+                    "rule": "check",
+                    "label": "the check itself failed",
+                    "severity": checks.FAIL,
+                    "message": f"{type(exc).__name__}: {exc}",
+                    "where": None,
+                    "face": None,
+                }
+            ]
     if card_error:
         result["findings"].insert(
             0,
