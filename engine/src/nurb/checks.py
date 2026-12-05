@@ -47,7 +47,9 @@ LABELS = {
     "text": "lettering",
     "object": "cuts into it",
     "in_place": "pieces fuse",
-    "motion": "jams",
+    # Covers both of the sweep's findings: a pose where the motion stops, and a pass
+    # with less than the moving gap to spare.
+    "motion": "jams or rubs",
 }
 
 
@@ -169,7 +171,8 @@ def _run(shape, ctx=None, only=None, stop=None):
     if scene is not None:
         from .assembly import sweep
 
-        return sweep(scene, stop)
+        # Sorted like every other part's findings: a jam reads before a pass that rubs.
+        return sorted(sweep(scene, stop), key=lambda f: (f.severity != FAIL, f.rule))
     ctx = ctx or Context()
     teeth = getattr(shape, "_nurb_teeth", None)
     if teeth:
