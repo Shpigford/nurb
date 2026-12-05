@@ -18,7 +18,7 @@ import {
 import type { BufferGeometry, Material, Object3D } from "three"
 import { OrbitControls } from "three/addons/controls/OrbitControls.js"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
-import type { Finding } from "../types"
+import type { Finding, SharpEdge } from "../types"
 import { duration, ease } from "../motion/tokens"
 import {
   HIGHLIGHT_OPACITY,
@@ -28,6 +28,7 @@ import {
   createLights,
   disposeGroup,
   frameCamera,
+  sharpEdgeMark,
   glowMesh,
   glowOutline,
   palette,
@@ -71,6 +72,8 @@ export interface ViewerIslandProps {
   findings?: Finding[]
   /** Index into `findings` of the one to emphasize. */
   highlight?: number | null
+  /** Edges polish() left sharp, drawn as lines with a dot at each midpoint. */
+  sharpEdges?: SharpEdge[] | null
   /** Called when the user clicks a finding's glow (index) or empty space (null). */
   onHighlight?: (index: number | null) => void
   /** While set, a click on the part reports that spot instead, in the part's own mm. */
@@ -515,7 +518,7 @@ function applySection(h: Holder, section: Section | null | undefined) {
   h.render()
 }
 
-function rebuildMarks(h: Holder, findings: Finding[], highlight: number | null | undefined) {
+function rebuildMarks(h: Holder, findings: Finding[], highlight: number | null | undefined, sharp: SharpEdge[] | null | undefined) {
   for (const child of h.marks.children) disposeGroup(child)
   h.marks.clear()
   h.glows = []
@@ -546,6 +549,11 @@ function rebuildMarks(h: Holder, findings: Finding[], highlight: number | null |
     )
     h.marks.add(pin)
   })
+  for (const edge of sharp ?? []) {
+    const mark = sharpEdgeMark(edge.line, edge.at, scale, h.plane, palette)
+    mark.position.copy(shift)
+    h.marks.add(mark)
+  }
   h.render()
 }
 
@@ -555,7 +563,7 @@ function showScenery(group: Group | null, shown: boolean) {
 }
 
 export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
-  const { glbUrl, targetUrl, targetOffset, findings, highlight, bed, up, section, camera, settleKey, purge, className } = props
+  const { glbUrl, targetUrl, targetOffset, findings, highlight, sharpEdges, bed, up, section, camera, settleKey, purge, className } = props
   const [gridfinity, setGridfinity] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const holderRef = useRef<Holder | null>(null)
@@ -791,7 +799,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       drop()
       syncPlate(h, latest.current.bed)
       clearWriters(h)
-      rebuildMarks(h, [], null)
+      rebuildMarks(h, [], null, null)
       applySection(h, latest.current.section)
       return
     }
@@ -810,7 +818,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           drop()
           disposeGroup(part)
           clearWriters(h)
-          rebuildMarks(h, [], null)
+          rebuildMarks(h, [], null, null)
           applySection(h, latest.current.section)
           return
         }
@@ -828,7 +836,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         appliedCamera.current = latest.current.camera ?? null
         attachWriters(h)
         applySection(h, latest.current.section)
-        rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight)
+        rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight, latest.current.sharpEdges)
         if (previous && reducedMotion()) {
           h.root.remove(previous)
           disposeGroup(previous)
@@ -907,8 +915,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   useEffect(() => {
     const h = holderRef.current
     if (!h || h.loaded !== h.generation) return // the load's own pass draws them on the new part
-    rebuildMarks(h, findings ?? [], highlight)
-  }, [findings, highlight])
+    rebuildMarks(h, findings ?? [], highlight, sharpEdges)
+  }, [findings, highlight, sharpEdges])
 
   useEffect(() => {
     const h = holderRef.current
@@ -974,7 +982,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       settle(h, latest.current.camera)
       syncPlate(h, latest.current.bed)
       applySection(h, latest.current.section)
-      rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight)
+      rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight, latest.current.sharpEdges)
     }
     h.render()
   }, [upKey])

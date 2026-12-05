@@ -268,6 +268,7 @@ Specific to OCCT, and measured on real parts rather than reasoned about.
 - **A batch chamfer failure is not a bad edge.** Every edge in a failing set chamfers
   fine on its own, so testing them one at a time reports that nothing is wrong. Bisect
   the set pairwise instead. "Try a smaller length" would never have found the rule above.
+- **`polish` already did that bisecting, and the build says what it dropped.** `stats.polish` is the count asked for and the count that landed, and the inspect report lists the midpoint of every edge left sharp, longest first. Read those before bisecting anything by hand: the sharp edges are the ones short of room, and the rule above says how much room they need.
 - **The second way a chamfer dies, where bisecting does not help**, is an edge whose end
   lands on a vertex with four faces around it and only three edges between them. Two of
   those faces touch at a point without sharing an edge, and OCCT has no cap for that

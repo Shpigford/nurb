@@ -1,6 +1,6 @@
 import { JSX, ReactNode } from 'react';
 import { Object3D } from 'three';
-import { Finding } from '../types';
+import { Finding, SharpEdge } from '../types';
 export type Vec3 = [number, number, number];
 export interface CameraState {
     position: Vec3;
@@ -27,6 +27,8 @@ export interface ViewerIslandProps {
     findings?: Finding[];
     /** Index into `findings` of the one to emphasize. */
     highlight?: number | null;
+    /** Edges polish() left sharp, drawn as lines with a dot at each midpoint. */
+    sharpEdges?: SharpEdge[] | null;
     /** Called when the user clicks a finding's glow (index) or empty space (null). */
     onHighlight?: (index: number | null) => void;
     /** While set, a click on the part reports that spot instead, in the part's own mm. */

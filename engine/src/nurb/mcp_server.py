@@ -295,6 +295,16 @@ def _render_link(project_id, name):
     )
 
 
+def _agent_stats(stats):
+    """Build stats without the dropped edges' paths, which only the viewer draws: the
+    agent gets the counts here and each midpoint in inspect."""
+    polished = stats.get("polish")
+    if not polished:
+        return stats
+    trimmed = {"asked": polished["asked"], "kept": polished["kept"]}
+    return {**stats, "polish": trimmed}
+
+
 def _build(conn, project_id, part_row, base_url, deadline):
     """Build one part and shape the run into what the model reads back."""
     run_id, result = engine_run.run_build(conn, part_row["id"], deadline=deadline)
@@ -305,7 +315,7 @@ def _build(conn, project_id, part_row, base_url, deadline):
         "passed": status == "ok" and not any(f["severity"] == "fail" for f in findings),
         "error": result.get("traceback") or result["error"],
         "findings": findings,
-        "stats": result["stats"],
+        "stats": _agent_stats(result["stats"]),
         "inspect": "\n".join(result["inspect"]) if result["inspect"] else None,
         "total_findings": len(findings),
     }
@@ -1499,7 +1509,7 @@ def read_findings(conn, args, base_url):
         "status": run["status"],
         "error": run["error"],
         "findings": page,
-        "stats": json.loads(run["stats"]),
+        "stats": _agent_stats(json.loads(run["stats"])),
         "inspect": "\n".join(inspect) if inspect and offset == 0 else None,
         "offset": offset,
         "total_findings": len(findings),

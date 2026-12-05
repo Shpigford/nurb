@@ -5,6 +5,7 @@ import {
   EmptyProject,
   ExportMenu,
   FindingsList,
+  SharpEdges,
   FloatingHeader,
   HeaderDivider,
   HeaderIcons,
@@ -29,6 +30,7 @@ import {
   type Param,
   type Params,
   type PinnedParam,
+  type SharpEdge,
   type ViewerAnchor,
 } from "@nurb/ui"
 import DesignWait from "./DesignWait"
@@ -276,6 +278,7 @@ export default function PartView({
   const [markersHidden, setMarkersHidden] = useHidden(MARKERS_HIDDEN_KEY)
   const [sceneryHidden, setSceneryHidden] = useHidden(SCENERY_HIDDEN_KEY)
   const [highlight, setHighlight] = useState<number | null>(null)
+  const [sharpShown, setSharpShown] = useState(false)
   // A refused rename or label move says why for a few seconds, then gets out of the way.
   const [stageError, setStageError] = useState<string | null>(null)
   useEffect(() => {
@@ -394,6 +397,8 @@ export default function PartView({
   const verdict = verdictOf(shownBuild)
   const glbUrl = shownBuild?.glb_url ?? null
   const findings = shownBuild?.findings ?? []
+  // What polish() kept, from the same run as the findings, so it goes when that run does.
+  const polished = shownBuild?.stats?.polish as { asked: number; kept: number; sharp: SharpEdge[] } | undefined
   const failedBuild = !viewing && build?.status === "error"
   // Described and not written yet: the person's words are all there is.
   const noDesign = part != null && part.source == null
@@ -439,6 +444,7 @@ export default function PartView({
     }
     setCamera(loadCamera(part.id, projectId, part.name))
     setHighlight(null)
+    setSharpShown(false)
   }, [part?.id])
 
   // A part carries the overrides its newest run was built at, so the sliders open
@@ -985,6 +991,7 @@ export default function PartView({
             // A finding picked in the checks panel still shows its marker while the rest are hidden.
             findings={!markersHidden ? findings : highlight != null && findings[highlight] ? [findings[highlight]] : []}
             highlight={markersHidden && highlight != null ? 0 : highlight}
+            sharpEdges={sharpShown ? polished?.sharp : null}
             // With one marker shown, its index in the viewer is 0, not its index in the checks.
             onHighlight={markersHidden ? (index) => index == null && setHighlight(null) : setHighlight}
             onPick={pointing || labelling ? onPick : null}
@@ -1194,6 +1201,15 @@ export default function PartView({
                   highlight={highlight}
                   onHighlight={setHighlight}
                 />
+                {polished ? (
+                  <SharpEdges
+                    asked={polished.asked}
+                    kept={polished.kept}
+                    placed={polished.sharp.length}
+                    shown={sharpShown}
+                    onToggle={() => setSharpShown((v) => !v)}
+                  />
+                ) : null}
               </RailDisclosure>
 
               {/* Hidden, not unmounted: the row prices the current run when it mounts,
