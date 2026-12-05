@@ -1860,6 +1860,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 db.edit_card(conn, part["id"], lambda card: variants.delete(card, request.path_params["name"]))
             except ValueError as exc:
                 raise _Refused(400, str(exc)) from None
+            plate.forget(conn, part, request.path_params["name"])
             return {"ok": True}
 
         return await acted(work)
@@ -2479,8 +2480,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return JSONResponse(await plate_layout(request.path_params["project_id"]))
 
     async def project_plate_set(request):
-        """Change how many of a part go on the plate, leave one off, or split the set
-        across plates. Answers with the plate laid out again."""
+        """Change how many of a row go on the plate (a part at its defaults or at one
+        variant), leave one off, add or remove a variant's row, or split the set across
+        plates. Answers with the plate laid out again."""
         sent = await body_of(request)
         project_id = request.path_params["project_id"]
         await query(lambda conn: plate.change(conn, project_id, sent.get("parts"), sent.get("split")))

@@ -840,7 +840,7 @@
  {
   "name": "read_plate",
   "title": "Read the print plate",
-  "description": "Read the project's print plate: how many of each part go on it, which are left off and which variant each prints at, the printer's bed, and how the set lays out, plate by plate, with any piece that sits past the bed's edge. The person sets the plate up in the app too, so read it before changing it. A part bigger than the bed, or one that does not build, is named with the reason. Laying out builds each part the first time, so on a large project the layout can still be working when this answers; read it again shortly.",
+  "description": "Read the project's print plate: how many of each part go on it and which are left off, with a row for each variant a part prints at besides its defaults, the printer's bed, and how the set lays out, plate by plate, with any piece that sits past the bed's edge. The person sets the plate up in the app too, so read it before changing it. A part bigger than the bed, or one that does not build, is named with the reason. Laying out builds each part the first time, so on a large project the layout can still be working when this answers; read it again shortly.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -862,7 +862,7 @@
  {
   "name": "set_plate",
   "title": "Set up the print plate",
-  "description": "Set how many of each part go on the project's print plate, leave a part off or put it back on, print a part at one of its variants, and choose whether a set too big for one plate is split across several. Name only the parts to change; the rest keep what they have (a part never set goes on once). Answers with the plate laid out, as read_plate does. When pieces sit past the bed's edge, ask the person whether to split onto more plates or print fewer before doing either. In the app the person exports the plates or opens them in their slicer.",
+  "description": "Set how many of each part go on the project's print plate, leave a part off or put it back on, put a part on at one or more of its variants beside its defaults (three sizes of a stand, each with its own count), and choose whether a set too big for one plate is split across several. A part and a variant name one row; name only the rows to change and the rest keep what they have (a part's defaults go on once until set, and a variant goes on once it is named here). Answers with the plate laid out, as read_plate does. When pieces sit past the bed's edge, ask the person whether to split onto more plates or print fewer before doing either. In the app the person exports the plates or opens them in their slicer.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -876,7 +876,7 @@
     },
     "parts": {
      "type": "array",
-     "description": "The parts to change.",
+     "description": "The rows to change: a part, at its defaults or at one variant.",
      "items": {
       "type": "object",
       "additionalProperties": false,
@@ -893,18 +893,22 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 999,
-        "description": "How many go on the plate."
+        "description": "How many of this row go on the plate."
        },
        "on": {
         "type": "boolean",
-        "description": "false leaves the part off and keeps its count for when it goes back on."
+        "description": "false leaves the row off and keeps its count for when it goes back on."
        },
        "variant": {
         "type": [
          "string",
          "null"
         ],
-        "description": "Print the part at this variant, by its name from list_variants. null or an empty string prints it at its defaults."
+        "description": "The variant this row prints at, by its name from list_variants. Leave it out, or null or an empty string, for the part at its defaults. A variant not on the plate yet goes on with this call, once unless count says otherwise."
+       },
+       "remove": {
+        "type": "boolean",
+        "description": "true takes this variant's row off the plate. A part's defaults always keep their row: set count to 0 or on to false instead."
        }
       }
      }

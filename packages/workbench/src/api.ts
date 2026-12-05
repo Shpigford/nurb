@@ -171,7 +171,7 @@ export interface Project {
   printers: string[]
   spec: Spec | null
   measurements: ProjectMeasurement[]
-  /** How many of each part go on the print plate, by part id, and whether it is split. */
+  /** How many of each plate row go on the print plate, by row key, and whether it is split. */
   plate?: { parts: Record<string, { count?: number; on?: boolean }>; split: boolean }
   parts: Part[]
   /** The family's shared files (system.py and the like) and the parts that import each. */
@@ -389,15 +389,18 @@ export async function exportPart(
   return { blob: await res.blob(), note: res.headers.get("X-Nurb-Print-Settings") }
 }
 
-/** One part on a folder's print plate, and what the person chose for it. */
+/** One row on a folder's print plate: a part at its defaults or at one variant, and
+ * what the person chose for it. A part with several variants on can have several rows. */
 export interface PlateItem {
+  /** The row's key in the plate's settings: the part id, or the part id, "/" and the variant. */
+  key: string
   part_id: string
   name: string
   count: number
   on: boolean
-  /** The variant it prints at, or null for its defaults. */
+  /** The variant this row prints at, or null for the part's defaults. */
   variant: string | null
-  /** The variants it has to choose from. */
+  /** Every variant the part has, on the plate or not. */
   variants: string[]
   /** How many pieces one of it prints as: an assembly is its parts. Null until it builds. */
   pieces: number | null
@@ -431,10 +434,12 @@ export function fetchPlate(projectId: string): Promise<PlateLayout> {
   return get(projectUrl(projectId, "plate"))
 }
 
-/** Change counts, what is left off, or the split, and get the plate laid out again. */
+/** Change counts, what is left off, or the split, and get the plate laid out again.
+ * `parts` is by row key; a key for a variant not on the plate adds its row, and null
+ * takes a variant's row off. */
 export function setPlate(
   projectId: string,
-  change: { parts?: Record<string, { count?: number; on?: boolean; variant?: string | null }>; split?: boolean }
+  change: { parts?: Record<string, { count?: number; on?: boolean } | null>; split?: boolean }
 ): Promise<PlateLayout> {
   return post(projectUrl(projectId, "plate"), change)
 }

@@ -349,7 +349,7 @@ sliver = 6
 
 ### Variants
 
-A version of a part that is the same function at different numbers is a variant, not a new part: a 0.4 and a 0.6 nozzle version, PETG and ASA versions, three sizes of a stand. Save it with `save_variant`, and read the part's variants with `list_variants`. The person picks a variant beside the sliders, saves their own there, and can put a part on the print plate at one (`set_plate` takes `variant` per part). A copy of the part per version drifts apart the first time one of them is fixed.
+A version of a part that is the same function at different numbers is a variant, not a new part: a 0.4 and a 0.6 nozzle version, PETG and ASA versions, three sizes of a stand. Save it with `save_variant`, and read the part's variants with `list_variants`. The person picks a variant beside the sliders, saves their own there, and can put a part on the print plate at several of them at once, each with its own count (`set_plate` takes a `variant` per row). A copy of the part per version drifts apart the first time one of them is fixed.
 
 A variant holds every slider value, so changing the part's defaults later leaves each variant as it was saved. A parameter added later reads its default in every variant; one removed is dropped from them. When a fix belongs in every version, change the geometry in the source, not the numbers in each variant.
 
@@ -504,7 +504,7 @@ on an assembled scene reports confident nonsense.
 
 ## Print plate
 
-A project has a print plate: its parts, as many of each as the person wants, laid out in rows on their printer's bed. The person sets it up in the app, and you can with `set_plate`; `read_plate` says what is on it now. Name only the parts to change, by part name, and an assembly by its own name: it prints as its pieces.
+A project has a print plate: its parts, as many of each as the person wants, laid out in rows on their printer's bed. The person sets it up in the app, and you can with `set_plate`; `read_plate` says what is on it now. Name only the parts to change, by part name, and an assembly by its own name: it prints as its pieces. A part can go on more than once at different variants, three sizes of one stand on one plate: each variant is its own row with its own count, named by `part_name` and `variant`, and `remove` takes a variant's row off again.
 
 When pieces sit past the bed's edge, the answer says how many plates splitting would take. That choice is the person's, so ask whether to split onto more plates or print fewer, and change nothing until they say. A part bigger than the bed stays off whatever you do; say so rather than trying to fit it. The person exports the plates or opens them in their slicer from the app, which can pack them tighter than the rows do, so the plate count is the most it will take.
 
