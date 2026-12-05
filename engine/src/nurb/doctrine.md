@@ -481,12 +481,7 @@ collision at a pose that was actually clear. The sweep refuses any intersection 
 is not a subset of its inputs and names the solid to fix, but the fix is to model the
 obstacle as something with honest volume in the first place.
 
-**Tangent is clear, and clear is not clearance.** Collision is intersection volume, so
-two faces that kiss at zero volume pass, the closed door resting on its stop included.
-In plastic a zero-clearance pass is already a bind. The declared range should carry
-the same honesty about clearance that a tongue's `fit` carries about width. The fits
-table puts numbers to that honesty: 0.3mm is the least a moving pair carries through
-its whole travel, and 0.5mm is what never binds.
+**Tangent is not a jam, and it is not clearance either.** A jam is intersection volume, so two faces that kiss at zero volume never stop the sweep, the closed door resting on its stop included. In plastic a zero-clearance pass is already a bind, so the sweep also measures the distance between the moving part and everything it passes, and holds it to the fits table: 0.3mm is the least a moving pair carries through its whole travel, and 0.5mm is what never binds. A pass that comes closer than 0.3mm somewhere along the travel and opens up again on both sides is a `motion` warning naming the stretch where the gap is lost, the closest pose, the gap measured on the exact faces and the spot: it will rub or catch once printed, so widen the gap there or move what it passes. The whole travel is read, so the warning is the same wherever the slider sits. A pair that is near at every pose is the joint itself and is not judged by the motion (a knuckle on its own hinge line, teeth in mesh), and neither is a stretch that runs into either end of the travel, which is the stop: the door resting on it, or the approach to a jam the sweep already reports.
 
 **The stop the sweep finds can be the detent the design wants.** The door that
 motivated all of this rests open at 240 degrees against the back of its own mount,

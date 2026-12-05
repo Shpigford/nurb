@@ -28,9 +28,15 @@ else, and the finding reports the angle where it jams and the coordinates of the
 contact. The printability rules still run where they belong, on the individual parts.
 
 Collision is measured as intersection volume, so two faces that merely kiss at zero
-volume are reported clear; in plastic a zero-clearance pass is already a bind, and the
-declared range should carry the same honesty about clearance that a tongue's `fit`
-carries about width.
+volume are not a jam. They are not clear either: in plastic a zero-clearance pass is
+already a bind. So the sweep also measures the distance between every pair it walks,
+and a pair that comes closer than the fits table's moving gap somewhere along the
+travel, with clear poses on both sides of that stretch, is a warning: it will rub or
+catch once printed. The whole travel is read, not just the part ahead of the slider,
+so the answer is the same wherever the slider sits. A pair near at every pose is the
+joint itself (a knuckle on its hinge line, teeth in mesh) and is judged by the fit,
+not the motion, and a stretch that runs into either end of the travel is the stop
+that ends it: a door resting on it, or the approach to a jam the sweep already reports.
 """
 
 import copy
@@ -39,6 +45,7 @@ import pathlib
 import sys
 from dataclasses import dataclass, field
 
+from .inplace import MOVING
 from .registry import PartDef, declared, param_docs, parameter_controls
 
 # Findings come from checks.py's vocabulary so an assembly's report reads exactly like
@@ -474,14 +481,164 @@ def _inside(bb, outer, slack=0.5):
     )
 
 
-def _apart(a, b):
+def _apart(a, b, by=0.0):
+    """True when two boxes are more than `by` apart along some axis.
+
+    Boxes that far apart hold solids at least that far apart, so neither a boolean nor
+    a distance between them can tell the sweep anything it does not already know.
+    """
     return (
-        a.max.X < b.min.X
-        or b.max.X < a.min.X
-        or a.max.Y < b.min.Y
-        or b.max.Y < a.min.Y
-        or a.max.Z < b.min.Z
-        or b.max.Z < a.min.Z
+        a.max.X + by < b.min.X
+        or b.max.X + by < a.min.X
+        or a.max.Y + by < b.min.Y
+        or b.max.Y + by < a.min.Y
+        or a.max.Z + by < b.min.Z
+        or b.max.Z + by < a.min.Z
+    )
+
+
+@dataclass
+class _Box:
+    min: object  # build123d Vector
+    max: object
+
+
+def _reach(h):
+    """A box that holds the hinged solid at every angle it can take.
+
+    The solid stays within the cylinder about its axis that its own box's farthest
+    corner sweeps, and between the planes square to the axis through its nearest and
+    farthest corners: distance from a line is convex, so no point of the box lies
+    farther out than a corner. The box of that cylinder is what a fixed part has to
+    come near before any pose is worth testing against it, so a part outside it is
+    dropped once for the whole sweep instead of once per pose.
+    """
+    import math
+
+    from build123d import Vector
+
+    bb = h.solid.bounding_box()
+    origin = Vector(h.axis.position)
+    u = Vector(h.axis.direction).normalized()
+    corners = [
+        Vector(x, y, z) - origin
+        for x in (bb.min.X, bb.max.X)
+        for y in (bb.min.Y, bb.max.Y)
+        for z in (bb.min.Z, bb.max.Z)
+    ]
+    along = [c.dot(u) for c in corners]
+    radius = max((c - u * c.dot(u)).length for c in corners)
+    ends = [origin + u * min(along), origin + u * max(along)]
+    pad = [radius * math.sqrt(max(0.0, 1.0 - k * k)) for k in (u.X, u.Y, u.Z)]
+    lo = [min(e.X for e in ends), min(e.Y for e in ends), min(e.Z for e in ends)]
+    hi = [max(e.X for e in ends), max(e.Y for e in ends), max(e.Z for e in ends)]
+    return _Box(
+        Vector(*(v - p for v, p in zip(lo, pad))),
+        Vector(*(v + p for v, p in zip(hi, pad))),
+    )
+
+
+def _nears(pairs, place, meshes, within):
+    """The `pairs` closer than `within` mm at one pose, as {pair: gap}.
+
+    `place(i)` is solid i where this pose puts it. Measured between the meshes, good to
+    their hundredth of a millimetre: the walk asks at every pose and at every step of
+    a bisection, and the exact distance between two helical gears costs a second where
+    the meshes answer in milliseconds. The one pose a finding reports is measured
+    again on the exact faces, in _graze_finding.
+    """
+    out = {}
+    for i, j in pairs:
+        a, b = meshes(place(i)), meshes(place(j))
+        ba, bb = a.bounding_box(), b.bounding_box()
+        if any(ba[k + 3] + within < bb[k] or bb[k + 3] + within < ba[k] for k in range(3)):
+            continue
+        gap = a.min_gap(b, within + _MESH_TOLERANCE)
+        if gap < within:
+            out[(i, j)] = gap
+    return out
+
+
+@dataclass
+class _Graze:
+    """A pass closer than the moving gap, with clear poses on both sides of it."""
+
+    pair: tuple  # indices of the two solids
+    lo: float  # the gap is lost after this pose and found again before `hi`, both bisected
+    hi: float
+    at: float  # the walked pose where the pair came closest
+
+
+def _grazes(walk, near_at, resolution, stop=None):
+    """Each pair's closest pass that the motion enters and leaves again.
+
+    `walk` is [(pose, {pair: gap})] over the whole travel the joint reaches, in pose
+    order, so the answer does not depend on where the slider happens to sit. A pair
+    near at every pose is the joint itself (a knuckle on its hinge line, teeth in mesh),
+    and a run that reaches either end of the walk is the stop that ends the travel (a
+    door resting on it, or the approach to a jam, which the jam already reports), so
+    only a run with clear poses on both sides of it counts. `near_at(pose, pairs)`
+    answers like one entry of the walk and is what bisects each edge of the run.
+    """
+
+    def edge(clear, near, pair):
+        while abs(near - clear) > resolution:
+            if stop and stop():
+                raise Interrupted
+            mid = (clear + near) / 2
+            if pair in near_at(mid, [pair]):
+                near = mid
+            else:
+                clear = mid
+        return near
+
+    found = []
+    for pair in sorted({p for _, n in walk for p in n}):
+        flags = [pair in n for _, n in walk]
+        best = None  # (first, last, pose, gap) of the closest bounded run
+        k = 0
+        while k < len(flags):
+            if not flags[k]:
+                k += 1
+                continue
+            last = k
+            while last + 1 < len(flags) and flags[last + 1]:
+                last += 1
+            if k > 0 and last < len(flags) - 1:
+                pose, gap = min(((walk[m][0], walk[m][1][pair]) for m in range(k, last + 1)), key=lambda s: s[1])
+                if best is None or gap < best[3]:
+                    best = (k, last, pose, gap)
+            k = last + 1
+        if best is not None:
+            first, last, pose, _ = best
+            a = edge(walk[first - 1][0], walk[first][0], pair)
+            b = edge(walk[last + 1][0], walk[last][0], pair)
+            found.append(_Graze(pair, min(a, b), max(a, b), pose))
+    return found
+
+
+def _graze_finding(g, solids, names, unit, pose):
+    """A pass that rubs, in checks.py's vocabulary, measured on the exact faces.
+
+    `solids` are where the closest walked pose put them and `names` what to call each.
+    The meshes are good to a hundredth, so a pass they put just under the gap can
+    measure just over it on the exact faces, and then it is not a graze: None.
+    """
+    from .checks import WARN, Finding
+
+    i, j = g.pair
+    a, b = names[i], names[j]
+    gap, p, q = solids[i].distance_to_with_closest_points(solids[j])
+    if gap >= MOVING:
+        return None
+    return Finding(
+        RULE,
+        WARN,
+        f"{a} passes {gap:.2f}mm from {b} at {pose}{g.at:.1f}{unit}, under the {MOVING:g}mm "
+        f"a moving pair needs from {pose}{g.lo:.1f} to {g.hi:.1f}{unit}",
+        plain=f"{a} brushes past {b} with only {gap:.1f}mm to spare, so once printed it will likely rub or catch there",
+        value=g.at,
+        where=tuple(round(v, 2) for v in ((p.X + q.X) / 2, (p.Y + q.Y) / 2, (p.Z + q.Z) / 2)),
     )
 
 
@@ -523,16 +680,20 @@ def _hits(moved, others):
     return worst, where
 
 
-def _limit(h, others, direction, stop=None):
+def _limit(h, others, direction, stop=None, near=None):
     """The last clear angle sweeping from the pose toward one end of the range.
 
     Coarse steps find the first collision, bisection then pins the boundary to under
     a tenth of a degree. Angles are absolute joint angles, not offsets from the pose.
+
+    With `near(t)`, each clear pose is measured too, and the walk comes back as the
+    third value, [(angle, {pair: gap})] in walk order, for _grazes.
     """
     end = h.hi if direction > 0 else h.lo
     span = abs(end - h.at)
+    walk = []
     if span < 1e-9:
-        return end, None
+        return end, None, walk
     clear, hit, contact = h.at, None, None
     steps = int(span // h.step) + 1
     for i in range(1, steps + 1):
@@ -545,8 +706,10 @@ def _limit(h, others, direction, stop=None):
             hit, contact = t, where
             break
         clear = t
+        if near:
+            walk.append((t, near(t)))
     if hit is None:
-        return end, None
+        return end, None, walk
     while abs(hit - clear) > 0.1:
         if stop and stop():
             raise Interrupted
@@ -557,7 +720,7 @@ def _limit(h, others, direction, stop=None):
             hit, contact = mid, where
         else:
             clear = mid
-    return clear, contact
+    return clear, contact, walk
 
 
 def sweep(scene, stop=None):
@@ -572,12 +735,17 @@ def sweep(scene, stop=None):
     from .checks import FAIL, Finding
 
     found = drive_sweep(scene.drive, stop) if scene.drive else []
+    meshes = _Meshes()
     for h in scene.hinges:
         others = (
             scene.statics
             + scene.obstacles
             + [o.solid for o in scene.hinges if o is not h]
         )
+        # Whatever stays clear of everywhere the hinged solid can reach, grown by the
+        # moving gap, can neither jam it nor rub it, at any pose.
+        reach = _reach(h)
+        others = [o for o in others if not _apart(reach, o.bounding_box(), MOVING)]
         if not others:
             continue
         vol, where = _hits(h.solid, others)
@@ -593,8 +761,21 @@ def sweep(scene, stop=None):
                 )
             )
             continue
-        for direction, end in ((+1, h.hi), (-1, h.lo)):
-            reached, contact = _limit(h, others, direction, stop)
+        # Solid 0 is the hinged one where angle t puts it, the rest stand still.
+        names = [h.name, *(getattr(o, "label", "") or "a fixed part" for o in others)]
+        pairs = [(0, k) for k in range(1, len(names))]
+
+        def placed(t, h=h, others=others):
+            return [h.solid.rotate(h.axis, t - h.at) if t != h.at else h.solid, *others]
+
+        def near_at(t, which, placed=placed):
+            return _nears(which, placed(t).__getitem__, meshes, MOVING)
+
+        walks = {}
+        for direction in (+1, -1):
+            reached, contact, walks[direction] = _limit(
+                h, others, direction, stop, lambda t, near_at=near_at, pairs=pairs: near_at(t, pairs)
+            )
             if contact is None:
                 continue
             found.append(
@@ -607,6 +788,11 @@ def sweep(scene, stop=None):
                     where=contact[:3],
                 )
             )
+        walk = [*reversed(walks[-1]), (h.at, near_at(h.at, pairs)), *walks[+1]]
+        for g in _grazes(walk, near_at, 0.1, stop):
+            graze = _graze_finding(g, placed(g.at), names, " deg", "")
+            if graze is not None:
+                found.append(graze)
     return found
 
 
@@ -725,23 +911,45 @@ def _drive_hits(solids, pairs, meshes):
     return worst
 
 
-def _drive_limit(d, pairs, meshes, direction, stop):
-    """The last clear value walking from the declared pose toward one end."""
+def _swept_boxes(poses, meshes):
+    """Each solid's box over every walked pose: the room it needs for the whole drive."""
+    out = None
+    for solids in poses:
+        boxes = [meshes(s).bounding_box() for s in solids]
+        if out is None:
+            out = [list(b) for b in boxes]
+            continue
+        for o, b in zip(out, boxes):
+            o[:3] = [min(u, v) for u, v in zip(o[:3], b[:3])]
+            o[3:] = [max(u, v) for u, v in zip(o[3:], b[3:])]
+    return out
+
+
+def _drive_limit(d, pairs, meshes, direction, stop, near=None):
+    """The last clear value walking from the declared pose toward one end.
+
+    Returns it with the contact that stopped the walk, or None, and, with
+    `near(solids)`, the walk as [(value, {pair: gap})] in walk order, for _grazes.
+    """
     end = d.hi if direction > 0 else d.lo
     span = abs(end - d.at)
+    walk = []
     clear, hit, contact = d.at, None, None
     steps = int(span // d.step) + (0 if span % d.step < 1e-9 else 1)
     for i in range(1, steps + 1):
         if stop and stop():
             raise Interrupted
         t = d.at + direction * min(i * d.step, span)
-        found = _drive_hits(d.repose(t), pairs, meshes)
+        solids = d.repose(t)
+        found = _drive_hits(solids, pairs, meshes)
         if found:
             hit, contact = t, found
             break
         clear = t
+        if near:
+            walk.append((t, near(solids)))
     if hit is None:
-        return end, None
+        return end, None, walk
     resolution = min(0.1, d.step / 10)
     while abs(hit - clear) > resolution:
         if stop and stop():
@@ -752,7 +960,7 @@ def _drive_limit(d, pairs, meshes, direction, stop):
             hit, contact = mid, found
         else:
             clear = mid
-    return clear, contact
+    return clear, contact, walk
 
 
 def drive_sweep(d, stop=None):
@@ -761,10 +969,22 @@ def drive_sweep(d, stop=None):
 
     values = sorted({min(d.at + i * d.step, d.hi) for i in range(1, int((d.hi - d.at) / d.step) + 2)}
                     | {max(d.at - i * d.step, d.lo) for i in range(1, int((d.at - d.lo) / d.step) + 2)})
-    pairs = _moved_pairs(d.rest, [d.repose(v) for v in values if v != d.at])
+    poses = [d.repose(v) for v in values if v != d.at]
+    pairs = _moved_pairs(d.rest, poses)
     if not pairs:
         return []
     meshes = _Meshes()
+    # A pair whose boxes, each grown over every walked pose, stay more than the moving
+    # gap apart can neither strike nor rub anywhere along the drive, so it is dropped
+    # once here instead of being boxed again at every pose and every bisection.
+    room = _swept_boxes([d.rest, *poses], meshes)
+    pairs = [
+        (i, j)
+        for i, j in pairs
+        if not any(room[i][k + 3] + MOVING < room[j][k] or room[j][k + 3] + MOVING < room[i][k] for k in range(3))
+    ]
+    if not pairs:
+        return []
     found = _drive_hits(d.rest, pairs, meshes)
     if found:
         _, where, a, b = found
@@ -778,9 +998,15 @@ def drive_sweep(d, stop=None):
                 where=where,
             )
         ]
-    out = []
+    def near(solids):
+        return _nears(pairs, solids.__getitem__, meshes, MOVING)
+
+    def near_at(t, which):
+        return _nears(which, d.repose(t).__getitem__, meshes, MOVING)
+
+    out, walks = [], {}
     for direction in (+1, -1):
-        reached, contact = _drive_limit(d, pairs, meshes, direction, stop)
+        reached, contact, walks[direction] = _drive_limit(d, pairs, meshes, direction, stop, near)
         if contact is None:
             continue
         _, where, a, b = contact
@@ -794,4 +1020,10 @@ def drive_sweep(d, stop=None):
                 where=where,
             )
         )
+    walk = [*reversed(walks[-1]), (d.at, near(d.rest)), *walks[+1]]
+    for g in _grazes(walk, near_at, min(0.1, d.step / 10), stop):
+        solids = d.repose(g.at)
+        graze = _graze_finding(g, solids, [_label(s, i) for i, s in enumerate(solids)], "", f"{d.param} = ")
+        if graze is not None:
+            out.append(graze)
     return out
