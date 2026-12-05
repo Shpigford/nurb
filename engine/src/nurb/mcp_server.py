@@ -1393,7 +1393,10 @@ def edit_part_source(conn, args, base_url, deadline=None):
 
 
 def importers(conn, project_id, module_id):
-    """The project's parts that import a shared file, directly or through another one."""
+    """The project's parts that import a shared file, directly or through another one,
+    then the assemblies that place them."""
+    from . import shared
+
     rows = list(db.parts_of(conn, project_id))
     modules, current = {}, {}
     for row in rows:
@@ -1409,7 +1412,19 @@ def importers(conn, project_id, module_id):
             return False
         return any(dep == module_id or reaches(dep, {*seen, key}) for dep in imports.get(key, ()))
 
-    return [row for row in rows if row["kind"] == "part" and reaches(row["id"], set())]
+    using = [row for row in rows if row["kind"] == "part" and reaches(row["id"], set())]
+    # An assembly imports nothing itself but builds the parts it places, so it reads
+    # whatever they import and has to rebuild after them.
+    names = {row["name"] for row in using}
+    grew = True
+    while grew:
+        grew = False
+        for row in rows:
+            if row["kind"] == "part" and row["name"] not in names and names & set(shared.placed(row["source"])):
+                using.append(row)
+                names.add(row["name"])
+                grew = True
+    return using
 
 
 def _shared(conn, project_id, name):
