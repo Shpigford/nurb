@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { PartCard, SegmentedControl } from "@nurb/ui"
+import AssembleHint from "./AssembleHint"
 import type { Part } from "./api"
 import { partTree } from "./AssemblyStrip"
 import { partCard, priced, printTime, spokenName } from "./cards"
@@ -12,11 +13,13 @@ export default function FolderOverview({
   folder,
   parts,
   onOpen,
+  onAsk,
 }: {
   folder: string
   /** Every part in the project, the ones inside assemblies included. */
   parts: Part[]
   onOpen: (name: string) => void
+  onAsk?: (text: string) => void
 }) {
   // The top level is what gets made: an assembly prints as its parts, so the totals
   // count it once and never its parts again.
@@ -65,19 +68,22 @@ export default function FolderOverview({
           Nothing in {folder} yet. Ask for a part in the conversation and it appears here.
         </p>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">
-          {cards.map(({ part, parent }) => (
-            <PartCard
-              key={part.id}
-              part={partCard(part, {
-                folder: parent ? `In ${spokenName(parent)}` : null,
-                // An assembly at the top stands for everything inside it, nested ones included.
-                pieces: part.assembly ? 0 : parts.filter((p) => p.assembly === part.name).length,
-              })}
-              onOpen={() => onOpen(part.name)}
-            />
-          ))}
-        </div>
+        <>
+          <AssembleHint folder={folder} parts={parts} onAsk={onAsk} />
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">
+            {cards.map(({ part, parent }) => (
+              <PartCard
+                key={part.id}
+                part={partCard(part, {
+                  folder: parent ? `In ${spokenName(parent)}` : null,
+                  // An assembly at the top stands for everything inside it, nested ones included.
+                  pieces: part.assembly ? 0 : parts.filter((p) => p.assembly === part.name).length,
+                })}
+                onOpen={() => onOpen(part.name)}
+              />
+            ))}
+          </div>
+        </>
       )}
     </div>
   )

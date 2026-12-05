@@ -376,14 +376,15 @@ def to_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
 
 def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
     """One GLB. A part is one blob, or one node per filament when it carries text or
-    color; an assembly keeps its movers as named nodes.
+    color; an assembly is one set of those per piece it places.
 
     The scene rides on the compound the same way checks.run reads it: an attribute,
     not an import, so this file stays ignorant of how assemblies work. The node
-    names are the contract with the viewer -- `joint<i>` for each hinged solid in
-    declaration order, `fixed` for everything static, `context` for obstacles, and for
-    a part `part`, `text`, and `color-<rrggbb>-<i>` for a body in its own color --
-    which is what lets a slider pose a joint client-side without a rebuild.
+    names are the contract with every reader: `part`, `text`, and `color-<rrggbb>-<i>`
+    for a body in its own color, `context` for scenery. An assembly's piece adds
+    `@<part>@<i>` to its nodes, the part it is and its place in the scene, which is
+    what lets the viewer open a piece when it is clicked and pull the pieces apart.
+    A piece no use() placed has no part, and stays a piece without one.
     """
     scene = getattr(shape, "_nurb_scene", None)
     split = getattr(shape, "_nurb_pieces", None)
@@ -412,17 +413,19 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
             context = trimesh.util.concatenate([_scenery(s, tolerance, up) for s in shown])
             out.add_geometry(context, node_name="context", geom_name="context")
         return out.export(file_type="glb")
-    from .assembly import NODE
     from .color import placed_bodies
 
-    # A placed part keeps its colors and text, merged per color across the scene: the
-    # viewer reads a node's paint from its name, so one node per color is enough.
+    # A placed part keeps its colors and text, as nodes of its own piece.
     nodes = {}
-    placed = [(NODE.format(i), h.solid) for i, h in enumerate(scene.hinges)]
-    placed += [("fixed", s) for s in scene.statics]
-    for name, solid in placed:
+    placed = [h.solid for h in scene.hinges] + scene.statics
+    # A label names a part only when use() placed that part: anyone can set one by hand.
+    parts = {pathlib.Path(path).stem for path in scene.uses}
+    for i, solid in enumerate(placed):
+        # use() labels with the name it was asked for, which may be spelled with dashes.
+        piece = (getattr(solid, "label", "") or "").replace("-", "_")
+        piece = piece if piece in parts else ""
         for color, body in placed_bodies(solid) or [(None, solid)]:
-            key = name if color is None else node_name(color, 0)
+            key = f"{node_name(color, i)}@{piece}@{i}"
             nodes.setdefault(key, []).append(to_mesh(body, tolerance, up))
     if scene.obstacles:
         nodes["context"] = [to_mesh(s, tolerance, up) for s in scene.obstacles]

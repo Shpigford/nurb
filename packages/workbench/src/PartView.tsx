@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import {
   BuildFailedBanner,
   Button,
@@ -590,6 +590,14 @@ export default function PartView({
   const [pointing, setPointing] = useState(false)
   // Labelling is the same single click, which opens a name field on the spot.
   const [labelling, setLabelling] = useState(false)
+  // An assembly's pieces, as the viewer counts them, and how far they are pulled apart.
+  // Kept for one part: another starts assembled, and its viewer counts again.
+  const [split, setSplit] = useState({ part: "", pieces: 0, apart: 0 })
+  const { pieces, apart } = split.part === part?.id ? split : { pieces: 0, apart: 0 }
+  const onPieces = useCallback(
+    (count: number) => setSplit((was) => ({ part: part?.id ?? "", pieces: count, apart: was.part === part?.id ? was.apart : 0 })),
+    [part?.id]
+  )
   // The label being named or renamed: `was` is its saved name, missing for a new spot.
   const [draft, setDraft] = useState<{ point: [number, number, number]; was?: string } | null>(null)
   // A label waiting for its new spot: label mode, but the click moves it instead of naming one.
@@ -990,6 +998,7 @@ export default function PartView({
               folder={project.name}
               parts={parts}
               onOpen={(name) => onSelectPart?.(name)}
+              onAsk={ask}
             />
           </StageColumn>
         )
@@ -1012,6 +1021,12 @@ export default function PartView({
             // With one marker shown, its index in the viewer is 0, not its index in the checks.
             onHighlight={markersHidden ? (index) => index == null && setHighlight(null) : setHighlight}
             onPick={pointing || labelling ? onPick : null}
+            // A piece is a part of its own, and clicking it opens that part.
+            onPiece={onSelectPart && !viewing ? onSelectPart : null}
+            onPieces={onPieces}
+            // Spots and labels are where the pieces sit assembled, so marking one puts them
+            // back, and a past revision shows assembled, with no slider to pull it apart.
+            explode={pointing || labelling || viewing ? 0 : apart}
             anchors={anchors}
             scenery={!sceneryHidden}
             bed={bedOf(project)}
@@ -1083,6 +1098,25 @@ export default function PartView({
         )}
         {glbUrl ? (
           <div ref={tools} className="absolute right-4 bottom-4 z-10 flex gap-2">
+            {pieces >= 2 && !viewing ? (
+              <label
+                className="flex h-9 items-center gap-2.5 rounded-[3px] border border-line bg-ground px-3 text-ink-soft hover:border-panel-edge hover:text-ink"
+                title="Pull the pieces apart to see how they fit"
+              >
+                <span className="btn-label">Pull apart</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={apart}
+                  onChange={(e) => setSplit({ ...split, apart: Number(e.target.value) })}
+                  aria-label="Pull apart"
+                  className="param-slider w-28"
+                  style={{ "--pct": apart } as CSSProperties}
+                />
+              </label>
+            ) : null}
             {/* What is drawn on the stage, beside the other stage tools. Most people keep it all on. */}
             <Menu
               label="View"

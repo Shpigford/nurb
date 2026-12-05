@@ -34,7 +34,7 @@ def _cradle_glb():
     tray.apply_translation([0, 0, 4])
     speaker = trimesh.creation.cylinder(radius=20, height=80)
     speaker.apply_translation([0, 0, 48])
-    return _glb(("fixed", tray), ("context", speaker))
+    return _glb(("part@cradle@0", tray), ("context", speaker))
 
 
 def _rails_glb():
@@ -88,6 +88,12 @@ def test_context_is_a_ghost_in_looks_and_absent_from_render():
     alphas = ghosted[..., 3][over_nothing]
     # Modal, not maximum: the ghost's own edge stroke is darker on purpose.
     assert np.bincount(alphas).argmax() == round(raster.GHOST_ALPHA * 255)
+
+
+def test_an_assembly_piece_paints_by_the_name_before_its_part():
+    assert (raster._paint_of("text@sign@2") == raster._paint_of("text")).all()
+    assert (raster._paint_of("color-ff0000-2@sign@2") == raster._paint_of("color-ff0000-0")).all()
+    assert (raster._paint_of("part@sign@2") == raster._paint_of("part")).all()
 
 
 def test_glb_without_triangles_is_unrenderable():

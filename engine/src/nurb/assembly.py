@@ -19,8 +19,8 @@ An assembly is a part file whose function returns placed solids instead of one s
         return mount, door, machine
 
 The joint parameter is an ordinary keyword default, so the viewer's existing slider
-already animates it: drag `open_deg` and the door swings in the browser. Nothing in the
-viewer knows assemblies exist.
+already animates it: drag `open_deg` and the door swings in the browser. All the viewer
+knows of an assembly is which part each piece is, so it can open one and pull them apart.
 
 Checking an assembly runs the sweep instead of the printability rules: each
 hinged solid is rotated through its declared range and intersected against everything
@@ -65,32 +65,6 @@ class Hinge:
     at: float
     name: str
     step: float
-    param: str | None = None  # the keyword that drove `at`, when one did
-
-
-class _Named(float):
-    """A float that remembers which parameter it was.
-
-    The viewer wants to drive a joint without a rebuild, and for that it has to know
-    which slider is which hinge. Nothing in `hinge(at=open_deg)` says so -- by the
-    time the value arrives it is just 0.0. So the runtime hands the assembly function
-    its float arguments wrapped in these, and `hinge` reads the name straight off its
-    `at`. Passed through arithmetic the name is lost, which is the right behaviour:
-    `at=open_deg / 2` is no longer the slider's own value, and a rebuild is the only
-    honest way to pose it.
-    """
-
-    __slots__ = ("param",)
-
-    def __new__(cls, value, param):
-        self = float.__new__(cls, value)
-        self.param = param
-        return self
-
-    # Geometry copies its arguments (`Box(width, ...)` deep-copies them), and a copy
-    # rebuilds the object from these, so both have to come back.
-    def __getnewargs__(self):
-        return float(self), self.param
 
 
 @dataclass
@@ -113,32 +87,6 @@ class PrintInstance:
     # The part as built, in the orientation it was modelled to print in. Kept so an
     # export can lay the set out on a plate without building every part again.
     solid: object = field(default=None, compare=False, repr=False)
-
-
-NODE = "joint{}"  # the GLB node for scene.hinges[i]; the exporter and the payload both speak it
-
-
-def wire(scene):
-    """The joints as the part payload carries them: which GLB node each hinge is,
-    about what axis it turns, and which slider drives it.
-
-    This is the viewer's half of the client-side posing contract. With it a joint
-    drag is a transform at whatever rate the screen paints, not a rebuild
-    round-trip per tick.
-    """
-    return [
-        {
-            "node": NODE.format(i),
-            "param": h.param,
-            "name": h.name,
-            "origin": [h.axis.position.X, h.axis.position.Y, h.axis.position.Z],
-            "dir": [h.axis.direction.X, h.axis.direction.Y, h.axis.direction.Z],
-            "lo": h.lo,
-            "hi": h.hi,
-            "at": h.at,
-        }
-        for i, h in enumerate(scene.hinges)
-    ]
 
 
 @dataclass
@@ -334,7 +282,6 @@ def hinge(solid, axis, through, at=0.0, name=None, step=3.0):
         at=float(at),
         name=name or getattr(solid, "label", "") or "the moving part",
         step=float(step),
-        param=getattr(at, "param", None),
     )
     return posed
 
@@ -391,14 +338,9 @@ def assembly(fn):
         rec = _Recorder(draft=draft)
         _active.append(rec)
         try:
-            # Floats go in knowing their own names, so `hinge(at=open_deg)` can tie
-            # the joint to the slider that drives it. Bools are ints; leave both.
-            call = {
-                k: _Named(v, k) if type(v) is float else v for k, v in kwargs.items()
-            }
             if takes_draft:
-                call["draft"] = draft
-            result = fn(**call)
+                kwargs["draft"] = draft
+            result = fn(**kwargs)
         finally:
             _active.pop()
 

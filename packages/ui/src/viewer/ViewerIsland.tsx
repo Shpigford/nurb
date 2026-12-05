@@ -11,6 +11,7 @@ import {
   Plane,
   Raycaster,
   Scene,
+  Sphere,
   Vector2,
   Vector3,
   WebGLRenderer,
@@ -20,6 +21,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import type { Finding, SharpEdge } from "../types"
 import { duration, ease } from "../motion/tokens"
+import { words } from "../format"
 import {
   HIGHLIGHT_OPACITY,
   buildPartGroup,
@@ -27,11 +29,15 @@ import {
   capMesh,
   createLights,
   disposeGroup,
+  explodePieces,
   frameCamera,
   sharpEdgeMark,
   glowMesh,
   glowOutline,
+  lightPiece,
   palette,
+  pieceCount,
+  pieceUnder,
   stageColors,
   pinMesh,
   plate,
@@ -79,6 +85,12 @@ export interface ViewerIslandProps {
   /** While set, a click on the part reports that spot instead, in the part's own mm. */
   /** `on` says whether the spot is on the part or on the object shown beside it. */
   onPick?: ((pick: { point: Vec3; normal: Vec3; on: "part" | "object" }) => void) | null
+  /** An assembly's piece is lit and named under the pointer, and a click on it reports the part it is. */
+  onPiece?: ((part: string) => void) | null
+  /** How many pieces the model on screen has, each time a model lands: 0 for a part. */
+  onPieces?: (count: number) => void
+  /** 0 to 1, how far an assembly's pieces are pulled apart. Labels and check markers hide while it is above 0. */
+  explode?: number
   /** Printer bed [width, depth] in mm; null hides the plate. */
   bed?: [number, number] | null
   /** Print-up axis of the part's coordinates. Default [0,0,1]. */
@@ -252,6 +264,14 @@ interface Holder {
   purge: Mesh | null
   writers: Mesh[]
   glows: Mesh[]
+  /** How far the pieces are pulled apart right now, so plating can put them back first. */
+  explode: number
+  /** The part whose pieces are lit under the pointer. */
+  lit: string | null
+  /** How many pieces the model on screen has; none means there is nothing to light. */
+  pieces: number
+  /** What the camera moved to keep pulled-apart pieces in view, so it can be given back. */
+  eased: { shift: Vector3; added: number }
   box: Box3
   size: number
   cutting: boolean
@@ -352,9 +372,63 @@ function fittedBed(h: Holder): [number, number] | null {
   return [side, side]
 }
 
+/** The pieces pulled apart by `amount`, with the check markers hidden while they are, because those sit where the pieces were. */
+function pullApart(h: Holder, amount: number, up?: Vec3): void {
+  h.explode = h.part && h.pieces ? amount : 0
+  if (h.part) explodePieces(h.part, h.explode, up)
+  h.marks.visible = h.explode === 0
+  keepInView(h)
+}
+
+/** Room around pulled-apart pieces, so the highest is not cut by the edge of the stage. */
+const EASE_MARGIN = 1.1
+
+/** The camera as the person left it: what easing added for pulled-apart pieces, taken back. */
+function unease(h: Holder): void {
+  if (!h.controls || (!h.eased.added && !h.eased.shift.lengthSq())) return
+  const target = h.controls.target
+  const reach = h.camera.position.clone().sub(target)
+  const length = reach.length()
+  target.sub(h.eased.shift)
+  h.camera.position.copy(target).addScaledVector(reach.normalize(), Math.max(length - h.eased.added, h.size / 100))
+  h.eased = { shift: new Vector3(), added: 0 }
+}
+
+/**
+ * Keep pulled-apart pieces in view: the camera follows their middle and backs off by as
+ * much as they spread past the assembled view, along the person's own line of sight. Both
+ * grow from nothing as the slider leaves 0, so the view never jumps, and both are given
+ * back at 0, orbits and zooms made in between included.
+ */
+function keepInView(h: Holder): void {
+  if (!h.controls || !h.part) return h.render()
+  h.quiet = true
+  unease(h)
+  if (h.explode) {
+    const apart = printedBox(h.part)
+    const shift = apart.getCenter(new Vector3()).sub(h.box.getCenter(new Vector3()))
+    const tall = ((h.camera.fov * Math.PI) / 180) / 2
+    const half = Math.min(tall, Math.atan(Math.tan(tall) * h.camera.aspect))
+    const needs = (box: Box3) => (box.getBoundingSphere(new Sphere()).radius / Math.sin(half)) * EASE_MARGIN
+    const reach = h.camera.position.clone().sub(h.controls.target)
+    const length = reach.length()
+    const added = Math.max(0, needs(apart) - Math.max(length, needs(h.box)))
+    h.controls.target.add(shift)
+    h.camera.position.copy(h.controls.target).addScaledVector(reach.normalize(), length + added)
+    h.eased = { shift, added }
+  }
+  h.controls.update()
+  h.quiet = false
+  h.render()
+}
+
 /** Plate the part and decide the camera: keep it when it still sees the part, else restore the caller's, else frame. */
 function settle(h: Holder, wanted: CameraState | null | undefined): void {
   if (!h.part) return
+  // Plated and framed as assembled, so pulling the pieces apart never moves the bed, and
+  // the camera is judged as the person left it. The caller pulls them apart again after.
+  unease(h)
+  if (h.explode) explodePieces(h.part, 0)
   h.box = plateGroup(h.part)
   h.size = h.box.getSize(new Vector3()).length()
   h.quiet = true
@@ -563,7 +637,7 @@ function showScenery(group: Group | null, shown: boolean) {
 }
 
 export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
-  const { glbUrl, targetUrl, targetOffset, findings, highlight, sharpEdges, bed, up, section, camera, settleKey, purge, className } = props
+  const { glbUrl, targetUrl, targetOffset, findings, highlight, sharpEdges, bed, up, section, camera, settleKey, purge, explode, className } = props
   const [gridfinity, setGridfinity] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const holderRef = useRef<Holder | null>(null)
@@ -573,6 +647,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   latest.current = props
   const purged = useRef(false)
   const anchorEls = useRef<(HTMLDivElement | null)[]>([])
+  const tagRef = useRef<HTMLDivElement>(null)
   const anchors = props.anchors ?? []
   const anchorKey = anchors.map((a) => `${a.key}@${a.point.join(",")}`).join("|")
 
@@ -614,6 +689,10 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       purge: null,
       writers: [],
       glows: [],
+      explode: 0,
+      lit: null,
+      pieces: 0,
+      eased: { shift: new Vector3(), added: 0 },
       box: new Box3(),
       size: 0,
       cutting: false,
@@ -690,8 +769,9 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const el = anchorEls.current[i]
         if (!el) continue
         const at = mesh ? mesh.localToWorld(new Vector3(...anchor.point)).project(view) : null
-        // Behind the camera, or no part to stand on: nowhere to draw it.
-        if (!at || at.z > 1) {
+        // Behind the camera, or no part to stand on: nowhere to draw it. Pulled apart, the
+        // part it names is not where it was.
+        if (!at || at.z > 1 || h.explode) {
           el.style.visibility = "hidden"
           continue
         }
@@ -797,6 +877,9 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     }
     if (!glbUrl) {
       drop()
+      light(h, null)
+      h.pieces = 0
+      latest.current.onPieces?.(0)
       syncPlate(h, latest.current.bed)
       clearWriters(h)
       rebuildMarks(h, [], null, null)
@@ -830,7 +913,11 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         showScenery(part, latest.current.scenery ?? true)
         h.root.add(part)
         h.part = part
+        light(h, null)
+        h.pieces = pieceCount(part)
         settle(h, latest.current.camera)
+        pullApart(h, latest.current.explode ?? 0, latest.current.up)
+        latest.current.onPieces?.(h.pieces)
         syncPlate(h, latest.current.bed)
         tryPurge(h, latest.current.purge, purged)
         appliedCamera.current = latest.current.camera ?? null
@@ -980,6 +1067,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     h.root.updateMatrixWorld(true)
     if (h.part) {
       settle(h, latest.current.camera)
+      pullApart(h, h.explode, latest.current.up)
       syncPlate(h, latest.current.bed)
       applySection(h, latest.current.section)
       rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight, latest.current.sharpEdges)
@@ -995,6 +1083,19 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
 
   useEffect(() => {
     const h = holderRef.current
+    if (!h) return
+    pullApart(h, explode ?? 0, latest.current.up)
+  }, [explode])
+
+  // A click that marks a spot is not one that opens a piece, so nothing stays lit for it.
+  const picking = !!props.onPick
+  useEffect(() => {
+    const h = holderRef.current
+    if (h && picking) light(h, null)
+  }, [picking])
+
+  useEffect(() => {
+    const h = holderRef.current
     if (!h || !h.part || !camera) return
     if (sameCamera(camera, appliedCamera.current)) return
     appliedCamera.current = camera
@@ -1004,6 +1105,34 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     if (taken) h.render()
   }, [camera])
 
+  /** The ray under the pointer, or null when the stage has no size to aim in. */
+  const rayAt = (e: { clientX: number; clientY: number }, h: Holder): Raycaster | null => {
+    const rect = containerRef.current?.getBoundingClientRect()
+    if (!rect?.width || !rect.height) return null
+    const ray = new Raycaster()
+    ray.setFromCamera(
+      new Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1),
+      h.camera
+    )
+    return ray
+  }
+
+  /** Light a part's pieces and name it beside the pointer, or put both away. */
+  const light = (h: Holder, part: string | null, at?: { clientX: number; clientY: number }) => {
+    const tag = tagRef.current
+    const rect = containerRef.current?.getBoundingClientRect()
+    if (tag && rect && part && at) {
+      tag.textContent = `Open ${words(part)}`
+      tag.style.transform = `translate(${at.clientX - rect.left + 14}px, ${at.clientY - rect.top + 14}px)`
+      tag.style.visibility = "visible"
+    } else if (tag) tag.style.visibility = "hidden"
+    if (containerRef.current) containerRef.current.style.cursor = part ? "pointer" : ""
+    if (part === h.lit || !h.part) return
+    h.lit = part
+    lightPiece(h.part, part)
+    h.render()
+  }
+
   return (
     <div
       ref={containerRef}
@@ -1011,21 +1140,27 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       onPointerDown={(e) => {
         downRef.current = [e.clientX, e.clientY]
       }}
+      onPointerMove={(e) => {
+        const h = holderRef.current
+        const { onPiece: open, onPick: pick } = latest.current
+        // Not while orbiting, and not while a click means a spot rather than a piece.
+        if (!h?.part || !h.pieces || !open || pick || e.buttons) return
+        const ray = rayAt(e, h)
+        light(h, ray ? pieceUnder(h.part, ray, h.plane, h.cutting) : null, e)
+      }}
+      onPointerLeave={() => {
+        const h = holderRef.current
+        if (h) light(h, null)
+      }}
       onPointerUp={(e) => {
         const down = downRef.current
         downRef.current = null
         const h = holderRef.current
-        const { onHighlight: report, onPick: pick } = latest.current
+        const { onHighlight: report, onPick: pick, onPiece: open } = latest.current
         // 5 px tells a click from the end of an orbit (v1's pick gate).
-        if (!down || !h || (!report && !pick) || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return
-        const rect = e.currentTarget.getBoundingClientRect()
-        if (!rect.width || !rect.height) return
-        const ndc = new Vector2(
-          ((e.clientX - rect.left) / rect.width) * 2 - 1,
-          -((e.clientY - rect.top) / rect.height) * 2 + 1
-        )
-        const ray = new Raycaster()
-        ray.setFromCamera(ndc, h.camera)
+        if (!down || !h || (!report && !pick && !open) || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return
+        const ray = rayAt(e, h)
+        if (!ray) return
         if (pick) {
           // The part first, then the object shown beside it: a click that misses the part
           // can still mean the drill it holds. Their vertices are the GLB's, so the local
@@ -1041,11 +1176,22 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           }
           return
         }
-        if (!report) return
-        const hit = ray
-          .intersectObjects(h.glows, false)
-          .find((i) => !h.cutting || h.plane.distanceToPoint(i.point) >= 0)
-        report(hit ? (hit.object.userData.finding as number) : null)
+        // A check's glow is over the piece it is on, so it answers first. Hidden while the
+        // pieces are apart, and a hidden glow still meets a ray.
+        const hit = h.marks.visible
+          ? ray.intersectObjects(h.glows, false).find((i) => !h.cutting || h.plane.distanceToPoint(i.point) >= 0)
+          : undefined
+        if (hit) {
+          report?.(hit.object.userData.finding as number)
+          return
+        }
+        const piece = open && h.part ? pieceUnder(h.part, ray, h.plane, h.cutting) : null
+        if (piece && open) {
+          light(h, null)
+          open(piece)
+          return
+        }
+        report?.(null)
       }}
     >
       {anchors.map((anchor, i) => (
@@ -1063,6 +1209,11 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           {anchor.node}
         </div>
       ))}
+      <div
+        ref={tagRef}
+        className="mono-caption pointer-events-none absolute top-0 left-0 z-10 rounded-[3px] border border-line bg-ground px-2 py-1 text-ink"
+        style={{ visibility: "hidden" }}
+      />
       {gridfinity && (
         <div className="mono-caption pointer-events-none absolute bottom-3 left-3 text-faint [letter-spacing:0.12em]">
           GRID 42.0 MM

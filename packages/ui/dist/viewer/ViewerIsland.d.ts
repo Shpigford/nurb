@@ -38,6 +38,12 @@ export interface ViewerIslandProps {
         normal: Vec3;
         on: "part" | "object";
     }) => void) | null;
+    /** An assembly's piece is lit and named under the pointer, and a click on it reports the part it is. */
+    onPiece?: ((part: string) => void) | null;
+    /** How many pieces the model on screen has, each time a model lands: 0 for a part. */
+    onPieces?: (count: number) => void;
+    /** 0 to 1, how far an assembly's pieces are pulled apart. Labels and check markers hide while it is above 0. */
+    explode?: number;
     /** Printer bed [width, depth] in mm; null hides the plate. */
     bed?: [number, number] | null;
     /** Print-up axis of the part's coordinates. Default [0,0,1]. */

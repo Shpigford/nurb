@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { act, cleanup, render } from "@testing-library/react"
 import { ViewerIsland, crossfadeGroups } from "./ViewerIsland"
 import type { Finding } from "../types"
-import { Box3, Group, Mesh, MeshStandardMaterial, BoxGeometry, type Object3D, type Vector3 } from "three"
+import { Box3, Frustum, Group, Matrix4, Mesh, MeshStandardMaterial, BoxGeometry, Vector3, type Object3D, type PerspectiveCamera } from "three"
 import { duration } from "../motion/tokens"
 
 // jsdom has no WebGL and no GLTF, and its ResizeObserver does not exist at all. Those
@@ -67,8 +67,20 @@ vi.mock(import("three/addons/loaders/GLTFLoader.js"), async () => {
     async loadAsync(url: string) {
       // A held load stays in flight until the test releases it.
       while (loads.hold) await new Promise((r) => setTimeout(r, 1))
-      const [x, y, z] = SIZES[url] ?? [10, 10, 10]
       const scene = new three.Group()
+      if (url.startsWith("/set.glb")) {
+        // An assembly: a board on the bed and a peg standing on it, each its own piece.
+        for (const [name, size, z] of [
+          ["part@board@0", [60, 40, 4], 2],
+          ["part@peg@1", [6, 6, 14], 11],
+        ] as const) {
+          const piece = new three.Mesh(new three.BoxGeometry(...size).translate(0, 0, z))
+          piece.name = name
+          scene.add(piece)
+        }
+        return { scene }
+      }
+      const [x, y, z] = SIZES[url] ?? [10, 10, 10]
       const mesh = new three.Mesh(new three.BoxGeometry(x, y, z))
       mesh.geometry.addEventListener("dispose", () => loads.disposed.push(url))
       scene.add(mesh)
@@ -456,4 +468,99 @@ it("lays the purge line once the part lands, with no bed set", async () => {
   view.rerender(<ViewerIsland glbUrl="/b.glb" purge />)
   await settle()
   expect(h.purge).toBe(drawn)
+})
+
+it("says how many pieces landed, and pulls them apart without moving the bed or the markers' part", async () => {
+  const counts: number[] = []
+  const view = render(<ViewerIsland glbUrl="/a.glb" findings={findings} onPieces={(n) => counts.push(n)} />)
+  await settle()
+  view.rerender(<ViewerIsland glbUrl="/set.glb" findings={findings} onPieces={(n) => counts.push(n)} />)
+  await settle()
+  expect(counts).toEqual([0, 2])
+  const h = viewer(view.container) as Holder & { marks: { visible: boolean } }
+  const before = h.box.clone()
+  const peg = h.part!.children.find((c) => c.userData.piece?.part === "peg")!
+
+  view.rerender(<ViewerIsland glbUrl="/set.glb" findings={findings} explode={1} onPieces={(n) => counts.push(n)} />)
+  await settle()
+  expect(peg.position.z).toBeGreaterThan(0)
+  expect(h.marks.visible).toBe(false)
+  expect(h.box.equals(before)).toBe(true)
+
+  view.rerender(<ViewerIsland glbUrl="/set.glb" findings={findings} explode={0} onPieces={(n) => counts.push(n)} />)
+  await settle()
+  expect(peg.position.z).toBe(0)
+  expect(h.marks.visible).toBe(true)
+})
+
+it("keeps pulled-apart pieces in view, and gives the camera back at 0", async () => {
+  const view = render(<ViewerIsland glbUrl="/set.glb" />)
+  await settle()
+  const h = viewer(view.container) as Holder & { camera: PerspectiveCamera; controls: { target: Vector3 } }
+  const before = h.camera.position.clone()
+  const aim = h.controls.target.clone()
+
+  view.rerender(<ViewerIsland glbUrl="/set.glb" explode={1} />)
+  await settle()
+  // The peg lifts, so the camera's aim rises with the middle of the pieces, and every
+  // corner of them is on screen.
+  expect(h.controls.target.z).toBeGreaterThan(aim.z)
+  h.camera.updateMatrixWorld()
+  const seen = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(h.camera.projectionMatrix, h.camera.matrixWorldInverse))
+  const apart = new Box3()
+  for (const child of h.part!.children) apart.expandByObject(child)
+  for (const x of [apart.min.x, apart.max.x])
+    for (const y of [apart.min.y, apart.max.y])
+      for (const z of [apart.min.z, apart.max.z]) expect(seen.containsPoint(new Vector3(x, y, z))).toBe(true)
+
+  view.rerender(<ViewerIsland glbUrl="/set.glb" explode={0} />)
+  await settle()
+  expect(h.camera.position.distanceTo(before)).toBeLessThan(1e-6)
+  expect(h.controls.target.distanceTo(aim)).toBeLessThan(1e-6)
+})
+
+it("rebuilds pulled apart on the bed it had assembled, and still gives the camera back", async () => {
+  const view = render(<ViewerIsland glbUrl="/set.glb" />)
+  await settle()
+  const h = viewer(view.container) as Holder & { camera: PerspectiveCamera; controls: { target: Vector3 }; marks: { visible: boolean } }
+  const box = h.box.clone()
+  const before = h.camera.position.clone()
+  const aim = h.controls.target.clone()
+
+  view.rerender(<ViewerIsland glbUrl="/set.glb" explode={1} />)
+  await settle()
+  view.rerender(<ViewerIsland glbUrl="/set.glb?2" explode={1} />)
+  await settle()
+  const peg = h.part!.children.find((c) => c.userData.piece?.part === "peg")!
+  expect(peg.position.z).toBeGreaterThan(0)
+  expect(h.marks.visible).toBe(false)
+  expect(h.box.equals(box)).toBe(true)
+
+  view.rerender(<ViewerIsland glbUrl="/set.glb?2" explode={0} />)
+  await settle()
+  expect(peg.position.z).toBe(0)
+  expect(h.camera.position.distanceTo(before)).toBeLessThan(1e-6)
+  expect(h.controls.target.distanceTo(aim)).toBeLessThan(1e-6)
+})
+
+it("turns pulled-apart pieces with the part's up, plated as assembled", async () => {
+  const view = render(<ViewerIsland glbUrl="/set.glb" />)
+  await settle()
+  const h = viewer(view.container)
+  view.rerender(<ViewerIsland glbUrl="/set.glb" up={[0, 1, 0]} />)
+  await settle()
+  const sideways = h.box.clone()
+  view.rerender(<ViewerIsland glbUrl="/set.glb" explode={1} />)
+  await settle()
+
+  view.rerender(<ViewerIsland glbUrl="/set.glb" up={[0, 1, 0]} explode={1} />)
+  await settle()
+  const peg = h.part!.children.find((c) => c.userData.piece?.part === "peg")!
+  expect(peg.position.length()).toBeGreaterThan(0)
+  expect(h.box.equals(sideways)).toBe(true)
+
+  view.rerender(<ViewerIsland glbUrl="/set.glb" up={[0, 1, 0]} explode={0} />)
+  await settle()
+  expect(peg.position.length()).toBe(0)
+  expect(h.box.equals(sideways)).toBe(true)
 })
