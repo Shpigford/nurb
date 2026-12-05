@@ -117,6 +117,10 @@ describe("sliders", { timeout: 15000 }, () => {
     render(<App />)
 
     await waitFor(() => expect(screen.getByLabelText("wall")).toBeInTheDocument())
+    // The slider shows in the render the part arrives in, and that render's effects,
+    // which reset the panel for a newly opened part, can still be pending on a slow
+    // runner. Run them now, or they cancel the drag below and nothing ever builds.
+    await act(async () => {})
     // Opening a part that was already built is not news, so nothing has sounded yet.
     expect(heard).not.toContain("ready")
 
