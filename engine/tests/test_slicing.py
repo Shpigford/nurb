@@ -570,7 +570,7 @@ def test_the_kit_reason_is_one_line(tmp_path, monkeypatch):
 
 PRUSA_INI = """
 [printer_model:MK4S]
-default_materials = Prusament PLA @MK4S HF0.4; Generic PLA @MK4S HF0.4; Generic PETG @MK4S HF0.4
+default_materials = Prusament PLA @MK4S HF0.4; Generic PLA @MK4S HF0.4; Generic PETG @MK4S HF0.4; Prusament ASA @MK4S HF0.4
 
 [printer:*common*]
 binary_gcode = 1
@@ -608,6 +608,12 @@ filament_type = PLA
 
 [filament:Generic PLA @MK4S 0.6]
 filament_type = PLA
+
+[filament:Prusament ASA @MK4S HF0.4]
+filament_type = ASA
+
+[filament:Prusament ASA @MK4S 0.6]
+filament_type = ASA
 
 [filament:Generic PETG @MK4S HF0.4]
 filament_type = PETG
@@ -650,6 +656,66 @@ def test_a_prusa_default_print_that_was_never_defined_falls_to_its_kin(tmp_path)
     exe = _fake_prusa(tmp_path, "")
     _, (process, _), _ = slicing.prusa_presets(exe, "Original Prusa MK4S 0.6 nozzle")
     assert process == "0.20mm SPEED @MK4S 0.6"
+
+
+def test_a_prusa_spool_from_the_model_list_is_this_nozzles_variant(tmp_path):
+    exe = _fake_prusa(tmp_path, "")
+    *_, (material, _) = slicing.prusa_presets(exe, "Original Prusa MK4S 0.6 nozzle", filament="ASA")
+    assert material == "Prusament ASA @MK4S 0.6"
+
+
+def test_the_nozzles_on_offer_are_the_ones_the_slicer_has(tmp_path, monkeypatch):
+    exe = _fake_prusa(tmp_path, "")
+    monkeypatch.setattr(slicing, "prusaslicer", lambda: exe)
+    monkeypatch.setattr(slicing, "installed", lambda: [])
+    slicing.nozzle_sizes.cache_clear()
+    try:
+        assert slicing.nozzle_sizes("Prusa MK4S", "Original Prusa MK4S 0.4 nozzle") == ["0.4", "0.6"]
+        assert slicing.nozzle_sizes("Nobody", None) is None
+    finally:
+        slicing.nozzle_sizes.cache_clear()
+
+
+def _saved_presets(home, machine="Bambu Lab P1S 0.4 nozzle"):
+    """A slicer's own system copy and one account's saved presets, under `home`."""
+    base = home / "Library" / "Application Support" / "BambuStudio"
+    system = base / "system" / "BBL" / "process"
+    system.mkdir(parents=True)
+    (system / "0.20mm Standard @BBL X1C.json").write_text(json.dumps(
+        {"name": "0.20mm Standard @BBL X1C", "instantiation": "true", "layer_height": "0.2",
+         "sparse_infill_density": "15%", "compatible_printers": [machine]}
+    ))
+    saved = base / "user" / "123" / "process"
+    saved.mkdir(parents=True)
+    (saved / "Strong.json").write_text(json.dumps(
+        {"from": "User", "name": "Strong", "inherits": "0.20mm Standard @BBL X1C", "sparse_infill_density": "25%"}
+    ))
+    (saved / "Elsewhere.json").write_text(json.dumps(
+        {"from": "User", "name": "Elsewhere", "compatible_printers": ["Bambu Lab H2C 0.4 nozzle"]}
+    ))
+
+
+def test_a_saved_preset_is_offered_for_the_machines_its_parent_fits(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    _saved_presets(tmp_path)
+    exe = pathlib.Path("/Applications/BambuStudio.app/Contents/MacOS/BambuStudio")
+    machine = pathlib.Path("/x/BBL/machine/Bambu Lab P1S 0.4 nozzle.json")
+    have = slicing.user_presets(exe, "process", machine)
+    assert sorted(have) == ["Strong"]
+    # It flattens through the slicer's own system copy, and keeps what the person changed.
+    full = slicing._flatten(have["Strong"])
+    assert (full["sparse_infill_density"], full["layer_height"]) == ("25%", "0.2")
+    with pytest.raises(slicing.Unavailable, match='no print preset called "Gone"'):
+        slicing.own_preset(exe, "process", "Gone", machine)
+    assert slicing.own_preset(exe, "process", None, machine) is None
+
+
+def test_a_saved_print_preset_keeps_its_own_infill_and_walls():
+    from build123d import Box
+
+    settings, notes = slicing.tuned(Box(10, 10, 10), own="Strong")
+    assert "sparse_infill_pattern" not in settings and "wall_loops" not in settings
+    assert notes == ['print settings "Strong"']
 
 
 def test_the_prusa_preset_for_a_nozzle_names_its_size():

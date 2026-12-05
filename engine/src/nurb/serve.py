@@ -552,15 +552,46 @@ def _printer(printer_toml):
     name = mcp_server._printer_profile(printer_toml) or workshop.default_printer()
     if not name:
         return None
-    chosen = mcp_server.printer_choices(printer_toml)
+    from . import slicing
+
+    block = checks.profiles().get(name, {})
+    shown = mcp_server._printer_summary(printer_toml)
+    # The sizes this machine has presets for in the slicer that is here, and always the
+    # one already chosen, so an imported odd size still reads true in the picker.
+    have = slicing.nozzle_sizes(block.get("slicer"), block.get("prusaslicer"))
+    nozzles = [n for n in checks.NOZZLES if have is None or n in have or n == shown["nozzle"]]
+    if shown["nozzle"] not in nozzles:
+        nozzles.append(shown["nozzle"])
     return {
         "name": name,
-        "bed": checks.profiles().get(name, {}).get("bed"),
-        "material": chosen.get("material") or "pla",
-        "nozzle": chosen.get("nozzle") or "0.4",
-        # What the picker offers, from the lists the checks and the slicer accept.
+        "bed": block.get("bed"),
+        "material": shown["material"],
+        "nozzle": shown["nozzle"],
         "materials": sorted(checks.SHRINK),
-        "nozzles": list(checks.NOZZLES),
+        "nozzles": nozzles,
+        "process": shown["process"],
+        "filament": shown["filament"],
+        **_own_presets(block.get("slicer"), shown["nozzle"]),
+    }
+
+
+def _own_presets(slicer, nozzle):
+    """The presets the person saved in their slicer that fit this machine and nozzle,
+    as the picker offers them. Empty lists when there are none, or no slicer knows the
+    machine, and the picker then shows nothing for them."""
+    from . import slicing
+
+    try:
+        exe = slicing.app(printer=slicer, nozzle=nozzle) if slicer else None
+        bundle = slicing.vendors(exe) if exe else None
+        machine = slicing.machine(bundle, slicer, nozzle) if bundle else None
+    except slicing.Unavailable:
+        machine = None
+    if machine is None:
+        return {"processes": [], "filaments": []}
+    return {
+        "processes": sorted(slicing.user_presets(exe, "process", machine)),
+        "filaments": sorted(slicing.user_presets(exe, "filament", machine)),
     }
 
 
@@ -2196,6 +2227,7 @@ def _routes(conn, lock, server, token, pid):
                     wanted, profile = checks.slicer_name(root)
                     material = (checks.printer(root).material or "PLA").upper()
                     nozzle = checks.nozzle(root)
+                    own_process, own_filament = checks.presets(root)
                 except ValueError as exc:
                     return {"kind": "printer", "error": str(exc), "profiles": _printers()}
             if not wanted:
@@ -2203,7 +2235,8 @@ def _routes(conn, lock, server, token, pid):
             # A Prusa slices in PrusaSlicer when it is here, the same slicer it opens in,
             # because Prusa's own profiles are the ones its owner prints with.
             preset = checks.profiles().get(profile, {}).get("prusaslicer")
-            prusa = slicing.prusaslicer() if preset else None
+            # A saved preset lives in Bambu Studio or OrcaSlicer, so naming one slices there.
+            prusa = slicing.prusaslicer() if preset and not (own_process or own_filament) else None
             try:
                 if prusa:
                     preset = slicing.prusa_nozzle(preset, nozzle)
@@ -2229,13 +2262,18 @@ def _routes(conn, lock, server, token, pid):
                         }
                     machine = slicing.machine(bundle, wanted, nozzle)
                     process, filament = slicing.profiles_for(machine, LAYER, material)
+                    process = slicing.own_preset(exe, "process", own_process, machine) or process
+                    filament = slicing.own_preset(exe, "filament", own_filament, machine) or filament
 
                     def job(model, gcode, colors, tuned):
                         return slicing.run(
                             model, gcode, machine, process, filament, exe, settings=tuned, colors=colors
                         )
 
-                    settings = f"{profile} {nozzle} nozzle / {process.stem} / {filament.stem} / {slicing.PLATE}"
+                    # A saved preset's name need not say its layer height, and the row
+                    # reads the layer out of this line.
+                    named = f"{process.stem} ({slicing._flatten(process).get('layer_height')}mm)" if own_process else process.stem
+                    settings = f"{profile} {nozzle} nozzle / {named} / {filament.stem} / {slicing.PLATE}"
             except slicing.Unavailable as exc:
                 # The machines ride along: what fixes this is choosing a different one,
                 # not pressing the same button again.
@@ -2405,7 +2443,7 @@ def _routes(conn, lock, server, token, pid):
             project_id = request.path_params["project_id"]
             if db.get_project(conn, project_id) is None:
                 raise _Refused(404, "no project")
-            changes = {k: sent[k] for k in ("profile", "material", "nozzle") if k in sent}
+            changes = {k: sent[k] for k in ("profile", "material", "nozzle", "process", "filament") if k in sent}
             try:
                 printer_toml = mcp_server.choose_printer(conn, project_id, changes)
             except mcp_server.Refused as exc:

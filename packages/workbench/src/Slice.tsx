@@ -6,6 +6,7 @@ import {
   setPrintChoice,
   setPrinter,
   slicePart,
+  type PrintChoice,
   type Printer,
   type SliceResult,
   type Workshop,
@@ -15,7 +16,8 @@ import { useLive } from "./live"
 // "42g" is how the engine writes a weight; a row reads it with the unit off the number.
 const spacedGrams = (weight?: string | null) => weight?.replace(/g$/, " g") ?? null
 
-const keyOf = (p: Printer | null) => (p ? `${p.name} ${p.material} ${p.nozzle}` : "")
+const keyOf = (p: Printer | null) =>
+  p ? [p.name, p.material, p.nozzle, p.process, p.filament].join("\u0000") : ""
 
 // The layer height belongs to the server's preset chain, so it is read back out of the
 // chain rather than guessed: "prusa_mk4 / 0.20mm Standard @MK4 / PLA Basic" reads 0.2 mm.
@@ -160,7 +162,7 @@ export default function Slice({
     if (key === pricedFor.current) return
     pricedFor.current = key
     if (runId) void ask()
-  }, [choice?.name, choice?.material, choice?.nozzle])
+  }, [choice?.name, choice?.material, choice?.nozzle, choice?.process, choice?.filament, choice?.processes.length, choice?.filaments.length])
 
   // A bench with a printer on it has already answered the only question the slice
   // needs, so the row carries the number rather than a button that fetches it.
@@ -189,7 +191,7 @@ export default function Slice({
     }
   }
 
-  const choose = async (change: { material?: string; nozzle?: string }) => {
+  const choose = async (change: PrintChoice) => {
     try {
       await priceFor((await setPrintChoice(projectId, change)).printer)
     } catch (failure) {
@@ -293,6 +295,43 @@ export default function Slice({
               ))}
             </select>
           </label>
+          {/* Only someone who saved presets in their slicer has anything to pick here. */}
+          {made.processes.length || made.process ? (
+            <label className="flex items-center justify-between gap-2">
+              <span className="mono-label shrink-0 text-muted">Print preset</span>
+              <select
+                aria-label="Print preset"
+                value={made.process ?? ""}
+                onChange={(e) => void choose({ process: e.target.value })}
+                className={`${selectClass} min-w-0 truncate`}
+              >
+                <option value="">Standard</option>
+                {[...new Set([...(made.process ? [made.process] : []), ...made.processes])].map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {made.filaments.length || made.filament ? (
+            <label className="flex items-center justify-between gap-2">
+              <span className="mono-label shrink-0 text-muted">Filament preset</span>
+              <select
+                aria-label="Filament preset"
+                value={made.filament ?? ""}
+                onChange={(e) => void choose({ filament: e.target.value })}
+                className={`${selectClass} min-w-0 truncate`}
+              >
+                <option value="">Standard</option>
+                {[...new Set([...(made.filament ? [made.filament] : []), ...made.filaments])].map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
         </>
       ) : null}
     </>

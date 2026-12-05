@@ -100,6 +100,8 @@ export interface ProjectMeasurement {
   value_changed_at: string | null
 }
 
+export type PrintChoice = { material?: string; nozzle?: string; process?: string; filament?: string }
+
 export interface Printer {
   name: string
   bed: number[] | null
@@ -108,6 +110,12 @@ export interface Printer {
   nozzle: string
   materials: string[]
   nozzles: string[]
+  /** The person's own slicer presets, by name; null is nurb's standard pick. */
+  process: string | null
+  filament: string | null
+  /** The presets they saved that fit this machine and nozzle, empty when none. */
+  processes: string[]
+  filaments: string[]
 }
 
 /** A machine on the bench. The workshop list, not the project's one choice. */
@@ -480,10 +488,10 @@ export function setPrinter(projectId: string, profile: string): Promise<{ printe
   return post(`/api/projects/${encodeURIComponent(projectId)}/printer`, { profile })
 }
 
-/** Change the material or the nozzle and keep the machine. */
+/** Change the material, the nozzle or a saved preset ("" for the standard one), and keep the machine. */
 export function setPrintChoice(
   projectId: string,
-  choice: { material?: string; nozzle?: string }
+  choice: PrintChoice
 ): Promise<{ printer: Printer }> {
   return post(`/api/projects/${encodeURIComponent(projectId)}/printer`, choice)
 }

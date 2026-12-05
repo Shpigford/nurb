@@ -16,6 +16,7 @@ Local only. No account, no network call, no printer credentials: this runs the
 slicer that is already on the machine and reads the files it wrote.
 """
 
+import functools
 import json
 import math
 import os
@@ -69,7 +70,7 @@ TUNED = {
 BRIM_RULES = ("warp_risk", "stability")
 
 
-def tuned(shape, ctx=None):
+def tuned(shape, ctx=None, own=None):
     """The process settings this part's geometry justifies, and the words for them.
 
     Returns (settings, notes): the overrides to lay over a stock process profile, and
@@ -80,8 +81,10 @@ def tuned(shape, ctx=None):
     """
     from . import checks
 
-    settings = dict(TUNED)
-    notes = [f"gyroid {settings['sparse_infill_density']}", f"{settings['wall_loops']} walls"]
+    # The person's own print preset is theirs to tune, so only the brim, which a
+    # finding asks for, is laid over it.
+    settings = {} if own else dict(TUNED)
+    notes = [f'print settings "{own}"'] if own else [f"gyroid {settings['sparse_infill_density']}", f"{settings['wall_loops']} walls"]
     # A plate of parts gets a brim when any one of them needs it: the setting is the
     # plate's, and the part that peels takes the print with it.
     shapes = shape if isinstance(shape, list) else [shape]
@@ -236,6 +239,27 @@ def prusa_nozzle(preset, nozzle):
     return bare if nozzle == NOZZLE and bare == preset else f"{bare} {nozzle} nozzle"
 
 
+@functools.lru_cache(maxsize=64)
+def nozzle_sizes(slicer, prusa=None):
+    """The nozzle sizes an installed slicer has a machine preset for, or None when no
+    slicer here knows the machine. Cached: the bundles change with an app update, not
+    between two looks at the same project."""
+    found = set()
+    exe = prusaslicer() if prusa else None
+    if exe and _prusa_bundle(exe):
+        base = prusa.removesuffix(f" {NOZZLE} nozzle")
+        sizes = re.compile(rf"{re.escape(base)}(?: (\d\.\d+) nozzle)?")
+        for kind, name in _ini(_prusa_bundle(exe)):
+            hit = sizes.fullmatch(name) if kind == "printer" else None
+            if hit:
+                found.add(hit[1] or NOZZLE)
+    for _, path in installed():
+        bundle = vendors(path)
+        for machine_path in bundle.glob(f"*/machine/{slicer} * nozzle.json") if bundle and slicer else ():
+            found.add(machine_path.stem[len(slicer) + 1 : -len(" nozzle")])
+    return sorted(found) or None
+
+
 def prusa_presets(exe, preset, layer="0.20", filament="PLA"):
     """The printer, print and filament PrusaSlicer slices this machine with.
 
@@ -261,7 +285,10 @@ def prusa_presets(exe, preset, layer="0.20", filament="PLA"):
     model = sections.get(("printer_model", printer.get("printer_model", "")), {})
     offered = [m.strip().strip('"') for m in model.get("default_materials", "").split(";")]
     wanted = [f"Generic {filament} @{suffix}", f"Prusament {filament} @{suffix}"] if suffix else []
-    wanted += [m for m in offered if re.search(rf"(?<![\w-]){re.escape(filament)}(?![\w-])", m)]
+    matching = [m for m in offered if re.search(rf"(?<![\w-]){re.escape(filament)}(?![\w-])", m)]
+    # The model's list names one nozzle's variant (`@COREONE HF0.4`); this nozzle's own
+    # variant of the same spool comes first, so a 0.6 does not slice with 0.4 limits.
+    wanted += [f"{m.split('@', 1)[0]}@{suffix}" for m in matching if suffix and "@" in m] + matching
     material = next((m for m in wanted if ("filament", m) in sections), None)
     if material is None:
         raise Unavailable(f"PrusaSlicer ships no {filament} profile for {preset!r}")
@@ -367,6 +394,53 @@ def _flatpak_roots(app_id):
         home / ".local" / "share" / "flatpak" / "app" / app_id / "current" / "active",
         pathlib.Path("/var/lib/flatpak/app") / app_id / "current" / "active",
     )
+
+
+def _own_roots(flavor):
+    """Where the slicer keeps the presets a person saved, one folder per account."""
+    home = pathlib.Path.home()
+    config = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
+    return [
+        home / "Library" / "Application Support" / flavor / "user",
+        config / flavor / "user",
+        home / ".var" / "app" / FLATPAKS[flavor] / "config" / flavor / "user",
+    ]
+
+
+def user_presets(exe, kind, machine_path=None):
+    """The person's own `kind` presets ("process" or "filament") in this slicer, as
+    {name: path}, only those that fit `machine_path` when it is given. A saved preset
+    lists its machines or takes its parent's list, the slicer's own rule."""
+    found = {}
+    for root in _own_roots(_flavor(exe)):
+        for path in sorted(root.glob(f"*/{kind}/*.json")):
+            data = _readable(path)
+            name = data.get("name") or path.stem
+            if name in found or data.get("instantiation") == "false":
+                continue
+            if machine_path is not None:
+                fits = data.get("compatible_printers")
+                if not fits and data.get("inherits"):
+                    parent = _parent_profile(path, data["inherits"])
+                    try:
+                        fits = _flatten(parent).get("compatible_printers") if parent else None
+                    except Unavailable:
+                        continue
+                if fits and machine_path.stem not in fits:
+                    continue
+            found[name] = path
+    return found
+
+
+def own_preset(exe, kind, name, machine_path):
+    """The path of the person's preset called `name`, or None when they named none."""
+    if not name:
+        return None
+    path = user_presets(exe, kind, machine_path).get(name)
+    if path is None:
+        word = "print" if kind == "process" else "filament"
+        raise Unavailable(f'{label(exe)} has no {word} preset called "{name}" for the {machine_path.stem}')
+    return path
 
 
 def _user_profile_roots(flavor):
@@ -579,6 +653,9 @@ def kit(root):
         machine_path = machine(bundle, wanted, size)
         material = (checks.printer(root).material or "PLA").upper()
         process, filament = profiles_for(machine_path, filament=material)
+        own_process, own_filament = checks.presets(root)
+        process = own_preset(exe, "process", own_process, machine_path) or process
+        filament = own_preset(exe, "filament", own_filament, machine_path) or filament
     except (ValueError, Unavailable) as exc:
         return None, str(exc).splitlines()[0]
     return (machine_path, process, filament, exe), None
@@ -679,6 +756,10 @@ def _parent_profile(path, name):
         for candidate in profiles.glob(f"*/{kind}/**/*.json")
         if candidate.stem == name
     )
+    if not matches and profiles.name == "user":
+        # A preset the person saved inherits from the slicer's own copy of its system
+        # profiles, which sits beside their folder.
+        matches = sorted(p for p in (profiles.parent / "system").glob(f"*/{kind}/**/*.json") if p.stem == name)
     return matches[0] if len(matches) == 1 else None
 
 

@@ -1948,7 +1948,7 @@ def test_the_workshop_holds_the_printers_and_names_the_default(home):
         assert cleared["printer"]["name"] == "bambu_p1s"
         assert (cleared["printer"]["material"], cleared["printer"]["nozzle"]) == ("asa", "0.6")
         with pytest.raises(urllib.error.HTTPError) as unknown:
-            post(f"{url}/api/projects/{project_id}/printer", {"nozzle": "0.5"})
+            post(f"{url}/api/projects/{project_id}/printer", {"nozzle": "0.7"})
         assert unknown.value.code == 400 and "0.6" in json.loads(unknown.value.read())["error"]
 
         # Taking a machine off the bench takes it off every project that named it.
