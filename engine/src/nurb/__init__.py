@@ -20,7 +20,7 @@ from .checks import concave_edges, is_convex  # noqa: E402
 from .color import FilamentColor, add_color  # noqa: E402
 from .crown import crown  # noqa: E402
 from .holes import counterbore  # noqa: E402
-from .measurements import measured  # noqa: E402
+from .measurements import fit_steps, measured  # noqa: E402
 from .mesh import import_stl  # noqa: E402  -- must win, see below
 from .meshpart import Mesh, load_mesh  # noqa: E402
 from .objects import scanned  # noqa: E402
@@ -56,7 +56,10 @@ from .text import add_text  # noqa: E402
 # convexity test, and `measured`. The convexity test is here because a polish pass cannot
 # be written without it: chamfering an inside corner is the one polish mistake that looks
 # fine in code. `measured` is here because the alternative to asking for a dimension is
-# inventing one, and an invented one builds, checks clean and prints.
+# inventing one, and an invented one builds, checks clean and prints. `fit_steps` is
+# here because a stepped fit test only works when the app knows exactly which
+# clearances were printed: the values come from the engine and ride on the build, so
+# the "Which one fit?" buttons always match the labels on the plate.
 # `stand` is here because a diagonal print variant cannot be written without it: the
 # rotation is trivial, but the bed facet it cuts is a doctrine rule (2mm of flat, or the
 # first layer is one extrusion line wide and peels), and a part file left to tilt by
@@ -97,6 +100,7 @@ __all__ = [
     "is_convex",
     "concave_edges",
     "measured",
+    "fit_steps",
     "polish",
     "crown",
     "stand",

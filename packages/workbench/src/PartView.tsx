@@ -65,6 +65,7 @@ import PlateView, { type PlateCount } from "./PlateView"
 import AssemblyHint, { redrawnSiblings } from "./AssemblyHint"
 import Slice from "./Slice"
 import FitTest from "./FitTest"
+import { isFitTest } from "./fits"
 import { spotText } from "./spot"
 import { verdictOf } from "./verdict"
 
@@ -890,7 +891,7 @@ export default function PartView({
       }
       end={
         <>
-          {part && build?.glb_url && !viewing ? (
+          {part && build?.glb_url && !viewing && !isFitTest(part.name) ? (
             <ShareMenu
               partId={part.id}
               share={part.share ?? null}

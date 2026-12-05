@@ -148,6 +148,7 @@ def build(path, overrides=None, draft=False):
     and what kind of control it can carry. The keyword defaults are the parameters, so
     this list is derived, never declared.
     """
+    from .measurements import STEPPED
     from .meshpart import ROOT
     from .polish import LOG
 
@@ -158,6 +159,8 @@ def build(path, overrides=None, draft=False):
     # or a shared one is the natural way to write it.
     token = ROOT.set(path.parent.parent if path.parent.name == "parts" else path.parent)
     log = LOG.set([])
+    # Open before the module runs, so a `fit_steps` call at the top of the file counts too.
+    stepped = STEPPED.set({})
     try:
         shape, params, ms = _build(path, overrides, draft)
         if LOG.get():
@@ -165,6 +168,7 @@ def build(path, overrides=None, draft=False):
         return shape, params, ms
     finally:
         LOG.reset(log)
+        STEPPED.reset(stepped)
         ROOT.reset(token)
 
 
@@ -183,6 +187,8 @@ def _build(path, overrides, draft):
 
     params = describe(defn, kwargs)
 
+    from .measurements import STEPPED
+
     started = time.perf_counter()
     token = text.DRAWN.set([])
     try:
@@ -200,9 +206,12 @@ def _build(path, overrides, draft):
         raise
     finally:
         text.DRAWN.reset(token)
+    steps = STEPPED.get()
     elapsed = (time.perf_counter() - started) * 1000
     if shape is None:
         raise BuildError(f"{defn.name}() returned None")
+    if steps:
+        shape._nurb_fit_steps = steps
 
     return shape, params, elapsed
 

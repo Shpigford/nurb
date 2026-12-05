@@ -45,14 +45,30 @@ def url_of(share):
     return f"{HOST}/s/{share}"
 
 
+NOT_SHARED = "A fit test is for your own printer, so it can't be shared. Share the part it tests instead."
+
+
+def _measurement(row):
+    """A measurement as it travels. A fit test speaks for the sharer's printer only, so
+    its wording stays behind, and a clearance it confirmed arrives as a guess again."""
+    from . import fit_tests
+
+    how = str(row.get("how") or "from a shared part")
+    confirmed = how.endswith(fit_tests.PROVENANCE)
+    how = fit_tests.STARTED.sub("", how.removesuffix(fit_tests.PROVENANCE)) or "from a shared part"
+    return how, bool(row.get("provisional", False)) or confirmed
+
+
 def bundle(conn, part, run, values):
     """What a share says about the part, and everything that rebuilds it elsewhere.
 
     The source carries the shared values as its defaults, so the copy someone opens is
     the part they saw rather than the one the sharer started from.
     """
-    from . import edit
+    from . import edit, fit_tests
 
+    if fit_tests.is_coupon(part):
+        raise ValueError(NOT_SHARED)
     source = part["source"]
     if values:
         source, _, _ = edit.apply_to_source(source, values, freeze=True)
@@ -77,6 +93,10 @@ def bundle(conn, part, run, values):
         if name in siblings and name not in placed:
             placed.append(name)
             waiting.extend(places(siblings[name]["source"]))
+    # Left behind, the assembly would not build for whoever opens it, so it says so here.
+    tests = [n for n in placed if fit_tests.is_coupon(siblings[n])]
+    if tests:
+        raise ValueError(f"This places {', '.join(tests)}, and a fit test can't be shared. Take it out to share this.")
     parts = [
         {"name": n, "title": siblings[n]["title"], "source": siblings[n]["source"], "card_md": siblings[n]["card_md"]}
         for n in placed
@@ -111,9 +131,10 @@ def bundle(conn, part, run, values):
             for row in files
         ],
         "measurements": [
-            {"name": row["name"], "value": row["value"], "unit": row["unit"], "how": row["how"], "provisional": bool(row["provisional"])}
+            {"name": row["name"], "value": row["value"], "unit": row["unit"], "how": how, "provisional": provisional}
             for row in db.measurements_of(conn, part["project_id"])
             if row["name"] in reads
+            for how, provisional in [_measurement(dict(row))]
         ],
     }
 
@@ -219,6 +240,8 @@ def land(conn, shared):
     name, source = shared.get("name"), shared.get("source")
     if not isinstance(name, str) or not db.PART_NAME.match(name) or not isinstance(source, str):
         raise ShareError("this shared part is missing its source, so there is nothing to open.")
+    if name.endswith("_fit_test"):
+        raise ShareError(NOT_SHARED)
     strange = ShareError("this shared part carries a file nurb does not recognise, so it was not opened.")
     # Checked before anything is written: whatever passes here must also build, or the
     # person is left with a part in their library that fails on every build.
@@ -279,14 +302,16 @@ def land(conn, shared):
         for module in modules:
             db.create_part(conn, project_id, module["name"], module["source"], kind=module["kind"])
         for row in rows:
+            # Again on the way in, for a link shared before fit tests stayed behind.
+            how, provisional = _measurement(row)
             db.set_measurement(
                 conn,
                 project_id,
                 row["name"],
                 float(row["value"]),
-                str(row.get("how") or "from a shared part"),
+                how,
                 unit=str(row.get("unit") or "mm"),
-                provisional=bool(row.get("provisional", False)),
+                provisional=provisional,
             )
         for placed in parts:
             _add_part(conn, project_id, placed)
