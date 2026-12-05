@@ -667,6 +667,9 @@ export default function PartView({
       // Labels and pointing are about the part as it is now, not the one on stage.
       if ((event.key === "m" || event.key === "M") && glbUrl) {
         toggleMeasuring()
+      } else if (event.key === "Escape" && measuring) {
+        setMeasuring(false)
+        setMeasurePoints(null)
       } else if (event.key === "Escape") {
         history.back()
       } else return
@@ -1186,7 +1189,7 @@ export default function PartView({
           </div>
         )}
         {glbUrl ? (
-          <div ref={tools} className="pointer-events-none absolute right-4 bottom-4 left-4 z-10 flex flex-wrap items-center justify-end gap-2 [&>*]:pointer-events-auto">
+          <div ref={tools} className="absolute right-4 bottom-4 z-10 flex max-w-[calc(100%-2rem)] flex-wrap items-center justify-end gap-2">
             {pieces >= 2 && !viewing ? (
               <label
                 className="flex h-9 items-center gap-2.5 rounded-[3px] border border-line bg-ground px-3 text-ink-soft hover:border-panel-edge hover:text-ink"
