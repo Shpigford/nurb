@@ -626,6 +626,104 @@ def _printer_profile(printer_toml):
         return None
 
 
+def printer_choices(printer_toml):
+    """The material, nozzle and own slicer presets a project's printer.toml names, which
+    outlive a change of machine: the spool and the nozzle are on the bench, not in the
+    profile."""
+    if not printer_toml:
+        return {}
+    try:
+        block = tomllib.loads(printer_toml)
+    except tomllib.TOMLDecodeError:
+        return {}
+    said = {k: str(block[k]).lower() for k in ("material", "nozzle") if block.get(k)}
+    # Preset names are the person's own words in their slicer, so their case stays.
+    said.update({k: str(block[k]) for k in ("process", "filament") if block.get(k)})
+    return said
+
+
+def choose_printer(conn, project_id, changes):
+    """Write the project's machine, material and nozzle, and return the printer.toml.
+
+    Each key in `changes` replaces what is there, None clears it, and a key left out
+    stays. No profile means the workshop default, which is the answer for most
+    projects; the material and nozzle stay through a change of machine.
+    """
+    from . import checks
+
+    # Only what is being changed is checked: a nozzle an imported folder named that the
+    # list does not offer stays, and the slicer says plainly what it lacks.
+    changes = {
+        k: v if v is None or k == "profile" else str(v) if k in ("process", "filament") else str(v).lower()
+        for k, v in changes.items()
+    }
+    have = checks.profiles()
+    if changes.get("profile") is not None and changes["profile"] not in have:
+        raise Refused(f"no printer profile called {changes['profile']!r}. Have: {', '.join(sorted(have))}")
+    if changes.get("material") is not None and changes["material"] not in checks.SHRINK:
+        raise Refused(f"no material called {changes['material']!r}. Have: {', '.join(sorted(checks.SHRINK))}")
+    if changes.get("nozzle") is not None and changes["nozzle"] not in checks.NOZZLES:
+        raise Refused(f"no {changes['nozzle']}mm nozzle. Have: {', '.join(checks.NOZZLES)}")
+    project = db.get_project(conn, project_id)
+    chosen = {"profile": _printer_profile(project["printer_toml"])}
+    chosen.update(printer_choices(project["printer_toml"]))
+    # A saved preset belongs to one machine and nozzle, and a filament preset to one
+    # spool, so a change under it lets it go rather than slicing with the wrong one.
+    current = {"material": "pla", "nozzle": "0.4", **{k: v for k, v in chosen.items() if v is not None}}
+    for key, under in (("process", ("profile", "nozzle")), ("filament", ("profile", "nozzle", "material"))):
+        if key not in changes and any(k in changes and changes[k] != current.get(k) for k in under):
+            changes[key] = None
+    chosen.update({k: v or None for k, v in changes.items()})
+    printer_toml = _rewrite(project["printer_toml"], chosen)
+    db.set_printer(conn, project_id, printer_toml)
+    return printer_toml
+
+
+def _rewrite(printer_toml, chosen):
+    """printer.toml with the chosen keys replaced and every other line kept as written,
+    so an imported folder's bed or check overrides outlive a pick in the app. The
+    chosen keys go first, where TOML reads them as top-level whatever tables follow."""
+    head = "".join(f"{k} = {json.dumps(v, ensure_ascii=False)}\n" for k, v in chosen.items() if v is not None)
+    kept, top = [], True
+    for line in (printer_toml or "").splitlines(keepends=True):
+        top = top and not re.match(r"\s*\[\[?[^\[\]]*\]\]?\s*(#.*)?$", line)
+        key = line.split("=", 1)[0].strip()
+        if top and "=" in line and key in chosen:
+            continue
+        kept.append(line)
+    text = head + "".join(kept)
+    return text if text.strip() else None
+
+
+def set_printer(conn, args, base_url):
+    project = _project(conn, args["project_id"])
+    changes = {k: args[k] for k in ("profile", "material", "nozzle", "process", "filament") if k in args}
+    printer_toml = choose_printer(conn, project["id"], changes)
+    said = ", ".join(f"{k} {v}" for k, v in changes.items() if v is not None) or "back to the default printer"
+    _record(conn, project["id"], "set_printer", args.get("note"), f"set the printer: {said}", {})
+    return _ok({"printer": _printer_summary(printer_toml)})
+
+
+def _printer_summary(printer_toml):
+    """What the project prints on, as an agent reads it: profile None until a machine is
+    named. The material falls back to the machine's config.toml the way the checks and
+    the slicer read it, so what is shown is what is used."""
+    from . import checks
+
+    chosen = printer_choices(printer_toml)
+    try:
+        home = checks._read_toml(checks.global_file(), "config.toml")
+    except ValueError:
+        home = {}
+    return {
+        "profile": _printer_profile(printer_toml),
+        "material": chosen.get("material") or str(home.get("material") or "pla").lower(),
+        "nozzle": chosen.get("nozzle", "0.4"),
+        "process": chosen.get("process"),
+        "filament": chosen.get("filament"),
+    }
+
+
 def _last_build(conn, part_row):
     """The build of the source this part is holding right now, or None."""
     run = db.latest_run(conn, part_row["id"], part_row["current_revision_id"])
@@ -815,7 +913,7 @@ def get_project(conn, args, base_url):
         "name": project["name"],
         # First, so a new part starts from the family's system instead of rediscovering it.
         "system": _system_summary(conn, project["id"], rows),
-        "printer": _printer_profile(project["printer_toml"]),
+        "printer": _printer_summary(project["printer_toml"]),
         "spec": pinned,
         "measurements": [_measurement(row) for row in db.measurements_of(conn, project["id"])],
         # Files attached in chat and kept, which a part opens with load_mesh("meshes/...").
@@ -1942,6 +2040,7 @@ HANDLERS = {
     "list_variants": list_variants,
     "save_variant": save_variant,
     "delete_variant": delete_variant,
+    "set_printer": set_printer,
 }
 
 
