@@ -17,7 +17,7 @@
  {
   "name": "get_project",
   "title": "Read a project",
-  "description": "Read a project: its pinned spec, measurements with provenance, meshes attached in chat and kept (a part opens one with load_mesh), and parts with current source and last build summary. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
+  "description": "Read a project: its pinned spec, measurements with provenance, meshes attached in chat and kept (a part opens one with load_mesh), and parts with current source and last build summary. A build the app or slice_part has priced carries print: the print time in seconds and in words, the filament in grams, and the settings it was sliced with. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -846,6 +846,108 @@
     "note": {
      "type": "string",
      "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "slice_part",
+  "title": "Slice the part for print time",
+  "description": "Slice the part's latest passing build in the person's slicer, the same way the app's print time row does, and return the print time in seconds and in words, the filament in grams, and the settings line it was sliced with (printer, process, filament). The answer is kept, so get_project shows it until the part builds again; read it there first and slice only when it is missing. Use it to answer how long a print takes, or to weigh a design change by its print time. A slice takes seconds to a minute. When no printer is chosen or no slicer is installed, the answer says what the person has to do in the app.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": true
+  }
+ },
+ {
+  "name": "export_part",
+  "title": "Export the part as a file",
+  "description": "Write the part's latest passing build to a 3MF or STL file on the person's computer, the same file the app's download menu gives them, and return its path and the print settings it carries. A 3MF carries the project's printer, filament and the part's colors for the slicer when it can; an STL is geometry only. Never overwrites: a second export of the same name gets a number, so if a call times out, look in the folder before exporting again, the way Finder names copies. Export only when the person asks for the file, and tell them where it is.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore."
+    },
+    "format": {
+     "type": "string",
+     "enum": [
+      "3mf",
+      "stl"
+     ],
+     "description": "3mf, the default, for a slicer; stl for anything that reads plain meshes."
+    },
+    "folder": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Optional full path of an existing folder to write into, such as one the person names. Defaults to their Downloads folder, where the app's own downloads go."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "export_plate",
+  "title": "Export the print plate",
+  "description": "Write the project's print plate to 3MF files on the person's computer, one file per plate, the same files the app's Export button gives them, and return their paths and the print settings they carry. Set the plate up with set_plate first, and read_plate to check nothing sits past the bed's edge. Never overwrites: a second export of the same name gets a number, so if a call times out, look in the folder before exporting again. Export only when the person asks for the files, and tell them where they are.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "plate": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Optional plate number, as read_plate counts them from 1. Omit for every plate."
+    },
+    "folder": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Optional full path of an existing folder to write into, such as one the person names. Defaults to their Downloads folder, where the app's own downloads go."
     }
    }
   },

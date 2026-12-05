@@ -1124,7 +1124,7 @@ def _finite(value):
     return value
 
 
-def _routes(conn, lock, server, token, pid):
+def _routes(conn, lock, server, token, pid, lent=None):
     import anyio
     from mcp.server.streamable_http_manager import StreamableHTTPASGIApp, StreamableHTTPSessionManager
     from mcp.server.transport_security import TransportSecuritySettings
@@ -1967,14 +1967,28 @@ def _routes(conn, lock, server, token, pid):
     async def part_export(request):
         """The part as a file, built at the values the page is holding."""
         sent = await body_of(request)
+        name, fmt, body, note = await export_part(request.path_params["part_id"], sent.get("format"), sent.get("values"))
+        headers = {
+            "Content-Disposition": f'attachment; filename="{name}.{fmt}"',
+            "Cache-Control": "no-store",
+        }
+        if note:
+            # What the 3MF carries besides geometry, for the note under the button.
+            # A header is one line, and a slicer's reason can run to several.
+            headers["X-Nurb-Print-Settings"] = " ".join(note.split())
+        return Response(body, media_type=EXPORTS[fmt], headers=headers)
+
+    async def export_part(part_id, wanted, sent_values):
+        """(name, format, bytes, note): the part as a file, for the page's download and
+        the agent's export_part alike, so both carry the same settings and say so."""
 
         def prepare(conn):
             """Everything the file needs that the store knows, and nothing slower."""
-            part = _part_row(conn, request.path_params["part_id"])
-            fmt = str(sent.get("format") or "").lower()
+            part = _part_row(conn, part_id)
+            fmt = str(wanted or "").lower()
             if fmt not in EXPORTS:
                 raise _Refused(400, f"nurb exports {', '.join(EXPORTS)}, not {fmt!r}")
-            values = _values(conn, part, sent.get("values"))
+            values = _values(conn, part, sent_values)
             if fmt == "glb":
                 # The viewer's geometry is already stored; only a different set of
                 # values is worth a rebuild.
@@ -2021,15 +2035,7 @@ def _routes(conn, lock, server, token, pid):
                 db.set_run_result(conn, run_id, "fit_export", payload)
 
             await query(remember)
-        headers = {
-            "Content-Disposition": f'attachment; filename="{name}.{fmt}"',
-            "Cache-Control": "no-store",
-        }
-        if note:
-            # What the 3MF carries besides geometry, for the note under the button.
-            # A header is one line, and a slicer's reason can run to several.
-            headers["X-Nurb-Print-Settings"] = " ".join(note.split())
-        return Response(body, media_type=EXPORTS[fmt], headers=headers)
+        return name, fmt, body, note
 
     async def part_share(request):
         """Put the part on nurb.app as a link, at the values the page is holding. A part
@@ -2154,6 +2160,9 @@ def _routes(conn, lock, server, token, pid):
         return await acted(work)
 
     async def part_slice(request):
+        return JSONResponse(await slice_part(request.path_params["part_id"]))
+
+    async def slice_part(part_id):
         """What this print costs: the two numbers only a slicer knows.
 
         Anything other than a number is a state the page can act on rather than a
@@ -2167,7 +2176,7 @@ def _routes(conn, lock, server, token, pid):
         def work(conn):
             from . import checks, slicing
 
-            part = _part_row(conn, request.path_params["part_id"])
+            part = _part_row(conn, part_id)
             if slicing.app() is None and slicing.prusaslicer() is None:
                 # Not a fault and not the user's mistake: nurb reads these numbers out
                 # of a slicer rather than re-deriving them, so without one there is no
@@ -2241,7 +2250,7 @@ def _routes(conn, lock, server, token, pid):
 
         prepared = await query(work)
         if isinstance(prepared, dict):
-            return JSONResponse(prepared)
+            return prepared
         run_id, identity, overrides, job, settings, profile, multicolor = prepared
 
         def sliced():
@@ -2291,7 +2300,7 @@ def _routes(conn, lock, server, token, pid):
 
         payload = await anyio.to_thread.run_sync(sliced)
         if payload["kind"] != "slice":
-            return JSONResponse(payload)
+            return payload
 
         def save(conn):
             try:
@@ -2300,7 +2309,7 @@ def _routes(conn, lock, server, token, pid):
                 return {"kind": "build", "error": str(exc)}
             return {**payload, "run_id": run_id}
 
-        return await acted(save)
+        return await query(save)
 
     async def sync_read(request):
         """Where this computer syncs, when it last did, and anything that needs the person."""
@@ -2450,8 +2459,14 @@ def _routes(conn, lock, server, token, pid):
     async def project_plate_export(request):
         """One plate as a 3MF, with print settings when the project can have them."""
         sent = await body_of(request)
-        project_id = request.path_params["project_id"]
-        index = sent.get("plate", 0)
+        body, filename, note = await export_plate(request.path_params["project_id"], sent.get("plate", 0))
+        headers = {"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"}
+        if note:
+            headers["X-Nurb-Print-Settings"] = " ".join(note.split())
+        return Response(body, media_type=EXPORTS["3mf"], headers=headers)
+
+    async def export_plate(project_id, index):
+        """(bytes, filename, note): one plate as a 3MF, for the page and export_plate."""
         if index != "all" and (not isinstance(index, int) or isinstance(index, bool)):
             raise _Refused(400, 'plate must be the plate\'s number, counting from 0, or "all" for the slicer to arrange')
 
@@ -2471,10 +2486,7 @@ def _routes(conn, lock, server, token, pid):
             )
         except ValueError as exc:
             raise _Refused(409, str(exc)) from None
-        headers = {"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"}
-        if note:
-            headers["X-Nurb-Print-Settings"] = " ".join(note.split())
-        return Response(body, media_type=EXPORTS["3mf"], headers=headers)
+        return body, filename, note
 
     async def part_source(request):
         """Capture a part file written in a working folder as a new revision."""
@@ -2750,6 +2762,20 @@ def _routes(conn, lock, server, token, pid):
         # because the bundle may not be built yet.
         Mount("/assets", app=StaticFiles(directory=WORKBENCH / "assets", check_dir=False)),
     ]
+    def lend(action):
+        """A route's work for the agent's tools, called from their worker thread once
+        they have let go of the lock, so the slicer runs exactly as it does for the page."""
+
+        def run(*args):
+            try:
+                return anyio.from_thread.run(action, *args)
+            except _Refused as refused:
+                raise mcp_server.Refused(refused.said) from None
+
+        return run
+
+    if lent is not None:
+        lent.update(slice=lend(slice_part), export_part=lend(export_part), export_plate=lend(export_plate))
     return manager, routes, events
 
 
@@ -2835,8 +2861,9 @@ def run(port=None):
     _write_connect(home, token, port)
     conn = db.connect(check_same_thread=False)
     lock = threading.Lock()
-    server = mcp_server.make_server(conn, url, lock=lock)
-    manager, routes, events = _routes(conn, lock, server, token, os.getpid())
+    lent = {}
+    server = mcp_server.make_server(conn, url, lock=lock, lent=lent)
+    manager, routes, events = _routes(conn, lock, server, token, os.getpid(), lent)
     # Set once for whatever is already unbuilt, then again whenever a part lands.
     wake, stop = threading.Event(), threading.Event()
     wake.set()
