@@ -41,6 +41,8 @@ export interface MenuItem {
   disabled?: boolean
   /** Hover text, for a note too long to sit in the row. */
   title?: string
+  /** How far the row is nested under the ones above it, for a menu that is an outline. */
+  depth?: number
 }
 
 export default function Menu({
@@ -336,7 +338,9 @@ function MenuRows({ items, onPick }: { items: MenuItem[]; onPick: (item: MenuIte
               </span>
             ) : null}
             {item.icon ? <Icon name={item.icon} /> : null}
-            <span className="min-w-0 flex-1 truncate">{item.label}</span>
+            <span className="min-w-0 flex-1 truncate" style={item.depth ? { paddingLeft: item.depth * 14 } : undefined}>
+              {item.label}
+            </span>
             {item.trailing ? <span className="shrink-0">{item.trailing}</span> : null}
           </button>
         </Fragment>
