@@ -57,6 +57,8 @@ export interface Part {
   revision: number | null
   source: string | null
   card_md: string | null
+  /** The material this part prints in when it differs from its project's; null when it prints in the project's. */
+  material?: string | null
   params: Param[]
   /** The slider values the newest run was built at; empty when it ran on the defaults. */
   overrides: Params
@@ -520,6 +522,11 @@ export function setPrintChoice(
   choice: PrintChoice
 ): Promise<{ printer: Printer }> {
   return post(`/api/projects/${encodeURIComponent(projectId)}/printer`, choice)
+}
+
+/** Give one part its own material, or null to print in its project's. The part builds again. */
+export function setPartMaterial(partId: string, material: string | null): Promise<{ material: string | null; build: PartBuild }> {
+  return post(`/api/parts/${encodeURIComponent(partId)}/material`, { material })
 }
 
 /** A folder is a project the person named; without one the project holds a single part. */

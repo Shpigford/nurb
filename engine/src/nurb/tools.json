@@ -777,7 +777,7 @@
  {
   "name": "set_printer",
   "title": "Set the printer, material, nozzle and presets",
-  "description": "Name what this project prints on: the machine, the material, the nozzle size, and optionally the person's own print or filament preset from Bambu Studio or OrcaSlicer. They pick the slicer presets for the print time and the 3MF download, and the material tightens warp_risk for plastics that shrink more than PLA. Send only what changes; the rest stays. A change of machine or nozzle lets go of both saved presets, and a change of material lets go of the filament preset. get_project shows the current choice. Set it when the person tells you their printer, spool, nozzle or preset, never on a guess.",
+  "description": "Name what this project prints on: the machine, the material, the nozzle size, and optionally the person's own print or filament preset from Bambu Studio or OrcaSlicer. They pick the slicer presets for the print time and the 3MF download, and the material tightens warp_risk for plastics that shrink more than PLA. Send only what changes; the rest stays. A change of machine or nozzle lets go of both saved presets, and a change of material lets go of the filament preset. With part_name, sets that one part's own material instead, for a set whose parts print in different plastics (the bracket in ASA, the knob in PETG); null puts it back on the project's. get_project shows the current choice, and a part's own material on that part. Set it when the person tells you their printer, spool, nozzle or preset, never on a guess.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -789,21 +789,30 @@
      "type": "string",
      "description": "From list_projects or create_project."
     },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "One part, to give it its own material. Only material goes with it: the whole project prints on one machine through one nozzle."
+    },
     "profile": {
      "type": "string",
      "description": "A shipped printer profile name, such as bambu_p1s."
     },
     "material": {
-     "type": "string",
+     "type": [
+      "string",
+      "null"
+     ],
      "enum": [
       "abs",
       "asa",
       "pc",
       "petg",
       "pla",
-      "pp"
+      "pp",
+      null
      ],
-     "description": "What the part prints in. PLA when never set."
+     "description": "What the part prints in. PLA when never set. With part_name, null means the project's material."
     },
     "nozzle": {
      "type": "string",

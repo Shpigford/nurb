@@ -1260,6 +1260,8 @@ export default function PartView({
                       projectId={projectId}
                       printer={project?.printer?.name ?? null}
                       choice={project?.printer ?? null}
+                      ownMaterial={part.material ?? null}
+                      folder={project?.folder ?? false}
                       runId={runId}
                       seed={build?.slice ?? null}
                       onStatus={setSliceStatus}

@@ -1068,3 +1068,24 @@ def test_a_tool_saying_a_part_s_old_name_is_told_the_new_one(conn):
     conn.execute("UPDATE part_revisions SET created_at = '2020-01-01T00:00:00+00:00'")
     payload(call(conn, "write_part_source", stale))
     assert sorted(row["name"] for row in db.parts_of(conn, project_id)) == ["block", "cube"]
+
+
+def test_one_part_of_a_set_prints_in_its_own_material(conn):
+    from nurb import checks, materialize
+
+    project_id = db.create_project(conn, "set", 'profile = "bambu_p1s"\nmaterial = "petg"\n', folder=True)
+    payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "cube", "source": CUBE}))
+
+    body = payload(call(conn, "set_printer", {"project_id": project_id, "part_name": "cube", "material": "asa"}))
+    assert body["part"] == {"name": "cube", "material": "asa"}
+    assert body["printer"]["material"] == "petg"  # the project keeps its own
+    part = payload(call(conn, "get_project", {"project_id": project_id}))["parts"][0]
+    assert part["material"] == "asa"
+    # The warp check reads the part's material, over the project's.
+    root = materialize.materialize(conn, project_id)
+    assert checks.from_card(root / "parts" / "cube.py").material == "asa"
+
+    payload(call(conn, "set_printer", {"project_id": project_id, "part_name": "cube", "material": None}))
+    assert "material" not in payload(call(conn, "get_project", {"project_id": project_id}))["parts"][0]
+    assert "one nozzle" in message(call(conn, "set_printer", {"project_id": project_id, "part_name": "cube", "nozzle": "0.6"}))
+    assert "no part called" in message(call(conn, "set_printer", {"project_id": project_id, "part_name": "nope", "material": "pla"}))
