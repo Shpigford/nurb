@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { Finding } from "@nurb/ui"
+import type { Finding, Section } from "@nurb/ui"
 import PartView, { conversationHidden } from "./PartView"
 import { part, project } from "./fixtures"
 
@@ -16,14 +16,23 @@ vi.mock("@nurb/ui", async (importOriginal) => {
       findings,
       highlight,
       scenery,
+      section,
     }: {
       onPick?: ((spot: unknown) => void) | null
       anchors?: unknown[]
       findings?: Finding[]
       highlight?: number | null
       scenery?: boolean
+      section?: Section | null
     }) => (
-      <div data-testid="viewer" data-scenery={String(scenery)} data-anchors={anchors?.length ?? 0} data-findings={findings?.length ?? 0} data-highlight={highlight ?? ""}>
+      <div
+        data-testid="viewer"
+        data-scenery={String(scenery)}
+        data-anchors={anchors?.length ?? 0}
+        data-findings={findings?.length ?? 0}
+        data-highlight={highlight ?? ""}
+        data-section={section ? `${section.axis}:${section.t}` : ""}
+      >
         <button onClick={() => onPick?.({ point: [1, 2, 3], normal: [0, 0, 1], on: "part" })}>Pick a spot</button>
         <button onClick={() => onPick?.({ point: [4, 5, 6], normal: [1, 0, 0], on: "object" })}>Pick the object</button>
       </div>
@@ -200,6 +209,38 @@ describe("the View menu", () => {
     item("Spot labels")
     expect(screen.queryByRole("menuitemcheckbox", { name: "Conversation" })).not.toBeInTheDocument()
   })
+
+  it("opens, adjusts and closes the section cut from the View menu", () => {
+    render(<PartView project={bracket} partName="bracket" />)
+    expect(viewer()).toHaveAttribute("data-section", "")
+    expect(screen.queryByRole("group", { name: "Section cut" })).not.toBeInTheDocument()
+
+    toggle("Section cut")
+    expect(viewer()).toHaveAttribute("data-section", "z:0.5")
+    expect(screen.getByRole("group", { name: "Section cut" })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("radio", { name: "X" }))
+    expect(viewer()).toHaveAttribute("data-section", "x:0.5")
+
+    fireEvent.change(screen.getByRole("slider", { name: "Section position" }), { target: { value: "0.25" } })
+    expect(viewer()).toHaveAttribute("data-section", "x:0.25")
+
+    fireEvent.click(screen.getByRole("button", { name: "Close section cut" }))
+    expect(viewer()).toHaveAttribute("data-section", "")
+    expect(screen.queryByRole("group", { name: "Section cut" })).not.toBeInTheDocument()
+  })
+
+  it("temporarily hides the section cut while pointing at or labelling the part", () => {
+    render(<PartView project={bracket} partName="bracket" onPointAt={() => {}} />)
+    toggle("Section cut")
+    expect(viewer()).toHaveAttribute("data-section", "z:0.5")
+
+    fireEvent.click(screen.getByRole("button", { name: "Point at the part" }))
+    expect(viewer()).toHaveAttribute("data-section", "")
+
+    fireEvent.click(screen.getByRole("button", { name: "Click a spot on the part" }))
+    expect(viewer()).toHaveAttribute("data-section", "z:0.5")
+  })
 })
 
 describe("the stage keys", () => {
@@ -211,6 +252,18 @@ describe("the stage keys", () => {
     expect(screen.getByRole("button", { name: "Click a spot to name it" })).toBeInTheDocument()
     press("Escape")
     expect(screen.getByRole("button", { name: "Label a spot" })).toBeInTheDocument()
+  })
+
+  it("toggles the section cut with S and closes it with Escape", () => {
+    render(<PartView project={bracket} partName="bracket" />)
+    press("s")
+    expect(viewer()).toHaveAttribute("data-section", "z:0.5")
+    press("Escape")
+    expect(viewer()).toHaveAttribute("data-section", "")
+    press("s")
+    expect(viewer()).toHaveAttribute("data-section", "z:0.5")
+    press("s")
+    expect(viewer()).toHaveAttribute("data-section", "")
   })
 
   it("points at the part with P when the host can take the question", () => {

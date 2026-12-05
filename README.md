@@ -126,7 +126,7 @@ def hose_adapter(vac_end=57.6, tool_end=35.0, wall=2.4):
 
 Two things don't carry over. Conversations from 0.x stay behind, so each part starts a fresh chat. And the app no longer brings its own copy of Claude Code: to chat with Claude, install Claude Code once (the app shows how) and sign in.
 
-Some 0.x tools are not in 1.0 yet: the stress button, reading phone scans and target meshes, the section plane, card variants and the hinge slider for assemblies.
+Some 0.x tools are not in 1.0 yet: the stress button, reading phone scans and target meshes, card variants and the hinge slider for assemblies.
 
 ## Contributing
 
