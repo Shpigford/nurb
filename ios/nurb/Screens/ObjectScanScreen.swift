@@ -15,7 +15,8 @@ struct ObjectScanScreen: View {
     @State private var session: ObjectCaptureSession?
     @State private var capture: ObjectCaptureSession.CaptureState = .initializing
     @State private var stage = Stage.capturing
-    @State private var building: Task<Void, Never>?
+    @State private var photogrammetry: PhotogrammetrySession?
+    @State private var started = false
     private let folder = FileManager.default.temporaryDirectory.appending(path: "object-scan-\(String.newID())")
 
     private enum Stage: Equatable { case capturing, building(Double), failed(String) }
@@ -61,8 +62,16 @@ struct ObjectScanScreen: View {
         .tint(.white)
         .buttonStyle(.plain)
         .preferredColorScheme(.dark)
-        .task { await start() }
-        .onDisappear(perform: tidy)
+        .onAppear {
+            // Not `.task`, which is cancelled when the screen goes. Apple's sessions stop in their
+            // own time after cancel(), and they abort the app if their folder is deleted first.
+            guard !started else { return }
+            started = true
+            Task {
+                if await capture() { await build() }
+                try? FileManager.default.removeItem(at: folder)
+            }
+        }
     }
 
     private var title: String {
@@ -120,12 +129,18 @@ struct ObjectScanScreen: View {
     private var checkpoints: URL { folder.appending(path: "checkpoints", directoryHint: .isDirectory) }
     private var model: URL { folder.appending(path: "model", directoryHint: .isDirectory) }
 
-    private func start() async {
-        guard Self.possible else { return stage = .failed("This phone can't make 3D scans. It needs a LiDAR camera.") }
+    /// True once the photos are saved. Returning releases the capture session, which has to be
+    /// gone before a photogrammetry session starts on a phone.
+    private func capture() async -> Bool {
+        guard Self.possible else {
+            stage = .failed("This phone can't make 3D scans. It needs a LiDAR camera.")
+            return false
+        }
         do {
             for url in [images, checkpoints, model] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
         } catch {
-            return stage = .failed("There's no room on this phone for a scan.")
+            stage = .failed("There's no room on this phone for a scan.")
+            return false
         }
         var configuration = ObjectCaptureSession.Configuration()
         configuration.checkpointDirectory = checkpoints
@@ -137,62 +152,62 @@ struct ObjectScanScreen: View {
             switch state {
             case .completed:
                 self.session = nil
-                build()
-                return
+                return true
             case .failed:
                 // Cancelling ends here too, and then the screen is already going.
+                self.session = nil
                 stage = .failed("The camera stopped before the scan was done. Try again in better light.")
-                return
+                return false
             default: break
             }
         }
+        self.session = nil
+        return false
     }
 
     /// The photos into a shape, and the shape into the scan that is sent.
-    private func build() {
+    private func build() async {
         stage = .building(0)
-        let (images, checkpoints, model) = (images, checkpoints, model)
-        building = Task {
-            do {
-                var configuration = PhotogrammetrySession.Configuration()
-                configuration.checkpointDirectory = checkpoints
-                let photogrammetry = try PhotogrammetrySession(input: images, configuration: configuration)
-                // A directory gets an OBJ, which is plain text to read the shape from.
-                try photogrammetry.process(requests: [.modelFile(url: model, detail: .reduced)])
-                outputs: for try await output in photogrammetry.outputs {
-                    switch output {
-                    case .requestProgress(_, let done): stage = .building(done)
-                    case .requestError: throw CancellationError()
-                    case .processingCancelled: return
-                    case .processingComplete: break outputs
-                    default: break
-                    }
+        let model = model
+        let couldNot = "The scan could not be built from those photos. Go round once more, slowly."
+        do {
+            var configuration = PhotogrammetrySession.Configuration()
+            configuration.checkpointDirectory = checkpoints
+            let photogrammetry = try PhotogrammetrySession(input: images, configuration: configuration)
+            self.photogrammetry = photogrammetry
+            defer { self.photogrammetry = nil }
+            // A directory gets an OBJ, which is plain text to read the shape from.
+            try photogrammetry.process(requests: [.modelFile(url: model, detail: .reduced)])
+            // Read on to the end even after an error, so the folder outlives the pipeline.
+            var failed = false
+            outputs: for try await output in photogrammetry.outputs {
+                switch output {
+                case .requestProgress(_, let done): stage = .building(done)
+                case .requestError: failed = true
+                case .processingCancelled: return
+                case .processingComplete: break outputs
+                default: break
                 }
-                try Task.checkCancellation()
-                let made = try await Task.detached { () -> Data? in
-                    let found = try FileManager.default.contentsOfDirectory(at: model, includingPropertiesForKeys: nil)
-                    guard let obj = found.first(where: { $0.pathExtension.lowercased() == "obj" }) else { return nil }
-                    return Scan.stl(obj: try String(contentsOf: obj, encoding: .utf8))
-                }.value
-                guard let made else { return stage = .failed("The scan came out empty. Try again with the object in the middle.") }
-                guard made.count <= Scan.most else { return stage = .failed("That scan is too big to send. Scan a smaller area.") }
-                use(Scan(data: made))
-                dismiss()
-            } catch is CancellationError where Task.isCancelled {
-            } catch {
-                stage = .failed("The scan could not be built from those photos. Go round once more, slowly.")
             }
+            guard !failed else { return stage = .failed(couldNot) }
+            let made = try await Task.detached { () -> Data? in
+                let found = try FileManager.default.contentsOfDirectory(at: model, includingPropertiesForKeys: nil)
+                guard let obj = found.first(where: { $0.pathExtension.lowercased() == "obj" }) else { return nil }
+                return Scan.stl(obj: try String(contentsOf: obj, encoding: .utf8))
+            }.value
+            guard let made else { return stage = .failed("The scan came out empty. Try again with the object in the middle.") }
+            guard made.count <= Scan.most else { return stage = .failed("That scan is too big to send. Scan a smaller area.") }
+            use(Scan(data: made))
+            dismiss()
+        } catch {
+            stage = .failed(couldNot)
         }
     }
 
+    /// Asks the running session to stop; the work deletes the folder once it has.
     private func close() {
         session?.cancel()
-        building?.cancel()
+        photogrammetry?.cancel()
         dismiss()
-    }
-
-    private func tidy() {
-        building?.cancel()
-        try? FileManager.default.removeItem(at: folder)
     }
 }
