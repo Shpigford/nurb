@@ -9988,13 +9988,13 @@ function Ab(e) {
   }
 }
 function zt(e, t) {
-  if (!t) {
-    e.cutting = !1, e.cutSign = 0, e.cap.visible = !1;
+  if (!t || t.hidden) {
+    e.cutting = !1, e.cutHeld = !!t, t || (e.cutSign = 0), e.cap.visible = !1;
     for (const f of e.writers) f.visible = !1;
     e.plane.constant = Mr, e.render();
     return;
   }
-  if ((!e.cutting || e.cutAxis !== t.axis) && (e.cutting = !0, e.cutAxis = t.axis, e.cutSign = 0), !e.part) {
+  if ((!(e.cutting || e.cutHeld) || e.cutAxis !== t.axis) && (e.cutAxis = t.axis, e.cutSign = 0), e.cutting = !0, e.cutHeld = !1, !e.part) {
     e.cap.visible = !1, e.plane.constant = Mr, e.render();
     return;
   }
@@ -10085,6 +10085,7 @@ function N2(e) {
       cutting: !1,
       cutAxis: "z",
       cutSign: 0,
+      cutHeld: !1,
       framed: !1,
       generation: 0,
       loaded: 0,
