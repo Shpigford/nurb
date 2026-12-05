@@ -67,6 +67,40 @@ def slab():
     }
 
 
+def test_fit_tests_stay_behind_and_a_confirmed_clearance_arrives_as_a_guess(library):
+    from nurb import fit_tests
+
+    conn, project = library
+    confirmed = "snug, fit table, started at 0.2 on bambu_x1c in petg" + fit_tests.PROVENANCE
+    db.set_measurement(conn, project, "slot_fit", 0.4, confirmed)
+    db.create_part(conn, project, "slab", 'from nurb import *\n@part\ndef slab():\n    return Box(10 + measured("slot_fit"), 10, 2)\n')
+    db.create_part(conn, project, "slab_fit_test", 'from nurb import *\n@part\ndef slab_fit_test():\n    return Box(10 + measured("slot_fit"), 10, 1)\n')
+    db.create_part(conn, project, "tray", 'from nurb import *\n@assembly\ndef tray():\n    return [use("slab"), use("slab_fit_test")]\n')
+
+    row, run = build(conn, project, "slab_fit_test")
+    with pytest.raises(ValueError, match="can't be shared"):
+        share.bundle(conn, row, run, {})
+
+    row, run = build(conn, project, "tray")
+    with pytest.raises(ValueError, match="places slab_fit_test"):
+        share.bundle(conn, row, run, {})
+
+    row, run = build(conn, project, "slab")
+    shared = share.bundle(conn, row, run, {})
+    assert shared["measurements"] == [
+        {"name": "slot_fit", "value": 0.4, "unit": "mm", "how": "snug, fit table", "provisional": True}
+    ]
+
+    # A link from before this still opens without the sharer's fit test in it.
+    old = {**share.bundle(conn, *build(conn, project, "slab"), {})}
+    old["measurements"] = [{"name": "slot_fit", "value": 0.4, "unit": "mm", "how": confirmed, "provisional": False}]
+    opened, _ = share.land(conn, old)
+    [m] = db.measurements_of(conn, opened)
+    assert (m["how"], m["provisional"]) == ("snug, fit table", 1)
+    with pytest.raises(share.ShareError, match="can't be shared"):
+        share.land(conn, {**old, "name": "slab_fit_test"})
+
+
 def client_for(conn):
     lock = threading.Lock()
     server = mcp_server.make_server(conn, "http://localhost", lock=lock)
