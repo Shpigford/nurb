@@ -619,6 +619,27 @@ def by_filament(plate):
     return out, (colors if len(colors) > 1 or (colors and colors[0]) else None)
 
 
+def by_material(plate, materials):
+    """`by_filament` for a plate whose parts print in different materials, as
+    (entries, colors, slot_materials). Each material gets its own slots after the last
+    one's, so a part's colors stay on its own plastic, and every entry names its slot,
+    because slot 1 is no longer every plain part's."""
+    out, colors, kinds = [], [], []
+    for material in dict.fromkeys(materials):
+        group = [shape for shape, m in zip(plate, materials) if m == material]
+        entries, found = by_filament(group)
+        found = found or [None]
+        offset = len(colors)
+        for entry in entries:
+            if isinstance(entry, list):
+                out.append([(slot + offset, body, name) for slot, body, name in entry])
+            else:
+                out.append([(offset + 1, entry, getattr(entry, "label", "") or "")])
+        colors += found
+        kinds += [material] * len(found)
+    return out, colors, kinds
+
+
 def write_3mf(shape, target, colors=None):
     """Write a 3MF from the same tessellation the viewer and the STL already use.
 
@@ -699,8 +720,10 @@ def write_3mf(shape, target, colors=None):
         for _, obj in objects:
             group.AddComponent(obj, identity)
         model.AddBuildItem(group, identity)
+        # The object's own slot is its base body's: Bambu Studio keeps it and drops a
+        # lone part's, so a part on a material's own filament says so here too.
         config.append(
-            f'  <object id="{group.GetResourceID()}">\n    <metadata key="extruder" value="1"/>\n'
+            f'  <object id="{group.GetResourceID()}">\n    <metadata key="extruder" value="{objects[0][0]}"/>\n'
             + "".join(
                 f'    <part id="{obj.GetResourceID()}" subtype="normal_part">\n'
                 f'      <metadata key="name" value={quoteattr(obj.GetName())}/>\n'

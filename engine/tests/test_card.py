@@ -315,3 +315,35 @@ def test_the_default_verdict_still_reads_as_its_own_line():
     assert card.compare([size, "Checks: clean"], [size, "Checks: 1 finding: 1 warn (sliver)"]) == [
         "Checks: clean -> 1 finding: 1 warn (sliver)"
     ]
+
+
+def test_a_part_names_its_own_material_in_its_settings_block():
+    from nurb import checks
+
+    plain = "# knob\n\n## What it is\n\nA knob.\n"
+    named = card.with_material(plain, "asa")
+    assert named.startswith(plain.rstrip())
+    assert checks.settings_of(named) == {"printer": {"material": "asa"}}
+    # Back to the project's: the block keeps its header and loses the line.
+    assert checks.part_material(block=checks.settings_of(card.with_material(named, None))) is None
+    assert card.with_material(None, None) is None
+    assert checks.settings_of(card.with_material(None, "petg")) == {"printer": {"material": "petg"}}
+
+
+def test_a_material_edit_keeps_the_rest_of_the_block():
+    from nurb import checks
+
+    text = (
+        "# bin\n\n```toml\n# why the wall is thin\n[part]\nmin_wall = 1.0\nmaterial = \"abs\"\n\n"
+        "[accepted]\nsliver = 2\n\n[variants.big.printer]\nmaterial = \"pc\"\n```\n\n## Don't\n"
+    )
+    edited = card.with_material(text, "petg")
+    block = checks.settings_of(edited)
+    assert block["part"] == {"min_wall": 1.0}
+    assert block["printer"] == {"material": "petg"}
+    assert block["accepted"] == {"sliver": 2}
+    assert block["variants"]["big"]["printer"] == {"material": "pc"}  # a variant's own stays
+    assert "# why the wall is thin" in edited and edited.endswith("## Don't\n")
+    # An existing [printer] table takes the line rather than a second header.
+    again = card.with_material(edited, "asa")
+    assert again.count("[printer]") == 1 and checks.part_material(block=checks.settings_of(again)) == "asa"

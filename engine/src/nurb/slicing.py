@@ -570,6 +570,8 @@ def _preset_args(out_dir, machine_path, process, filament, settings=None, colors
     `colors` loads one filament per entry, the same preset in each, recolored where
     the entry is not None. A part on extruder 2 with one filament loaded prints on
     filament 1 without a word, so a part with text always gets its second filament.
+    `filament` can be a list instead, one preset per entry, for a plate whose parts
+    print in different materials.
     """
     flattened = []
     for kind, source in (("machine", machine_path), ("process", process)):
@@ -582,7 +584,7 @@ def _preset_args(out_dir, machine_path, process, filament, settings=None, colors
     machine_full, process_full = flattened
     filaments = []
     for i, color in enumerate(colors or [None]):
-        data = _flatten(filament)
+        data = _flatten(filament[i] if isinstance(filament, list) else filament)
         if color:
             data["filament_colour"] = [color]
         full = out_dir / ("filament.json" if i == 0 else f"filament{i + 1}.json")
@@ -640,8 +642,9 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
     return predicted, target
 
 
-def kit(root):
-    """What upgrading a 3MF to carry print settings needs, or why it cannot.
+def kit(root, material=None):
+    """What upgrading a 3MF to carry print settings needs, or why it cannot. `material`
+    is a part's own, when its card names one; otherwise the project's.
 
     Returns ((machine, process, filament, exe), None) when everything is in place,
     and (None, reason) when it is not. The reason is one line because a bare 3MF is
@@ -661,14 +664,22 @@ def kit(root):
         if bundle is None:
             return None, f"found {label(exe)} but not its profile bundle"
         machine_path = machine(bundle, wanted, size)
-        material = (checks.printer(root).material or "PLA").upper()
+        project_material = (checks.printer(root).material or "PLA").upper()
+        material = (material or project_material).upper()
         process, filament = profiles_for(machine_path, filament=material)
         own_process, own_filament = checks.presets(root)
+        if material != project_material:
+            own_filament = None  # a saved filament is the project's plastic, not this part's
         process = own_preset(exe, "process", own_process, machine_path) or process
         filament = own_preset(exe, "filament", own_filament, machine_path) or filament
     except (ValueError, Unavailable) as exc:
         return None, str(exc).splitlines()[0]
     return (machine_path, process, filament, exe), None
+
+
+def filaments(machine_path, materials):
+    """The filament preset for each of `materials`, on this machine."""
+    return [profiles_for(machine_path, filament=m.upper())[1] for m in materials]
 
 
 def write_project(model, target, machine_path, process, filament, exe=None, settings=None, plate=PLATE, colors=None, timeout=None):

@@ -282,3 +282,29 @@ def test_a_slicer_arranges_an_overflowing_set_onto_its_own_plates(conn, client):
     assert sent.status_code == 200, sent.text
     assert sent.headers["content-disposition"] == 'attachment; filename="bins.3mf"'
     assert "arranged onto 2 plates" in sent.headers["x-nurb-print-settings"]
+
+
+def test_parts_in_different_materials_get_their_own_filament_slots(conn, client):
+    # The bracket in ASA, the tile in the project's PETG: one 3MF, a filament each.
+    project_id = db.create_project(conn, "Mixed", folder=True)
+    db.set_printer(conn, project_id, 'bed = [200, 200, 100]\nmaterial = "petg"\n')
+    write(conn, project_id, "tile", TILE)
+    write(conn, project_id, "bracket", TILE.replace("def tile", "def bracket"))
+    mcp_server.dispatch(conn, "set_printer", {"project_id": project_id, "part_name": "bracket", "material": "asa"}, BASE)
+    sent = client.post(f"/api/projects/{project_id}/plate/export", json={"plate": 0})
+    assert sent.status_code == 200, sent.text
+    with zipfile.ZipFile(io.BytesIO(sent.content)) as bundle:
+        assignments = bundle.read("Metadata/model_settings.config").decode()
+    # On the object itself: Bambu Studio drops a lone part's own slot.
+    assert '">\n    <metadata key="extruder" value="2"/>' in assignments
+    assert "on their own filaments" in sent.headers["x-nurb-print-settings"]
+
+
+def test_by_material_gives_each_material_slots_after_the_last():
+    from build123d import Box
+
+    plain, other = Box(10, 10, 3), Box(10, 10, 3)
+    plain.label, other.label = "tile", "bracket"
+    entries, colors, kinds = builder.by_material([plain, other], ["petg", "asa"])
+    assert colors == [None, None] and kinds == ["petg", "asa"]
+    assert [[slot for slot, _, _ in e] for e in entries] == [[1], [2]]

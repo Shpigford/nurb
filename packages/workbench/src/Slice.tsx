@@ -3,6 +3,7 @@ import { AddPrinterDialog, Button, ProgressBar, PrinterMenu, ValueFlash, cue, ty
 import {
   addPrinter,
   fetchPrinters,
+  setPartMaterial,
   setPrintChoice,
   setPrinter,
   slicePart,
@@ -34,6 +35,8 @@ export default function Slice({
   projectId,
   printer,
   choice,
+  ownMaterial = null,
+  folder = false,
   runId,
   seed,
   onStatus,
@@ -46,6 +49,10 @@ export default function Slice({
   printer: string | null
   /** The material and nozzle the project prints with, and what it could pick. */
   choice: Printer | null
+  /** The part's own material, when it differs from the project's. */
+  ownMaterial?: string | null
+  /** A project of several parts, where one part can print in its own material. */
+  folder?: boolean
   runId: string | null
   seed: SliceResult | null
   onStatus: (status: ExportStatus | null) => void
@@ -65,12 +72,16 @@ export default function Slice({
   const [workshop, setWorkshop] = useState<Workshop | null>(null)
   const [benchError, setBenchError] = useState<string | null>(null)
   const [made, setMade] = useState(choice)
+  const [own, setOwn] = useState(ownMaterial)
+  useEffect(() => setOwn(ownMaterial), [ownMaterial])
   // What the number on the row was priced for. A change made anywhere else, such as
   // an agent's set_printer, prices again, so the number never names a spool or a
   // nozzle that is no longer chosen.
   const pricedFor = useRef(keyOf(choice))
   const shownFor = useRef(runId)
   const askedFor = useRef<string | null>(seed ? runId : null)
+  // The run a change of material made, which the row waits for before it prices.
+  const waitingFor = useRef<string | null>(null)
   // One trigger is on screen at a time: the menu is placed from it, and a press on
   // it must not count as a press outside the menu.
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -97,6 +108,10 @@ export default function Slice({
   })
 
   useEffect(() => {
+    if (runId && runId === waitingFor.current) {
+      waitingFor.current = null
+      setRunning(false)
+    }
     if (runId === shownFor.current) return
     shownFor.current = runId
     setError(null)
@@ -204,6 +219,33 @@ export default function Slice({
     }
   }
 
+  // The part builds again in its new material, and the new run prices itself. Until
+  // then the old number names a plastic that is no longer chosen, so it goes.
+  const chooseOwn = async (material: string | null) => {
+    const was = own
+    const had = result
+    setOwn(material)
+    setResult(null)
+    setError(null)
+    setRunning(true)
+    try {
+      const said = await setPartMaterial(partId, material)
+      setOwn(said.material)
+      // The bar stays up until the rebuilt part is the one on screen, which then
+      // prices itself.
+      if (said.build?.id && said.build.id !== shownFor.current) {
+        waitingFor.current = said.build.id
+        return
+      }
+    } catch (failure) {
+      setOwn(was)
+      setError(failure instanceof Error ? failure.message : "That did not stick.")
+    }
+    // No new run means nothing was rebuilt, so the number on screen still stands.
+    setResult(had)
+    setRunning(false)
+  }
+
   // The dialog owns the add itself and keeps its own refusal. Everything after the
   // add belongs to the row, because by then the dialog is gone.
   const add = async (profile: string) => {
@@ -270,21 +312,63 @@ export default function Slice({
       </div>
       {made ? (
         <>
-          <label className="flex items-center justify-between gap-2">
-            <span className="mono-label text-muted">Material</span>
-            <select
-              aria-label="Material"
-              value={made.material}
-              onChange={(e) => void choose({ material: e.target.value })}
-              className={selectClass}
-            >
-              {made.materials.map((m) => (
-                <option key={m} value={m}>
-                  {m.toUpperCase()}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="flex flex-col gap-0.5">
+            <label className="flex items-center justify-between gap-2">
+              <span className="mono-label text-muted">Material</span>
+              {/* In a project of several parts the choice names its scope: the whole
+               * project, or this part alone, which the bracket in ASA needs. */}
+              <select
+                aria-label="Material"
+                value={own ? `part:${own}` : `project:${made.material}`}
+                onChange={(e) => {
+                  const [scope, material] = e.target.value.split(":")
+                  void (scope === "part" ? chooseOwn(material) : choose({ material }))
+                }}
+                className={own ? `${selectClass} bg-accent-wash! text-accent-ink!` : selectClass}
+              >
+                {folder || own ? (
+                  <>
+                    <optgroup label="Whole project">
+                      {made.materials.map((m) => (
+                        <option key={m} value={`project:${m}`}>
+                          {m.toUpperCase()}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Only this part">
+                      {made.materials
+                        .filter((m) => m !== made.material || m === own)
+                        .map((m) => (
+                          <option key={m} value={`part:${m}`}>
+                            {m.toUpperCase()}
+                          </option>
+                        ))}
+                    </optgroup>
+                  </>
+                ) : (
+                  made.materials.map((m) => (
+                    <option key={m} value={`project:${m}`}>
+                      {m.toUpperCase()}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+            {own ? (
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[12px] leading-[17px] text-ink-soft">
+                  Only this part. Project: {made.material.toUpperCase()}.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void chooseOwn(null)}
+                  className="btn-label shrink-0 text-accent-ink transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                >
+                  use {made.material.toUpperCase()}
+                </button>
+              </div>
+            ) : null}
+          </div>
           <label className="flex items-center justify-between gap-2">
             <span className="mono-label text-muted">Nozzle</span>
             <select

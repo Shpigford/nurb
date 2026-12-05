@@ -696,13 +696,74 @@ def _rewrite(printer_toml, chosen):
     return text if text.strip() else None
 
 
+def card_material(card_md):
+    """The material a part's card names for that part alone, or None when it prints in
+    its project's. A card that does not parse names none; its build says why."""
+    from . import checks
+
+    try:
+        return checks.part_material(block=checks.settings_of(card_md or ""))
+    except ValueError:
+        return None
+
+
+def choose_part_material(conn, part_row, material):
+    """Give one part its own material, or None to print in its project's, as a new
+    revision of its card, which the warp check and the slicer both read. Returns the
+    revision id, or None when the card already says so.
+
+    Only the material: one machine prints the whole project, through one nozzle.
+    """
+    from . import card, checks
+
+    material = str(material).lower() if material else None
+    if material is not None and material not in checks.SHRINK:
+        raise Refused(f"no material called {material!r}. Have: {', '.join(sorted(checks.SHRINK))}")
+    if part_row["source"] is None:
+        raise Refused(f"{part_row['name']} has no design yet, so there is nothing to print in a material")
+    if card_material(part_row["card_md"]) == material:
+        return None
+    try:
+        card_md = card.with_material(part_row["card_md"], material)
+    except ValueError as exc:
+        raise Refused(f"{part_row['name']}: {exc}") from None
+    note = f"Prints in {material.upper()}" if material else "Prints in the project's material"
+    return db.add_revision(conn, part_row["id"], part_row["source"], card_md=card_md, note=note)
+
+
 def set_printer(conn, args, base_url):
     project = _project(conn, args["project_id"])
+    if "part_name" in args:
+        return _set_part_material(conn, project, args)
     changes = {k: args[k] for k in ("profile", "material", "nozzle", "process", "filament") if k in args}
     printer_toml = choose_printer(conn, project["id"], changes)
     said = ", ".join(f"{k} {v}" for k, v in changes.items() if v is not None) or "back to the default printer"
     _record(conn, project["id"], "set_printer", args.get("note"), f"set the printer: {said}", {})
     return _ok({"printer": _printer_summary(printer_toml)})
+
+
+def _set_part_material(conn, project, args):
+    name = args["part_name"]
+    if {"profile", "nozzle", "process", "filament"} & set(args):
+        raise Refused(
+            "a part can have its own material only: one machine prints the whole project, "
+            "through one nozzle, with one set of presets. Leave out part_name to change the project's."
+        )
+    if "material" not in args:
+        raise Refused("part_name needs material: one to print this part in, or null for the project's")
+    row = _part(conn, project["id"], name)
+    if row is None:
+        raise Refused(f"no part called {name} in this project")
+    choose_part_material(conn, row, args["material"])
+    own = card_material(_part(conn, project["id"], name)["card_md"])
+    printer = _printer_summary(project["printer_toml"])
+    said = f"{name} prints in {own.upper()}" if own else f"{name} prints in the project's {printer['material'].upper()}"
+    _record(conn, project["id"], "set_printer", args.get("note"), said, {"part_name": name})
+    return _ok({
+        "printer": printer,
+        "part": {"name": name, "material": own},
+        "note": "the part builds again on its own; run_build waits for it and shows warp_risk in the new material",
+    })
 
 
 def _printer_summary(printer_toml):
@@ -900,6 +961,8 @@ def get_project(conn, args, base_url):
             "kind": row["kind"],
             "source": row["source"],
             "last_build": _last_build(conn, row),
+            # Only when it differs from the project's: the bracket in ASA, the rest in PETG.
+            **({"material": own} if (own := card_material(row["card_md"])) else {}),
             **(_labels_of(conn, row["id"], db.latest_ok_run(conn, row["id"])) if row["kind"] == "part" else {}),
             **(
                 {"note": DRAFT_NOTE}

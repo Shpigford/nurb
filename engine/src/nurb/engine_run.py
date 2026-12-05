@@ -381,24 +381,45 @@ def _export_in_process(
         return {"bytes": target.read_bytes(), "filename": target.name, "note": note, "finish": finish, "colors": None, "tuned": tuned}
 
 
-def _print_finish(root, plate, machine, colors):
+def _print_finish(root, plate, machine, colors, materials=None):
     """(finish, note): the print settings to embed in a 3MF of `plate`, or, when the
-    project cannot have them, the note saying why the file is bare."""
+    project cannot have them, the note saying why the file is bare. `machine.material`
+    is what the plate prints in; `materials`, one per filament slot, is a plate whose
+    parts print in different ones."""
     from . import slicing
 
-    kit, why = slicing.kit(root)
+    kit, why = slicing.kit(root, machine.material)
+    if kit and materials:
+        try:
+            kit = (kit[0], kit[1], slicing.filaments(kit[0], materials), kit[3])
+        except slicing.Unavailable as exc:
+            kit, why = None, str(exc).splitlines()[0]
     if kit:
         # The slicer runs outside the walls, on the file rather than the part's
         # code, so this hands over what it needs and `export_geometry` runs it.
         settings, notes = slicing.tuned(plate, machine, own=checks.presets(root)[0])
+        if materials:
+            notes = [*notes, " and ".join(m.upper() for m in dict.fromkeys(materials)) + " on their own filaments"]
         return {"kit": kit, "settings": settings, "colors": colors, "notes": notes}, None
     if "printer.toml" in why:
         # The CLI's reason names a file; here the picker is on the page.
         why = "choose a printer to embed tuned settings"
-    return None, _fallback_note(why, colors)
+    note = _fallback_note(why, colors)
+    if materials:
+        note += f", {' and '.join(m.upper() for m in dict.fromkeys(materials))} on their own filaments"
+    return None, note
 
 
-NOTHING_ON_PLATE = "Nothing is on the plate yet. Put a part on it first."
+def _part_material(root, part_name, machine):
+    """What one part prints in: the material its card names, or the project's."""
+    try:
+        own = checks.part_material(pathlib.Path(root) / "parts" / f"{part_name}.py")
+    except ValueError:
+        own = None  # a card that does not parse is its build's finding to report
+    return own or machine.material or "pla"
+
+
+NOTHING_ON_PLATE ="Nothing is on the plate yet. Put a part on it first."
 PLATE_TOO_FULL = (
     "Some parts run past the edge of the plate. Split them onto more plates, or keep "
     "what fits, and export again."
@@ -534,11 +555,22 @@ def _plate_in_process(
     chosen = [solid for _, solid in placed]
     for part_name, solid in placed:
         solid.label = part_name
-    by_filament, colors = builder.by_filament(chosen)
+    # A part whose card names its own material keeps it on the plate: each material
+    # gets its own filament slots, the way colors do, and whether two plastics can share
+    # a bed stays the slicer's call. The brim is the plate's, so the one that shrinks
+    # most decides.
+    materials = [_part_material(root, part_name, machine) for part_name, _ in placed]
+    kinds = list(dict.fromkeys(materials))
+    slot_materials = None
+    if len(kinds) > 1:
+        by_filament, colors, slot_materials = builder.by_material(chosen, materials)
+    else:
+        by_filament, colors = builder.by_filament(chosen)
+    plate_machine = replace(machine, material=max(kinds, key=lambda m: checks.SHRINK[m]))
     with tempfile.TemporaryDirectory() as scratch:
         target = pathlib.Path(scratch) / f"{name}.3mf"
         builder.write_3mf(by_filament, target, colors)
-        finish, note = _print_finish(root, chosen, machine, colors)
+        finish, note = _print_finish(root, chosen, plate_machine, colors, slot_materials)
         if plate == "all" and not finish:
             raise ValueError(
                 "Only Bambu Studio or OrcaSlicer, with the project's printer chosen, can arrange "

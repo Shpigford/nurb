@@ -1586,6 +1586,14 @@ def _apply(ctx, block, where):
     return ctx
 
 
+def part_material(part_path=None, block=None):
+    """The material a part's card names for that part alone, or None when it prints in
+    its project's. Mixed sets are why: the bracket in ASA, the knob in PETG."""
+    block = settings(part_path) if block is None else block
+    named = {**block.get("printer", {}), **block.get("part", {})}.get("material")
+    return str(named).lower() if named else None
+
+
 def from_card(part_path, base=None):
     """Read a part's check settings out of its card.
 

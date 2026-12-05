@@ -853,6 +853,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         "revision": db.revision_ordinal(conn, part["current_revision_id"]),
         "source": part["source"],
         "card_md": part["card_md"],
+        # Its own material, when its card names one; None prints in the project's.
+        "material": mcp_server.card_material(part["card_md"]),
         # An assembly names the parts it places; a part inside one names the assembly.
         "uses": placed.get(part["name"], []),
         "assembly": owner.get(part["name"]),
@@ -1929,6 +1931,29 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    async def part_material(request):
+        """Give this part its own material, or null to print in the project's, as a
+        new revision of its card, and build it, since the warp check reads it."""
+        sent = await body_of(request)
+
+        def work(conn):
+            row = _part_row(conn, request.path_params["part_id"])
+            part = mcp_server._part(conn, row["project_id"], row["name"])
+            try:
+                revision_id = mcp_server.choose_part_material(conn, part, sent.get("material"))
+            except mcp_server.Refused as exc:
+                raise _Refused(400, str(exc)) from None
+            if revision_id is not None:
+                engine_run.run_build(conn, part["id"])
+            part = mcp_server._part(conn, row["project_id"], row["name"])
+            run = db.latest_run(conn, part["id"])
+            return {
+                "material": mcp_server.card_material(part["card_md"]),
+                "build": _part_build(conn, part["project_id"], part, run),
+            }
+
+        return await acted(work)
+
     async def part_revisions(request):
         """The part's history, newest first."""
 
@@ -2227,9 +2252,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 root = materialize.materialize(conn, part["project_id"], into=own)
                 try:
                     wanted, profile = checks.slicer_name(root)
-                    material = (checks.printer(root).material or "PLA").upper()
+                    path = root / "parts" / f"{part['name']}.py"
+                    project_material = (checks.printer(root).material or "PLA").upper()
+                    material = (checks.part_material(path) or project_material).upper()
                     nozzle = checks.nozzle(root)
                     own_process, own_filament = checks.presets(root)
+                    if material != project_material:
+                        # A saved filament is the project's plastic, not this part's.
+                        own_filament = None
                 except ValueError as exc:
                     return {"kind": "printer", "error": str(exc), "profiles": _printers()}
             if not wanted:
@@ -2789,6 +2819,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/apply", endpoint=answering(part_apply), methods=["POST"]),
         Route("/api/parts/{part_id}/variants", endpoint=answering(part_variant_save), methods=["POST"]),
         Route("/api/parts/{part_id}/variants/{name:path}", endpoint=answering(part_variant_delete), methods=["DELETE"]),
+        Route("/api/parts/{part_id}/material", endpoint=answering(part_material), methods=["POST"]),
         Route("/api/parts/{part_id}/revisions", endpoint=answering(part_revisions)),
         Route("/api/parts/{part_id}/revisions/{revision_id}", endpoint=answering(part_revision)),
         Route("/api/parts/{part_id}/revisions/{revision_id}/restore", endpoint=answering(part_restore), methods=["POST"]),
