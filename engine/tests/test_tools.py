@@ -79,18 +79,63 @@ def test_get_project_reports_its_top_level_printer_profile(conn):
 
     body = payload(call(conn, "get_project", {"project_id": project_id}))
 
-    assert body["printer"] == {"profile": "prusa_mk4s", "material": "pla", "nozzle": "0.4"}
+    assert body["printer"] == {"profile": "prusa_mk4s", "material": "pla", "nozzle": "0.4", "process": None, "filament": None}
 
 
 def test_set_printer_keeps_what_it_was_not_sent(conn):
     project_id = db.create_project(conn, "printer project", 'profile = "prusa_mk4s"\nmaterial = "asa"\n')
 
     body = payload(call(conn, "set_printer", {"project_id": project_id, "nozzle": "0.6"}))
-    assert body["printer"] == {"profile": "prusa_mk4s", "material": "asa", "nozzle": "0.6"}
+    assert body["printer"] == {"profile": "prusa_mk4s", "material": "asa", "nozzle": "0.6", "process": None, "filament": None}
 
     body = payload(call(conn, "set_printer", {"project_id": project_id, "profile": "bambu_p1s"}))
-    assert body["printer"] == {"profile": "bambu_p1s", "material": "asa", "nozzle": "0.6"}
+    assert body["printer"] == {"profile": "bambu_p1s", "material": "asa", "nozzle": "0.6", "process": None, "filament": None}
     assert "material" in message(call(conn, "set_printer", {"project_id": project_id, "material": "wood"}))
+
+
+def test_set_printer_keeps_the_rest_of_an_imported_printer_toml(conn):
+    project_id = db.create_project(conn, "imported", 'profile = "prusa_mk4s"\nbed = [200.0, 200.0, 200.0]\n\n[part.lid]\nmin_wall = 1.2\n')
+
+    call(conn, "set_printer", {"project_id": project_id, "nozzle": "0.6"})
+    import tomllib
+
+    saved = tomllib.loads(db.get_project(conn, project_id)["printer_toml"])
+    assert saved["nozzle"] == "0.6" and saved["profile"] == "prusa_mk4s"
+    assert saved["bed"] == [200.0, 200.0, 200.0] and saved["part"]["lid"]["min_wall"] == 1.2
+
+
+def test_a_saved_preset_lets_go_when_what_it_was_for_changes(conn):
+    project_id = db.create_project(conn, "presets", 'profile = "bambu_p1s"\n')
+    body = payload(call(conn, "set_printer", {"project_id": project_id, "process": "Strong", "filament": "My PETG"}))
+    assert (body["printer"]["process"], body["printer"]["filament"]) == ("Strong", "My PETG")
+    # A new spool lets go of the filament preset and keeps the print preset.
+    body = payload(call(conn, "set_printer", {"project_id": project_id, "material": "asa"}))
+    assert (body["printer"]["process"], body["printer"]["filament"]) == ("Strong", None)
+    # A new nozzle lets go of both, and an empty name goes back to the standard pick.
+    body = payload(call(conn, "set_printer", {"project_id": project_id, "nozzle": "0.6"}))
+    assert body["printer"]["process"] is None
+    body = payload(call(conn, "set_printer", {"project_id": project_id, "process": "Strong"}))
+    body = payload(call(conn, "set_printer", {"project_id": project_id, "process": ""}))
+    assert body["printer"]["process"] is None
+
+
+def test_a_preset_name_is_written_as_toml_reads_it(conn):
+    import tomllib
+
+    project_id = db.create_project(conn, "names", '[part.lid]\nmin_wall = 1.2\n')
+    call(conn, "set_printer", {"project_id": project_id, "process": 'Fast 🚀 "v2"'})
+    saved = tomllib.loads(db.get_project(conn, project_id)["printer_toml"])
+    assert saved["process"] == 'Fast 🚀 "v2"' and saved["part"]["lid"]["min_wall"] == 1.2
+
+
+def test_the_material_shown_falls_back_to_the_machines_config(conn):
+    from nurb import checks
+
+    checks.global_file().parent.mkdir(parents=True, exist_ok=True)
+    checks.global_file().write_text('material = "ABS"\n')
+    project_id = db.create_project(conn, "home material", 'profile = "bambu_p1s"\n')
+    body = payload(call(conn, "get_project", {"project_id": project_id}))
+    assert body["printer"]["material"] == "abs"
 
 
 def test_set_printer_checks_only_what_it_changes(conn):
@@ -99,7 +144,7 @@ def test_set_printer_checks_only_what_it_changes(conn):
     project_id = db.create_project(conn, "odd nozzle", 'profile = "prusa_mk4s"\nnozzle = "0.25"\n')
 
     body = payload(call(conn, "set_printer", {"project_id": project_id, "profile": "bambu_p1s", "material": "petg"}))
-    assert body["printer"] == {"profile": "bambu_p1s", "material": "petg", "nozzle": "0.25"}
+    assert body["printer"] == {"profile": "bambu_p1s", "material": "petg", "nozzle": "0.25", "process": None, "filament": None}
 
 
 def test_a_bad_enum_names_its_path(conn):

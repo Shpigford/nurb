@@ -10,6 +10,10 @@ export function printer(name: string, bed: number[]): Printer {
     nozzle: "0.4",
     materials: ["abs", "asa", "pc", "petg", "pla", "pp"],
     nozzles: ["0.2", "0.4", "0.6", "0.8"],
+    process: null,
+    filament: null,
+    processes: [],
+    filaments: [],
   }
 }
 

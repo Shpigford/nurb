@@ -332,7 +332,7 @@ def _export_in_process(
     if for_slice:
         from . import slicing
 
-        tuned = dict(zip(("settings", "notes"), slicing.tuned(plate, ctx)))
+        tuned = dict(zip(("settings", "notes"), slicing.tuned(plate, ctx, own=checks.presets(root)[0])))
     with tempfile.TemporaryDirectory() as scratch:
         target = pathlib.Path(scratch) / f"{part_name}.{fmt}"
         if fmt == "3mf":
@@ -385,7 +385,7 @@ def _print_finish(root, plate, machine, colors):
     if kit:
         # The slicer runs outside the walls, on the file rather than the part's
         # code, so this hands over what it needs and `export_geometry` runs it.
-        settings, notes = slicing.tuned(plate, machine)
+        settings, notes = slicing.tuned(plate, machine, own=checks.presets(root)[0])
         return {"kit": kit, "settings": settings, "colors": colors, "notes": notes}, None
     if "printer.toml" in why:
         # The CLI's reason names a file; here the picker is on the page.

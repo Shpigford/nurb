@@ -1461,9 +1461,9 @@ def machine_only(block):
     return {k: v for k, v in block.items() if k not in NOT_SETTINGS}
 
 
-# The nozzle sizes a slicer ships machine presets for. A slicer missing one for a
-# given machine says which it has, so this list only has to be the common ones.
-NOZZLES = ("0.2", "0.4", "0.6", "0.8")
+# The nozzle sizes a slicer ships machine presets for: Bambu's four and Prusa's three
+# more. The picker offers only the ones the installed slicer has for the machine.
+NOZZLES = ("0.2", "0.25", "0.3", "0.4", "0.5", "0.6", "0.8")
 
 
 def nozzle(root):
@@ -1474,6 +1474,13 @@ def nozzle(root):
     if size not in NOZZLES:
         raise ValueError(f"{PRINTER_FILE}: no {size}mm nozzle. have: {', '.join(NOZZLES)}")
     return size
+
+
+def presets(root):
+    """(process, filament): the names of the person's own slicer presets this project
+    prints with, from printer.toml, each None for the stock pick."""
+    block = _read_toml(pathlib.Path(root) / PRINTER_FILE, PRINTER_FILE)
+    return block.get("process") or None, block.get("filament") or None
 
 
 def slicer_name(root, name=None):
@@ -1522,7 +1529,7 @@ def printer(root, name=None):
         _apply(ctx, {"printer": machine_only(have[name])}, f"profile {name!r}")
     # profile is resolved above; export is a workflow preference cmd_export reads
     for settings_block, where in ((home, str(global_file())), (block, PRINTER_FILE)):
-        facts = {k: v for k, v in settings_block.items() if k not in ("profile", "printers", "export", "nozzle")}
+        facts = {k: v for k, v in settings_block.items() if k not in ("profile", "printers", "export", "nozzle", "process", "filament")}
         _apply(ctx, {"printer": facts}, where)
     return ctx
 

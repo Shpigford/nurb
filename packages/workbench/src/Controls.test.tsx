@@ -320,6 +320,30 @@ describe("print time", () => {
     expect(screen.getByRole("combobox", { name: "Material" })).toHaveValue("petg")
   })
 
+  it("offers saved slicer presets only to someone who has them", async () => {
+    const mine = { ...printer("prusa_mk4", [250, 210, 220]), processes: ["Strong"] }
+    state = {
+      ...withPart({
+        build: { ...base.build!, slice: { kind: "slice", profile: "prusa_mk4", grams: 42, seconds: 4320 } },
+      }),
+      printer: mine,
+      printers: ["prusa_mk4"],
+    }
+    install({
+      "GET /api/printers": () => BENCH,
+      "POST /api/projects/p2/printer": () => ({ printer: { ...mine, process: "Strong" } }),
+      "POST /api/parts/part-lid/slice": () => ({ kind: "slice", profile: "prusa_mk4", grams: 50, seconds: 5000 }),
+    })
+    render(<App />)
+
+    expect(screen.queryByRole("combobox", { name: "Filament preset" })).toBeNull()
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Print preset" }), "Strong")
+
+    await waitFor(() => expect(sent("/printer")).toHaveLength(1))
+    expect(sent("/printer")[0].body).toEqual({ process: "Strong" })
+    await waitFor(() => expect(sent("/api/parts/part-lid/slice")).toHaveLength(1))
+  })
+
   it("prices again when an agent changes the nozzle", async () => {
     state = {
       ...withPart({
