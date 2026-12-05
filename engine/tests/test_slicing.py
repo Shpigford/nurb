@@ -773,3 +773,15 @@ def test_prusa_totals_are_read_past_the_config_dump(tmp_path):
     (seconds, grams), out = slicing.prusa_run(model, tmp_path / "part.gcode", exe, presets)
     assert (seconds, grams) == (3723, 8.92)
     assert out.is_file() and not (tmp_path / ".part.slicing").exists()
+
+
+def test_a_part_in_its_own_material_leaves_the_project_s_saved_filament(tmp_path, monkeypatch):
+    # "My PETG" is the project's plastic; the ASA bracket slices on stock ASA.
+    (tmp_path / "printer.toml").write_text('profile = "bambu_p1s"\nmaterial = "petg"\nfilament = "My PETG"\n')
+    monkeypatch.setattr(slicing, "app", lambda search=None, printer=None, nozzle=None: tmp_path / "slicer")
+    monkeypatch.setattr(slicing, "vendors", lambda exe: tmp_path)
+    monkeypatch.setattr(slicing, "machine", lambda bundle, name, nozzle="0.4": tmp_path / "machine.json")
+    monkeypatch.setattr(slicing, "profiles_for", lambda m, layer="0.20", filament="PLA": (tmp_path / "p.json", tmp_path / f"{filament}.json"))
+    monkeypatch.setattr(slicing, "own_preset", lambda exe, kind, name, m: name and tmp_path / f"{name}.json")
+    assert slicing.kit(tmp_path)[0][2].name == "My PETG.json"
+    assert slicing.kit(tmp_path, "asa")[0][2].name == "ASA.json"
