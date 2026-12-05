@@ -9,6 +9,7 @@ two numbers from the files a slicer leaves behind.
 import json
 import os
 import pathlib
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -785,3 +786,24 @@ def test_a_part_in_its_own_material_leaves_the_project_s_saved_filament(tmp_path
     monkeypatch.setattr(slicing, "own_preset", lambda exe, kind, name, m: name and tmp_path / f"{name}.json")
     assert slicing.kit(tmp_path)[0][2].name == "My PETG.json"
     assert slicing.kit(tmp_path, "asa")[0][2].name == "ASA.json"
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="PrusaSlicer is looked up on PATH only on Linux")
+def test_a_linux_prusaslicer_on_path_is_found_with_its_shared_profiles(tmp_path, monkeypatch):
+    """A distro package: the command in bin/, Prusa's bundle under share/PrusaSlicer."""
+    exe = tmp_path / "usr" / "bin" / "prusa-slicer"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("#!/bin/sh\n")
+    exe.chmod(0o755)
+    profiles = tmp_path / "usr" / "share" / "PrusaSlicer" / "profiles"
+    profiles.mkdir(parents=True)
+    (profiles / "PrusaResearch.ini").write_text(PRUSA_INI)
+    monkeypatch.setattr(slicing, "PRUSA", ())
+    monkeypatch.setattr(slicing, "SLICERS", ())
+    monkeypatch.setenv("PATH", str(exe.parent))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    assert slicing.installed() == [("PrusaSlicer", exe)]
+    assert slicing.prusaslicer() == exe
+    (name, printer), _, _ = slicing.prusa_presets(exe, "Original Prusa MK4S 0.4 nozzle")
+    assert name == "Original Prusa MK4S 0.4 nozzle" and printer["printer_model"] == "MK4S"

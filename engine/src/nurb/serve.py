@@ -610,7 +610,12 @@ def _opener(printer):
 
     block = checks.profiles().get(printer or "", {})
     found = slicing.opener(block.get("slicer"), block.get("brand"))
-    return {"name": found[0], "path": str(found[1])} if found else None
+    return {"name": found[0], "path": _slicer_path(found[1])} if found else None
+
+
+def _slicer_path(found):
+    """A slicer as one string: a path, or a Flatpak's command line."""
+    return " ".join(found) if isinstance(found, tuple) else str(found)
 
 
 def _workshop(printer=None):
@@ -635,7 +640,7 @@ def _workshop(printer=None):
         "printers": mine,
         # File order, which is grouped by brand, because the picker reads that way.
         "catalogue": [_catalogue_entry(name, block) for name, block in have.items()],
-        "slicers": [{"name": name, "path": str(path)} for name, path in slicing.installed()],
+        "slicers": [{"name": name, "path": _slicer_path(path)} for name, path in slicing.installed()],
         "opener": _opener(printer or default),
     }
 
