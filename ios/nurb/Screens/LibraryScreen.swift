@@ -217,14 +217,34 @@ struct CardGrid: View {
     var asked: [Outgoing] = []
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.dynamicTypeSize) private var type
+    @State private var fold: Fold?
+    @State private var room: CGFloat = 0
 
     var body: some View {
+        grid(columns)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { GeometryReader { space in Color.clear.onChange(of: space.fold, initial: true) { fold = $1 } } }
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { room = $0 }
+    }
+
+    private var columns: [GridItem] {
+        // Each page of an open iPhone Duo is about a phone wide, so it takes a phone's columns,
+        // and the fold falls between two cards rather than through one.
+        if let fold, fold.upright, fold.frame.minX > 0, fold.frame.maxX < room {
+            let page = min(fold.frame.minX, room - fold.frame.maxX)
+            let least: CGFloat = type.isAccessibilitySize ? 280 : 150
+            let across = max(1, Int((page + 12) / (least + 12)))
+            let card = (page - CGFloat(across - 1) * 12) / CGFloat(across)
+            let gutter = fold.frame.maxX - CGFloat(across) * card - CGFloat(across - 1) * 12
+            return (0..<across * 2).map { GridItem(.fixed(card), spacing: $0 == across - 1 ? gutter : 12, alignment: .top) }
+        }
         // Two across on a phone, and about four on an iPad. One when the words are large.
         let least: CGFloat = type.isAccessibilitySize ? 280 : width == .compact ? 150 : 230
-        LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: least, maximum: 420), spacing: width == .compact ? 12 : 16, alignment: .top)],
-            spacing: 20
-        ) {
+        return [GridItem(.adaptive(minimum: least, maximum: 420), spacing: width == .compact ? 12 : 16, alignment: .top)]
+    }
+
+    private func grid(_ columns: [GridItem]) -> some View {
+        LazyVGrid(columns: columns, spacing: 20) {
             ForEach(asked) { message in NavigationLink(value: Place.new(message.chat)) { AskedCard(message: message) } }
             ForEach(cards) { card in
                 switch card {
