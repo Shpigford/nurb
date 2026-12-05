@@ -143,10 +143,11 @@ type Holder = {
   camera: {
     updateMatrixWorld: (f?: boolean) => void
     matrixWorld: { elements: number[] }
-    position: { set: (x: number, y: number, z: number) => void; x: number; y: number }
+    position: { set: (x: number, y: number, z: number) => void; x: number; y: number; z: number }
   }
   controls: { dispatchEvent: (e: { type: string }) => void; target: { set: (x: number, y: number, z: number) => void }; update: () => boolean }
-  plane: { constant: number }
+  plane: { constant: number; normal: Vector3 }
+  cap: { visible: boolean }
   root: { children: Object3D[] }
   part: { getWorldPosition: (v: Vector3) => Vector3; children: Object3D[] } | null
   box: Box3
