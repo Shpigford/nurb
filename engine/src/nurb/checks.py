@@ -7,6 +7,8 @@ A rule takes the shape and a Context and yields Findings. Rules compose: they ne
 see each other, and `run` gathers them.
 """
 
+import contextlib
+import contextvars
 import pathlib
 from dataclasses import dataclass, field, replace
 from math import asin, atan2, cos, degrees, pi, sin, sqrt
@@ -141,6 +143,11 @@ def judged(shape, *, cosmetic=False):
 
 
 def run(shape, ctx=None, only=None, stop=None):
+    with shared_spans():
+        return _run(shape, ctx, only, stop)
+
+
+def _run(shape, ctx=None, only=None, stop=None):
     from . import meshpart
 
     if isinstance(shape, meshpart.Mesh):
@@ -161,7 +168,7 @@ def run(shape, ctx=None, only=None, stop=None):
         found = []
         per_piece = [r for r in (only or RULES) if r != "object"]
         for i, piece in enumerate(split if per_piece else [], 1):
-            for f in run(piece, ctx, per_piece, stop):
+            for f in _run(piece, ctx, per_piece, stop):
                 found.append(replace(f, message=f"piece {i}: {f.message}", plain=f"piece {i}: {f.said}"))
         shown = getattr(shape, "_nurb_shown", None)
         if shown and (not only or "object" in only):
@@ -438,7 +445,7 @@ def sliver(shape, ctx):
 @rule("build_volume")
 def build_volume(shape, ctx):
     """Does it fit on the printer at all."""
-    size = shape.bounding_box().size
+    size = _box(shape).size
     up = Vector(*ctx.up).normalized()
     if _standing(shape, up) is None:
         got = sorted([size.X, size.Y, size.Z], reverse=True)
@@ -502,7 +509,54 @@ def _sample_normals(face, grid=5):
     return out or [face.normal_at(face.center())]
 
 
+# Spans already measured while a check pass runs, keyed by the shape and the direction.
+# An exact bounding box costs OCCT a sampling of every curved face (a third of a second
+# for a filleted name tag), and the rules ask the same question of the same shape and the
+# same faces again and again: the whole part's bed about ten times a pass, each face about
+# five. None outside `shared_spans`, so nothing is remembered between builds.
+_SPANS = contextvars.ContextVar("nurb_spans", default=None)
+
+
+@contextlib.contextmanager
+def shared_spans():
+    """Remember `_span` answers until the block ends. Nested blocks share the outer one.
+
+    Only for a stretch where the geometry does not change; the shapes are held, so a
+    key cannot be reused by a freed shape inside the block.
+    """
+    if _SPANS.get() is not None:
+        yield
+        return
+    token = _SPANS.set({})
+    try:
+        yield
+    finally:
+        _SPANS.reset(token)
+
+
+def _remembered(shape, key, measure):
+    known = _SPANS.get()
+    if known is None:
+        return measure()
+    key = (hash(shape), *key)
+    for held, value in known.get(key, ()):
+        if held.wrapped.IsSame(shape.wrapped):
+            return value
+    value = measure()
+    known.setdefault(key, []).append((shape, value))
+    return value
+
+
+def _box(shape):
+    """The shape's exact bounding box, measured once per `shared_spans` block."""
+    return _remembered(shape, ("box",), shape.bounding_box)
+
+
 def _span(shape, up):
+    return _remembered(shape, (up.X, up.Y, up.Z), lambda: _measure_span(shape, up))
+
+
+def _measure_span(shape, up):
     """How far a shape reaches along the build direction, as (lowest, highest).
 
     Off the bounding box, not off the vertices. A curved face has vertices only where
@@ -519,7 +573,7 @@ def _span(shape, up):
         local = Plane(origin=(0, 0, 0), z_dir=up).to_local_coords(shape)
         box = local.bounding_box()
         return box.min.Z, box.max.Z
-    box = shape.bounding_box()
+    box = _box(shape)
     corners = [
         Vector(x, y, z)
         for x in (box.min.X, box.max.X)

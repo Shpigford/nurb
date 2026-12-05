@@ -184,7 +184,7 @@ def report(name, shape, ctx, findings, limit=12):
     if isinstance(shape, meshpart.Mesh):
         return meshpart.report(name, shape, ctx, findings)
     rows, bed = faces(shape, ctx)
-    box = shape.bounding_box()
+    box = checks._box(shape)
     concave = checks.concave_edges(shape)
     up = Vector(*ctx.up).normalized()
 
