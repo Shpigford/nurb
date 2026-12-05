@@ -148,9 +148,12 @@ def _build_in_process(
         except Exception:  # a report that cannot be read must not fail a build that worked
             polished = None
         log = getattr(shape, "_nurb_polish", None)
+        teeth = getattr(shape, "_nurb_teeth", None)
         shape = pieces.apply(shape, ctx.bed)
         if log:
             shape._nurb_polish = log
+        if teeth:
+            shape._nurb_teeth = teeth
         glb = builder.to_glb(shape, tolerance, up=ctx.up)
         stats = {
             **builder.stats(shape),
