@@ -280,7 +280,7 @@ async fn probe_tools(
                             }
                         }
                         SessionUpdate::ToolCall(call) => {
-                            if mcp::nurb_tool(&call.title).is_some() {
+                            if mcp::probe_call(&call.title) {
                                 saw_call.store(true, Ordering::Relaxed);
                             }
                         }

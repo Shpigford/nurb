@@ -24,9 +24,16 @@ use agent_client_protocol::schema::v1::{
 use crate::agents::AgentKind;
 use crate::supervisor::ServeInfo;
 
-/// The name the entry carries, and the prefix a tool call wears once a model
-/// has it. Changing it renames every tool the models see.
+/// The kind a nurb tool row carries, and the prefix its calls wore before
+/// ENTRY, which old transcripts still replay.
 pub(crate) const SERVER: &str = "nurb";
+
+/// The name the session's entry carries, and the prefix a tool call wears once
+/// a model has it. Not "nurb": Settings tells people to add a server by that
+/// name to their own agent config, and Codex merges a configured server's keys
+/// over the session's, so a stale token or an `enabled = false` there broke
+/// the app's tools (#491). Changing it renames every tool the models see.
+pub(crate) const ENTRY: &str = "nurb_app";
 
 /// How long a capture waits on the serve. It is a local process, so a slow
 /// answer means something is wrong rather than something is far away.
@@ -44,7 +51,7 @@ pub(crate) fn nurb_mcp_server(kind: AgentKind, caps: &McpCapabilities, serve: &S
     if !speaks_http(kind, caps) {
         return None;
     }
-    let mut http = McpServerHttp::new(SERVER, format!("{}/mcp", serve.url.trim_end_matches('/')));
+    let mut http = McpServerHttp::new(ENTRY, format!("{}/mcp", serve.url.trim_end_matches('/')));
     http.headers.push(HttpHeader::new(
         "Authorization",
         format!("Bearer {}", serve.token),
@@ -179,8 +186,8 @@ fn tool_names() -> &'static [String] {
 }
 
 /// The bare tool name behind whatever spelling an adapter gave it. Agents
-/// namespace MCP tools differently (`mcp__nurb__run_build`, `mcp.nurb.run_build`,
-/// `nurb/run_build`), and some pass the name through untouched, so the
+/// namespace MCP tools differently (`mcp__nurb_app__run_build`, `mcp.nurb_app.run_build`,
+/// `nurb_app/run_build`), and some pass the name through untouched, so the
 /// namespace is peeled off a separator at a time.
 pub(crate) fn nurb_tool(title: &str) -> Option<String> {
     // Antigravity titles a call "Run mcp_nurb_list_projects".
@@ -191,7 +198,10 @@ pub(crate) fn nurb_tool(title: &str) -> Option<String> {
             break;
         }
     }
-    let rest = rest.strip_prefix(SERVER).unwrap_or(rest);
+    let rest = rest
+        .strip_prefix(ENTRY)
+        .or_else(|| rest.strip_prefix(SERVER))
+        .unwrap_or(rest);
     for separator in ["__", "/", ".", ":", "_"] {
         if let Some(tool) = rest.strip_prefix(separator) {
             if !tool.is_empty() {
@@ -221,12 +231,19 @@ pub(crate) fn named(title: String, kind: String) -> (String, String) {
 // On a machine with many MCP servers Codex keeps their tools out of the prompt
 // until the model searches for them, and asked plainly it answered NO TOOL twice
 // with the server connected; told to search first it called the tool every time.
-pub(crate) const PROBE_PROMPT: &str = "The MCP server named \"nurb\" is attached to this session. Call its tool list_projects (it may be spelled list_projects, mcp__nurb__list_projects or mcp.nurb.list_projects; if it is not in your tool list, search your MCP tools for it first) and reply with its raw output. Do not call any other tool. If it truly does not exist, reply NO TOOL.";
+pub(crate) const PROBE_PROMPT: &str = "The MCP server named \"nurb_app\" is attached to this session. Call its tool list_projects (it may be spelled list_projects, mcp__nurb_app__list_projects or mcp.nurb_app.list_projects; if it is not in your tool list, search your MCP tools for it first) and reply with its raw output. Do not call any other tool. If it truly does not exist, reply NO TOOL.";
 
-/// Whether the probe reached the server: a tool call the app recognised as
-/// nurb's, or an answer carrying the key `list_projects` replies with.
+/// Whether the probe reached the server: a call to one of nurb's tools, or an
+/// answer carrying the quoted key `list_projects` replies with. A bare
+/// "projects" also matches a model explaining that it could not reach them.
 pub(crate) fn tools_reached(reply: &str, saw_nurb_call: bool) -> bool {
-    saw_nurb_call || reply.contains("projects")
+    saw_nurb_call || reply.contains("\"projects\"")
+}
+
+/// Whether a tool call in the probe was one of nurb's tools. Codex reports a
+/// server that failed to start as a call named `startup`, which proves nothing.
+pub(crate) fn probe_call(title: &str) -> bool {
+    nurb_tool(title).is_some_and(|tool| tool_names().contains(&tool))
 }
 
 /// The part a written path names, or None for anything that is not a part:
@@ -291,7 +308,9 @@ pub(crate) fn now() -> String {
 }
 
 pub(crate) fn verdict_path(data: &Path) -> PathBuf {
-    data.join("mcp-tools.json")
+    // Renamed when the probe stopped trusting a failed startup (#491), so a
+    // false pass cached by the old check is asked again.
+    data.join("mcp-probe.json")
 }
 
 pub(crate) fn read_verdict(data: &Path, key: &str) -> Option<Verdict> {
@@ -512,7 +531,7 @@ mod tests {
             serde_json::to_value(entry.unwrap()).unwrap(),
             serde_json::json!({
                 "type": "http",
-                "name": "nurb",
+                "name": "nurb_app",
                 "url": "http://127.0.0.1:7373/mcp",
                 "headers": [{ "name": "Authorization", "value": "Bearer t" }],
             })
@@ -538,6 +557,10 @@ mod tests {
             "nurb.run_build",
             "nurb:run_build",
             "Run mcp_nurb_run_build",
+            "mcp__nurb_app__run_build",
+            "mcp.nurb_app.run_build",
+            "nurb_app__run_build",
+            "Run mcp_nurb_app_run_build",
             "run_build",
         ] {
             assert_eq!(
@@ -566,6 +589,19 @@ mod tests {
         // A model that calls the tool and says nothing still proved it.
         assert!(tools_reached("", true));
         assert!(!tools_reached("NO TOOL", false));
+        // Issue #491: a model explaining it could not reach the tool.
+        assert!(!tools_reached("I couldn't reach list_projects, so no projects to show.", false));
+    }
+
+    /// Codex reports a server that failed to start as a call titled
+    /// `mcp__<server>__startup`, which is not the tools answering.
+    #[test]
+    fn only_a_call_to_a_real_nurb_tool_proves_the_tools_reached() {
+        assert!(probe_call("mcp__nurb_app__list_projects"));
+        assert!(probe_call("Run mcp_nurb_app_list_projects"));
+        assert!(!probe_call("mcp__nurb_app__startup"));
+        assert!(!probe_call("mcp__nurb__startup"));
+        assert!(!probe_call("Read"));
     }
 
     /// A stand-in for the serve: takes one request, answers it, and hands the
