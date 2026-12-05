@@ -909,6 +909,38 @@ def test_a_shared_file_change_builds_one_importer_now_and_queues_the_rest(conn):
     assert names[queued] == "bin_b"
 
 
+RACK = """from nurb import *
+
+
+@assembly
+def rack():
+    return use("bin_a"), Pos(40, 0, 0) * use("bin_b")
+"""
+
+
+def test_a_shared_file_change_rebuilds_an_assembly_that_places_its_importers(conn):
+    """The assembly imports nothing itself, but the parts it places do, so it must move with them."""
+    from nurb import engine_run
+
+    project_id = new_project(conn)
+    payload(call(conn, "write_shared_source", {"project_id": project_id, "name": "system", "source": "WALL = 2.0\n"}))
+    for name in ("bin_a", "bin_b"):
+        payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": name, "source": SHELF.format(name=name)}))
+    payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "rack", "source": RACK}))
+    while engine_run.take_rebuild():
+        pass
+    rack = next(row for row in db.parts_of(conn, project_id) if row["name"] == "rack")
+    assert json.loads(db.latest_run(conn, rack["id"])["stats"])["bbox"][2] == pytest.approx(2.0)
+
+    result = payload(
+        call(conn, "edit_shared_source", {"project_id": project_id, "name": "system", "old_string": "WALL = 2.0", "new_string": "WALL = 3.0"})
+    )
+    while (part_id := engine_run.take_rebuild()) is not None:
+        engine_run.run_build(conn, part_id)
+    assert json.loads(db.latest_run(conn, rack["id"])["stats"])["bbox"][2] == pytest.approx(3.0)
+    assert "rack" in result["importers"]
+
+
 def test_a_shared_file_refuses_bad_source_and_a_parts_name(conn):
     project_id = new_project(conn)
     payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "cube", "source": CUBE}))
