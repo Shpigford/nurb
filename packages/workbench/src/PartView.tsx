@@ -1263,6 +1263,9 @@ export default function PartView({
                       runId={runId}
                       seed={build?.slice ?? null}
                       onStatus={setSliceStatus}
+                      // A choice clears the stored price, and an untouched row follows the
+                      // stored price, so without this it closes under the hand that chose.
+                      onChoose={() => (touched.current.slice = true)}
                       onManagePrinters={onManagePrinters}
                     />
                   ) : (

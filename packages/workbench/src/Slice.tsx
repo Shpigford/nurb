@@ -37,6 +37,7 @@ export default function Slice({
   runId,
   seed,
   onStatus,
+  onChoose,
   onManagePrinters,
 }: {
   partId: string
@@ -48,6 +49,8 @@ export default function Slice({
   runId: string | null
   seed: SliceResult | null
   onStatus: (status: ExportStatus | null) => void
+  /** Called as the person changes the machine, material, nozzle or a preset here. */
+  onChoose?: () => void
   /** Only the app has a Settings screen, so the menu's footer is only there. */
   onManagePrinters?: () => void
 }) {
@@ -184,6 +187,7 @@ export default function Slice({
 
   const pick = async (profile: string) => {
     setPicking(false)
+    onChoose?.()
     try {
       await priceFor((await setPrinter(projectId, profile)).printer)
     } catch (failure) {
@@ -192,6 +196,7 @@ export default function Slice({
   }
 
   const choose = async (change: PrintChoice) => {
+    onChoose?.()
     try {
       await priceFor((await setPrintChoice(projectId, change)).printer)
     } catch (failure) {
@@ -239,7 +244,7 @@ export default function Slice({
   const kind = running ? null : result?.kind
   const sliced = kind === "slice" && result ? result : null
   const chosen = sliced?.profile ?? printer ?? null
-  const layer = layerOf(sliced?.settings ?? undefined)
+  const layer = sliced?.layer ? `${Number(sliced.layer)} mm` : layerOf(sliced?.settings ?? undefined)
   // Nothing on the bench is the one state that has an answer the person can act on.
   // A part that already names a printer is not in it, whatever the bench list says.
   const empty = workshop !== null && bench.length === 0 && !printer

@@ -710,6 +710,43 @@ def test_a_saved_preset_is_offered_for_the_machines_its_parent_fits(tmp_path, mo
     assert slicing.own_preset(exe, "process", None, machine) is None
 
 
+def test_a_created_filament_finds_its_base_and_the_base_finds_the_system(tmp_path, monkeypatch):
+    """Bambu Studio's Create Filament writes a base into filament/base/, and the presets
+    it makes per printer inherit that base, which inherits a system filament."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    root = tmp_path / "Library" / "Application Support" / "BambuStudio"
+    system = root / "system" / "BBL" / "filament"
+    system.mkdir(parents=True)
+    (system / "Generic PA-CF.json").write_text(json.dumps(
+        {"name": "Generic PA-CF", "instantiation": "true", "filament_type": ["PA-CF"],
+         "compatible_printers": ["Bambu Lab H2C 0.6 nozzle"]}
+    ))
+    saved = root / "user" / "123" / "filament"
+    (saved / "base").mkdir(parents=True)
+    (saved / "base" / "Shop PA-CF.json").write_text(json.dumps(
+        {"from": "User", "name": "Shop PA-CF", "inherits": "Generic PA-CF", "nozzle_temperature": ["290"]}
+    ))
+    (saved / "Shop PA-CF @BBL H2C 0.6 nozzle.json").write_text(json.dumps(
+        {"from": "User", "name": "Shop PA-CF @BBL H2C 0.6 nozzle", "inherits": "Shop PA-CF"}
+    ))
+    exe = pathlib.Path("/Applications/BambuStudio.app/Contents/MacOS/BambuStudio")
+    machine = pathlib.Path("/x/BBL/machine/Bambu Lab H2C 0.6 nozzle.json")
+
+    have = slicing.user_presets(exe, "filament", machine)
+
+    assert sorted(have) == ["Shop PA-CF @BBL H2C 0.6 nozzle"]
+    assert slicing._flatten(have["Shop PA-CF @BBL H2C 0.6 nozzle"])["nozzle_temperature"] == ["290"]
+
+
+def test_the_layer_height_comes_from_the_settings_not_the_name(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    _saved_presets(tmp_path)
+    exe = pathlib.Path("/Applications/BambuStudio.app/Contents/MacOS/BambuStudio")
+    machine = pathlib.Path("/x/BBL/machine/Bambu Lab P1S 0.4 nozzle.json")
+    assert slicing.layer_height(slicing.user_presets(exe, "process", machine)["Strong"]) == "0.2"
+    assert slicing.layer_height(tmp_path / "missing.json") is None
+
+
 def test_a_saved_print_preset_keeps_its_own_infill_and_walls():
     from build123d import Box
 
