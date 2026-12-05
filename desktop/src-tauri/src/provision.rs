@@ -35,6 +35,7 @@ const NPM_CI_ARGS: &[&str] = &["ci", "--include=optional", "--no-fund", "--no-au
 static PROBE_ID: AtomicU64 = AtomicU64::new(0);
 
 /// Published SHASUMS256 entries for the pinned Node tarballs.
+#[cfg(target_os = "macos")]
 const NODE_SHA256: &[(&str, &str)] = &[
     (
         "aarch64",
@@ -45,6 +46,23 @@ const NODE_SHA256: &[(&str, &str)] = &[
         "d35e95230f46f6f0751df497c56622c6735e05d5e1fb1630996a005b9d328fe4",
     ),
 ];
+#[cfg(target_os = "linux")]
+const NODE_SHA256: &[(&str, &str)] = &[
+    (
+        "aarch64",
+        "01443c1e1a29e531ccad5a46fefa6df490d2189c49f7955904aecdbb0fe86fdc",
+    ),
+    (
+        "x86_64",
+        "14b342e71204f811bde6153be8e04b62aef63c236fef92b55f9c83154b409647",
+    ),
+];
+/// The platform word in nodejs.org's tarball names.
+const NODE_PLATFORM: &str = if cfg!(target_os = "macos") { "darwin" } else { "linux" };
+/// macOS ships these at a fixed path; on Linux they come from PATH, since not
+/// every distribution keeps them in /usr/bin.
+const SYSTEM_CURL: &str = if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" };
+const SYSTEM_TAR: &str = if cfg!(target_os = "macos") { "/usr/bin/tar" } else { "tar" };
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
@@ -420,6 +438,9 @@ pub fn about_info(app: tauri::AppHandle) -> Result<AboutInfo, String> {
     let occt_version = std::fs::read_to_string(dir.join("requirements.lock"))
         .ok()
         .and_then(|lock| occt_version(&lock));
+    #[cfg(target_os = "linux")]
+    let os_version = linux_os_version();
+    #[cfg(target_os = "macos")]
     let os_version = std::process::Command::new("sw_vers")
         .arg("-productVersion")
         .output()
@@ -435,6 +456,22 @@ pub fn about_info(app: tauri::AppHandle) -> Result<AboutInfo, String> {
         os_version,
         arch: std::env::consts::ARCH.into(),
     })
+}
+
+/// The distribution's own name for itself ("Arch Linux", "Ubuntu 24.04.1 LTS")
+/// and the kernel, which is what a Linux bug report needs.
+#[cfg(target_os = "linux")]
+fn linux_os_version() -> String {
+    let release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+    let name = release
+        .lines()
+        .find_map(|line| line.strip_prefix("PRETTY_NAME="))
+        .map(|name| name.trim_matches('"').to_string())
+        .unwrap_or_else(|| "Linux".into());
+    match std::fs::read_to_string("/proc/sys/kernel/osrelease") {
+        Ok(kernel) => format!("{name}, kernel {}", kernel.trim()),
+        Err(_) => name,
+    }
 }
 
 #[tauri::command]
@@ -543,6 +580,9 @@ fn provision_parts(
     stage(channel, "python");
     let mut install = uv(paths)?;
     install.args(["python", "install", PYTHON_VERSION]);
+    // uv links python3.x into ~/.local/bin on Linux, which is the person's own PATH.
+    #[cfg(target_os = "linux")]
+    install.arg("--no-bin");
     run_step(provisioner, channel, install, "the Python download")?;
 
     clear_env(paths, stamp)?;
@@ -624,9 +664,9 @@ fn provision_chat(
         .find(|(arch, _)| *arch == std::env::consts::ARCH)
         .ok_or_else(|| format!("unsupported architecture: {}", std::env::consts::ARCH))?;
     let arch = if *arch == "aarch64" { "arm64" } else { "x64" };
-    let tarball_name = format!("node-{NODE_VERSION}-darwin-{arch}.tar.xz");
+    let tarball_name = format!("node-{NODE_VERSION}-{NODE_PLATFORM}-{arch}.tar.xz");
     let tarball = paths.data().join(&tarball_name);
-    let mut download = Command::new("/usr/bin/curl");
+    let mut download = Command::new(SYSTEM_CURL);
     download
         .args(["-fSL", "--retry", "3", "-o"])
         .arg(&tarball)
@@ -645,7 +685,7 @@ fn provision_chat(
             .map_err(|e| format!("could not clear the old runtime: {e}"))?;
     }
     std::fs::create_dir_all(paths.node_dir()).map_err(|e| e.to_string())?;
-    let mut extract = Command::new("/usr/bin/tar");
+    let mut extract = Command::new(SYSTEM_TAR);
     extract
         .arg("-xJf")
         .arg(&tarball)

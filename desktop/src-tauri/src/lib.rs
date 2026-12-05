@@ -4,6 +4,8 @@ mod background;
 mod claude;
 mod crash;
 mod env;
+#[cfg(target_os = "linux")]
+mod linux;
 mod naming;
 mod phone;
 mod prefs;
@@ -248,6 +250,13 @@ fn test_hook(app: AppHandle) {
     });
 }
 
+/// Linux desktops show no global menu bar, and a menu strip inside the window
+/// would sit above the app's own header; the page binds the shortcuts instead.
+#[cfg(not(target_os = "macos"))]
+fn install_menu(_app: &AppHandle) -> tauri::Result<()> {
+    Ok(())
+}
+
 /// macOS ships an empty Help submenu, and a chromeless window has nowhere else to
 /// put a link. The two Help items are the only place in the app that reaches the
 /// outside world, alongside the same pair in the about box. "Check for Updates…"
@@ -257,6 +266,7 @@ fn test_hook(app: AppHandle) {
 /// The app's keyboard shortcuts live here too, as menu items, so the menu bar is
 /// where a person finds them. Each one is forwarded to the webview, which owns
 /// the screens, as `menu:<action>`.
+#[cfg(target_os = "macos")]
 fn install_menu(app: &AppHandle) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, HELP_SUBMENU_ID};
     let menu = Menu::default(app)?;
@@ -351,7 +361,17 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    // Before any thread starts, so no reader races the removal.
+    #[cfg(target_os = "linux")]
+    linux::forget_appimage_interpreters();
+    let builder = tauri::Builder::default();
+    // First, so a second launch hands its arguments to this one and exits
+    // before it does anything else.
+    #[cfg(target_os = "linux")]
+    let builder = builder
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| linux::second_launch(app, argv)))
+        .plugin(tauri_plugin_deep_link::init());
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -407,8 +427,14 @@ pub fn run() {
             // panics on the first connection unless the app has chosen.
             let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
             app.manage(background::Background::default());
-            phone::start(app.handle(), &dir);
+            // A phone's pairing key lives in the macOS Keychain; elsewhere only a
+            // debug build offers phones, keeping the key in a file.
+            if cfg!(any(target_os = "macos", debug_assertions)) {
+                phone::start(app.handle(), &dir);
+            }
             install_menu(app.handle())?;
+            #[cfg(target_os = "linux")]
+            linux::take_links(app.handle());
             #[cfg(debug_assertions)]
             test_hook(app.handle().clone());
             Ok(())
@@ -421,6 +447,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             serve_info,
             serve_log,
+            #[cfg(target_os = "linux")]
+            linux::open_in_slicer,
             project_dir,
             take_v1_folders,
             take_open_links,

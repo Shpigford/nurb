@@ -93,6 +93,7 @@ pub enum Vault {
     File(PathBuf),
 }
 
+#[cfg(target_os = "macos")]
 const ACCOUNT: &str = "this computer";
 
 impl Vault {
@@ -193,6 +194,7 @@ mod tests {
 
     /// The path release builds take. Run by hand, because it writes to the login
     /// keychain: `cargo test the_keychain -- --ignored`.
+    #[cfg(target_os = "macos")]
     #[test]
     #[ignore]
     fn the_keychain_keeps_the_identity() {

@@ -540,7 +540,7 @@ pub(crate) fn spawn(
         args,
         project,
         engine_root,
-    );
+    )?;
     tokio::process::Command::new(program)
         .args(args)
         // An npm install of claude is a node script, and the agent runs git

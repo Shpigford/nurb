@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { HeaderDivider, Icon, useIsDark } from "@nurb/ui";
+import { shortcut } from "./platform";
 
 export type TabView = {
   key: string;
@@ -77,7 +78,7 @@ export default function HeaderTabs({ tabs, active, onLibrary, onSelect, onClose,
         type="button"
         role="tab"
         aria-selected={active === null}
-        title="Library (⌘[)"
+        title={`Library (${shortcut("[")})`}
         onClick={onLibrary}
         className={clsx(
           "chrome relative flex h-full shrink-0 items-center px-4 transition-colors",
@@ -102,7 +103,7 @@ export default function HeaderTabs({ tabs, active, onLibrary, onSelect, onClose,
             <button
               type="button"
               aria-label={`Close ${tab.label}`}
-              title="Close tab (⌘W)"
+              title={`Close tab (${shortcut("W")})`}
               onClick={() => onClose(i)}
               className="chrome grid size-5 shrink-0 place-items-center rounded-[3px] text-muted hover:bg-raised hover:text-ink"
             >
@@ -196,7 +197,7 @@ export default function HeaderTabs({ tabs, active, onLibrary, onSelect, onClose,
       <button
         type="button"
         aria-label="New part"
-        title="New part (⌘N)"
+        title={`New part (${shortcut("N")})`}
         onClick={onNewPart}
         className="chrome grid h-full w-12 shrink-0 place-items-center text-muted transition-colors hover:text-ink"
       >

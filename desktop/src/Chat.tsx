@@ -55,6 +55,7 @@ import {
 import { AttachmentDraft, foldDrafts, restoreDraftText, stashDraft, unstashDraft, type Draft } from "./chatDraft";
 import { useTurn, type TurnMessage, type TurnStatus } from "./turns";
 import { titleCase } from "./parts";
+import { thisComputer } from "./platform";
 
 type Permission = TurnStatus["permissions"][number];
 
@@ -1357,7 +1358,7 @@ function Chat({
         {[troubleNote, note].map((text) => text && <p key={text} className="text-chat text-muted">{text}</p>)}
         {signInNeeded && (
           <div className="flex flex-col items-start gap-2 rounded-[6px] bg-raised p-3">
-            <p className="text-chat text-muted">{label} isn't signed in on this Mac.</p>
+            <p className="text-chat text-muted">{label} isn't signed in on {thisComputer}.</p>
             <Button variant="accent" disabled={signingIn} onClick={signIn}>
               {signingIn ? "signing in…" : "sign in"}
             </Button>

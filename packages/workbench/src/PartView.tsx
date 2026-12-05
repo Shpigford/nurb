@@ -69,6 +69,9 @@ import { isFitTest } from "./fits"
 import { spotText } from "./spot"
 import { verdictOf } from "./verdict"
 
+// Android says Linux too.
+const onLinux = typeof navigator !== "undefined" && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)
+
 // A drag lands many values a second; one rebuild per quarter second is the most a
 // real part can keep up with.
 const DEBOUNCE_MS = 250
@@ -731,9 +734,10 @@ export default function PartView({
     return [...shown, { key: "label-draft", point: draft.point, node: editor }]
   }, [partId, part?.labels, draft, labelsHidden, viewing])
 
-  // The slicer this part's printer opens in, as the app name macOS opens files with.
-  // It follows the printer, so a Prusa opens in PrusaSlicer when it is here. One that
-  // came off PATH rather than out of an .app has nothing to open, so no row.
+  // The slicer this part's printer opens in, as the app name macOS opens files with
+  // (on Linux, its command). It follows the printer, so a Prusa opens in PrusaSlicer
+  // when it is here. On a Mac one that came off PATH rather than out of an .app has
+  // nothing to open, so no row.
   const printerName = project?.printer?.name ?? null
   const [slicer, setSlicer] = useState<{ name: string; app: string } | null>(null)
   useEffect(() => {
@@ -742,7 +746,8 @@ export default function PartView({
     fetchPrinters(printerName)
       .then((workshop) => {
         if (!live) return
-        const app = workshop.opener?.path.match(/([^/]+)\.app(\/|$)/)?.[1]
+        const path = workshop.opener?.path
+        const app = path?.match(/([^/]+)\.app(\/|$)/)?.[1] ?? (onLinux ? path : undefined)
         setSlicer(workshop.opener && app ? { name: slicerName(workshop.opener.name), app } : null)
       })
       .catch(() => {})
@@ -1130,7 +1135,7 @@ export default function PartView({
               triggerClassName="h-9 rounded-[3px] border border-line bg-ground pr-3 pl-2.5 text-ink-soft hover:border-panel-edge hover:text-ink"
               items={[
                 ...(chat
-                  ? [{ label: "Conversation", checkbox: true, checked: !chatHidden, keepOpen: true, trailing: <Shortcut keys={"⌘\\"} />, onSelect: () => setChatHidden(!chatHidden) }]
+                  ? [{ label: "Conversation", checkbox: true, checked: !chatHidden, keepOpen: true, trailing: <Shortcut keys={onLinux ? "Ctrl+\\" : "⌘\\"} />, onSelect: () => setChatHidden(!chatHidden) }]
                   : []),
                 { label: "Spot labels", checkbox: true, checked: !labelsHidden, keepOpen: true, onSelect: () => setLabelsHidden((v) => !v) },
                 { label: "Check markers", checkbox: true, checked: !markersHidden, keepOpen: true, onSelect: () => setMarkersHidden((v) => !v) },

@@ -42,7 +42,11 @@ pub fn closing(window: &Window, api: &CloseRequestApi) {
     }
     api.prevent_close();
     // A full-screen window has a space of its own, which hiding it would leave black.
+    // Only macOS can hide the whole app; elsewhere hiding the window is the same thing.
+    #[cfg(target_os = "macos")]
     let hidden = if window.is_fullscreen().unwrap_or(false) { app.hide() } else { window.hide() };
+    #[cfg(not(target_os = "macos"))]
+    let hidden = window.hide();
     if let Err(error) = hidden.and_then(|()| put_up(app)) {
         eprintln!("[background] {error}");
     }
@@ -52,6 +56,7 @@ pub fn show(app: &AppHandle) {
     let shown = app.clone();
     // A menu bar item may only be taken down on the main thread.
     let _ = app.run_on_main_thread(move || {
+        #[cfg(target_os = "macos")]
         let _ = shown.show();
         if let Some(window) = shown.get_webview_window("main") {
             let _ = window.show();

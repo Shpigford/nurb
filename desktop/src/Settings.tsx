@@ -40,6 +40,8 @@ import PhonesSetting from "./PhonesSetting";
 import { onPhones, readPhones, type PhonesState } from "./phones";
 import SyncSetting from "./SyncSetting";
 import { AGENT_LABEL } from "./Chat";
+import { isLinux, thisComputer } from "./platform";
+import WindowControlsSpace from "./WindowControlsSpace";
 
 type SettingsAgent = {
   id: string;
@@ -94,6 +96,7 @@ type Props = {
 // The slicer's path is a path; the person recognises the folder it sits in. For a Mac
 // app that is the folder holding the .app, not the bundle's own MacOS folder.
 function folderOf(path: string): string {
+  if (/\/flatpak run [^ /]+$/.test(path)) return "Flatpak";
   const parts = path.split("/").filter(Boolean);
   const app = parts.findIndex((part) => part.endsWith(".app"));
   const at = app > 0 ? app - 1 : parts.length - 2;
@@ -243,8 +246,7 @@ export default function Settings({
         <FloatingHeader
           cells={
             <>
-              <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />
-              <HeaderDivider />
+              <WindowControlsSpace />
               <HeaderCell>
                 <Lockup />
               </HeaderCell>
@@ -526,13 +528,13 @@ export default function Settings({
 
               {section === "general" ? (
                 <section className="flex flex-col gap-3.5 px-7 py-5.5">
-                  <SectionHead title="General" note="How nurb behaves on this Mac." />
+                  <SectionHead title="General" note={`How nurb behaves on ${thisComputer}.`} />
                   <div className="flex flex-col gap-2.5 border-y border-line-soft py-2.5">
                     <div className="flex items-center justify-between gap-6 border-b border-line-soft pb-2.5">
                       <div className="flex min-w-0 flex-col gap-0.5">
                         <span className="font-mono text-[11px] text-ink">Appearance</span>
                         <span className="text-[13.5px] leading-[18px] text-muted">
-                          System matches your Mac's light or dark setting.
+                          System matches your {isLinux ? "desktop" : "Mac"}'s light or dark setting.
                         </span>
                       </div>
                       <SegmentedControl

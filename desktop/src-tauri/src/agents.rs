@@ -10,6 +10,7 @@
 //! shares credentials with any terminal install either way, because every
 //! agent reads its own store (~/.claude, ~/.codex, Cursor's, ~/.grok, and Antigravity's Keychain entry).
 
+#[cfg(target_os = "macos")]
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -293,6 +294,7 @@ fn auth_file(dir: &str) -> PathBuf {
 const GEMINI_KEYCHAIN_SERVICE: &str = "dev.nurb.desktop.gemini-api-key";
 const GEMINI_KEYCHAIN_ACCOUNT: &str = "gemini";
 
+#[cfg(target_os = "macos")]
 pub(crate) fn gemini_api_key() -> Result<String, String> {
     let output = Command::new("/usr/bin/security")
         .args([
@@ -319,6 +321,7 @@ pub(crate) fn gemini_api_key() -> Result<String, String> {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn save_gemini_api_key(key: &str) -> Result<(), String> {
     let key = security_interactive_argument(key)?;
     let command = format!(
@@ -344,6 +347,12 @@ fn save_gemini_api_key(key: &str) -> Result<(), String> {
         .ok_or_else(|| "macOS Keychain did not save the Gemini API key".into())
 }
 
+#[cfg(target_os = "linux")]
+mod keyring;
+#[cfg(target_os = "linux")]
+pub(crate) use keyring::{delete_gemini_api_key, gemini_api_key, save_gemini_api_key, secrets_dir, write_private};
+
+#[cfg(target_os = "macos")]
 fn security_interactive_argument(value: &str) -> Result<String, String> {
     if value.contains(['\r', '\n']) {
         return Err("Gemini API key contains an invalid line break".into());
@@ -537,6 +546,7 @@ fn logout(kind: AgentKind) -> Result<(), String> {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(failed()),
             _ => Ok(()),
         },
+        #[cfg(target_os = "macos")]
         AgentKind::Gemini => {
             let output = Command::new("/usr/bin/security")
                 .args(["delete-generic-password", "-a", GEMINI_KEYCHAIN_ACCOUNT, "-s", GEMINI_KEYCHAIN_SERVICE])
@@ -545,6 +555,8 @@ fn logout(kind: AgentKind) -> Result<(), String> {
             // A key that is already gone is the same as one just removed.
             (output.status.success() || gemini_api_key().is_err()).then_some(()).ok_or_else(failed)
         }
+        #[cfg(target_os = "linux")]
+        AgentKind::Gemini => delete_gemini_api_key().map_err(|_| failed()),
         AgentKind::Claude | AgentKind::Cursor | AgentKind::Grok => {
             let bin = kind.native_bin().ok_or_else(failed)?;
             let args: &[&str] = if kind == AgentKind::Claude { &["auth", "logout"] } else { &["logout"] };
@@ -565,6 +577,7 @@ fn logout(kind: AgentKind) -> Result<(), String> {
 mod tests {
     use super::AgentKind;
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn keychain_input_quotes_the_key_as_one_interactive_argument() {
         assert_eq!(
