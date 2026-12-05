@@ -29,6 +29,14 @@ export interface Param {
 }
 /** Current slider values keyed by parameter name. */
 export type Params = Record<string, number | boolean | string>;
+/** A named set of slider values saved on a part. */
+export interface Variant {
+    name: string;
+    /** Every parameter the part still has, as saved. */
+    values: Params;
+    /** Parameters saved in it that the part no longer has. */
+    dropped: string[];
+}
 export interface SpecDimension {
     name: string;
     value_mm: number;

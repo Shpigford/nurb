@@ -39,10 +39,12 @@ import {
   applyParams,
   buildWithParams,
   deleteLabel,
+  deleteVariant,
   exportPart,
   fetchPrinters,
   renameLabel,
   renamePart,
+  saveVariant,
   setLabel,
   slicerName,
   type ApplyResult,
@@ -458,6 +460,20 @@ export default function PartView({
     // The child's own effect runs before this one, so clearing here would wipe the
     // price it just reported and leave the readouts disagreeing with the row.
     setSliceStatus(seedStatus(part?.build?.slice))
+  }, [projectId, part?.name])
+
+  // ?variant=<name> opens the part at that saved variant: a link to one configuration.
+  useEffect(() => {
+    const query = new URLSearchParams(location.search)
+    const wanted = query.get("variant")
+    const found = wanted ? part?.variants?.find((v) => v.name === wanted) : undefined
+    if (!part || !found) return
+    // Once: the link names one configuration, not every part switched to after it.
+    query.delete("variant")
+    window.history.replaceState(null, "", `${location.pathname}?${query}`)
+    paramsPending.current = true
+    setValues({ ...found.values })
+    void sendParams(part.id, { ...found.values })
   }, [projectId, part?.name])
 
   // A chat edit, a shared setting or a measurement rebuilds the part at its own
@@ -1163,6 +1179,17 @@ export default function PartView({
                 // While the banner is open it carries the reason; this is for a rebuild that never answered.
                 error={failedBuild ? null : buildError}
                 note={note}
+                variants={part.variants}
+                onSaveVariant={async (name) => {
+                  await saveVariant(part.id, name, values)
+                  setNote(`Saved ${name}. Pick it beside the sliders any time.`)
+                }}
+                onDeleteVariant={(name) => {
+                  deleteVariant(part.id, name).then(
+                    () => setNote(`Deleted ${name}. The sliders keep its values until you change them.`),
+                    (failure: Error) => setNote(failure.message)
+                  )
+                }}
                 onSuggestColors={
                   onPointAt
                     ? (hasColors) => {

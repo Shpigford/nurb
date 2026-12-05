@@ -1519,20 +1519,25 @@ CARD_SETTINGS = "toml"  # the fence a card uses to carry them
 
 def settings(part_path):
     """The card's settings block, parsed. An empty dict when there is none."""
-    import tomllib
-
     card = pathlib.Path(part_path).with_suffix(".md")
     if not card.is_file():
         return {}
-    text = card.read_text(encoding="utf-8")  # cards say mm², so never the locale default
+    # Cards say mm², so never the locale default.
+    return settings_of(card.read_text(encoding="utf-8"), card.name)
+
+
+def settings_of(text, where="the card"):
+    """A card's settings block parsed from its text. An empty dict when there is none."""
+    import tomllib
+
     opening = f"```{CARD_SETTINGS}"
-    if opening not in text:
+    if not text or opening not in text:
         return {}
     block = text.split(opening, 1)[1].split("```", 1)[0]
     try:
         return tomllib.loads(block)
     except tomllib.TOMLDecodeError as exc:
-        raise ValueError(f"{card.name}: settings block is not valid TOML ({exc})") from exc
+        raise ValueError(f"{where}: settings block is not valid TOML ({exc})") from exc
 
 
 def _apply(ctx, block, where):

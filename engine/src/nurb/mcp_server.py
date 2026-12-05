@@ -26,7 +26,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, db, engine_run, labels, objects, plate, raster, spec as spec_module
+from . import __version__, db, edit, engine_run, labels, objects, plate, raster, spec as spec_module, variants
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -475,6 +475,65 @@ def delete_label(conn, args, base_url):
         "delete_label",
         args.get("note"),
         f"removed the label {args['name']} from {row['name']}",
+        {"part_name": row["name"]},
+    )
+    return _ok({"deleted": args["name"]})
+
+
+def _variant_part(conn, args):
+    """(project, part row, parameter rows) for a variant tool. A part with no build
+    yet has no parameters to save, so it is refused with what to do first."""
+    project = _project(conn, args["project_id"])
+    row = _part(conn, project["id"], args["part_name"])
+    if row is None:
+        raise Refused(f"no part called {args['part_name']} in this project")
+    params = db.params_of(conn, row["id"])
+    if not params:
+        raise Refused(f"{row['name']} has no parameters from a build yet; build it first")
+    return project, row, params
+
+
+def list_variants(conn, args, base_url):
+    _, row, params = _variant_part(conn, args)
+    found = variants.of(row["card_md"], params)
+    for variant in found:
+        if not variant["dropped"]:
+            del variant["dropped"]
+    return _ok({"part_name": row["name"], "variants": found})
+
+
+def save_variant(conn, args, base_url):
+    project, row, params = _variant_part(conn, args)
+    try:
+        values = variants.snapshot(params, edit.typed_values(params, args.get("values") or {}, row["name"]))
+        name = variants.check_name(args["name"])
+        existed = variants.find(row["card_md"], name) is not None
+        db.edit_card(conn, row["id"], lambda card: variants.save(card, name, values))
+    except ValueError as exc:
+        raise Refused(str(exc)) from None
+    _record(
+        conn,
+        project["id"],
+        "save_variant",
+        args.get("note"),
+        f"{'updated' if existed else 'saved'} the {name} variant of {row['name']}",
+        {"part_name": row["name"]},
+    )
+    return _ok({"part_name": row["name"], "name": name, "values": values, "replaced": existed})
+
+
+def delete_variant(conn, args, base_url):
+    project, row, _ = _variant_part(conn, args)
+    try:
+        db.edit_card(conn, row["id"], lambda card: variants.delete(card, args["name"]))
+    except ValueError as exc:
+        raise Refused(str(exc)) from None
+    _record(
+        conn,
+        project["id"],
+        "delete_variant",
+        args.get("note"),
+        f"removed the {args['name']} variant of {row['name']}",
         {"part_name": row["name"]},
     )
     return _ok({"deleted": args["name"]})
@@ -1445,7 +1504,11 @@ def _plate_answer(conn, project_id, deadline):
     wait = None if deadline is None else max(deadline - time.monotonic() - PLATE_MARGIN_SECONDS, 1.0)
     laid = plate.lay_out(project_id, read, wait=wait)
     settings, rows, _, _, _ = read
-    parts = [{"part_name": r["name"], "count": count, "on": on} for r in rows for count, on in [plate.choice(settings, r)]]
+    parts = [
+        {"part_name": r["name"], "count": count, "on": on, **({"variant": variant} if variant else {})}
+        for r in rows
+        for count, on, variant in [plate.choice(settings, r)]
+    ]
     if laid is None:
         return {"parts": parts, "laying_out": "Some parts are building for the first time. Call read_plate again shortly for the layout."}
     drawn = plate.summary(read, laid)
@@ -1484,6 +1547,9 @@ def set_plate(conn, args, base_url, deadline=None):
                 raise Refused(f"no part called {name} in this project")
             raise Refused(f"{name} cannot go on the plate by itself: it has nothing written yet, or it sits inside an assembly, which goes on by its own name")
         changes[by_name[name]] = {k: wanted[k] for k in ("count", "on") if k in wanted}
+        if "variant" in wanted:
+            # An empty name is the part's own defaults, which is how the agent says so.
+            changes[by_name[name]]["variant"] = wanted["variant"] or None
     plate.change(conn, project["id"], changes, args.get("split"))
     _record(conn, project["id"], "set_plate", args.get("note"), "set up the print plate")
     return _ok(_plate_answer(conn, project["id"], deadline))
@@ -1858,6 +1924,9 @@ HANDLERS = {
     "slice_part": slice_part,
     "export_part": export_part,
     "export_plate": export_plate,
+    "list_variants": list_variants,
+    "save_variant": save_variant,
+    "delete_variant": delete_variant,
 }
 
 

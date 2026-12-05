@@ -19,7 +19,7 @@ const bin = { ...part("bin", "/glb/bin.glb"), id: "part-bin" }
 const lid = { ...part("lid", "/glb/lid.glb"), id: "part-lid" }
 const shelf = project("p1", "Shelf", [bin, lid])
 
-const item = (name: string, count = 1) => ({ part_id: `part-${name}`, name, count, on: true, pieces: 1, too_big: false, error: null })
+const item = (name: string, count = 1) => ({ part_id: `part-${name}`, name, count, on: true, pieces: 1, too_big: false, error: null, variant: null, variants: [] })
 
 // Six bins on a bed that holds four: one plate, two of them past its edge.
 const overflowing: PlateLayout = {

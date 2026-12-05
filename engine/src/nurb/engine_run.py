@@ -441,9 +441,9 @@ def _plate_in_process(
     database_path=None,
     project_id=None,
 ):
-    """A folder's print plate. `items` is (part name, how many) for each part on it,
-    and `part_names` every part the folder has, which tells a part's source from a
-    shared file it imports.
+    """A folder's print plate. `items` is (part name, how many, overrides) for each
+    part on it, the overrides being a variant's values or None, and `part_names` every
+    part the folder has, which tells a part's source from a shared file it imports.
 
     As "glb", every plate with what is on it, for the page to show. As "3mf", the one
     plate numbered `plate`, as the file to print, which is refused while anything on
@@ -460,11 +460,15 @@ def _plate_in_process(
     if len(_plate_shapes) > PLATE_CACHE_LIMIT:
         _plate_shapes.clear()
     shapes, pieces, too_big, broken = {}, [], [], []
-    for part_name, count in items:
-        key = (str(root), profile, tuple(bed), part_name, _part_digest(root, part_name, part_names))
+    for part_name, count, *variant in items:
+        overrides = variant[0] if variant else None
+        key = (
+            str(root), profile, tuple(bed), part_name, _part_digest(root, part_name, part_names),
+            json.dumps(overrides, sort_keys=True),
+        )
         if key not in _plate_shapes:
             try:
-                _plate_shapes[key] = builder.print_set(_solid(root, part_name, None, profile, None, None)[1], bed)
+                _plate_shapes[key] = builder.print_set(_solid(root, part_name, overrides, profile, None, None)[1], bed)
             except Exception as exc:
                 _plate_shapes[key] = _last_line(exc)
         built = _plate_shapes[key]
@@ -493,7 +497,7 @@ def _plate_in_process(
             # How many plates splitting would take, which the overflow offer names.
             "needed": len(laid) if split else len(builder.plates(pieces, bed, split=True)),
             # Pieces per part, so keeping what fits can count whole sets of an assembly.
-            "pieces": {part_name: len(shapes[part_name]) for part_name, _ in items if part_name in shapes},
+            "pieces": {item[0]: len(shapes[item[0]]) for item in items if item[0] in shapes},
             "plates": [
                 {
                     "pieces": [{"name": k, "on": builder.on_plate(s, bed)} for k, s in placed],
