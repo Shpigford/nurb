@@ -96,45 +96,9 @@ struct PartScreen: View {
 
     private var screen: some View {
         GeometryReader { space in
-            if beside {
-                HStack(alignment: .top, spacing: 0) {
-                    panel
-                        .frame(width: min(380, space.size.width * 0.46))
-                        .background(Theme.ground)
-                        .clipShape(.rect(cornerRadius: 24))
-                        .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(Theme.panelEdge, lineWidth: 1) }
-                        .padding(.leading, 20)
-                        .padding(.vertical, 12)
-                    stage
-                }
-                .onChange(of: space.size.height < 480, initial: true) { short = $1 }
-            } else {
-                VStack(spacing: 0) {
-                    // Gives up all its room while a size is typed, rather than push the card down.
-                    stage
-                        .frame(minHeight: 0, maxHeight: .infinity)
-                        .opacity(measuring ? 0 : 1)
-                    panel
-                        .frame(height: tall(in: space.size.height))
-                        .background {
-                            UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
-                                .fill(Theme.ground)
-                                .stroke(Theme.panelEdge, lineWidth: 1)
-                                .ignoresSafeArea(edges: .bottom)
-                        }
-                }
-                .onChange(of: writing || measuring) {
-                    // Writing needs the room, and gives it back.
-                    withAnimation(.snappy) {
-                        if writing || measuring {
-                            before = place
-                            place = .talk
-                        } else if let was = before {
-                            (place, before) = (was, nil)
-                        }
-                    }
-                }
-            }
+            arranged(in: space)
+                // Opening or closing an iPhone Duo is a different screen, so the part is framed again.
+                .onChange(of: space.fold == nil) { placed = false }
         }
         .toolbar {
             if let part, part.glb != nil, state.ops.contains("part.file") {
@@ -148,6 +112,66 @@ struct PartScreen: View {
         .onChange(of: part?.glb) { handoff.forget() }
         .task(id: "\(part?.glb ?? "") \(state.reach)") { await load() }
         .task(id: "\(part?.id ?? "") \(part?.glb ?? "") \(part?.builtAt ?? "") \(part?.checks ?? 0) \(state.reach == .connected)") { await check() }
+    }
+
+    @ViewBuilder private func arranged(in space: GeometryProxy) -> some View {
+        let fold = space.fold
+        if let fold, fold.bent, !fold.upright, fold.frame.minY > 160 {
+            // Stood on a table: the part above the fold, and the conversation on the half that lies flat.
+            VStack(spacing: 0) {
+                stage.frame(height: fold.frame.minY)
+                floating
+                    .padding(.horizontal, 20)
+                    .padding(.top, fold.frame.height)
+                    .padding(.bottom, 12)
+            }
+            .onChange(of: space.size.height - fold.frame.maxY < 480, initial: true) { short = $1 }
+        } else if beside {
+            // Open like a book, the conversation is the left page and the part the right.
+            let book = fold.flatMap { $0.upright && $0.frame.minX > 300 ? $0 : nil }
+            HStack(alignment: .top, spacing: 0) {
+                floating
+                    .frame(width: book.map { $0.frame.minX - 20 } ?? min(380, space.size.width * 0.46))
+                    .padding(.leading, 20)
+                    .padding(.vertical, 12)
+                stage.padding(.leading, book?.frame.width ?? 0)
+            }
+            .onChange(of: space.size.height < 480, initial: true) { short = $1 }
+        } else {
+            VStack(spacing: 0) {
+                // Gives up all its room while a size is typed, rather than push the card down.
+                stage
+                    .frame(minHeight: 0, maxHeight: .infinity)
+                    .opacity(measuring ? 0 : 1)
+                panel
+                    .frame(height: tall(in: space.size.height))
+                    .background {
+                        UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
+                            .fill(Theme.ground)
+                            .stroke(Theme.panelEdge, lineWidth: 1)
+                            .ignoresSafeArea(edges: .bottom)
+                    }
+            }
+            .onChange(of: writing || measuring) {
+                // Writing needs the room, and gives it back.
+                withAnimation(.snappy) {
+                    if writing || measuring {
+                        before = place
+                        place = .talk
+                    } else if let was = before {
+                        (place, before) = (was, nil)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The conversation as a card of its own, where it sits beside the part rather than under it.
+    private var floating: some View {
+        panel
+            .background(Theme.ground)
+            .clipShape(.rect(cornerRadius: 24))
+            .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(Theme.panelEdge, lineWidth: 1) }
     }
 
     // MARK: The part
