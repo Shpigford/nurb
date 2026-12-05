@@ -344,6 +344,37 @@ describe("print time", () => {
     await waitFor(() => expect(sent("/api/parts/part-lid/slice")).toHaveLength(1))
   })
 
+  it("stays open after a choice clears the stored price", async () => {
+    state = {
+      ...withPart({
+        build: { ...base.build!, slice: { kind: "slice", profile: "prusa_mk4", grams: 42, seconds: 4320 } },
+      }),
+      printer: printer("prusa_mk4", [250, 210, 220]),
+      printers: ["prusa_mk4"],
+    }
+    const petg = { ...printer("prusa_mk4", [250, 210, 220]), material: "petg" }
+    install({
+      "GET /api/printers": () => BENCH,
+      "POST /api/projects/p2/printer": () => {
+        // What the serve does: a new choice drops the price stored for the old one.
+        state = { ...state, ...withPart({ build: { ...base.build!, slice: null } }), printer: petg }
+        return { printer: petg }
+      },
+      "POST /api/parts/part-lid/slice": () => new Promise(() => {}),
+    })
+    render(<App />)
+
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Material" }), "petg")
+    await waitFor(() => expect(sent("/printer")).toHaveLength(1))
+    const fetched = () => calls.filter((c) => c.method === "GET" && c.url.endsWith("/api/projects/p2")).length
+    const before = fetched()
+    act(() => FakeSocket.instances[0].emit({ kind: "project", id: "p2", project_id: "p2" }))
+
+    await waitFor(() => expect(fetched()).toBeGreaterThan(before))
+    await act(() => new Promise((done) => setTimeout(done, 50)))
+    expect(screen.getByRole("button", { name: /SLICE/ })).toHaveAttribute("aria-expanded", "true")
+  })
+
   it("prices again when an agent changes the nozzle", async () => {
     state = {
       ...withPart({

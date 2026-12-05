@@ -17,6 +17,7 @@ slicer that is already on the machine and reads the files it wrote.
 """
 
 import functools
+import glob
 import json
 import math
 import os
@@ -432,6 +433,15 @@ def user_presets(exe, kind, machine_path=None):
     return found
 
 
+def layer_height(process):
+    """The layer height a process slices at, in mm, as its settings say it, or None.
+    From the settings rather than the name, which a person's own preset need not carry."""
+    try:
+        return _flatten(process).get("layer_height")
+    except Unavailable:
+        return None
+
+
 def own_preset(exe, kind, name, machine_path):
     """The path of the person's preset called `name`, or None when they named none."""
     if not name:
@@ -728,8 +738,8 @@ def _flatten(path, seen=None):
     # Bambu keeps large G-code fields in sibling fragments named after the preset.
     # They are part of the full profile the CLI requires, but their own bookkeeping
     # must not turn the selected leaf back into an uninstantiable template.
-    prefix = f"{path.stem} template "
-    for template in sorted(p for p in path.parent.glob("*.json") if p.stem.startswith(prefix)):
+    # Matched by the glob itself: a vendor folder holds thousands of presets.
+    for template in sorted(path.parent.glob(f"{glob.escape(path.stem)} template *.json")):
         patch = _read_profile(template)
         for key in ("name", "inherits", "instantiation", "from", "type"):
             patch.pop(key, None)
@@ -746,11 +756,21 @@ def _read_profile(path):
 
 def _parent_profile(path, name):
     """Find a named parent in this vendor first, then elsewhere in the bundle."""
+    if path.parent.name == "base":
+        # Bambu Studio's Create Filament keeps the base it makes in filament/base/, and
+        # the base is looked up from as if it sat with the presets that inherit it.
+        path = path.parent.parent / path.name
     direct = path.parent / f"{name}.json"
     if direct.is_file():
         return direct
     profiles = path.parents[2]
     kind = path.parent.name
+    # Each vendor's own folder first: a system preset is nearly always there, and the
+    # walk below reads every file in the tree, thousands of them.
+    for root in (profiles, profiles.parent / "system") if profiles.name == "user" else (profiles,):
+        near = [v / kind / f"{name}.json" for v in sorted(root.glob("*")) if (v / kind / f"{name}.json").is_file()]
+        if len(near) == 1:
+            return near[0]
     matches = sorted(
         candidate
         for candidate in profiles.glob(f"*/{kind}/**/*.json")

@@ -2246,6 +2246,7 @@ def _routes(conn, lock, server, token, pid):
                         return slicing.prusa_run(model, gcode, prusa, presets, settings=tuned)
 
                     settings = f"{profile} {nozzle} nozzle / {presets[1][0]} / {presets[2][0]}"
+                    layer = presets[1][1].get("layer_height")
                 else:
                     exe = slicing.app(printer=wanted, nozzle=nozzle)
                     if exe is None:
@@ -2270,9 +2271,10 @@ def _routes(conn, lock, server, token, pid):
                             model, gcode, machine, process, filament, exe, settings=tuned, colors=colors
                         )
 
-                    # A saved preset's name need not say its layer height, and the row
-                    # reads the layer out of this line.
-                    named = f"{process.stem} ({slicing._flatten(process).get('layer_height')}mm)" if own_process else process.stem
+                    # A saved preset's name need not say its layer height, so the row reads
+                    # it from the settings, never out of a name the person wrote.
+                    layer = slicing.layer_height(process)
+                    named = f"{process.stem} ({layer}mm)" if own_process and layer else process.stem
                     settings = f"{profile} {nozzle} nozzle / {named} / {filament.stem} / {slicing.PLATE}"
             except slicing.Unavailable as exc:
                 # The machines ride along: what fixes this is choosing a different one,
@@ -2291,12 +2293,12 @@ def _routes(conn, lock, server, token, pid):
                 identity = engine_run.part_identity(conn, part["id"])
             except ValueError as exc:
                 return {"kind": "build", "error": str(exc)}
-            return run["id"], identity, overrides, job, settings, profile, prusa is None
+            return run["id"], identity, overrides, job, settings, profile, prusa is None, layer
 
         prepared = await query(work)
         if isinstance(prepared, dict):
             return JSONResponse(prepared)
-        run_id, identity, overrides, job, settings, profile, multicolor = prepared
+        run_id, identity, overrides, job, settings, profile, multicolor, layer = prepared
 
         def sliced():
             from . import slicing
@@ -2341,6 +2343,7 @@ def _routes(conn, lock, server, token, pid):
                 # workshop that is the one word that changes how the number reads.
                 "profile": profile,
                 "settings": f"{settings} / {', '.join(tuned['notes'])}",
+                "layer": layer,
             }
 
         payload = await anyio.to_thread.run_sync(sliced)
