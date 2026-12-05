@@ -7,7 +7,7 @@ import { ask, message, open as pickFolder } from "@tauri-apps/plugin-dialog";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { cue, duration, ease, HeaderDivider, IconButton, LiveActivity, UpdateCard, useLiveActivity, type Message } from "@nurb/ui";
+import { cue, duration, ease, IconButton, LiveActivity, UpdateCard, useLiveActivity, type Message } from "@nurb/ui";
 import {
   configure,
   createProject,
@@ -45,6 +45,8 @@ import HeaderTabs, { type TabView } from "./HeaderTabs";
 import { closeTab, keepProjects, openTab, readTabs, renameInTabs, settleActive, stepTab, writeTabs, type Tab, type Tabs } from "./tabs";
 import Settings, { type AboutInfo, type SettingsSection } from "./Settings";
 import { broughtOver, importV1Folders, notBroughtOver } from "./v1Import";
+import { isLinux, menuAction, shortcut } from "./platform";
+import WindowControlsSpace from "./WindowControlsSpace";
 
 /** What the picker needs to know about the part it is placing. */
 type PickTarget = { id: string | null; name: string; project_id: string; folder: boolean };
@@ -505,8 +507,9 @@ function App() {
     });
   }, [projectId, chatVisible]);
 
+  // Linux builds have no update feed yet.
   const findUpdate = useCallback(async () => {
-    if (!import.meta.env.PROD || found.current) return found.current?.update ?? null;
+    if (!import.meta.env.PROD || isLinux || found.current) return found.current?.update ?? null;
     const next = await check();
     if (next && !found.current) {
       found.current = { update: next, ready: next.download().then(() => true, () => false) };
@@ -543,7 +546,7 @@ function App() {
 
   // Asked for by the macOS menu item, which lives in Rust, and by About.
   const checkUpdatesNow = useCallback(async () => {
-    if (!import.meta.env.PROD) return;
+    if (!import.meta.env.PROD || isLinux) return;
     try {
       const next = await findUpdate();
       if (!next) {
@@ -576,7 +579,16 @@ function App() {
     const unlisten = ["new-part", "import-folder", "find", "library", "settings", "close-tab", "next-tab", "previous-tab"].map((action) =>
       listen(`menu:${action}`, () => shortcuts.current[action]?.()),
     );
+    // Linux has no menu bar to carry them.
+    const onKey = (event: KeyboardEvent) => {
+      const action = isLinux ? menuAction(event) : null;
+      if (!action || event.defaultPrevented) return;
+      event.preventDefault();
+      shortcuts.current[action]?.();
+    };
+    window.addEventListener("keydown", onKey);
     return () => {
+      window.removeEventListener("keydown", onKey);
       for (const off of unlisten) off.then((fn) => fn()).catch(() => {});
     };
   }, []);
@@ -1084,20 +1096,14 @@ function App() {
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
           dragRegion
           header={{
-            before: (
-              <>
-                {/* The window's own buttons are painted here by macOS. */}
-                <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />
-                <HeaderDivider />
-              </>
-            ),
+            before: <WindowControlsSpace />,
             nav: headerTabs,
             end: (
               <div className="relative">
                 <IconButton
                   icon="gear"
                   label={syncStatus?.problems.length ? "Settings, sync needs attention" : "Settings"}
-                  title={syncStatus?.problems.length ? "Sync needs attention (⌘,)" : "Settings (⌘,)"}
+                  title={syncStatus?.problems.length ? `Sync needs attention (${shortcut(",")})` : `Settings (${shortcut(",")})`}
                   onClick={() => setSettingsSection(syncStatus?.problems.length ? "general" : "agents")}
                 />
                 {syncStatus?.problems.length ? (
@@ -1203,7 +1209,7 @@ function App() {
             signingIn={signingIn}
             serve={serveInfo}
             about={about}
-            onCheckUpdates={import.meta.env.PROD ? () => void checkUpdatesNow() : undefined}
+            onCheckUpdates={import.meta.env.PROD && !isLinux ? () => void checkUpdatesNow() : undefined}
             syncStatus={syncStatus}
             onSyncStatus={setSyncStatus}
             initialSection={settingsSection}

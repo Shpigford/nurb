@@ -6,6 +6,8 @@ pub(crate) mod events;
 pub(crate) mod mcp;
 mod policy;
 pub(crate) mod sandbox;
+#[cfg(target_os = "linux")]
+mod photo;
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -194,6 +196,8 @@ async fn working_folder(
     let (Some(serve), false) = (serve, kind == AgentKind::Claude) else {
         return Ok(None);
     };
+    // An agent that cannot start is its own error, not tools that never arrived.
+    sandbox::wrap(String::new(), Vec::new(), project, &launcher.engine_root())?;
     let key = mcp::verdict_key(kind.id(), kind.adapter());
     let verdict = match mcp::read_verdict(data, &key) {
         Some(verdict) => Some(verdict),
@@ -245,7 +249,7 @@ async fn probe_tools(
     let cwd = data.join("probe").join(kind.id());
     std::fs::create_dir_all(&cwd).ok()?;
     let (program, args) = launcher.adapter(kind);
-    let (program, args) = sandbox::wrap(program, args, &cwd, &launcher.engine_root());
+    let (program, args) = sandbox::wrap(program, args, &cwd, &launcher.engine_root()).ok()?;
     let mut config = AcpAgentConfig::new(program).args(args);
     if let Some(path) = launcher.adapter_path() {
         config = config.env("PATH", path);
@@ -544,7 +548,7 @@ async fn agent_sessions(
     String,
 > {
     let (program, args) = launcher.adapter(kind);
-    let (program, args) = sandbox::wrap(program, args, &project, &launcher.engine_root());
+    let (program, args) = sandbox::wrap(program, args, &project, &launcher.engine_root())?;
     let mut config = AcpAgentConfig::new(program).args(args);
     if let Some(path) = launcher.adapter_path() {
         config = config.env("PATH", path);
@@ -968,6 +972,7 @@ pub(crate) fn attached_image(
     read_attachment(path, name).map(|data| Some((mime, data)))
 }
 
+#[cfg(target_os = "macos")]
 fn converted_to_jpeg(path: &std::path::Path, name: &str) -> Result<Vec<u8>, String> {
     let dir = attachment_dir(name)?;
     let out = dir.join("converted.jpg");
@@ -989,6 +994,18 @@ fn converted_to_jpeg(path: &std::path::Path, name: &str) -> Result<Vec<u8>, Stri
     data
 }
 
+#[cfg(target_os = "linux")]
+fn converted_to_jpeg(path: &std::path::Path, name: &str) -> Result<Vec<u8>, String> {
+    // A phone's HEIC can double as a JPEG at full size, and past this size a
+    // model only downsamples it anyway.
+    let data = photo::resized(path, 2576, "jpeg", 85)
+        .ok_or_else(|| format!("cannot read {name}: it does not open as an image"))?;
+    if data.len() > 10 * 1024 * 1024 {
+        return Err(format!("{name} is too large to attach (over 10MB)"));
+    }
+    Ok(data)
+}
+
 /// A small picture of an attached photo, as a data URL, for the chat to show in
 /// place of its name; None for any other file. Small, because a sent turn keeps
 /// it in the transcript, and the file itself may be gone by the next visit.
@@ -1008,6 +1025,24 @@ fn thumbnail(path: &Path) -> Result<Option<String>, String> {
         }
         _ => return Ok(None),
     };
+    let data = small_copy(path, format, extension)?;
+    use base64::Engine;
+    // A photo sips cannot open still sends; it just shows by name.
+    Ok(data.map(|data| {
+        format!(
+            "data:{mime};base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(data)
+        )
+    }))
+}
+
+#[cfg(target_os = "linux")]
+fn small_copy(path: &Path, format: &str, _extension: &str) -> Result<Option<Vec<u8>>, String> {
+    Ok(photo::resized(path, 240, format, 70))
+}
+
+#[cfg(target_os = "macos")]
+fn small_copy(path: &Path, format: &str, extension: &str) -> Result<Option<Vec<u8>>, String> {
     let name = attachment_name(path)?;
     let dir = attachment_dir(&name)?;
     let out = dir.join(format!("thumbnail.{extension}"));
@@ -1022,14 +1057,7 @@ fn thumbnail(path: &Path) -> Result<Option<String>, String> {
         _ => None,
     };
     std::fs::remove_dir_all(&dir).ok();
-    use base64::Engine;
-    // A photo sips cannot open still sends; it just shows by name.
-    Ok(data.map(|data| {
-        format!(
-            "data:{mime};base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(data)
-        )
-    }))
+    Ok(data)
 }
 
 /// The copy happens before the prompt goes out, where Stop cannot reach it, so a
@@ -1585,7 +1613,8 @@ const FULL_ACCESS: &str = "agent-full-access";
 /// inside the app's Seatbelt profile. Every command it wraps dies with exit 71,
 /// and apply_patch has no escalation path, so Codex can never edit a file.
 /// Full access here is still only as wide as the profile the app already
-/// spawned the adapter under.
+/// spawned the adapter under. On Linux Codex's own bubblewrap would nest inside
+/// the app's and refuse the caches and engine root it opens, so the same holds.
 fn full_access_mode(kind: AgentKind, modes: Option<&SessionModeState>) -> Option<SessionModeId> {
     if kind != AgentKind::Codex {
         return None;
@@ -1884,7 +1913,16 @@ async fn run_chat(
         None => project.clone(),
     };
     let (program, args) = launcher.adapter(kind);
-    let (program, args) = sandbox::wrap(program, args, &cwd, &launcher.engine_root());
+    let (program, args) = match sandbox::wrap(program, args, &cwd, &launcher.engine_root()) {
+        Ok(wrapped) => wrapped,
+        Err(message) => {
+            channel.send(ChatEvent::SessionError { message: message.clone() });
+            let mut error = agent_client_protocol::Error::internal_error();
+            error.message = message;
+            let _ = ready_tx.send(Err(error));
+            return;
+        }
+    };
     let mut config = AcpAgentConfig::new(program).args(args);
     if let Some(path) = launcher.adapter_path() {
         config = config.env("PATH", path);
@@ -2259,8 +2297,9 @@ fn drain_stderr(kind: AgentKind, stderr: async_process::ChildStderr) {
 fn friendly(kind: AgentKind, error: agent_client_protocol::Error) -> String {
     if error.code == ErrorCode::AuthRequired || error.message.contains("Failed to authenticate") {
         format!(
-            "auth_required: {} is not signed in on this Mac",
-            kind.label()
+            "auth_required: {} is not signed in on this {}",
+            kind.label(),
+            if cfg!(target_os = "macos") { "Mac" } else { "computer" }
         )
     } else {
         format!("{} error: {}", kind.label(), error.message)
@@ -2548,6 +2587,7 @@ mod tests {
             .unwrap();
         let png = scratch("tiny.png", &tiny);
         let tiff = png.with_file_name("tiny.tiff");
+        #[cfg(target_os = "macos")]
         assert!(std::process::Command::new("/usr/bin/sips")
             .args(["-s", "format", "tiff"])
             .arg(&png)
@@ -2557,6 +2597,8 @@ mod tests {
             .unwrap()
             .status
             .success());
+        #[cfg(target_os = "linux")]
+        image::open(&png).unwrap().save_with_format(&tiff, image::ImageFormat::Tiff).unwrap();
         match attachment_block(&tiff).unwrap() {
             ContentBlock::Image(image) => assert_eq!(image.mime_type, "image/jpeg"),
             other => panic!("expected an image block, got {other:?}"),

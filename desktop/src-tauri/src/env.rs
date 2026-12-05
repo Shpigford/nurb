@@ -225,7 +225,8 @@ impl Paths {
 pub fn user_path() -> &'static str {
     static USER_PATH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     USER_PATH.get_or_init(|| {
-        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+        let fallback = if cfg!(target_os = "macos") { "/bin/zsh" } else { "/bin/sh" };
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| fallback.into());
         merge_path(
             shell_path(&shell, std::time::Duration::from_secs(3)).as_deref(),
             std::env::var("PATH").ok().as_deref(),
@@ -274,8 +275,8 @@ fn shell_path(shell: &str, timeout: std::time::Duration) -> Option<String> {
 /// with repeats and empty entries dropped.
 fn merge_path(shell: Option<&str>, inherited: Option<&str>) -> String {
     let mut dirs: Vec<&str> = Vec::new();
-    let fallback = "/opt/homebrew/bin:/usr/local/bin";
-    for dir in [shell, inherited, Some(fallback)]
+    let fallback = fallback_path();
+    for dir in [shell, inherited, Some(fallback.as_str())]
         .into_iter()
         .flatten()
         .flat_map(|path| path.split(':'))
@@ -283,6 +284,19 @@ fn merge_path(shell: Option<&str>, inherited: Option<&str>) -> String {
         if !dir.is_empty() && !dirs.contains(&dir) {
             dirs.push(dir);
         }
+    }
+    dirs.join(":")
+}
+
+/// Where agent CLIs land when the login shell cannot say: Homebrew on a Mac;
+/// on Linux the official installers' `~/.local/bin`.
+fn fallback_path() -> String {
+    if cfg!(target_os = "macos") {
+        return "/opt/homebrew/bin:/usr/local/bin".into();
+    }
+    let mut dirs = vec!["/usr/local/bin".to_string()];
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        dirs.push(home.join(".local/bin").display().to_string());
     }
     dirs.join(":")
 }
@@ -346,6 +360,7 @@ mod tests {
         std::fs::remove_file(shell).ok();
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn a_missing_shell_falls_back_to_the_homebrew_prefixes() {
         assert_eq!(
@@ -358,6 +373,7 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn the_shell_path_leads_and_repeats_are_dropped() {
         assert_eq!(
@@ -366,6 +382,16 @@ mod tests {
                 Some("/usr/bin:/bin:")
             ),
             "/Users/me/.nvm/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/local/bin"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_missing_shell_falls_back_to_the_user_install_folders() {
+        let home = std::env::var("HOME").unwrap();
+        assert_eq!(
+            super::merge_path(None, Some("/usr/bin:/bin")),
+            format!("/usr/bin:/bin:/usr/local/bin:{home}/.local/bin")
         );
     }
 }

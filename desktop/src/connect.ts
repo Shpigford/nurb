@@ -1,4 +1,4 @@
-// The commands that hand this Mac's local nurb endpoint to a coding assistant.
+// The commands that hand this computer's local nurb endpoint to a coding assistant.
 // Pure string building so the Settings section stays a render and the shapes
 // can be tested without a window.
 
