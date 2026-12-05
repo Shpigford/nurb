@@ -1,6 +1,7 @@
 """Variants: named sets of slider values on a part, saved into its card."""
 
 import io
+import zipfile
 
 import pytest
 import trimesh
@@ -120,23 +121,46 @@ def tile(size=40.0):
 """
 
 
-def test_the_plate_prints_a_part_at_its_variant(conn, client):  # noqa: F811
-    project_id = a_folder(conn)
+def test_the_plate_prints_one_part_at_several_variants(conn, client):  # noqa: F811
+    project_id = a_folder(conn, bed=(200, 200, 100))
     tile = tile_of(conn, project_id)
-    client.post(f"/api/parts/{tile['id']}/variants", json={"name": "Small", "values": {"size": 20}})
-    laid = client.post(f"/api/projects/{project_id}/plate", json={"parts": {tile["id"]: {"variant": "Small"}}}).json()
-    [item] = laid["items"]
-    assert item["variant"] == "Small" and item["variants"] == ["Small"]
-    shown = trimesh.load(io.BytesIO(client.get(laid["plates"][0]["glb_url"]).content), file_type="glb")
-    assert shown.extents[0] == pytest.approx(20, abs=0.5)
-
-    refused = client.post(f"/api/projects/{project_id}/plate", json={"parts": {tile["id"]: {"variant": "Huge"}}})
-    assert refused.status_code == 400 and "no variant called" in refused.text
-
-    # Deleting the variant puts the part back at its defaults rather than off the plate.
-    client.delete(f"/api/parts/{tile['id']}/variants/Small")
+    for name, size in (("Small", 20), ("Large", 60)):
+        client.post(f"/api/parts/{tile['id']}/variants", json={"name": name, "values": {"size": size}})
+    # Only the defaults are on until a variant is added, each by its own row's key.
     [item] = client.get(f"/api/projects/{project_id}/plate").json()["items"]
-    assert item["variant"] is None
+    assert (item["key"], item["variant"], item["variants"]) == (tile["id"], None, ["Small", "Large"])
+    laid = client.post(
+        f"/api/projects/{project_id}/plate",
+        json={"parts": {f"{tile['id']}/Small": {"count": 2}, f"{tile['id']}/Large": {}}},
+    ).json()
+    assert [(i["variant"], i["count"]) for i in laid["items"]] == [(None, 1), ("Small", 2), ("Large", 1)]
+    assert sorted(p["name"] for p in laid["plates"][0]["pieces"]) == ["tile", "tile (Large)", "tile (Small)", "tile (Small)"]
+    shown = trimesh.load(io.BytesIO(client.get(laid["plates"][0]["glb_url"]).content), file_type="glb").to_geometry()
+    shown.merge_vertices()
+    assert sorted(round(body.extents[0]) for body in shown.split(only_watertight=False)) == [20, 20, 40, 60]
+
+    # The 3MF holds every row's pieces, named for the slicer's object list.
+    exported = client.post(f"/api/projects/{project_id}/plate/export", json={"plate": 0})
+    assert exported.status_code == 200
+    model = zipfile.ZipFile(io.BytesIO(exported.content)).read("3D/3dmodel.model").decode()
+    assert model.count("<item ") == 4 and 'name="tile (Small)"' in model and 'name="tile (Large)"' in model
+
+    refused = client.post(f"/api/projects/{project_id}/plate", json={"parts": {f"{tile['id']}/Huge": {}}})
+    assert refused.status_code == 400 and "no variant called" in refused.text
+    refused = client.post(f"/api/projects/{project_id}/plate", json={"parts": {tile["id"]: None}})
+    assert refused.status_code == 400 and "stays listed" in refused.text
+
+    # Removing a row, or deleting its variant, takes that row off and leaves the rest.
+    laid = client.post(f"/api/projects/{project_id}/plate", json={"parts": {f"{tile['id']}/Large": None}}).json()
+    assert [i["variant"] for i in laid["items"]] == [None, "Small"]
+    client.delete(f"/api/parts/{tile['id']}/variants/Small")
+    laid = client.get(f"/api/projects/{project_id}/plate").json()
+    assert [(i["variant"], i["count"]) for i in laid["items"]] == [(None, 1)]
+    assert [p["name"] for p in laid["plates"][0]["pieces"]] == ["tile"]
+    # A variant saved again under that name starts off the plate, not with the old count.
+    assert f"{tile['id']}/Small" not in db.plate_of(conn, project_id)["parts"]
+    client.post(f"/api/parts/{tile['id']}/variants", json={"name": "Small", "values": {"size": 20}})
+    assert [i["variant"] for i in client.get(f"/api/projects/{project_id}/plate").json()["items"]] == [None]
 
 
 def test_the_agent_saves_lists_and_plates_a_variant(conn):  # noqa: F811
@@ -147,10 +171,20 @@ def test_the_agent_saves_lists_and_plates_a_variant(conn):  # noqa: F811
     failed, listed = call(conn, "list_variants", {"project_id": project_id, "part_name": "tile"})
     assert listed == {"part_name": "tile", "variants": [{"name": "0.6 nozzle", "values": {"size": 30.0}}]}
 
-    failed, laid = call(conn, "set_plate", {"project_id": project_id, "parts": [{"part_name": "tile", "variant": "0.6 nozzle"}]})
-    assert not failed and laid["parts"] == [{"part_name": "tile", "count": 1, "on": True, "variant": "0.6 nozzle"}]
-    failed, laid = call(conn, "set_plate", {"project_id": project_id, "parts": [{"part_name": "tile", "variant": None}]})
-    assert laid["parts"] == [{"part_name": "tile", "count": 1, "on": True}]
+    failed, laid = call(conn, "set_plate", {"project_id": project_id, "parts": [
+        {"part_name": "tile", "count": 0},
+        {"part_name": "tile", "variant": "0.6 nozzle", "count": 2},
+    ]})
+    assert not failed, laid
+    assert laid["parts"] == [
+        {"part_name": "tile", "count": 0, "on": True},
+        {"part_name": "tile", "variant": "0.6 nozzle", "count": 2, "on": True},
+    ]
+    assert laid["plates"] == [{"plate": 1, "pieces": {"tile (0.6 nozzle)": 2}}]
+    failed, said = call(conn, "set_plate", {"project_id": project_id, "parts": [{"part_name": "tile", "remove": True}]})
+    assert failed and "stays listed" in said
+    failed, laid = call(conn, "set_plate", {"project_id": project_id, "parts": [{"part_name": "tile", "variant": "0.6 nozzle", "remove": True}]})
+    assert laid["parts"] == [{"part_name": "tile", "count": 0, "on": True}]
 
     failed, said = call(conn, "delete_variant", {"project_id": project_id, "part_name": "tile", "name": "nope"})
     assert failed and "no variant called nope" in said

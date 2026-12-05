@@ -1048,8 +1048,9 @@ def set_printer(conn, project_id, printer_toml):
 
 
 def plate_of(conn, project_id):
-    """The folder's plate settings: {"parts": {part id: {"count", "on"}}, "split"}.
-    A part with no entry goes on the plate once."""
+    """The folder's plate settings: {"parts": {row key: {"count", "on"}}, "split"}, a
+    row key being a part id, or a part id, a slash and a variant (`plate.key`). A part
+    with no entry goes on the plate once at its defaults."""
     row = conn.execute("SELECT plate FROM projects WHERE id = ?", (project_id,)).fetchone()
     if row is None:
         raise ValueError(f"no project {project_id!r}")

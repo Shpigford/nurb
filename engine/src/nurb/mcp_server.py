@@ -528,6 +528,7 @@ def delete_variant(conn, args, base_url):
         db.edit_card(conn, row["id"], lambda card: variants.delete(card, args["name"]))
     except ValueError as exc:
         raise Refused(str(exc)) from None
+    plate.forget(conn, row, args["name"])
     _record(
         conn,
         project["id"],
@@ -1520,9 +1521,9 @@ def _plate_answer(conn, project_id, deadline):
     laid = plate.lay_out(project_id, read, wait=wait)
     settings, rows, _, _, _ = read
     parts = [
-        {"part_name": r["name"], "count": count, "on": on, **({"variant": variant} if variant else {})}
+        {"part_name": r["name"], **({"variant": variant} if variant else {}), "count": count, "on": on}
         for r in rows
-        for count, on, variant in [plate.choice(settings, r)]
+        for variant, count, on in plate.choices(settings, r)
     ]
     if laid is None:
         return {"parts": parts, "laying_out": "Some parts are building for the first time. Call read_plate again shortly for the layout."}
@@ -1561,10 +1562,9 @@ def set_plate(conn, args, base_url, deadline=None):
             if _part(conn, project["id"], name) is None:
                 raise Refused(f"no part called {name} in this project")
             raise Refused(f"{name} cannot go on the plate by itself: it has nothing written yet, or it sits inside an assembly, which goes on by its own name")
-        changes[by_name[name]] = {k: wanted[k] for k in ("count", "on") if k in wanted}
-        if "variant" in wanted:
-            # An empty name is the part's own defaults, which is how the agent says so.
-            changes[by_name[name]]["variant"] = wanted["variant"] or None
+        # No variant, or an empty name, is the part at its own defaults.
+        row = plate.key(by_name[name], wanted.get("variant") or None)
+        changes[row] = None if wanted.get("remove") else {k: wanted[k] for k in ("count", "on") if k in wanted}
     plate.change(conn, project["id"], changes, args.get("split"))
     _record(conn, project["id"], "set_plate", args.get("note"), "set up the print plate")
     return _ok(_plate_answer(conn, project["id"], deadline))

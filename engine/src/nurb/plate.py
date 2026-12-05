@@ -36,14 +36,33 @@ def items(conn, project_id):
     return settings, rows, [r["name"] for r in parts if r["kind"] == "part"]
 
 
-def choice(settings, row):
-    """(count, on, variant) for one part: once, on, and at its defaults, until someone
-    says otherwise. A variant deleted since it was chosen is the defaults again."""
-    saved = settings["parts"].get(row["id"], {})
-    variant = saved.get("variant")
-    if variant is not None and variants.find(row["card_md"], variant) is None:
-        variant = None
-    return int(saved.get("count", 1)), bool(saved.get("on", True)), variant
+def key(part_id, variant=None):
+    """A row's key in the plate's settings: the part's id for its defaults, and the id,
+    a slash and the variant's name for a variant. A part id is hex, so the first slash
+    always ends it, whatever the variant is called."""
+    return part_id if variant is None else f"{part_id}/{variant}"
+
+
+def label(name, variant):
+    """What a row's pieces are called on the plate and in the 3MF."""
+    return name if variant is None else f"{name} ({variant})"
+
+
+def _count_on(saved):
+    return int(saved.get("count", 1)), bool(saved.get("on", True))
+
+
+def choices(settings, row):
+    """[(variant, count, on)]: the part's rows on the plate. Its defaults always have a
+    row, once and on until someone says otherwise; a variant has one once it is added.
+    A variant deleted since takes its row off the plate with it."""
+    saved = settings["parts"]
+    rows = [(None, *_count_on(saved.get(row["id"], {})))]
+    for v in variants.of(row["card_md"]):
+        entry = saved.get(key(row["id"], v["name"]))
+        if entry is not None:
+            rows.append((v["name"], *_count_on(entry)))
+    return rows
 
 
 def _values(conn, row, variant):
@@ -56,12 +75,13 @@ def _values(conn, row, variant):
 
 def inputs(conn, project_id):
     """(settings, rows, chosen, names, database path): what the worker needs to lay
-    the plate out, `chosen` being (part name, how many, overrides) for each part on it."""
+    the plate out, `chosen` being (part name, how many, overrides, label) for each row
+    on it."""
     settings, rows, names = items(conn, project_id)
     chosen = [
-        (r["name"], count, _values(conn, r, variant))
+        (r["name"], count, _values(conn, r, variant), label(r["name"], variant))
         for r in rows
-        for count, on, variant in [choice(settings, r)]
+        for variant, count, on in choices(settings, r)
         if on and count > 0
     ]
     database_path = str(conn.execute("PRAGMA database_list").fetchone()["file"])
@@ -69,33 +89,48 @@ def inputs(conn, project_id):
 
 
 def change(conn, project_id, parts=None, split=None):
-    """Save how many of each part go on the plate, which are left off, which variant
-    each prints at, and whether a set too big for one plate is split. `parts` maps a
-    part id to {"count", "on", "variant"}, any of them, a variant of None being the
-    part's defaults. Refuses with a sentence before saving anything."""
+    """Save how many of each row go on the plate, which are left off, and whether a set
+    too big for one plate is split. `parts` maps a row's `key` to {"count", "on"},
+    either or both, which adds a variant's row when it has none; None takes a variant's
+    row off. Refuses with a sentence before saving anything."""
     settings, rows, _ = items(conn, project_id)
     by_id = {r["id"]: r for r in rows}
-    for part_id, wanted in (parts or {}).items():
+    for row_key, wanted in (parts or {}).items():
+        part_id, _, variant = row_key.partition("/")
         if part_id not in by_id:
             raise PlateError(400, f"no part {part_id!r} on this plate")
+        row = by_id[part_id]
+        if variant and variants.find(row["card_md"], variant) is None:
+            raise PlateError(400, f"{row['name']} has no variant called {variant!r}")
+        if wanted is None:
+            if not variant:
+                raise PlateError(400, f"{row['name']} at its defaults stays listed: set its count to 0 or leave it off instead")
+            settings["parts"].pop(row_key, None)
+            continue
         if not isinstance(wanted, dict):
-            raise PlateError(400, "each part's choice must be an object with count and on")
-        saved = settings["parts"].get(part_id, {})
+            raise PlateError(400, "each row's choice must be an object with count and on")
+        saved = settings["parts"].get(row_key, {})
         count = wanted.get("count", saved.get("count", 1))
         on = wanted.get("on", saved.get("on", True))
         if not isinstance(count, int) or isinstance(count, bool) or not 0 <= count <= 999:
             raise PlateError(400, "count must be a whole number from 0 to 999")
         if not isinstance(on, bool):
             raise PlateError(400, "on must be true or false")
-        variant = wanted.get("variant", saved.get("variant"))
-        if variant is not None and variants.find(by_id[part_id]["card_md"], variant) is None:
-            raise PlateError(400, f"{by_id[part_id]['name']} has no variant called {variant!r}")
-        settings["parts"][part_id] = {"count": count, "on": on, **({"variant": variant} if variant else {})}
+        settings["parts"][row_key] = {"count": count, "on": on}
     if split is not None:
         if not isinstance(split, bool):
             raise PlateError(400, "split must be true or false")
         settings["split"] = split
     db.set_plate(conn, project_id, settings)
+
+
+def forget(conn, part, variant):
+    """Take a deleted variant's row off its project's plate, so a variant saved later
+    under the same name starts off the plate rather than with the old row's count. The
+    settings change too, which tells a page showing the plate to lay it out again."""
+    settings = db.plate_of(conn, part["project_id"])
+    if settings["parts"].pop(key(part["id"], variant), None) is not None:
+        db.set_plate(conn, part["project_id"], settings)
 
 
 EMPTY = {"bed": None, "arranger": None, "needed": 0, "too_big": [], "broken": [], "pieces": {}, "plates": []}
@@ -137,18 +172,19 @@ def summary(read, laid):
         "needed": laid["needed"],
         "items": [
             {
+                "key": key(r["id"], variant),
                 "part_id": r["id"],
                 "name": r["name"],
-                "count": count,
-                "on": on,
                 "variant": variant,
                 "variants": [v["name"] for v in variants.of(r["card_md"])],
-                "pieces": laid["pieces"].get(r["name"]),
-                "too_big": r["name"] in laid["too_big"],
-                "error": broken.get(r["name"]),
+                "count": count,
+                "on": on,
+                "pieces": laid["pieces"].get(label(r["name"], variant)),
+                "too_big": label(r["name"], variant) in laid["too_big"],
+                "error": broken.get(label(r["name"], variant)),
             }
             for r in rows
-            for count, on, variant in [choice(settings, r)]
+            for variant, count, on in choices(settings, r)
         ],
         "plates": [{"pieces": p["pieces"]} for p in laid["plates"]],
     }

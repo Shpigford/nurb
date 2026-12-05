@@ -442,9 +442,10 @@ def _plate_in_process(
     database_path=None,
     project_id=None,
 ):
-    """A folder's print plate. `items` is (part name, how many, overrides) for each
-    part on it, the overrides being a variant's values or None, and `part_names` every
-    part the folder has, which tells a part's source from a shared file it imports.
+    """A folder's print plate. `items` is (part name, how many, overrides, label) for
+    each row on it, the overrides being a variant's values or None and the label what
+    its pieces are called, so one part can go on at several variants. `part_names` is
+    every part the folder has, which tells a part's source from a shared file it imports.
 
     As "glb", every plate with what is on it, for the page to show. As "3mf", the one
     plate numbered `plate`, as the file to print, which is refused while anything on
@@ -461,8 +462,9 @@ def _plate_in_process(
     if len(_plate_shapes) > PLATE_CACHE_LIMIT:
         _plate_shapes.clear()
     shapes, pieces, too_big, broken = {}, [], [], []
-    for part_name, count, *variant in items:
-        overrides = variant[0] if variant else None
+    for part_name, count, *rest in items:
+        overrides = rest[0] if rest else None
+        row = rest[1] if len(rest) > 1 else part_name
         key = (
             str(root), profile, tuple(bed), part_name, _part_digest(root, part_name, part_names),
             json.dumps(overrides, sort_keys=True),
@@ -474,16 +476,16 @@ def _plate_in_process(
                 _plate_shapes[key] = _last_line(exc)
         built = _plate_shapes[key]
         if isinstance(built, str):
-            broken.append({"name": part_name, "error": built})
+            broken.append({"name": row, "error": built})
             continue
-        shapes[part_name] = built
+        shapes[row] = built
         # Splitting onto more plates cannot help a piece bigger than the bed itself;
         # its own checks already say so, so it stays off, and an assembly with such a
         # piece stays off whole rather than going on as a partial set.
         if any(p.bounding_box().size.X > bed[0] + 1e-6 or p.bounding_box().size.Y > bed[1] + 1e-6 for p in built):
-            too_big.append(part_name)
+            too_big.append(row)
             continue
-        pieces += [(part_name, p) for _ in range(count) for p in built]
+        pieces += [(row, p) for _ in range(count) for p in built]
     # The whole set goes to the slicer unsplit, for it to arrange onto its own plates.
     laid = builder.plates(pieces, bed, split=split and plate != "all")
     if fmt == "glb":
@@ -498,7 +500,7 @@ def _plate_in_process(
             # How many plates splitting would take, which the overflow offer names.
             "needed": len(laid) if split else len(builder.plates(pieces, bed, split=True)),
             # Pieces per part, so keeping what fits can count whole sets of an assembly.
-            "pieces": {item[0]: len(shapes[item[0]]) for item in items if item[0] in shapes},
+            "pieces": {row: len(built) for row, built in shapes.items()},
             "plates": [
                 {
                     "pieces": [{"name": k, "on": builder.on_plate(s, bed)} for k, s in placed],
