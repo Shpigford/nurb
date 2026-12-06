@@ -143,10 +143,11 @@ type Holder = {
   camera: {
     updateMatrixWorld: (f?: boolean) => void
     matrixWorld: { elements: number[] }
-    position: { set: (x: number, y: number, z: number) => void; x: number; y: number }
+    position: { set: (x: number, y: number, z: number) => void; x: number; y: number; z: number }
   }
   controls: { dispatchEvent: (e: { type: string }) => void; target: { set: (x: number, y: number, z: number) => void }; update: () => boolean }
-  plane: { constant: number }
+  plane: { constant: number; normal: Vector3 }
+  cap: { visible: boolean }
   root: { children: Object3D[] }
   part: { getWorldPosition: (v: Vector3) => Vector3; children: Object3D[] } | null
   box: Box3
@@ -272,6 +273,37 @@ it("parks the clip plane when the section closes", async () => {
   view.rerender(<ViewerIsland glbUrl="/a.glb" section={null} />)
   await settle()
   expect(Math.abs(h.plane.constant)).toBe(1e6)
+})
+
+it("keeps the cut side while a section is hidden, and chooses it again once closed", async () => {
+  const view = render(<ViewerIsland glbUrl="/a.glb" section={{ axis: "z", t: 0.5 }} />)
+  await settle()
+  const h = viewer(view.container)
+  h.camera.position.z = 500
+  view.rerender(<ViewerIsland glbUrl="/a.glb" section={{ axis: "z", t: 0.4 }} />)
+  await settle()
+  const side = h.plane.normal.z
+  const at = h.plane.constant
+  expect(side).not.toBe(0)
+
+  view.rerender(<ViewerIsland glbUrl="/a.glb" section={{ axis: "z", t: 0.4, hidden: true }} />)
+  await settle()
+  expect(Math.abs(h.plane.constant)).toBe(1e6)
+  expect(h.cap.visible).toBe(false)
+
+  // Orbiting to the other side while it is hidden does not swap the surviving half.
+  h.camera.position.z = -500
+  view.rerender(<ViewerIsland glbUrl="/a.glb" section={{ axis: "z", t: 0.4 }} />)
+  await settle()
+  expect(h.plane.normal.z).toBe(side)
+  expect(h.plane.constant).toBeCloseTo(at)
+
+  // Closing it is different: the next one chooses from where the camera is now.
+  view.rerender(<ViewerIsland glbUrl="/a.glb" section={null} />)
+  await settle()
+  view.rerender(<ViewerIsland glbUrl="/a.glb" section={{ axis: "z", t: 0.4 }} />)
+  await settle()
+  expect(h.plane.normal.z).toBe(-side)
 })
 
 const triangle = (z: number) => [0, 0, z, 10, 0, z, 0, 10, z]

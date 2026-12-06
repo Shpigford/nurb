@@ -16,6 +16,7 @@ import {
   ParamRail,
   ParamsPanel,
   RailDisclosure,
+  SegmentedControl,
   Stage,
   StageBuilding,
   StageColumn,
@@ -27,9 +28,11 @@ import {
   type CameraState,
   type ExportFormat,
   type ExportStatus,
+  type MeasurePoints,
   type Param,
   type Params,
   type PinnedParam,
+  type Section,
   type SharpEdge,
   type ViewerAnchor,
 } from "@nurb/ui"
@@ -66,7 +69,7 @@ import AssemblyHint, { redrawnSiblings } from "./AssemblyHint"
 import Slice from "./Slice"
 import FitTest from "./FitTest"
 import { isFitTest } from "./fits"
-import { spotText } from "./spot"
+import { measureReadout, measureText, spotText } from "./spot"
 import { verdictOf } from "./verdict"
 
 // A drag lands many values a second; one rebuild per quarter second is the most a
@@ -590,6 +593,11 @@ export default function PartView({
   const [pointing, setPointing] = useState(false)
   // Labelling is the same single click, which opens a name field on the spot.
   const [labelling, setLabelling] = useState(false)
+  // Cross-section cut plane: null when off, reset when switching parts so a cut never carries over.
+  const [section, setSection] = useState<Section | null>(null)
+  // Point-to-point measurement mode: two clicks place a ruler on the part.
+  const [measuring, setMeasuring] = useState(false)
+  const [measurePoints, setMeasurePoints] = useState<MeasurePoints | null>(null)
   // An assembly's pieces, as the viewer counts them, and how far they are pulled apart.
   // Kept for one part: another starts assembled, and its viewer counts again.
   const [split, setSplit] = useState({ part: "", pieces: 0, apart: 0 })
@@ -605,12 +613,25 @@ export default function PartView({
   const resetStageTools = useCallback(() => {
     setPointing(false)
     setLabelling(false)
+    setSection(null)
+    setMeasuring(false)
+    setMeasurePoints(null)
     setDraft(null)
     setMoving(null)
   }, [])
   useEffect(resetStageTools, [part?.id])
+  const toggleSection = () => setSection((was) => (was ? null : { axis: "z", t: 0.5 }))
+  // Picking a spot shows the whole part, but the cut keeps its side for when it comes back.
+  const picking = pointing || labelling || measuring
+  const shownSection = useMemo(() => (section && picking ? { ...section, hidden: true } : section), [section, picking])
+  // A measurement belongs to the geometry it was picked on, so clear it whenever a new build lands.
+  useEffect(() => {
+    setMeasurePoints(null)
+  }, [glbUrl])
   const toggleLabelling = () => {
     setPointing(false)
+    setMeasuring(false)
+    setMeasurePoints(null)
     setDraft(null)
     setMoving(null)
     setLabelling((v) => !v)
@@ -619,8 +640,20 @@ export default function PartView({
   }
   const togglePointing = () => {
     setLabelling(false)
+    setMeasuring(false)
+    setMeasurePoints(null)
     setMoving(null)
     setPointing((v) => !v)
+  }
+  const toggleMeasuring = () => {
+    setPointing(false)
+    setLabelling(false)
+    setDraft(null)
+    setMoving(null)
+    setMeasuring((was) => {
+      if (was) setMeasurePoints(null)
+      return !was
+    })
   }
   // The stage's keys, shown beside the controls they press. Typing in a field
   // or a dialog never reaches them, and a key held with Cmd or Ctrl belongs to
@@ -641,16 +674,35 @@ export default function PartView({
       return
     } else if (viewing) {
       // Labels and pointing are about the part as it is now, not the one on stage.
-      if (event.key !== "Escape") return
-      history.back()
+      if ((event.key === "s" || event.key === "S") && glbUrl) {
+        toggleSection()
+      } else if ((event.key === "m" || event.key === "M") && glbUrl) {
+        toggleMeasuring()
+      } else if (event.key === "Escape" && measuring) {
+        setMeasuring(false)
+        setMeasurePoints(null)
+      } else if (event.key === "Escape" && section) {
+        // The cut closes first, the same as on the current part; the next Escape leaves the revision.
+        setSection(null)
+      } else if (event.key === "Escape") {
+        history.back()
+      } else return
+    } else if (event.key === "s" || event.key === "S") {
+      toggleSection()
+    } else if (event.key === "m" || event.key === "M") {
+      toggleMeasuring()
     } else if (event.key === "l" || event.key === "L") {
       toggleLabelling()
     } else if ((event.key === "p" || event.key === "P") && onPointAt) {
       togglePointing()
-    } else if (event.key === "Escape" && (labelling || pointing) && !draft) {
+    } else if (event.key === "Escape" && (labelling || pointing || measuring) && !draft) {
       setLabelling(false)
       setPointing(false)
+      setMeasuring(false)
+      setMeasurePoints(null)
       setMoving(null)
+    } else if (event.key === "Escape" && section && !draft) {
+      setSection(null)
     } else return
     event.preventDefault()
   }
@@ -661,6 +713,10 @@ export default function PartView({
   }, [])
   const onPick = useCallback(
     ({ point, normal, on }: { point: [number, number, number]; normal: [number, number, number]; on: "part" | "object" }) => {
+      if (measuring) {
+        setMeasurePoints((was) => (!was || was.length === 2 ? [point] : [was[0], point]))
+        return
+      }
       // A label names a place on the part; the object beside it is not the part.
       if (labelling && on === "object") return
       if (labelling) {
@@ -677,12 +733,63 @@ export default function PartView({
       setChatHidden(false)
       onPointAt?.(spotText(point, normal, on))
     },
-    [labelling, moving, part, onPointAt, setChatHidden]
+    [measuring, labelling, moving, part, onPointAt, setChatHidden]
   )
   const partId = part?.id
   const anchors = useMemo<ViewerAnchor[]>(() => {
+    const measureAnchor: ViewerAnchor[] =
+      measurePoints && measurePoints.length === 2
+        ? (() => {
+            const [a, b] = measurePoints
+            const readout = measureReadout(a, b)
+            return [
+              {
+                key: `measure:${a.join(",")}:${b.join(",")}`,
+                point: readout.midpoint,
+                node: (
+                  <div
+                    role="status"
+                    aria-label="Measurement readout"
+                    className="-translate-y-full -mt-2 flex flex-col gap-0.5 whitespace-nowrap rounded-[3px] border border-ink bg-ground px-2 py-1 shadow-sm"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="mono-label text-ink">{readout.distance} mm</span>
+                      <div className="flex items-center gap-1">
+                        {onPointAt && !viewing ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setChatHidden(false)
+                              onPointAt(measureText(a, b))
+                            }}
+                            title="Send this measurement to the chat"
+                            className="mono-caption rounded-[2px] border border-line px-1.5 py-0.5 text-ink-soft transition-colors hover:border-panel-edge hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                          >
+                            Ask
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => setMeasurePoints(null)}
+                          aria-label="Clear measurement"
+                          title="Clear measurement"
+                          className="flex h-5 w-5 items-center justify-center rounded-[2px] text-muted transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                        >
+                          <Icon name="xmark" />
+                        </button>
+                      </div>
+                    </div>
+                    <span className="mono-caption text-ink-soft">
+                      X {readout.dx} · Y {readout.dy} · Z {readout.dz}
+                    </span>
+                  </div>
+                ),
+              },
+            ]
+          })()
+        : []
     // A label marks the current surface; on an older shape it would mark nothing.
-    if (!partId || viewing) return []
+    if (!partId || viewing) return measureAnchor
     const shown: ViewerAnchor[] = (labelsHidden ? [] : part?.labels ?? [])
       .filter((label) => label.name !== draft?.was)
       .map((label) => ({
@@ -690,7 +797,7 @@ export default function PartView({
         point: label.point,
         node: <LabelTag label={label} onOpen={() => setDraft({ point: label.point, was: label.name })} />,
       }))
-    if (!draft) return shown
+    if (!draft) return [...shown, ...measureAnchor]
     const was = draft.was
     const close = () => setDraft(null)
     const editor = (
@@ -714,6 +821,8 @@ export default function PartView({
             : () => {
                 close()
                 setPointing(false)
+                setMeasuring(false)
+                setMeasurePoints(null)
                 setMoving(was)
                 setLabelling(true)
               }
@@ -728,8 +837,8 @@ export default function PartView({
         }
       />
     )
-    return [...shown, { key: "label-draft", point: draft.point, node: editor }]
-  }, [partId, part?.labels, draft, labelsHidden, viewing])
+    return [...shown, { key: "label-draft", point: draft.point, node: editor }, ...measureAnchor]
+  }, [partId, part?.labels, draft, labelsHidden, viewing, measurePoints, onPointAt, setChatHidden])
 
   // The slicer this part's printer opens in, as the app name macOS opens files with.
   // It follows the printer, so a Prusa opens in PrusaSlicer when it is here. One that
@@ -1018,15 +1127,17 @@ export default function PartView({
             findings={!markersHidden ? findings : highlight != null && findings[highlight] ? [findings[highlight]] : []}
             highlight={markersHidden && highlight != null ? 0 : highlight}
             sharpEdges={sharpShown ? polished?.sharp : null}
+            measure={measurePoints}
             // With one marker shown, its index in the viewer is 0, not its index in the checks.
             onHighlight={markersHidden ? (index) => index == null && setHighlight(null) : setHighlight}
-            onPick={pointing || labelling ? onPick : null}
+            onPick={pointing || labelling || measuring ? onPick : null}
             // A piece is a part of its own, and clicking it opens that part.
             onPiece={onSelectPart && !viewing ? onSelectPart : null}
             onPieces={onPieces}
             // Spots and labels are where the pieces sit assembled, so marking one puts them
             // back, and a past revision shows assembled, with no slider to pull it apart.
-            explode={pointing || labelling || viewing ? 0 : apart}
+            explode={picking || viewing ? 0 : apart}
+            section={shownSection}
             anchors={anchors}
             scenery={!sceneryHidden}
             bed={bedOf(project)}
@@ -1097,7 +1208,48 @@ export default function PartView({
           </div>
         )}
         {glbUrl ? (
-          <div ref={tools} className="absolute right-4 bottom-4 z-10 flex gap-2">
+          <div ref={tools} className="pointer-events-none absolute right-4 bottom-4 left-4 z-10 flex flex-wrap items-center justify-end gap-2 [&>*]:pointer-events-auto">
+            {section && !picking ? (
+              // Its own line above the buttons, so a narrow stage never strands one button below it.
+              <div className="pointer-events-none! flex basis-full justify-end">
+                <div
+                  role="group"
+                  aria-label="Section cut"
+                  className="flex h-9 shrink-0 items-center gap-2.5 rounded-[3px] border border-line bg-ground pointer-events-auto pr-1.5 pl-[2px] text-ink-soft"
+                >
+                  <SegmentedControl
+                    label="Section axis"
+                    value={section.axis}
+                    onValueChange={(axis) => setSection((was) => (was ? { ...was, axis: axis as Section["axis"] } : null))}
+                    options={[
+                      { value: "x", label: "X" },
+                      { value: "y", label: "Y" },
+                      { value: "z", label: "Z" },
+                    ]}
+                  />
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={section.t}
+                    onChange={(e) => setSection((was) => (was ? { ...was, t: Number(e.target.value) } : null))}
+                    aria-label="Section position"
+                    className="param-slider w-28"
+                    style={{ "--pct": section.t } as CSSProperties}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setSection(null)}
+                    aria-label="Close section cut"
+                    title="Close section cut (S)"
+                    className="flex h-6 w-6 items-center justify-center rounded-[2px] text-muted transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                  >
+                    <Icon name="xmark" />
+                  </button>
+                </div>
+              </div>
+            ) : null}
             {pieces >= 2 && !viewing ? (
               <label
                 className="flex h-9 items-center gap-2.5 rounded-[3px] border border-line bg-ground px-3 text-ink-soft hover:border-panel-edge hover:text-ink"
@@ -1135,8 +1287,18 @@ export default function PartView({
                 { label: "Spot labels", checkbox: true, checked: !labelsHidden, keepOpen: true, onSelect: () => setLabelsHidden((v) => !v) },
                 { label: "Check markers", checkbox: true, checked: !markersHidden, keepOpen: true, onSelect: () => setMarkersHidden((v) => !v) },
                 { label: "Stand-in objects", checkbox: true, checked: !sceneryHidden, keepOpen: true, onSelect: () => setSceneryHidden((v) => !v) },
+                { label: "Section cut", checkbox: true, checked: section !== null, trailing: <Shortcut keys="S" />, onSelect: toggleSection },
               ]}
             />
+            <Button
+              variant={measuring ? "accent" : "outline"}
+              size="md"
+              icon="ruler"
+              title="Measure between two spots (M)"
+              onClick={toggleMeasuring}
+            >
+              {!measuring ? "Measure" : measurePoints?.length === 1 ? "Click second spot" : measurePoints?.length === 2 ? "Measure" : "Click first spot"}
+            </Button>
             {viewing ? null : (
             <Button
               variant={labelling ? "accent" : "outline"}
@@ -1401,8 +1563,15 @@ function Shortcut({ keys }: { keys: string }) {
 /** Whether these stage tools are shown and nothing covers them. */
 function stageOnTop(tools: HTMLElement | null): boolean {
   if (!tools || tools.closest("[hidden]")) return false
-  const box = tools.getBoundingClientRect()
   // jsdom has no layout, so a missing hit test counts as uncovered.
-  const hit = document.elementFromPoint?.(box.left + box.width / 2, box.top + box.height / 2)
-  return !hit || tools.contains(hit)
+  if (!document.elementFromPoint) return true
+  // A row that lets clicks through to the stage is mostly empty, and a hit test skips it,
+  // so ask about the controls in it instead.
+  const probes = getComputedStyle(tools).pointerEvents === "none" ? Array.from(tools.children) : [tools]
+  return probes.some((probe) => {
+    const box = probe.getBoundingClientRect()
+    if (!box.width || !box.height) return false
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+    return !hit || tools.contains(hit)
+  })
 }

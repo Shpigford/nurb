@@ -99,6 +99,12 @@ export declare function glowOutline(face: number[], plane: Plane, pal: Palette):
  */
 export declare function sharpEdgeMark(line: number[], at: [number, number, number], scale: number, plane: Plane, pal: Palette): Group;
 /**
+ * A point-to-point ruler drawn in the part's own mm: endpoint dots, and a line
+ * between them once both spots are placed. Drawn through the solid like pins so
+ * measurements across walls or cavities stay legible from any angle.
+ */
+export declare function measureMark(points: readonly [number, number, number][], scale: number, plane: Plane, pal: Palette): Group;
+/**
  * Pins draw through the solid on purpose: a rule reports a point on a face, so the pin
  * sits half inside the material and a marker you cannot see is worse than none (v1:798-808).
  */
