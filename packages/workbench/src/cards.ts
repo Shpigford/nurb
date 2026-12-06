@@ -11,9 +11,10 @@ export function printTime(seconds: number): string {
   return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`
 }
 
-/** What one copy of a part costs to print, when the slicer has priced it. */
+/** What one copy of a part costs to print at its defaults, when the slicer has priced it.
+ * Not the latest build's price: that one is wherever the sliders were left. */
 export function priced(part: Part): { seconds: number; grams: number | null } | null {
-  const slice = part.build?.slice
+  const slice = part.default_slice
   return slice?.kind === "slice" && slice.seconds != null ? { seconds: slice.seconds, grams: slice.grams ?? null } : null
 }
 

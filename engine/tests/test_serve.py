@@ -629,6 +629,25 @@ def test_a_part_that_never_built_builds_from_the_stage(home):
         assert [p["name"] for p in built["params"]] == ["width", "height", "count"]
 
 
+def test_the_plate_price_is_the_defaults_not_where_the_sliders_were_left(home):
+    """The print plate prints each part at its defaults, so the price it adds up must
+    be the defaults' run, not the slider drag that built last (issue #520)."""
+    from nurb import db, engine_run, serve
+
+    project_id, part_id = a_slab()
+    conn = db.connect()
+    defaults = db.latest_run(conn, part_id)
+    db.set_run_result(conn, defaults["id"], "slice", {"kind": "slice", "seconds": 600, "grams": 5.0})
+    dragged, _ = engine_run.run_build(conn, part_id, overrides={"width": 200.0})
+    db.set_run_result(conn, dragged, "slice", {"kind": "slice", "seconds": 1800, "grams": 15.0})
+
+    (part,) = db.parts_of(conn, project_id)
+    entry = serve._part_entry(conn, project_id, part)
+    assert entry["build"]["slice"]["seconds"] == 1800  # the panel still prices what is on screen
+    assert entry["default_slice"]["seconds"] == 600
+    conn.close()
+
+
 def test_the_sliders_build_and_then_land_in_the_signature(home):
     from nurb import db
 

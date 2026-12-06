@@ -873,6 +873,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         # The named sets of slider values saved on the part, for the picker.
         "variants": variants.of(part["card_md"], params),
         "build": _part_build(conn, project_id, part, run),
+        # What the plate and the overview add up: the part as it prints, at its defaults.
+        "default_slice": json.loads(priced) if (priced := db.default_slice(conn, part["current_revision_id"])) else None,
         "share": _share_of(conn, part["id"], run),
     }
 

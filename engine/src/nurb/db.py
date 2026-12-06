@@ -1340,6 +1340,17 @@ def revision_run(conn, revision_id):
     return conn.execute(_SHOWN_RUN.format(columns=RUN_SUMMARY, revision="?"), (revision_id,)).fetchone()
 
 
+def default_slice(conn, revision_id):
+    """The slicer's price for the revision at its source's own defaults, as stored JSON,
+    or None. A plate prints a part at its defaults, so a slider drag's price is not it."""
+    row = conn.execute(
+        "SELECT slice FROM build_runs WHERE revision_id = ? AND status = 'ok' AND overrides = '{}'"
+        " ORDER BY started_at DESC LIMIT 1",
+        (revision_id,),
+    ).fetchone()
+    return row["slice"] if row else None
+
+
 def revision_status(shown, attempted):
     """What a revision came to: "ok" when a run shows it, "error" when it was tried and
     nothing built, "unbuilt" when nothing ever tried."""
