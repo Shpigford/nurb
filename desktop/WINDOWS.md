@@ -1,6 +1,6 @@
 # Windows desktop
 
-The Windows source preview targets 64-bit Windows 10 and Windows 11 using Tauri's MSVC target and WebView2. It adds Windows integration for the existing desktop workbench, local CAD engine, agents, and encrypted phone host for the iPhone and iPad companion. The native CI workflow is included, but full application compilation and Windows runtime validation remain pending. The current build host terminated the upstream Windows bindings compiler before it reached the application. No Windows installer or release has been produced. See [the verification record](verification/windows.md) for checks actually completed and remaining gates.
+The Windows source preview targets 64-bit Windows 10 and Windows 11 using Tauri's MSVC target and WebView2. It adds Windows integration for the existing desktop workbench, local CAD engine, agents, and encrypted phone host for the iPhone and iPad companion. Native CI has passed the engine checks and compiled the full Rust test build, but completion of the native test suite, installer packaging, and Windows application runtime validation remain pending. No Windows installer or release has been produced. See [the verification record](verification/windows.md) for checks actually completed and remaining gates.
 
 ## Build on Windows
 

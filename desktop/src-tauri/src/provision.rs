@@ -828,7 +828,8 @@ mod windows_tests {
             command.args(["/D", "/C", script]);
             probe_version(command, &dir, expected, Duration::from_secs(10))
         };
-        assert!(probe("echo adapter 1.2.3", "1.2.3").is_ok());
+        let good = probe("echo adapter 1.2.3", "1.2.3");
+        assert!(good.is_ok(), "{good:?}");
         assert_eq!(probe("echo adapter 9.9.9", "1.2.3").unwrap_err(), "it reported 9.9.9 instead of 1.2.3");
         let failed = probe("echo no such device & exit /b 3", "1.2.3").unwrap_err();
         assert!(failed.contains("status 3") && failed.contains("no such device"), "{failed}");
@@ -843,7 +844,8 @@ mod windows_tests {
         let mut command = crate::process::command(system_tool("cmd"));
         command.args(["/D", "/C", "ping -n 30 127.0.0.1 > nul"]);
         let started = Instant::now();
-        assert!(probe_version(command, &dir, "1.2.3", Duration::from_millis(250)).unwrap_err().contains("did not finish"));
+        let error = probe_version(command, &dir, "1.2.3", Duration::from_millis(250)).unwrap_err();
+        assert!(error.contains("did not finish"), "{error}");
         assert!(started.elapsed() < Duration::from_secs(5));
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "probe left temporary files");
         std::fs::remove_dir_all(dir).unwrap();

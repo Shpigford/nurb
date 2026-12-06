@@ -12,12 +12,14 @@ const CHILD_FLAG: &str = "--nurb-managed-child";
 
 fn helper_executable() -> std::path::PathBuf {
     let exe = std::env::current_exe().unwrap_or_default();
-    // Cargo unit tests have libtest's entrypoint. The integration tests make
-    // Cargo build the real binary beside deps/ for managed-child exercises.
+    // Unit tests use libtest's entrypoint, whether Cargo puts them in deps/
+    // or build/<package>/<hash>/out/. Use the real binary in their profile.
     #[cfg(all(test, windows))]
-    if let Some(deps) = exe.parent().filter(|path| path.ends_with("deps")) {
-        if let Some(debug) = deps.parent() {
-            return debug.join("nurb.exe");
+    for directory in exe.ancestors().skip(1) {
+        if directory.ends_with("deps") || directory.ends_with("build") {
+            if let Some(profile) = directory.parent() {
+                return profile.join("nurb.exe");
+            }
         }
     }
     exe
