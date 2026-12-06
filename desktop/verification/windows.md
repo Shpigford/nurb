@@ -41,7 +41,11 @@ A separate, smaller harness successfully typechecked the actual process, credent
 
 The same subset's 36 unit tests passed on Linux. They exercise image conversion, final-sync HTTP handling and deadlines, environment helpers, naming command construction, phone identity persistence, Noise transport rejection/reassembly, operation allowlists, slicer resolution, export-path bounds, and download collision handling. Windows-only runtime tests were typechecked but not executed. A launch-path check found and fixed automatic naming passing the native Windows Codex executable to Node; its regression test preserves the read-only permission argument.
 
-No Windows machine is connected to this environment. The GitHub Windows workflow has been added but has not run. Native Credential Manager, Job Object lifecycle, installer/first-run provisioning, WebView2, tray behavior, real agent sign-in/cancellation, and encrypted phone pairing require the native workflow and a Windows smoke pass. The opt-in credential test uses a UUID target and deletes only its own test entry.
+The first native Windows CI run, [47602851518](https://github.com/mh0pe/nurb/actions/runs/47602851518), completed four staging tests, UI/workbench production builds, and UI/workbench/desktop type checks. The desktop suite reported 56 passes and one failure: a POSIX-specific Codex command test relied on the host's default platform and received the correct PowerShell command on Windows. Its follow-up fix explicitly selects macOS for that assertion while retaining the separate Windows command and quoting tests. Python, Rust, Credential Manager, installer, and artifact steps were skipped after the failure. A successful full native workflow and Windows smoke pass remain outstanding.
+
+After this fixture correction, the seven connection tests passed twice on Linux with Node 24: once with `navigator.platform` set to `MacIntel`, and once set to `Win32`. The remaining default-platform assertions check platform-independent addresses, bearer tokens, and Cursor links. These focused runs cover command generation without executing PowerShell and do not replace the native workflow rerun.
+
+Native Credential Manager, Job Object lifecycle, installer/first-run provisioning, WebView2, tray behavior, real agent sign-in/cancellation, and encrypted phone pairing require the native workflow and a Windows smoke pass. The opt-in credential test uses a UUID target and deletes only its own test entry.
 
 ## Interrupted checks
 

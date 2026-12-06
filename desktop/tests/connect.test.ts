@@ -16,8 +16,8 @@ test("every command carries the address and the token", () => {
   assert.ok(c.codexCli.includes("Bearer abc123XYZ"));
 });
 
-test("the Codex command appends a server block to its config", () => {
-  const c = connectCommands(info);
+test("the macOS Codex command appends a server block to its config", () => {
+  const c = connectCommands(info, "macos");
   assert.ok(c.codexCli.startsWith("printf '"));
   assert.ok(c.codexCli.includes("[mcp_servers.nurb]"));
   assert.ok(c.codexCli.endsWith(">> ~/.codex/config.toml"));
