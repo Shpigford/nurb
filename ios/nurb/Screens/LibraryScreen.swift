@@ -49,6 +49,7 @@ struct LibraryScreen: View {
             }
         }
         .onChange(of: Alerts.shared.tapped, initial: true) { follow() }
+        .onChange(of: state.brought, initial: true) { receive() }
         // A part made a moment ago is known here only once the library was read again.
         .onChange(of: state.library) { follow() }
         .task(id: Alerts.shared.tapped) {
@@ -94,6 +95,16 @@ struct LibraryScreen: View {
         Alerts.shared.tapped = nil
         (showingComputer, taking, asking) = (false, false, nil)
         if path.last != place { path = [place] }
+    }
+
+    /// Photos shared from another app start a new part here, with the person's words still to come.
+    private func receive() {
+        guard !state.brought.isEmpty, state.reach != .demo else { return }
+        photos += state.brought
+        state.brought = []
+        (showingComputer, taking, scanning) = (false, false, false)
+        path = []
+        writing = true
     }
 
     /// To the agent the person said yes to, which the computer may have changed since.

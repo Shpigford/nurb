@@ -260,6 +260,29 @@ Paper, the nurb product design file, page "50 · Measure with the camera": the c
 - How long the build takes on older LiDAR phones.
 - A large object, near the 40 MB limit, through the relay.
 
+### Phase 9: Pictures from other apps
+**Status:** Built
+**Verified:** The share extension, yes, in a simulator paired with a debug desktop bundle: a picture shared from Photos opened nurb on the library with the picture in the new part's message, with nurb in the background, closed, and open on a part. Sent with words, it reached the agent as one picture with the message. Visual Intelligence, partly: on an iPhone 18 Pro with iOS 27.2.1, a paired development build appears among Visual Intelligence's results. The simulator has no Visual Intelligence framework.
+
+#### Evidence
+- `nurb` appears in the share sheet for one to three images. The extension writes them to the app group's `Inbox` and opens `nurb://photos`; the app takes them when it becomes active or opens that link.
+- `InboxTests`: pictures come back in the order they were shared, ten or more in one share included, and only once. 41 iOS tests pass.
+- A Release build for a device has `Share.appex` embedded with `NurbAppGroup` set, and its App Intents metadata lists `PictureSearch` (the image query), `PictureForPart`, `OpenPictureForPart` and `PictureSearchInApp` on the `visualIntelligence.semanticContentSearch` schema.
+- `ios/bin/e2e` stops at "the 3MF did not reach the phone" on this branch and on `origin/main` alike: the tap on "Share the 3MF file" does not land in the iOS 27.2 simulator. Every check before it passes.
+
+#### Decisions
+- Nothing is sent from the share sheet. The pictures go to the library's composer and the person says what they want there, because a picture alone is not a request and the extension would need its own copy of the connection to send.
+- A share extension cannot open its app through any API meant for it, so it asks the `UIApplication` in its responder chain. If that ever stops working, the extension says to open nurb, and the pictures wait in the inbox until it is.
+- Visual Intelligence gets one result for any picture, "Make a part for this", with the picture as its thumbnail, and only on a phone paired with a computer. Matching the picture against the library's parts is left until it is shown to work on real photos.
+- The picture Visual Intelligence hands over stays in the app's caches until the next one; only the most recent is kept.
+- Pictures shared before pairing wait in the inbox and land after pairing.
+
+#### Not checked
+- Visual Intelligence on a device beyond nurb showing up: the thumbnail, the tap into the composer, and "More results".
+- Sharing on a real phone. A development build for a phone has no app group, so the first check is the TestFlight build, before App Review.
+- Whether App Review accepts one result for every picture, against Apple's advice to return nothing when nothing matches.
+- The first archive registers the extension's App ID and the app group under the team, through `-allowProvisioningUpdates`.
+
 ## Left for the App Store
 - Nurb 1.18.0 for the Mac, the first release with Settings, Phones. App Review needs it, so it comes before the submission.
 - The TestFlight build is with Apple's beta review, for the public link of the group "Beta".

@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 
 @main
@@ -8,7 +9,10 @@ struct NurbApp: App {
 
     init() {
         Theme.registerFonts()
-        _state = State(initialValue: AppState())
+        let state = AppState()
+        _state = State(initialValue: state)
+        // Visual Intelligence hands its picture to the app through this.
+        AppDependencyManager.shared.add(dependency: state)
     }
 
     var body: some Scene {

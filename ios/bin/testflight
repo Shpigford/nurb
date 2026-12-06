@@ -33,7 +33,7 @@ NURB_REQUIRE_FONTS=1 xcodebuild archive -quiet -project nurb.xcodeproj -scheme n
 is() { [ "$(/usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist")" = "$2" ] || { echo "The archive's $1 is not $2. Is there a Signing.local.xcconfig?" >&2; exit 1; }; }
 is NurbRelayURL wss://relay.nurb.app
 is CFBundleIdentifier app.nurb.ios
-for file in Fonts/Satoshi-Variable.ttf Demo.bundle/library.json PrivacyInfo.xcprivacy; do
+for file in Fonts/Satoshi-Variable.ttf Demo.bundle/library.json PrivacyInfo.xcprivacy PlugIns/Share.appex/Share; do
   [ -f "$app/$file" ] || { echo "The archive has no $file." >&2; exit 1; }
 done
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")"

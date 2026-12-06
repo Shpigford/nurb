@@ -29,6 +29,8 @@ final class AppState {
     private(set) var lastConnected: Date?
     /// A link that opened the app while a computer is already connected.
     var asking: PairingCode?
+    /// Photos another app handed over, for the next new part. The library takes them.
+    var brought: [Photo] = []
 
     /// Who answers a new part, as the computer last said. Nil when its nurb has no
     /// conversations to offer.
@@ -120,6 +122,7 @@ final class AppState {
     func appeared() {
         begin()
         guard computer != nil else { return }
+        bringIn()
         Task { await Alerts.shared.refresh() }
         Alerts.shared.clear(refs)
         guard running == nil else { return }
@@ -802,9 +805,28 @@ final class AppState {
         await saved.forget()
     }
 
-    /// A pairing link that opened the app.
+    /// A pairing link that opened the app, or the share extension saying it left photos.
     func open(_ url: URL) {
+        if url.scheme == "nurb" { return bringIn() }
         guard let code = PairingCode(url.absoluteString) else { return }
         asking = code
+    }
+
+    /// Takes what the share extension left. Without a computer they wait there, for after pairing.
+    private func bringIn() {
+        guard computer != nil else { return }
+        Task {
+            let pictures = await Task.detached { Inbox.take() }.value
+            bring(pictures)
+        }
+    }
+
+    /// Photos from outside the app, made ready the way the camera's are.
+    func bring(_ pictures: [Data]) {
+        guard !pictures.isEmpty else { return }
+        Task {
+            let photos = await Task.detached { pictures.compactMap { Photo($0) } }.value
+            brought += photos
+        }
     }
 }

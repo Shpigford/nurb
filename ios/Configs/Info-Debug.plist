@@ -4,6 +4,19 @@
 <dict>
 	<key>NurbRelayURL</key>
 	<string>$(NURB_RELAY_URL)</string>
+	<key>NurbAppGroup</key>
+	<string>$(NURB_APP_GROUP)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(NURB_BUNDLE_ID)</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>nurb</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
