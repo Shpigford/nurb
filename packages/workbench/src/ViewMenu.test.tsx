@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Finding, MeasurePoints, Section, ViewerAnchor } from "@nurb/ui"
 import PartView, { conversationHidden } from "./PartView"
@@ -387,5 +387,31 @@ describe("a new part's stage", () => {
   it("says nothing where there is no chat to attach to", () => {
     render(<PartView project={draft} partName="draft" />)
     expect(screen.queryByText(hint)).not.toBeInTheDocument()
+  })
+})
+
+describe("assembly instructions", () => {
+  const kit = project("p3", "Kit", [{ ...part("kit", "/glb/p3/kit.glb"), uses: ["base", "peg"] }, { ...part("base", "/glb/p3/base.glb"), assembly: "kit" }], [])
+
+  it("draws them from the strip, from any of its parts, and saves the PDF", async () => {
+    let finish: (r: Response) => void = () => {}
+    const fetchMock = vi.fn((url: string) =>
+      url.endsWith("/instructions")
+        ? new Promise<Response>((resolve) => (finish = resolve))
+        : Promise.resolve(new Response("{}", { status: 404 }))
+    )
+    vi.stubGlobal("fetch", fetchMock)
+    const onSaveFile = vi.fn(async () => "Downloads")
+    render(<PartView project={kit} partName="base" onSelectPart={() => {}} onSaveFile={onSaveFile} />)
+    const button = screen.getByRole("button", { name: /Instructions/ })
+    fireEvent.click(button)
+    expect(await screen.findByText("Drawing pages...")).toBeVisible()
+    expect(button).toBeDisabled()
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith(`/api/parts/${kit.parts[0].id}/instructions`))).toBe(true)
+    finish(new Response("%PDF", { headers: { "Content-Disposition": 'attachment; filename="Kit instructions.pdf"' } }))
+    // The body is whichever Blob fetch's Response makes, which is Node's on CI, not jsdom's.
+    await waitFor(() => expect(onSaveFile).toHaveBeenCalledWith("Kit instructions.pdf", expect.objectContaining({ size: 4 })))
+    await waitFor(() => expect(button).not.toBeDisabled())
+    vi.unstubAllGlobals()
   })
 })

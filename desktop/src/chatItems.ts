@@ -90,6 +90,7 @@ const ACTIVITY: [RegExp, string][] = [
   [/^(set|delete)_label$/, "labelling the part"],
   [/^(write|edit)_(part|shared)_source$|^run_build$/, "building the part"],
   [/^(render|inspect|check|verify|compare)/, "checking the part"],
+  [/^export_document$/, "drawing the pages"],
   [/^(export|slice)/, "preparing the print"],
 ];
 

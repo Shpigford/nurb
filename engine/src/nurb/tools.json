@@ -1040,6 +1040,105 @@
   }
  },
  {
+  "name": "export_document",
+  "title": "Export pages as a PDF",
+  "description": "Write pages with pictures of the project's parts to a PDF (or one PNG per page) on the person's computer: assembly instructions, a parts list, a build sheet. Each page has a heading (its step number unless you give one), a few sentences, and one to six pictures, each a part or an assembly from the angle you choose, at the parameter values you give over the values it last built at. For step-by-step assembly instructions, the assembly needs a step parameter that places only the first parts (see the guide's rule on instructions): make a page of every part to gather first, then one page per step with that step's value and a sentence saying what goes where. The result carries every page small: check them before you say where the file is. Never overwrites: a second export of the same title gets a number. Make one only when the person asks for it.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "title",
+    "pages"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "title": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 80,
+     "description": "The document's title, on every page's footer and as the file name, such as \"Desk lamp assembly\"."
+    },
+    "pages": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 40,
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "pictures"
+      ],
+      "properties": {
+       "heading": {
+        "type": "string",
+        "maxLength": 16,
+        "description": "Big type at the top left. Omit for the next step number, counting only pages without a heading, which is what a step page wants; give a word for a page that is not a step, such as \"Parts\"."
+       },
+       "text": {
+        "type": "string",
+        "maxLength": 400,
+        "description": "One to three short sentences beside the heading, in plain words: what to pick up, where it goes, which way round. Optional."
+       },
+       "pictures": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 6,
+        "items": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "part_name"
+         ],
+         "properties": {
+          "part_name": {
+           "type": "string",
+           "pattern": "^[a-z][a-z0-9_]*$",
+           "description": "A part or an assembly in this project, with a passing build."
+          },
+          "values": {
+           "type": "object",
+           "description": "Parameter values to draw it at, over the values it last built at, such as {\"step\": 2}. Omit to draw it as it last built."
+          },
+          "view": {
+           "type": "string",
+           "description": "iso (the default), back, top, under, or an x,y,z direction from the part toward the camera, with z up, such as \"1,-1,0.4\"."
+          },
+          "label": {
+           "type": "string",
+           "maxLength": 30,
+           "description": "A few words under the picture, such as \"2 x hinge pin\". Optional."
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "format": {
+     "type": "string",
+     "enum": [
+      "pdf",
+      "png"
+     ],
+     "description": "pdf, the default, is one file of every page; png is one picture file per page."
+    },
+    "folder": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Optional full path of an existing folder to write into, such as one the person names. Defaults to their Downloads folder."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
   "name": "read_findings",
   "title": "Read findings",
   "description": "Read a page of diagnostic findings from the most recent build. Use next_offset to read every page; face triangle meshes are omitted.",

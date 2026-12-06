@@ -395,6 +395,19 @@ export async function exportPart(
   return { blob: await res.blob(), note: res.headers.get("X-Nurb-Print-Settings") }
 }
 
+/** An assembly's flat-pack instructions as a PDF, drawn by the engine from its build:
+ * the parts, a step per part bottom up, and the finished thing. */
+export async function exportInstructions(partId: string, values: Params): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(base + partUrl(partId, "instructions"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ values }),
+  })
+  if (!res.ok) throw await refusal(res, "The instructions did not finish.")
+  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
+  return { blob: await res.blob(), filename: named?.[1] ?? "instructions.pdf" }
+}
+
 /** One row on a folder's print plate: a part at its defaults or at one variant, and
  * what the person chose for it. A part with several variants on can have several rows. */
 export interface PlateItem {

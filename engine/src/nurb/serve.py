@@ -2100,6 +2100,35 @@ def _routes(conn, lock, server, token, pid, lent=None):
             await query(remember)
         return name, fmt, body, note
 
+    async def part_instructions(request):
+        """Flat-pack instructions for an assembly as a PDF, drawn from its build at the
+        values the page is holding: the button's own, with no agent in the loop."""
+        sent = await body_of(request)
+
+        def prepare(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            run = _run_for(conn, part, _values(conn, part, sent.get("values")))
+            if run["glb"] is None:
+                raise _Refused(409, _said(run, part["name"]))
+            rows = conn.execute("SELECT name, title FROM parts WHERE project_id = ?", (part["project_id"],))
+            names = {row["name"]: row["title"] or row["name"].replace("_", " ").capitalize() for row in rows}
+            return names.get(part["name"], part["name"]), run["glb"], names
+
+        title, glb, names = await query(prepare)
+        from . import document, raster  # trimesh and the page fonts, only when asked
+
+        def draw():
+            pages = document.assembly_pages(glb, title, lambda name: names.get(name, name.replace("_", " ").capitalize()))
+            return document.pdf(pages)
+
+        try:
+            body = await anyio.to_thread.run_sync(draw)
+        except (ValueError, raster.Unrenderable) as exc:
+            raise _Refused(409, str(exc)) from None
+        filename = f"{title} instructions.pdf"
+        headers = {"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"}
+        return Response(body, media_type="application/pdf", headers=headers)
+
     async def part_share(request):
         """Put the part on nurb.app as a link, at the values the page is holding. A part
         already shared keeps its link, now showing this build."""
@@ -2831,6 +2860,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/revisions/{revision_id}", endpoint=answering(part_revision)),
         Route("/api/parts/{part_id}/revisions/{revision_id}/restore", endpoint=answering(part_restore), methods=["POST"]),
         Route("/api/parts/{part_id}/export", endpoint=answering(part_export), methods=["POST"]),
+        Route("/api/parts/{part_id}/instructions", endpoint=answering(part_instructions), methods=["POST"]),
         Route("/api/parts/{part_id}/confirm-fit", endpoint=answering(confirm_fit), methods=["POST"]),
         Route("/api/parts/{part_id}/slice", endpoint=answering(part_slice), methods=["POST"]),
         Route("/api/parts/{part_id}/share", endpoint=answering(changing_shares(part_share)), methods=["POST"]),

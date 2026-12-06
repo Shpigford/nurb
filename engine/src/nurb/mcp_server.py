@@ -60,7 +60,7 @@ SOURCE_PAGE_CHARS = 100000
 # The engine gets the time actually left after materialization, not a fresh 240 seconds.
 TOOL_TIMEOUT_SECONDS = 240
 TOOL_SAFETY_SECONDS = 15
-BUILD_TOOLS = {"write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source", "run_build", "restore_revision", "read_plate", "set_plate"}
+BUILD_TOOLS = {"write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source", "run_build", "restore_revision", "read_plate", "set_plate", "export_document"}
 
 DEFAULT_FINDINGS = 5
 MAX_FINDINGS = 20
@@ -913,6 +913,103 @@ def export_plate(conn, args, base_url, lent):
             data, filename, note = exporter(project["id"], index)
             saved.append((_save_export(folder, filename, data), note))
         return _ok(_export_answer(saved))
+
+    return Later(work)
+
+
+def _page_view(view):
+    """A named view, or an x,y,z direction toward the camera."""
+    if view in raster.VIEWS:
+        return view
+    try:
+        direction = [float(n) for n in str(view).split(",")]
+    except ValueError:
+        direction = []
+    if len(direction) != 3 or not any(direction) or not all(math.isfinite(n) for n in direction):
+        raise Refused(f"no view called {view!r}: use {', '.join(raster.VIEWS)} or an x,y,z direction toward the camera")
+    return tuple(direction)
+
+
+def _document_name(title):
+    """The title as a file name the Finder shows as written, minus what a path cannot hold."""
+    title = "".join(c for c in title if c.isprintable())
+    name = " ".join(title.replace("/", "-").replace(":", "-").split()).strip(". ")
+    return name or "Instructions"
+
+
+def export_document(conn, args, base_url, deadline=None):
+    project = _project(conn, args["project_id"])
+    folder = _export_folder(args.get("folder"))
+    fmt = args.get("format", "pdf")
+    title = args["title"]
+    # Read under the lock: each picture's part, and its stored geometry when the page
+    # asks for the part as it last built. Anything else is built after letting go.
+    pages = []
+    for spec in args["pages"]:
+        pictures = []
+        for picture in spec["pictures"]:
+            name = picture["part_name"]
+            row = _part(conn, project["id"], name)
+            if row is None:
+                raise Refused(f"no part called {name} in this project")
+            run = db.latest_ok_run(conn, row["id"])
+            if run is None:
+                raise Refused(f"{name} has no passing build to draw; build it first")
+            built = json.loads(run["overrides"] or "null") or {}
+            values = {**built, **(picture.get("values") or {})}
+            source = run["glb"] if values == built else (engine_run.part_identity(conn, row["id"]), values)
+            pictures.append((name, source, _page_view(picture.get("view", "iso")), picture.get("label", "")))
+        pages.append((spec.get("heading"), spec.get("text", ""), pictures))
+
+    # One budget for the whole document, the tool call's own, rather than a fresh one per picture.
+    if deadline is None:
+        deadline = time.monotonic() + TOOL_TIMEOUT_SECONDS - TOOL_SAFETY_SECONDS
+
+    def work():
+        from . import document
+
+        built = {}
+        images = []
+        steps = 0  # a page without a heading is the next step, numbered among steps only
+        for n, (heading, text, pictures) in enumerate(pages, 1):
+            if heading is None:
+                steps += 1
+            drawn = []
+            for name, source, view, label in pictures:
+                if not isinstance(source, bytes):
+                    identity, values = source
+                    key = (name, json.dumps(values, sort_keys=True))
+                    if key not in built:
+                        if time.monotonic() >= deadline:
+                            raise Refused(
+                                f"ran out of time after drawing {len(built)} different sets of values; "
+                                "use fewer different values, or split the document in two"
+                            )
+                        try:
+                            built[key] = engine_run.picture_geometry(identity, values, deadline=deadline)
+                        except ValueError as exc:
+                            raise Refused(f"{name} at {values} did not build: {exc}") from None
+                    source = built[key]
+                drawn.append((source, view, label))
+            try:
+                images.append(
+                    document.page(str(steps) if heading is None else heading, text, drawn, (title, f"{n} / {len(pages)}"))
+                )
+            except (ValueError, raster.Unrenderable) as exc:
+                raise Refused(f"page {n}: {exc}") from None
+        stem = _document_name(title)
+        if fmt == "pdf":
+            saved = [_save_export(folder, f"{stem}.pdf", document.pdf(images))]
+        else:
+            saved = [_save_export(folder, f"{stem} {n}.png", document.png(image)) for n, image in enumerate(images, 1)]
+        return _ok(
+            {
+                "files": [str(path) for path in saved],
+                "pages": len(images),
+                "note": "The picture is every page, small, in order. Check each step shows what its words say before telling the person where the file is.",
+            },
+            image=_image(document.sheet(images)),
+        )
 
     return Later(work)
 
@@ -2104,6 +2201,7 @@ HANDLERS = {
     "slice_part": slice_part,
     "export_part": export_part,
     "export_plate": export_plate,
+    "export_document": export_document,
     "list_variants": list_variants,
     "save_variant": save_variant,
     "delete_variant": delete_variant,
