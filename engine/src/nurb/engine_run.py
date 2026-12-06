@@ -374,6 +374,9 @@ def _export_in_process(
             if spill:
                 spill += "; a 3MF keeps each part separate for the slicer to move"
             note = ", ".join(n for n in (laid_out, spill) if n) or None
+        elif fmt == "glb":
+            # The viewer's geometry for a picture, as the build would store it.
+            target.write_bytes(builder.to_glb(shape, tolerance, up=ctx.up))
         elif fmt == "step":
             from .meshpart import Mesh
 
@@ -889,6 +892,12 @@ def export_geometry(
         data, said = _with_settings(data, result["filename"], result["finish"], max(left, 1))
         note = ", ".join(n for n in (note, said) if n)
     return data, result["filename"], note
+
+
+def picture_geometry(identity, overrides=None, timeout=BUILD_TIMEOUT_SECONDS, deadline=None):
+    """The part as the viewer's GLB at these values, built without recording a run: a
+    picture for a page of instructions must not become the build the app shows."""
+    return _geometry_result(identity, "glb", overrides=overrides, timeout=timeout, deadline=deadline)["bytes"]
 
 
 def slice_geometry(identity, *, overrides=None, profile=None, multicolor=True):

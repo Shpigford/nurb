@@ -167,6 +167,8 @@ test("the working line names the running call in plain words", () => {
   assert.equal(activity(running), "building the part");
   // A long build is still the build, however quiet it is.
   assert.equal(activity(running, 10 * 60_000), "building the part");
+  const drawing = fold([[{ type: "tool_call", id: "t3", title: "export_document", kind: "nurb", status: "in_progress" }, START]]);
+  assert.equal(activity(drawing), "drawing the pages");
 });
 
 test("with no call running the line says the agent is thinking, and for how long once it is quiet", () => {

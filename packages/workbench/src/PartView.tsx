@@ -43,6 +43,7 @@ import {
   buildWithParams,
   deleteLabel,
   deleteVariant,
+  exportInstructions,
   exportPart,
   fetchPrinters,
   renameLabel,
@@ -587,6 +588,26 @@ export default function PartView({
       }
     },
     [part?.id, part?.name, values, save]
+  )
+
+  const runInstructions = useCallback(
+    async (assembly: string) => {
+      const target = parts.find((p) => p.name === assembly)
+      if (!target) return
+      const id = `instructions-${target.id}-${Date.now()}`
+      const title = "Drawing assembly instructions"
+      activity({ id, title, tone: "working" })
+      try {
+        // The sliders hold the assembly's values only while the assembly is on screen.
+        const { blob, filename } = await exportInstructions(target.id, target.id === part?.id ? values : {})
+        const where = await save(filename, blob)
+        activity({ id, title, detail: where ? `Saved to ${where}` : `Saved ${filename}`, tone: "done" })
+      } catch (failure) {
+        activity({ id, title, detail: failure instanceof Error ? failure.message : "The instructions did not finish.", tone: "fail" })
+        throw failure
+      }
+    },
+    [parts, part?.id, values, save]
   )
 
   // One click on the part, then back to orbiting: pointing is a single question.
@@ -1323,7 +1344,14 @@ export default function PartView({
             ) : null}
           </div>
         ) : null}
-        {onSelectPart ? <AssemblyStrip group={assemblyOf(part, parts)} selected={part} onSelect={onSelectPart} /> : null}
+        {onSelectPart ? (
+          <AssemblyStrip
+            group={assemblyOf(part, parts)}
+            selected={part}
+            onSelect={onSelectPart}
+            onInstructions={runInstructions}
+          />
+        ) : null}
         <StageBuilding open={building && !!glbUrl && !viewing} expected={seconds} />
         {viewing && part ? (
           <RevisionBanner
