@@ -1122,7 +1122,7 @@ export default function PartView({
               <div
                 role="group"
                 aria-label="Section cut"
-                className="flex h-9 shrink-0 items-center gap-2.5 rounded-[3px] border border-line bg-ground pr-1.5 pl-2.5 text-ink-soft"
+                className="flex h-9 shrink-0 items-center gap-2.5 rounded-[3px] border border-line bg-ground pr-1.5 pl-[2px] text-ink-soft"
               >
                 <SegmentedControl
                   label="Section axis"
