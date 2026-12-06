@@ -90,11 +90,18 @@ def post_mcp(url, body, token=None):
 @contextlib.contextmanager
 def serving(home, port=None, command=SERVE):
     """A serve on `port`, or on whatever it picks for itself when none is asked for."""
+    command = list(command)
+    env = {**os.environ, "NURB_HOME": str(home)}
+    if os.name == "nt" and sys.prefix != sys.base_prefix and command[0] == sys.executable:
+        # Match multiprocessing: bypass the venv redirector so Popen owns the
+        # interpreter PID, while its imports still come from this environment.
+        command[0] = sys._base_executable
+        env["__PYVENV_LAUNCHER__"] = sys.executable
     log = home / "test-serve.log"
     with open(log, "w", encoding="utf-8") as sink:
         proc = subprocess.Popen(
             [*command, *(["--port", str(port)] if port else [])],
-            env={**os.environ, "NURB_HOME": str(home)},
+            env=env,
             stdout=sink,
             stderr=sink,
         )
@@ -109,7 +116,8 @@ def serving(home, port=None, command=SERVE):
                 url = state["url"] if state and state["pid"] == proc.pid else None
             if url:
                 with contextlib.suppress(Exception):
-                    if get(f"{url}/health", timeout=1)[0] == 200:
+                    status, _, body = get(f"{url}/health", timeout=1)
+                    if status == 200 and json.loads(body).get("pid") == proc.pid:
                         break
             assert proc.poll() is None, f"serve exited: {log.read_text()}"
             time.sleep(0.1)
