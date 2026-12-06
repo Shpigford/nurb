@@ -618,7 +618,7 @@ def move_part(conn, part_id, project_id):
 
 
 def _carry_meshes(conn, was, project_id, source, everything):
-    """Copy the kept meshes a moving part opens, so it still builds where it lands.
+    """Copy the kept meshes and scans a moving part opens, so it still builds where it lands.
 
     Like measurements: all of a hidden container's, or the ones this part names out of
     a folder its siblings still use. A copy, because a sibling may open the same file.
@@ -626,10 +626,13 @@ def _carry_meshes(conn, was, project_id, source, everything):
     than letting the part open the wrong triangles in its new home.
     """
     rows = conn.execute(
-        "SELECT path, content FROM project_files WHERE project_id = ? AND path LIKE 'meshes/%'", (was,)
+        "SELECT path, content FROM project_files WHERE project_id = ?"
+        " AND (path LIKE 'meshes/%' OR path LIKE 'objects/%')", (was,)
     ).fetchall()
+    # A scan is read by name, scanned("phone"), not by its path.
+    scans = {f"objects/{name}.stl" for name in re.findall(r"""scanned\(\s*["']([a-z][a-z0-9_]*)["']""", source or "")}
     for row in rows:
-        if not everything and row["path"] not in (source or ""):
+        if not everything and row["path"] not in (source or "") and row["path"] not in scans:
             continue
         there = conn.execute(
             "SELECT path, content FROM project_files WHERE project_id = ? AND lower(path) = lower(?)",
