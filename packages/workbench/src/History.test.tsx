@@ -214,6 +214,20 @@ describe("history", { timeout: 15000 }, () => {
     await waitFor(() => expect(stage()).toHaveAttribute("data-glb-url", "/glb/p2/lid.glb?run=b1"))
   })
 
+  it("stops measuring an old revision with Escape before leaving it", async () => {
+    install(history)
+    render(<App />)
+    await openRevision(/REV 01/)
+    await waitFor(() => expect(stage()).toHaveAttribute("data-glb-url", "/glb/p2/lid.glb?run=old-run"))
+    await userEvent.keyboard("m")
+    expect(await screen.findByRole("button", { name: "Click first spot" })).toBeInTheDocument()
+    await userEvent.keyboard("{Escape}")
+    expect(await screen.findByRole("button", { name: "Measure" })).toBeInTheDocument()
+    expect(stage()).toHaveAttribute("data-glb-url", "/glb/p2/lid.glb?run=old-run")
+    await userEvent.keyboard("{Escape}")
+    await waitFor(() => expect(stage()).toHaveAttribute("data-glb-url", "/glb/p2/lid.glb?run=b1"))
+  })
+
   it("keeps the old revision up until the restore's build answers", async () => {
     let answer: (value: unknown) => void = () => {}
     install({
