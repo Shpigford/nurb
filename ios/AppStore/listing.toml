@@ -39,7 +39,11 @@ Your Mac has to be awake with nurb open. While it isn't, you can still look at y
 
 # What's new, from the second version on. Apple takes none for the first.
 whats_new = """
-Scan the thing your part has to fit. On an iPhone or iPad with LiDAR, tap the cube next to the message field, walk around the object, and the scan goes with your next message. Your AI then shapes the holder, mount or cover around it. This needs nurb 1.20.0 or later on your Mac.
+Start a part from a photo. Share up to three pictures to nurb from Photos or any app, or on iOS 26 and later use Visual Intelligence and tap Make a part for this. The pictures go into a new part's message, so you can say what you want before you send it.
+
+On a folding iPhone, the conversation and the part each get their own side of the fold.
+
+Closing the scan screen while a scan is building no longer crashes the app.
 """
 
 review_notes = """
@@ -52,6 +56,8 @@ WITH A MAC: 1. Install nurb on a Mac with Apple silicon or Intel. 2. Open Settin
 This is not a remote desktop and shows no screen of the Mac. Every screen is native, over the person's own parts and messages. The app downloads no code: it receives text, pictures and 3D meshes.
 
 The camera reads the pairing code, takes photos for a part, and on a device with LiDAR scans an object in 3D with Apple's Object Capture, built on the device. The scan button is next to the message field, so it is not in the demo. Notifications are asked for only when somebody presses "Tell me when it's ready".
+
+nurb appears in the share sheet for one to three images, and on iOS 26 and later in Visual Intelligence as "Make a part for this". Either one opens the app with the pictures in a new part's message, and nothing is sent until the person presses send. Visual Intelligence offers nurb only on a phone paired with a Mac. Pictures shared before pairing wait in the app and appear after pairing, so neither shows in the demo.
 """
 
 # What people see in TestFlight, and what Apple's beta reviewers read. `ios/bin/appstore beta`
@@ -66,7 +72,7 @@ On the Mac, open Settings, Phones, choose Connect a phone, and scan the code her
 try = """
 Connect your Mac, then ask for a part you really need. Good things to try:
 
-- Add a photo of what the part has to fit.
+- Add a photo of what the part has to fit, or share one to nurb from Photos.
 - With LiDAR, tap the cube and scan the object the part is for. This needs nurb 1.20.0 on the Mac.
 - Answer a size when your AI asks for one.
 - Touch a spot on the part and ask for a change there.
