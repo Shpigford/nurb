@@ -277,12 +277,20 @@ def land(conn, shared):
         path = pathlib.PurePosixPath(entry["path"])
         if path.is_absolute() or not path.parts or ".." in path.parts or path.as_posix() != entry["path"] or path in paths:
             raise strange
+        # What import_folder models rather than stores: a link carrying one was made by
+        # hand, and a planted printer.toml would drive every build unseen.
+        if (
+            path.as_posix() in ("printer.toml", "measurements.toml")
+            or (len(path.parts) == 1 and path.suffix == ".py" and path.stem.isidentifier())
+            or (len(path.parts) == 2 and path.parts[0] == "parts" and path.suffix in (".py", ".md"))
+        ):
+            raise strange
         try:
             content = base64.b64decode(entry["content"], validate=True)
         except ValueError:
             raise strange from None
         paths.add(path)
-        files.append((path.as_posix(), content, bool(entry.get("executable"))))
+        files.append((path.as_posix(), content))  # nothing from a stranger is runnable
     if any(parent in paths for path in paths for parent in path.parents):
         raise strange
     rows = shared.get("measurements") or []
@@ -297,8 +305,8 @@ def land(conn, shared):
             raise ShareError("this shared part carries a measurement nurb cannot read, so it was not opened.")
     with db.transaction(conn):
         project_id = db.create_project(conn, name)
-        for path, content, executable in files:
-            db.add_project_file(conn, project_id, path, content, executable=executable)
+        for path, content in files:
+            db.add_project_file(conn, project_id, path, content)
         for module in modules:
             db.create_part(conn, project_id, module["name"], module["source"], kind=module["kind"])
         for row in rows:
