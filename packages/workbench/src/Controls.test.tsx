@@ -99,6 +99,21 @@ describe("sliders", { timeout: 15000 }, () => {
     expect(sent("/params")[0].body).toEqual({ values: { ribs: 6, wall: 3 } })
   })
 
+  it("marks a wall's whole lines for the project's nozzle", async () => {
+    // Issue #521: the stops assumed a 0.4 nozzle on every printer.
+    state = {
+      ...withPart({ params: [{ name: "wall", kind: "float", default: 2, min: 0, max: 3 }] }),
+      printer: { ...printer("prusa_mk4", [250, 210, 220]), nozzle: "0.6" },
+    }
+    install()
+    render(<App />)
+
+    // On a 0.6 nozzle three lines are 1.8 mm, 60% along a 0 to 3 track.
+    const three = await screen.findByTitle("3 lines")
+    expect(three.style.left).toBe("60%")
+    expect(screen.queryByTitle("6 lines")).toBeNull()
+  })
+
   it("builds nothing when a number field is clicked and left unchanged", async () => {
     // Issue #304: the rebuild also started a slice and turned the view.
     state = withPart({ params: [{ name: "wall", kind: "float", default: 2 }], overrides: { wall: 3 } })
