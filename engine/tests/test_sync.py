@@ -172,6 +172,27 @@ def test_work_inside_a_part_does_not_undo_a_change_to_the_part(pair):
     assert library(studio.conn) == library(laptop.conn)
 
 
+def test_a_retitle_elsewhere_keeps_the_newer_source(pair):
+    studio, laptop, _ = pair
+    shelf = db.create_project(studio.conn, "Shelf", folder=True)
+    part = db.create_part(studio.conn, shelf, "bracket", SOURCE.format(name="bracket"))
+    both_ways(studio, laptop)
+
+    taller = SOURCE.format(name="bracket") + "# taller\n"
+    db.add_revision(studio.conn, part, taller)
+    tick()
+    # The laptop has not heard of the edit, and retitles the part.
+    db.rename_part(laptop.conn, part, "bracket", title="Wall bracket")
+    laptop.sync()
+    studio.sync()
+    laptop.sync()
+
+    for computer in (studio, laptop):
+        assert current_source(computer.conn) == [taller]
+        assert computer.conn.execute("SELECT title FROM parts").fetchone()[0] == "Wall bracket"
+    assert library(studio.conn) == library(laptop.conn)
+
+
 def test_a_delete_reaches_the_other_computer_and_stays_deleted(pair):
     studio, laptop, _ = pair
     shelf = db.create_project(studio.conn, "Shelf", folder=True)
