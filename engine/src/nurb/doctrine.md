@@ -52,7 +52,7 @@ bounding box and still exports, so nothing downstream catches it.
   +z, so every functional feature is grounded. A vertical extrusion or a vertical
   through hole is self-supporting. A shelf, loop, or band floated partway up with a gap
   underneath is not.
-- **A counterbore prints mouth toward the bed, and that floats its ceiling.** The shelf the screw head bears on is laid flat over the open pocket, and the smaller hole's first rim is a circle drawn on air; the `hole_ceiling` finding is this exact case, and it appears on any hole rising out of a bridged roof, not just screw pockets. Never answer it with supports inside a pocket nobody can clean: cut the hole with `counterbore(hole_dia, head_dia, head_depth, depth)`, which steps the transition through two sacrificial bridge layers, a slot bridged chord-to-chord across the pocket and the same slot turned ninety degrees across the first, so each layer spans only what the one before it laid and the whole stack prints support-free. Reach for it whenever a design wants a screw head, a nut, or any wider recess on the bed side of a hole.
+- **A counterbore prints mouth toward the bed, and that floats its ceiling.** The shelf the screw head bears on is laid flat over the open pocket, and the smaller hole's first rim is a circle drawn on air; the `hole_ceiling` finding is this exact case, and it appears on any hole rising out of a bridged roof, not just screw pockets. Never answer it with supports inside a pocket nobody can clean: cut the hole with `counterbore(hole_dia, head_dia, head_depth, depth)`, which steps the transition through two sacrificial bridge layers, a slot bridged chord-to-chord across the pocket and the same slot turned ninety degrees across the first, so each layer spans only what the one before it laid and the whole stack prints support-free. A screw head or a nut gets it through `hole(size, depth, kind="counterbore")` or `kind="nut"`, which carry the steps; reach for `counterbore` itself for any other wider recess on the bed side of a hole.
 - **Corbel rule.** Grounded does not mean a column to the bed. Support-free means no
   layer overhanging past 45 degrees. Where material would run to the plate only to
   satisfy printing, carry the feature on a 45 degree underside instead: a short vertical
@@ -76,29 +76,37 @@ bounding box and still exports, so nothing downstream catches it.
 
 ### Fasteners
 
-**A published standard is not a guess.** Measurements says never improvise a dimension, and a screw is the one place that rule gets misread: nobody has to measure an M3 cap screw, because ISO fixed its head at 5.5mm across in every box you will ever open. Take these from the table and spend the question you saved on something the table cannot answer.
+**A published standard is not a guess.** Measurements says never improvise a dimension, and a screw is the one place that rule gets misread: nobody has to measure an M3 cap screw, because ISO fixed its head at 5.5mm across in every box you will ever open. So never copy numbers out of a table for a screw: `hole(size, depth, kind)` carries them, and the question you saved goes to something no table can answer.
 
-| Thread | Clearance hole, close | medium | Cap head dia | Cap head height | Nut across flats | across corners | Nut thickness |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| M2 | 2.2 | 2.4 | 3.8 | 2.0 | 4.0 | 4.4 | 1.6 |
-| M2.5 | 2.7 | 2.9 | 4.5 | 2.5 | 5.0 | 5.5 | 2.0 |
-| M3 | 3.2 | 3.4 | 5.5 | 3.0 | 5.5 | 6.1 | 2.4 |
-| M4 | 4.3 | 4.5 | 7.0 | 4.0 | 7.0 | 7.7 | 3.2 |
-| M5 | 5.3 | 5.5 | 8.5 | 5.0 | 8.0 | 8.8 | 4.7 |
-| M6 | 6.4 | 6.6 | 10.0 | 6.0 | 10.0 | 11.1 | 5.2 |
-| M8 | 8.4 | 9.0 | 13.0 | 8.0 | 13.0 | 14.4 | 6.8 |
+`hole("M3", 12)` is a cutter to subtract, the same way up as `counterbore`: mouth at the origin, rising up +z, so it seats on a bottom face as it is, and `Pos(x, y, top) * Rot(180, 0, 0) * hole(...)` puts it in a top face. `depth` is the reach from the mouth, and a generous one is a through hole. The kinds:
 
-Clearance is ISO 273, cap head is ISO 4762 socket head, nut is ISO 4032 hex. In mm. Across corners is the one a round pocket has to clear, and it is the number people reach for the wrong column of: an M3 nut is 5.5 across the flats and will not go into a 5.5 hole.
+- `"clearance"`, the default: a plain hole the screw passes through.
+- `"counterbore"`: a socket head pocket, head plus 0.4 across and a layer deeper than the head, cut through `counterbore` so its ceiling prints without support. Put it on the bed side.
+- `"countersink"`: a 90 degree cone for a flat head screw. Put it on a top face; on the bed, its cone is a bevel on the first layer.
+- `"nut"`: a hex pocket for a nut, then the clearance hole on up. The same two bridge steps as a counterbore, so its ceiling prints too. Put it on the bed side.
+- `"insert"`: a blind pocket for a heat-set insert, `depth` deep, so make it the insert's length plus a millimetre. Usually from a top face.
 
-**Reach for the medium column.** A printed hole comes out under its modelled size, by a few tenths that vary with the machine, the material and how fast the perimeter was laid, so the close column is a fit you have to earn with a printed test rather than one you can assume. Medium already carries that much slack, which is why it is the default here and close is the exception a printed test has justified.
+Declare the size as a choice the person can change, `screw: Literal["M3", "M4"] = "M3"`, and the viewer shows it as a picker.
 
-**Give a screw head its pocket through `counterbore`, never a plain wider hole.** Head diameter plus about 0.4, head height plus a layer, and the pocket faces the bed with the shaft rising out of it: that is the shape the table above is sized for, and it is the shape `counterbore` cuts.
+| Thread | Clearance hole, close | medium | Cap head dia | Cap head height | Flat head dia | Nut across flats | across corners | Nut thickness |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| M2 | 2.2 | 2.4 | 3.8 | 2.0 | 3.8 | 4.0 | 4.4 | 1.6 |
+| M2.5 | 2.7 | 2.9 | 4.5 | 2.5 | 4.7 | 5.0 | 5.5 | 2.0 |
+| M3 | 3.2 | 3.4 | 5.5 | 3.0 | 6.72 | 5.5 | 6.1 | 2.4 |
+| M4 | 4.3 | 4.5 | 7.0 | 4.0 | 8.96 | 7.0 | 7.7 | 3.2 |
+| M5 | 5.3 | 5.5 | 8.5 | 5.0 | 11.2 | 8.0 | 8.8 | 4.7 |
+| M6 | 6.4 | 6.6 | 10.0 | 6.0 | 13.44 | 10.0 | 11.1 | 5.2 |
+| M8 | 8.4 | 9.0 | 13.0 | 8.0 | 17.92 | 13.0 | 14.4 | 6.8 |
 
-**A nut pocket is a hex prism, and `counterbore` cannot cut one.** It cuts a cylinder, so the pocket is modelled by hand: `extrude(RegularPolygon(across_corners / 2, 6), thickness + 0.2)` sized on the across-corners column, or a round pocket at across-corners plus 0.2 if the nut is free to spin. A hex takes about 0.2 of slack across the flats, and rotating the prism so a flat rather than a point faces up prints a cleaner socket. It floats its own ceiling exactly the way a screw head does and earns the same `hole_ceiling` finding, so the two sacrificial bridge layers still apply; that trick is the part of `counterbore` worth copying, and the cylinder is not.
+Clearance is ISO 273, cap head is ISO 4762 socket head, flat head is ISO 10642 (ISO 7046 below M3), nut is ISO 4032 hex. In mm. `hole` reads this same table, so read it here for the wall around a hole or the room a head needs, not to cut one. Across corners is the column people reach for wrong: an M3 nut is 5.5 across the flats and will not go into a 5.5 hole, and a hexagon drawn with its corners at 6.1 is only 5.3 across its flats, so it will not take the nut either. `hole` sizes the hexagon on the flats plus 0.2.
 
-**Heat-set inserts are the exception that proves the rule.** Their boss diameter is set by the insert a particular vendor ships and not by any standard, the same nominal thread differs by half a millimetre between brands, and the number that matters is the one on the bag in the user's drawer. Ask, or measure one, and record it with `measured()`.
+**Reach for the medium column.** A printed hole comes out under its modelled size, by a few tenths that vary with the machine, the material and how fast the perimeter was laid, so the close column is a fit you have to earn with a printed test rather than one you can assume. Medium already carries that much slack, which is why `hole` cuts it.
 
-**Never model a thread under M5.** A printed thread below that is slivers arranged in a helix: the crests print as smears, and what does print strips the first time it is torqued. The hardware above is the answer, a nut in its pocket or a heat-set insert, and even past M5 a modelled thread is a choice the card justifies, never a default.
+**A hole rising out of a pocket on the bed side floats its ceiling.** The kinds above already handle it. For a pocket no kind covers, a custom head or a washer recess, cut it with `counterbore(hole_dia, head_dia, head_depth, depth)` rather than two cylinders.
+
+**Heat-set inserts are the exception that proves the rule.** Their hole is set by the insert a particular vendor ships and not by any standard, the same nominal thread differs by half a millimetre between brands, and the number that matters is the one on the bag in the user's drawer. `hole(kind="insert")` starts from a common size; when the person has inserts on hand, ask, record the hole with `measured()`, and pass it as `insert_dia`.
+
+**Never model a thread under M5.** A printed thread below that is slivers arranged in a helix: the crests print as smears, and what does print strips the first time it is torqued. The hardware above is the answer, a nut in its pocket or a heat-set insert, and `hole` cuts both, and even past M5 a modelled thread is a choice the card justifies, never a default.
 
 **A loaded hole earns a fastener diameter of wall.** An M5 screw wants 5mm of material around its bore. Thinner, and the boss bulges as the screw seats, then splits along a layer weld, which is the one direction a boss cannot spare. The clearance columns say where the hole is; this says how much part has to be around it.
 
