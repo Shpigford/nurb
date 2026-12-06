@@ -194,12 +194,22 @@ pub struct AgentStatus {
     installed: bool,
     /// None means the check itself failed, not signed out.
     logged_in: Option<bool>,
+    /// Who is signed in (usually an email address, or a masked API key tail),
+    /// when the agent's status command or credential store exposes it.
+    account: Option<String>,
     /// Extra detail worth showing ("max plan"), when the check provides it.
     detail: Option<String>,
     note: &'static str,
     /// The vendor's installer command, for agents the app finds but the user
     /// installs. The rail hides uninstalled agents; the help modal uses this.
     install: Option<&'static str>,
+}
+
+#[derive(Default, PartialEq, Eq, Debug)]
+struct AuthCheck {
+    logged_in: Option<bool>,
+    account: Option<String>,
+    detail: Option<String>,
 }
 
 #[tauri::command]
@@ -210,24 +220,25 @@ pub async fn agent_statuses(app: tauri::AppHandle) -> Vec<AgentStatus> {
         let launcher = launcher.clone();
         tauri::async_runtime::spawn_blocking(move || {
             let installed = launcher.adapter_available(agent);
-            let (logged_in, detail) = if installed {
+            let auth = if installed {
                 match agent {
                     AgentKind::Claude => driver_auth_status(),
-                    AgentKind::Codex => (Some(auth_file(".codex").is_file()), None),
-                    AgentKind::Gemini => (Some(gemini_api_key().is_ok()), None),
+                    AgentKind::Codex => codex_auth_status(),
+                    AgentKind::Gemini => gemini_auth_status(),
                     AgentKind::Cursor => cursor_auth_status(agent),
-                    AgentKind::Grok => (Some(auth_file(".grok").is_file()), None),
+                    AgentKind::Grok => grok_auth_status(),
                     AgentKind::Antigravity => antigravity_auth_status(),
                 }
             } else {
-                (None, None)
+                AuthCheck::default()
             };
             AgentStatus {
                 id: agent.id(),
                 label: agent.label(),
                 installed,
-                logged_in,
-                detail,
+                logged_in: auth.logged_in,
+                account: auth.account,
+                detail: auth.detail,
                 note: agent.subscription_note(),
                 install: agent.install_command(),
             }
@@ -240,6 +251,7 @@ pub async fn agent_statuses(app: tauri::AppHandle) -> Vec<AgentStatus> {
             label: agent.label(),
             installed: false,
             logged_in: None,
+            account: None,
             detail: None,
             note: agent.subscription_note(),
             install: agent.install_command(),
@@ -248,31 +260,235 @@ pub async fn agent_statuses(app: tauri::AppHandle) -> Vec<AgentStatus> {
     statuses
 }
 
+fn non_empty_str(value: Option<&serde_json::Value>) -> Option<String> {
+    value
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+/// Decodes a JWT payload without verifying signatures: this only reads the
+/// local user's own display claims (such as email or plan) from their stored
+/// credential file.
+fn jwt_claims(token: &str) -> Option<serde_json::Value> {
+    use base64::Engine;
+    let payload = token.split('.').nth(1)?.trim_end_matches('=');
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload)
+        .ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// Shows just the last four characters of an API key so multiple keys can be
+/// told apart without exposing anything usable.
+fn mask_api_key(key: &str) -> Option<String> {
+    let trimmed = key.trim();
+    let chars: Vec<char> = trimmed.chars().collect();
+    if chars.len() < 8 {
+        return None;
+    }
+    let tail: String = chars[chars.len() - 4..].iter().collect();
+    Some(format!("Key …{tail}"))
+}
+
+/// Removes ANSI CSI escape sequences so colored CLI output does not bleed into
+/// parsed account names.
+fn strip_ansi(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' && chars.peek() == Some(&'[') {
+            chars.next();
+            for c in chars.by_ref() {
+                if ('@'..='~').contains(&c) {
+                    break;
+                }
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 /// The driver's own check: `claude auth status` exits 0 signed in and
 /// non-zero signed out, and prints JSON with `--json` on the versions that
-/// have it, which also carries the plan.
-fn driver_auth_status() -> (Option<bool>, Option<String>) {
+/// have it, which also carries the email and plan.
+fn driver_auth_status() -> AuthCheck {
     let Some(bin) = AgentKind::Claude.native_bin() else {
-        return (None, None);
+        return AuthCheck::default();
     };
     let Ok(output) = Command::new(bin)
         .args(["auth", "status", "--json"])
         .env("PATH", crate::env::user_path())
         .output() else {
-        return (None, None);
+        return AuthCheck::default();
     };
-    let parsed = serde_json::from_slice::<serde_json::Value>(&output.stdout).ok();
+    parse_claude_auth_status(&output.stdout, output.status.success())
+}
+
+fn parse_claude_auth_status(stdout: &[u8], success: bool) -> AuthCheck {
+    let parsed = serde_json::from_slice::<serde_json::Value>(stdout).ok();
     let logged_in = parsed
         .as_ref()
         .and_then(|json| json.get("loggedIn"))
         .and_then(|v| v.as_bool())
-        .unwrap_or(output.status.success());
+        .unwrap_or(success);
+    if !logged_in {
+        return AuthCheck {
+            logged_in: Some(false),
+            ..Default::default()
+        };
+    }
+    let account = parsed.as_ref().and_then(|json| {
+        non_empty_str(json.get("email"))
+            .or_else(|| non_empty_str(json.get("orgName")))
+            .or_else(|| {
+                (non_empty_str(json.get("authMethod")).as_deref() == Some("api_key"))
+                    .then(|| "API key".to_string())
+            })
+    });
     let detail = parsed
         .as_ref()
-        .and_then(|json| json.get("subscriptionType"))
-        .and_then(|v| v.as_str())
+        .and_then(|json| non_empty_str(json.get("subscriptionType")))
         .map(|plan| format!("{plan} plan"));
-    (Some(logged_in), detail.filter(|_| logged_in))
+    AuthCheck {
+        logged_in: Some(true),
+        account,
+        detail,
+    }
+}
+
+fn codex_auth_status() -> AuthCheck {
+    let path = auth_file(".codex");
+    if !path.is_file() {
+        return AuthCheck {
+            logged_in: Some(false),
+            ..Default::default()
+        };
+    }
+    let Ok(bytes) = std::fs::read(&path) else {
+        return AuthCheck {
+            logged_in: Some(true),
+            ..Default::default()
+        };
+    };
+    parse_codex_auth_file(&bytes)
+}
+
+fn parse_codex_auth_file(bytes: &[u8]) -> AuthCheck {
+    let Ok(json) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return AuthCheck {
+            logged_in: Some(true),
+            ..Default::default()
+        };
+    };
+    let tokens = json.get("tokens");
+    let claims = tokens
+        .and_then(|t| non_empty_str(t.get("id_token")))
+        .and_then(|token| jwt_claims(&token))
+        .or_else(|| {
+            tokens
+                .and_then(|t| non_empty_str(t.get("access_token")))
+                .and_then(|token| jwt_claims(&token))
+        });
+    let account = claims
+        .as_ref()
+        .and_then(|c| {
+            non_empty_str(c.get("email")).or_else(|| {
+                c.get("https://api.openai.com/profile")
+                    .and_then(|p| non_empty_str(p.get("email")))
+            })
+        })
+        .or_else(|| {
+            non_empty_str(json.get("OPENAI_API_KEY"))
+                .map(|key| mask_api_key(&key).unwrap_or_else(|| "API key".to_string()))
+        });
+    let detail = claims
+        .as_ref()
+        .and_then(|c| c.get("https://api.openai.com/auth"))
+        .and_then(|auth| non_empty_str(auth.get("chatgpt_plan_type")))
+        .map(|plan| format!("{plan} plan"));
+    AuthCheck {
+        logged_in: Some(true),
+        account,
+        detail,
+    }
+}
+
+fn gemini_auth_status() -> AuthCheck {
+    match gemini_api_key() {
+        Ok(key) => AuthCheck {
+            logged_in: Some(true),
+            account: mask_api_key(&key),
+            detail: None,
+        },
+        Err(_) => AuthCheck {
+            logged_in: Some(false),
+            ..Default::default()
+        },
+    }
+}
+
+fn grok_auth_status() -> AuthCheck {
+    let path = auth_file(".grok");
+    if !path.is_file() {
+        return AuthCheck {
+            logged_in: Some(false),
+            ..Default::default()
+        };
+    }
+    let Ok(bytes) = std::fs::read(&path) else {
+        return AuthCheck {
+            logged_in: Some(true),
+            ..Default::default()
+        };
+    };
+    parse_grok_auth_file(&bytes)
+}
+
+fn parse_grok_auth_file(bytes: &[u8]) -> AuthCheck {
+    let Ok(json) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return AuthCheck {
+            logged_in: Some(true),
+            ..Default::default()
+        };
+    };
+    let account = extract_email_from_auth_object(&json).or_else(|| {
+        json.as_object()?
+            .values()
+            .find_map(extract_email_from_auth_object)
+    });
+    AuthCheck {
+        logged_in: Some(true),
+        account,
+        detail: None,
+    }
+}
+
+fn extract_email_from_auth_object(value: &serde_json::Value) -> Option<String> {
+    let obj = value.as_object()?;
+    if let Some(email) = non_empty_str(obj.get("email")).filter(|s| s.contains('@')) {
+        return Some(email);
+    }
+    if let Some(email) = obj
+        .get("user")
+        .and_then(|u| non_empty_str(u.get("email")))
+        .filter(|s| s.contains('@'))
+    {
+        return Some(email);
+    }
+    for key in ["id_token", "access_token", "key"] {
+        if let Some(email) = non_empty_str(obj.get(key))
+            .and_then(|token| jwt_claims(&token))
+            .and_then(|claims| non_empty_str(claims.get("email")))
+            .filter(|s| s.contains('@'))
+        {
+            return Some(email);
+        }
+    }
+    None
 }
 
 /// Codex and Grok keep no status subcommand worth trusting, but both write
@@ -354,49 +570,78 @@ fn security_interactive_argument(value: &str) -> Result<String, String> {
     ))
 }
 
-/// `cursor-agent status` prints "Not logged in" signed out and account details
+/// `cursor-agent status` prints "Not logged in" signed out and "Logged in as <email>"
 /// signed in, with no JSON form, so the text is the signal and anything
 /// unrecognizable is honestly unknown rather than guessed.
-fn cursor_auth_status(kind: AgentKind) -> (Option<bool>, Option<String>) {
+fn cursor_auth_status(kind: AgentKind) -> AuthCheck {
     let Some(bin) = kind.native_bin() else {
-        return (None, None);
+        return AuthCheck::default();
     };
     let Ok(output) = Command::new(bin)
         .arg("status")
         .env("PATH", crate::env::user_path())
         .output() else {
-        return (None, None);
+        return AuthCheck::default();
     };
     let text = String::from_utf8_lossy(&output.stdout);
-    if text.contains("Not logged in") {
-        (Some(false), None)
-    } else if output.status.success() && !text.trim().is_empty() {
-        (Some(true), None)
+    parse_cursor_auth_status(&text, output.status.success())
+}
+
+fn parse_cursor_auth_status(stdout: &str, success: bool) -> AuthCheck {
+    let cleaned = strip_ansi(stdout);
+    if cleaned.contains("Not logged in") {
+        return AuthCheck {
+            logged_in: Some(false),
+            ..Default::default()
+        };
+    }
+    if success && !cleaned.trim().is_empty() {
+        let lower = cleaned.to_ascii_lowercase();
+        let needle = "logged in as ";
+        let account = lower.find(needle).and_then(|pos| {
+            let rest = cleaned[pos + needle.len()..].trim_start();
+            let token = rest
+                .split_whitespace()
+                .next()?
+                .trim_end_matches(['.', ',', ';', ':']);
+            (!token.is_empty()).then(|| token.to_string())
+        });
+        AuthCheck {
+            logged_in: Some(true),
+            account,
+            detail: None,
+        }
     } else {
-        (None, None)
+        AuthCheck::default()
     }
 }
 
 /// Antigravity keeps its sign-in in the Keychain and has no status command,
 /// but `agy models` exits 0 signed in and asks you to sign in otherwise.
-fn antigravity_auth_status() -> (Option<bool>, Option<String>) {
+fn antigravity_auth_status() -> AuthCheck {
     let Some(bin) = AgentKind::Antigravity.native_bin() else {
-        return (None, None);
+        return AuthCheck::default();
     };
     let Ok(output) = Command::new(bin)
         .arg("models")
         .env("PATH", crate::env::user_path())
         .stdin(Stdio::null())
         .output() else {
-        return (None, None);
+        return AuthCheck::default();
     };
     let text = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
     if output.status.success() {
-        (Some(true), None)
+        AuthCheck {
+            logged_in: Some(true),
+            ..Default::default()
+        }
     } else if text.contains("sign in") {
-        (Some(false), None)
+        AuthCheck {
+            logged_in: Some(false),
+            ..Default::default()
+        }
     } else {
-        (None, None)
+        AuthCheck::default()
     }
 }
 
@@ -657,5 +902,138 @@ mod tests {
             serde_json::from_str(include_str!("../../adapter-runtime/package-lock.json")).unwrap();
         let codex = &lock["packages"]["node_modules/@openai/codex"];
         assert!(codex["bin"]["codex"].is_string(), "no codex bin: {codex}");
+    }
+
+    fn fake_jwt(claims: serde_json::Value) -> String {
+        use base64::Engine;
+        let header = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"alg":"RS256"}"#);
+        let payload =
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims.to_string().as_bytes());
+        format!("{header}.{payload}.sig")
+    }
+
+    #[test]
+    fn claude_auth_status_surfaces_email_and_plan_only_when_signed_in() {
+        let signed_in = br#"{"loggedIn":true,"email":"maker@example.com","subscriptionType":"max"}"#;
+        assert_eq!(
+            super::parse_claude_auth_status(signed_in, true),
+            super::AuthCheck {
+                logged_in: Some(true),
+                account: Some("maker@example.com".into()),
+                detail: Some("max plan".into()),
+            }
+        );
+
+        let signed_out = br#"{"loggedIn":false,"email":"stale@example.com","subscriptionType":"pro"}"#;
+        assert_eq!(
+            super::parse_claude_auth_status(signed_out, false),
+            super::AuthCheck {
+                logged_in: Some(false),
+                account: None,
+                detail: None,
+            }
+        );
+
+        let api_key = br#"{"loggedIn":true,"authMethod":"api_key"}"#;
+        assert_eq!(
+            super::parse_claude_auth_status(api_key, true),
+            super::AuthCheck {
+                logged_in: Some(true),
+                account: Some("API key".into()),
+                detail: None,
+            }
+        );
+    }
+
+    #[test]
+    fn codex_auth_file_reads_jwt_email_and_plan_or_masked_api_key() {
+        let id_token = fake_jwt(serde_json::json!({
+            "email": "codex@example.com",
+            "https://api.openai.com/auth": { "chatgpt_plan_type": "pro" }
+        }));
+        let oauth = serde_json::json!({
+            "OPENAI_API_KEY": null,
+            "tokens": { "id_token": id_token }
+        });
+        assert_eq!(
+            super::parse_codex_auth_file(oauth.to_string().as_bytes()),
+            super::AuthCheck {
+                logged_in: Some(true),
+                account: Some("codex@example.com".into()),
+                detail: Some("pro plan".into()),
+            }
+        );
+
+        let api_key = serde_json::json!({ "OPENAI_API_KEY": "sk-proj-examplekey9876" });
+        assert_eq!(
+            super::parse_codex_auth_file(api_key.to_string().as_bytes()),
+            super::AuthCheck {
+                logged_in: Some(true),
+                account: Some("Key …9876".into()),
+                detail: None,
+            }
+        );
+    }
+
+    #[test]
+    fn cursor_auth_status_strips_ansi_and_extracts_account() {
+        assert_eq!(
+            super::parse_cursor_auth_status("\x1b[32m✓\x1b[0m Logged in as maker@example.com\n", true),
+            super::AuthCheck {
+                logged_in: Some(true),
+                account: Some("maker@example.com".into()),
+                detail: None,
+            }
+        );
+        assert_eq!(
+            super::parse_cursor_auth_status("Not logged in\n", false),
+            super::AuthCheck {
+                logged_in: Some(false),
+                account: None,
+                detail: None,
+            }
+        );
+        assert_eq!(
+            super::parse_cursor_auth_status("Authenticated\n", true),
+            super::AuthCheck {
+                logged_in: Some(true),
+                account: None,
+                detail: None,
+            }
+        );
+    }
+
+    #[test]
+    fn grok_auth_file_extracts_email_from_nested_provider_entry_or_jwt() {
+        let direct = serde_json::json!({
+            "https://accounts.x.ai/sign-in": { "email": "grok@example.com", "key": "opaque" }
+        });
+        assert_eq!(
+            super::parse_grok_auth_file(direct.to_string().as_bytes()),
+            super::AuthCheck {
+                logged_in: Some(true),
+                account: Some("grok@example.com".into()),
+                detail: None,
+            }
+        );
+
+        let jwt = fake_jwt(serde_json::json!({ "email": "oidc@example.com" }));
+        let nested_jwt = serde_json::json!({
+            "https://accounts.x.ai/sign-in": { "id_token": jwt }
+        });
+        assert_eq!(
+            super::parse_grok_auth_file(nested_jwt.to_string().as_bytes()),
+            super::AuthCheck {
+                logged_in: Some(true),
+                account: Some("oidc@example.com".into()),
+                detail: None,
+            }
+        );
+    }
+
+    #[test]
+    fn mask_api_key_keeps_only_the_tail_and_skips_short_keys() {
+        assert_eq!(super::mask_api_key("AIzaSyDummyKeyValue4x9Q"), Some("Key …4x9Q".into()));
+        assert_eq!(super::mask_api_key("short"), None);
     }
 }

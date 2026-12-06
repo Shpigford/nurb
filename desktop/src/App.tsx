@@ -62,6 +62,7 @@ type AgentStatus = {
   label: string;
   installed: boolean;
   loggedIn: boolean | null;
+  account: string | null;
   detail: string | null;
   note: string;
   install: string | null;
