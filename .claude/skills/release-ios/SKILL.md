@@ -53,6 +53,8 @@ ios/bin/testflight
 
 It archives, checks the archive, uploads, and prints the build number. It refuses an archive that points at another relay, another bundle id, or has no Satoshi, no demo or no privacy manifest. Xcode has to be signed in to the team's Apple account on this Mac, because the App Store Connect key cannot sign for distribution. If it fails, report the error and stop: do not retry an upload blind.
 
+One failure has a known fix. "Provisioning profile ... doesn't match the entitlements file's value for the com.apple.security.application-groups entitlement" means an App ID has the App Groups capability with no group in it: `-allowProvisioningUpdates` switches the capability on but never registers or assigns a group, and the App Store Connect API cannot either. In a browser signed in to developer.apple.com, register the group under Identifiers, App Groups (the identifier field already starts with `group.`), then open each App ID that carries it (`app.nurb.ios` and `app.nurb.ios.share` today), click Configure next to App Groups, tick it and save. Then run `ios/bin/testflight` again. This comes up only when a release adds an app group or a new extension.
+
 ## 4. TestFlight
 
 The internal group "Team" gets every build with no step from you. For the people who join through the public link of the group "Beta":
