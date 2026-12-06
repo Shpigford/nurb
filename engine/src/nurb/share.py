@@ -106,11 +106,15 @@ def bundle(conn, part, run, values):
     texts = [part["source"], source, *(m["source"] for m in modules), *(p["source"] for p in parts)]
     texts.extend(row["content"].decode("utf-8", errors="replace") for row in files if row["path"].endswith(".py"))
     reads = set().union(*(db.measurement_names(text) for text in texts))
-    # A scan is the person's own object: it travels only when the shared part reads it.
-    scans = set(re.findall(r"""scanned\(\s*["']([a-z][a-z0-9_]*)["']""", "\n".join(t or "" for t in texts)))
+    # A file travels only when the shared sources read it: a sibling's mesh or a scan is
+    # the person's own, and a link is public. Modules always travel, so their files do too.
+    named = "\n".join(t or "" for t in texts)
+    scans = set(re.findall(r"""scanned\(\s*["']([a-z][a-z0-9_]*)["']""", named))
     files = [
         row for row in files
-        if not row["path"].startswith("objects/") or row["path"][len("objects/") : -len(".stl")] in scans
+        if row["path"].endswith(".py")
+        or (row["path"].startswith("objects/") and row["path"][len("objects/") : -len(".stl")] in scans)
+        or row["path"] in named
     ]
     return {
         "format": FORMAT,
