@@ -12,6 +12,7 @@ import re
 import shutil
 
 from . import db
+from .platform_support import check_case_collisions, portable_component, relative_file
 
 
 def toml_string(value):
@@ -47,9 +48,7 @@ def measurements_toml(rows):
 
 
 def _project_file_path(root, relative):
-    path = pathlib.PurePosixPath(relative)
-    if path.is_absolute() or not path.parts or any(part in {"", ".", ".."} for part in path.parts):
-        raise ValueError(f"not a project file path: {relative!r}")
+    path = relative_file(relative)
     target = root.joinpath(*path.parts)
     if not target.resolve().is_relative_to(root.resolve()):
         raise ValueError(f"not a project file path: {relative!r}")
@@ -57,8 +56,17 @@ def _project_file_path(root, relative):
 
 
 def write_project_files(conn, project_id, root):
-    for row in db.project_files_of(conn, project_id):
-        target = _project_file_path(root, row["path"])
+    rows = db.project_files_of(conn, project_id)
+    targets = [_project_file_path(root, row["path"]) for row in rows]
+    names = [row["path"] for row in rows] + ["measurements.toml", "printer.toml"]
+    for row in db.parts_of(conn, project_id):
+        if row["source"] is not None:
+            prefix = "" if row["kind"] == "module" else "parts/"
+            names.append(f"{prefix}{row['name']}.py")
+            if row["kind"] == "part" and row["card_md"]:
+                names.append(f"{prefix}{row['name']}.md")
+    check_case_collisions(names)
+    for row, target in zip(rows, targets):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(row["content"])
         if row["executable"]:
@@ -107,17 +115,17 @@ def materialize(conn, project_id, into=None, revision_id=None):
         name, kind = row["name"], row["kind"]
         # The name becomes a path here, so it is checked here too.
         if kind == "part":
-            if not db.PART_NAME.match(name):
+            if not db.PART_NAME.match(name) or not portable_component(name):
                 raise ValueError(f"not a part name: {name!r}")
             (parts / f"{name}.py").write_text(row["source"], encoding="utf-8")
             if row["card_md"]:
                 (parts / f"{name}.md").write_text(row["card_md"], encoding="utf-8")
         elif kind == "module":
-            if not name.isidentifier():
+            if not name.isidentifier() or not portable_component(name):
                 raise ValueError(f"not a part name: {name!r}")
             (root / f"{name}.py").write_text(row["source"], encoding="utf-8")
         elif kind == db.PARTS_MODULE_KIND:
-            if not name.isidentifier() or not name.startswith("_"):
+            if not name.isidentifier() or not name.startswith("_") or not portable_component(name):
                 raise ValueError(f"not a parts module name: {name!r}")
             (parts / f"{name}.py").write_text(row["source"], encoding="utf-8")
         else:

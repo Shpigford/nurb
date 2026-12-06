@@ -56,17 +56,13 @@ def state_of(home):
         return None
 
 
-def alive(pid):
-    try:
-        os.kill(pid, 0)
-        return True
-    except OSError:
-        return False
-
-
 def kill_serve(home):
+    from nurb.serve import _state_alive
+
     state = state_of(home)
-    if state and alive(state["pid"]):
+    # Windows os.kill(pid, 0) terminates the process. A pid-matching loopback
+    # health response also avoids acting on an unrelated reused pid after a crash.
+    if state and _state_alive(state):
         with contextlib.suppress(OSError):
             os.kill(state["pid"], 9)
 
@@ -144,7 +140,8 @@ def test_a_home_keeps_its_token_and_port_across_serves(home):
     assert (third["port"], third["token"]) == (moved, first["token"])
     saved = json.loads((home / "connect.json").read_text(encoding="utf-8"))
     assert saved == {"token": first["token"], "port": moved}
-    assert stat.S_IMODE((home / "connect.json").stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows file access follows ACLs, not POSIX mode bits.
+        assert stat.S_IMODE((home / "connect.json").stat().st_mode) == 0o600
 
 
 def test_checkout_writes_the_project_out_as_a_folder(home, tmp_path):

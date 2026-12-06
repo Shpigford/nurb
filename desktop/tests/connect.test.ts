@@ -38,3 +38,20 @@ test("masking keeps six characters of the token", () => {
   assert.equal(maskToken("abc123XYZ"), "abc123••••••••");
   assert.ok(!maskToken("abc123XYZ").includes("XYZ"));
 });
+
+test("Windows connection commands use PowerShell paths and UTF-8 without a BOM", () => {
+  const c = connectCommands(info, "windows");
+  assert.ok(c.codexCli.includes("Join-Path $env:USERPROFILE '.codex'"));
+  assert.ok(c.codexCli.includes("New-Item -ItemType Directory -Force"));
+  assert.ok(c.codexCli.includes("[Text.UTF8Encoding]::new($false)"));
+  assert.ok(c.codexCli.includes("[mcp_servers.nurb]"));
+  assert.ok(c.codexCli.includes(c.mcpUrl));
+  assert.ok(!c.codexCli.includes("printf"));
+  assert.ok(c.claudeCode.includes("--header 'Authorization: Bearer abc123XYZ'"));
+});
+
+test("Windows connection commands keep quoted values inside their arguments", () => {
+  const c = connectCommands({ port: 7373, token: "a'$(Get-Item secret)" }, "windows");
+  assert.ok(c.claudeCode.includes("'Authorization: Bearer a''$(Get-Item secret)'"));
+  assert.ok(c.codexCli.includes("Bearer a''$(Get-Item secret)"));
+});

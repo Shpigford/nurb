@@ -589,6 +589,27 @@ async fn a_refused_file_goes_back_with_its_message() {
 }
 
 #[tokio::test]
+async fn attachment_history_keeps_names_without_either_platforms_private_paths() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(Message {
+        files: vec![
+            r"C:\Users\Ada\Pictures\hook ü.png".into(),
+            r"\\server\designs\bin.step".into(),
+            "/Users/Ada/Pictures/bracket.png".into(),
+            "loose.3mf".into(),
+        ],
+        ..said("these references", "claude")
+    });
+    let asked = fake.next().await;
+    let posts = fake.posts.lock().unwrap();
+    assert_eq!(posts[0].1["files"], json!(["hook ü.png", "bin.step", "bracket.png", "loose.3mf"]));
+    drop(posts);
+    asked.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+}
+
+#[tokio::test]
 async fn a_fresh_conversation_forgets_the_agent_and_waits_for_the_turn() {
     let (fake, turns) = bench();
     let project = turns.project("p1");

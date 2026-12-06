@@ -55,16 +55,17 @@ def _import_hint(exc):
         "nurb (build123d), numpy, PIL (Pillow), trimesh, the Python standard library, "
         "and this project's own shared modules"
     )
+    isolation = "sandboxed" if sandbox.capabilities()["kind"] == "seatbelt" else "separate"
     if isinstance(exc, ModuleNotFoundError):
         return (
-            f"nurb builds parts in its own sandboxed Python {version} with no package installer; "
+            f"nurb builds parts in its own {isolation} Python {version} with no package installer; "
             f"only {available} are available. Rewrite this part without external third-party packages."
         )
     if isinstance(exc, ImportError):
         detail = str(exc).lower()
         if any(marker in detail for marker in _BINARY_IMPORT_MARKERS):
             return (
-                f"nurb builds parts in its own sandboxed Python {version} and cannot load compiled "
+                f"nurb builds parts in its own {isolation} Python {version} and cannot load compiled "
                 f"extensions built for another Python version; only {available} are available. "
                 "Rewrite this part without external third-party packages."
             )
@@ -603,7 +604,8 @@ OPS = {"build": _build_in_process, "export": _export_in_process, "plate": _plate
 def _worker_main(connection, walls=None):
     """Keep OCCT warm while containing user exits, hangs and kernel crashes.
 
-    Walled in before the first part runs: a part can come from anyone's share link.
+    On macOS, Seatbelt is applied before the first part runs. Other platforms report
+    their process-only isolation through the serve's health response.
     """
     refused = None
     if walls is not None:
@@ -667,8 +669,8 @@ class _EngineWorker:
         process.join()
 
     def run(self, request, timeout):
-        # The worker never opens the library: written out here, the project is all it
-        # can see, and nothing a part does inside the walls reaches the database.
+        # The parent materializes the project so the worker does not need a database
+        # connection. OS restrictions on part code are reported by sandbox.capabilities.
         revision_id = request.pop("revision_id", None)
         if request.get("database_path") is not None:
             try:

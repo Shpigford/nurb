@@ -1,3 +1,4 @@
+import { desktopPlatform, systemVersion } from "./platform";
 import { useState, type ReactNode } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -66,7 +67,7 @@ export default function About({
     `app ${appVersion}`,
     `CAD engine ${nurbVersion}`,
     occtVersion ? `OCCT ${occtVersion}` : null,
-    `macOS ${osVersion} (${arch})`,
+    `${systemVersion(osVersion)} (${arch})`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -83,7 +84,7 @@ export default function About({
     `Version ${appVersion}`,
     `Engine ${nurbVersion}`,
     occtVersion ? `Kernel OCCT ${occtVersion}` : null,
-    `macOS ${osVersion}`,
+    systemVersion(osVersion),
     arch,
   ]
     .filter(Boolean)
@@ -106,6 +107,7 @@ export default function About({
             </Button>
           ) : null}
         </div>
+        {desktopPlatform === "windows" ? <p className="text-[13.5px] leading-[18px] text-muted">Windows builds currently use manual installer updates.</p> : null}
         <p className="text-[13.5px] leading-[18px] text-muted">
           © 2026 Ordinary Systems LLC. nurb is source-available under FSL-1.1-MIT; each release becomes MIT two years on.
         </p>

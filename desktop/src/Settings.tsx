@@ -1,4 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { applicationFolder as folderOf, isMac } from "./platform";
+import ExecutionPermissions from "./ExecutionPermissions";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -70,12 +72,12 @@ export type AboutInfo = {
 };
 
 type Props = {
-  // The agents installed on this Mac, so signing in lives with the rest of the
+  // The agents installed on this computer, so signing in lives with the rest of the
   // setup rather than beside the parts.
   agents: SettingsAgent[];
   agentStatusState: "loading" | "ready" | "error";
   signingIn: string | null;
-  // The local endpoint an assistant on this Mac connects to, once it is up.
+  // The local endpoint an assistant on this computer connects to, once it is up.
   serve: { url: string; port: number; token: string } | null;
   // Versions for the panel strip and the About section. Null until the shell has them.
   about: AboutInfo | null;
@@ -91,15 +93,6 @@ type Props = {
   onMoreAgents: () => void;
   onClose: () => void;
 };
-
-// The slicer's path is a path; the person recognises the folder it sits in. For a Mac
-// app that is the folder holding the .app, not the bundle's own MacOS folder.
-function folderOf(path: string): string {
-  const parts = path.split("/").filter(Boolean);
-  const app = parts.findIndex((part) => part.endsWith(".app"));
-  const at = app > 0 ? app - 1 : parts.length - 2;
-  return at >= 0 ? parts[at] : path;
-}
 
 // A section title and the line under it, the pair every block on this screen opens with.
 function SectionHead({ title, note }: { title: string; note?: string }) {
@@ -244,7 +237,7 @@ export default function Settings({
         <FloatingHeader
           cells={
             <>
-              <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />
+              {isMac && <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />}
               <HeaderDivider />
               <HeaderCell>
                 <Lockup />
@@ -542,13 +535,14 @@ export default function Settings({
 
               {section === "general" ? (
                 <section className="flex flex-col gap-3.5 px-7 py-5.5">
-                  <SectionHead title="General" note="How nurb behaves on this Mac." />
+                  <SectionHead title="General" note="How nurb behaves on this computer." />
+                  <ExecutionPermissions />
                   <div className="flex flex-col gap-2.5 border-y border-line-soft py-2.5">
                     <div className="flex items-center justify-between gap-6 border-b border-line-soft pb-2.5">
                       <div className="flex min-w-0 flex-col gap-0.5">
                         <span className="font-mono text-[11px] text-ink">Appearance</span>
                         <span className="text-[13.5px] leading-[18px] text-muted">
-                          System matches your Mac's light or dark setting.
+                          System matches your computer's light or dark setting.
                         </span>
                       </div>
                       <SegmentedControl

@@ -1,3 +1,5 @@
+import { systemVersion } from "./platform";
+import ExecutionPermissions from "./ExecutionPermissions";
 import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -54,7 +56,7 @@ export default function Setup({ onDone }: { onDone: () => void }) {
     }
   };
 
-  // Opens a bug report with the error, app version, macOS version, and
+  // Opens a bug report with the error, app version, operating-system version, and
   // architecture already filled in, so a failed setup never sends anyone
   // hunting through logs.
   const report = async () => {
@@ -71,7 +73,7 @@ export default function Setup({ onDone }: { onDone: () => void }) {
         `app ${about.appVersion}`,
         `CAD engine ${about.nurbVersion}`,
         about.occtVersion ? `OCCT ${about.occtVersion}` : null,
-        `macOS ${about.osVersion} (${about.arch})`,
+        `${systemVersion(about.osVersion)} (${about.arch})`,
       ]
         .filter(Boolean)
         .join("\n");
@@ -109,7 +111,8 @@ export default function Setup({ onDone }: { onDone: () => void }) {
         <div className="flex flex-col p-7">
           <img src={brand.markSmall} alt="" aria-hidden="true" className="size-10 shrink-0" />
           <h1 className="font-display mt-5 text-[22px] leading-7 tracking-[-0.02em] text-ink">Setting up your workshop</h1>
-          <p className="mt-2 text-[14px] leading-[22px] text-ink-soft">Takes a minute the first time. Your parts stay on this Mac.</p>
+          <p className="mt-2 text-[14px] leading-[22px] text-ink-soft">Takes a minute the first time. Your parts stay on this computer.</p>
+          <div className="mt-3"><ExecutionPermissions /></div>
           <TaskSteps
             className="mt-6"
             label="Setup progress"

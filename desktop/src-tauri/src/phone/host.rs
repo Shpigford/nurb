@@ -34,7 +34,7 @@ pub trait Desk: Send + Sync {
     /// The part's 3MF, the same file this computer's own window saves.
     fn export(&self, part: &str, values: Value) -> Later<Result<Vec<u8>, Trouble>>;
     /// Puts a file where downloads go, and opens it in this app.
-    fn open(&self, name: String, file: Vec<u8>, app: &'static str) -> Later<Result<(), Trouble>>;
+    fn open(&self, name: String, file: Vec<u8>, app: String) -> Later<Result<(), Trouble>>;
     /// The conversation of a project, which this computer's own window shares.
     fn project(&self, id: &str) -> Arc<Project>;
     /// The projects with a turn running.
@@ -741,7 +741,7 @@ impl Phones {
     }
 
     /// The slicer this part's printer opens in. A Prusa's is not a Bambu's.
-    async fn slicer(&self, project: &str) -> Option<(&'static str, &'static str)> {
+    async fn slicer(&self, project: &str) -> Option<(String, &'static str)> {
         let read = self.json(format!("/api/projects/{project}")).await.ok()?;
         let printer = read["printer"]["name"].as_str().filter(|name| name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'));
         let path = printer.map_or("/api/printers".into(), |name| format!("/api/printers?printer={name}"));

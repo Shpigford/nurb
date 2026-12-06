@@ -97,7 +97,7 @@ impl Desk for FakeDesk {
         self.posts.lock().unwrap().push((format!("export {part}"), values));
         Box::pin(async { Ok(vec![7; CHUNK + 1]) })
     }
-    fn open(&self, name: String, file: Vec<u8>, app: &'static str) -> Later<Result<(), Trouble>> {
+    fn open(&self, name: String, file: Vec<u8>, app: String) -> Later<Result<(), Trouble>> {
         self.posts.lock().unwrap().push((format!("open {name} in {app}"), json!(file.len())));
         Box::pin(async { Ok(()) })
     }

@@ -1,0 +1,91 @@
+name: windows
+
+on:
+  push:
+    paths:
+      - "desktop/**"
+      - "engine/**"
+      - "packages/**"
+      - "package*.json"
+      - ".github/workflows/windows.yml"
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "engine/**"
+      - "packages/**"
+      - "package*.json"
+      - ".github/workflows/windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      NURB_BUILD_TARGET: x86_64-pc-windows-msvc
+      NURB_REQUIRE_FONTS: "1"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.1"
+          enable-cache: true
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - run: npm ci
+      - name: Check staging and UI
+        shell: pwsh
+        run: |
+          npm run test:build --workspace desktop
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run typecheck --workspace packages/ui
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run build --workspace packages/ui
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run typecheck --workspace packages/workbench
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run build --workspace packages/workbench
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run typecheck --workspace desktop
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm test --workspace desktop
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Install the locked Windows Python environment
+        working-directory: engine
+        run: uv sync --locked --dev --python 3.13
+      - name: Test native Windows file locks, worker, serving and exports
+        working-directory: engine
+        run: uv run --no-sync pytest -q tests/test_platform_support.py tests/test_desktop_portability.py tests/test_serve.py::test_second_serve_prints_first_url tests/test_serve.py::test_a_home_keeps_its_token_and_port_across_serves tests/test_serve.py::test_health_names_the_running_version
+      - name: Stage the locked engine and verified uv sidecar
+        run: npm run stage --workspace desktop
+      - name: Test the native Rust desktop core
+        working-directory: desktop/src-tauri
+        run: cargo test --locked --target x86_64-pc-windows-msvc
+      - name: Test an isolated Windows Credential Manager entry
+        working-directory: desktop/src-tauri
+        run: cargo test --locked --target x86_64-pc-windows-msvc credentials::tests::windows_credentials_round_trip_and_delete -- --ignored --exact
+      - name: Build Windows installer
+        working-directory: desktop
+        run: npm run tauri -- build --target x86_64-pc-windows-msvc --config src-tauri/tauri.windows.conf.json --bundles nsis
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: nurb-windows-x64
+          path: desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          if-no-files-found: error

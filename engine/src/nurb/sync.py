@@ -85,6 +85,12 @@ def _machine():
     """The hardware's own id, or None where there is none to read. Not uuid.getnode():
     on a Mac it can answer 02:00:00:00:00:00, the same on every one."""
     try:
+        if sys.platform == "win32":
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography", 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+                value, _ = winreg.QueryValueEx(key, "MachineGuid")
+                return str(value).strip() or None
         if sys.platform == "darwin":
             out = subprocess.run(
                 ["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], capture_output=True, encoding="utf-8", timeout=5

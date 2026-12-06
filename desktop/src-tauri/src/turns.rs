@@ -815,7 +815,7 @@ impl Project {
             let names: Vec<_> = message
                 .files
                 .iter()
-                .map(|path| path.rsplit('/').next().unwrap_or(path).to_string())
+                .map(|path| path.rsplit(['/', '\\']).next().unwrap_or(path).to_string())
                 .collect();
             let thumbnails = self.host.thumbnails(message.files.clone()).await;
             body["files"] = json!(names);

@@ -119,7 +119,7 @@ function permissionVariant(kind: string): "accent" | "outline" | "ghost" {
   return "ghost";
 }
 
-// The first conversation on this Mac gets examples instead of an instruction: the
+// The first conversation on this computer gets examples instead of an instruction: the
 // hard part of a first part is believing it can be asked for in plain words.
 const PRIMED_KEY = "nurb-composer-primed";
 const FIRST_RUN_PLACEHOLDERS = [
@@ -482,7 +482,7 @@ function Chat({
     return () => clearInterval(timer);
   }, [busy]);
   // The model and effort this conversation runs on. Empty before the agent has
-  // ever reported its lists, which is only ever the first chat on this Mac.
+  // ever reported its lists, which is only ever the first chat on this computer.
   const [config, setConfig] = useState<ConfigRow[]>([]);
   const session = status?.session ?? null;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -1357,7 +1357,7 @@ function Chat({
         {[troubleNote, note].map((text) => text && <p key={text} className="text-chat text-muted">{text}</p>)}
         {signInNeeded && (
           <div className="flex flex-col items-start gap-2 rounded-[6px] bg-raised p-3">
-            <p className="text-chat text-muted">{label} isn't signed in on this Mac.</p>
+            <p className="text-chat text-muted">{label} isn't signed in on this computer.</p>
             <Button variant="accent" disabled={signingIn} onClick={signIn}>
               {signingIn ? "signing in…" : "sign in"}
             </Button>

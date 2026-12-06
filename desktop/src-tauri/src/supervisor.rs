@@ -4,7 +4,6 @@
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStderr, ExitStatus, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
@@ -281,10 +280,7 @@ impl Supervisor {
             // The serve keeps its own <home>/serve.log; letting it share the
             // app's stderr means a `tauri dev` run sees it without tailing.
             .stdout(Stdio::inherit())
-            .stderr(Stdio::piped())
-            // Its own process group, so killing it takes the whole uv ->
-            // python tree rather than orphaning the server.
-            .process_group(0);
+            .stderr(Stdio::piped());
         if let Some(home) = &self.home {
             std::fs::create_dir_all(home)
                 .map_err(|e| format!("could not create {}: {e}", home.display()))?;
@@ -354,18 +350,27 @@ impl Supervisor {
     }
 
     pub fn shutdown(&self) {
-        let child = {
+        let (child, _info) = {
             let mut state = self.state.lock().unwrap();
             state.shutting_down = true;
-            let child = match std::mem::replace(&mut state.phase, Phase::Idle) {
-                Phase::Starting(child) => child,
-                Phase::Running(running) => running.child,
-                Phase::Idle => None,
+            let owned = match std::mem::replace(&mut state.phase, Phase::Idle) {
+                Phase::Starting(child) => (child, None),
+                Phase::Running(running) => (running.child, Some(running.info)),
+                Phase::Idle => (None, None),
             };
             self.changed.notify_all();
-            child
+            owned
         };
         if let Some(child) = child {
+            // TerminateProcess cannot run Python's lifespan cleanup. Finish
+            // the owned engine's snapshot first, with a deadline even if the
+            // sync folder or server stops responding. Adopted engines stay up.
+            #[cfg(windows)]
+            if let Some(info) = _info {
+                if let Err(error) = crate::engine_shutdown::push(info.port, &info.token, Duration::from_secs(5)) {
+                    eprintln!("[shutdown] could not finish syncing: {error}");
+                }
+            }
             kill_tree(&child);
         }
     }
@@ -445,14 +450,13 @@ fn home_override(_data: PathBuf) -> Option<PathBuf> {
 
 /// Where the serve keeps serve.json, mirroring the engine's own rule.
 fn default_home() -> PathBuf {
-    if let Some(home) = std::env::var_os("NURB_HOME") {
+    if let Some(home) = std::env::var_os("NURB_HOME").filter(|value| !value.is_empty()) {
         return PathBuf::from(home);
     }
     let config = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config")
-        });
+        .unwrap_or_else(|| crate::env::home_dir().unwrap_or_default().join(".config"));
     config.join("nurb")
 }
 
@@ -507,13 +511,17 @@ fn stale_orphan(info: &ServeInfo, version: &str) -> bool {
     reported != Some(version) && parent_pid(info.pid) == Some(1)
 }
 
+#[cfg(unix)]
 fn parent_pid(pid: u32) -> Option<u32> {
-    let out = std::process::Command::new("/bin/ps")
+    let out = crate::process::command("/bin/ps")
         .args(["-o", "ppid=", "-p", &pid.to_string()])
         .output()
         .ok()?;
     String::from_utf8(out.stdout).ok()?.trim().parse().ok()
 }
+
+#[cfg(windows)]
+fn parent_pid(_pid: u32) -> Option<u32> { None }
 
 /// Waits for the exit, not just a closed port, because the file lock is what a
 /// replacement needs and it goes with the process. If this somehow fails, the
@@ -523,16 +531,12 @@ fn stop_serve(pid: u32) {
     let gone_within = |tries: u32| {
         (0..tries).any(|_| {
             thread::sleep(Duration::from_millis(100));
-            unsafe { libc::kill(pid, 0) != 0 }
+            !crate::process::alive(pid)
         })
     };
-    unsafe {
-        libc::kill(pid, libc::SIGTERM);
-    }
+    crate::process::signal_pid(pid, crate::process::TERM);
     if !gone_within(20) {
-        unsafe {
-            libc::kill(pid, libc::SIGKILL);
-        }
+        crate::process::signal_pid(pid, crate::process::KILL);
         gone_within(20);
     }
 }
@@ -625,9 +629,7 @@ fn kill_tree(child: &ManagedChild) {
         return;
     }
     let pgid = state.process.id() as i32;
-    unsafe {
-        libc::killpg(pgid, libc::SIGTERM);
-    }
+    crate::process::signal_tree(pgid, crate::process::TERM);
     for _ in 0..20 {
         if matches!(state.process.try_wait(), Ok(Some(_))) {
             state.stopped = true;
@@ -635,14 +637,12 @@ fn kill_tree(child: &ManagedChild) {
         }
         thread::sleep(Duration::from_millis(100));
     }
-    unsafe {
-        libc::killpg(pgid, libc::SIGKILL);
-    }
+    crate::process::signal_tree(pgid, crate::process::KILL);
     let _ = state.process.wait();
     state.stopped = true;
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::process::Command;
@@ -760,14 +760,14 @@ server.serve_forever()
         .unwrap();
         let line = "python3 serve.py >/dev/null 2>&1 </dev/null";
         if orphan {
-            let status = Command::new("sh")
+            let status = crate::process::command("sh")
                 .args(["-c", &format!("{line} &")])
                 .current_dir(&dir)
                 .status()
                 .unwrap();
             assert!(status.success());
         } else {
-            let child = Command::new("sh")
+            let child = crate::process::command("sh")
                 .args(["-c", &format!("exec {line}")])
                 .current_dir(&dir)
                 .spawn()
@@ -798,7 +798,7 @@ server.serve_forever()
     }
 
     fn running(pid: u32) -> bool {
-        unsafe { libc::kill(pid as i32, 0) == 0 }
+        crate::process::alive(pid as i32)
     }
 
     // Only a leftover from a dead app on the wrong version is replaced. A serve
@@ -826,9 +826,7 @@ server.serve_forever()
                 stale,
                 "{version:?} orphan={orphan}"
             );
-            unsafe {
-                libc::kill(pid as i32, libc::SIGKILL);
-            }
+            crate::process::signal_pid(pid as i32, crate::process::KILL);
         }
     }
 
@@ -855,10 +853,9 @@ server.serve_forever()
 
         // Our child is running, but another process answers on its port.
         let (other, port) = fake_serve(None, false, false);
-        let process = Command::new("sh")
+        let process = crate::process::command("sh")
             .args(["-c", "sleep 60"])
             .stdin(Stdio::null())
-            .process_group(0)
             .spawn()
             .unwrap();
         let pid = process.id();
@@ -886,10 +883,9 @@ server.serve_forever()
         // allows, as a serve on a loaded machine does (NURB-DESKTOP-3).
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
-        let process = Command::new("sh")
+        let process = crate::process::command("sh")
             .args(["-c", "sleep 60"])
             .stdin(Stdio::null())
-            .process_group(0)
             .spawn()
             .unwrap();
         let pid = process.id();
@@ -931,10 +927,9 @@ server.serve_forever()
     }
 
     fn managed(script: &str) -> Arc<ManagedChild> {
-        let process = Command::new("sh")
+        let process = crate::process::command("sh")
             .args(["-c", script])
             .stdin(Stdio::null())
-            .process_group(0)
             .spawn()
             .unwrap();
         Arc::new(ManagedChild {
@@ -965,12 +960,11 @@ server.serve_forever()
 
     #[test]
     fn shutdown_kills_a_serve_that_is_still_starting() {
-        let process = Command::new("sh")
+        let process = crate::process::command("sh")
             .args(["-c", "sleep 60"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .process_group(0)
             .spawn()
             .unwrap();
         let child = Arc::new(ManagedChild {

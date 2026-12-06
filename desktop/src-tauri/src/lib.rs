@@ -3,10 +3,17 @@ mod agents;
 mod background;
 mod claude;
 mod crash;
+#[cfg(windows)]
+mod credentials;
 mod env;
+#[cfg(any(windows, test))]
+mod engine_shutdown;
+#[cfg(windows)]
+mod images;
 mod naming;
 mod phone;
 mod prefs;
+mod process;
 mod provision;
 mod sessions;
 mod supervisor;
@@ -18,11 +25,22 @@ use std::path::PathBuf;
 use supervisor::{ServeInfo, Supervisor};
 use tauri::{AppHandle, Manager, RunEvent, State};
 
+pub use process::managed_child;
+
+#[tauri::command]
+fn platform_info() -> serde_json::Value {
+    serde_json::json!({
+        "os": std::env::consts::OS,
+        "agentSandbox": if cfg!(target_os = "macos") { "seatbelt" } else { "provider-permissions" },
+        "workerSandbox": if cfg!(target_os = "macos") { "seatbelt" } else { "none" },
+    })
+}
+
 /// The app data directory, after the debug-only override. Commands that own
 /// a directory on disk read it from here rather than resolving it again.
 struct AppData(PathBuf);
 
-/// Share links (`nurb://open/<id>`) macOS handed the app, until the page takes them.
+/// Share links (`nurb://open/<id>`) handed to the app, until the page takes them.
 /// A link that launches the app arrives before the page or the engine is up, so it
 /// waits here rather than riding an event nobody is listening for yet.
 #[derive(Default)]
@@ -258,7 +276,7 @@ fn test_hook(app: AppHandle) {
 /// where a person finds them. Each one is forwarded to the webview, which owns
 /// the screens, as `menu:<action>`.
 fn install_menu(app: &AppHandle) -> tauri::Result<()> {
-    use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, HELP_SUBMENU_ID};
+    use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID};
     let menu = Menu::default(app)?;
     let item = |id: &str, text: &str, key: &str| MenuItem::with_id(app, id, text, true, Some(key));
     let submenus: Vec<_> = menu.items()?.iter().filter_map(|i| i.as_submenu().cloned()).collect();
@@ -275,6 +293,7 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
         }
     }
     if let Some(appmenu) = submenus.first() {
+        #[cfg(target_os = "macos")]
         appmenu.insert_items(
             &[
                 &MenuItem::with_id(app, "app:check-updates", "Check for Updates…", true, None::<&str>)?,
@@ -283,6 +302,11 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
             ],
             1,
         )?;
+        #[cfg(not(target_os = "macos"))]
+        appmenu.append_items(&[
+            &PredefinedMenuItem::separator(app)?,
+            &item("shortcut:settings", "Settings…", "CmdOrCtrl+,")?,
+        ])?;
     }
     if let Some(file) = named("File") {
         file.insert_items(
@@ -303,16 +327,28 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
             &item("shortcut:find", "Find Parts", "CmdOrCtrl+F")?,
         ])?;
     }
-    if let Some(view) = named("View") {
-        view.insert_items(
-            &[
-                &item("shortcut:library", "Back to Library", "CmdOrCtrl+[")?,
-                &item("shortcut:previous-tab", "Show Previous Tab", "CmdOrCtrl+Shift+[")?,
-                &item("shortcut:next-tab", "Show Next Tab", "CmdOrCtrl+Shift+]")?,
-                &PredefinedMenuItem::separator(app)?,
-            ],
-            0,
-        )?;
+    let view = match named("View") {
+        Some(view) => view,
+        None => {
+            // Tauri's Windows default menu has no View submenu. Creating it
+            // also registers the navigation accelerators on this platform.
+            let view = Submenu::new(app, "View", true)?;
+            let before_help = menu.items()?.iter().position(|entry| entry.id().as_ref() == HELP_SUBMENU_ID)
+                .unwrap_or(submenus.len());
+            menu.insert(&view, before_help)?;
+            view
+        }
+    };
+    view.insert_items(
+        &[
+            &item("shortcut:library", "Back to Library", "CmdOrCtrl+[")?,
+            &item("shortcut:previous-tab", "Show Previous Tab", "CmdOrCtrl+Shift+[")?,
+            &item("shortcut:next-tab", "Show Next Tab", "CmdOrCtrl+Shift+]")?,
+        ],
+        0,
+    )?;
+    if view.items()?.len() > 3 {
+        view.insert(&PredefinedMenuItem::separator(app)?, 3)?;
     }
     if let Some(help) = menu.get(HELP_SUBMENU_ID).and_then(|i| i.as_submenu().cloned()) {
         help.append_items(&[
@@ -351,7 +387,14 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Windows hands a custom URL to a new process. Forward it to the window
+    // that already owns the library, including when it is hidden in the tray.
+    #[cfg(windows)]
+    let builder = builder
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| background::show(app)))
+        .plugin(tauri_plugin_deep_link::init());
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -409,6 +452,17 @@ pub fn run() {
             app.manage(background::Background::default());
             phone::start(app.handle(), &dir);
             install_menu(app.handle())?;
+            #[cfg(windows)]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                let handle = app.handle().clone();
+                app.deep_link().on_open_url(move |event| {
+                    opened_links(&handle, event.urls().iter().map(ToString::to_string).collect());
+                });
+                if let Some(urls) = app.deep_link().get_current()? {
+                    opened_links(app.handle(), urls.iter().map(ToString::to_string).collect());
+                }
+            }
             #[cfg(debug_assertions)]
             test_hook(app.handle().clone());
             Ok(())
@@ -419,8 +473,10 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            platform_info,
             serve_info,
             serve_log,
+            phone::open_in_slicer,
             project_dir,
             take_v1_folders,
             take_open_links,

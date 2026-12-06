@@ -27,12 +27,7 @@ BUILD123D_SHEET = """# build123d reference
 algebra mode. Use only names listed here or above. Never assume a signature: a wrong
 guess costs a build. Everything is millimetres, +Z is up, the bed is Z=0.
 
-Runtime environment: parts build inside nurb's own sandboxed Python with no network, no
-subprocesses, and no package installer. Only `nurb` (build123d), `numpy`, `PIL` (Pillow),
-`trimesh`, and the Python standard library are available, plus the project's own shared
-modules. Never install or import external third-party packages (such as shapely or
-manifold3d) or rely on another Python environment or shell scripts: the part will fail
-to build in nurb and cannot be continued by another agent.
+Runtime environment: parts build inside nurb's own Python worker with no package installer. macOS Seatbelt blocks network access, subprocesses and writes outside the build folder. Windows has process isolation for crashes and timeouts, but part code still has the Windows account's filesystem and network permissions. Part code must only compute geometry and must not access the network, start programs or read unrelated files. Only `nurb` (build123d), `numpy`, `PIL` (Pillow), `trimesh`, and the Python standard library are available, plus the project's own shared modules. Never install or import external third-party packages (such as shapely or manifold3d) or rely on another Python environment or shell scripts: the part will fail to build in nurb and cannot be continued by another agent.
 
 Solids (centred on the origin unless align says otherwise):
   Box(length, width, height, align=Align.CENTER)    length is X, width is Y, height is Z

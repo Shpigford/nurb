@@ -9,7 +9,6 @@
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -34,17 +33,27 @@ const HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
 const NPM_CI_ARGS: &[&str] = &["ci", "--include=optional", "--no-fund", "--no-audit"];
 static PROBE_ID: AtomicU64 = AtomicU64::new(0);
 
-/// Published SHASUMS256 entries for the pinned Node tarballs.
-const NODE_SHA256: &[(&str, &str)] = &[
-    (
-        "aarch64",
-        "3f1cf157479c1480352083105e13faf9d008ede98e7e157746b6df940d197b94",
-    ),
-    (
-        "x86_64",
-        "d35e95230f46f6f0751df497c56622c6735e05d5e1fb1630996a005b9d328fe4",
-    ),
-];
+/// Published SHASUMS256 entries for the pinned Node archives.
+fn node_release(os: &str, arch: &str) -> Result<(&'static str, &'static str), String> {
+    match (os, arch) {
+        ("macos", "aarch64") => Ok(("darwin-arm64.tar.xz", "3f1cf157479c1480352083105e13faf9d008ede98e7e157746b6df940d197b94")),
+        ("macos", "x86_64") => Ok(("darwin-x64.tar.xz", "d35e95230f46f6f0751df497c56622c6735e05d5e1fb1630996a005b9d328fe4")),
+        ("windows", "x86_64") => Ok(("win-x64.zip", "57f71ab3652e797d84acddc79c81cc9ff1c6ddb2a1974cdb83f00fee9bff4c73")),
+        ("windows", "aarch64") => Ok(("win-arm64.zip", "8502f4a50b458d4cc38ed8f2001556c2cd239d464920f74017926ccb1e1c157f")),
+        _ => Err(format!("unsupported chat runtime: {os} {arch}")),
+    }
+}
+
+fn system_tool(name: &str) -> PathBuf {
+    if cfg!(windows) {
+        // App launches inherit SystemRoot from Windows, even when PATH has
+        // been changed by a terminal or another development tool.
+        PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
+            .join("System32").join(format!("{name}.exe"))
+    } else {
+        PathBuf::from("/usr/bin").join(name)
+    }
+}
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
@@ -87,9 +96,7 @@ impl Provisioner {
     pub fn shutdown(&self) {
         self.shutting_down.store(true, Ordering::SeqCst);
         if let Some(pgid) = *self.pgid.lock().unwrap() {
-            unsafe {
-                libc::killpg(pgid, libc::SIGTERM);
-            }
+            crate::process::signal_tree(pgid, crate::process::TERM);
         }
     }
 }
@@ -156,8 +163,9 @@ fn write_stamp(paths: &Paths, stamp: &Stamp) -> Result<(), String> {
 }
 
 fn venv_runs(paths: &Paths, code: &str) -> bool {
-    Command::new(paths.venv_python())
+    crate::process::command(paths.venv_python())
         .args(["-c", code])
+        .env("PYTHONUTF8", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -221,7 +229,7 @@ fn chat_runtime_ok(paths: &Paths) -> bool {
 /// Says which component failed and why, so a broken install surfaces as an
 /// actionable message on the setup screen instead of a dead end (issue #157).
 fn chat_runtime_check(paths: &Paths) -> Result<(), String> {
-    let mut node = Command::new(paths.node_bin());
+    let mut node = crate::process::command(paths.node_bin());
     node.arg("--version");
     probe_version(node, paths.data(), NODE_VERSION, HEALTH_TIMEOUT)
         .map_err(|why| format!("the chat runtime check failed: {why}"))?;
@@ -235,7 +243,7 @@ fn chat_runtime_check(paths: &Paths) -> Result<(), String> {
         if !script.is_file() {
             return Err(format!("the {} adapter is missing", kind.label()));
         }
-        let mut adapter = Command::new(paths.node_bin());
+        let mut adapter = crate::process::command(paths.node_bin());
         adapter.arg(script).arg("--version");
         let version = adapter_pin.rsplit_once('@').unwrap().1;
         probe_version(adapter, paths.data(), version, HEALTH_TIMEOUT)
@@ -245,8 +253,14 @@ fn chat_runtime_check(paths: &Paths) -> Result<(), String> {
     // Adapter --version never loads the native CLI supplied as an optional npm
     // package. Exercise that platform-specific binary so a skipped package
     // cannot be stamped healthy and surface later as a misleading auth error.
-    let mut codex = Command::new(paths.node_bin());
-    codex.arg(paths.codex_cli()).arg("--version");
+    let mut codex = if cfg!(windows) {
+        crate::process::command(paths.codex_cli())
+    } else {
+        let mut command = crate::process::command(paths.node_bin());
+        command.arg(paths.codex_cli());
+        command
+    };
+    codex.arg("--version");
     probe_output(codex, paths.data(), HEALTH_TIMEOUT)
         .map_err(|why| format!("the Codex CLI check failed: {why}"))?;
     Ok(())
@@ -302,7 +316,7 @@ fn probe_output(
         .stdin(Stdio::null())
         .stdout(Stdio::from(output))
         .stderr(Stdio::from(errors))
-        .process_group(0);
+        ;
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(e) => {
@@ -322,9 +336,7 @@ fn probe_output(
                 std::thread::sleep(Duration::from_millis(25));
             }
             Ok(None) | Err(_) => {
-                unsafe {
-                    libc::killpg(pgid, libc::SIGKILL);
-                }
+                crate::process::signal_tree(pgid, crate::process::KILL);
                 let _ = child.wait();
                 break Err(None);
             }
@@ -420,14 +432,20 @@ pub fn about_info(app: tauri::AppHandle) -> Result<AboutInfo, String> {
     let occt_version = std::fs::read_to_string(dir.join("requirements.lock"))
         .ok()
         .and_then(|lock| occt_version(&lock));
-    let os_version = std::process::Command::new("sw_vers")
-        .arg("-productVersion")
-        .output()
-        .ok()
+    let mut version_command = if cfg!(windows) {
+        let mut command = crate::process::command(system_tool("cmd"));
+        command.args(["/D", "/C", "ver"]);
+        command
+    } else {
+        let mut command = crate::process::command("sw_vers");
+        command.arg("-productVersion");
+        command
+    };
+    let os_version = version_command.output().ok()
         .filter(|out| out.status.success())
         .and_then(|out| String::from_utf8(out.stdout).ok())
         .map(|v| v.trim().to_string())
-        .unwrap_or_else(|| "unknown".into());
+        .unwrap_or_else(|| std::env::consts::OS.into());
     Ok(AboutInfo {
         app_version,
         nurb_version,
@@ -523,7 +541,7 @@ fn run(
 /// uv, contained: managed Python installs, the cache, and all discovery kept
 /// inside app data (cwd included, so uv never finds a stray pyproject).
 fn uv(paths: &Paths) -> Result<Command, String> {
-    let mut command = Command::new(uv_sidecar()?);
+    let mut command = crate::process::command(uv_sidecar()?);
     command
         .env("UV_PYTHON_INSTALL_DIR", paths.python_dir())
         .env("UV_CACHE_DIR", paths.uv_cache())
@@ -533,6 +551,7 @@ fn uv(paths: &Paths) -> Result<Command, String> {
         // or congested connection, mid-download of ~500 MB (#503).
         .env("UV_HTTP_TIMEOUT", "120")
         .env("UV_HTTP_RETRIES", "5")
+        .env("PYTHONUTF8", "1")
         .current_dir(paths.data());
     Ok(command)
 }
@@ -604,7 +623,7 @@ fn install_nurb(
     run_step(provisioner, channel, wheel, "the nurb install")?;
 
     stage(channel, "warmup");
-    let mut warmup = Command::new(paths.venv_python());
+    let mut warmup = crate::process::command(paths.venv_python());
     // The first OCCT import is the slow one; do it here, never on the first
     // project open.
     // `nurb.serve` is what the engine runs, so it is what this proves.
@@ -623,14 +642,10 @@ fn provision_chat(
     channel: &Channel<ProvisionEvent>,
 ) -> Result<(), String> {
     stage(channel, "chat");
-    let (arch, sha) = NODE_SHA256
-        .iter()
-        .find(|(arch, _)| *arch == std::env::consts::ARCH)
-        .ok_or_else(|| format!("unsupported architecture: {}", std::env::consts::ARCH))?;
-    let arch = if *arch == "aarch64" { "arm64" } else { "x64" };
-    let tarball_name = format!("node-{NODE_VERSION}-darwin-{arch}.tar.xz");
+    let (platform, sha) = node_release(std::env::consts::OS, std::env::consts::ARCH)?;
+    let tarball_name = format!("node-{NODE_VERSION}-{platform}");
     let tarball = paths.data().join(&tarball_name);
-    let mut download = Command::new("/usr/bin/curl");
+    let mut download = crate::process::command(system_tool("curl"));
     download
         .args(["-fSL", "--retry", "3", "-o"])
         .arg(&tarball)
@@ -640,7 +655,7 @@ fn provision_chat(
     run_step(provisioner, channel, download, "the chat runtime download")?;
     let bytes =
         std::fs::read(&tarball).map_err(|e| format!("could not read {tarball_name}: {e}"))?;
-    if format!("{:x}", Sha256::digest(&bytes)) != *sha {
+    if format!("{:x}", Sha256::digest(&bytes)) != sha {
         let _ = std::fs::remove_file(&tarball);
         return Err("the chat runtime download did not match its checksum".into());
     }
@@ -649,9 +664,9 @@ fn provision_chat(
             .map_err(|e| format!("could not clear the old runtime: {e}"))?;
     }
     std::fs::create_dir_all(paths.node_dir()).map_err(|e| e.to_string())?;
-    let mut extract = Command::new("/usr/bin/tar");
+    let mut extract = crate::process::command(system_tool("tar"));
     extract
-        .arg("-xJf")
+        .arg("-xf")
         .arg(&tarball)
         .arg("-C")
         .arg(paths.node_dir())
@@ -673,11 +688,11 @@ fn provision_chat(
     )
     .map_err(|e| format!("could not stage the agent lock: {e}"))?;
 
-    let mut install = Command::new(paths.node_bin());
+    let mut install = crate::process::command(paths.node_bin());
     install
         .arg(paths.npm_cli())
         // A user's npm config may omit optional dependencies, but both agent
-        // SDKs ship their macOS binaries as platform-specific optionals.
+        // SDKs ship native binaries as platform-specific optionals.
         .args(NPM_CI_ARGS)
         .arg("--cache")
         .arg(paths.adapters().join("npm-cache"))
@@ -709,7 +724,7 @@ fn run_step(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .process_group(0);
+        ;
     let mut child = command
         .spawn()
         .map_err(|e| format!("could not start {what}: {e}"))?;
@@ -718,9 +733,7 @@ fn run_step(
     // A shutdown can land between the check above and the spawn; now that the
     // pgid is published, re-check so that window cannot leak the child.
     if provisioner.shutting_down.load(Ordering::SeqCst) {
-        unsafe {
-            libc::killpg(pgid, libc::SIGTERM);
-        }
+        crate::process::signal_tree(pgid, crate::process::TERM);
     }
     let tail = Arc::new(Mutex::new(VecDeque::<String>::new()));
     let readers = [
@@ -802,7 +815,54 @@ fn stream_lines(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn windows_health_probes_report_wrong_versions_and_exit_failures() {
+        let dir = std::env::temp_dir().join(format!("nurb health ü {}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let probe = |script: &str, expected: &str| {
+            let mut command = crate::process::command(system_tool("cmd"));
+            command.args(["/D", "/C", script]);
+            probe_version(command, &dir, expected, Duration::from_secs(10))
+        };
+        assert!(probe("echo adapter 1.2.3", "1.2.3").is_ok());
+        assert_eq!(probe("echo adapter 9.9.9", "1.2.3").unwrap_err(), "it reported 9.9.9 instead of 1.2.3");
+        let failed = probe("echo no such device & exit /b 3", "1.2.3").unwrap_err();
+        assert!(failed.contains("status 3") && failed.contains("no such device"), "{failed}");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "probe left temporary files");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn windows_health_probes_terminate_a_hung_command() {
+        let dir = std::env::temp_dir().join(format!("nurb health {}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut command = crate::process::command(system_tool("cmd"));
+        command.args(["/D", "/C", "ping -n 30 127.0.0.1 > nul"]);
+        let started = Instant::now();
+        assert!(probe_version(command, &dir, "1.2.3", Duration::from_millis(250)).unwrap_err().contains("did not finish"));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "probe left temporary files");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn windows_runtime_uses_the_pinned_zip_and_platform_optional_packages() {
+        for (arch, archive) in [("x86_64", "win-x64.zip"), ("aarch64", "win-arm64.zip")] {
+            let (name, checksum) = node_release("windows", arch).unwrap();
+            assert_eq!(name, archive);
+            assert_eq!(checksum.len(), 64);
+            assert!(checksum.chars().all(|letter| letter.is_ascii_hexdigit()));
+        }
+        assert!(node_release("windows", "x86").is_err());
+        assert!(NPM_CI_ARGS.contains(&"--include=optional"));
+    }
+}
+
+#[cfg(all(test, unix))]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
@@ -881,16 +941,16 @@ mod tests {
     #[test]
     fn health_probe_requires_the_expected_version_and_cannot_hang() {
         let dir = std::env::temp_dir();
-        let mut good = Command::new("/bin/sh");
+        let mut good = crate::process::command("/bin/sh");
         good.args(["-c", "printf 'adapter 1.2.3\\n'"]);
         assert!(probe_version(good, &dir, "1.2.3", Duration::from_secs(1)).is_ok());
 
-        let mut wrong = Command::new("/bin/sh");
+        let mut wrong = crate::process::command("/bin/sh");
         wrong.args(["-c", "printf '9.9.9\\n'"]);
         let mismatch = probe_version(wrong, &dir, "1.2.3", Duration::from_secs(1));
         assert_eq!(mismatch.unwrap_err(), "it reported 9.9.9 instead of 1.2.3");
 
-        let mut failing = Command::new("/bin/sh");
+        let mut failing = crate::process::command("/bin/sh");
         failing.args(["-c", "echo 'no such device'; exit 3"]);
         let failed = probe_version(failing, &dir, "1.2.3", Duration::from_secs(1));
         assert_eq!(
@@ -898,7 +958,7 @@ mod tests {
             "it exited with status 3 saying \"no such device\""
         );
 
-        let mut loud = Command::new("/bin/sh");
+        let mut loud = crate::process::command("/bin/sh");
         loud.args([
             "-c",
             "printf 'dyld: Library not loaded\\nReferenced from: claude\\nReason: image not found\\n' >&2; exit 134",
@@ -909,7 +969,7 @@ mod tests {
             "it exited with status 134 saying \"dyld: Library not loaded / Referenced from: claude / Reason: image not found\""
         );
 
-        let mut hung = Command::new("/bin/sh");
+        let mut hung = crate::process::command("/bin/sh");
         hung.args(["-c", "sleep 5"]);
         let timed_out = probe_version(hung, &dir, "1.2.3", Duration::from_millis(50));
         assert_eq!(timed_out.unwrap_err(), "it did not finish within 0s");
@@ -1029,7 +1089,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
     z.writestr(info + "/RECORD", "")
 "#
         );
-        let status = Command::new("python3")
+        let status = crate::process::command("python3")
             .args(["-c", &script])
             .arg(&wheel)
             .status()
@@ -1039,7 +1099,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
     }
 
     fn venv_output(paths: &Paths, code: &str) -> String {
-        let out = Command::new(paths.venv_python())
+        let out = crate::process::command(paths.venv_python())
             .args(["-c", code])
             .output()
             .unwrap();

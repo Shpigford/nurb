@@ -17,6 +17,8 @@ import sqlite3
 import threading
 import uuid
 
+from .platform_support import portable_component
+
 # What a part may be called. It becomes a filename and a Python module name, so the
 # rule is the intersection of both, and it is re-checked wherever a name meets a path.
 PART_NAME = re.compile(r"^[a-z][a-z0-9_]*\Z")
@@ -649,7 +651,7 @@ def _carry_meshes(conn, was, project_id, source, everything):
 
 def _check_name(name, kind):
     ok = PART_NAME.match(name) if kind == "part" else str(name).isidentifier()
-    if not ok:
+    if not ok or not portable_component(name):
         raise ValueError(f"not a part name: {name!r}")
 
 
@@ -980,7 +982,7 @@ def rename_part(conn, part_id, name, title=None):
     the name is its file's name, so when it changes the transcript's turns follow it, and
     the function that carries @part takes the name in a new revision, so the source an
     agent reads agrees with the part it opened."""
-    if not PART_NAME.match(name or ""):
+    if not PART_NAME.match(name or "") or not portable_component(name):
         raise ValueError(f"{name or 'that'} can't be a part name: start with a letter, then use letters, numbers and underscores")
     with transaction(conn):
         part = conn.execute("SELECT project_id, name, kind FROM parts WHERE id = ?", (part_id,)).fetchone()

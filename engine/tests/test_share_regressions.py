@@ -138,14 +138,19 @@ def test_bad_supporting_files_leave_no_partial_copy(library, files):
     assert conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == before
 
 
-@pytest.mark.parametrize("path", ["printer.toml", "measurements.toml", "helper.py", "parts/other.py", "parts/slab.md"])
+@pytest.mark.parametrize("path", [
+    "printer.toml", "measurements.toml", "helper.py", "parts/other.py", "parts/slab.md",
+    "PRINTER.toml", "Measurements.TOML", "helper.PY", "PARTS/other.PY", "Parts/slab.MD",
+])
 def test_a_shared_link_cannot_plant_a_file_the_store_models(library, path):
     # import_folder keeps these in the project row and the parts, never as files, so a
     # link carrying one was made by hand: a planted printer.toml would drive every check
     # while the panel shows no printer.
     conn, _ = library
+    before = conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
     with pytest.raises(share.ShareError):
         share.land(conn, {"format": 1, "name": "slab", "source": "", "files": [{"path": path, "content": "eA=="}]})
+    assert conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == before
 
 
 def test_nothing_from_a_link_comes_out_executable(library, tmp_path):

@@ -16,8 +16,9 @@ engine/src/nurb/workbench/
 .DS_Store
 .context/
 .design/
-# Satoshi's license bars it from a public repository; packages/ui/scripts/fetch-satoshi.sh fetches it.
+# Satoshi's license bars it from a public repository; packages/ui/scripts/fetch-satoshi.mjs fetches it.
 packages/ui/fonts/Satoshi-Variable.ttf
+packages/ui/fonts/Satoshi-Variable.ttf.*
 
 # Written by .claude/scripts/session-setup.sh
 .claude/session-setup.log

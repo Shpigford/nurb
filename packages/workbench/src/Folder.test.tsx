@@ -216,11 +216,11 @@ describe("the print plate", () => {
     await waitFor(() => expect(reads).toBe(2))
   })
 
-  it("hands the whole set to a slicer that arranges it, hanging pieces and all", async () => {
+  it.each(["/Applications/BambuStudio.app", "C:\\Program Files\\Bambu Studio\\bambu-studio.exe"])("hands the whole set to the installed slicer at %s", async (path) => {
     const asked: string[] = []
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       if (url.startsWith("/api/printers")) {
-        return new Response(JSON.stringify({ printers: [], catalogue: [], slicers: [], opener: { name: "BambuStudio", path: "/Applications/BambuStudio.app" } }))
+        return new Response(JSON.stringify({ printers: [], catalogue: [], slicers: [], opener: { name: "BambuStudio", path } }))
       }
       if (url === "/api/projects/p1/plate/export") {
         asked.push(String(init?.body))
