@@ -10,9 +10,9 @@ from . import __version__
 
 DOCTRINE = pathlib.Path(__file__).with_name("doctrine.md")
 
-# Both sections describe work this contract has no tool for, so they would read as
-# instructions the model cannot follow.
-DROPPED = ("Cards", "Assemblies")
+# Cards describe work this contract has no tool for, so they would read as instructions
+# the model cannot follow. Assemblies stay: they are written with write_part_source.
+DROPPED = ("Cards",)
 
 PREAMBLE = (
     "The doctrine below is binding, not advice; call get_project before you write part "
