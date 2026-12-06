@@ -895,7 +895,10 @@ def export_part(conn, args, base_url, lent):
 
     def work():
         name, fmt, data, note = exporter(row["id"], args.get("format", "3mf"), values)
-        return _ok(_export_answer([(_save_export(folder, f"{name}.{fmt}", data), note)]))
+        path = _save_export(folder, f"{name}.{fmt}", data)
+        if fmt == "gif":  # a picture to post carries no print settings to report
+            return _ok({"files": [{"path": str(path)}]})
+        return _ok(_export_answer([(path, note)]))
 
     return Later(work)
 
