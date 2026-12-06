@@ -1517,7 +1517,7 @@
  {
   "name": "add_object",
   "title": "Bring in a scan of the object",
-  "description": "Keep a mesh file (STL, OBJ, PLY, GLB or 3MF) with the project as an object: the real thing a part is made for, like the drill a holder holds or the handlebar a clamp grips. It is stored in mm with its base on the bed, so a part reads it with scanned(\"name\"). In the app a scan the person attaches to the chat is already kept this way and the turn says its name; call this only for a file the person names by path. A file that names no unit is read as metres when it is under 10 units across, and the result says when that was a guess.",
+  "description": "Keep a mesh file (STL, OBJ, PLY, GLB or 3MF) or a STEP model (.step, .stp) with the project as an object: the real thing a part is made for, like the drill a holder holds or the handlebar a clamp grips. It is stored in mm with its base on the bed, so a part reads it with scanned(\"name\"). In the app a scan the person attaches to the chat is already kept this way and the turn says its name; call this only for a file the person names by path. A file that names no unit is read as metres when it is under 10 units across, and the result says when that was a guess. A STEP model carries its own unit and is kept exact as well, so measure_object reads its holes and faces from the model itself (the result says exact).",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -1532,7 +1532,7 @@
     },
     "path": {
      "type": "string",
-     "description": "The mesh file's path on this computer."
+     "description": "The mesh or STEP file's path on this computer."
     },
     "name": {
      "type": "string",
@@ -1563,7 +1563,7 @@
  {
   "name": "measure_object",
   "title": "Measure a spot on the object",
-  "description": "Say what one spot on a scanned object is: flat, with the way it faces, or round, with its diameter, its axis and whether it is a hole. Use it on the point the person taps on the object (\"This spot on the object: x, y, z mm\") before modelling a clamp, a bracket or a mount against that spot. A tap is in the part's coordinates, where the part shows the object, so pass that part_name; in the part source the same read is .fit(near=...) on the object as the part placed it. rms_mm is how far the scan sits from the fitted shape: a few tenths is a clean read, more means the spot is not one simple shape.",
+  "description": "Say what one spot on a scanned object is: flat, with the way it faces, or round, with its diameter, its axis and whether it is a hole. Use it on the point the person taps on the object (\"This spot on the object: x, y, z mm\") before modelling a clamp, a bracket or a mount against that spot. A tap is in the part's coordinates, where the part shows the object, so pass that part_name; in the part source the same read is .fit(near=...) on the object as the part placed it. rms_mm is how far the scan sits from the fitted shape: a few tenths is a clean read, more means the spot is not one simple shape. On an object that came as a STEP model, a flat or round face is read exactly from the model (exact is true, rms_mm 0).",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

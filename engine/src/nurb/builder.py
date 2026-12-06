@@ -227,7 +227,7 @@ def _build(path, overrides, draft):
     return shape, params, elapsed
 
 
-def _triangulate(shape, tolerance, up=(0, 0, 1)):
+def _triangulate(shape, tolerance, up=(0, 0, 1), angular=0.1):
     """Vertices and triangles, read straight out of OCCT.
 
     This is what `Shape.tessellate` does, and it exists because of one line in it.
@@ -245,7 +245,7 @@ def _triangulate(shape, tolerance, up=(0, 0, 1)):
     from OCP.TopAbs import TopAbs_Orientation
     from OCP.TopLoc import TopLoc_Location
 
-    shape.mesh(tolerance)
+    shape.mesh(tolerance, angular)
     up = Vector(*up).normalized()
     # Flat ceilings above the bed get tinted, the way a slicer previews bridges: these
     # are the surfaces the printer lays on air, and they are otherwise invisible in a
@@ -342,7 +342,7 @@ def face_triangles(face):
     return out
 
 
-def to_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
+def to_mesh(shape, tolerance=0.1, up=(0, 0, 1), angular=0.1):
     """Tessellate to a triangle mesh.
 
     process=False matters: OCCT already splits vertices at face boundaries, which
@@ -355,7 +355,7 @@ def to_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     # A mesh part is triangles already: the viewer, the plate and the ghost read it as is.
     if isinstance(shape, Mesh):
         return shaded(shape)
-    points, faces, colors = _triangulate(shape, tolerance, up)
+    points, faces, colors = _triangulate(shape, tolerance, up, angular)
     faces = np.array(faces, dtype=np.int64).reshape(-1, 3)
     if len(faces):
         # OCCT emits the same triangles on every platform but starts a triple at a

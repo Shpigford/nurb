@@ -403,7 +403,8 @@ def set_label(conn, args, base_url):
 OBJECTS_NOTE = (
     "Scans of the real things these parts are made for, in mm, sitting on the bed. Read one in a "
     'part with `scanned("name")` and show it with show_with; read_guide covers outline, envelope '
-    "and fit. When the person taps the object, measure_object says what that spot is."
+    "and fit. When the person taps the object, measure_object says what that spot is. One marked "
+    "exact came as a STEP model, and its holes and faces measure exactly."
 )
 
 
@@ -432,7 +433,12 @@ def measure_object(conn, args, base_url):
     if row is None:
         have = ", ".join(o["name"] for o in objects.listed(conn, project["id"])) or "none"
         raise Refused(f"no object called {args['object']} in this project. It has: {have}")
-    scan = objects.Scan(args["object"], objects._mesh_from_bytes(bytes(row["content"])))
+    exact = db.project_file(conn, project["id"], objects.exact_path_for(args["object"]))
+    scan = objects.Scan(
+        args["object"],
+        objects._mesh_from_bytes(bytes(row["content"])),
+        exact=(lambda: objects._step_from_bytes(exact["content"])) if exact else None,
+    )
     if args.get("part_name"):
         # The person tapped the object where the part shows it, which may be moved.
         part = _part(conn, project["id"], args["part_name"])
@@ -452,6 +458,7 @@ def measure_object(conn, args, base_url):
         "center": [round(float(v), 2) for v in fitted.center],
         "direction": [round(float(v), 3) for v in fitted.direction],
         "rms_mm": round(fitted.rms, 3),
+        "exact": fitted.exact,
         "said": str(fitted),
     }
     if fitted.kind == "round":

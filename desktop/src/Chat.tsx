@@ -1189,7 +1189,7 @@ function Chat({
             dropping ? "border-accent bg-accent-wash" : "border-line bg-ground",
           )}
         >
-          <DropHint active={dropping} label="Drop the photo or scan here" />
+          <DropHint active={dropping} label="Drop the photo, scan or STEP file here" />
           {queued.length > 0 && (
             <ol className="flex flex-col gap-1.5 border-b border-line pb-2" aria-label="queued messages">
               {queued.map((entry, at) => (

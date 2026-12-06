@@ -372,7 +372,7 @@ describe("the stage keys", () => {
 
 describe("a new part's stage", () => {
   const draft = project("p2", "New part", [{ ...part("draft", "/glb/p2/draft.glb"), source: null, build: null }], [])
-  const hint = /Attach a 3D scan of it with \+ in the chat/
+  const hint = /Attach a 3D scan of it, or the STEP file from its maker, with \+ in the chat/
 
   it("says a scan of the object can be attached in the chat", () => {
     render(<PartView project={draft} partName="draft" onPointAt={vi.fn()} />)

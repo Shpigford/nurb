@@ -801,8 +801,9 @@ fn attachment_block(path: &std::path::Path) -> Result<ContentBlock, String> {
     )))
 }
 
-/// What the serve reads as a mesh: 3MF by its own reader, the rest through trimesh.
-const MESHES: [&str; 6] = ["3mf", "stl", "obj", "ply", "glb", "off"];
+/// What the serve reads as a mesh: 3MF by its own reader, STEP as the exact model it
+/// is and drawn as triangles, the rest through trimesh.
+const MESHES: [&str; 8] = ["3mf", "stl", "obj", "ply", "glb", "off", "step", "stp"];
 
 pub(crate) fn is_mesh(path: &std::path::Path) -> bool {
     !path.is_dir() && attachment_extension(path).is_some_and(|e| MESHES.contains(&e.as_str()))
