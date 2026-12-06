@@ -18,17 +18,18 @@ enum Inbox {
         return (0..<count).map { "\(stamp)-\($0)" }
     }
 
-    static func put(_ picture: Data, as name: String) throws {
-        try picture.write(to: place(name), options: .completeFileProtectionUntilFirstUserAuthentication)
+    /// `folder` is the shared one, except in tests, which run where no build was signed for it.
+    static func put(_ picture: Data, as name: String, in folder: URL? = folder) throws {
+        try picture.write(to: place(name, in: folder), options: .completeFileProtectionUntilFirstUserAuthentication)
     }
 
     /// Copied rather than read, because a share extension has little memory and a photo can
     /// be tens of megabytes.
-    static func put(copying file: URL, as name: String) throws {
-        try FileManager.default.copyItem(at: file, to: place(name))
+    static func put(copying file: URL, as name: String, in folder: URL? = folder) throws {
+        try FileManager.default.copyItem(at: file, to: place(name, in: folder))
     }
 
-    private static func place(_ name: String) throws -> URL {
+    private static func place(_ name: String, in folder: URL?) throws -> URL {
         guard let folder else { throw CocoaError(.fileNoSuchFile) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder.appending(path: name)
@@ -36,7 +37,7 @@ enum Inbox {
 
     /// Everything waiting, oldest first, and the folder empty after. The folder is moved aside
     /// first, so two readers at once never both get the same pictures.
-    static func take() -> [Data] {
+    static func take(from folder: URL? = folder) -> [Data] {
         guard let folder else { return [] }
         let taken = FileManager.default.temporaryDirectory.appending(path: "Inbox-\(UUID().uuidString)", directoryHint: .isDirectory)
         guard (try? FileManager.default.moveItem(at: folder, to: taken)) != nil else { return [] }
