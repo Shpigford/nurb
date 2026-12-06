@@ -630,7 +630,11 @@ def _carry_meshes(conn, was, project_id, source, everything):
         " AND (path LIKE 'meshes/%' OR path LIKE 'objects/%')", (was,)
     ).fetchall()
     # A scan is read by name, scanned("phone"), not by its path.
-    scans = {f"objects/{name}.stl" for name in re.findall(r"""scanned\(\s*["']([a-z][a-z0-9_]*)["']""", source or "")}
+    scans = {
+        f"objects/{name}{kind}"
+        for name in re.findall(r"""scanned\(\s*["']([a-z][a-z0-9_]*)["']""", source or "")
+        for kind in (".stl", ".step")
+    }
     for row in rows:
         if not everything and row["path"] not in (source or "") and row["path"] not in scans:
             continue
@@ -1209,6 +1213,11 @@ def set_project_file(conn, project_id, path, content):
             " ON CONFLICT (project_id, path) DO UPDATE SET content = excluded.content",
             (new_id(), project_id, path, content),
         )
+
+
+def delete_project_file(conn, project_id, path):
+    with transaction(conn):
+        conn.execute("DELETE FROM project_files WHERE project_id = ? AND path = ?", (project_id, path))
 
 
 def project_file(conn, project_id, path):

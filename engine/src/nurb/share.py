@@ -113,7 +113,9 @@ def bundle(conn, part, run, values):
     files = [
         row for row in files
         if row["path"].endswith(".py")
-        or (row["path"].startswith("objects/") and row["path"][len("objects/") : -len(".stl")] in scans)
+        # Only the triangles: they are all a part needs to build, and a maker's model
+        # can be bigger than a link may carry. Its fits read from them instead.
+        or row["path"] in {f"objects/{name}.stl" for name in scans}
         or row["path"] in named
     ]
     return {

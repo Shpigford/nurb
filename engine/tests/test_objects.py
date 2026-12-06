@@ -353,3 +353,119 @@ def test_sharing_a_part_carries_only_the_scans_it_reads(conn, tmp_path):
     run = db.latest_ok_run(conn, row["id"])
     paths = [f["path"] for f in share.bundle(conn, row, run, {})["files"]]
     assert "objects/drill.stl" in paths and "objects/saw.stl" not in paths
+
+
+def board_step(path):
+    """A board with four 2.75 mm mounting holes and a block on top, off the origin like a maker's file."""
+    from build123d import Cylinder, export_step
+
+    board = Box(85, 56, 1.6)
+    for x in (-29, 29):
+        for y in (-24.5, 24.5):
+            board -= Pos(x, y, 0) * Cylinder(1.375, 2)
+    board += Pos(30, 0, 5.8) * Box(15, 15, 10)
+    export_step(Pos(100, 50, 20) * board, path)
+    return path
+
+
+CASE = '''from nurb import *
+
+
+@part
+def case(wall=2.0):
+    board = Pos(0, 0, wall) * scanned("board")
+    hole = board.fit(near=(-27.625, -24.5, wall + 0.8))
+    tray = Box(95, 66, 8, align=(Align.CENTER, Align.CENTER, Align.MIN)) - Pos(0, 0, wall) * Box(89, 60, 8, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    post = Pos(hole.center.X, hole.center.Y, 0) * Cylinder(hole.radius - 0.1, wall + 1.6, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    return show_with(tray + post, board)
+'''
+
+
+def test_a_step_model_comes_in_exact_and_measures_its_holes_exactly(conn, tmp_path):
+    project_id = db.create_project(conn, "pi case")
+    added = payload(call(conn, "add_object", {"project_id": project_id, "path": str(board_step(tmp_path / "Board.step"))}))
+    assert added["name"] == "board" and added["size_mm"] == [85.0, 56.0, 11.6]
+    assert added["exact"] is True and added["unit_guessed"] is False
+    assert "STEP model" in added["note"]
+    # Kept twice, the same way round: triangles for the viewer and the checks, the model for fits.
+    stl = db.project_file(conn, project_id, "objects/board.stl")
+    step = db.project_file(conn, project_id, "objects/board.step")
+    assert stl and step
+    exact = objects._step_from_bytes(step["content"]).bounding_box()
+    assert (exact.min.Z, exact.min.X, exact.max.X) == pytest.approx((0, -42.5, 42.5), abs=1e-6)
+
+    project = payload(call(conn, "get_project", {"project_id": project_id}))
+    assert project["objects"][0]["exact"] is True
+
+    hole = payload(call(conn, "measure_object", {"project_id": project_id, "object": "board", "point": [-27.6, -24.5, 0.8]}))
+    assert hole["exact"] is True and hole["kind"] == "round" and hole["inside"] is True
+    assert hole["diameter_mm"] == 2.75 and hole["rms_mm"] == 0
+    assert hole["center"][:2] == [-29.0, -24.5] and abs(hole["direction"][2]) == 1
+    far = call(conn, "measure_object", {"project_id": project_id, "object": "board", "point": [0, 0, 80]})
+    assert far.is_error and "too little surface" in far.content[0].text
+    top = payload(call(conn, "measure_object", {"project_id": project_id, "object": "board", "point": [0, 0, 1.7]}))
+    assert top["kind"] == "flat" and top["direction"] == [0, 0, 1] and top["center"][2] == 1.6
+
+
+def test_a_part_reads_a_step_object_exactly_where_it_placed_it(conn, tmp_path):
+    project_id = db.create_project(conn, "pi case")
+    payload(call(conn, "add_object", {"project_id": project_id, "path": str(board_step(tmp_path / "board.stp"))}))
+    built = payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "case", "source": CASE}))
+    assert built["status"] == "ok", built
+    # The post fills the hole 0.1 mm under its radius, so it never cuts into the board.
+    assert not [f for f in built.get("findings", []) if f["rule"] == "object"], built["findings"]
+    # A tap where the part shows it, 2 mm up, reads the hole there.
+    tapped = payload(
+        call(conn, "measure_object", {"project_id": project_id, "object": "board", "point": [29.0, 25.8, 2.8], "part_name": "case"})
+    )
+    assert tapped["exact"] and tapped["diameter_mm"] == 2.75 and tapped["center"][:2] == [29.0, 24.5]
+
+
+def test_a_moved_step_object_fits_in_the_frame_it_was_moved_to(tmp_path):
+    name, mesh, _ = objects.read(board_step(tmp_path / "board.step"))
+    board = Pos(10, 0, 5) * Rot(90, 0, 0) * Scan(name, mesh, exact=mesh.metadata["brep"])
+    spot = board.matrix @ np.array([-27.625, -24.5, 0.8, 1])
+    found = board.fit(spot[:3])
+    assert found.exact and found.kind == "round" and found.radius == pytest.approx(1.375)
+    center = board.matrix @ np.array([-29, -24.5, 0.8, 1])
+    assert np.allclose([found.center.X, found.center.Y, found.center.Z], center[:3], atol=1e-6)
+    assert abs(found.direction.Y) == pytest.approx(1)
+
+
+def test_a_scan_brought_in_over_a_step_object_drops_the_exact_model(conn, tmp_path):
+    project_id = db.create_project(conn, "pi case")
+    payload(call(conn, "add_object", {"project_id": project_id, "path": str(board_step(tmp_path / "board.step"))}))
+    scanned = tmp_path / "board.stl"
+    drill().export(scanned)
+    added = payload(call(conn, "add_object", {"project_id": project_id, "path": str(scanned)}))
+    assert "exact" not in added
+    assert db.project_file(conn, project_id, "objects/board.step") is None
+
+
+def test_a_step_file_that_fails_or_holds_no_solids_says_why(conn, tmp_path):
+    from build123d import Rectangle, export_step
+
+    project_id = db.create_project(conn, "pi case")
+    broken = tmp_path / "broken.step"
+    broken.write_text("ISO-10303-21;\nnot really\n")
+    refused = call(conn, "add_object", {"project_id": project_id, "path": str(broken)})
+    assert refused.is_error and "could not be read as a STEP model" in refused.content[0].text
+    flat = tmp_path / "surface.step"
+    export_step(Rectangle(10, 10), flat)
+    refused = call(conn, "add_object", {"project_id": project_id, "path": str(flat)})
+    assert refused.is_error and "has no solids" in refused.content[0].text
+
+
+def test_moving_a_part_carries_its_step_object_and_sharing_leaves_it(conn, tmp_path):
+    from nurb import share
+
+    project_id = db.create_project(conn, "pi case")
+    payload(call(conn, "add_object", {"project_id": project_id, "path": str(board_step(tmp_path / "board.step"))}))
+    payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "case", "source": CASE}))
+    row = next(r for r in db.parts_of(conn, project_id) if r["name"] == "case")
+    paths = [f["path"] for f in share.bundle(conn, row, db.latest_ok_run(conn, row["id"]), {})["files"]]
+    # The triangles carry the part; the exact model stays home, since it can outgrow a link.
+    assert "objects/board.stl" in paths and "objects/board.step" not in paths
+    elsewhere = db.create_project(conn, "elsewhere")
+    db._carry_meshes(conn, project_id, elsewhere, CASE, False)
+    assert db.project_file(conn, elsewhere, "objects/board.step") is not None

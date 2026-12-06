@@ -1189,7 +1189,7 @@ export default function PartView({
             {/* Only where there is a composer to attach to: the app's, not the served page. */}
             {(noDesign || drafting || (!part && !opening)) && !viewing && onPointAt ? (
               <p className="max-w-[34ch] text-center text-[13px] leading-[19px] text-balance text-on-stage-muted">
-                Making it for something you own? Attach a 3D scan of it with + in the chat, and the part is built to fit around it.
+                Making it for something you own? Attach a 3D scan of it, or the STEP file from its maker, with + in the chat, and the part is built to fit around it.
               </p>
             ) : null}
             {part && !build && !noDesign && !viewing ? (

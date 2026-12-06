@@ -66,6 +66,8 @@ def load(path, units=None):
     path = pathlib.Path(path)
     if not path.is_file():
         raise ValueError(f"no file at {path}")
+    if path.suffix.lower() in STEP:
+        return _load_step(path)
     try:
         if path.suffix.lower() == ".3mf":
             # trimesh reads 3MF only with networkx installed, so this reads it itself.
@@ -108,6 +110,51 @@ def load(path, units=None):
     # Welding by position changes no measurement and gives topology its true shape.
     mesh.merge_vertices(merge_tex=True, merge_norm=True)
     return mesh, unit, source
+
+
+STEP = (".step", ".stp")
+
+
+def _load_step(path):
+    """A STEP model as triangles in mm, with its exact solids in `metadata["brep"]`.
+
+    A board or a fan downloaded from its maker is exact, so the triangles are only for
+    drawing and the checks; whatever reads a size or a hole reads the solids.
+    """
+    from build123d import Compound, import_step
+
+    from . import builder
+
+    unreadable = (
+        f"{path.name} could not be read as a STEP model. The download may be cut short or not a STEP file at all; "
+        "download it again, or look for the same model as STL"
+    )
+    try:
+        shape = import_step(str(path))
+    except Exception:
+        raise ValueError(unreadable) from None
+    # A file the reader cannot parse comes back as nothing rather than an error.
+    if not shape.faces() and not shape.edges():
+        raise ValueError(unreadable)
+    solids = shape.solids()
+    if not solids:
+        raise ValueError(
+            f"{path.name} has no solids in it, only surfaces or lines, so it has no inside to measure or fit around. "
+            "Look for a download of the same model marked solid, or use its STL instead"
+        )
+    # Only the solids, gathered fresh: a reader's assembly keeps names and colours the
+    # STEP writer will not take back, and loose surfaces would read as walls with no inside.
+    brep = Compound(solids)
+    # Coarse around curves: these triangles are only drawn see-through and checked
+    # against, and a board's hundreds of tiny holes at the default take a minute.
+    mesh = builder.to_mesh(brep, 0.1, angular=0.5)
+    mesh.units = "mm"
+    mesh.metadata["brep"] = brep
+    # The tessellation splits every corner where two faces meet; welded, the solid is
+    # closed again, which the cut check's inside-or-out test depends on.
+    mesh.merge_vertices(merge_tex=True, merge_norm=True, digits_vertex=4)
+    # The reader converts the file's own unit to mm, so the unit is the file's.
+    return mesh, "mm", "file"
 
 
 def report(path, mesh, unit, source):
@@ -365,8 +412,9 @@ def describe(path, kept=None):
         lines.append("The picture lays them out in rows in the order listed, left to right from the front.")
         pictured = _laid_out([m for _, m in shown])
     else:
+        what = "STEP model" if mesh.metadata.get("brep") is not None else "mesh"
         lines = [
-            f'Attached mesh "{path.name}": {_size(mesh)} mm (x by y by z, {read}). '
+            f'Attached {what} "{path.name}": {_size(mesh)} mm (x by y by z, {read}). '
             f"{len(mesh.faces):,} triangles, {surface}."
         ]
         pictured = mesh

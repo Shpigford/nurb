@@ -435,6 +435,8 @@ def drill_mount(depth=40.0, wall=4.0, fit: Literal["snug", "normal", "loose"] = 
 
 **A tap names a spot on the object.** "This spot on the object: x, y, z mm" is the person pointing at the scan where the part shows it. Read it with `measure_object` and that part's name before modelling against it, and in the source read the same spot with `.fit(near=(x, y, z))` on the object as the part placed it, so the read stays in the code and rebuilds with it.
 
+**A STEP model from its maker is exact.** An enclosure for a Raspberry Pi, a case for a fan, a mount for a board: the person downloads the maker's STEP file and it comes in as an object like a scan, and get_project marks it `exact`. Everything above works the same, and `.fit(near=...)` and `measure_object` answer from the model's own faces: a mounting hole is its true diameter and axis, with `exact` true and no rms to weigh. Read every hole and standoff that way and place screws and posts from those numbers, never from the outline.
+
 **No fit test unless they ask.** The app offers one for a long print shaped around a scan. When the person asks, make it a thin slice of the part where it meets the object with `cut_from`, so it reads the scan the same way the part does.
 
 ## Bigger than the bed
