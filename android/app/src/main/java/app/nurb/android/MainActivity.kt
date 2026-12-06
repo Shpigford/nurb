@@ -131,7 +131,7 @@ class MainActivity : Activity() {
         content.addView(text("Describe what you want to print. Your computer designs it, and your phone keeps the conversation and the part in view.", 17f, muted).margins(top = 12, bottom = 22))
         content.addView(button("Connect your computer") { showPairing() }, LinearLayout.LayoutParams(-1, dp(52)))
         content.addView(button("Explore example parts", false) { model.startDemo() }.margins(top = 10))
-        content.addView(text("Open nurb on your Mac, then Settings › Phones. Your computer runs the CAD tools and your chosen AI.", 14f, muted).margins(top = 18))
+        content.addView(text("Open nurb on your computer, then Settings › Phones. Your computer runs the CAD tools and your chosen AI.", 14f, muted).margins(top = 18))
         body.addView(scroll(content), FrameLayout.LayoutParams(-1, -1))
     }
     private fun buildLibrary() {
@@ -198,7 +198,7 @@ class MainActivity : Activity() {
         val tools = row().apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, dp(8), 0) }
         tools.addView(button("Reset view", false) { viewer?.resetView() }, LinearLayout.LayoutParams(0, dp(48), 1f))
         exportButton = button("Save 3MF", false) { exportPart() }; tools.addView(exportButton, LinearLayout.LayoutParams(0, dp(48), 1f))
-        slicerButton = button("Open on Mac", false) { model.selectedPartId?.let { id -> model.command("part.open", json("part" to id)) { Toast.makeText(this, "Opened in ${it.optString("app", "your slicer")}", Toast.LENGTH_LONG).show() } } }
+        slicerButton = button("Open in slicer", false) { model.selectedPartId?.let { id -> model.command("part.open", json("part" to id)) { Toast.makeText(this, "Opened in ${it.optString("app", "your slicer")}", Toast.LENGTH_LONG).show() } } }
         tools.addView(slicerButton, LinearLayout.LayoutParams(0, dp(48), 1f)); partArea.addView(tools)
         val conversation = column().apply { setBackgroundColor(ground) }
         chatContent = column().apply { setPadding(dp(16), dp(10), dp(16), dp(12)) }; chatScroll = scroll(chatContent!!)
@@ -335,7 +335,7 @@ class MainActivity : Activity() {
             AlertDialog.Builder(this).setTitle("A computer is already connected").setMessage("Open Computer and forget the existing pairing before adding another computer.").setPositiveButton("OK", null).show(); return
         }
         val content = column().apply { setPadding(dp(24), dp(8), dp(24), dp(4)) }
-        content.addView(text("On your Mac, open nurb, then Settings › Phones › Add a phone. Copy the pairing link and paste it here.", 16f).margins(bottom = 10))
+        content.addView(text("On your computer, open nurb, then Settings › Phones › Add a phone. Copy the pairing link and paste it here.", 16f).margins(bottom = 10))
         val input = EditText(this).apply {
             hint = "https://nurb.app/pair#…"; setText(link); setTextColor(ink); setHintTextColor(muted)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD; setSingleLine(false); maxLines = 4

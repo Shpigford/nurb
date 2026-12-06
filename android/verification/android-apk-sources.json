@@ -1,5 +1,5 @@
 {
-  "android/app/src/main/java/app/nurb/android/MainActivity.kt": "d0c56ff6b7222b7bc803426a657a1e7b3f1ceb0f16f86a60f1b11b83e6c2301e",
+  "android/app/src/main/java/app/nurb/android/MainActivity.kt": "42dea45280bea37db65febab4022d166a89b46eb0fe3e94a6daec6fa03ddcd6d",
   "android/app/src/main/java/app/nurb/android/link/PairingCode.java": "ad2cfe6d64a03387f617ec9a126e876f7b110bb0089b390f2e539e1d1a6b4bc7",
   "android/app/src/main/java/app/nurb/android/link/CompanionClient.java": "5c1ac08ca10b76c292a190289beacc44c4cfcbefdf868b1838ab3f2c64fe12fd",
   "android/app/src/main/java/app/nurb/android/link/SecureComputerStore.java": "e47a5c883a73a6f72fb2e2a5fc577dfd8af4742fed7f6c2e2d78224493e38a2a",
