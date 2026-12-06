@@ -555,6 +555,41 @@ def test_a_failed_build_keeps_the_last_good_picture(home):
     assert build["stale"] is True
 
 
+def test_a_failed_build_keeps_the_price_of_the_shape_on_screen(home):
+    """The slice is stored on the run it measured. After a failed build the page shows
+    the last good run, so it must get that run's price, or it slices again on every open."""
+    from nurb import db, serve
+
+    conn = db.connect()
+    project_id = db.create_project(conn, "priced")
+    part_id = db.create_part(conn, project_id, "cube", "from nurb import *\n")
+    good_revision = conn.execute(
+        "SELECT current_revision_id FROM parts WHERE id = ?", (part_id,)
+    ).fetchone()[0]
+    ok_run = db.new_id()
+    with db.transaction(conn):
+        conn.execute(
+            "INSERT INTO build_runs (id, revision_id, status, glb, started_at)"
+            " VALUES (?, ?, 'ok', ?, '2026-01-01T00:00:00+00:00')",
+            (ok_run, good_revision, b"glTF fake"),
+        )
+    db.set_run_result(conn, ok_run, "slice", {"seconds": 1200})
+    broken_revision = db.add_revision(conn, part_id, "from nurb import *\nraise ValueError('boom')\n")
+    with db.transaction(conn):
+        conn.execute(
+            "INSERT INTO build_runs (id, revision_id, status, error, started_at)"
+            " VALUES (?, ?, 'error', 'ValueError: boom', '2026-01-01T00:00:02+00:00')",
+            (db.new_id(), broken_revision),
+        )
+
+    part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
+    build = serve._part_build(conn, project_id, part, db.latest_run(conn, part_id))
+    conn.close()
+
+    assert build["status"] == "error"
+    assert build["slice"] == {"seconds": 1200}
+
+
 SLAB = """from nurb import *
 
 
