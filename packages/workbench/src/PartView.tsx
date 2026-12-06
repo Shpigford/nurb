@@ -1373,6 +1373,7 @@ export default function PartView({
                 applying={applying}
                 stats={stats}
                 measurements={project?.measurements}
+                nozzle={project?.printer ? Number(project.printer.nozzle) : undefined}
                 // While the banner is open it carries the reason; this is for a rebuild that never answered.
                 error={failedBuild ? null : buildError}
                 note={note}
