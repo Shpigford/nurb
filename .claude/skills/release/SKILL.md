@@ -86,3 +86,7 @@ curl -sL https://github.com/Shpigford/nurb/releases/download/desktop-latest/late
 ```
 
 Report with the release URL and what is now true: desktop users see the one-click update at next launch, new downloads from the site carry the new version, and the site's changelog names what changed. If any probe disagrees, say which channel is not live yet instead of calling the release done.
+
+## Step 5: The launch video, for a minor release
+
+When the version's minor number went up, run the `launch-video` skill for it once the release is live. It makes the announcement video from the changelog this release just wrote, and hands the user the file to post. A patch release does not get one.
