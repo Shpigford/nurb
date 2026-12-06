@@ -45,6 +45,7 @@ type SettingsAgent = {
   id: string;
   label: string;
   loggedIn: boolean | null;
+  account: string | null;
   detail: string | null;
 };
 
@@ -319,75 +320,90 @@ export default function Settings({
                   {agentStatusState === "ready" && (
                     <>
                       <div className="flex flex-col">
-                        {agents.map((agent, index) => (
-                          <div
-                            className={`flex h-10 shrink-0 items-center justify-between ${
-                              index === agents.length - 1 ? "" : "border-b border-line-soft"
-                            }`}
-                            key={agent.id}
-                          >
-                            <span className="font-mono text-[11px] text-ink">
-                              {AGENT_LABEL[agent.id] ?? agent.label}
-                            </span>
-                            {agent.loggedIn === false ? (
-                              <LoadingButton
-                                label={agent.id === "gemini" ? "Add key" : "Sign in"}
-                                pendingLabel="Signing in"
-                                successLabel="Signed in"
-                                errorLabel="Try again"
-                                disabled={signingIn !== null && signingIn !== agent.id}
-                                onAction={async () => {
-                                  setSignInError(null);
-                                  let signed: boolean;
-                                  try {
-                                    signed = await onSignIn(agent.id);
-                                  } catch (e) {
-                                    setSignInError(String(e));
-                                    throw e;
-                                  }
-                                  // The key prompt was closed without a key, so
-                                  // nothing was signed in and the button says so.
-                                  if (!signed) throw new Error("No key");
-                                  cue("success");
-                                }}
-                              />
-                            ) : agent.loggedIn ? (
-                              <span className="flex items-center gap-4">
-                                <span className="btn-label flex items-center gap-1.5 text-pass" title={agent.detail ?? undefined}>
-                                  <Icon name="check" />
-                                  Signed in
+                        {agents.map((agent, index) => {
+                          const identity = agent.loggedIn
+                            ? [agent.account, agent.detail].filter(Boolean).join(" · ") || null
+                            : null;
+                          return (
+                            <div
+                              className={`flex h-12 shrink-0 items-center justify-between gap-4 ${
+                                index === agents.length - 1 ? "" : "border-b border-line-soft"
+                              }`}
+                              key={agent.id}
+                            >
+                              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                <span className="truncate font-mono text-[11px] leading-4 text-ink">
+                                  {AGENT_LABEL[agent.id] ?? agent.label}
                                 </span>
-                                {/* Signing out is how a different account gets in. */}
-                                <button
-                                  type="button"
-                                  disabled={signingOut !== null || signingIn !== null}
-                                  onClick={async () => {
+                                {identity ? (
+                                  <span
+                                    className="truncate font-mono text-[10.5px] leading-4 text-muted"
+                                    title={identity}
+                                  >
+                                    {identity}
+                                  </span>
+                                ) : null}
+                              </div>
+                              {agent.loggedIn === false ? (
+                                <LoadingButton
+                                  label={agent.id === "gemini" ? "Add key" : "Sign in"}
+                                  pendingLabel="Signing in"
+                                  successLabel="Signed in"
+                                  errorLabel="Try again"
+                                  disabled={signingIn !== null && signingIn !== agent.id}
+                                  onAction={async () => {
                                     setSignInError(null);
-                                    setSigningOut(agent.id);
+                                    let signed: boolean;
                                     try {
-                                      await onSignOut(agent.id);
+                                      signed = await onSignIn(agent.id);
                                     } catch (e) {
                                       setSignInError(String(e));
-                                    } finally {
-                                      setSigningOut(null);
+                                      throw e;
                                     }
+                                    // The key prompt was closed without a key, so
+                                    // nothing was signed in and the button says so.
+                                    if (!signed) throw new Error("No key");
+                                    cue("success");
                                   }}
-                                  className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-faint uppercase transition-colors hover:text-fail disabled:opacity-50"
-                                >
-                                  {signingOut === agent.id
-                                    ? "Signing out"
-                                    : agent.id === "gemini"
-                                      ? "Remove key"
-                                      : "Sign out"}
-                                </button>
-                              </span>
-                            ) : (
-                              <span className="btn-label text-muted" title={agent.detail ?? undefined}>
-                                Status unknown
-                              </span>
-                            )}
-                          </div>
-                        ))}
+                                />
+                              ) : agent.loggedIn ? (
+                                <span className="flex shrink-0 items-center gap-4">
+                                  <span className="btn-label flex items-center gap-1.5 text-pass">
+                                    <Icon name="check" />
+                                    Signed in
+                                  </span>
+                                  {/* Signing out is how a different account gets in. */}
+                                  <button
+                                    type="button"
+                                    disabled={signingOut !== null || signingIn !== null}
+                                    onClick={async () => {
+                                      setSignInError(null);
+                                      setSigningOut(agent.id);
+                                      try {
+                                        await onSignOut(agent.id);
+                                      } catch (e) {
+                                        setSignInError(String(e));
+                                      } finally {
+                                        setSigningOut(null);
+                                      }
+                                    }}
+                                    className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-faint uppercase transition-colors hover:text-fail disabled:opacity-50"
+                                  >
+                                    {signingOut === agent.id
+                                      ? "Signing out"
+                                      : agent.id === "gemini"
+                                        ? "Remove key"
+                                        : "Sign out"}
+                                  </button>
+                                </span>
+                              ) : (
+                                <span className="btn-label shrink-0 text-muted" title={agent.detail ?? undefined}>
+                                  Status unknown
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                       <button
                         type="button"
