@@ -1402,9 +1402,19 @@ def test_a_page_on_the_web_may_not_write_however_it_sends_it(home):
         assert refused.value.read() == b"this page may not change the workbench"
         assert json.loads(get(f"{url}/api/projects")[2])["projects"] == []
 
+        # Another local port is another origin: a dev server, a notebook, a home-lab page.
+        port = url.rsplit(":", 1)[1]
+        for other in ("http://localhost:3000", "http://127.0.0.1:8888"):
+            with pytest.raises(urllib.error.HTTPError) as refused:
+                simple_post(f"{url}/api/projects", other)
+            assert refused.value.code == 403
+
         assert simple_post(f"{url}/api/projects", "tauri://localhost") == 200
+        assert simple_post(f"{url}/api/projects", "http://localhost:1420") == 200
+        assert simple_post(f"{url}/api/projects", url) == 200
+        assert simple_post(f"{url}/api/projects", f"http://localhost:{port}") == 200
         assert simple_post(f"{url}/api/projects") == 200
-        assert len(json.loads(get(f"{url}/api/projects")[2])["projects"]) == 2
+        assert len(json.loads(get(f"{url}/api/projects")[2])["projects"]) == 5
 
         # Reads were never the concern; CORS already withholds those answers.
         request = urllib.request.Request(
@@ -1430,13 +1440,13 @@ def test_a_page_on_the_web_may_not_listen_either(home):
     from websockets.exceptions import InvalidStatus
 
     with serving(home, free_port()) as url:
-        for origin in ("https://evil.example", "null"):
+        for origin in ("https://evil.example", "null", "http://localhost:3000"):
             with pytest.raises(InvalidStatus) as refused:
                 open_socket(url, origin)
             assert refused.value.response.status_code == 403
 
-        assert open_socket(url, "tauri://localhost") == 101
-        assert open_socket(url) == 101
+        for origin in ("tauri://localhost", "http://localhost:1420", url, None):
+            assert open_socket(url, origin) == 101
 
 
 def test_a_project_is_made_named_or_not(home):

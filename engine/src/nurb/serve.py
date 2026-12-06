@@ -61,18 +61,23 @@ DESKTOP_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "http://localh
 READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 
-def _may_write(origin):
-    """Whether a page at `origin` may drive a write."""
+def _may_write(origin, host):
+    """Whether a page at `origin` may drive a write to the serve reached as `host`."""
     if origin in DESKTOP_ORIGINS:
         return True
     where = urllib.parse.urlsplit(origin)
-    # The workbench itself, open in a browser on the loopback port.
-    return where.scheme == "http" and where.hostname in ("127.0.0.1", "localhost")
+    # The workbench itself, open in a browser on the loopback port. Only that port: a
+    # page on any other local port is another origin, like a dev server or a notebook.
+    return (
+        where.scheme == "http"
+        and where.hostname in ("127.0.0.1", "localhost")
+        and where.netloc.rpartition(":")[2] == host.rpartition(":")[2]
+    )
 
 
-def _origin(scope):
+def _header(scope, wanted):
     return next(
-        (value.decode("latin-1") for name, value in scope["headers"] if name == b"origin"),
+        (value.decode("latin-1") for name, value in scope["headers"] if name == wanted),
         "",
     )
 
@@ -92,14 +97,14 @@ class SameOrigin:
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "websocket":
-            origin = _origin(scope)
-            if origin and not _may_write(origin):
+            origin = _header(scope, b"origin")
+            if origin and not _may_write(origin, _header(scope, b"host")):
                 # Before accept, so uvicorn answers the handshake with 403.
                 await send({"type": "websocket.close", "code": 1008})
                 return
         if scope["type"] == "http" and scope["method"] not in READ_METHODS:
-            origin = _origin(scope)
-            if origin and not _may_write(origin):
+            origin = _header(scope, b"origin")
+            if origin and not _may_write(origin, _header(scope, b"host")):
                 said = b"this page may not change the workbench"
                 await send(
                     {
