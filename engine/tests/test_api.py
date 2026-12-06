@@ -45,6 +45,7 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "fit_steps",
         "stand",
         "counterbore",
+        "grille",
         "assembly",
         "use",
         "cut_from",
