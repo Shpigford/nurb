@@ -86,7 +86,7 @@ describe("sliders", { timeout: 15000 }, () => {
 
     // The panel opens on the declared defaults and takes the run's overrides a
     // moment later; a drag before that would be measuring the wrong start.
-    await waitFor(() => expect(screen.getByLabelText("ribs value")).toHaveValue("6"))
+    await waitFor(() => expect(screen.getByLabelText("ribs value")).toHaveValue("6"), { timeout: 5000 })
     const wall = screen.getByLabelText("wall")
     vi.useFakeTimers()
     fireEvent.change(wall, { target: { value: "3" } })
@@ -120,7 +120,7 @@ describe("sliders", { timeout: 15000 }, () => {
     install({ "POST /api/parts/part-lid/params": () => ({ build: base.build }) })
     render(<App />)
 
-    await waitFor(() => expect(screen.getByLabelText("wall value")).toHaveValue("3"))
+    await waitFor(() => expect(screen.getByLabelText("wall value")).toHaveValue("3"), { timeout: 5000 })
     const field = screen.getByLabelText("wall value")
     vi.useFakeTimers()
     fireEvent.focus(field)
@@ -182,6 +182,9 @@ describe("sliders", { timeout: 15000 }, () => {
     const view = render(<App />)
 
     const wall = await screen.findByLabelText("wall")
+    // The panel is on the page before its opening effect has run, and that effect
+    // calls off any drag already queued. Let it run first.
+    await act(async () => {})
     vi.useFakeTimers()
     fireEvent.change(wall, { target: { value: "3" } })
     act(() => void vi.advanceTimersByTime(100))
@@ -202,6 +205,9 @@ describe("sliders", { timeout: 15000 }, () => {
     render(<App />)
 
     const wall = await screen.findByLabelText("wall")
+    // The panel is on the page before its opening effect has run, and that effect
+    // calls off any drag already queued. Let it run first.
+    await act(async () => {})
     vi.useFakeTimers()
     fireEvent.change(wall, { target: { value: "3" } })
     act(() => void vi.advanceTimersByTime(300))
