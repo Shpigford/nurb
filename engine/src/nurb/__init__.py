@@ -20,6 +20,7 @@ from .checks import concave_edges, is_convex  # noqa: E402
 from .color import FilamentColor, add_color  # noqa: E402
 from .crown import crown  # noqa: E402
 from .gears import center_distance, gear, mesh_angle, pitch_radius, planetary, rack, ring_gear  # noqa: E402
+from .grille import grille  # noqa: E402
 from .holes import counterbore  # noqa: E402
 from .inplace import print_in_place  # noqa: E402
 from .measurements import fit_steps, measured  # noqa: E402
@@ -81,6 +82,11 @@ from .text import add_text  # noqa: E402
 # `counterbore` is here because the naive alternative is two cylinders that build,
 # check as an ordinary bridge, and print a screw seat on sagging air: the stepped
 # bridging stack is fixed print-farm practice, not a judgement, so it is generated.
+# `grille` is here because a vent is the most common thing cut into a lid or an
+# enclosure, and one laid out by hand drifts: change the panel and the outer cells
+# hang off as ragged half-holes or miss the face, where the cut does nothing and says
+# nothing. It keeps whole cells only, defaults its web to the project's min_wall and
+# nozzle, and costs the part one cut however many cells there are.
 # `reject` is here because a part that knows a configuration cannot work (a hole
 # narrower than the tool it holds) has to be able to say so, and the alternative is a
 # bare ValueError that the viewer can only present as a crash. A refusal through
@@ -116,6 +122,7 @@ __all__ = [
     "crown",
     "stand",
     "counterbore",
+    "grille",
     "assembly",
     "use",
     "cut_from",
