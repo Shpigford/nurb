@@ -283,7 +283,7 @@ export default function Settings({
                     onClick={() => setSection(entry.id)}
                     className={`flex h-[30px] w-full shrink-0 cursor-default items-center gap-2 rounded-[3px] px-2.5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
                       selected ? "bg-raised" : "hover:bg-raised/60"
-                    } ${entry.id === "about" ? "mt-auto" : ""}`}
+                    }`}
                   >
                     <span className="mono-value min-w-0 flex-1 truncate text-left text-ink uppercase">
                       {entry.label}
