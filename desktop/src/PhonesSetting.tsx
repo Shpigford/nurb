@@ -16,6 +16,18 @@ function trouble(state: PhonesState): string | null {
   return null;
 }
 
+function GetTheApp() {
+  return (
+    <button
+      type="button"
+      onClick={() => openUrl("https://nurb.app/ios").catch(() => {})}
+      className="self-start text-[13.5px] leading-[18px] text-ink underline decoration-line underline-offset-3 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+    >
+      Get nurb for iPhone and iPad
+    </button>
+  );
+}
+
 /** Settings > Phones: the code to scan, and the phones that have. */
 export default function PhonesSetting({ state }: { state: PhonesState }) {
   const [error, setError] = useState<string | null>(null);
@@ -103,6 +115,7 @@ export default function PhonesSetting({ state }: { state: PhonesState }) {
                 Open nurb on your phone, choose Connect my computer, and point the camera here. No camera? Copy the link and paste it on the phone.
               </span>
             </div>
+            <GetTheApp />
             <div className="flex items-center gap-2.5">
               <Button aria-live="polite" disabled={!code.ready} onClick={() => copy(code.link)}>
                 {copied ? "Copied" : "Copy link"}
@@ -125,13 +138,7 @@ export default function PhonesSetting({ state }: { state: PhonesState }) {
               {joined} is connected
             </span>
           ) : phones.length ? null : (
-            <button
-              type="button"
-              onClick={() => openUrl("https://nurb.app/ios").catch(() => {})}
-              className="text-[13.5px] leading-[18px] text-ink underline decoration-line underline-offset-3 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-            >
-              Get nurb for iPhone and iPad
-            </button>
+            <GetTheApp />
           )}
         </div>
       )}
