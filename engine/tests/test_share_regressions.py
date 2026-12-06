@@ -230,3 +230,30 @@ def test_all_shared_files_use_the_snapshot_even_when_source_changes(library, mon
     copied, _ = share.land(conn, json.loads(captured["part.json"]))
     _, run = build(conn, copied, "slab")
     assert json.loads(run["stats"])["bbox"][0] == pytest.approx(10)
+
+
+def test_sharing_one_part_leaves_out_a_siblings_mesh_and_unrelated_files(home):
+    conn = db.connect()
+    folder = db.create_project(conn, "Desk", folder=True)
+    db.create_part(conn, folder, "lid", "from nurb import *\n\n@part\ndef lid(w=10.0):\n    return Box(w, w, w)\n")
+    db.create_part(conn, folder, "holster",
+                   'from nurb import *\n\n@part\ndef holster():\n    return load_mesh("meshes/paid_model.stl")\n')
+    db.add_project_file(conn, folder, "meshes/paid_model.stl", b"x" * 1000)
+    db.add_project_file(conn, folder, "notes/private.txt", b"not for the public")
+    lid = next(r for r in db.parts_of(conn, folder) if r["name"] == "lid")
+    bundle = share.bundle(conn, lid, {"params": "[]", "findings": "[]", "stats": "{}"}, {})
+    assert [f["path"] for f in bundle["files"]] == []
+
+
+def test_a_mesh_read_by_the_part_or_a_module_still_travels(home):
+    conn = db.connect()
+    folder = db.create_project(conn, "Desk", folder=True)
+    db.create_part(conn, folder, "holster",
+                   'from nurb import *\n\n@part\ndef holster():\n    return load_mesh("meshes/own.stl")\n')
+    db.create_part(conn, folder, "shapes", 'SHELL = "meshes/shell.stl"\n', kind="module")
+    for name in ("own", "shell", "other"):
+        db.add_project_file(conn, folder, f"meshes/{name}.stl", b"x")
+    db.add_project_file(conn, folder, "helpers/__init__.py", b"DEPTH = 12.0\n")
+    holster = next(r for r in db.parts_of(conn, folder) if r["name"] == "holster")
+    bundle = share.bundle(conn, holster, {"params": "[]", "findings": "[]", "stats": "{}"}, {})
+    assert sorted(f["path"] for f in bundle["files"]) == ["helpers/__init__.py", "meshes/own.stl", "meshes/shell.stl"]
