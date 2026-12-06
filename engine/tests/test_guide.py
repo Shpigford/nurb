@@ -32,8 +32,11 @@ def test_first_line_names_the_shipped_version():
 def test_sections_without_a_tool_are_dropped():
     text = guide.text()
     assert "## Cards" not in text
-    assert "## Assemblies" not in text
     assert "## Printability" in text
+
+
+def test_the_guide_teaches_assemblies():
+    assert "## Assemblies" in guide.text()
 
 
 def test_the_vocabulary_rides_along():
