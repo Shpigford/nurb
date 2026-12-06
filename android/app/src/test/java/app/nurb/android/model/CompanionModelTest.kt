@@ -1,0 +1,53 @@
+package app.nurb.android.model
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class CompanionModelTest {
+    private fun pending(state: String = "waiting") = PendingMessage("1".repeat(32), "2".repeat(32), "Make this hook wider", "claude", false, "3".repeat(32), state = state)
+    @Test fun interruptedSendKeepsItsIdAcrossRestart() {
+        val first = Outbox().apply { messages.add(pending()) }
+        val restored = Outbox(JSONObject(first.saved().toString()))
+        assertEquals(first.messages.single().request().toString(), restored.messages.single().request().toString())
+        assertEquals("waiting", restored.messages.single().state)
+        assertEquals(0, restored.acknowledged("2".repeat(32)).length())
+    }
+    @Test fun acknowledgementRetainsTheDurableCopyUntilTranscriptConfirms() {
+        val box = Outbox().apply { messages.add(pending("accepted")) }
+        box.reconcile("2".repeat(32), json("rows" to JSONArray(), "lost" to JSONArray()))
+        assertEquals(1, box.messages.size)
+        assertEquals("1".repeat(32), box.acknowledged("2".repeat(32)).getString(0))
+        box.reconcile("2".repeat(32), json("rows" to JSONArray().put(json("id" to "1".repeat(32)))))
+        assertTrue(box.messages.isEmpty())
+    }
+    @Test fun acceptedButLostMessageNeedsExplicitResend() {
+        val box = Outbox().apply { messages.add(pending("accepted")) }
+        box.reconcile("2".repeat(32), json("rows" to JSONArray(), "lost" to JSONArray().put("1".repeat(32))))
+        assertEquals("returned", box.messages.single().state)
+        assertEquals(0, box.acknowledged("2".repeat(32)).length())
+    }
+    @Test fun anotherConversationCannotRemovePendingMessage() {
+        val box = Outbox().apply { messages.add(pending("accepted")) }
+        box.reconcile("9".repeat(32), json("rows" to JSONArray().put(json("id" to "1".repeat(32)))))
+        assertEquals(1, box.messages.size)
+    }
+    @Test fun photoIdsSurviveInterruptedSend() {
+        val message = pending().copy(photos = listOf("4".repeat(32), "5".repeat(32)))
+        val restored = PendingMessage.from(JSONObject(message.toJson().toString()))
+        assertEquals(message.photos, restored.photos); assertEquals(message.id, restored.request().getString("msg"))
+    }
+    @Test fun desktopWireAndIosDemoDescribeTheSamePart() {
+        val source = json("id" to "a", "name" to "Hook", "project" to json("id" to "b", "name" to "One part", "folder" to false),
+            "state" to "failed", "verdict" to "warn", "checks" to 1, "glb" to "opaque-blob", "revision" to 4)
+        val desktop = JSONObject(source.toString()).put("size_mm", JSONArray(listOf(62.0, 73.3, 25.0))).put("built_at", "2026-12-03T19:55:57Z")
+        val demo = JSONObject(source.toString()).put("sizeMm", JSONArray(listOf(62.0, 73.3, 25.0))).put("builtAt", "2026-12-03T19:55:57Z")
+        assertEquals(Part.from(desktop), Part.from(demo)); assertEquals("The last change did not build", Part.from(desktop).headline)
+    }
+    @Test fun draftsPrecedeRecentlyBuiltParts() {
+        fun part(id: String, state: String, built: String) = json("id" to id, "name" to id, "project" to json("id" to id), "state" to state, "built_at" to built)
+        val ordered = Part.library(json("parts" to JSONArray(listOf(part("old", "built", "2020"), part("recent", "built", "2026"), part("draft", "draft", "")))))
+        assertEquals(listOf("draft", "recent", "old"), ordered.map { it.id })
+    }
+}

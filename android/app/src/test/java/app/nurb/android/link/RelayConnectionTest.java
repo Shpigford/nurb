@@ -1,0 +1,103 @@
+package app.nurb.android.link;
+
+import org.json.JSONObject;
+import org.junit.Test;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import static org.junit.Assert.*;
+
+public class RelayConnectionTest {
+    private static Computer computer() {
+        String key = PairingCode.encode(new byte[32]);
+        // The relay-down tests never perform DH, so only the static key's shape matters.
+        return new Computer(PairingCode.parse("https://nurb.app/pair#1." + key + "." + key + "." + key));
+    }
+    private static final class Events implements RelayConnection.Listener {
+        final CompletableFuture<Void> away = new CompletableFuture<>();
+        final CompletableFuture<RelayConnection.Ending> closed = new CompletableFuture<>();
+        @Override public void onReady() { fail("Unexpected encrypted greeting"); }
+        @Override public void onAway() { away.complete(null); }
+        @Override public void onEvent(JSONObject event) { fail("Unexpected encrypted event"); }
+        @Override public void onClosed(RelayConnection.Ending ending) { closed.complete(ending); }
+    }
+    @Test(timeout = 15000) public void expiredPairingIsRefusedAndCredentialsStayOutOfUrl() throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Events events = new Events();
+            RelayConnection connection = new RelayConnection(computer(), "ws://127.0.0.1:" + server.getLocalPort(), events, Runnable::run);
+            connection.open();
+            try (Socket accepted = server.accept()) {
+                accepted.setSoTimeout(5000); String request = headers(accepted.getInputStream());
+                assertTrue(request.startsWith("GET /v1/phone HTTP/1.1\r\n"));
+                assertTrue(request.toLowerCase(Locale.ROOT).contains("authorization: bearer "));
+                assertTrue(request.toLowerCase(Locale.ROOT).contains("x-nurb-room: "));
+                accepted.getOutputStream().write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.US_ASCII)); accepted.getOutputStream().flush();
+                RelayConnection.Ending ending = events.closed.get(5, TimeUnit.SECONDS);
+                assertEquals(RelayConnection.Ending.Kind.REFUSED, ending.kind); assertTrue(ending.message.contains("expired"));
+                assertThrows(ExecutionException.class, () -> connection.ask("library.list", new JSONObject()).get(2, TimeUnit.SECONDS));
+            } finally { connection.close(); }
+        }
+    }
+    @Test(timeout = 15000) public void relayRetryAfterIsRespected() throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Events events = new Events();
+            RelayConnection connection = new RelayConnection(computer(), "ws://127.0.0.1:" + server.getLocalPort(), events, Runnable::run);
+            connection.open();
+            try (Socket accepted = server.accept()) {
+                accepted.setSoTimeout(5000); headers(accepted.getInputStream());
+                accepted.getOutputStream().write("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 120\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.US_ASCII)); accepted.getOutputStream().flush();
+                RelayConnection.Ending ending = events.closed.get(5, TimeUnit.SECONDS);
+                assertEquals(RelayConnection.Ending.Kind.WAIT, ending.kind); assertEquals(120, ending.retryAfterSeconds);
+            } finally { connection.close(); }
+        }
+    }
+    @Test(timeout = 15000) public void offlineComputerDoesNotLeaveRequestsUnresolved() throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Events events = new Events();
+            RelayConnection connection = new RelayConnection(computer(), "ws://127.0.0.1:" + server.getLocalPort(), events, Runnable::run);
+            connection.open();
+            try (Socket accepted = server.accept()) {
+                accepted.setSoTimeout(5000); upgrade(accepted);
+                byte[] message = "{\"t\":\"host\",\"up\":false}".getBytes(StandardCharsets.UTF_8);
+                accepted.getOutputStream().write(0x81); accepted.getOutputStream().write(message.length);
+                accepted.getOutputStream().write(message); accepted.getOutputStream().flush();
+                events.away.get(5, TimeUnit.SECONDS);
+                assertThrows(ExecutionException.class, () -> connection.ask("library.list", new JSONObject()).get(2, TimeUnit.SECONDS));
+                connection.close(); events.closed.get(5, TimeUnit.SECONDS);
+                assertThrows(ExecutionException.class, () -> connection.blob("part.glb").get(2, TimeUnit.SECONDS));
+            } finally { connection.close(); }
+        }
+    }
+    private static String headers(InputStream input) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(); int state = 0;
+        while (bytes.size() < 16_384) {
+            int next = input.read(); if (next < 0) throw new IOException("Connection ended before headers"); bytes.write(next);
+            int expected = (state % 2 == 0) ? '\r' : '\n';
+            state = next == expected ? state + 1 : (next == '\r' ? 1 : 0);
+            if (state == 4) return new String(bytes.toByteArray(), StandardCharsets.US_ASCII);
+        }
+        throw new IOException("Headers too large");
+    }
+    private static void upgrade(Socket socket) throws Exception {
+        String request = headers(socket.getInputStream()); Map<String, String> headers = new HashMap<>();
+        for (String line : request.split("\r\n")) {
+            int colon = line.indexOf(':'); if (colon > 0) headers.put(line.substring(0, colon).toLowerCase(Locale.ROOT), line.substring(colon + 1).trim());
+        }
+        String key = headers.get("sec-websocket-key"); assertNotNull(key);
+        String accept = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-1").digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes(StandardCharsets.US_ASCII)));
+        String reply = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n";
+        socket.getOutputStream().write(reply.getBytes(StandardCharsets.US_ASCII)); socket.getOutputStream().flush();
+    }
+}

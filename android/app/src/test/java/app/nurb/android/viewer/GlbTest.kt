@@ -1,0 +1,124 @@
+package app.nurb.android.viewer
+
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.abs
+
+class GlbTest {
+    // Unmodified engine/tests/golden/part.glb, also checked by the engine and iOS suites.
+    private fun golden() = requireNotNull(javaClass.getResourceAsStream("/viewer/part.glb")).use { it.readBytes() }
+
+    @Test fun readsTheEnginesRealFourBodyFixture() {
+        val geometry = Glb.read(golden())
+        assertEquals(listOf("part", "color-2f6fed-1", "text", "context"), geometry.bodies.map { it.name })
+        assertEquals(Point(-20f, -10f, 0f), geometry.bounds.low)
+        assertEquals(Point(20f, 10f, 16f), geometry.bounds.high)
+        assertTrue(geometry.bodies.last().normals == null)
+        val part = geometry.bodies.first()
+        val tinted = (0 until part.vertexCount).filter { part.tinted(it) }
+        assertTrue(tinted.isNotEmpty() && tinted.size < part.vertexCount)
+        assertTrue(tinted.all { part.normal(it)!!.z < -0.99f })
+        assertTrue((0 until part.vertexCount).all { abs(part.normal(it)!!.length() - 1f) < 0.001f })
+    }
+
+    @Test fun theBlueBoxHasTwelveCreases() {
+        val box = Glb.read(golden()).bodies[1]
+        assertEquals(12 * 2 * 3, box.creases().size)
+    }
+
+    @Test fun refusesTruncatedFilesAtEveryLayer() {
+        val bytes = golden()
+        for (length in listOf(0, 10, 28, 100, bytes.size / 2, bytes.size - 1)) rejected(bytes.copyOf(length))
+        rejected(ByteArray(500) { 1 })
+    }
+
+    @Test fun validatesTheContainerAndBufferLengths() {
+        val wrongChunk = golden().copyOf()
+        buffer(wrongChunk).putInt(16, 123)
+        rejected(wrongChunk)
+        rejected(editJson { it.getJSONArray("buffers").getJSONObject(0).put("byteLength", 8) })
+        rejected(editJson { it.getJSONArray("bufferViews").getJSONObject(1).put("byteLength", 12) })
+        rejected(editJson { it.getJSONArray("accessors").getJSONObject(1).put("byteOffset", -4) })
+        rejected(editJson { it.getJSONArray("accessors").getJSONObject(1).put("count", Long.MAX_VALUE) })
+    }
+
+    @Test fun refusesExternalGeometryAndUnsupportedNodeTransforms() {
+        rejected(editJson { it.getJSONArray("buffers").getJSONObject(0).put("uri", "https://example.invalid/model.bin") })
+        rejected(editJson { it.getJSONArray("nodes").getJSONObject(0).put("translation", org.json.JSONArray("[1,0,0]")) })
+        rejected(editJson { it.getJSONArray("meshes").getJSONObject(0).getJSONArray("primitives").getJSONObject(0).put("mode", 1) })
+    }
+
+    @Test fun refusesAnOutOfBoundsIndexAndNonFiniteVertex() {
+        val index = golden()
+        val start = 28 + buffer(index).getInt(12)
+        buffer(index).putInt(start, Int.MAX_VALUE)
+        rejected(index)
+        val nan = golden()
+        // The golden's second buffer view is the part's positions, after 84 uint32 indices.
+        buffer(nan).putFloat(start + 84 * 4, Float.NaN)
+        rejected(nan)
+    }
+
+    @Test fun repeatedNodesCannotMultiplySourceArraysPastTheMemoryBudget() {
+        // A tiny triangle can reference a huge, mostly unused vertex array. Repeating
+        // its node must count those source vertices again, even though drawing is small.
+        val count = 100_000
+        val binary = ByteArray(count * 12 + 12)
+        buffer(binary).putInt(count * 12, 0).putInt(count * 12 + 4, 1).putInt(count * 12 + 8, 2)
+        val nodes = (0 until 16).joinToString(",") { "{\"name\":\"part$it\",\"mesh\":0}" }
+        val document = JSONObject("""
+            {"asset":{"version":"2.0"},"buffers":[{"byteLength":${binary.size}}],
+             "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":${count * 12}},{"buffer":0,"byteOffset":${count * 12},"byteLength":12}],
+             "accessors":[{"bufferView":0,"componentType":5126,"type":"VEC3","count":$count},{"bufferView":1,"componentType":5125,"type":"SCALAR","count":3}],
+             "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],"nodes":[$nodes]}
+        """.trimIndent())
+        try { Glb.read(container(document, binary)); fail("Repeated source arrays exceeded the memory budget") }
+        catch (error: IllegalArgumentException) { assertTrue(error.message!!.contains("memory")) }
+    }
+
+    @Test fun assemblySuffixDoesNotChangeTheFilamentColor() {
+        assertEquals(Paint.of("color-2f6fed-1"), Paint.of("color-2f6fed-1@housing@2"))
+        assertEquals(0x2f6fed, Paint.of("color-2f6fed-1").rgb)
+        assertEquals(0.4f, Paint.of("color-2f6fed-1").dim, 0f)
+        assertEquals(0.3f, Paint.of("context").alpha, 0f)
+    }
+
+    @Test fun fixedWorldLightMatchesTheDesktopPalette() {
+        val top = Paint.lit(Paint.of("part"), Point(0f, 0f, 1f))
+        // Formula from packages/ui/src/viewer/scene.ts, independently evaluated in linear sRGB.
+        assertArrayEquals(floatArrayOf(1f, 0.460692f, 0.278099f, 1f), top, 0.001f)
+        val tinted = Paint.lit(Paint.of("part"), Point(0f, 0f, -1f), floatArrayOf(89 / 255f, 166 / 255f, 1f))
+        assertTrue(tinted[0] < Paint.lit(Paint.of("part"), Point(0f, 0f, -1f))[0])
+        assertTrue(top.all { it.isFinite() && it in 0f..1f })
+    }
+
+    private fun rejected(bytes: ByteArray) {
+        try { Glb.read(bytes); fail("Malformed geometry was accepted") }
+        catch (error: IllegalArgumentException) { assertTrue(error.message?.isNotBlank() == true) }
+    }
+
+    private fun buffer(bytes: ByteArray) = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+
+    private fun container(document: JSONObject, binary: ByteArray): ByteArray {
+        val json = document.toString().toByteArray()
+        val padded = (json.size + 3) / 4 * 4
+        val result = ByteArray(28 + padded + binary.size)
+        buffer(result).putInt(0, 0x46546c67).putInt(4, 2).putInt(8, result.size)
+            .putInt(12, padded).putInt(16, 0x4e4f534a).putInt(20 + padded, binary.size).putInt(24 + padded, 0x004e4942)
+        json.copyInto(result, 20)
+        java.util.Arrays.fill(result, 20 + json.size, 20 + padded, 32.toByte())
+        binary.copyInto(result, 28 + padded)
+        return result
+    }
+
+    private fun editJson(edit: (JSONObject) -> Unit): ByteArray {
+        val bytes = golden()
+        val oldSize = buffer(bytes).getInt(12)
+        val document = JSONObject(String(bytes, 20, oldSize, Charsets.UTF_8))
+        edit(document)
+        return container(document, bytes.copyOfRange(28 + oldSize, bytes.size))
+    }
+}

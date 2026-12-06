@@ -1,0 +1,30 @@
+package app.nurb.android.model
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+data class PendingMessage(val id: String, val chat: String, val text: String, val agent: String,
+    val newPart: Boolean, val part: String?, val photos: List<String> = emptyList(), var state: String = "waiting") {
+    fun toJson(): JSONObject = json("id" to id, "chat" to chat, "text" to text, "agent" to agent, "new" to newPart, "part" to part, "photos" to JSONArray(photos), "state" to state)
+    fun request(): JSONObject = json("msg" to id, "chat" to chat, "text" to text, "agent" to agent, "new" to newPart, "part" to part, "photos" to JSONArray(photos))
+    companion object {
+        fun id(): String = UUID.randomUUID().toString().replace("-", "")
+        fun from(value: JSONObject): PendingMessage = PendingMessage(value.getString("id"), value.getString("chat"), value.getString("text"),
+            value.getString("agent"), value.optBoolean("new"), value.stringOrNull("part"), value.optJSONArray("photos")?.strings() ?: emptyList(), value.optString("state", "waiting"))
+    }
+}
+
+/** The acknowledged message stays here until its transcript row is confirmed. */
+class Outbox(value: JSONObject? = null) {
+    val messages: MutableList<PendingMessage> = value?.optJSONArray("messages")?.objects()?.map(PendingMessage::from)?.toMutableList() ?: mutableListOf()
+    fun saved(): JSONObject = json("messages" to JSONArray(messages.map { it.toJson() }))
+    fun forChat(chat: String): List<PendingMessage> = messages.filter { it.chat == chat }
+    fun acknowledged(chat: String): JSONArray = JSONArray(forChat(chat).filter { it.state == "accepted" }.map { it.id })
+    fun reconcile(chat: String, history: JSONObject) {
+        val rows = history.optJSONArray("rows")?.objects()?.map { it.optString("id") }?.toSet() ?: emptySet()
+        messages.removeAll { it.chat == chat && it.id in rows }
+        val lost = history.optJSONArray("lost")?.strings()?.toSet() ?: emptySet()
+        messages.filter { it.chat == chat && it.id in lost && it.state == "accepted" }.forEach { it.state = "returned" }
+    }
+}
