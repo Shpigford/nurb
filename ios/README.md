@@ -28,6 +28,8 @@ nurb/Library/   what a part is, how the library is arranged, what is saved on th
 nurb/Talk/      the conversation: what is said, what is not sent yet, and photos
 nurb/Part/      the GLB reader, the drawing, the view you turn, and the spot you point at
 nurb/Screens/   the screens
+Share/          the share extension: pictures from another app, handed to the app for a new part
+Shared/         what the app and the share extension both compile
 nurbTests/      tests, among them the published Noise vector and the engine's own GLB
 ```
 

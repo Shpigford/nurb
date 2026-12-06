@@ -12,6 +12,17 @@
 			remoteGlobalIDString = 4E5552420000000000000003;
 			remoteInfo = nurb;
 		};
+		4E555242000000000000002C = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4E5552420000000000000002;
+			proxyType = 1;
+			remoteGlobalIDString = 4E5552420000000000000023;
+			remoteInfo = Share;
+		};
+		4E5552420000000000000020 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Share.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		4E5552420000000000000021 = {isa = PBXFileSystemSynchronizedRootGroup; path = Share; sourceTree = "<group>"; };
+		4E5552420000000000000022 = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>"; };
+		4E555242000000000000002B = {isa = PBXBuildFile; fileRef = 4E5552420000000000000020; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		4E5552420000000000000004 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = nurb.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4E5552420000000000000005 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = nurbTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		4E5552420000000000000006 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Debug.xcconfig; path = Configs/Debug.xcconfig; sourceTree = SOURCE_ROOT; };
@@ -23,6 +34,8 @@
 			children = (
 				4E5552420000000000000008,
 				4E5552420000000000000009,
+				4E5552420000000000000021,
+				4E5552420000000000000022,
 				4E555242000000000000000B,
 				4E555242000000000000000C,
 			);
@@ -42,6 +55,7 @@
 			children = (
 				4E5552420000000000000004,
 				4E5552420000000000000005,
+				4E5552420000000000000020,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -54,13 +68,16 @@
 				4E555242000000000000000F,
 				4E5552420000000000000010,
 				4E5552420000000000000011,
+				4E555242000000000000002A,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				4E555242000000000000002D,
 			);
 			fileSystemSynchronizedGroups = (
 				4E5552420000000000000008,
+				4E5552420000000000000022,
 			);
 			name = nurb;
 			productName = nurb;
@@ -87,6 +104,64 @@
 			productName = nurbTests;
 			productReference = 4E5552420000000000000005;
 			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		4E5552420000000000000023 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4E5552420000000000000024;
+			buildPhases = (
+				4E5552420000000000000027,
+				4E5552420000000000000028,
+				4E5552420000000000000029,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				4E5552420000000000000021,
+				4E5552420000000000000022,
+			);
+			name = Share;
+			productName = Share;
+			productReference = 4E5552420000000000000020;
+			productType = "com.apple.product-type.app-extension";
+		};
+		4E5552420000000000000027 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E5552420000000000000028 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E5552420000000000000029 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E555242000000000000002A = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				4E555242000000000000002B,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E555242000000000000002D = {
+			isa = PBXTargetDependency;
+			target = 4E5552420000000000000023;
+			targetProxy = 4E555242000000000000002C;
 		};
 		4E5552420000000000000002 = {
 			isa = PBXProject;
@@ -115,6 +190,7 @@
 			targets = (
 				4E5552420000000000000003,
 				4E5552420000000000000012,
+				4E5552420000000000000023,
 			);
 		};
 		4E5552420000000000000011 = {
@@ -266,6 +342,46 @@
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/nurb.app/nurb";
 			};
 			name = Release;
+		};
+		4E5552420000000000000025 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "";
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = Configs/Share.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Configs/Share-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = nurb;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NURB_BUNDLE_ID).share";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+			};
+			name = Debug;
+		};
+		4E5552420000000000000026 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Configs/Share.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Configs/Share-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = nurb;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NURB_BUNDLE_ID).share";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+			};
+			name = Release;
+		};
+		4E5552420000000000000024 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4E5552420000000000000025,
+				4E5552420000000000000026,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
 		};
 		4E5552420000000000000018 = {
 			isa = XCConfigurationList;

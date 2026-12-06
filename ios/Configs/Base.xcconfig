@@ -16,6 +16,8 @@ SWIFT_STRICT_CONCURRENCY = complete
 CODE_SIGN_STYLE = Automatic
 DEVELOPMENT_TEAM =
 NURB_BUNDLE_ID = app.nurb.ios
+// The folder the app and its share extension both reach.
+NURB_APP_GROUP = group.$(NURB_BUNDLE_ID)
 
 MARKETING_VERSION = 1.1.0
 CURRENT_PROJECT_VERSION = 1

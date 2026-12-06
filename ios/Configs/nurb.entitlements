@@ -8,5 +8,9 @@
 	<array>
 		<string>applinks:nurb.app</string>
 	</array>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>$(NURB_APP_GROUP)</string>
+	</array>
 </dict>
 </plist>
