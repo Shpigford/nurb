@@ -511,6 +511,26 @@ def test_moving_a_part_out_of_a_folder_takes_the_measurements_it_reads(tmp_path)
         conn.close()
 
 
+def test_moving_a_part_carries_the_scans_it_reads(tmp_path):
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        source = 'from nurb import *\n\n@part\ndef holder(w=1.0):\n    s = scanned("phone")\n    return Box(1, 1, 1)\n'
+        loose = db.create_project(conn, "container")
+        part_id = db.create_part(conn, loose, "holder", source)
+        db.add_project_file(conn, loose, "objects/phone.stl", b"solid x\nendsolid x\n")
+        folder_a = db.create_project(conn, "Folder", folder=True)
+        db.move_part(conn, part_id, folder_a)
+        assert [r["path"] for r in db.project_files_of(conn, folder_a)] == ["objects/phone.stl"]
+
+        # Out of a folder, only the scans this part reads go with it.
+        db.add_project_file(conn, folder_a, "objects/drill.stl", b"solid y\nendsolid y\n")
+        folder_b = db.create_project(conn, "Other", folder=True)
+        db.move_part(conn, part_id, folder_b)
+        assert [r["path"] for r in db.project_files_of(conn, folder_b)] == ["objects/phone.stl"]
+    finally:
+        conn.close()
+
+
 def test_moving_a_part_takes_its_history_and_its_chat(tmp_path):
     conn = db.connect(tmp_path / "x.db")
     try:
