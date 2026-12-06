@@ -259,6 +259,24 @@ def test_an_assembly_prints_as_its_parts_laid_flat_and_apart(project):
     assert boxes[0].max.X < boxes[1].min.X or boxes[1].max.X < boxes[0].min.X
 
 
+def test_an_assembly_prints_only_the_parts_it_returns(project):
+    # A sibling placed as context and a copy built only to read its size are not the
+    # assembly's parts, so neither reaches the plate.
+    write(project, "hook", "from nurb import *\n\n@part\ndef hook(w=10.0):\n    return Box(w, 10, 10)\n")
+    write(project, "wall", "from nurb import *\n\n@part\ndef wall(w=50.0):\n    return Box(w, 5, 40)\n")
+    rig = write(
+        project,
+        "rig",
+        "from nurb import *\n\n@assembly\ndef rig(gap=1.0):\n"
+        "    w = obstacle(use(\"wall\"))\n"
+        "    probe = use(\"hook\", w=99.0)  # read for its size, never placed\n"
+        "    h = Pos(0, 5 + gap, 0) * use(\"hook\")\n"
+        "    return w, h\n",
+    )
+    shape, _, _ = builder.build(rig)
+    assert [s.label for s in builder.print_set(shape)] == ["hook"]
+
+
 def test_a_part_prints_as_itself(project):
     shape, _, _ = builder.build(write(project, "plate", PLATE))
     assert builder.print_set(shape) == [shape]

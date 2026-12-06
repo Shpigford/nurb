@@ -266,6 +266,7 @@ def use(name, **overrides):
     shape = copy.copy(built)
     shape.label = name
     nested = getattr(shape, "_nurb_scene", None)
+    start = len(rec.instances)
     if nested is None:
         rec.instances.append(
             PrintInstance(str(path), tuple(sorted(overrides.items())), built)
@@ -275,6 +276,9 @@ def use(name, **overrides):
         # the exact overrides used while building it, so flatten those without losing
         # repeated parts or rebuilding from defaults later.
         rec.instances.extend(nested.instances)
+    # The tag rides through Pos(), rotate() and the rest, so the wrapper can print only
+    # what the assembly returns: a use() made to measure, or placed as an obstacle, is not printed.
+    shape._nurb_instances = range(start, len(rec.instances))
     return shape
 
 
@@ -401,9 +405,15 @@ def assembly(fn):
                     f"hinge({h.name!r}) was declared but the hinged solid was not "
                     f"returned. Return what hinge() returned, not what went in."
                 )
+        printed = {
+            n
+            for s in solids
+            if id(s) not in rec.obstacles
+            for n in getattr(s, "_nurb_instances", ())
+        }
         scene = Scene(
             uses=tuple(sorted(rec.uses)),
-            instances=tuple(rec.instances),
+            instances=tuple(i for n, i in enumerate(rec.instances) if n in printed),
         )
         if rec.drive is not None:
             scene.drive = _declare_drive(fn, kwargs, draft, rec.drive, len(solids))
