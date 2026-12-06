@@ -29,7 +29,7 @@ The GitHub Actions `android` workflow builds, tests and lints the same target an
 1. Open nurb on your computer and select **Settings > Phones**.
 2. Create a phone pairing code and copy its `https://nurb.app/pair#...` link to Android.
 3. Open the link with the Android app or paste it into the connection screen.
-4. Approve the phone if the desktop asks.
+4. Wait for the computer's name and library to appear on the phone.
 
 Pairing links contain a temporary secret. The Android app validates the complete link and uses the same Noise IK protocol and relay contract as iOS. The relay carries encrypted messages; the paired computer retains the CAD files and AI credentials. Android stores the saved pairing encrypted with a key held by Android Keystore, and backup and device transfer are disabled for app data. Remove the phone in desktop Settings to revoke it.
 
@@ -43,10 +43,18 @@ Android HTTPS app-link verification requires the domain owner to publish the sig
 ./gradlew connectedDebugAndroidTest
 ```
 
-Protocol tests consume the same deterministic Noise fixture as iOS and verify encrypted framing, pairing validation and tamper rejection. Viewer tests cover the supported GLB mesh and camera behavior. A device check should open a demo part, orbit and zoom the model, reopen the library, follow a pairing link, and verify that system bars and the keyboard leave controls usable. A paired-desktop check additionally exercises library loading, chat, parameter changes, model updates and export.
+Protocol tests consume the same deterministic Noise fixture as iOS and verify encrypted framing, pairing validation and tamper rejection. Viewer tests cover the supported GLB mesh, camera behavior and allocation bounds. Outbox tests cover interrupted sends, acknowledged messages, lost messages and transcript reconciliation. The instrumented smoke test opens a bundled part, uses PixelCopy to verify that the native GL surface contains the model, and checks Activity recreation and navigation. A paired-desktop check additionally exercises live library loading, chat-driven changes, photos, measurement answers and 3MF export.
+
+## Use the app
+
+Choose **Explore example parts** to view the three bundled designs and their recorded conversations. Drag the model to rotate it, pinch to zoom, and double tap or use **Reset view** to frame it. On a wider display, the model and conversation sit side by side. The viewer also exposes rotation and reset actions to TalkBack.
+
+After pairing, **New part** starts a conversation with the AI selected on the computer. The first message asks for consent to send to that provider. **Add photo** opens Android's document picker without requesting broad storage or camera access. An interrupted send stays on the phone with its original message ID, and a message the computer returned requires an explicit **Send again**. Measurement questions accept millimetres or inches, including the same fractions the desktop understands.
+
+**Save 3MF** opens Android's share sheet with the computer-generated print file. **Open on Mac** appears when the computer has a supported slicer. Downloaded models and conversations remain available while disconnected. This first version has no background push alerts, camera-based measurement or 3D scanning; it offers the capabilities advertised by the paired desktop.
 
 ## Scope and desktop integration
 
-This is the Android companion, not an Android port of Python, build123d or the OCCT kernel. It uses the existing phone relay operations; no desktop or relay protocol change is required. It has its own native interface and renderer and does not load remote website content in a WebView. The desktop remains responsible for building geometry, running agents, exports and managing paired phones. Android-specific features such as background push notifications are not included in this initial build.
+Android uses the existing phone relay operations with a native interface and renderer. The desktop remains responsible for Python, build123d, the OCCT kernel, running agents, exports and managing paired phones. The desktop pass requires no changes to `desktop/src`, the Rust phone allowlist or the relay wire format. The Android renderer reads the same golden GLB and published Noise fixture as iOS, while its build and CI remain separate from the desktop workspace.
 
 See [third-party notices](NOTICE.md) for the bundled dependencies and font license.

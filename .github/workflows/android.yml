@@ -2,7 +2,6 @@ name: android
 
 on:
   push:
-    branches: [main]
     paths:
       - "android/**"
       - "ios/nurb/Demo.bundle/**"

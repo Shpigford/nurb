@@ -20,6 +20,10 @@ The part appears while you read the reply. When it looks right: drag the sliders
 
 [nurb for iPhone and iPad](https://nurb.app/ios) puts the conversation in your pocket. Ask for a part by typing, dictating or sending a photo, turn it around in 3D, and open it in your slicer on the Mac. Your Mac does the designing, so connect the phone from **Settings > Phones** in the app. It's free on the [App Store](https://apps.apple.com/app/id6842592369).
 
+## On Android
+
+The [Android companion](android/README.md) brings the part library, an interactive 3D view, and the conversation to Android 9 and later. Build an installable APK with the included Gradle wrapper, then paste a pairing link from Settings > Phones on your computer. Your computer runs the CAD engine and your chosen AI. The bundled example parts work without pairing.
+
 ## Bring your own AI
 
 The chat inside the app runs the agent you already have: Claude Code, Codex, Gemini, Cursor or Grok, on your own subscription. Prefer your own terminal? **Settings > Connect** has one copyable command each for Claude Code, the Codex CLI, and Cursor. Paste it once and that tool designs parts in your projects through the same tools the app uses, with the same live viewer showing you what it does.

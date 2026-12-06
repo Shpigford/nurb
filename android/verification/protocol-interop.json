@@ -1,0 +1,30 @@
+{
+  "exact_boundary_download_bytes": 130000,
+  "close_settles_requests": true,
+  "fragmented_json_bytes": 200000,
+  "chat_event": true,
+  "download_bytes": 140123,
+  "passed": true,
+  "hello": true,
+  "library_event": true,
+  "upload_bytes": 130051,
+  "pair": true,
+  "encrypted_refusal": true,
+  "json_requests": 16,
+  "blob_pieces": 6,
+  "photo_pieces": 3,
+  "completed_at": "2026-12-05T21:02:10.939766+00:00",
+  "responder": {
+    "noiseprotocol": "0.3.1",
+    "websockets": "16.0",
+    "cryptography": "50.0.0"
+  },
+  "scope": "Production Java transport against an independent local Python Noise responder; no live desktop, relay or Android Keystore involved.",
+  "production_sources_sha256": {
+    "Noise.java": "66bcc368c4e1a2fee5df55d3419f7b607ee10025df4ae2191fe2ddc9a154d3aa",
+    "Channel.java": "dedad998721296501379f781bee2020200c5b3d324948c54d9cd59e59e340731",
+    "Computer.java": "0ffa6af5c84e16b941c8bfae2c70c2fcd37bb59421d6976a7e52b9c4c62a0d8b",
+    "PairingCode.java": "ad2cfe6d64a03387f617ec9a126e876f7b110bb0089b390f2e539e1d1a6b4bc7",
+    "RelayConnection.java": "a1719ad0c695e9b5b2be71f0b99d501aba09cf2b78e13fe86d5aa74c8b564768"
+  }
+}
