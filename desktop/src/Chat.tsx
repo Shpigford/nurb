@@ -127,6 +127,7 @@ const FIRST_RUN_PLACEHOLDERS = [
   "a knob to replace the one I snapped off",
   "a bin that fits the drawer, not the other way round",
   "a keychain tag with my dog's name on it",
+  "a cookie cutter from my kid's drawing",
 ];
 
 // A locked-down webview throws on plain access, so an unreadable store counts as
@@ -1189,7 +1190,7 @@ function Chat({
             dropping ? "border-accent bg-accent-wash" : "border-line bg-ground",
           )}
         >
-          <DropHint active={dropping} label="Drop the photo, scan or STEP file here" />
+          <DropHint active={dropping} label="Drop the photo, scan, STEP file or logo here" />
           {queued.length > 0 && (
             <ol className="flex flex-col gap-1.5 border-b border-line pb-2" aria-label="queued messages">
               {queued.map((entry, at) => (
@@ -1279,7 +1280,7 @@ function Chat({
             <div className="flex min-w-0 items-center gap-0.5">
               <IconButton
                 icon="plus"
-                label="attach photos, scans or files"
+                label="attach photos, scans, logos or files"
                 className="size-6.5"
                 onClick={attach}
               />

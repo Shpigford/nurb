@@ -56,6 +56,8 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "scanned",
         "split_for_bed",
         "add_text",
+        "add_artwork",
+        "artwork",
         "Literal",
         "gear",
         "ring_gear",

@@ -15,6 +15,7 @@ from typing import Literal  # noqa: F401  -- a choice parameter: style: Literal[
 import build123d as _b3d
 from build123d import *  # noqa: F401,F403  -- geometry vocabulary
 
+from .drawings import add_artwork, artwork  # noqa: E402
 from .assembly import assembly, cut_from, drive, hinge, obstacle, show_with, use  # noqa: E402
 from .checks import concave_edges, is_convex  # noqa: E402
 from .color import FilamentColor, add_color  # noqa: E402
@@ -38,6 +39,11 @@ from .text import add_text  # noqa: E402
 # for is missing, which builds different geometry on a different machine. This one
 # only draws with the fonts nurb ships, fits the text to the face, and keeps raised
 # and flush letters as their own body so they show and export in a second color.
+# `add_artwork` and `artwork` are here because "put my logo on this" and "make a
+# cookie cutter from this drawing" start from a picture the person already has. They
+# read the SVG or traced PNG kept with the project by name, so a part never opens a
+# file path, and `add_artwork` places it the way `add_text` places words, so the
+# thinnest lines are judged by the same check.
 # `add_color` is here because a multi-color print puts a filament on a body, and a part
 # that paints a region by hand ends up with one fused solid the slicer cannot split.
 # It keeps each region as its own body, so it shows in its color and exports on its own
@@ -141,6 +147,8 @@ __all__ = [
     "scanned",
     "split_for_bed",
     "add_text",
+    "add_artwork",
+    "artwork",
     "add_color",
     "FilamentColor",
     "Literal",

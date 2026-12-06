@@ -1562,6 +1562,45 @@
   }
  },
  {
+  "name": "import_artwork",
+  "title": "Bring in a logo or drawing",
+  "description": "Keep a logo or a drawing with the project as artwork, so a part can put it on a face with add_artwork(body, \"name\") or use its outline with artwork(\"name\", size), for a cookie cutter, a stamp or a badge. An SVG is read as it is; a PNG or JPG is traced, so it works best as dark shapes on a light background. In the app an SVG attached to the chat is already kept this way and the turn says its name. For a picture attached to the chat, pass photo with its name from find_photos when the person wants it on a part, not when it is a photo of the thing the part is for. The result says how many shapes it found; look at the traced outline before using it when that number is surprising.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "photo": {
+     "type": "string",
+     "description": "A photo attached in the chat, by its name from find_photos."
+    },
+    "path": {
+     "type": "string",
+     "description": "An SVG, PNG or JPG file's path on this computer, when the person names one."
+    },
+    "name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "What to call it in the part, lowercase snake_case, like logo. By default the file's name."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
   "name": "measure_object",
   "title": "Measure a spot on the object",
   "description": "Say what one spot on a scanned object is: flat, with the way it faces, or round, with its diameter, its axis and whether it is a hole. Use it on the point the person taps on the object (\"This spot on the object: x, y, z mm\") before modelling a clamp, a bracket or a mount against that spot. A tap is in the part's coordinates, where the part shows the object, so pass that part_name; in the part source the same read is .fit(near=...) on the object as the part placed it. rms_mm is how far the scan sits from the fitted shape: a few tenths is a clean read, more means the spot is not one simple shape. On an object that came as a STEP model, a flat or round face is read exactly from the model (exact is true, rms_mm 0).",

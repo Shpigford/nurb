@@ -427,6 +427,41 @@ def add_object(conn, args, base_url):
     return _ok({**found, "note": objects.told(found)})
 
 
+def import_artwork(conn, args, base_url):
+    """Keep a logo or drawing with the project, from a file or from a photo attached in chat."""
+    from . import drawings
+
+    project = _project(conn, args["project_id"])
+    photo, path = args.get("photo"), args.get("path")
+    if bool(photo) == bool(path):
+        raise Refused("pass path, or photo with a name from find_photos, not both")
+    if photo:
+        row = next((r for r in db.attachments_of(conn, project["id"]) if r["name"] == photo), None)
+        if row is None:
+            have = ", ".join(r["name"] for r in db.attachments_of(conn, project["id"])) or "none"
+            raise Refused(f"no photo called {photo} in this project. It has: {have}")
+        data, filename = bytes(row["bytes"]), row["name"]
+    else:
+        file = pathlib.Path(path).expanduser()
+        if not file.is_file():
+            raise Refused(f"no file at {path}")
+        data, filename = file.read_bytes(), file.name
+    try:
+        found, drawing = drawings.store(conn, project["id"], data, filename, args.get("name"))
+    except (ValueError, drawings.ArtworkError) as exc:
+        raise Refused(str(exc)) from None
+    _record(
+        conn,
+        project["id"],
+        "import_artwork",
+        args.get("note"),
+        f"brought in {found['name']} as artwork",
+        {"artwork": found["name"]},
+    )
+    # The outlines it became, so the agent sees what a trace kept and lost.
+    return _ok({**found, "note": drawings.told(found)}, image=_image(drawings.picture(drawing)))
+
+
 def measure_object(conn, args, base_url):
     project = _project(conn, args["project_id"])
     row = db.project_file(conn, project["id"], objects.path_for(args["object"]))
@@ -1095,6 +1130,12 @@ def get_project(conn, args, base_url):
     if found:
         payload["objects"] = found
         payload["objects_note"] = OBJECTS_NOTE
+    from . import drawings
+
+    drawings = drawings.listed(conn, project["id"])
+    if drawings:
+        payload["artwork"] = drawings
+        payload["artwork_note"] = 'Logos and drawings, by name: add_artwork(body, "name") on a face, artwork("name", size) as an outline.'
     if part_name is not None:
         offset = int(args.get("source_offset") or 0)
         limit = int(args.get("source_limit") or SOURCE_PAGE_CHARS)
@@ -2206,6 +2247,7 @@ HANDLERS = {
     "restore_revision": restore_revision,
     "set_label": set_label,
     "add_object": add_object,
+    "import_artwork": import_artwork,
     "measure_object": measure_object,
     "delete_label": delete_label,
     "slice_part": slice_part,
