@@ -409,7 +409,8 @@ describe("assembly instructions", () => {
     expect(button).toBeDisabled()
     expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith(`/api/parts/${kit.parts[0].id}/instructions`))).toBe(true)
     finish(new Response("%PDF", { headers: { "Content-Disposition": 'attachment; filename="Kit instructions.pdf"' } }))
-    await waitFor(() => expect(onSaveFile).toHaveBeenCalledWith("Kit instructions.pdf", expect.any(Blob)))
+    // The body is whichever Blob fetch's Response makes, which is Node's on CI, not jsdom's.
+    await waitFor(() => expect(onSaveFile).toHaveBeenCalledWith("Kit instructions.pdf", expect.objectContaining({ size: 4 })))
     await waitFor(() => expect(button).not.toBeDisabled())
     vi.unstubAllGlobals()
   })
