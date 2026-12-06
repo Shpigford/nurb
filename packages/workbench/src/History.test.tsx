@@ -214,6 +214,20 @@ describe("history", { timeout: 15000 }, () => {
     await waitFor(() => expect(stage()).toHaveAttribute("data-glb-url", "/glb/p2/lid.glb?run=b1"))
   })
 
+  it("closes a section cut on an earlier revision before Escape leaves it", async () => {
+    install(history)
+    render(<App />)
+    await openRevision(/REV 01/)
+    await waitFor(() => expect(stage()).toHaveAttribute("data-glb-url", "/glb/p2/lid.glb?run=old-run"))
+    await userEvent.keyboard("s")
+    expect(screen.getByRole("group", { name: "Section cut" })).toBeInTheDocument()
+    await userEvent.keyboard("{Escape}")
+    expect(screen.queryByRole("group", { name: "Section cut" })).not.toBeInTheDocument()
+    expect(banner()).toBeInTheDocument()
+    await userEvent.keyboard("{Escape}")
+    await waitFor(() => expect(stage()).toHaveAttribute("data-glb-url", "/glb/p2/lid.glb?run=b1"))
+  })
+
   it("stops measuring an old revision with Escape before leaving it", async () => {
     install(history)
     render(<App />)

@@ -16,6 +16,7 @@ import {
   ParamRail,
   ParamsPanel,
   RailDisclosure,
+  SegmentedControl,
   Stage,
   StageBuilding,
   StageColumn,
@@ -31,6 +32,7 @@ import {
   type Param,
   type Params,
   type PinnedParam,
+  type Section,
   type SharpEdge,
   type ViewerAnchor,
 } from "@nurb/ui"
@@ -591,6 +593,8 @@ export default function PartView({
   const [pointing, setPointing] = useState(false)
   // Labelling is the same single click, which opens a name field on the spot.
   const [labelling, setLabelling] = useState(false)
+  // Cross-section cut plane: null when off, reset when switching parts so a cut never carries over.
+  const [section, setSection] = useState<Section | null>(null)
   // Point-to-point measurement mode: two clicks place a ruler on the part.
   const [measuring, setMeasuring] = useState(false)
   const [measurePoints, setMeasurePoints] = useState<MeasurePoints | null>(null)
@@ -609,12 +613,17 @@ export default function PartView({
   const resetStageTools = useCallback(() => {
     setPointing(false)
     setLabelling(false)
+    setSection(null)
     setMeasuring(false)
     setMeasurePoints(null)
     setDraft(null)
     setMoving(null)
   }, [])
   useEffect(resetStageTools, [part?.id])
+  const toggleSection = () => setSection((was) => (was ? null : { axis: "z", t: 0.5 }))
+  // Picking a spot shows the whole part, but the cut keeps its side for when it comes back.
+  const picking = pointing || labelling || measuring
+  const shownSection = useMemo(() => (section && picking ? { ...section, hidden: true } : section), [section, picking])
   // A measurement belongs to the geometry it was picked on, so clear it whenever a new build lands.
   useEffect(() => {
     setMeasurePoints(null)
@@ -665,14 +674,21 @@ export default function PartView({
       return
     } else if (viewing) {
       // Labels and pointing are about the part as it is now, not the one on stage.
-      if ((event.key === "m" || event.key === "M") && glbUrl) {
+      if ((event.key === "s" || event.key === "S") && glbUrl) {
+        toggleSection()
+      } else if ((event.key === "m" || event.key === "M") && glbUrl) {
         toggleMeasuring()
       } else if (event.key === "Escape" && measuring) {
         setMeasuring(false)
         setMeasurePoints(null)
+      } else if (event.key === "Escape" && section) {
+        // The cut closes first, the same as on the current part; the next Escape leaves the revision.
+        setSection(null)
       } else if (event.key === "Escape") {
         history.back()
       } else return
+    } else if (event.key === "s" || event.key === "S") {
+      toggleSection()
     } else if (event.key === "m" || event.key === "M") {
       toggleMeasuring()
     } else if (event.key === "l" || event.key === "L") {
@@ -685,6 +701,8 @@ export default function PartView({
       setMeasuring(false)
       setMeasurePoints(null)
       setMoving(null)
+    } else if (event.key === "Escape" && section && !draft) {
+      setSection(null)
     } else return
     event.preventDefault()
   }
@@ -1118,7 +1136,8 @@ export default function PartView({
             onPieces={onPieces}
             // Spots and labels are where the pieces sit assembled, so marking one puts them
             // back, and a past revision shows assembled, with no slider to pull it apart.
-            explode={pointing || labelling || measuring || viewing ? 0 : apart}
+            explode={picking || viewing ? 0 : apart}
+            section={shownSection}
             anchors={anchors}
             scenery={!sceneryHidden}
             bed={bedOf(project)}
@@ -1189,7 +1208,48 @@ export default function PartView({
           </div>
         )}
         {glbUrl ? (
-          <div ref={tools} className="absolute right-4 bottom-4 z-10 flex max-w-[calc(100%-2rem)] flex-wrap items-center justify-end gap-2">
+          <div ref={tools} className="pointer-events-none absolute right-4 bottom-4 left-4 z-10 flex flex-wrap items-center justify-end gap-2 [&>*]:pointer-events-auto">
+            {section && !picking ? (
+              // Its own line above the buttons, so a narrow stage never strands one button below it.
+              <div className="pointer-events-none! flex basis-full justify-end">
+                <div
+                  role="group"
+                  aria-label="Section cut"
+                  className="flex h-9 shrink-0 items-center gap-2.5 rounded-[3px] border border-line bg-ground pointer-events-auto pr-1.5 pl-[2px] text-ink-soft"
+                >
+                  <SegmentedControl
+                    label="Section axis"
+                    value={section.axis}
+                    onValueChange={(axis) => setSection((was) => (was ? { ...was, axis: axis as Section["axis"] } : null))}
+                    options={[
+                      { value: "x", label: "X" },
+                      { value: "y", label: "Y" },
+                      { value: "z", label: "Z" },
+                    ]}
+                  />
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={section.t}
+                    onChange={(e) => setSection((was) => (was ? { ...was, t: Number(e.target.value) } : null))}
+                    aria-label="Section position"
+                    className="param-slider w-28"
+                    style={{ "--pct": section.t } as CSSProperties}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setSection(null)}
+                    aria-label="Close section cut"
+                    title="Close section cut (S)"
+                    className="flex h-6 w-6 items-center justify-center rounded-[2px] text-muted transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                  >
+                    <Icon name="xmark" />
+                  </button>
+                </div>
+              </div>
+            ) : null}
             {pieces >= 2 && !viewing ? (
               <label
                 className="flex h-9 items-center gap-2.5 rounded-[3px] border border-line bg-ground px-3 text-ink-soft hover:border-panel-edge hover:text-ink"
@@ -1227,6 +1287,7 @@ export default function PartView({
                 { label: "Spot labels", checkbox: true, checked: !labelsHidden, keepOpen: true, onSelect: () => setLabelsHidden((v) => !v) },
                 { label: "Check markers", checkbox: true, checked: !markersHidden, keepOpen: true, onSelect: () => setMarkersHidden((v) => !v) },
                 { label: "Stand-in objects", checkbox: true, checked: !sceneryHidden, keepOpen: true, onSelect: () => setSceneryHidden((v) => !v) },
+                { label: "Section cut", checkbox: true, checked: section !== null, trailing: <Shortcut keys="S" />, onSelect: toggleSection },
               ]}
             />
             <Button
@@ -1502,8 +1563,15 @@ function Shortcut({ keys }: { keys: string }) {
 /** Whether these stage tools are shown and nothing covers them. */
 function stageOnTop(tools: HTMLElement | null): boolean {
   if (!tools || tools.closest("[hidden]")) return false
-  const box = tools.getBoundingClientRect()
   // jsdom has no layout, so a missing hit test counts as uncovered.
-  const hit = document.elementFromPoint?.(box.left + box.width / 2, box.top + box.height / 2)
-  return !hit || tools.contains(hit)
+  if (!document.elementFromPoint) return true
+  // A row that lets clicks through to the stage is mostly empty, and a hit test skips it,
+  // so ask about the controls in it instead.
+  const probes = getComputedStyle(tools).pointerEvents === "none" ? Array.from(tools.children) : [tools]
+  return probes.some((probe) => {
+    const box = probe.getBoundingClientRect()
+    if (!box.width || !box.height) return false
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+    return !hit || tools.contains(hit)
+  })
 }
