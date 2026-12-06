@@ -394,6 +394,8 @@ def merge(conn, remote, stale=None):
             for values in incoming:
                 if values[key] in here:
                     values["touched_at"] = max(values["touched_at"], here[values[key]][1])
+                    if table == "parts":
+                        _keep_newer_source(conn, remote, values)
             updating = [v for v in incoming if v[key] in here]
             inserting = [v for v in incoming if v[key] not in here]
             if table in NATURAL_KEYS and updating:
@@ -406,6 +408,18 @@ def merge(conn, remote, stale=None):
             # What arrived is news for a third computer too.
             conn.execute("UPDATE changes SET n = n + 1")
     return changed, problems
+
+
+def _keep_newer_source(conn, remote, values):
+    # A newer parts row may be newer only for its title or name. Its current revision
+    # still wins only if that revision is the newer one; otherwise keep this one's, and
+    # stamp the row now so the merged row goes back out whole.
+    sql = "SELECT r.id, r.created_at FROM parts p JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ?"
+    mine = conn.execute(sql, (values["id"],)).fetchone()
+    theirs = remote.execute(sql, (values["id"],)).fetchone()
+    if mine and theirs and mine[1] > theirs[1]:
+        values["current_revision_id"] = mine[0]
+        values["updated_at"] = db.now()
 
 
 def _apply_rows(conn, table, key, columns, rows, exists, problems, stale_projects):
