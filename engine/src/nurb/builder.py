@@ -505,7 +505,7 @@ def print_set(shape, bed=(256.0, 256.0, 256.0), gap=5.0):
     it was modelled to print in, because the assembled scene is for checking fit: its
     screw is threaded through its nut and its jaw stands on its clamping face, and a
     slicer handed that scene prints the pose instead of the parts. Repeats print as
-    many times as they were placed; obstacles were never use()d, so they never print.
+    many times as they were placed; a use() that was not returned, or was returned as an obstacle, never prints.
 
     Laid out by `plates`, on one plate. A slicer that arranges on load will repack
     them, and one that does not still opens a plate with nothing overlapping.
