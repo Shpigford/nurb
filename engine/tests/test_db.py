@@ -686,3 +686,19 @@ def test_a_draft_is_titled_by_the_opening_words():
     assert db.draft_title("  a hook   for the shed ") == "a hook for the shed"
     assert db.draft_title("one two three four five six seven eight, nine ten") == "one two three four five six seven eight…"
     assert db.draft_title("") is None
+
+
+def test_moving_a_part_carries_the_artwork_it_reads(tmp_path):
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        home = db.create_project(conn, "home", folder=True)
+        target = db.create_project(conn, "target", folder=True)
+        part_id = db.create_part(conn, home, "tag", 'from nurb import *\nadd_artwork(Box(9, 9, 2), "logo")\n')
+        db.add_project_file(conn, home, "artwork/logo.svg", b"<svg/>")
+        db.add_project_file(conn, home, "artwork/other.svg", b"<svg/>")
+
+        db.move_part(conn, part_id, target)
+
+        assert [row["path"] for row in db.project_files_of(conn, target)] == ["artwork/logo.svg"]
+    finally:
+        conn.close()

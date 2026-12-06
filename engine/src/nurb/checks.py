@@ -383,15 +383,21 @@ def text(shape, ctx):
     if lettered.stroke >= ctx.min_wall:
         return found
 
-    need = ctx.min_wall / STROKE[lettered.font]
+    need = ctx.min_wall * lettered.smallest / lettered.stroke
+    if lettered.font in STROKE:
+        plain = (
+            f"the letters are too small to print cleanly. Make them at least {need:.1f}mm, "
+            "or shorten the text so it has room to grow"
+        )
+    else:
+        plain = f"the artwork's thinnest lines are too thin to print cleanly. Make it at least {need:.0f}mm across"
     return found + [
         Finding(
             "text",
             WARN,
             f"{lettered.font} at {lettered.smallest:.1f}mm draws {lettered.stroke:.2f}mm strokes, under the "
             f"{ctx.min_wall:.2f}mm this printer lays down reliably; size {need:.1f}mm or more",
-            plain=f"the letters are too small to print cleanly. Make them at least {need:.1f}mm, "
-            "or shorten the text so it has room to grow",
+            plain=plain,
             value=round(lettered.smallest, 2),
         )
     ]

@@ -151,6 +151,35 @@ pub(crate) async fn describe_mesh(
     .map_err(|error| error.to_string())?
 }
 
+/// Keep an attached SVG with the project as artwork a part can put on a face.
+/// Returns the sentence that names it for the agent, and a picture of the
+/// outlines it became, since no agent reads an SVG's paths as a shape.
+pub(crate) async fn keep_artwork(
+    serve: &ServeInfo,
+    project_id: &str,
+    path: &str,
+) -> Result<(String, Vec<u8>), String> {
+    use base64::Engine;
+    let port = serve.port;
+    let route = format!("/api/projects/{project_id}/artwork");
+    let request = serde_json::json!({ "path": path }).to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (status, body) = loopback_post(port, &route, &request, DESCRIBE_TIMEOUT)?;
+        let json: serde_json::Value =
+            serde_json::from_str(&body).map_err(|_| format!("the serve answered {status}: {body}"))?;
+        if !(200..300).contains(&status) {
+            return Err(json["error"].as_str().unwrap_or(body.trim()).to_string());
+        }
+        let told = json["told"].as_str().unwrap_or_default().to_string();
+        let png = base64::engine::general_purpose::STANDARD
+            .decode(json["png"].as_str().unwrap_or_default())
+            .map_err(|e| format!("the serve sent a broken picture: {e}"))?;
+        Ok((told, png))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 /// Keep an attached mesh with the project as the object its parts are made for.
 /// Returns the sentence that tells the agent its name and how a part reads it.
 pub(crate) async fn keep_object(serve: &ServeInfo, project_id: &str, path: &str) -> Result<String, String> {

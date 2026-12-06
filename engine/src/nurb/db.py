@@ -618,7 +618,7 @@ def move_part(conn, part_id, project_id):
 
 
 def _carry_meshes(conn, was, project_id, source, everything):
-    """Copy the kept meshes and scans a moving part opens, so it still builds where it lands.
+    """Copy the kept meshes, scans and artwork a moving part opens, so it still builds where it lands.
 
     Like measurements: all of a hidden container's, or the ones this part names out of
     a folder its siblings still use. A copy, because a sibling may open the same file.
@@ -627,13 +627,18 @@ def _carry_meshes(conn, was, project_id, source, everything):
     """
     rows = conn.execute(
         "SELECT path, content FROM project_files WHERE project_id = ?"
-        " AND (path LIKE 'meshes/%' OR path LIKE 'objects/%')", (was,)
+        " AND (path LIKE 'meshes/%' OR path LIKE 'objects/%' OR path LIKE 'artwork/%')", (was,)
     ).fetchall()
-    # A scan is read by name, scanned("phone"), not by its path.
+    # A scan is read by name, scanned("phone"), not by its path, and so is artwork.
     scans = {
         f"objects/{name}{kind}"
         for name in re.findall(r"""scanned\(\s*["']([a-z][a-z0-9_]*)["']""", source or "")
         for kind in (".stl", ".step")
+    }
+    scans |= {
+        f"artwork/{name}.{kind}"
+        for name in re.findall(r"""artwork\([^"']*?["']([a-z][a-z0-9_]*)["']""", source or "")
+        for kind in ("svg", "png")
     }
     for row in rows:
         if not everything and row["path"] not in (source or "") and row["path"] not in scans:
