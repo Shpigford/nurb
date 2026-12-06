@@ -529,6 +529,10 @@ fn uv(paths: &Paths) -> Result<Command, String> {
         .env("UV_CACHE_DIR", paths.uv_cache())
         .env("UV_NO_CONFIG", "1")
         .env("UV_NO_PROGRESS", "1")
+        // uv's defaults (30 s per read, 3 retries) fail a first launch on a slow
+        // or congested connection, mid-download of ~500 MB (#503).
+        .env("UV_HTTP_TIMEOUT", "120")
+        .env("UV_HTTP_RETRIES", "5")
         .current_dir(paths.data());
     Ok(command)
 }
@@ -746,8 +750,31 @@ fn run_step(
     } else if provisioner.shutting_down.load(Ordering::SeqCst) {
         Err("app is shutting down".into())
     } else {
-        let lines: Vec<String> = tail.lock().unwrap().iter().cloned().collect();
-        Err(format!("{what} failed: {}", lines.join(" / ")))
+        let tail = tail.lock().unwrap();
+        let lines: Vec<&str> = tail.iter().map(|l| l.trim()).collect();
+        Err(failure_message(what, &lines.join(" / ")))
+    }
+}
+
+/// A download that dropped is the common first-launch failure, and the tool's
+/// own error chain does not tell a hobbyist that retrying is the fix.
+fn failure_message(what: &str, output: &str) -> String {
+    // Only the last four lines survive, so match the causes deep in the chain.
+    let network = [
+        "Failed to fetch",
+        "Failed to download",
+        "error sending request",
+        "client error (Connect)",
+        "dns error",
+        "timed out",
+        "Could not resolve host",
+    ]
+    .iter()
+    .any(|sign| output.contains(sign));
+    if network {
+        format!("Could not reach the internet for {what}. Check your connection, then Try again. ({output})")
+    } else {
+        format!("{what} failed: {output}")
     }
 }
 
@@ -782,11 +809,43 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        chat_runtime_check, chat_runtime_ok, clear_env, env_reusable, file_hash, install_nurb,
-        occt_version, parts_import, parts_ok, probe_version, read_stamp, uv, wheel_version,
-        write_stamp, Provisioner, Resources, Stamp, NPM_CI_ARGS, PROBE_ID, PYTHON_VERSION,
+        chat_runtime_check, chat_runtime_ok, clear_env, env_reusable, failure_message, file_hash,
+        install_nurb, occt_version, parts_import, parts_ok, probe_version, read_stamp, uv,
+        wheel_version, write_stamp, Provisioner, Resources, Stamp, NPM_CI_ARGS, PROBE_ID,
+        PYTHON_VERSION,
     };
     use crate::env::{Paths, NODE_VERSION};
+
+    // #503: a slow connection hit uv's 30 s default read timeout.
+    #[test]
+    fn uv_waits_out_a_slow_connection() {
+        let paths = Paths::new(std::env::temp_dir().join("nurb-uv-env"));
+        let command = uv(&paths).unwrap();
+        let env: Vec<_> = command.get_envs().collect();
+        let get = |key: &str| {
+            env.iter()
+                .find(|(k, _)| *k == key)
+                .and_then(|(_, v)| v.and_then(|v| v.to_str()))
+        };
+        assert_eq!(get("UV_HTTP_TIMEOUT"), Some("120"));
+        assert_eq!(get("UV_HTTP_RETRIES"), Some("5"));
+    }
+
+    #[test]
+    fn a_dropped_download_says_to_try_again() {
+        let output = "  Caused by: Failed to fetch: `https://pypi.org/simple/starlette/` /   Caused by: operation timed out";
+        let message = failure_message("the CAD engine download", output);
+        assert!(message.starts_with(
+            "Could not reach the internet for the CAD engine download. Check your connection, then Try again."
+        ));
+        assert!(message.contains("operation timed out"));
+        let offline = "  Caused by: client error (Connect) /   Caused by: dns error /   Caused by: failed to lookup address information";
+        assert!(failure_message("the Python download", offline).contains("Try again"));
+        assert_eq!(
+            failure_message("the nurb install", "no such file"),
+            "the nurb install failed: no such file"
+        );
+    }
 
     #[test]
     fn wheel_filename_yields_the_bundled_version() {

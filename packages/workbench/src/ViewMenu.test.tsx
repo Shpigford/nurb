@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { Finding, Section } from "@nurb/ui"
+import type { Finding, MeasurePoints, Section, ViewerAnchor } from "@nurb/ui"
 import PartView, { conversationHidden } from "./PartView"
 import { part, project } from "./fixtures"
 
@@ -17,13 +17,15 @@ vi.mock("@nurb/ui", async (importOriginal) => {
       highlight,
       scenery,
       section,
+      measure,
     }: {
       onPick?: ((spot: unknown) => void) | null
-      anchors?: unknown[]
+      anchors?: ViewerAnchor[]
       findings?: Finding[]
       highlight?: number | null
       scenery?: boolean
       section?: Section | null
+      measure?: MeasurePoints | null
     }) => (
       <div
         data-testid="viewer"
@@ -32,9 +34,14 @@ vi.mock("@nurb/ui", async (importOriginal) => {
         data-findings={findings?.length ?? 0}
         data-highlight={highlight ?? ""}
         data-section={section ? `${section.axis}:${section.t}${section.hidden ? ":hidden" : ""}` : ""}
+        data-measure={measure?.length ?? 0}
       >
         <button onClick={() => onPick?.({ point: [1, 2, 3], normal: [0, 0, 1], on: "part" })}>Pick a spot</button>
+        <button onClick={() => onPick?.({ point: [4, 6, 3], normal: [1, 0, 0], on: "part" })}>Pick second spot</button>
         <button onClick={() => onPick?.({ point: [4, 5, 6], normal: [1, 0, 0], on: "object" })}>Pick the object</button>
+        {anchors?.map((a) => (
+          <div key={a.key}>{a.node}</div>
+        ))}
       </div>
     ),
   }
@@ -258,6 +265,17 @@ describe("the stage keys", () => {
     expect(screen.getByRole("button", { name: "Label a spot" })).toBeInTheDocument()
   })
 
+  it("hides the section cut while measuring, and Escape stops measuring before it closes the cut", () => {
+    render(<PartView project={bracket} partName="bracket" />)
+    press("s")
+    press("m")
+    expect(viewer()).toHaveAttribute("data-section", "z:0.5:hidden")
+    press("Escape")
+    expect(viewer()).toHaveAttribute("data-section", "z:0.5")
+    press("Escape")
+    expect(viewer()).toHaveAttribute("data-section", "")
+  })
+
   it("toggles the section cut with S and closes it with Escape", () => {
     render(<PartView project={bracket} partName="bracket" />)
     press("s")
@@ -293,6 +311,30 @@ describe("the stage keys", () => {
       delete (document as { elementFromPoint?: unknown }).elementFromPoint
       canvas.remove()
     }
+  })
+
+  it("measures between two picked spots, sends the readout to chat, and clears with Escape", () => {
+    const onPointAt = vi.fn()
+    render(<PartView project={bracket} partName="bracket" chat={<p>Conversation text</p>} onPointAt={onPointAt} />)
+    press("m")
+    expect(screen.getByRole("button", { name: "Click first spot" })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Pick a spot" }))
+    expect(viewer()).toHaveAttribute("data-measure", "1")
+    expect(screen.getByRole("button", { name: "Click second spot" })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Pick second spot" }))
+    expect(viewer()).toHaveAttribute("data-measure", "2")
+    expect(screen.getByRole("status", { name: "Measurement readout" })).toHaveTextContent("5 mm")
+    expect(screen.getByRole("status", { name: "Measurement readout" })).toHaveTextContent("X 3 · Y 4 · Z 0")
+
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }))
+    expect(onPointAt).toHaveBeenCalledWith("Measured 5 mm between (1, 2, 3) and (4, 6, 3) mm (X 3, Y 4, Z 0 mm).")
+
+    press("Escape")
+    expect(viewer()).toHaveAttribute("data-measure", "0")
+    expect(screen.queryByRole("status", { name: "Measurement readout" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Measure" })).toBeInTheDocument()
   })
 
   it("points at the part with P when the host can take the question", () => {

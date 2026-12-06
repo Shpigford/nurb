@@ -35,6 +35,7 @@ import {
   glowMesh,
   glowOutline,
   lightPiece,
+  measureMark,
   palette,
   pieceCount,
   pieceUnder,
@@ -49,6 +50,9 @@ import {
 } from "./scene"
 
 export type Vec3 = [number, number, number]
+
+/** A point-to-point ruler in the part's own mm: one point while aiming, two once placed. */
+export type MeasurePoints = [Vec3] | [Vec3, Vec3]
 
 export interface CameraState {
   position: Vec3
@@ -82,6 +86,8 @@ export interface ViewerIslandProps {
   highlight?: number | null
   /** Edges polish() left sharp, drawn as lines with a dot at each midpoint. */
   sharpEdges?: SharpEdge[] | null
+  /** A point-to-point measurement drawn over the part in its own mm. */
+  measure?: MeasurePoints | null
   /** Called when the user clicks a finding's glow (index) or empty space (null). */
   onHighlight?: (index: number | null) => void
   /** While set, a click on the part reports that spot instead, in the part's own mm. */
@@ -598,7 +604,13 @@ function applySection(h: Holder, section: Section | null | undefined) {
   h.render()
 }
 
-function rebuildMarks(h: Holder, findings: Finding[], highlight: number | null | undefined, sharp: SharpEdge[] | null | undefined) {
+function rebuildMarks(
+  h: Holder,
+  findings: Finding[],
+  highlight: number | null | undefined,
+  sharp: SharpEdge[] | null | undefined,
+  measure?: MeasurePoints | null
+) {
   for (const child of h.marks.children) disposeGroup(child)
   h.marks.clear()
   h.glows = []
@@ -634,6 +646,11 @@ function rebuildMarks(h: Holder, findings: Finding[], highlight: number | null |
     mark.position.copy(shift)
     h.marks.add(mark)
   }
+  if (measure && measure.length > 0) {
+    const ruler = measureMark(measure, scale, h.plane, palette)
+    ruler.position.copy(shift)
+    h.marks.add(ruler)
+  }
   h.render()
 }
 
@@ -643,7 +660,7 @@ function showScenery(group: Group | null, shown: boolean) {
 }
 
 export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
-  const { glbUrl, targetUrl, targetOffset, findings, highlight, sharpEdges, bed, up, section, camera, settleKey, purge, explode, className } = props
+  const { glbUrl, targetUrl, targetOffset, findings, highlight, sharpEdges, measure, bed, up, section, camera, settleKey, purge, explode, className } = props
   const [gridfinity, setGridfinity] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const holderRef = useRef<Holder | null>(null)
@@ -930,7 +947,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         appliedCamera.current = latest.current.camera ?? null
         attachWriters(h)
         applySection(h, latest.current.section)
-        rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight, latest.current.sharpEdges)
+        rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight, latest.current.sharpEdges, latest.current.measure)
         if (previous && reducedMotion()) {
           h.root.remove(previous)
           disposeGroup(previous)
@@ -1009,8 +1026,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   useEffect(() => {
     const h = holderRef.current
     if (!h || h.loaded !== h.generation) return // the load's own pass draws them on the new part
-    rebuildMarks(h, findings ?? [], highlight, sharpEdges)
-  }, [findings, highlight, sharpEdges])
+    rebuildMarks(h, findings ?? [], highlight, sharpEdges, measure)
+  }, [findings, highlight, sharpEdges, measure])
 
   useEffect(() => {
     const h = holderRef.current
@@ -1077,7 +1094,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       pullApart(h, h.explode, latest.current.up)
       syncPlate(h, latest.current.bed)
       applySection(h, latest.current.section)
-      rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight, latest.current.sharpEdges)
+      rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight, latest.current.sharpEdges, latest.current.measure)
     }
     h.render()
   }, [upKey])

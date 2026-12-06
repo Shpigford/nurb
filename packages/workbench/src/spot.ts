@@ -35,3 +35,31 @@ export function splitSpots(text: string): { spots: string[]; rest: string } {
 export function joinSpots(spots: string[], text: string): string {
   return [...spots, text].filter(Boolean).join("\n")
 }
+
+export interface MeasureReadout {
+  distance: string
+  dx: string
+  dy: string
+  dz: string
+  midpoint: Vec3
+}
+
+/** Euclidean distance, axis deltas and midpoint between two picked spots, in mm. */
+export function measureReadout(a: Vec3, b: Vec3): MeasureReadout {
+  const dx = Math.abs(b[0] - a[0])
+  const dy = Math.abs(b[1] - a[1])
+  const dz = Math.abs(b[2] - a[2])
+  return {
+    distance: mm(Math.hypot(dx, dy, dz)),
+    dx: mm(dx),
+    dy: mm(dy),
+    dz: mm(dz),
+    midpoint: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2],
+  }
+}
+
+/** A plain-English measurement sentence ready to drop into the chat composer. */
+export function measureText(a: Vec3, b: Vec3): string {
+  const { distance, dx, dy, dz } = measureReadout(a, b)
+  return `Measured ${distance} mm between (${a.map(mm).join(", ")}) and (${b.map(mm).join(", ")}) mm (X ${dx}, Y ${dy}, Z ${dz} mm).`
+}

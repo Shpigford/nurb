@@ -552,6 +552,43 @@ export function sharpEdgeMark(line: number[], at: [number, number, number], scal
 }
 
 /**
+ * A point-to-point ruler drawn in the part's own mm: endpoint dots, and a line
+ * between them once both spots are placed. Drawn through the solid like pins so
+ * measurements across walls or cavities stay legible from any angle.
+ */
+export function measureMark(
+  points: readonly [number, number, number][],
+  scale: number,
+  plane: Plane,
+  pal: Palette
+): Group {
+  const mark = new Group()
+  if (points.length === 0) return mark
+  const dotGeom = new SphereGeometry(1, 12, 8)
+  // Cool blue reads cleanly against the red-orange part on both light and dark stage grounds.
+  const dotMat = new MeshBasicMaterial({ color: pal.sharp, depthTest: false, depthWrite: false, clippingPlanes: [plane] })
+  for (const pt of points) {
+    const dot = new Mesh(dotGeom, dotMat)
+    dot.position.set(pt[0], pt[1], pt[2])
+    dot.scale.setScalar(scale * 0.85)
+    dot.renderOrder = 999
+    mark.add(dot)
+  }
+  if (points.length >= 2) {
+    const [a, b] = points
+    const geometry = new BufferGeometry()
+    geometry.setAttribute("position", new BufferAttribute(new Float32Array([...a, ...b]), 3))
+    const line = new LineSegments(
+      geometry,
+      new LineBasicMaterial({ color: pal.sharp, depthTest: false, depthWrite: false, clippingPlanes: [plane] })
+    )
+    line.renderOrder = 998
+    mark.add(line)
+  }
+  return mark
+}
+
+/**
  * Pins draw through the solid on purpose: a rule reports a point on a face, so the pin
  * sits half inside the material and a marker you cannot see is worse than none (v1:798-808).
  */
