@@ -566,7 +566,7 @@ export function measureMark(
   if (points.length === 0) return mark
   const dotGeom = new SphereGeometry(1, 12, 8)
   // Cool blue reads cleanly against the red-orange part on both light and dark stage grounds.
-  const dotMat = new MeshBasicMaterial({ color: pal.sharp, depthTest: false, depthWrite: false })
+  const dotMat = new MeshBasicMaterial({ color: pal.sharp, depthTest: false, depthWrite: false, clippingPlanes: [plane] })
   for (const pt of points) {
     const dot = new Mesh(dotGeom, dotMat)
     dot.position.set(pt[0], pt[1], pt[2])

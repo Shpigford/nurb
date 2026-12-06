@@ -9815,7 +9815,7 @@ function ab(e, t, n, i, r) {
 function lb(e, t, n, i) {
   const r = new Vt();
   if (e.length === 0) return r;
-  const o = new Ir(1, 12, 8), s = new yt({ color: i.sharp, depthTest: !1, depthWrite: !1 });
+  const o = new Ir(1, 12, 8), s = new yt({ color: i.sharp, depthTest: !1, depthWrite: !1, clippingPlanes: [n] });
   for (const a of e) {
     const l = new Ze(o, s);
     l.position.set(a[0], a[1], a[2]), l.scale.setScalar(t * 0.85), l.renderOrder = 999, r.add(l);
