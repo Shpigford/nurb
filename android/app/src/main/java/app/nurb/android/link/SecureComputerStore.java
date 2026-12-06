@@ -18,10 +18,16 @@ import javax.crypto.spec.GCMParameterSpec;
 
 /** The private pairing key is encrypted with a device-bound, non-exportable key. */
 final class SecureComputerStore {
-    private static final String ALIAS = "app.nurb.android.computer.v1";
-    private static final byte[] AAD = ALIAS.getBytes(StandardCharsets.US_ASCII);
+    private static final String DEFAULT_ALIAS = "app.nurb.android.computer.v1";
+    private final String alias;
+    private final byte[] aad;
     private final AtomicFile file;
-    SecureComputerStore(Context context) { file = new AtomicFile(new File(context.getNoBackupFilesDir(), "computer.enc")); }
+    SecureComputerStore(Context context) { this(context, DEFAULT_ALIAS); }
+    SecureComputerStore(Context context, String alias) {
+        this.alias = alias;
+        this.aad = alias.getBytes(StandardCharsets.US_ASCII);
+        file = new AtomicFile(new File(context.getNoBackupFilesDir(), "computer.enc"));
+    }
     synchronized Computer read() throws IOException {
         if (!file.getBaseFile().exists() && !new File(file.getBaseFile().getPath() + ".bak").exists()) return null;
         byte[] plain = null;
@@ -31,7 +37,7 @@ final class SecureComputerStore {
             if (stored.length < 30 || stored[0] != 1 || stored.length > 16_384) throw new IOException("Invalid saved connection");
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key(false), new GCMParameterSpec(128, Arrays.copyOfRange(stored, 1, 13)));
-            cipher.updateAAD(AAD);
+            cipher.updateAAD(aad);
             plain = cipher.doFinal(stored, 13, stored.length - 13);
             return Computer.fromJson(new JSONObject(new String(plain, StandardCharsets.UTF_8)));
         } catch (Exception e) { throw new IOException("The saved connection could not be opened. Pair with your computer again.", e); }
@@ -44,7 +50,7 @@ final class SecureComputerStore {
             plain = computer.json().toString().getBytes(StandardCharsets.UTF_8);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, key(true));
-            cipher.updateAAD(AAD);
+            cipher.updateAAD(aad);
             byte[] iv = cipher.getIV();
             if (iv.length != 12) throw new IOException("Unexpected encryption nonce");
             byte[] sealed = cipher.doFinal(plain);
@@ -59,15 +65,15 @@ final class SecureComputerStore {
     synchronized void clear() throws IOException {
         try {
             file.delete();
-            KeyStore keys = KeyStore.getInstance("AndroidKeyStore"); keys.load(null); keys.deleteEntry(ALIAS);
+            KeyStore keys = KeyStore.getInstance("AndroidKeyStore"); keys.load(null); keys.deleteEntry(alias);
         } catch (Exception e) { throw new IOException("The saved connection could not be removed", e); }
     }
     private SecretKey key(boolean create) throws Exception {
         KeyStore keys = KeyStore.getInstance("AndroidKeyStore"); keys.load(null);
-        if (keys.containsAlias(ALIAS)) return (SecretKey) keys.getKey(ALIAS, null);
+        if (keys.containsAlias(alias)) return (SecretKey) keys.getKey(alias, null);
         if (!create) throw new IOException("The device key is missing");
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-        generator.init(new KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+        generator.init(new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256).setRandomizedEncryptionRequired(true).build());
         return generator.generateKey();

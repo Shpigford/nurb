@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 /** Drives the production Java transport against an independent Python Noise responder. */
 public final class InteropProbe {
     public static void main(String[] args) throws Exception {
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> { error.printStackTrace(); System.exit(1); });
         JSONObject fixture = new JSONObject(Files.readString(Path.of(args[0])));
         PairingCode code = PairingCode.parse(fixture.getString("link"));
         CompletableFuture<Void> ready = new CompletableFuture<>();

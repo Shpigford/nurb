@@ -150,6 +150,7 @@ async def exercise(args, classes, classpath, java):
         result["completed_at"] = datetime.now(timezone.utc).isoformat()
         result["responder"] = {name: importlib.metadata.version(name) for name in ["noiseprotocol", "websockets", "cryptography"]}
         result["scope"] = "Production Java transport against an independent local Python Noise responder; no live desktop, relay or Android Keystore involved."
+        result["upload_payload"] = "Synthetic JPEG-prefixed bytes exercise transfer and hash verification, not image decoding."
         return result
 
 

@@ -26,5 +26,6 @@
     "Computer.java": "0ffa6af5c84e16b941c8bfae2c70c2fcd37bb59421d6976a7e52b9c4c62a0d8b",
     "PairingCode.java": "ad2cfe6d64a03387f617ec9a126e876f7b110bb0089b390f2e539e1d1a6b4bc7",
     "RelayConnection.java": "a1719ad0c695e9b5b2be71f0b99d501aba09cf2b78e13fe86d5aa74c8b564768"
-  }
+  },
+  "upload_payload": "Synthetic JPEG-prefixed bytes exercise transfer and hash verification, not image decoding."
 }
