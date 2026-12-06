@@ -36,4 +36,6 @@ No successful end-to-end Gradle `assembleDebug` or Gradle `testDebugUnitTest` re
 
 All 36 JVM tests passed through the standalone Kotlin/Java/JUnit harness. The protocol also passed independent Python Noise-responder interoperability checks. Separate receipts record those checks.
 
-Android device smoke testing and lint status are recorded separately when completed. This receipt does not claim a successful hardware-phone pairing or a desktop-driven CAD build.
+Standalone Android lint completed with 0 errors and 10 warnings; its output is recorded in `android-lint.txt` and `android-lint-report.txt`.
+
+Device testing remains incomplete. A real API 28 software emulator reached Android init, then its process was externally killed with signal 9 before boot completed. The four device tests compiled into a verified, separately signed test APK, but did not execute. The complete attempt and reproduction commands are recorded in [Android device verification status](android-device-tests.md). No successful app launch, renderer screenshot, hardware-phone pairing, or desktop-driven CAD build is claimed for this host.
