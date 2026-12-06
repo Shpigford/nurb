@@ -718,9 +718,9 @@ def _part_build(conn, project_id, part, run):
         # With the face: the viewer glows the guilty triangles from it.
         "findings": findings,
         "stats": json.loads(run["stats"]),
-        # Measured from this run's geometry, so it dies with it: a new build starts
-        # without it rather than carrying the last shape's numbers.
-        "slice": _result(run, "slice"),
+        # Measured from the geometry on screen, so it dies with it: a new good build
+        # starts without it rather than carrying the last shape's numbers.
+        "slice": _result(shown, "slice") if shown else None,
         # A failed build keeps the last good geometry on screen, the way v1 dimmed the
         # mesh in place; the URLs point at that run while the status says why.
         "glb_url": _glb_url(project_id, part["name"], shown["id"]) if shown else None,
