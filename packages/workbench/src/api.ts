@@ -65,6 +65,8 @@ export interface Part {
   /** Named sets of slider values saved on the part. */
   variants?: Variant[]
   build: PartBuild | null
+  /** The slicer's price for the current revision at its defaults, which is how the plate prints it. */
+  default_slice?: SliceResult | null
   labels?: PartLabel[]
   /** The sibling parts this assembly places; empty for a plain part. */
   uses?: string[]
