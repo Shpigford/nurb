@@ -221,6 +221,32 @@ def test_one_object_opens_out_of_a_3mf_that_holds_several(tmp_path):
         load_mesh(target, object=3)
 
 
+def test_a_mirrored_component_is_not_read_inside_out(tmp_path):
+    import zipfile
+
+    def mesh_xml(box):
+        v = "".join(f'<vertex x="{x}" y="{y}" z="{z}"/>' for x, y, z in box.vertices)
+        t = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in box.faces)
+        return f"<mesh><vertices>{v}</vertices><triangles>{t}</triangles></mesh>"
+
+    big = trimesh.creation.box((20, 20, 20))
+    big.apply_translation((10, 10, 10))
+    small = trimesh.creation.box((10, 10, 10))
+    small.apply_translation((5, 5, 25))
+    core = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
+    root = (f'<model unit="millimeter" xmlns="{core}"><resources>'
+            f'<object id="1" type="model">{mesh_xml(big)}</object>'
+            f'<object id="2" type="model">{mesh_xml(small)}</object>'
+            '<object id="3" type="model"><components><component objectid="1"/>'
+            '<component objectid="2" transform="-1 0 0 0 1 0 0 0 1 20 0 0"/>'
+            '</components></object></resources><build><item objectid="3"/></build></model>')
+    path = tmp_path / "mirror.3mf"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("3D/3dmodel.model", root)
+    # One mirrored piece beside a plain one: the total stays positive, so only the reader can fix it.
+    assert round(load_mesh(str(path)).volume) == 9000
+
+
 def test_a_mesh_cut_to_nothing_exports_nothing_rather_than_an_empty_file(tmp_path):
     from nurb import builder
 

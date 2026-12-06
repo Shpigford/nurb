@@ -137,6 +137,9 @@ class _Reader:
             # The unit is the file's own, so it scales the mesh before any transform:
             # a transform's translation is in the units of the file that holds it.
             verts = verts * scale
+            if np.linalg.det(transform[:3]) < 0:
+                # A mirror turns the triangles inside out, so their winding flips back.
+                faces = faces[:, ::-1]
             return [(verts @ transform[:3] + transform[3], faces)]
         out = []
         for component in _children(obj, "components", "component"):
