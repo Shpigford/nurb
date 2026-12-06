@@ -277,3 +277,50 @@ def test_batched_triangles_paint_the_same_pixels_as_one_at_a_time(glb, monkeypat
     # No tile is size zero, so every triangle goes through the loop.
     monkeypatch.setattr(raster, "BATCHED", (0,))
     assert (raster.frame(glb(), width=240, height=160) == batched).all()
+
+
+def _painted_width(frame):
+    cols = np.nonzero((frame < 200).any(axis=2).any(axis=0))[0]
+    return cols.max() - cols.min()
+
+
+def test_a_turntable_holds_its_framing_while_the_part_turns():
+    # Framed per frame, a long bar would fill the picture side on and end on alike.
+    bar = _box_glb(extents=(100, 10, 10))
+    frames = raster.turntable(bar, frames=8, width=240, height=180)
+    assert len(frames) == 8 and all(f.shape == (180, 240, 3) for f in frames)
+    widths = [_painted_width(f) for f in frames]
+    assert min(widths) < max(widths) / 2
+
+
+def test_a_turntable_keeps_a_body_in_its_own_color():
+    for frame in raster.turntable(_sphere_glb("color-1e90ff-0"), frames=4, width=240, height=160):
+        tones = _tones(frame)
+        assert any(b > r + 60 for r, _, b in tones)
+        assert raster.TOP not in tones and raster.FRONT not in tones
+
+
+def test_a_turntable_coarsens_a_big_mesh_once_for_the_whole_turn(monkeypatch):
+    monkeypatch.setattr(raster, "MAX_FACES", 2000)
+    calls = []
+    coarsened = raster._coarsened
+    monkeypatch.setattr(raster, "_coarsened", lambda mesh, cell: calls.append(cell) or coarsened(mesh, cell))
+    raster.turntable(_sphere_glb(), frames=6, width=240, height=160)
+    once = len(calls)
+    calls.clear()
+    raster.turntable(_sphere_glb(), frames=12, width=240, height=160)
+    assert once and len(calls) == once
+
+
+def test_the_turntable_gif_loops_every_frame():
+    import io
+
+    from PIL import Image
+
+    from nurb import turntable
+
+    data = turntable.gif(_box_glb())
+    image = Image.open(io.BytesIO(data))
+    assert data[:6] == b"GIF89a"
+    assert image.size == turntable.SIZE and image.n_frames == turntable.FRAMES
+    assert image.info["loop"] == 0 and image.info["duration"] == turntable.FRAME_MS

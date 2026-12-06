@@ -24,7 +24,7 @@ import time
 import urllib.parse
 import uuid
 
-from . import __version__, db, edit, engine_run, fit_tests, labels, materialize, mcp_server, og, plate, share, spec, sync, variants
+from . import __version__, db, edit, engine_run, fit_tests, labels, materialize, mcp_server, og, plate, share, spec, sync, turntable, variants
 
 STATE = "serve.json"
 LOCK = "serve.lock"
@@ -39,6 +39,7 @@ EXPORTS = {
     "stl": "model/stl",
     "step": "application/step",
     "glb": "model/gltf-binary",
+    "gif": "image/gif",
 }
 
 # The layer height a print estimate assumes. Named here rather than in the page, so
@@ -2052,7 +2053,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if fmt not in EXPORTS:
                 raise _Refused(400, f"nurb exports {', '.join(EXPORTS)}, not {fmt!r}")
             values = _values(conn, part, sent_values)
-            if fmt == "glb":
+            if fmt in ("glb", "gif"):
                 # The viewer's geometry is already stored; only a different set of
                 # values is worth a rebuild.
                 run = _run_for(conn, part, values)
@@ -2077,7 +2078,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         name, fmt, body, identity, overrides, fit_export = await query(prepare)
         note = None
-        if body is None:
+        if fmt == "gif":
+            body = await anyio.to_thread.run_sync(lambda: turntable.gif(body))
+        elif body is None:
             try:
                 body, _, note = await anyio.to_thread.run_sync(
                     lambda: engine_run.export_geometry(identity, fmt, overrides=overrides)

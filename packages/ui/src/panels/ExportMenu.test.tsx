@@ -76,6 +76,16 @@ describe("ExportMenu", () => {
     expect(run).toHaveBeenLastCalledWith("stl")
   })
 
+  it("downloads the turntable GIF without making it the default", async () => {
+    const run = vi.fn().mockResolvedValue(undefined)
+    render(<ExportMenu partId="shelf" export={run} />)
+    await open()
+    await userEvent.click(screen.getByRole("menuitem", { name: /turntable gif/i }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith("gif"))
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+    expect(screen.getByRole("button", { name: "Download 3MF" })).toBeInTheDocument()
+  })
+
   it("says it is preparing until the export settles", async () => {
     const pending = deferred()
     render(<ExportMenu partId="shelf" export={() => pending.promise} />)
