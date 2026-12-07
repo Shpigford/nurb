@@ -215,7 +215,11 @@ impl Supervisor {
         // so one retry on a fresh port covers the race.
         match self.attempt() {
             Ok(running) => Ok(running),
-            Err(second) => Err(format!("{first}; retry: {}", second.message())),
+            Err(second) => match second.message() {
+                // The same reason twice is one reason.
+                second if second == first => Err(first),
+                second => Err(format!("{first}; retry: {second}")),
+            },
         }
     }
 
