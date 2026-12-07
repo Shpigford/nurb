@@ -8,7 +8,9 @@ nurb turns the AI you already pay for into a CAD partner for 3D printing. You de
 
 ## Get it
 
-[**Download the app**](https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg) for Apple silicon ([Intel Macs here](https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg)), open it, and describe what you want to print. Everything is in that one window: your projects, the conversation, and the live viewer. It sets itself up the first time you open it and updates itself after that. The Windows desktop port is a [source preview with a native build workflow](desktop/WINDOWS.md); full native validation is pending and a Windows release has not been published. Linux desktop builds are not released.
+[**Download for Mac**](https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg) on Apple silicon ([Intel Macs here](https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg)), or [**download for Windows**](https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe) on 64-bit Windows 10 and 11. Open it and describe what you want to print. Everything is in that one window: your projects, the conversation, and the live viewer. It sets itself up the first time you open it and updates itself after that.
+
+Windows is in beta. Because nurb is new there, Windows may say it protected your PC the first time you run the installer: click **More info**, check that the publisher is Josh Pigford, then **Run anyway**. [nurb.app/windows](https://nurb.app/windows) has the rest, including what differs from the Mac. There is no Linux app.
 
 Then say something like:
 
@@ -94,7 +96,7 @@ nurb ships 27 printer profiles across Bambu Lab, Prusa, Voron, Creality and Anyc
 
 ## Around the app
 
-Open several parts in tabs and keep working in each while your AI works in another. Queue your next message while your AI is still on the last one. The app follows your computer's light or dark setting, has keyboard shortcuts for the library and the part (⌘N, ⌘O, ⌘F on macOS; Ctrl+N, Ctrl+O, Ctrl+F on Windows; L and P on both), and plays a chime when a long job finishes. macOS builds update themselves. Windows builds are updated by running a newer installer.
+Open several parts in tabs and keep working in each while your AI works in another. Queue your next message while your AI is still on the last one. The app follows your computer's light or dark setting, has keyboard shortcuts for the library and the part (⌘N, ⌘O, ⌘F on macOS; Ctrl+N, Ctrl+O, Ctrl+F on Windows; L and P on both), and plays a chime when a long job finishes. The app updates itself on both Mac and Windows.
 
 ## Memory between sessions
 

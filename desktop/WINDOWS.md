@@ -1,6 +1,6 @@
 # Windows desktop
 
-The Windows source preview targets 64-bit Windows 10 and Windows 11 using Tauri's MSVC target and WebView2. It adds Windows integration for the existing desktop workbench, local CAD engine, agents, and encrypted phone host for the iPhone and iPad companion. Native CI has passed the engine checks and compiled the full Rust test build, but completion of the native test suite, installer packaging, and Windows application runtime validation remain pending. No Windows installer or release has been produced. See [the verification record](verification/windows.md) for checks actually completed and remaining gates.
+nurb for Windows is a beta for 64-bit Windows 10 and Windows 11, built with Tauri's MSVC target and WebView2. It adds Windows integration for the existing desktop workbench, local CAD engine, agents, and encrypted phone host for the iPhone and iPad companion. Each release ships a signed installer, `nurb-windows-x64-setup.exe`, beside the Mac DMGs, and installed copies update themselves from the same feed. See [the verification record](verification/windows.md) for the checks completed on a native machine.
 
 ## Build on Windows
 
@@ -16,7 +16,7 @@ npm run tauri --workspace desktop -- build --target x86_64-pc-windows-msvc --con
 
 The installer is written to `desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`. It installs for the current user and offers the WebView2 bootstrapper when needed. The build does not require a POSIX shell. The staging script builds the engine wheel, exports the locked Python dependencies, copies the adapter metadata, and downloads a checksum-verified Windows uv sidecar.
 
-The installer is not code-signed by this workflow. Publishing and code signing require the release owner's credentials. Windows automatic updates are disabled because the existing upstream update feed contains macOS releases. Install a newer Windows build manually to update; the installer preserves app data.
+A local build is unsigned. On main, the `windows` workflow signs the app and installer through Azure Artifact Signing, and `desktop/scripts/release.sh` adds the installer and its `windows-x86_64` entry to the update feed.
 
 For development, first build the workbench and install the locked Python environment as above. Use a scratch app data directory so tests and experiments do not touch your own library:
 
