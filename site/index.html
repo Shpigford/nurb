@@ -14,13 +14,21 @@
 <link rel="preconnect" href="https://api.fontshare.com" crossorigin>
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <link rel="stylesheet" href="site.css">
+<script>
+  // Windows visitors get the Windows download first; everyone else sees the Mac one.
+  if (/Windows/.test(navigator.userAgent)) document.documentElement.classList.add('win');
+</script>
 <style>
+  html:not(.win) .on-win, html.win .on-mac { display: none !important; }
+  .btn svg.win { width: 16px; height: 16px; }
+  .btn.sm svg.win { width: 13px; height: 13px; }
   /* ---- hero ---- */
   .hero .copy { display: flex; align-items: flex-end; justify-content: space-between; gap: 64px; padding: 88px 0 56px; }
   .hero .copy > div:first-child { display: flex; flex-direction: column; gap: 24px; }
   .hero .side { display: flex; flex-direction: column; gap: 24px; width: 400px; flex: none; padding-bottom: 4px; }
   .hero .side .lede { font-size: 19px; }
-  .hero .cta { display: flex; align-items: center; gap: 16px; }
+  .hero .cta { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+  .hero .cta .alts { display: flex; gap: 20px; }
   .hero .cta .link { font-size: 15px; color: var(--ink-soft); white-space: nowrap; }
   .hero .fine { margin-top: -12px; color: var(--on-stage-muted); }
   .hero .phone-new { font-size: 15px; font-weight: 500; color: var(--accent-ink); }
@@ -275,7 +283,7 @@
     .hero .side .lede { font-size: 17px; }
     .hero .cta { flex-direction: column; align-items: stretch; gap: 12px; }
     .hero .cta .btn { justify-content: center; }
-    .hero .cta .link { text-align: center; }
+    .hero .cta .alts { justify-content: center; }
     .hero .fine { margin-top: 0; text-align: center; font-size: 10px; }
     .hero .phone-new { text-align: center; }
     /* On a phone the whole window is too small to read; show the part. */
@@ -335,6 +343,7 @@
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
   <symbol id="i-apple" viewBox="0 0 17 20"><path d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9C3.6 4.8 2 5.8 1 7.4c-1.9 3.3-.5 8.2 1.4 10.9.9 1.3 2 2.8 3.4 2.7 1.4-.1 1.9-.9 3.5-.9s2.1.9 3.5.9c1.5 0 2.4-1.3 3.3-2.7 1-1.5 1.5-3 1.5-3.1-.1 0-2.9-1.1-3-4.6zM11.5 2.9c.7-.9 1.2-2.1 1.1-3.3-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.2 1.2.1 2.3-.6 3-1.5z"/></symbol>
+  <symbol id="i-windows" viewBox="0 0 16 16"><path d="M0 0h7.6v7.6H0zM8.4 0H16v7.6H8.4zM0 8.4h7.6V16H0zM8.4 8.4H16V16H8.4z"/></symbol>
   <symbol id="i-check" viewBox="0 0 14 14"><path d="M2.5 7.5 5.5 10.5 11.5 3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
 
@@ -352,7 +361,8 @@
         <a href="#phone">iPhone</a>
         <a href="/changelog">What's new</a>
         <a href="https://github.com/Shpigford/nurb">GitHub</a>
-        <a class="btn ink sm" href="#start"><svg><use href="#i-apple"/></svg>Download</a>
+        <a class="btn ink sm on-mac" href="#start"><svg><use href="#i-apple"/></svg>Download</a>
+        <a class="btn ink sm on-win" href="#start"><svg class="win"><use href="#i-windows"/></svg>Download</a>
       </nav>
     </div>
   </header>
@@ -366,9 +376,10 @@
       <div class="side">
         <p class="lede">Tell the AI you already use what you need. nurb models it in front of you, checks it will print, and hands you the file.</p>
         <div class="cta">
-          <a class="btn" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg"><svg><use href="#i-apple"/></svg>Download for Mac</a>
-          <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">Intel Mac?</a>
-      <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Windows (beta)</a>
+          <a class="btn on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg"><svg><use href="#i-apple"/></svg>Download for Mac</a>
+          <span class="alts on-mac"><a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">Intel Mac?</a><a class="link" href="/windows">Windows (beta)</a></span>
+          <a class="btn on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe"><svg class="win"><use href="#i-windows"/></svg>Download for Windows</a>
+          <span class="alts on-win"><a class="link" href="#start">On a Mac?</a><a class="link" href="/windows">About the beta</a></span>
         </div>
         <span class="mono-cap fine">Free · Mac · Windows beta</span>
         <a class="link phone-new" href="#phone">New: nurb for iPhone and iPad</a>
@@ -698,7 +709,7 @@
       </div>
     </div>
     <div class="also">
-      <span><b>Dark mode</b> that follows your Mac</span>
+      <span><b>Dark mode</b> that follows your computer</span>
       <span><b>Queue</b> your next message while your AI works</span>
       <span><b>Attach</b> photos, PDFs, 3MF files and scans</span>
       <span><b>Keyboard shortcuts</b> for the library and the part</span>
@@ -712,12 +723,15 @@
   <div class="download">
     <div>
       <h2>One download<br class="wide"> and a sentence.</h2>
-      <p>The Mac app is the whole thing in one window. It sets itself up the first time you open it and keeps itself up to date.</p>
+      <p>The app is the whole thing in one window. It sets itself up the first time you open it and keeps itself up to date.</p>
     </div>
     <div class="cta">
-      <a class="btn ink" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg"><svg><use href="#i-apple"/></svg>Download for Mac</a>
-      <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">Intel Mac?</a>
-      <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Windows (beta)</a>
+      <a class="btn ink on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg"><svg><use href="#i-apple"/></svg>Download for Mac</a>
+      <a class="link on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">Intel Mac?</a>
+      <a class="link on-mac" href="/windows">Windows (beta)</a>
+      <a class="btn ink on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe"><svg class="win"><use href="#i-windows"/></svg>Download for Windows</a>
+      <a class="link on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">For Mac</a>
+      <a class="link on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">For Intel Mac</a>
     </div>
   </div>
   <div class="bring">
@@ -735,6 +749,7 @@
     <nav>
       <a href="/changelog">What's new</a>
       <a href="/ios">iPhone and iPad</a>
+      <a href="/windows">Windows</a>
       <a href="/privacy">Privacy</a>
       <a href="https://github.com/Shpigford/nurb">GitHub</a>
       <a href="https://x.com/Shpigford">@shpigford</a>
