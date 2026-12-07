@@ -36,7 +36,7 @@ import {
   type SharpEdge,
   type ViewerAnchor,
 } from "@nurb/ui"
-import ApproveBuild from "./ApproveBuild"
+import ApproveBuild, { APPROVAL_CAPTION } from "./ApproveBuild"
 import DesignWait from "./DesignWait"
 import {
   absolute,
@@ -1207,6 +1207,8 @@ export default function PartView({
                     : "It appears here, live, as soon as the plan is set."
                   : failedBuild
                     ? "The rail says what went wrong. Change a value or ask for a fix, and it rebuilds."
+                    : project?.needs_approval
+                    ? APPROVAL_CAPTION
                     : "Build it once and it appears here. Dragging a parameter rebuilds it from then on."
               }
             />
@@ -1222,7 +1224,7 @@ export default function PartView({
               </>
             ) : null}
             {part && !build && !noDesign && !viewing && project?.needs_approval ? (
-              <ApproveBuild projectId={project.id} what={part.name} onApproved={() => void sendParams(part.id, {})} />
+              <ApproveBuild bare projectId={project.id} what={part.name} onApproved={() => void sendParams(part.id, {})} />
             ) : part && !build && !noDesign && !viewing ? (
               <>
                 <Button

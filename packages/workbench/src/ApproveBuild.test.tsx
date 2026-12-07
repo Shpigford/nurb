@@ -28,7 +28,7 @@ afterEach(() => {
 describe("someone else's part", () => {
   it("asks before the first build, then approves and builds it", async () => {
     render(<PartView project={{ ...project("p1", "Bracket", [unbuilt]), needs_approval: true }} partName="bracket" />)
-    expect(screen.getByText(/runs code someone else wrote on your computer/)).toBeInTheDocument()
+    expect(screen.getByText(/Someone else made it\. Building it runs their code on your computer/)).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Build bracket" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Trust and build" }))
     await waitFor(() => expect(calls).toContain("POST /api/parts/part-b/params"))
