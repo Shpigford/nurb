@@ -1,0 +1,3 @@
+# Text is LF on every checkout. A Windows clone translating to CRLF would make the
+# examples disagree with the LF files nurb writes, and the round-trip tests catch it.
+* text=auto eol=lf
