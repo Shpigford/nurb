@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { brand, Button } from "@nurb/ui";
+import WindowControls from "./WindowControls";
 
 /// Sheets 24 and 24b: waiting for the serve, or reporting why it never came up.
 /// `log` is the tail of the engine's own output when the serve can hand one
@@ -28,6 +29,7 @@ export default function EngineStarting({
       className="relative isolate flex h-dvh flex-col items-center justify-center overflow-hidden bg-stage"
       data-tauri-drag-region
     >
+      <WindowControls corner />
       <img
         src={brand.authPlane}
         alt=""

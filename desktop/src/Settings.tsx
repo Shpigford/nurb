@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { applicationFolder as folderOf, isMac } from "./platform";
+import WindowControls, { drawsWindowControls } from "./WindowControls";
 import ExecutionPermissions from "./ExecutionPermissions";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -235,6 +236,9 @@ export default function Settings({
     <Stage
       header={
         <FloatingHeader
+          // Windows has no title bar of its own, so the header is where the window drags.
+          dragRegion={drawsWindowControls}
+          end={drawsWindowControls ? <WindowControls /> : undefined}
           cells={
             <>
               {isMac && <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />}

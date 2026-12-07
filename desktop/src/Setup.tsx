@@ -5,6 +5,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { brand, Button, TaskSteps } from "@nurb/ui";
 import { setupReportUrl } from "./setupReport";
+import WindowControls from "./WindowControls";
 
 type ProvisionEvent =
   | { kind: "stage"; stage: string }
@@ -98,6 +99,7 @@ export default function Setup({ onDone }: { onDone: () => void }) {
       className="relative isolate flex h-dvh flex-col items-center justify-center overflow-hidden bg-stage"
       data-tauri-drag-region
     >
+      <WindowControls corner />
       <img
         src={brand.authPlane}
         alt=""

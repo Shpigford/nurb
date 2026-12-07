@@ -1,7 +1,8 @@
-import { isMac, shortcut } from "./platform";
+import { desktopPlatform, isMac, shortcut, shortcutAction } from "./platform";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ask, message, open as pickFolder } from "@tauri-apps/plugin-dialog";
@@ -43,6 +44,7 @@ import ProjectPicker from "./ProjectPicker";
 import SharedPartDialog from "./SharedPartDialog";
 import Setup from "./Setup";
 import HeaderTabs, { type TabView } from "./HeaderTabs";
+import WindowControls from "./WindowControls";
 import { closeTab, keepProjects, openTab, readTabs, renameInTabs, settleActive, stepTab, writeTabs, type Tab, type Tabs } from "./tabs";
 import Settings, { type AboutInfo, type SettingsSection } from "./Settings";
 import { broughtOver, importV1Folders, notBroughtOver } from "./v1Import";
@@ -579,7 +581,17 @@ function App() {
     const unlisten = ["new-part", "import-folder", "find", "library", "settings", "close-tab", "next-tab", "previous-tab"].map((action) =>
       listen(`menu:${action}`, () => shortcuts.current[action]?.()),
     );
+    // Windows has no menu bar to carry the keys, so the window listens for them.
+    const onKey = (e: KeyboardEvent) => {
+      const action = desktopPlatform === "windows" ? shortcutAction(e) : null;
+      if (!action) return;
+      e.preventDefault();
+      if (action === "close-window") void getCurrentWindow().close();
+      else shortcuts.current[action]?.();
+    };
+    window.addEventListener("keydown", onKey);
     return () => {
+      window.removeEventListener("keydown", onKey);
       for (const off of unlisten) off.then((fn) => fn()).catch(() => {});
     };
   }, []);
@@ -1094,6 +1106,7 @@ function App() {
             ),
             nav: headerTabs,
             end: (
+              <>
               <div className="relative">
                 <IconButton
                   icon="gear"
@@ -1105,6 +1118,8 @@ function App() {
                   <span className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-fail" />
                 ) : null}
               </div>
+              <WindowControls />
+              </>
             ),
           }}
           chat={
