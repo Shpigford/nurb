@@ -55,6 +55,7 @@ import {
 import { AttachmentDraft, foldDrafts, restoreDraftText, stashDraft, unstashDraft, type Draft } from "./chatDraft";
 import { useTurn, type TurnMessage, type TurnStatus } from "./turns";
 import { titleCase } from "./parts";
+import { pathName } from "./paths";
 
 type Permission = TurnStatus["permissions"][number];
 
@@ -89,7 +90,9 @@ const SECTION_LABEL: Record<string, string> = {
   fast: "Fast mode",
 };
 
-const basename = (path: string) => path.split("/").pop() ?? path;
+// Paths arrive from the Rust side with the operating system's separator, so on
+// Windows a "/" split would leave the whole path as the attachment's name.
+const basename = (path: string) => pathName(path);
 
 // The button's own label: the selected names, not the model ids, since those
 // are the agent's wire values and mean nothing to someone printing a bracket.
