@@ -47,6 +47,7 @@ LABELS = {
     "text": "lettering",
     "object": "cuts into it",
     "in_place": "pieces fuse",
+    "living_hinge": "hinge cracks",
     # Covers both of the sweep's findings: a pose where the motion stops, and a pass
     # with less than the moving gap to spare.
     "motion": "jams or rubs",
@@ -128,8 +129,9 @@ class Context:
 RULES = {}
 
 # Judged across several solids rather than per part, so they are not in RULES: how an
-# assembly moves, and how a print-in-place set holds apart. Each still has a label.
-ACROSS = ("motion", "in_place")
+# assembly moves, how a print-in-place set holds apart, and what the material makes of a
+# living hinge. Each still has a label.
+ACROSS = ("motion", "in_place", "living_hinge")
 
 
 def rule(name):
@@ -224,6 +226,16 @@ def _run(shape, ctx=None, only=None, stop=None):
     apart = [f for f in found if f.rule == "solids"]
     if apart:
         return apart
+    if getattr(shape, "_nurb_living_hinge", None) is not None:
+        from .hinges import findings as living
+
+        # The strip is thin on purpose, and what it costs is the living_hinge finding's
+        # to say. min_wall reports only the thinnest spot, which the strip always is, so
+        # the walls are measured again without it.
+        if not only or "min_wall" in only:
+            found = [f for f in found if f.rule != "min_wall"] + min_wall(shape - shape._nurb_living_hinge, ctx)
+        if not only or "living_hinge" in only:
+            found.extend(living(shape, ctx))
     return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
 
 
@@ -1009,7 +1021,12 @@ def floating(shape, ctx):
         if any(d.dot(up) < -1e-6 for d in directions):
             continue  # material runs further down, so this is not the low point
         below = here - up * 0.5
-        if solid and solid.is_inside((below.X, below.Y, below.Z)):
+        # Probed a hair to each side as well: a vertex on a vertical face of the part
+        # puts the point straight under it on that face, where `is_inside` can answer
+        # either way. A hinge knuckle's end, flush with a notch in its wall, sits there.
+        across = [d for d in (Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1)) if abs(d.dot(up)) < 0.9]
+        nudges = [Vector(0, 0, 0)] + [d * s for d in across for s in (0.05, -0.05)]
+        if solid and any(solid.is_inside(tuple(below + n)) for n in nudges):
             continue  # sitting on material, which is support however the edges run
         # A bead anchored on both sides at its own layer is a bridge, and a fin's
         # tine is exactly one: it starts in air and prints anyway, walked across

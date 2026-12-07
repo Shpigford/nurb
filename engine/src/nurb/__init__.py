@@ -23,6 +23,7 @@ from .crown import crown  # noqa: E402
 from .gears import center_distance, gear, mesh_angle, pitch_radius, planetary, rack, ring_gear  # noqa: E402
 from .grille import grille  # noqa: E402
 from .holes import counterbore, hole  # noqa: E402
+from .hinges import add_hinge, living_hinge  # noqa: E402
 from .inplace import print_in_place  # noqa: E402
 from .measurements import fit_steps, measured  # noqa: E402
 from .mesh import import_stl  # noqa: E402  -- must win, see below
@@ -67,6 +68,12 @@ from .text import add_text  # noqa: E402
 # `print_in_place` is here because a gear cartridge or a captive hinge is several bodies
 # on purpose, and without a declaration the `solids` rule cannot tell that from a part
 # that came apart. The declaration names the gap, and the gap is what gets checked.
+# `add_hinge` is here because a printed hinge drawn by hand fails in known ways: a
+# round pin whose underside droops into its bore and fuses, a knuckle hung off a wall
+# on air, or a body parked inside the other half's swing. It takes the person's two
+# bodies and an axis, so one function covers a lid, a door, a stand and a case.
+# `living_hinge` is here because its strip only lasts in PP or TPU, and the part it
+# returns is tagged so the checks can say so in any other material.
 # `polish` is here because the doctrine prescribes the algorithm and every project
 # would otherwise write it: chamfer is all or nothing, so one edge that cannot land
 # takes the pass down and the set gets narrowed by hand until it builds.
@@ -147,6 +154,8 @@ __all__ = [
     "pitch_radius",
     "center_distance",
     "print_in_place",
+    "add_hinge",
+    "living_hinge",
     "obstacle",
     "show_with",
     "scanned",
