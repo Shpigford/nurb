@@ -235,6 +235,7 @@ def test_a_kernel_fault_does_not_take_the_serve_down(tmp_path, monkeypatch):
 
     conn = db.connect()
     project_id, _ = folder.import_folder(conn, project)
+    db.approve_project(conn, project_id)  # a serve of its own, out of conftest's reach
     conn.close()
 
     with serving(home, free_port()) as url:
