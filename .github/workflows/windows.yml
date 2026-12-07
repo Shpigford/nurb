@@ -22,7 +22,9 @@ permissions:
 
 concurrency:
   group: windows-${{ github.ref }}
-  cancel-in-progress: true
+  # Never on main: release.sh ships the installer a main push built, so a later
+  # push must not cancel the build of a version bump.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   windows:
@@ -32,6 +34,16 @@ jobs:
       NURB_BUILD_TARGET: x86_64-pc-windows-msvc
       NURB_REQUIRE_FONTS: "1"
       PYTHONUTF8: "1"
+      # Crash reports, as in the Mac release build. Empty (PRs, forks) sends nothing.
+      NURB_SENTRY_DSN: ${{ secrets.NURB_SENTRY_DSN }}
+      # Azure Artifact Signing, so SmartScreen knows who made the installer. Without
+      # these the build is unsigned, which is fine for anything but a release.
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+      AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+      AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -81,9 +93,30 @@ jobs:
       - name: Test an isolated Windows Credential Manager entry
         working-directory: desktop/src-tauri
         run: cargo test --locked --target x86_64-pc-windows-msvc credentials::tests::windows_credentials_round_trip_and_delete -- --ignored --exact
+      - name: Prepare signing
+        if: env.AZURE_CLIENT_ID != ''
+        shell: pwsh
+        run: |
+          cargo install artifact-signing-cli --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $command = "artifact-signing-cli -e $env:AZURE_SIGNING_ENDPOINT -a $env:AZURE_SIGNING_ACCOUNT -c $env:AZURE_SIGNING_PROFILE -d nurb %1"
+          @{ bundle = @{ windows = @{ signCommand = $command } } } | ConvertTo-Json -Depth 4 | Set-Content "$env:RUNNER_TEMP\signing.json"
+          "NURB_SIGNING=$env:RUNNER_TEMP\signing.json" >> $env:GITHUB_ENV
       - name: Build Windows installer
         working-directory: desktop
-        run: npm run tauri -- build --target x86_64-pc-windows-msvc --config src-tauri/tauri.windows.conf.json --bundles nsis
+        shell: pwsh
+        run: |
+          $signing = if ($env:NURB_SIGNING) { @("--config", $env:NURB_SIGNING) } else { @() }
+          npm run tauri -- build --target x86_64-pc-windows-msvc --config src-tauri/tauri.windows.conf.json @signing --bundles nsis
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Check the installer is signed
+        if: env.NURB_SIGNING != ''
+        shell: pwsh
+        run: |
+          $installer = Get-Item desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          $signature = Get-AuthenticodeSignature $installer.FullName
+          if ($signature.Status -ne "Valid") { throw "$($installer.Name) is not signed: $($signature.StatusMessage)" }
+          "Signed by $($signature.SignerCertificate.Subject)"
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
