@@ -12,7 +12,9 @@ A part file needs one import:
 import importlib.metadata as _metadata
 from typing import Literal  # noqa: F401  -- a choice parameter: style: Literal["a", "b"] = "a"
 
-import build123d as _b3d
+from .platform_support import import_build123d as _import_build123d
+
+_b3d = _import_build123d()
 from build123d import *  # noqa: F401,F403  -- geometry vocabulary
 
 from .drawings import add_artwork, artwork  # noqa: E402

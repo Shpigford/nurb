@@ -138,3 +138,92 @@ def test_temp_locations_are_all_inside_the_worker_scratch(tmp_path, monkeypatch)
     expected = str(tmp_path / "scratch" / ".tmp")
     assert sandbox.tempfile.tempdir == expected
     assert all(os.environ[key] == expected for key in ("TMPDIR", "TEMP", "TMP"))
+
+
+def test_readable_font_accepts_valid_ttf_and_rejects_corrupt_or_directory_entries(tmp_path):
+    bundled = pathlib.Path(__file__).parents[1] / "src" / "nurb" / "fonts" / "LiberationSans-Bold.ttf"
+    assert platform_support._readable_font(str(bundled))
+
+    corrupt = tmp_path / "mstmc.ttf"
+    corrupt.write_bytes(b"#E#X;\x01\xdbD" + b"\x00" * 64)
+    assert not platform_support._readable_font(str(corrupt))
+
+    truncated = tmp_path / "truncated.ttf"
+    truncated.write_bytes(b"\x00\x01\x00\x00\x00\x01")
+    assert not platform_support._readable_font(str(truncated))
+
+    collection_as_ttf = tmp_path / "collection.ttf"
+    collection_as_ttf.write_bytes(b"ttcf\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x00\x10")
+    assert not platform_support._readable_font(str(collection_as_ttf))
+
+    truncated_ttc = tmp_path / "truncated.ttc"
+    truncated_ttc.write_bytes(b"ttcf\x00")
+    assert not platform_support._readable_font(str(truncated_ttc))
+
+    folder = tmp_path / "stray.ttf"
+    folder.mkdir()
+    assert not platform_support._readable_font(str(folder))
+
+
+def test_windows_font_glob_detection_matches_only_windows_font_folders(monkeypatch):
+    monkeypatch.setenv("WINDIR", r"C:\Windows")
+    monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\alice\AppData\Local")
+    monkeypatch.setattr(platform_support.os, "getlogin", lambda: "alice")
+    dirs = platform_support._windows_font_dirs()
+
+    assert platform_support._is_windows_font_glob(r"C:\Windows\Fonts\*ttf", dirs)
+    assert platform_support._is_windows_font_glob("C:/WINDOWS/Fonts/*otf", dirs)
+    assert platform_support._is_windows_font_glob(r"C:\Users\alice\AppData\Local\Microsoft\Windows\Fonts\*ttc", dirs)
+    assert not platform_support._is_windows_font_glob(r"C:\Windows\Fonts\*.txt", dirs)
+    assert not platform_support._is_windows_font_glob(r"C:\Projects\part\*ttf", dirs)
+
+
+def test_import_build123d_filters_unreadable_windows_fonts_and_restores_glob(tmp_path, monkeypatch):
+    import builtins
+    import glob as glob_mod
+    import shutil
+    import types
+
+    bundled = pathlib.Path(__file__).parents[1] / "src" / "nurb" / "fonts" / "LiberationSans-Bold.ttf"
+    fonts_dir = tmp_path / "Fonts"
+    fonts_dir.mkdir()
+    good_font = fonts_dir / "good.ttf"
+    shutil.copyfile(bundled, good_font)
+    bad_font = fonts_dir / "mstmc.ttf"
+    bad_font.write_bytes(b"#E#X;\x01\xdbD" + b"\x00" * 64)
+
+    other_dir = tmp_path / "Other"
+    other_dir.mkdir()
+    other_bad = other_dir / "ignored.ttf"
+    other_bad.write_bytes(b"not a font")
+
+    seen = {}
+    fake_module = types.ModuleType("build123d")
+    real_import = builtins.__import__
+
+    def fake_import(name, globals=None, locals=None, fromlist=(), level=0):
+        if name == "build123d":
+            seen["fonts"] = glob_mod.glob(os.path.join(str(fonts_dir), "*ttf"))
+            seen["other"] = glob_mod.glob(os.path.join(str(other_dir), "*ttf"))
+            return fake_module
+        return real_import(name, globals, locals, fromlist, level)
+
+    original_glob = glob_mod.glob
+    monkeypatch.setattr(platform_support, "sys", SimpleNamespace(platform="win32", modules={}))
+    monkeypatch.setattr(platform_support, "_windows_font_dirs", lambda: {platform_support._windows_dir_key(str(fonts_dir))})
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+
+    assert platform_support.import_build123d() is fake_module
+    assert glob_mod.glob is original_glob
+    assert seen["fonts"] == [str(good_font)]
+    assert seen["other"] == [str(other_bad)]
+
+    def failing_import(name, globals=None, locals=None, fromlist=(), level=0):
+        if name == "build123d":
+            raise RuntimeError("boom")
+        return real_import(name, globals, locals, fromlist, level)
+
+    monkeypatch.setattr(builtins, "__import__", failing_import)
+    with pytest.raises(RuntimeError, match="boom"):
+        platform_support.import_build123d()
+    assert glob_mod.glob is original_glob

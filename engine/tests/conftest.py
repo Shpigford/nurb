@@ -3,6 +3,11 @@ import zlib
 
 import pytest
 
+# Test modules that import build123d at collection time need nurb's Windows
+# font guard before build123d 0.11.1 scans the system font folders.
+if os.name == "nt":
+    import nurb  # noqa: F401
+
 
 def pytest_collection_modifyitems(config, items):
     """NURB_TEST_SHARD=i/n keeps only this runner's share of the suite, so CI can split it

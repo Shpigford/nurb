@@ -31,6 +31,9 @@ const PYTHON_VERSION: &str = "3.13";
 // A healthy check returns as soon as the process exits; only a hung one waits.
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
 const NPM_CI_ARGS: &[&str] = &["ci", "--include=optional", "--no-fund", "--no-audit"];
+// Import `nurb` before `build123d` so its Windows font guard runs before
+// build123d 0.11.1 scans the system font folders at import time.
+const WARMUP_IMPORT: &str = "import nurb, build123d, nurb.serve";
 static PROBE_ID: AtomicU64 = AtomicU64::new(0);
 
 /// Published SHASUMS256 entries for the pinned Node archives.
@@ -658,7 +661,7 @@ fn install_nurb(
     // The first OCCT import is the slow one; do it here, never on the first
     // project open.
     // `nurb.serve` is what the engine runs, so it is what this proves.
-    warmup.args(["-c", "import build123d, nurb.serve"]);
+    warmup.args(["-c", WARMUP_IMPORT]);
     run_step(provisioner, channel, warmup, "the CAD engine warmup", None)?;
     // Same tradeoff as the npm cache below: ~480 MB that only speeds up a
     // reinstall, on a machine that just proved it can download the wheels.
@@ -907,6 +910,14 @@ mod windows_tests {
         assert!(node_release("windows", "x86").is_err());
         assert!(NPM_CI_ARGS.contains(&"--include=optional"));
     }
+
+    #[test]
+    fn windows_warmup_imports_nurb_before_build123d() {
+        let nurb = WARMUP_IMPORT.find("nurb").unwrap();
+        let build123d = WARMUP_IMPORT.find("build123d").unwrap();
+        assert!(nurb < build123d);
+        assert!(WARMUP_IMPORT.contains("nurb.serve"));
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -919,7 +930,7 @@ mod tests {
         chat_runtime_check, chat_runtime_ok, clear_env, env_reusable, failure_message, file_hash,
         install_nurb, occt_version, parts_import, parts_ok, pick_wheel, probe_version, read_stamp, uv,
         wheel_version, write_stamp, Provisioner, Resources, Stamp, NPM_CI_ARGS, PROBE_ID,
-        PYTHON_VERSION,
+        PYTHON_VERSION, WARMUP_IMPORT,
     };
     use std::path::PathBuf;
     use crate::env::{Paths, NODE_VERSION};
@@ -1315,6 +1326,14 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
         assert!(NPM_CI_ARGS
             .windows(2)
             .any(|args| args == ["ci", "--include=optional"]));
+    }
+
+    #[test]
+    fn warmup_imports_nurb_before_build123d() {
+        let nurb = WARMUP_IMPORT.find("nurb").unwrap();
+        let build123d = WARMUP_IMPORT.find("build123d").unwrap();
+        assert!(nurb < build123d);
+        assert!(WARMUP_IMPORT.contains("nurb.serve"));
     }
 
     #[test]

@@ -1,9 +1,12 @@
 """Host services whose filesystem semantics differ between Windows and POSIX."""
 
 import errno
+import glob
 import os
 import pathlib
 import re
+import struct
+import sys
 
 
 def take_lock(path):
@@ -76,3 +79,90 @@ def check_case_collisions(paths):
         if key in seen and seen[key] != path:
             raise ValueError(f"project file paths differ only in case: {seen[key]!r} and {path!r}; rename one before opening on another computer")
         seen[key] = path
+
+
+def _windows_dir_key(value):
+    return str(pathlib.PureWindowsPath(value)).casefold()
+
+
+def _windows_font_dirs():
+    """System and per-user font folders that build123d 0.11.1 globs on Windows."""
+    dirs = {_windows_dir_key(r"C:\Windows\Fonts")}
+    win_dir = os.environ.get("WINDIR") or os.environ.get("SystemRoot")
+    if win_dir:
+        dirs.add(_windows_dir_key(str(pathlib.PureWindowsPath(win_dir) / "Fonts")))
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        dirs.add(_windows_dir_key(str(pathlib.PureWindowsPath(local_app_data) / "Microsoft" / "Windows" / "Fonts")))
+    try:
+        user = os.getlogin()
+    except OSError:
+        user = None
+    if user:
+        dirs.add(_windows_dir_key(f"C:/Users/{user}/AppData/Local/Microsoft/Windows/Fonts"))
+    return dirs
+
+
+def _is_windows_font_glob(pathname, font_dirs=None):
+    if not isinstance(pathname, (str, os.PathLike)):
+        return False
+    path = pathlib.PureWindowsPath(os.fspath(pathname))
+    if path.name.lower() not in ("*ttf", "*otf", "*ttc"):
+        return False
+    dirs = _windows_font_dirs() if font_dirs is None else font_dirs
+    return str(path.parent).casefold() in dirs
+
+
+def _readable_font(path):
+    """True when fontTools can parse the tables build123d 0.11.1 reads during import."""
+    if not os.path.isfile(path):
+        return False
+    from fontTools.ttLib import TTFont, TTLibError, ttCollection
+
+    _, ext = os.path.splitext(path)
+    try:
+        if ext.strip(".").lower() == "ttc":
+            with ttCollection.TTCollection(path) as collection:
+                for font in collection:
+                    _ = font["name"].names
+                    if "fvar" in font:
+                        _ = font["fvar"].instances
+        else:
+            with TTFont(path) as font:
+                _ = font["name"].names
+                if "fvar" in font:
+                    _ = font["fvar"].instances
+    except (OSError, KeyError, TTLibError, ValueError, EOFError, struct.error):
+        return False
+    return True
+
+
+def import_build123d():
+    """Import build123d, filtering unreadable Windows font files out of its startup scan.
+
+    build123d 0.11.1 registers every file matching `*ttf`, `*otf`, or `*ttc` in the Windows
+    font folders at import time without catching fontTools.ttLib.TTLibError. A single
+    non-SFNT or corrupt file there (such as Windows' 4 KB mstmc.ttf) aborts `import build123d`
+    even though nurb draws text only from its own bundled fonts. Once build123d defers font
+    registration (0.12+), this glob filter is never triggered.
+    """
+    if sys.platform != "win32" or "build123d" in sys.modules:
+        import build123d
+
+        return build123d
+
+    font_dirs = _windows_font_dirs()
+    original_glob = glob.glob
+
+    def filtered_glob(pathname, *args, **kwargs):
+        results = original_glob(pathname, *args, **kwargs)
+        if _is_windows_font_glob(pathname, font_dirs):
+            return [entry for entry in results if _readable_font(entry)]
+        return results
+
+    glob.glob = filtered_glob
+    try:
+        import build123d
+    finally:
+        glob.glob = original_glob
+    return build123d
