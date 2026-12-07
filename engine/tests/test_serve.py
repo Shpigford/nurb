@@ -555,6 +555,41 @@ def test_a_failed_build_keeps_the_last_good_picture(home):
     assert build["stale"] is True
 
 
+def test_a_failed_build_keeps_the_price_of_the_shape_on_screen(home):
+    """The slice is stored on the run it measured. After a failed build the page shows
+    the last good run, so it must get that run's price, or it slices again on every open."""
+    from nurb import db, serve
+
+    conn = db.connect()
+    project_id = db.create_project(conn, "priced")
+    part_id = db.create_part(conn, project_id, "cube", "from nurb import *\n")
+    good_revision = conn.execute(
+        "SELECT current_revision_id FROM parts WHERE id = ?", (part_id,)
+    ).fetchone()[0]
+    ok_run = db.new_id()
+    with db.transaction(conn):
+        conn.execute(
+            "INSERT INTO build_runs (id, revision_id, status, glb, started_at)"
+            " VALUES (?, ?, 'ok', ?, '2026-01-01T00:00:00+00:00')",
+            (ok_run, good_revision, b"glTF fake"),
+        )
+    db.set_run_result(conn, ok_run, "slice", {"seconds": 1200})
+    broken_revision = db.add_revision(conn, part_id, "from nurb import *\nraise ValueError('boom')\n")
+    with db.transaction(conn):
+        conn.execute(
+            "INSERT INTO build_runs (id, revision_id, status, error, started_at)"
+            " VALUES (?, ?, 'error', 'ValueError: boom', '2026-01-01T00:00:02+00:00')",
+            (db.new_id(), broken_revision),
+        )
+
+    part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
+    build = serve._part_build(conn, project_id, part, db.latest_run(conn, part_id))
+    conn.close()
+
+    assert build["status"] == "error"
+    assert build["slice"] == {"seconds": 1200}
+
+
 SLAB = """from nurb import *
 
 
@@ -627,6 +662,25 @@ def test_a_part_that_never_built_builds_from_the_stage(home):
         built = next(p for p in after["parts"] if p["name"] == "slab")
         assert built["build"]["status"] == "ok"
         assert [p["name"] for p in built["params"]] == ["width", "height", "count"]
+
+
+def test_the_plate_price_is_the_defaults_not_where_the_sliders_were_left(home):
+    """The print plate prints each part at its defaults, so the price it adds up must
+    be the defaults' run, not the slider drag that built last (issue #520)."""
+    from nurb import db, engine_run, serve
+
+    project_id, part_id = a_slab()
+    conn = db.connect()
+    defaults = db.latest_run(conn, part_id)
+    db.set_run_result(conn, defaults["id"], "slice", {"kind": "slice", "seconds": 600, "grams": 5.0})
+    dragged, _ = engine_run.run_build(conn, part_id, overrides={"width": 200.0})
+    db.set_run_result(conn, dragged, "slice", {"kind": "slice", "seconds": 1800, "grams": 15.0})
+
+    (part,) = db.parts_of(conn, project_id)
+    entry = serve._part_entry(conn, project_id, part)
+    assert entry["build"]["slice"]["seconds"] == 1800  # the panel still prices what is on screen
+    assert entry["default_slice"]["seconds"] == 600
+    conn.close()
 
 
 def test_the_sliders_build_and_then_land_in_the_signature(home):
@@ -739,6 +793,7 @@ def test_the_download_the_load_case_and_the_print_estimate(home):
             "stl": (None, "model/stl"),
             "step": (b"ISO-10303-21;", "application/step"),
             "glb": (b"glTF", "model/gltf-binary"),
+            "gif": (b"GIF89a", "image/gif"),
         }
         for fmt, (magic, mime) in expected.items():
             status, headers, body = post(f"{url}/api/parts/{part_id}/export", {"format": fmt})
@@ -938,9 +993,9 @@ from nurb import slicing
 def run(model, target, *args, **kwargs):
     time.sleep(5)
     return (3600, 12.0), pathlib.Path(target)
-slicing.app = lambda search=None, printer=None: pathlib.Path("/slow/OrcaSlicer")
+slicing.app = lambda search=None, printer=None, nozzle=None: pathlib.Path("/slow/OrcaSlicer")
 slicing.vendors = lambda exe: pathlib.Path("/slow")
-slicing.machine = lambda bundle, name: pathlib.Path("/slow/machine.json")
+slicing.machine = lambda bundle, name, nozzle="0.4": pathlib.Path("/slow/machine.json")
 slicing.profiles_for = lambda *a: (pathlib.Path("/slow/process.json"), pathlib.Path("/slow/pla.json"))
 slicing.run = run
 sys.argv = ["nurb.serve", *sys.argv[1:]]
@@ -968,6 +1023,72 @@ def test_a_slice_in_flight_leaves_the_server_free(home):
         assert time.monotonic() - started < 2
         slicing.join()
         assert sliced["kind"] == "slice" and sliced["seconds"] == 3600
+
+
+def call_mcp(url, home, name, arguments):
+    """One tool call over HTTP, as a connected agent makes it: (is_error, text)."""
+    status, answer = post_mcp(
+        url,
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}},
+        token=state_of(home)["token"],
+    )
+    assert status == 200, answer
+    result = answer["result"]
+    return result.get("isError") is True, result["content"][0]["text"]
+
+
+def test_an_agent_slices_and_exports_what_the_app_does(home, tmp_path):
+    """A connected agent reads the print time the app would show, without holding the
+    serve while the slicer runs, and writes the same files the download menu gives."""
+    import threading
+
+    project_id, _ = a_slab()
+    with serving(home, free_port(), command=SLOW_SLICER) as url:
+        post(f"{url}/api/projects/{project_id}/printer", {"profile": "bambu_x1c"})
+        part = {"project_id": project_id, "part_name": "slab"}
+        _, before = call_mcp(url, home, "get_project", part)
+        assert "print" not in json.loads(before)["parts"][0]["last_build"]
+
+        sliced = {}
+        slicing = threading.Thread(target=lambda: sliced.update(answer=call_mcp(url, home, "slice_part", part)))
+        slicing.start()
+        time.sleep(1.5)  # the slice is under way
+        started = time.monotonic()
+        get(f"{url}/api/projects/{project_id}")
+        assert time.monotonic() - started < 2
+        slicing.join()
+        failed, text = sliced["answer"]
+        assert not failed, text
+        assert json.loads(text)["seconds"] == 3600 and json.loads(text)["grams"] == 12.0
+
+        # Kept, so the next read has it without slicing again.
+        _, after = call_mcp(url, home, "get_project", part)
+        price = json.loads(after)["parts"][0]["last_build"]["print"]
+        assert price["seconds"] == 3600 and price["spoken"] and "bambu_x1c" in price["settings"]
+
+        out = tmp_path / "out"
+        out.mkdir()
+        failed, text = call_mcp(url, home, "export_part", {**part, "format": "stl", "folder": str(out)})
+        assert not failed, text
+        [saved] = json.loads(text)["files"]
+        assert saved["path"] == str(out / "slab.stl") and "geometry only" in saved["print_settings"]
+        failed, text = call_mcp(url, home, "export_part", {**part, "format": "stl", "folder": str(out)})
+        assert json.loads(text)["files"][0]["path"] == str(out / "slab 2.stl")  # never over the first
+        assert (out / "slab.stl").read_bytes() == (out / "slab 2.stl").read_bytes()
+        failed, text = call_mcp(url, home, "export_part", {**part, "format": "gif", "folder": str(out)})
+        assert not failed, text
+        assert json.loads(text)["files"] == [{"path": str(out / "slab.gif")}]
+        assert (out / "slab.gif").read_bytes()[:6] == b"GIF89a"
+
+        failed, text = call_mcp(url, home, "export_plate", {"project_id": project_id, "folder": str(out)})
+        assert not failed, text
+        [plate_file] = json.loads(text)["files"]
+        assert plate_file["path"].endswith(".3mf") and pathlib.Path(plate_file["path"]).stat().st_size > 0
+
+        failed, text = call_mcp(url, home, "export_plate", {"project_id": project_id, "plate": 2, "folder": str(out)})
+        assert failed and "there is 1 plate" in text
+        failed, text = call_mcp(url, home, "export_part", {**part, "folder": "relative/dir"})
+        assert failed and "full path" in text
 
 
 def test_slice_loads_the_current_filament_assignments(home):
@@ -1054,8 +1175,10 @@ def tile():
     engine_run.run_build(conn, part_id)
     identity = engine_run.part_identity(conn, part_id)
     conn.close()
-    data, filename, colors = engine_run.slice_geometry(identity, multicolor=False)
+    data, filename, colors, tuned = engine_run.slice_geometry(identity, multicolor=False)
     assert filename.endswith(".stl") and colors is None and data
+    # The estimate carries what the 3MF download embeds.
+    assert tuned["settings"]["sparse_infill_pattern"] == "gyroid"
 
 
 # A serve whose export is slow and whose slicer is instant, which is a cold build
@@ -1075,9 +1198,9 @@ engine_run.export_geometry = slow(engine_run.export_geometry)
 engine_run.slice_geometry = slow(engine_run.slice_geometry)
 def run(model, target, *args, **kwargs):
     return (3600, 12.0), pathlib.Path(target)
-slicing.app = lambda search=None, printer=None: pathlib.Path("/slow/OrcaSlicer")
+slicing.app = lambda search=None, printer=None, nozzle=None: pathlib.Path("/slow/OrcaSlicer")
 slicing.vendors = lambda exe: pathlib.Path("/slow")
-slicing.machine = lambda bundle, name: pathlib.Path("/slow/machine.json")
+slicing.machine = lambda bundle, name, nozzle="0.4": pathlib.Path("/slow/machine.json")
 slicing.profiles_for = lambda *a: (pathlib.Path("/slow/process.json"), pathlib.Path("/slow/pla.json"))
 slicing.run = run
 sys.argv = ["nurb.serve", *sys.argv[1:]]
@@ -1132,6 +1255,75 @@ def test_a_download_in_flight_leaves_the_server_free(home):
         assert downloaded["status"] == 200
 
 
+NAPPER = """import time
+
+from nurb import *
+
+
+@part
+def napper(width=10.0, nap=0.0):
+    time.sleep(nap)
+    return Box(width, width, width)
+"""
+
+
+def test_a_build_in_flight_leaves_the_server_free(home):
+    """A build can take a minute, and the app reads the library the whole time: the
+    rail, the part page, the chat. Two builds of the same values share one, so the
+    second waits on the first, and neither may hold up a read while it waits."""
+    import threading
+
+    from nurb import db, engine_run
+
+    conn = db.connect()
+    project_id = db.create_project(conn, "naps")
+    part_id = db.create_part(conn, project_id, "napper", NAPPER)
+    engine_run.run_build(conn, part_id)
+    conn.close()
+
+    with serving(home, free_port()) as url:
+        built = []
+
+        def build():
+            built.append(json.loads(post(f"{url}/api/parts/{part_id}/params", {"values": {"nap": 6.0}})[2]))
+
+        building = [threading.Thread(target=build) for _ in range(2)]
+        for thread in building:
+            thread.start()
+        time.sleep(1.5)  # both builds are under way
+        for path in ("/api/projects", f"/api/projects/{project_id}"):
+            started = time.monotonic()
+            get(f"{url}{path}")
+            assert time.monotonic() - started < 2, path
+        for thread in building:
+            thread.join()
+        assert [answer["build"]["status"] for answer in built] == ["ok", "ok"]
+
+        # The agent builds through a tool, under the same lock.
+        call = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "write_part_source",
+                "arguments": {
+                    "project_id": project_id,
+                    "part_name": "napper",
+                    "source": NAPPER.replace("nap=0.0", "nap=6.0"),
+                },
+            },
+        }
+        tool = threading.Thread(target=lambda: built.append(post_mcp(url, call, token=state_of(home)["token"])))
+        tool.start()
+        time.sleep(1.5)
+        started = time.monotonic()
+        get(f"{url}/api/projects")
+        assert time.monotonic() - started < 2
+        tool.join()
+        status, answer = built[-1]
+        assert status == 200 and not answer["result"].get("isError"), answer
+
+
 # A serve with PrusaSlicer and nothing else, so a Prusa takes Prusa's route.
 PRUSA_ONLY = [
     sys.executable,
@@ -1142,7 +1334,7 @@ from nurb import slicing
 def run(model, target, exe, presets, settings=None, timeout=None):
     assert presets[0][0] == "Original Prusa MK4S 0.4 nozzle"
     return (1800, 9.0), pathlib.Path(target)
-slicing.app = lambda search=None, printer=None: None
+slicing.app = lambda search=None, printer=None, nozzle=None: None
 slicing.prusaslicer = lambda: pathlib.Path("/prusa/PrusaSlicer")
 slicing.prusa_presets = lambda exe, preset, *a: ((preset, {}), ("0.20mm SPEED @MK4S 0.4", {}), ("Generic PLA @MK4S", {}))
 slicing.prusa_run = run
@@ -1160,7 +1352,7 @@ def test_a_prusa_slices_in_prusaslicer_and_anything_else_says_what_it_needs(home
         post(f"{url}/api/projects/{project_id}/printer", {"profile": "prusa_mk4s"})
         sliced = json.loads(post(f"{url}/api/parts/{part_id}/slice", {})[2])
         assert sliced["kind"] == "slice" and sliced["seconds"] == 1800
-        assert sliced["settings"] == "prusa_mk4s / 0.20mm SPEED @MK4S 0.4 / Generic PLA @MK4S"
+        assert sliced["settings"] == "prusa_mk4s 0.4 nozzle / 0.20mm SPEED @MK4S 0.4 / Generic PLA @MK4S / gyroid 10%, 3 walls"
 
         post(f"{url}/api/projects/{project_id}/printer", {"profile": "bambu_x1c"})
         other = json.loads(post(f"{url}/api/parts/{part_id}/slice", {})[2])
@@ -1269,9 +1461,19 @@ def test_a_page_on_the_web_may_not_write_however_it_sends_it(home):
         assert refused.value.read() == b"this page may not change the workbench"
         assert json.loads(get(f"{url}/api/projects")[2])["projects"] == []
 
+        # Another local port is another origin: a dev server, a notebook, a home-lab page.
+        port = url.rsplit(":", 1)[1]
+        for other in ("http://localhost:3000", "http://127.0.0.1:8888"):
+            with pytest.raises(urllib.error.HTTPError) as refused:
+                simple_post(f"{url}/api/projects", other)
+            assert refused.value.code == 403
+
         assert simple_post(f"{url}/api/projects", "tauri://localhost") == 200
+        assert simple_post(f"{url}/api/projects", "http://localhost:1420") == 200
+        assert simple_post(f"{url}/api/projects", url) == 200
+        assert simple_post(f"{url}/api/projects", f"http://localhost:{port}") == 200
         assert simple_post(f"{url}/api/projects") == 200
-        assert len(json.loads(get(f"{url}/api/projects")[2])["projects"]) == 2
+        assert len(json.loads(get(f"{url}/api/projects")[2])["projects"]) == 5
 
         # Reads were never the concern; CORS already withholds those answers.
         request = urllib.request.Request(
@@ -1297,13 +1499,13 @@ def test_a_page_on_the_web_may_not_listen_either(home):
     from websockets.exceptions import InvalidStatus
 
     with serving(home, free_port()) as url:
-        for origin in ("https://evil.example", "null"):
+        for origin in ("https://evil.example", "null", "http://localhost:3000"):
             with pytest.raises(InvalidStatus) as refused:
                 open_socket(url, origin)
             assert refused.value.response.status_code == 403
 
-        assert open_socket(url, "tauri://localhost") == 101
-        assert open_socket(url) == 101
+        for origin in ("tauri://localhost", "http://localhost:1420", url, None):
+            assert open_socket(url, origin) == 101
 
 
 def test_a_project_is_made_named_or_not(home):
@@ -1456,6 +1658,69 @@ def test_the_chat_column_can_write_both_sides_of_a_turn(home):
         assert unknown.value.code == 404
 
 
+def test_a_message_sent_twice_is_said_once(home):
+    """The app and a phone both resend after a lost answer, under the id they made."""
+    from nurb import db
+
+    conn = db.connect()
+    project_id = db.create_project(conn, "turns")
+    other = db.create_project(conn, "other")
+    conn.close()
+    with serving(home, free_port()) as url:
+        route = f"{url}/api/projects/{project_id}/messages"
+        sent = {"id": "a" * 32, "role": "user", "content": "a door wedge", "agent": "codex"}
+        first = json.loads(post(route, sent)[2])
+        assert (first["id"], first["agent"], first["drafted"]) == ("a" * 32, "codex", True)
+        again = json.loads(post(route, sent)[2])
+        assert (again["id"], again["drafted"], again["repeated"]) == ("a" * 32, False, True)
+        detail = json.loads(get(f"{url}/api/projects/{project_id}")[2])
+        assert [m["content"] for m in detail["messages"]] == ["a door wedge"]
+        assert len(detail["parts"]) == 1
+        with pytest.raises(urllib.error.HTTPError) as elsewhere:
+            post(f"{url}/api/projects/{other}/messages", sent)
+        assert elsewhere.value.code == 409
+
+
+def test_a_project_asked_for_twice_is_made_once(home):
+    """A phone names the part it starts, and resends when the answer was lost."""
+    with serving(home, free_port()) as url:
+        made = json.loads(post(f"{url}/api/projects", {"id": "b" * 32, "folder": False})[2])
+        assert made["id"] == "b" * 32
+        assert json.loads(post(f"{url}/api/projects", {"id": "b" * 32, "folder": False})[2]) == made
+        assert len(json.loads(get(f"{url}/api/projects")[2])["projects"]) == 1
+        with pytest.raises(urllib.error.HTTPError) as odd:
+            post(f"{url}/api/projects", {"id": "../up"})
+        assert odd.value.code == 400
+
+
+def test_an_agents_own_conversation_comes_over_once(home):
+    from nurb import db
+
+    conn = db.connect()
+    project_id = db.create_project(conn, "old chat")
+    conn.close()
+    with serving(home, free_port()) as url:
+        route = f"{url}/api/projects/{project_id}/messages/import"
+        chat = {
+            "session": "s1",
+            "agent": "codex",
+            "messages": [{"role": "user", "content": "a hook"}, {"role": "assistant", "content": "made it"}],
+        }
+        assert json.loads(post(route, chat)[2]) == {"added": 2}
+        assert json.loads(post(route, chat)[2]) == {"added": 0}
+        detail = json.loads(get(f"{url}/api/projects/{project_id}")[2])
+        assert [(m["role"], m["content"], m["agent"]) for m in detail["messages"]] == [
+            ("user", "a hook", "codex"),
+            ("assistant", "made it", "codex"),
+        ]
+        # Nothing lands from a conversation that is half wrong.
+        bad = {"session": "s2", "agent": "codex", "messages": [{"role": "user", "content": "hi"}, {"role": "system", "content": "x"}]}
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            post(route, bad)
+        assert refused.value.code == 400
+        assert len(json.loads(get(f"{url}/api/projects/{project_id}")[2])["messages"]) == 2
+
+
 def test_the_first_prompt_puts_a_new_part_in_the_library(home):
     from nurb import db
 
@@ -1472,10 +1737,11 @@ def test_the_first_prompt_puts_a_new_part_in_the_library(home):
         post(route, {"role": "user", "content": "make it 30 tall"})
 
         parts = [p for p in json.loads(get(f"{url}/api/parts")[2])["parts"] if p["project_id"] == loose]
-        assert [(p["name"], p["title"], p["source"], p["build"]) for p in parts] == [
-            ("new_part", "I want to create a door stopper for…", None, None)
+        assert [(p["title"], p["source"], p["build"]) for p in parts] == [
+            ("I want to create a door stopper for…", None, None)
         ]
-        detail = json.loads(get(f"{url}/api/projects/{loose}?part=new_part")[2])
+        assert db.DRAFT_NAMES.match(parts[0]["name"])
+        detail = json.loads(get(f"{url}/api/projects/{loose}?part={parts[0]['name']}")[2])
         assert detail["parts"][0]["revision"] is None
 
 
@@ -1491,25 +1757,18 @@ def test_a_new_part_in_a_folder_is_asked_for_and_files_its_turns(home):
         # The folder's own conversation starts no part.
         assert json.loads(post(route, {"role": "user", "content": "about the whole set"})[2])["part"] is None
         said = json.loads(post(route, {"role": "user", "content": "a bin, 40 wide", "new_part": True})[2])
-        assert said["part"] == "new_part_2"
+        bin_ = said["part"]
+        assert db.DRAFT_NAMES.match(bin_)
         assert said["drafted"] is True
         parts = {p["name"]: p for p in json.loads(get(f"{url}/api/projects/{shelves}")[2])["parts"]}
-        assert parts["new_part_2"]["title"] == "a bin, 40 wide"
-        assert parts["new_part_2"]["source"] is None
-        # An agent whose turns the app does not store starts its part the same way.
-        draft = f"{url}/api/projects/{shelves}/draft"
-        assert json.loads(post(draft, {"content": "a lid", "new_part": True})[2]) == {"part": "new_part_3", "drafted": True}
-        assert json.loads(post(draft, {"content": "more about the set"})[2]) == {"part": None, "drafted": False}
-        with_id = json.loads(post(draft, {"content": "a latch", "new_part": True, "include_part_id": True})[2])
-        parts = {p["name"]: p for p in json.loads(get(f"{url}/api/projects/{shelves}")[2])["parts"]}
-        assert with_id == {"part": "new_part_4", "drafted": True, "part_id": parts["new_part_4"]["id"]}
-
+        assert parts[bin_]["title"] == "a bin, 40 wide"
+        assert parts[bin_]["source"] is None
         # A quick model's short name replaces the prompt's opening words, but only on a draft.
         titled = f"{url}/api/projects/{shelves}/draft/title"
-        assert json.loads(post(titled, {"part": "new_part_2", "title": "Storage Bin"})[2]) == {"named": True}
+        assert json.loads(post(titled, {"part": bin_, "title": "Storage Bin"})[2]) == {"named": True}
         assert json.loads(post(titled, {"part": "new_part", "title": "Not A Draft"})[2]) == {"named": False}
         parts = {p["name"]: p for p in json.loads(get(f"{url}/api/projects/{shelves}")[2])["parts"]}
-        assert parts["new_part_2"]["title"] == "Storage Bin"
+        assert parts[bin_]["title"] == "Storage Bin"
         assert parts["new_part"]["title"] is None
 
 
@@ -1580,6 +1839,49 @@ def test_an_attached_mesh_comes_back_as_a_picture_and_its_size(home, tmp_path):
             with pytest.raises(urllib.error.HTTPError) as refused:
                 post(f"{url}/api/mesh", sent)
             assert refused.value.code == 400
+
+
+def test_an_attached_mesh_is_kept_with_its_project_once(home, tmp_path):
+    """Kept under meshes/, so a part can open it with load_mesh now and in later chats."""
+    import trimesh
+
+    from nurb import db
+
+    conn = db.connect()
+    project_id = db.create_project(conn, "graft")
+    conn.close()
+    first = tmp_path / "Holster v2.STL"
+    trimesh.creation.box([10, 20, 30]).export(first, file_type="stl")
+    second = tmp_path / "other" / "Holster v2.STL"
+    second.parent.mkdir()
+    trimesh.creation.box([5, 5, 5]).export(second, file_type="stl")
+
+    with serving(home, free_port()) as url:
+        seen = json.loads(post(f"{url}/api/mesh", {"path": str(first), "project": project_id})[2])
+        assert seen["kept"] == "meshes/Holster-v2.stl"
+        assert 'load_mesh("meshes/Holster-v2.stl")' in seen["text"]
+        # The same file again is the same kept copy; a different one never replaces it.
+        again = json.loads(post(f"{url}/api/mesh", {"path": str(first), "project": project_id})[2])
+        assert again["kept"] == "meshes/Holster-v2.stl"
+        other = json.loads(post(f"{url}/api/mesh", {"path": str(second), "project": project_id})[2])
+        assert other["kept"] == "meshes/Holster-v2-2.stl"
+        # One letter's case apart is one file on the disk a build writes to, so it is taken.
+        lower = tmp_path / "lower" / "holster v2.stl"
+        lower.parent.mkdir()
+        trimesh.creation.box([7, 7, 7]).export(lower, file_type="stl")
+        cased = json.loads(post(f"{url}/api/mesh", {"path": str(lower), "project": project_id})[2])
+        assert cased["kept"] == "meshes/holster-v2-3.stl"
+        # Keeping is on top of describing, so a project the store lacks still gets the words.
+        stray = json.loads(post(f"{url}/api/mesh", {"path": str(first), "project": "nope"})[2])
+        assert stray["kept"] is None and "not stored" in stray["text"]
+
+    conn = db.connect()
+    assert db.mesh_paths(conn, project_id) == [
+        "meshes/Holster-v2-2.stl",
+        "meshes/Holster-v2.stl",
+        "meshes/holster-v2-3.stl",
+    ]
+    conn.close()
 
 
 def test_a_turn_remembers_the_files_sent_with_it(home):
@@ -1835,10 +2137,19 @@ def test_the_workshop_holds_the_printers_and_names_the_default(home):
             post(f"{url}/api/projects/{project_id}/printer", {"profile": "prusa_xl"})[2]
         )
         assert named["printer"]["name"] == "prusa_xl"
+        # The spool and the nozzle are the project's, so they outlive a change of machine.
+        made = json.loads(
+            post(f"{url}/api/projects/{project_id}/printer", {"material": "ASA", "nozzle": "0.6"})[2]
+        )
+        assert (made["printer"]["name"], made["printer"]["material"], made["printer"]["nozzle"]) == ("prusa_xl", "asa", "0.6")
         cleared = json.loads(
             post(f"{url}/api/projects/{project_id}/printer", {"profile": None})[2]
         )
         assert cleared["printer"]["name"] == "bambu_p1s"
+        assert (cleared["printer"]["material"], cleared["printer"]["nozzle"]) == ("asa", "0.6")
+        with pytest.raises(urllib.error.HTTPError) as unknown:
+            post(f"{url}/api/projects/{project_id}/printer", {"nozzle": "0.7"})
+        assert unknown.value.code == 400 and "0.6" in json.loads(unknown.value.read())["error"]
 
         # Taking a machine off the bench takes it off every project that named it.
         post(f"{url}/api/printers", {"profile": "prusa_xl"})
@@ -2073,6 +2384,93 @@ def test_a_fit_test_confirms_only_the_measurements_used_for_its_current_print_fi
     conn.close()
 
 
+def test_a_stepped_fit_test_records_the_step_that_fit_and_offers_it_to_the_next_project(tmp_path, monkeypatch):
+    import threading
+
+    from starlette.applications import Starlette
+    from starlette.testclient import TestClient
+
+    from nurb import db, engine_run, fit_tests, serve
+
+    monkeypatch.setenv("NURB_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    conn = db.connect(check_same_thread=False)
+    project_id = db.create_project(conn, "dock")
+    db.set_printer(conn, project_id, 'profile = "bambu_x1c"\nmaterial = "PETG"\n')
+    db.set_measurement(conn, project_id, "slot_fit", 0.2, "snug, fit table, not printed yet", provisional=True)
+    db.set_measurement(conn, project_id, "mic_width", 30.0, "guessed", provisional=True)
+    coupon = db.create_part(
+        conn, project_id, "dock_fit_test",
+        "from nurb import *\n@part\ndef dock_fit_test():\n"
+        "    w = measured(\"mic_width\")\n"
+        "    return Part() + [Pos(i * 12, 0, 0) * Box(10, w + c, 2) for i, c in enumerate(fit_steps(\"slot_fit\"))]\n",
+    )
+    reader = db.create_part(
+        conn, project_id, "dock", 'from nurb import *\n@part\ndef dock(c=measured("slot_fit")):\n    return Box(10, 10, 10 + c)\n',
+    )
+    while engine_run.take_rebuild():
+        pass
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    client = TestClient(Starlette(routes=[r for r in routes if "/api/" in getattr(r, "path", "")]))
+    confirm = f"/api/parts/{coupon}/confirm-fit"
+
+    def part():
+        return {p["name"]: p for p in client.get(f"/api/projects/{project_id}").json()["parts"]}["dock_fit_test"]
+
+    assert part()["measures"] == ["mic_width", "slot_fit"]
+    engine_run.run_build(conn, coupon)
+    assert part()["fit_steps"] == {"name": "slot_fit", "values": [0.1, 0.2, 0.3, 0.4, 0.5]}
+    assert client.post(f"/api/parts/{coupon}/export", json={"format": "stl"}).status_code == 200
+    printed = part()["fit_export_id"]
+    assert printed
+    assert client.post(confirm, json={"export_id": printed}).status_code == 400
+    assert client.post(confirm, json={"export_id": printed, "value_mm": 0.25}).status_code == 400
+    assert client.post(confirm, json={"export_id": printed, "value_mm": 0.4}).status_code == 200
+    rows = {m["name"]: m for m in client.get(f"/api/projects/{project_id}/system").json()["measurements"]}
+    assert (rows["slot_fit"]["value_mm"], rows["slot_fit"]["provisional"]) == (0.4, False)
+    assert rows["slot_fit"]["how"] == "snug, fit table, started at 0.2 on bambu_x1c in petg with a 0.4mm nozzle" + fit_tests.PROVENANCE
+    assert (rows["mic_width"]["value_mm"], rows["mic_width"]["provisional"]) == (30.0, False)
+    queued = {engine_run.take_rebuild(), engine_run.take_rebuild(), engine_run.take_rebuild()}
+    assert queued == {coupon, reader, None}
+
+    # The next project on the same printer and material starts from 0.2 too, and is offered 0.4.
+    later = db.create_project(conn, "amp mount")
+    db.set_printer(conn, later, 'profile = "bambu_x1c"\nmaterial = "petg"\n')
+    db.set_measurement(conn, later, "rail_fit", 0.2, "snug, fit table, not printed yet", provisional=True)
+    db.set_measurement(conn, later, "rail_gap", 0.3, "moving, fit table, not printed yet", provisional=True)
+    [offered, plain] = sorted(client.get(f"/api/projects/{later}/system").json()["measurements"], key=lambda m: m["name"])
+    assert offered["printed_before"] == {"value_mm": 0.4, "project": "Dock", "printer": "bambu_x1c", "material": "petg", "nozzle": "0.4"}
+    assert plain["printed_before"] is None
+    # The machine is the one the fit was printed on, not whatever that project says now.
+    db.set_printer(conn, project_id, 'profile = "bambu_p1s"\n')
+    assert client.get(f"/api/projects/{later}/system").json()["measurements"][0]["printed_before"]["value_mm"] == 0.4
+    # Another nozzle is another fit.
+    db.set_printer(conn, later, 'profile = "bambu_x1c"\nmaterial = "petg"\nnozzle = "0.6"\n')
+    assert all(m["printed_before"] is None for m in client.get(f"/api/projects/{later}/system").json()["measurements"])
+    # A fit confirmed before nozzles could be chosen was printed on a 0.4.
+    old = db.create_project(conn, "old")
+    db.set_measurement(conn, old, "rail_fit", 0.35, "snug, started at 0.2 on bambu_x1c in petg" + fit_tests.PROVENANCE)
+    db.set_printer(conn, later, 'profile = "bambu_x1c"\nmaterial = "petg"\nnozzle = "0.4"\n')
+    assert client.get(f"/api/projects/{later}/system").json()["measurements"][0]["printed_before"]["value_mm"] == 0.35
+    db.set_printer(conn, later, 'profile = "bambu_x1c"\nmaterial = "petg"\nnozzle = "0.6"\n')
+    assert all(m["printed_before"] is None for m in client.get(f"/api/projects/{later}/system").json()["measurements"])
+    # Another material is another fit.
+    db.set_printer(conn, later, 'profile = "bambu_x1c"\nmaterial = "asa"\n')
+    assert all(m["printed_before"] is None for m in client.get(f"/api/projects/{later}/system").json()["measurements"])
+
+    # Once the stepped value is settled, a later guess the same print tests confirms plainly.
+    db.set_measurement(conn, project_id, "mic_width", 30.5, "corrected", provisional=True)
+    engine_run.run_build(conn, coupon)
+    assert client.post(f"/api/parts/{coupon}/export", json={"format": "stl"}).status_code == 200
+    again = part()["fit_export_id"]
+    assert client.post(confirm, json={"export_id": again}).status_code == 200
+    rows = {m["name"]: m for m in client.get(f"/api/projects/{project_id}/system").json()["measurements"]}
+    assert (rows["mic_width"]["provisional"], rows["slot_fit"]["value_mm"]) == (False, 0.4)
+    while engine_run.take_rebuild():
+        pass
+    conn.close()
+
+
 def test_measurement_metadata_edits_keep_units_and_validate_provenance(tmp_path, monkeypatch):
     import threading
 
@@ -2207,9 +2605,9 @@ def test_an_assembly_keeps_its_parts_inside_it(home):
         assert library["arm"]["assembly"] == "holder" and library["roller"]["assembly"] == "holder"
         assert library["loose"]["assembly"] is None and library["loose"]["uses"] == []
 
-        # The rail counts what the grid shows: the holder and the loose part.
+        # The rail counts every part, the ones inside the holder included.
         listed = {row["id"]: row for row in json.loads(get(f"{url}/api/projects")[2])["projects"]}
-        assert listed[towel]["parts"] == 2
+        assert listed[towel]["parts"] == 4
 
         page = {p["name"]: p for p in json.loads(get(f"{url}/api/projects/{towel}")[2])["parts"]}
         assert page["arm"]["assembly"] == "holder" and page["holder"]["uses"] == ["arm", "roller"]
@@ -2457,3 +2855,30 @@ def test_a_part_that_defaults_to_nan_still_reads_as_json(home):
     params = {p["name"]: p for p in client.get(f"/api/projects/{project_id}").json()["parts"][0]["params"]}
     assert params["tweak"]["default"] is None and params["width"]["default"] == 10.0
     conn.close()
+
+
+def test_a_part_with_its_own_material_slices_in_it(home):
+    """The bracket in ASA prices as ASA, in a project that prints in PETG."""
+    from nurb import db
+
+    project_id, part_id = a_slab()
+    conn = db.connect()
+    db.set_printer(conn, project_id, 'profile = "bambu_x1c"\nmaterial = "petg"\n')
+    conn.close()
+    script = SLOW_SLICER[2].replace("    time.sleep(5)\n", "").replace(
+        "slicing.profiles_for = lambda *a: (",
+        "slicing.profiles_for = lambda *a: a[2] == 'ASA' and (",
+    )
+    with serving(home, free_port(), command=[*SLOW_SLICER[:2], script]) as url:
+        status, _, body = post(f"{url}/api/parts/{part_id}/material", {"material": "asa"})
+        assert status == 200, body
+        assert json.loads(body)["material"] == "asa"
+        project = json.loads(get(f"{url}/api/projects/{project_id}")[2])
+        assert project["parts"][0]["material"] == "asa"
+        sliced = json.loads(post(f"{url}/api/parts/{part_id}/slice", {})[2])
+        assert sliced["kind"] == "slice", sliced
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            post(f"{url}/api/parts/{part_id}/material", {"material": "wood"})
+        assert refused.value.code == 400
+        status, _, body = post(f"{url}/api/parts/{part_id}/material", {"material": None})
+        assert json.loads(body)["material"] is None

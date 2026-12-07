@@ -11,6 +11,7 @@ import datetime
 import json
 import os
 import pathlib
+import random
 import re
 import sqlite3
 import threading
@@ -230,7 +231,100 @@ MIGRATIONS = [
     );
     """,
     "ALTER TABLE build_runs ADD COLUMN fit_export TEXT;",
+    """
+    -- A folder's print plate: how many of each part go on it, which are left off, and
+    -- whether a set too big for one plate is split across several. Keyed by part id,
+    -- so a rename keeps its place on the plate.
+    ALTER TABLE projects ADD COLUMN plate TEXT;
+    """,
+    # Sync between a person's computers (see sync.py), kept by triggers so no write in
+    # this file has to know about it. A later migration that UPDATEs these tables
+    # restamps every row it touches, which makes those rows win the next merge.
+    lambda conn: _stamp_tables(conn),
 ]
+
+# The tables a library is made of, parents before children so a merged row finds its
+# parent already there, each with its key and the parent a change to it also changes.
+# build_runs is not here: a build follows from its source, so each computer makes its
+# own, and the geometry would be most of every snapshot.
+SYNCED = {
+    "projects": ("id", None),
+    "parts": ("id", ("projects", "project_id")),
+    "part_revisions": ("id", ("parts", "part_id")),
+    "measurements": ("id", ("projects", "project_id")),
+    "project_files": ("id", ("projects", "project_id")),
+    "messages": ("id", ("projects", "project_id")),
+    "pinned_specs": ("id", ("projects", "project_id")),
+    "attachments": ("id", ("projects", "project_id")),
+    "labels": ("id", ("parts", "part_id")),
+    "shares": ("part_id", ("parts", "part_id")),
+}
+
+# One format for every stamp, so comparing two of them as strings compares the times.
+STAMP = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+
+
+def _touch(parent, row):
+    """Mark the part and project above a changed row as worked on, so a delete on
+    another computer can tell that this one kept working on it and lose to that work.
+
+    A separate column from updated_at: a chat turn must not make this computer's copy
+    of the project's own fields, its name, look newer than a rename made elsewhere."""
+    if parent is None:
+        return ""
+    table, column = parent
+    sql = f" UPDATE {table} SET touched_at = {STAMP} WHERE id = {row}.{column};"
+    if table == "parts":
+        sql += f" UPDATE projects SET touched_at = {STAMP} WHERE id = (SELECT project_id FROM parts WHERE id = {row}.{column});"
+    return sql
+
+
+def _stamp_tables(conn):
+    # `deleted` holds one note per row a person deleted. `syncing` has a row only while
+    # a merge applies another computer's rows, which carry their own stamps and notes,
+    # so the triggers stand aside. `changes` counts this computer's own writes, which
+    # is how sync knows whether there is anything new to share.
+    conn.execute(
+        "CREATE TABLE deleted (tbl TEXT NOT NULL, id TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (tbl, id))"
+    )
+    conn.execute("CREATE TABLE syncing (since TEXT)")
+    conn.execute("CREATE TABLE changes (n INTEGER NOT NULL)")
+    conn.execute("INSERT INTO changes VALUES (0)")
+    local = "NOT EXISTS (SELECT 1 FROM syncing)"
+    count = " UPDATE changes SET n = n + 1;"
+    for table, (key, parent) in SYNCED.items():
+        # updated_at: when this row's own fields last changed. touched_at: when anything
+        # in it, or under it, last did.
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''")
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN touched_at TEXT NOT NULL DEFAULT ''")
+        # Pre-existing rows take epoch rather than now, so upgrading a second computer
+        # later cannot make its unedited rows beat real edits made after the first upgraded.
+        conn.execute(
+            f"UPDATE {table} SET updated_at = '1970-01-01T00:00:00.000Z', touched_at = '1970-01-01T00:00:00.000Z'"
+        )
+        stamp = f" UPDATE {table} SET updated_at = {STAMP}, touched_at = {STAMP} WHERE {key} = NEW.{key};"
+        conn.execute(
+            f"CREATE TRIGGER {table}_inserted AFTER INSERT ON {table} WHEN {local} BEGIN"
+            f" DELETE FROM deleted WHERE tbl = '{table}' AND id = NEW.{key};"
+            f"{stamp}{_touch(parent, 'NEW')}{count} END"
+        )
+        # Only writes to the row's own fields stamp it: a child marking its part as worked
+        # on sets touched_at alone, which must not look like an edit to the part. A later
+        # migration that adds a column recreates this trigger with it (a test checks).
+        fields = [r[1] for r in conn.execute(f"PRAGMA table_info({table})") if r[1] not in ("updated_at", "touched_at")]
+        conn.execute(
+            f"CREATE TRIGGER {table}_updated AFTER UPDATE OF {', '.join(fields)} ON {table} WHEN {local} BEGIN"
+            f"{stamp}{_touch(parent, 'NEW')}{count} END"
+        )
+        # A row whose parent is already gone went with it in a cascade. The parent's
+        # note covers it, and a note of its own would outlive an edit that brings the
+        # parent back, taking the part's history with it.
+        alive = f" AND EXISTS (SELECT 1 FROM {parent[0]} WHERE id = OLD.{parent[1]})" if parent else ""
+        conn.execute(
+            f"CREATE TRIGGER {table}_deleted AFTER DELETE ON {table} WHEN {local}{alive} BEGIN"
+            f" INSERT OR REPLACE INTO deleted (tbl, id, at) VALUES ('{table}', OLD.{key}, {STAMP});"
+            f"{_touch(parent, 'OLD')}{count} END"
+        )
 
 # What a run can carry besides its geometry: it is measured from one build, so it
 # hangs off that run and dies with it rather than outliving the shape it describes.
@@ -387,7 +481,7 @@ def now():
 
 
 def measurement_names(source):
-    """Literal names read with `measured()`, in first-use order."""
+    """Literal names read with `measured()` or `fit_steps()`, in first-use order."""
     try:
         tree = ast.parse(source or "")
     except (SyntaxError, ValueError):
@@ -400,7 +494,7 @@ def measurement_names(source):
             for node in ast.walk(tree)
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
-            and node.func.id == "measured"
+            and node.func.id in ("measured", "fit_steps")
         ),
         key=lambda node: (node.lineno, node.col_offset),
     )
@@ -419,8 +513,8 @@ def measurement_names(source):
 NAME_LIMIT = 100
 
 
-def create_project(conn, name, printer_toml=None, folder=False):
-    project_id = new_id()
+def create_project(conn, name, printer_toml=None, folder=False, project_id=None):
+    project_id = project_id or new_id()
     with transaction(conn):
         conn.execute(
             "INSERT INTO projects (id, name, printer_toml, folder, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -490,6 +584,7 @@ def move_part(conn, part_id, project_id):
             raise ValueError(
                 f"that project already has a part called {part['name']}; rename one of them first"
             )
+        _carry_meshes(conn, was, project_id, part["source"], everything=not part["folder"])
         conn.execute("UPDATE parts SET project_id = ? WHERE id = ?", (project_id, part_id))
         last = conn.execute(
             "SELECT COALESCE(MAX(sequence_number), 0) FROM messages WHERE project_id = ?",
@@ -497,7 +592,7 @@ def move_part(conn, part_id, project_id):
         ).fetchone()[0]
         mine = "" if part["folder"] else " OR part IS NULL"
         moving = conn.execute(
-            f"SELECT id FROM messages WHERE project_id = ? AND (part = ?{mine}) ORDER BY sequence_number",
+            f"SELECT id FROM messages WHERE project_id = ? AND (part = ?{mine}) ORDER BY sequence_number, created_at",
             (was, part["name"]),
         ).fetchall()
         for offset, row in enumerate(moving, start=1):
@@ -520,6 +615,45 @@ def move_part(conn, part_id, project_id):
     changed("project", was, was)
     changed("project", project_id, project_id)
     return was
+
+
+def _carry_meshes(conn, was, project_id, source, everything):
+    """Copy the kept meshes, scans and artwork a moving part opens, so it still builds where it lands.
+
+    Like measurements: all of a hidden container's, or the ones this part names out of
+    a folder its siblings still use. A copy, because a sibling may open the same file.
+    A different file already kept under the name, in any case, stops the move rather
+    than letting the part open the wrong triangles in its new home.
+    """
+    rows = conn.execute(
+        "SELECT path, content FROM project_files WHERE project_id = ?"
+        " AND (path LIKE 'meshes/%' OR path LIKE 'objects/%' OR path LIKE 'artwork/%')", (was,)
+    ).fetchall()
+    # A scan is read by name, scanned("phone"), not by its path, and so is artwork.
+    scans = {
+        f"objects/{name}{kind}"
+        for name in re.findall(r"""scanned\(\s*["']([a-z][a-z0-9_]*)["']""", source or "")
+        for kind in (".stl", ".step")
+    }
+    scans |= {
+        f"artwork/{name}.{kind}"
+        for name in re.findall(r"""artwork\([^"']*?["']([a-z][a-z0-9_]*)["']""", source or "")
+        for kind in ("svg", "png")
+    }
+    for row in rows:
+        if not everything and row["path"] not in (source or "") and row["path"] not in scans:
+            continue
+        there = conn.execute(
+            "SELECT path, content FROM project_files WHERE project_id = ? AND lower(path) = lower(?)",
+            (project_id, row["path"]),
+        ).fetchone()
+        if there is None:
+            add_project_file(conn, project_id, row["path"], row["content"])
+        elif there["content"] != row["content"]:
+            raise ValueError(
+                f"that project already keeps a different {there['path']}; attach the file again "
+                "there under another name, or move the part somewhere else"
+            )
 
 
 def _check_name(name, kind):
@@ -619,10 +753,11 @@ def create_draft_part(conn, project_id, title=None):
                 (project_id, project_id),
             )
         }
-        name, count = DRAFT_NAME, 1
-        while name in taken:
-            count += 1
-            name = f"{DRAFT_NAME}_{count}"
+        # A random number rather than the next free one: two computers syncing a folder
+        # would each start at new_part, and the turns of one would land in the other's.
+        name = None
+        while name is None or name in taken:
+            name = f"{DRAFT_NAME}_{random.randrange(10**6)}"
         conn.execute(
             "INSERT INTO parts (id, project_id, name, kind, title, created_at) VALUES (?, ?, ?, 'part', ?, ?)",
             (part_id, project_id, name, title, now()),
@@ -713,6 +848,46 @@ def add_revision(conn, part_id, source, card_md=None, note=None):
     return revision_id
 
 
+def params_of(conn, part_id):
+    """The part's parameter rows, from the newest build that reported any.
+
+    A build that raised before the signature was read stores none, so without the
+    fallback one failed edit takes the whole parameter panel away and every later
+    slider move is refused with "build it once first" about a part built all day.
+    """
+    run = latest_run(conn, part_id)
+    params = json.loads(run["params"]) if run is not None else []
+    if params or run is None:
+        return params
+    row = conn.execute(
+        "SELECT b.params FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id"
+        " WHERE r.part_id = ? AND b.params != '[]' ORDER BY b.started_at DESC LIMIT 1",
+        (part_id,),
+    ).fetchone()
+    return json.loads(row["params"]) if row is not None else []
+
+
+def edit_card(conn, part_id, change):
+    """Rewrite the card on the part's current revision with `change(card_md)`.
+
+    In place rather than as a new revision, because a card's variants are about the
+    part, not about its source: a new revision would mark the last build stale and
+    rebuild geometry that did not change. Returns the new card.
+    """
+    with transaction(conn):
+        row = conn.execute(
+            "SELECT p.project_id, p.current_revision_id, r.card_md FROM parts p"
+            " JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ?",
+            (part_id,),
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"no part {part_id!r}")
+        card_md = change(row["card_md"])
+        conn.execute("UPDATE part_revisions SET card_md = ? WHERE id = ?", (card_md, row["current_revision_id"]))
+    changed("part", part_id, row["project_id"])
+    return card_md
+
+
 def set_run_result(conn, run_id, column, payload):
     """Store a print result on the build it came from."""
     if column not in RUN_RESULTS:
@@ -795,7 +970,8 @@ def _rename_function(source, old, new):
 
 
 def _rewire_uses(source, names):
-    """The source with every use("old") for an old name in `names` saying its new name.
+    """The source with every use("old") or cut_from("old", ...) for an old name in
+    `names` saying its new name.
 
     One pass over the source, so a swap (a to b while b goes to a) cannot rewrite a
     name it has just written. use() opens parts/{name}.py and accepts dashes for
@@ -804,8 +980,8 @@ def _rewire_uses(source, names):
     if not names:
         return source
     spelled = "|".join(re.escape(old).replace("_", "[_-]") for old in names)
-    called = re.compile(rf"""\buse\(\s*(["'])({spelled})\1""")
-    return called.sub(lambda m: f"use({m[1]}{names[m[2].replace('-', '_')]}{m[1]}", source)
+    called = re.compile(rf"""\b(use|cut_from)\(\s*(["'])({spelled})\2""")
+    return called.sub(lambda m: f"{m[1]}({m[2]}{names[m[3].replace('-', '_')]}{m[2]}", source)
 
 
 def rename_part(conn, part_id, name, title=None):
@@ -873,10 +1049,38 @@ def renamed_to(conn, project_id, name, within=datetime.timedelta(minutes=15)):
 
 
 def set_printer(conn, project_id, printer_toml):
-    """Name the machine this project prints on."""
+    """Name the machine this project prints on, and what it prints in and through."""
     with transaction(conn):
         updated = conn.execute(
             "UPDATE projects SET printer_toml = ? WHERE id = ?", (printer_toml, project_id)
+        ).rowcount
+        # A stored print time was priced for the old choice, and a number that outlived
+        # its settings is worse than none: the row prices again instead.
+        conn.execute(
+            "UPDATE build_runs SET slice = NULL WHERE slice IS NOT NULL AND revision_id IN"
+            " (SELECT r.id FROM part_revisions r JOIN parts p ON p.id = r.part_id WHERE p.project_id = ?)",
+            (project_id,),
+        )
+    if not updated:
+        raise ValueError(f"no project {project_id!r}")
+    changed("project", project_id, project_id)
+
+
+def plate_of(conn, project_id):
+    """The folder's plate settings: {"parts": {row key: {"count", "on"}}, "split"}, a
+    row key being a part id, or a part id, a slash and a variant (`plate.key`). A part
+    with no entry goes on the plate once at its defaults."""
+    row = conn.execute("SELECT plate FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"no project {project_id!r}")
+    saved = json.loads(row["plate"]) if row["plate"] else {}
+    return {"parts": saved.get("parts", {}), "split": bool(saved.get("split", False))}
+
+
+def set_plate(conn, project_id, plate):
+    with transaction(conn):
+        updated = conn.execute(
+            "UPDATE projects SET plate = ? WHERE id = ?", (json.dumps(plate), project_id)
         ).rowcount
     if not updated:
         raise ValueError(f"no project {project_id!r}")
@@ -1006,11 +1210,43 @@ def add_project_file(conn, project_id, path, content, executable=False):
         )
 
 
+def set_project_file(conn, project_id, path, content):
+    """Write one project file, replacing the one at that path."""
+    with transaction(conn):
+        conn.execute(
+            "INSERT INTO project_files (id, project_id, path, content) VALUES (?, ?, ?, ?)"
+            " ON CONFLICT (project_id, path) DO UPDATE SET content = excluded.content",
+            (new_id(), project_id, path, content),
+        )
+
+
+def delete_project_file(conn, project_id, path):
+    with transaction(conn):
+        conn.execute("DELETE FROM project_files WHERE project_id = ? AND path = ?", (project_id, path))
+
+
+def project_file(conn, project_id, path):
+    return conn.execute(
+        "SELECT path, content FROM project_files WHERE project_id = ? AND path = ?", (project_id, path)
+    ).fetchone()
+
+
 def project_files_of(conn, project_id):
     return conn.execute(
         "SELECT path, content, executable FROM project_files WHERE project_id = ? ORDER BY path",
         (project_id,),
     ).fetchall()
+
+
+def mesh_paths(conn, project_id):
+    """The meshes kept with a project, as the paths a part opens them by."""
+    return [
+        row["path"]
+        for row in conn.execute(
+            "SELECT path FROM project_files WHERE project_id = ? AND path LIKE 'meshes/%' ORDER BY path",
+            (project_id,),
+        )
+    ]
 
 
 def add_attachment(conn, project_id, name, mime, data):
@@ -1037,8 +1273,8 @@ def attachments_of(conn, project_id):
     ).fetchall()
 
 
-def add_message(conn, project_id, role, content, payload, part=None):
-    message_id = new_id()
+def add_message(conn, project_id, role, content, payload, part=None, message_id=None):
+    message_id = message_id or new_id()
     with transaction(conn):
         seq = conn.execute(
             "SELECT COALESCE(MAX(sequence_number), 0) + 1 FROM messages WHERE project_id = ?",
@@ -1119,6 +1355,17 @@ _SHOWN_RUN = (
 def revision_run(conn, revision_id):
     """The run that shows this revision, without its bytes, or None."""
     return conn.execute(_SHOWN_RUN.format(columns=RUN_SUMMARY, revision="?"), (revision_id,)).fetchone()
+
+
+def default_slice(conn, revision_id):
+    """The slicer's price for the revision at its source's own defaults, as stored JSON,
+    or None. A plate prints a part at its defaults, so a slider drag's price is not it."""
+    row = conn.execute(
+        "SELECT slice FROM build_runs WHERE revision_id = ? AND status = 'ok' AND overrides = '{}'"
+        " ORDER BY started_at DESC LIMIT 1",
+        (revision_id,),
+    ).fetchone()
+    return row["slice"] if row else None
 
 
 def revision_status(shown, attempted):
@@ -1211,7 +1458,7 @@ def _names_then(conn, project_id, since):
 
 def restore_revision(conn, part_id, revision_id, expected=None):
     """Bring an earlier revision back as the newest one. Nothing is rewound: the old
-    source and card are written again on top, so the revisions in between stay in the
+    source is written again on top, so the revisions in between stay in the
     history and the restore can itself be undone the same way.
 
     `expected` is the revision the person was looking at as current when they chose
@@ -1241,8 +1488,14 @@ def restore_revision(conn, part_id, revision_id, expected=None):
         then, now = names.pop(part_id, (part["name"], part["name"]))
         source = _rename_function(old["source"], then, now) if then != now else old["source"]
         source = _rewire_uses(source, {was: name for was, name in names.values() if was != name})
+        # The card as it is now, not as it was: it carries the part's variants, which
+        # are about the part rather than its source, and bringing old code back must
+        # not take the person's saved variants away with it.
+        card_md = conn.execute(
+            "SELECT card_md FROM part_revisions WHERE id = ?", (part["current_revision_id"],)
+        ).fetchone()["card_md"]
         # Inside the same transaction, so no edit can land between the check and the write.
-        return add_revision(conn, part_id, source, card_md=old["card_md"], note=f"Restored rev {ordinal}")
+        return add_revision(conn, part_id, source, card_md=card_md, note=f"Restored rev {ordinal}")
 
 
 class RevisionMoved(Exception):

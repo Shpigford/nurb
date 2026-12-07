@@ -1,37 +1,39 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import {
   BuildFailedBanner,
   Button,
   EmptyProject,
   ExportMenu,
   FindingsList,
+  SharpEdges,
   FloatingHeader,
   HeaderDivider,
   HeaderIcons,
   HeaderStack,
-  HeaderStatus,
   Icon,
   Lockup,
   Menu,
   ParamRail,
   ParamsPanel,
   RailDisclosure,
+  SegmentedControl,
   Stage,
   StageBuilding,
   StageColumn,
   StageNotice,
   ViewerIsland,
   cue,
-  elapsedLabel,
   rev,
   type BuildStats,
   type CameraState,
   type ExportFormat,
   type ExportStatus,
-  type HeaderTone,
+  type MeasurePoints,
   type Param,
   type Params,
   type PinnedParam,
+  type Section,
+  type SharpEdge,
   type ViewerAnchor,
 } from "@nurb/ui"
 import DesignWait from "./DesignWait"
@@ -40,10 +42,13 @@ import {
   applyParams,
   buildWithParams,
   deleteLabel,
+  deleteVariant,
+  exportInstructions,
   exportPart,
   fetchPrinters,
   renameLabel,
   renamePart,
+  saveVariant,
   setLabel,
   slicerName,
   type ApplyResult,
@@ -56,12 +61,17 @@ import { ShareMenu } from "./Share"
 import { activity } from "./activity"
 import { loadCamera, saveCamera } from "./camera"
 import { LabelEditor, LabelTag } from "./Labels"
-import AssemblyStrip, { assemblyOf } from "./AssemblyStrip"
+import AssemblyStrip, { assemblyOf, partTree } from "./AssemblyStrip"
+import FolderOverview from "./FolderOverview"
+import NameField from "./NameField"
+import ProjectNav, { type FolderView } from "./ProjectNav"
+import PlateView, { type PlateCount } from "./PlateView"
 import AssemblyHint, { redrawnSiblings } from "./AssemblyHint"
 import Slice from "./Slice"
 import FitTest from "./FitTest"
-import { spotText } from "./spot"
-import { verdictOf, type Verdict } from "./verdict"
+import { isFitTest } from "./fits"
+import { measureReadout, measureText, spotText } from "./spot"
+import { verdictOf } from "./verdict"
 
 // A drag lands many values a second; one rebuild per quarter second is the most a
 // real part can keep up with.
@@ -73,6 +83,12 @@ const DEBOUNCE_MS = 250
 const FIRST_BUILD_KEY = "nurb-first-build"
 const CONVERSATION_HIDDEN_KEY = "nurb.conversation-hidden"
 const LABELS_HIDDEN_KEY = "nurb.labels-hidden"
+
+/** The scanned objects a build showed beside the part, by name, in words. */
+function scannedNames(stats: unknown): string[] {
+  const objects = (stats as { objects?: { name?: unknown }[] } | undefined)?.objects
+  return Array.isArray(objects) ? objects.map((o) => String(o.name ?? "")).filter(Boolean) : []
+}
 const MARKERS_HIDDEN_KEY = "nurb.markers-hidden"
 const SCENERY_HIDDEN_KEY = "nurb.scenery-hidden"
 
@@ -112,15 +128,6 @@ function claimFirstBuild(): boolean {
     // A locked-down webview just never gets the greeting.
     return false
   }
-}
-
-// The header says the state in two words. The sentence belongs in the rail, where
-// there is room for it.
-const STATUS_LABEL: Record<Verdict, string> = {
-  pass: "CHECKS PASS",
-  warn: "NEEDS A LOOK",
-  fail: "FAILED",
-  none: "NOT BUILT",
 }
 
 function bedOf(project: Project | null): [number, number] | null {
@@ -187,8 +194,8 @@ export default function PartView({
   project,
   opening,
   partName,
-  starting,
   designer,
+  newPart = false,
   onSelectPart,
   onPartRenamed,
   onOpenProject,
@@ -211,13 +218,14 @@ export default function PartView({
   /** A project is chosen and its read has not landed, which a running build can hold up. */
   opening?: boolean
   partName: string | null
-  /** A new part is being described, so no sibling stands in for it until it exists. */
-  starting?: boolean
   /** Who is designing the part right now ("Claude"), while that turn runs. Only a
    * part with no design yet says so on its stage. */
   designer?: string | null
-  /** The header's part switcher changes parts, and whoever owns the selection is told. */
-  onSelectPart?: (name: string) => void
+  /** A new part was asked for in this project, and its first message has not been sent. */
+  newPart?: boolean
+  /** The header's part switcher changes parts, and whoever owns the selection is told.
+   * Null is a folder's own view, with no one part chosen. */
+  onSelectPart?: (name: string | null) => void
   /** A rename from the header. The host moves its selection (and any conversation) along. */
   onPartRenamed?: (was: string, name: string) => void
   /** Opens the project panel; the switcher offers it when the host can show one. */
@@ -227,9 +235,9 @@ export default function PartView({
   /** Puts a part that is in no folder into one. Shown where the folder cell would be. */
   onAddToProject?: () => void
   /** What the host adds to the floating header: the project picker, its own icons.
-   * `before` sits ahead of the lockup (the desktop's traffic lights), `nav` between
-   * the lockup and the part name (the way back), `start` after it (the served page's
-   * project picker). */
+   * `before` sits ahead of the lockup (the desktop's traffic lights), `nav` stands in
+   * for the part name (the desktop's tabs, which name the part themselves), `start`
+   * after it (the served page's project picker). */
   header?: {
     before?: ReactNode
     nav?: ReactNode
@@ -277,6 +285,7 @@ export default function PartView({
   const [markersHidden, setMarkersHidden] = useHidden(MARKERS_HIDDEN_KEY)
   const [sceneryHidden, setSceneryHidden] = useHidden(SCENERY_HIDDEN_KEY)
   const [highlight, setHighlight] = useState<number | null>(null)
+  const [sharpShown, setSharpShown] = useState(false)
   // A refused rename or label move says why for a few seconds, then gets out of the way.
   const [stageError, setStageError] = useState<string | null>(null)
   useEffect(() => {
@@ -319,14 +328,51 @@ export default function PartView({
   // Selection is by name and a rename changes the name, so for the round trip the host
   // and the project disagree on it. The part on stage stays put until they agree.
   const shownId = useRef<string | null>(null)
+  // A folder with no part chosen shows the folder itself; anything else stands its
+  // first part in for one that was not named.
+  const inFolder = Boolean(project?.folder)
   const part =
     parts.find((p) => p.name === partName) ??
     (partName ? parts.find((p) => p.id === shownId.current) : undefined) ??
-    (starting ? null : parts.find((p) => !p.assembly) ?? parts[0] ?? null)
+    (inFolder ? null : parts.find((p) => !p.assembly) ?? parts[0] ?? null)
   shownId.current = part?.id ?? null
-  // A part inside an assembly is reached from the assembly's strip.
-  const menuParts = parts.filter((p) => !p.assembly || p.name === part?.name)
-  const partAdded = seenParts?.id === project?.id && menuParts.some((p) => !seenParts?.ids.has(p.id))
+  const partAdded = seenParts?.id === project?.id && parts.some((p) => !seenParts?.ids.has(p.id))
+  // The folder's own views: its overview, or its print plate. Choosing a part leaves both.
+  const [plateOpen, setPlateOpen] = useState(false)
+  useEffect(() => {
+    if (partName) setPlateOpen(false)
+  }, [partName])
+  useEffect(() => setPlateOpen(false), [projectId])
+  const drafting = inFolder && !part && newPart
+  const folderBoard = inFolder && !part && !opening && !drafting
+  const folderView: FolderView = part
+    ? { kind: "part", name: part.name }
+    : drafting
+    ? { kind: "new" }
+    : plateOpen
+    ? { kind: "plate" }
+    : { kind: "overview" }
+  const showFolderView = (view: FolderView) => {
+    setPlateOpen(view.kind === "plate")
+    onSelectPart?.(view.kind === "part" ? view.name : null)
+  }
+  // Anything a plate was laid out from changes with any part's latest run.
+  const buildKey = parts.map((p) => `${p.id}:${p.build?.finished_at ?? ""}:${p.revision ?? ""}`).join("|")
+  // What the plate last came to, for the strip: a count of plates, or that it does not
+  // fit yet. Only known once laid out, and cleared when anything rebuilds.
+  const [plateLaid, setPlateLaid] = useState<PlateCount | null>(null)
+  useEffect(() => setPlateLaid(null), [projectId, buildKey])
+  // The slicer packs the set itself, so the rows' count is the most it takes.
+  const mostPlates = plateLaid ? Math.max(plateLaid.plates, plateLaid.needed) : 0
+  const plateNote = !plateLaid
+    ? null
+    : plateLaid.arranges && plateLaid.plates > 0
+      ? { text: `up to ${mostPlates} ${mostPlates === 1 ? "plate" : "plates"}`, warn: false }
+      : plateLaid.hanging > 0
+      ? { text: "Does not fit", warn: true }
+      : plateLaid.plates === 0
+        ? { text: "Nothing on it", warn: false }
+        : { text: `${plateLaid.plates} ${plateLaid.plates === 1 ? "plate" : "plates"}`, warn: false }
   const build = part?.build ?? null
   const runId = build?.id ?? null
 
@@ -356,6 +402,8 @@ export default function PartView({
   const verdict = verdictOf(shownBuild)
   const glbUrl = shownBuild?.glb_url ?? null
   const findings = shownBuild?.findings ?? []
+  // What polish() kept, from the same run as the findings, so it goes when that run does.
+  const polished = shownBuild?.stats?.polish as { asked: number; kept: number; sharp: SharpEdge[] } | undefined
   const failedBuild = !viewing && build?.status === "error"
   // Described and not written yet: the person's words are all there is.
   const noDesign = part != null && part.source == null
@@ -401,6 +449,7 @@ export default function PartView({
     }
     setCamera(loadCamera(part.id, projectId, part.name))
     setHighlight(null)
+    setSharpShown(false)
   }, [part?.id])
 
   // A part carries the overrides its newest run was built at, so the sliders open
@@ -414,6 +463,20 @@ export default function PartView({
     // The child's own effect runs before this one, so clearing here would wipe the
     // price it just reported and leave the readouts disagreeing with the row.
     setSliceStatus(seedStatus(part?.build?.slice))
+  }, [projectId, part?.name])
+
+  // ?variant=<name> opens the part at that saved variant: a link to one configuration.
+  useEffect(() => {
+    const query = new URLSearchParams(location.search)
+    const wanted = query.get("variant")
+    const found = wanted ? part?.variants?.find((v) => v.name === wanted) : undefined
+    if (!part || !found) return
+    // Once: the link names one configuration, not every part switched to after it.
+    query.delete("variant")
+    window.history.replaceState(null, "", `${location.pathname}?${query}`)
+    paramsPending.current = true
+    setValues({ ...found.values })
+    void sendParams(part.id, { ...found.values })
   }, [projectId, part?.name])
 
   // A chat edit, a shared setting or a measurement rebuilds the part at its own
@@ -498,6 +561,11 @@ export default function PartView({
     [part?.id, part?.params]
   )
 
+  const save = useCallback(
+    async (filename: string, blob: Blob) => (onSaveFile ? onSaveFile(filename, blob) : browserDownload(filename, blob)),
+    [onSaveFile]
+  )
+
   const runExport = useCallback(
     async (format: ExportFormat) => {
       if (!part) throw new Error("There is no part to download yet.")
@@ -506,7 +574,7 @@ export default function PartView({
       activity({ id, title: `Exporting ${filename}`, tone: "working" })
       try {
         const { blob, note } = await exportPart(part.id, format, values)
-        const where = onSaveFile ? await onSaveFile(filename, blob) : browserDownload(filename, blob)
+        const where = await save(filename, blob)
         const saved = where ? `Saved to ${where}` : "Saved"
         activity({ id, title: `Exporting ${filename}`, detail: note ? `${saved}. ${note}` : saved, tone: "done" })
       } catch (failure) {
@@ -519,13 +587,46 @@ export default function PartView({
         throw failure
       }
     },
-    [part?.id, part?.name, values, onSaveFile]
+    [part?.id, part?.name, values, save]
+  )
+
+  const runInstructions = useCallback(
+    async (assembly: string) => {
+      const target = parts.find((p) => p.name === assembly)
+      if (!target) return
+      const id = `instructions-${target.id}-${Date.now()}`
+      const title = "Drawing assembly instructions"
+      activity({ id, title, tone: "working" })
+      try {
+        // The sliders hold the assembly's values only while the assembly is on screen.
+        const { blob, filename } = await exportInstructions(target.id, target.id === part?.id ? values : {})
+        const where = await save(filename, blob)
+        activity({ id, title, detail: where ? `Saved to ${where}` : `Saved ${filename}`, tone: "done" })
+      } catch (failure) {
+        activity({ id, title, detail: failure instanceof Error ? failure.message : "The instructions did not finish.", tone: "fail" })
+        throw failure
+      }
+    },
+    [parts, part?.id, values, save]
   )
 
   // One click on the part, then back to orbiting: pointing is a single question.
   const [pointing, setPointing] = useState(false)
   // Labelling is the same single click, which opens a name field on the spot.
   const [labelling, setLabelling] = useState(false)
+  // Cross-section cut plane: null when off, reset when switching parts so a cut never carries over.
+  const [section, setSection] = useState<Section | null>(null)
+  // Point-to-point measurement mode: two clicks place a ruler on the part.
+  const [measuring, setMeasuring] = useState(false)
+  const [measurePoints, setMeasurePoints] = useState<MeasurePoints | null>(null)
+  // An assembly's pieces, as the viewer counts them, and how far they are pulled apart.
+  // Kept for one part: another starts assembled, and its viewer counts again.
+  const [split, setSplit] = useState({ part: "", pieces: 0, apart: 0 })
+  const { pieces, apart } = split.part === part?.id ? split : { pieces: 0, apart: 0 }
+  const onPieces = useCallback(
+    (count: number) => setSplit((was) => ({ part: part?.id ?? "", pieces: count, apart: was.part === part?.id ? was.apart : 0 })),
+    [part?.id]
+  )
   // The label being named or renamed: `was` is its saved name, missing for a new spot.
   const [draft, setDraft] = useState<{ point: [number, number, number]; was?: string } | null>(null)
   // A label waiting for its new spot: label mode, but the click moves it instead of naming one.
@@ -533,12 +634,25 @@ export default function PartView({
   const resetStageTools = useCallback(() => {
     setPointing(false)
     setLabelling(false)
+    setSection(null)
+    setMeasuring(false)
+    setMeasurePoints(null)
     setDraft(null)
     setMoving(null)
   }, [])
   useEffect(resetStageTools, [part?.id])
+  const toggleSection = () => setSection((was) => (was ? null : { axis: "z", t: 0.5 }))
+  // Picking a spot shows the whole part, but the cut keeps its side for when it comes back.
+  const picking = pointing || labelling || measuring
+  const shownSection = useMemo(() => (section && picking ? { ...section, hidden: true } : section), [section, picking])
+  // A measurement belongs to the geometry it was picked on, so clear it whenever a new build lands.
+  useEffect(() => {
+    setMeasurePoints(null)
+  }, [glbUrl])
   const toggleLabelling = () => {
     setPointing(false)
+    setMeasuring(false)
+    setMeasurePoints(null)
     setDraft(null)
     setMoving(null)
     setLabelling((v) => !v)
@@ -547,8 +661,20 @@ export default function PartView({
   }
   const togglePointing = () => {
     setLabelling(false)
+    setMeasuring(false)
+    setMeasurePoints(null)
     setMoving(null)
     setPointing((v) => !v)
+  }
+  const toggleMeasuring = () => {
+    setPointing(false)
+    setLabelling(false)
+    setDraft(null)
+    setMoving(null)
+    setMeasuring((was) => {
+      if (was) setMeasurePoints(null)
+      return !was
+    })
   }
   // The stage's keys, shown beside the controls they press. Typing in a field
   // or a dialog never reaches them, and a key held with Cmd or Ctrl belongs to
@@ -569,16 +695,35 @@ export default function PartView({
       return
     } else if (viewing) {
       // Labels and pointing are about the part as it is now, not the one on stage.
-      if (event.key !== "Escape") return
-      history.back()
+      if ((event.key === "s" || event.key === "S") && glbUrl) {
+        toggleSection()
+      } else if ((event.key === "m" || event.key === "M") && glbUrl) {
+        toggleMeasuring()
+      } else if (event.key === "Escape" && measuring) {
+        setMeasuring(false)
+        setMeasurePoints(null)
+      } else if (event.key === "Escape" && section) {
+        // The cut closes first, the same as on the current part; the next Escape leaves the revision.
+        setSection(null)
+      } else if (event.key === "Escape") {
+        history.back()
+      } else return
+    } else if (event.key === "s" || event.key === "S") {
+      toggleSection()
+    } else if (event.key === "m" || event.key === "M") {
+      toggleMeasuring()
     } else if (event.key === "l" || event.key === "L") {
       toggleLabelling()
     } else if ((event.key === "p" || event.key === "P") && onPointAt) {
       togglePointing()
-    } else if (event.key === "Escape" && (labelling || pointing) && !draft) {
+    } else if (event.key === "Escape" && (labelling || pointing || measuring) && !draft) {
       setLabelling(false)
       setPointing(false)
+      setMeasuring(false)
+      setMeasurePoints(null)
       setMoving(null)
+    } else if (event.key === "Escape" && section && !draft) {
+      setSection(null)
     } else return
     event.preventDefault()
   }
@@ -588,7 +733,13 @@ export default function PartView({
     return () => window.removeEventListener("keydown", onKey)
   }, [])
   const onPick = useCallback(
-    ({ point, normal }: { point: [number, number, number]; normal: [number, number, number] }) => {
+    ({ point, normal, on }: { point: [number, number, number]; normal: [number, number, number]; on: "part" | "object" }) => {
+      if (measuring) {
+        setMeasurePoints((was) => (!was || was.length === 2 ? [point] : [was[0], point]))
+        return
+      }
+      // A label names a place on the part; the object beside it is not the part.
+      if (labelling && on === "object") return
       if (labelling) {
         setLabelling(false)
         if (moving && part) {
@@ -601,14 +752,65 @@ export default function PartView({
       }
       setPointing(false)
       setChatHidden(false)
-      onPointAt?.(spotText(point, normal))
+      onPointAt?.(spotText(point, normal, on))
     },
-    [labelling, moving, part, onPointAt, setChatHidden]
+    [measuring, labelling, moving, part, onPointAt, setChatHidden]
   )
   const partId = part?.id
   const anchors = useMemo<ViewerAnchor[]>(() => {
+    const measureAnchor: ViewerAnchor[] =
+      measurePoints && measurePoints.length === 2
+        ? (() => {
+            const [a, b] = measurePoints
+            const readout = measureReadout(a, b)
+            return [
+              {
+                key: `measure:${a.join(",")}:${b.join(",")}`,
+                point: readout.midpoint,
+                node: (
+                  <div
+                    role="status"
+                    aria-label="Measurement readout"
+                    className="-translate-y-full -mt-2 flex flex-col gap-0.5 whitespace-nowrap rounded-[3px] border border-ink bg-ground px-2 py-1 shadow-sm"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="mono-label text-ink">{readout.distance} mm</span>
+                      <div className="flex items-center gap-1">
+                        {onPointAt && !viewing ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setChatHidden(false)
+                              onPointAt(measureText(a, b))
+                            }}
+                            title="Send this measurement to the chat"
+                            className="mono-caption rounded-[2px] border border-line px-1.5 py-0.5 text-ink-soft transition-colors hover:border-panel-edge hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                          >
+                            Ask
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => setMeasurePoints(null)}
+                          aria-label="Clear measurement"
+                          title="Clear measurement"
+                          className="flex h-5 w-5 items-center justify-center rounded-[2px] text-muted transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                        >
+                          <Icon name="xmark" />
+                        </button>
+                      </div>
+                    </div>
+                    <span className="mono-caption text-ink-soft">
+                      X {readout.dx} · Y {readout.dy} · Z {readout.dz}
+                    </span>
+                  </div>
+                ),
+              },
+            ]
+          })()
+        : []
     // A label marks the current surface; on an older shape it would mark nothing.
-    if (!partId || viewing) return []
+    if (!partId || viewing) return measureAnchor
     const shown: ViewerAnchor[] = (labelsHidden ? [] : part?.labels ?? [])
       .filter((label) => label.name !== draft?.was)
       .map((label) => ({
@@ -616,7 +818,7 @@ export default function PartView({
         point: label.point,
         node: <LabelTag label={label} onOpen={() => setDraft({ point: label.point, was: label.name })} />,
       }))
-    if (!draft) return shown
+    if (!draft) return [...shown, ...measureAnchor]
     const was = draft.was
     const close = () => setDraft(null)
     const editor = (
@@ -640,6 +842,8 @@ export default function PartView({
             : () => {
                 close()
                 setPointing(false)
+                setMeasuring(false)
+                setMeasurePoints(null)
                 setMoving(was)
                 setLabelling(true)
               }
@@ -654,8 +858,8 @@ export default function PartView({
         }
       />
     )
-    return [...shown, { key: "label-draft", point: draft.point, node: editor }]
-  }, [partId, part?.labels, draft, labelsHidden, viewing])
+    return [...shown, { key: "label-draft", point: draft.point, node: editor }, ...measureAnchor]
+  }, [partId, part?.labels, draft, labelsHidden, viewing, measurePoints, onPointAt, setChatHidden])
 
   // The slicer this part's printer opens in, as the app name macOS opens files with.
   // It follows the printer, so a Prusa opens in PrusaSlicer when it is here. One that
@@ -739,13 +943,6 @@ export default function PartView({
 
   const heightMm = stats?.size_mm?.[2] ?? null
   const seconds = buildSeconds(build)
-  const detail = [noDesign ? null : rev(part?.revision ?? 0), seconds == null ? null : elapsedLabel(seconds)]
-    .filter(Boolean)
-    .join(" · ")
-  // The header is about the part as it is now, even while an older one is on stage.
-  const liveVerdict = verdictOf(build)
-  const busy = building || history.restoring
-  const tone: HeaderTone = busy ? "building" : liveVerdict
 
   const headerEl = (
     <FloatingHeader
@@ -761,52 +958,76 @@ export default function PartView({
       }
       cells={
         <>
-          {header?.nav ? (
+          {/* The desktop's tabs come first and name what is open. */}
+          {header?.nav}
+          {/* Inside a project the breadcrumb is how to move about it. */}
+          {inFolder && project && onSelectPart && (part || folderBoard || drafting) ? (
             <>
-              {header.nav}
+              <ProjectNav
+                project={project.name}
+                parts={parts}
+                view={folderView}
+                onView={showFolderView}
+                onRename={
+                  part
+                    ? (name) =>
+                        renamePart(part.id, name)
+                          .then((renamed) => onPartRenamed?.(renamed.was, renamed.name))
+                          .catch((e) => setStageError(e instanceof Error ? e.message : String(e)))
+                    : undefined
+                }
+                plate={plateNote}
+                onNewPart={onNewPart}
+                onSettings={onOpenProject}
+                added={partAdded}
+                onMenuOpen={() => setSeenParts({ id: project.id, ids: new Set(parts.map((p) => p.id)) })}
+                showProject={!header?.nav}
+              />
               <HeaderDivider />
             </>
-          ) : null}
-          {/* The part is the unit, so it is what the header names. A part that has
-           * no source yet wears its container's placeholder name until it has one. */}
-          <HeaderStack
-            label="PART"
-            value={
-              part ? (
-                <PartName
-                  name={part.title ?? part.name}
-                  onRename={(name) =>
-                    renamePart(part.id, name)
-                      .then((renamed) => onPartRenamed?.(renamed.was, renamed.name))
-                      .catch((e) => setStageError(e instanceof Error ? e.message : String(e)))
-                  }
-                />
-              ) : project && !project.folder ? (
-                project.name
-              ) : project ? (
-                "New part"
-              ) : opening ? (
-                "Opening part"
-              ) : (
-                "No part yet"
-              )
-            }
-          />
-          <HeaderDivider />
+          ) : header?.nav ? null : (
+            <>
+              {/* The part is the unit, so it is what the header names. A part that has
+               * no source yet wears its container's placeholder name until it has one. */}
+              <HeaderStack
+                label={folderBoard ? (plateOpen ? "VIEW" : "PROJECT") : "PART"}
+                value={
+                  folderBoard && project ? (
+                    plateOpen ? "Print plate" : project.name
+                  ) : part ? (
+                    <PartName
+                      name={part.title ?? part.name}
+                      onRename={(name) =>
+                        renamePart(part.id, name)
+                          .then((renamed) => onPartRenamed?.(renamed.was, renamed.name))
+                          .catch((e) => setStageError(e instanceof Error ? e.message : String(e)))
+                      }
+                    />
+                  ) : project && !project.folder ? (
+                    project.name
+                  ) : project ? (
+                    "New part"
+                  ) : opening ? (
+                    "Opening part"
+                  ) : (
+                    "No part yet"
+                  )
+                }
+              />
+              <HeaderDivider />
+            </>
+          )}
           {header?.start ? (
             <>
               {header.start}
               <HeaderDivider />
             </>
           ) : null}
-          {opening ? null : (
-            <HeaderStatus tone={tone} label={busy ? "BUILDING" : STATUS_LABEL[liveVerdict]} detail={detail} />
-          )}
         </>
       }
       end={
         <>
-          {part && build?.glb_url && !viewing ? (
+          {part && build?.glb_url && !viewing && !isFitTest(part.name) ? (
             <ShareMenu
               partId={part.id}
               share={part.share ?? null}
@@ -820,7 +1041,8 @@ export default function PartView({
           ) : null}
           {/* One cell names the project and opens its parts, because a row of tabs
            * runs off the header once a project holds a dozen. */}
-          {project && (project.folder || parts.length > 1) ? (
+          {/* Inside a project its strip holds the parts, so the header keeps to the breadcrumb. */}
+          {project && !project.folder && parts.length > 1 ? (
             <Menu
               label={`Parts in ${project.name}`}
               portal
@@ -841,7 +1063,7 @@ export default function PartView({
                   <Icon name="folder" />
                   <span className="mono-label">In {project.name}</span>
                   <span className="mono-caption text-faint">
-                    · {menuParts.length} {menuParts.length === 1 ? "part" : "parts"}
+                    · {parts.length} {parts.length === 1 ? "part" : "parts"}
                   </span>
                   {partAdded ? (
                     <span className="size-1.5 rounded-full bg-accent" title="A part was added" aria-label="A part was added" />
@@ -851,9 +1073,10 @@ export default function PartView({
               )}
               items={[
                 ...(onNewPart ? [{ label: `New part in ${project.name}`, onSelect: onNewPart }] : []),
-                ...menuParts.map((p, index) => ({
+                ...partTree(parts).map(({ part: p, depth }, index) => ({
                   separated: Boolean(onNewPart) && index === 0,
                   label: p.title ?? p.name,
+                  depth,
                   checked: p.name === part?.name,
                   onSelect: () => onSelectPart?.(p.name),
                 })),
@@ -885,6 +1108,31 @@ export default function PartView({
         </div>
       ) : null}
 
+      {folderBoard && project ? (
+        plateOpen ? (
+          <PlateView
+            projectId={project.id}
+            folder={project.name}
+            // An assembly goes on the plate as its parts, so the plate takes the top level.
+            parts={parts.filter((p) => !p.assembly)}
+            buildKey={buildKey}
+            settingsKey={JSON.stringify(project.plate ?? null)}
+            save={save}
+            slicer={slicer}
+            onOpenInSlicer={onOpenInSlicer}
+            onLayout={setPlateLaid}
+          />
+        ) : (
+          <StageColumn>
+            <FolderOverview
+              folder={project.name}
+              parts={parts}
+              onOpen={(name) => onSelectPart?.(name)}
+              onAsk={ask}
+            />
+          </StageColumn>
+        )
+      ) : (
       <StageColumn>
         {/* The column is the package's; the geometry on it is what the tests read. */}
         <div
@@ -899,9 +1147,18 @@ export default function PartView({
             // A finding picked in the checks panel still shows its marker while the rest are hidden.
             findings={!markersHidden ? findings : highlight != null && findings[highlight] ? [findings[highlight]] : []}
             highlight={markersHidden && highlight != null ? 0 : highlight}
+            sharpEdges={sharpShown ? polished?.sharp : null}
+            measure={measurePoints}
             // With one marker shown, its index in the viewer is 0, not its index in the checks.
             onHighlight={markersHidden ? (index) => index == null && setHighlight(null) : setHighlight}
-            onPick={pointing || labelling ? onPick : null}
+            onPick={pointing || labelling || measuring ? onPick : null}
+            // A piece is a part of its own, and clicking it opens that part.
+            onPiece={onSelectPart && !viewing ? onSelectPart : null}
+            onPieces={onPieces}
+            // Spots and labels are where the pieces sit assembled, so marking one puts them
+            // back, and a past revision shows assembled, with no slider to pull it apart.
+            explode={picking || viewing ? 0 : apart}
+            section={shownSection}
             anchors={anchors}
             scenery={!sceneryHidden}
             bed={bedOf(project)}
@@ -924,6 +1181,8 @@ export default function PartView({
                     : `${rev(viewing.revision)} was never built`
                   : noDesign
                   ? "No design yet"
+                  : drafting
+                  ? "New part"
                   : part
                   ? failedBuild
                     ? `${part.name} did not build`
@@ -937,7 +1196,7 @@ export default function PartView({
                   ? viewing.error
                     ? `${lastLine(viewing.error)} Restore it to try again, or go back.`
                     : "Nothing was built from it, so there is no shape to show. Restore it to build it."
-                  : noDesign
+                  : noDesign || drafting
                   ? "Describe the part in the chat and it appears here."
                   : !part
                   ? opening
@@ -948,6 +1207,17 @@ export default function PartView({
                     : "Build it once and it appears here. Dragging a parameter rebuilds it from then on."
               }
             />
+            {/* Only where there is a composer to attach to: the app's, not the served page. */}
+            {(noDesign || drafting || (!part && !opening)) && !viewing && onPointAt ? (
+              <>
+                <p className="max-w-[34ch] text-center text-[13px] leading-[19px] text-balance text-on-stage-muted">
+                  Making it for something you own? Attach a 3D scan of it, or the STEP file from its maker, with + in the chat, and the part is built to fit around it.
+                </p>
+                <p className="max-w-[34ch] text-center text-[13px] leading-[19px] text-balance text-on-stage-muted">
+                  Want your logo or a drawing on it? Attach the SVG or PNG the same way.
+                </p>
+              </>
+            ) : null}
             {part && !build && !noDesign && !viewing ? (
               <>
                 <Button
@@ -964,7 +1234,67 @@ export default function PartView({
           </div>
         )}
         {glbUrl ? (
-          <div ref={tools} className="absolute right-4 bottom-4 z-10 flex gap-2">
+          <div ref={tools} className="pointer-events-none absolute right-4 bottom-4 left-4 z-10 flex flex-wrap items-center justify-end gap-2 [&>*]:pointer-events-auto">
+            {section && !picking ? (
+              // Its own line above the buttons, so a narrow stage never strands one button below it.
+              <div className="pointer-events-none! flex basis-full justify-end">
+                <div
+                  role="group"
+                  aria-label="Section cut"
+                  className="flex h-9 shrink-0 items-center gap-2.5 rounded-[3px] border border-line bg-ground pointer-events-auto pr-1.5 pl-[2px] text-ink-soft"
+                >
+                  <SegmentedControl
+                    label="Section axis"
+                    value={section.axis}
+                    onValueChange={(axis) => setSection((was) => (was ? { ...was, axis: axis as Section["axis"] } : null))}
+                    options={[
+                      { value: "x", label: "X" },
+                      { value: "y", label: "Y" },
+                      { value: "z", label: "Z" },
+                    ]}
+                  />
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={section.t}
+                    onChange={(e) => setSection((was) => (was ? { ...was, t: Number(e.target.value) } : null))}
+                    aria-label="Section position"
+                    className="param-slider w-28"
+                    style={{ "--pct": section.t } as CSSProperties}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setSection(null)}
+                    aria-label="Close section cut"
+                    title="Close section cut (S)"
+                    className="flex h-6 w-6 items-center justify-center rounded-[2px] text-muted transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                  >
+                    <Icon name="xmark" />
+                  </button>
+                </div>
+              </div>
+            ) : null}
+            {pieces >= 2 && !viewing ? (
+              <label
+                className="flex h-9 items-center gap-2.5 rounded-[3px] border border-line bg-ground px-3 text-ink-soft hover:border-panel-edge hover:text-ink"
+                title="Pull the pieces apart to see how they fit"
+              >
+                <span className="btn-label">Pull apart</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={apart}
+                  onChange={(e) => setSplit({ ...split, apart: Number(e.target.value) })}
+                  aria-label="Pull apart"
+                  className="param-slider w-28"
+                  style={{ "--pct": apart } as CSSProperties}
+                />
+              </label>
+            ) : null}
             {/* What is drawn on the stage, beside the other stage tools. Most people keep it all on. */}
             <Menu
               label="View"
@@ -983,8 +1313,18 @@ export default function PartView({
                 { label: "Spot labels", checkbox: true, checked: !labelsHidden, keepOpen: true, onSelect: () => setLabelsHidden((v) => !v) },
                 { label: "Check markers", checkbox: true, checked: !markersHidden, keepOpen: true, onSelect: () => setMarkersHidden((v) => !v) },
                 { label: "Stand-in objects", checkbox: true, checked: !sceneryHidden, keepOpen: true, onSelect: () => setSceneryHidden((v) => !v) },
+                { label: "Section cut", checkbox: true, checked: section !== null, trailing: <Shortcut keys="S" />, onSelect: toggleSection },
               ]}
             />
+            <Button
+              variant={measuring ? "accent" : "outline"}
+              size="md"
+              icon="ruler"
+              title="Measure between two spots (M)"
+              onClick={toggleMeasuring}
+            >
+              {!measuring ? "Measure" : measurePoints?.length === 1 ? "Click second spot" : measurePoints?.length === 2 ? "Measure" : "Click first spot"}
+            </Button>
             {viewing ? null : (
             <Button
               variant={labelling ? "accent" : "outline"}
@@ -1009,7 +1349,14 @@ export default function PartView({
             ) : null}
           </div>
         ) : null}
-        {onSelectPart ? <AssemblyStrip group={assemblyOf(part, parts)} selected={part} onSelect={onSelectPart} /> : null}
+        {onSelectPart ? (
+          <AssemblyStrip
+            group={assemblyOf(part, parts)}
+            selected={part}
+            onSelect={onSelectPart}
+            onInstructions={runInstructions}
+          />
+        ) : null}
         <StageBuilding open={building && !!glbUrl && !viewing} expected={seconds} />
         {viewing && part ? (
           <RevisionBanner
@@ -1031,6 +1378,7 @@ export default function PartView({
         ) : null}
         </div>
       </StageColumn>
+      )}
 
       {/* Sheet 30: an empty project has no rail; the stage runs to the edge. So does a
        * part with no design yet, which has nothing to adjust. */}
@@ -1058,9 +1406,21 @@ export default function PartView({
                 applying={applying}
                 stats={stats}
                 measurements={project?.measurements}
+                nozzle={project?.printer ? Number(project.printer.nozzle) : undefined}
                 // While the banner is open it carries the reason; this is for a rebuild that never answered.
                 error={failedBuild ? null : buildError}
                 note={note}
+                variants={part.variants}
+                onSaveVariant={async (name) => {
+                  await saveVariant(part.id, name, values)
+                  setNote(`Saved ${name}. Pick it beside the sliders any time.`)
+                }}
+                onDeleteVariant={(name) => {
+                  deleteVariant(part.id, name).then(
+                    () => setNote(`Deleted ${name}. The sliders keep its values until you change them.`),
+                    (failure: Error) => setNote(failure.message)
+                  )
+                }}
                 onSuggestColors={
                   onPointAt
                     ? (hasColors) => {
@@ -1099,6 +1459,15 @@ export default function PartView({
                   highlight={highlight}
                   onHighlight={setHighlight}
                 />
+                {polished ? (
+                  <SharpEdges
+                    asked={polished.asked}
+                    kept={polished.kept}
+                    placed={polished.sharp.length}
+                    shown={sharpShown}
+                    onToggle={() => setSharpShown((v) => !v)}
+                  />
+                ) : null}
               </RailDisclosure>
 
               {/* Hidden, not unmounted: the row prices the current run when it mounts,
@@ -1120,9 +1489,15 @@ export default function PartView({
                       partId={part.id}
                       projectId={projectId}
                       printer={project?.printer?.name ?? null}
+                      choice={project?.printer ?? null}
+                      ownMaterial={part.material ?? null}
+                      folder={project?.folder ?? false}
                       runId={runId}
                       seed={build?.slice ?? null}
                       onStatus={setSliceStatus}
+                      // A choice clears the stored price, and an untouched row follows the
+                      // stored price, so without this it closes under the hand that chose.
+                      onChoose={() => (touched.current.slice = true)}
                       onManagePrinters={onManagePrinters}
                     />
                   ) : (
@@ -1148,6 +1523,7 @@ export default function PartView({
                   atSavedValues={Object.entries(values).every(([name, value]) => part.params.some((p) => p.name === name && p.default === value))}
                   onSelectPart={onSelectPart}
                   onAsk={ask}
+                  scanned={scannedNames(build?.stats)}
                 />
               ) : null}
             <div className="flex w-full gap-2">
@@ -1179,45 +1555,26 @@ export default function PartView({
 // Enter. The engine turns what was typed into a part name, so "Shelf Bracket" works.
 function PartName({ name, onRename }: { name: string; onRename: (name: string) => void }) {
   const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState(name)
-  const done = useRef(false)
-  if (!editing) {
+  if (editing) {
     return (
-      <button
-        type="button"
-        title="Rename this part"
-        onClick={() => {
-          done.current = false
-          setDraft(name)
-          setEditing(true)
+      <NameField
+        name={name}
+        onDone={(next) => {
+          setEditing(false)
+          if (next) onRename(next)
         }}
-        className="chrome rounded-[2px] text-left decoration-line underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-      >
-        {name}
-      </button>
+      />
     )
   }
-  const finish = (save: boolean) => {
-    if (done.current) return
-    done.current = true
-    setEditing(false)
-    const next = draft.trim()
-    if (save && next && next !== name) onRename(next)
-  }
   return (
-    <input
-      autoFocus
-      aria-label={`Rename ${name}`}
-      value={draft}
-      onFocus={(e) => e.currentTarget.select()}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => finish(true)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") finish(true)
-        else if (e.key === "Escape") finish(false)
-      }}
-      className="mono-value -mx-1 h-[18px] w-[180px] rounded-[2px] border border-accent bg-ground px-1 text-ink focus:outline-none"
-    />
+    <button
+      type="button"
+      title="Rename this part"
+      onClick={() => setEditing(true)}
+      className="chrome rounded-[2px] text-left decoration-line underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+    >
+      {name}
+    </button>
   )
 }
 
@@ -1240,8 +1597,15 @@ function Shortcut({ keys }: { keys: string }) {
 /** Whether these stage tools are shown and nothing covers them. */
 function stageOnTop(tools: HTMLElement | null): boolean {
   if (!tools || tools.closest("[hidden]")) return false
-  const box = tools.getBoundingClientRect()
   // jsdom has no layout, so a missing hit test counts as uncovered.
-  const hit = document.elementFromPoint?.(box.left + box.width / 2, box.top + box.height / 2)
-  return !hit || tools.contains(hit)
+  if (!document.elementFromPoint) return true
+  // A row that lets clicks through to the stage is mostly empty, and a hit test skips it,
+  // so ask about the controls in it instead.
+  const probes = getComputedStyle(tools).pointerEvents === "none" ? Array.from(tools.children) : [tools]
+  return probes.some((probe) => {
+    const box = probe.getBoundingClientRect()
+    if (!box.width || !box.height) return false
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+    return !hit || tools.contains(hit)
+  })
 }

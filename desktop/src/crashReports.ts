@@ -13,6 +13,12 @@ export function scrub(text: string): string {
   return text.replace(/\/Users\/[^/"'\s\\]+/g, "~");
 }
 
+// Breadcrumbs and Console record clicks, console lines and request URLs, which name a
+// person's parts and projects. BrowserSession says the app was opened, which is not a
+// crash, and does so past `beforeSend`, with reports turned off too. CultureContext adds
+// the time zone and language, which no bug has needed.
+const LEFT_OUT = new Set(["Breadcrumbs", "Console", "BrowserSession", "CultureContext"]);
+
 export async function startCrashReports(): Promise<void> {
   const said = await invoke<CrashReports>("crash_reports").catch(() => null);
   if (!said?.dsn) return;
@@ -27,9 +33,9 @@ export async function startCrashReports(): Promise<void> {
       httpBodies: [],
       urlQueryParams: false,
     },
-    // Breadcrumbs record clicks, console lines and request URLs, which name a
-    // person's parts and projects.
-    integrations: (defaults) => defaults.filter((integration) => integration.name !== "Breadcrumbs"),
+    // Counts of what was not sent, which would be sent with reports turned off.
+    sendClientReports: false,
+    integrations: (defaults) => defaults.filter((integration) => !LEFT_OUT.has(integration.name)),
     // A request to an engine that is restarting fails like this, and the shell
     // already reports the engine dying.
     ignoreErrors: [/Load failed/, /Failed to fetch/, /NetworkError/],

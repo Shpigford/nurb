@@ -1,0 +1,450 @@
+//! Everything a phone may ask this computer for, and nothing else.
+//!
+//! No operation takes a path or an address. A blob's name is split and checked piece by
+//! piece, and each operation becomes one fixed read of the local engine, one photo kept, or
+//! one thing the turn runner already does for this computer's own window.
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+use super::book::{hex, Alerts};
+use super::channel::{Say, CHUNK};
+
+pub const PROTO: u32 = 1;
+pub const OPS: [&str; 24] = [
+    "pair", "hello", "library.list", "part.get", "blob.get", "unpair", "chat.open", "chat.close", "chat.history",
+    "chat.send", "chat.stop", "chat.answer", "chat.unsend", "chat.retry", "chat.size", "photo.begin", "photo.put",
+    "alerts.set", "part.open", "part.file", "part.link", "part.unlink", "scan.begin", "scan.put",
+];
+
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(tag = "op", content = "args")]
+pub enum Op {
+    #[serde(rename = "pair")]
+    Pair { proof: String, name: String },
+    #[serde(rename = "hello")]
+    Hello {
+        proto: u32,
+        #[serde(default)]
+        epoch: String,
+        #[serde(default)]
+        after: u64,
+    },
+    #[serde(rename = "library.list")]
+    Library {},
+    #[serde(rename = "part.get")]
+    Part { part: String },
+    #[serde(rename = "blob.get")]
+    Blob { blob: String, offset: usize },
+    #[serde(rename = "unpair")]
+    Unpair {},
+    #[serde(rename = "chat.open")]
+    Open { chat: Id },
+    #[serde(rename = "chat.close")]
+    Close {},
+    #[serde(rename = "chat.history")]
+    History {
+        chat: Id,
+        #[serde(default)]
+        after: i64,
+        /// Messages the phone sent and has not seen here.
+        #[serde(default)]
+        sent: Vec<Id>,
+    },
+    #[serde(rename = "chat.send")]
+    Send(Sent),
+    #[serde(rename = "chat.stop")]
+    Stop { chat: Id },
+    #[serde(rename = "chat.answer")]
+    Answer { chat: Id, question: u32, option: String },
+    #[serde(rename = "chat.unsend")]
+    Unsend { chat: Id, msg: Id },
+    #[serde(rename = "chat.retry")]
+    Retry { chat: Id },
+    #[serde(rename = "chat.size")]
+    Size(Size),
+    #[serde(rename = "photo.begin")]
+    Begin { photo: Id, size: usize, sha256: String },
+    #[serde(rename = "photo.put")]
+    Put { photo: Id, offset: usize },
+    /// A 3D scan of the thing a part is for, made on the phone, sent like a photo.
+    #[serde(rename = "scan.begin")]
+    ScanBegin { scan: Id, size: usize, sha256: String },
+    #[serde(rename = "scan.put")]
+    ScanPut { scan: Id, offset: usize },
+    #[serde(rename = "alerts.set")]
+    Alerts {
+        /// None when the person turned them off.
+        #[serde(default)]
+        token: Option<String>,
+        #[serde(default)]
+        env: String,
+    },
+    #[serde(rename = "part.open")]
+    OpenPart { part: Id },
+    #[serde(rename = "part.file")]
+    File { part: Id },
+    #[serde(rename = "part.link")]
+    Link { part: Id },
+    #[serde(rename = "part.unlink")]
+    Unlink { part: Id },
+}
+
+/// Where alerts go, when it is something Apple could have given out.
+pub fn alerts(token: String, env: String) -> Option<Alerts> {
+    let plain = (64..=200).contains(&token.len()) && token.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    (plain && matches!(env.as_str(), "production" | "sandbox")).then_some(Alerts { token, env })
+}
+
+/// What an alert calls a part or a conversation. The phone knows their ids and works out
+/// the same, with no computer in reach; nobody who does not know them can.
+pub fn alert_ref(id: &str) -> String {
+    hex(&Sha256::new().chain_update("nurb-alert-1").chain_update(id).finalize()[..16])
+}
+
+/// The apps that take a part, as people write them, and as macOS opens files with them.
+pub const SLICERS: [(&str, &str); 3] = [("BambuStudio", "Bambu Studio"), ("OrcaSlicer", "OrcaSlicer"), ("PrusaSlicer", "PrusaSlicer")];
+
+/// The slicer a part opens in here, out of the engine's answer. One that came off PATH
+/// rather than out of an .app has nothing to open.
+pub fn slicer(printers: &Value) -> Option<(&'static str, &'static str)> {
+    let path = printers["opener"]["path"].as_str()?;
+    SLICERS.into_iter().find(|(app, _)| path.split('/').any(|piece| piece.strip_suffix(".app") == Some(app)))
+}
+
+/// A message from a phone. `msg` and, for a new part, `chat` are made there, so the same
+/// message sent again is the same message.
+#[derive(Debug, Deserialize, PartialEq)]
+pub struct Sent {
+    pub chat: Id,
+    pub msg: Id,
+    pub text: String,
+    #[serde(default)]
+    pub photos: Vec<Id>,
+    /// 3D scans sent ahead with `scan.begin`.
+    #[serde(default)]
+    pub scans: Vec<Id>,
+    /// The agent the person agreed to send it to.
+    pub agent: String,
+    /// Starts a part of its own.
+    #[serde(default)]
+    pub new: bool,
+    /// The part on the phone's screen, in a project that has several.
+    #[serde(default)]
+    pub part: Option<String>,
+}
+
+/// The answer to a card that asked for a size. With no size, the person does not know it,
+/// or skips it.
+#[derive(Debug, Deserialize, PartialEq)]
+pub struct Size {
+    pub chat: Id,
+    pub ask: Id,
+    /// Names the answer, and the message that takes it to the agent.
+    pub msg: Id,
+    /// What was typed, like 25.4 or 5/16. The engine reads it.
+    #[serde(default)]
+    pub size: Option<String>,
+    #[serde(default)]
+    pub unit: Option<String>,
+    #[serde(default)]
+    pub how: Option<String>,
+    #[serde(default)]
+    pub skip: bool,
+    /// The agent the person agreed to send it to.
+    pub agent: String,
+    #[serde(default)]
+    pub part: Option<String>,
+}
+
+/// 32 hexadecimal digits, which is what the engine calls its rows. Nothing else reaches a
+/// path.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Id(String);
+
+impl Id {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for Id {
+    type Error = &'static str;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        let plain = text.len() == 32 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        if plain { Ok(Self(text)) } else { Err("not an id") }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Trouble {
+    pub code: &'static str,
+    pub message: String,
+}
+
+pub fn trouble(code: &'static str, message: &str) -> Trouble {
+    Trouble { code, message: message.into() }
+}
+
+pub fn reply(id: u32, said: Result<Value, Trouble>) -> Say {
+    Say::Json(match said {
+        Ok(ok) => json!({ "id": id, "ok": ok }),
+        Err(err) => json!({ "id": id, "err": { "code": err.code, "message": err.message } }),
+    })
+}
+
+/// The id a request carries, and the operation when it is one we know.
+pub fn parse(request: Value) -> Result<(u32, Result<Op, Trouble>), String> {
+    let id = request["id"].as_u64().and_then(|id| u32::try_from(id).ok()).ok_or("a request without an id")?;
+    let known = request["op"].as_str().is_some_and(|op| OPS.contains(&op));
+    let op = serde_json::from_value(request).map_err(|_| {
+        if known {
+            trouble("bad_request", "nurb on your computer could not read that request.")
+        } else {
+            trouble("unknown_op", "Update nurb on your computer to do that.")
+        }
+    });
+    Ok((id, op))
+}
+
+const LIBRARY: &str = "/api/parts";
+
+/// The engine's library read, and what a phone gets out of it.
+pub fn library_path() -> String {
+    LIBRARY.into()
+}
+
+pub fn library(read: &Value) -> Value {
+    json!({ "parts": parts(read).iter().map(entry).collect::<Vec<_>>() })
+}
+
+/// One part, with what the checks said in the words the desktop shows.
+pub fn part(read: &Value, id: &str) -> Result<Value, Trouble> {
+    let found = row(read, id)?;
+    let mut said = entry(found);
+    said["findings"] = findings(found)
+        .iter()
+        .map(|finding| {
+            json!({
+                "severity": finding["severity"],
+                "label": finding["label"].as_str().or(finding["rule"].as_str()),
+                "message": finding["message"],
+            })
+        })
+        .collect();
+    Ok(said)
+}
+
+/// The engine's own row for a part, whose name and values stay here.
+pub fn row<'a>(read: &'a Value, id: &str) -> Result<&'a Value, Trouble> {
+    parts(read).iter().find(|part| part["id"] == id).ok_or_else(|| trouble("gone", "That part is no longer in your library."))
+}
+
+fn parts(read: &Value) -> &[Value] {
+    read["parts"].as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+fn findings(part: &Value) -> &[Value] {
+    part["build"]["findings"].as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+/// What to say when a turn ended with nobody looking, and which part or conversation it
+/// is about, from the engine's read of the project.
+pub fn ended(read: &Value, project: &str, since: &str, on_stage: Option<&str>) -> (&'static str, String) {
+    let all = parts(read);
+    let rows = read["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let turn = rows.iter().rposition(|row| row["id"] == since).map_or(&[][..], |at| &rows[at..]);
+    // The engine writes down every build, also for agents that do not say what they wrote.
+    let built = turn.iter().rev().find(|row| row["payload"]["type"] == "build").and_then(|row| row["payload"]["build"]["part_name"].as_str());
+    let part = match built.or(on_stage) {
+        Some(slug) => all.iter().find(|part| part["name"] == slug),
+        None => all.first().filter(|_| all.len() == 1),
+    };
+    let asks = rows.iter().any(|row| row["payload"]["type"] == "ask" && row["payload"]["ask"]["state"] == "open");
+    let ready = part.map(entry).is_some_and(|part| part["state"] == "built" && part["verdict"] != "fail");
+    let kind = if asks { "question" } else if built.is_some() && ready { "ready" } else { "reply" };
+    (kind, part.and_then(|part| part["id"].as_str()).unwrap_or(project).to_string())
+}
+
+/// A part as a library card needs it. Its source, sliders and measurements stay here.
+fn entry(part: &Value) -> Value {
+    let build = &part["build"];
+    let failed = build["status"] == "error";
+    let state = if part["source"].is_null() {
+        "draft"
+    } else if build.is_null() {
+        "unbuilt"
+    } else if build["finished_at"].is_null() {
+        "building"
+    } else if failed {
+        "failed"
+    } else {
+        "built"
+    };
+    let found = findings(part);
+    let verdict = if failed || found.iter().any(|f| f["severity"] == "fail") {
+        "fail"
+    } else if build.is_null() {
+        "none"
+    } else if found.is_empty() {
+        "pass"
+    } else {
+        "warn"
+    };
+    // The run whose shape is on screen, which for a failed build is the last good one.
+    let run = build["glb_url"].as_str().and_then(|url| url.rsplit_once("?run=")).map(|(_, run)| run);
+    let (project, slug) = (text(&part["project_id"]), text(&part["name"]));
+    let blob = |kind: &str| run.map(|run| format!("{kind}.{project}.{slug}.{run}"));
+    json!({
+        "id": part["id"],
+        "name": part["title"].as_str().map_or_else(|| words(slug), str::to_string),
+        "slug": slug,
+        "project": { "id": project, "name": part["project_name"], "folder": part["folder"] },
+        "assembly": part["assembly"],
+        "state": state,
+        "verdict": verdict,
+        "checks": found.len(),
+        "size_mm": build["stats"]["bbox"],
+        "built_at": build["finished_at"],
+        "revision": part["revision"],
+        "glb": blob("glb"),
+        "picture": blob("picture"),
+        "picture_dark": blob("picture_dark"),
+        "link": part["share"]["url"].as_str().map(|url| json!({ "url": url, "current": part["share"]["current"] })),
+    })
+}
+
+fn text(value: &Value) -> &str {
+    value.as_str().unwrap_or_default()
+}
+
+/// `rail_bracket` is "Rail bracket" wherever a person reads it, as on the desktop.
+pub fn words(slug: &str) -> String {
+    let spaced = slug.split('_').filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+    let mut letters = spaced.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
+/// Where the engine keeps a blob, or nothing when the name is not one we hand out.
+pub fn blob_path(blob: &str) -> Option<String> {
+    let mut pieces = blob.split('.');
+    let (kind, project, slug, run) = (pieces.next()?, pieces.next()?, pieces.next()?, pieces.next()?);
+    let plain = |piece: &str| {
+        (1..=128).contains(&piece.len()) && piece.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    };
+    if pieces.next().is_some() || ![project, slug, run].into_iter().all(plain) {
+        return None;
+    }
+    match kind {
+        "glb" => Some(format!("/glb/{project}/{slug}.glb?run={run}")),
+        "picture" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}")),
+        "picture_dark" => Some(format!("/thumbnail/{project}/{slug}.png?run={run}&theme=dark")),
+        _ => None,
+    }
+}
+
+/// The piece at `offset`. A short one is the last, and one past the end is empty.
+pub fn chunk(id: u32, bytes: &[u8], offset: usize) -> Say {
+    let from = offset.min(bytes.len());
+    let to = from.saturating_add(CHUNK).min(bytes.len());
+    Say::Chunk { id, bytes: bytes[from..to].to_vec() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read() -> Value {
+        json!({ "parts": [
+            { "id": "p1", "name": "rail_bracket", "title": null, "project_id": "a1", "project_name": "Shelf", "folder": true,
+              "assembly": null, "source": "secret source", "revision": 3,
+              "build": { "status": "ok", "finished_at": "2026-12-02T10:00:00", "stats": { "bbox": [10.0, 20.0, 3.5] },
+                         "findings": [{ "rule": "sliver", "label": "Thin strip", "severity": "warn", "message": "A strip is thin.", "face": [1, 2] }],
+                         "glb_url": "/glb/a1/rail_bracket.glb?run=r9" } },
+            { "id": "p2", "name": "hook", "title": "Coat hook", "project_id": "b2", "project_name": "hook", "folder": false,
+              "assembly": null, "source": null, "revision": null, "build": null },
+            { "id": "p3", "name": "lid", "title": null, "project_id": "b3", "project_name": "lid", "folder": false,
+              "assembly": null, "source": "x", "revision": 2,
+              "build": { "status": "error", "finished_at": "2026-12-02T10:00:00", "stats": {}, "findings": [],
+                         "glb_url": "/glb/b3/lid.glb?run=r1" } },
+        ] })
+    }
+
+    #[test]
+    fn a_card_says_what_the_desktop_says_and_carries_no_source() {
+        let said = library(&read());
+        let part = &said["parts"][0];
+        assert_eq!((&part["name"], &part["state"], &part["verdict"]), (&json!("Rail bracket"), &json!("built"), &json!("warn")));
+        assert_eq!(part["glb"], "glb.a1.rail_bracket.r9");
+        assert_eq!(part["size_mm"], json!([10.0, 20.0, 3.5]));
+        let draft = &said["parts"][1];
+        assert_eq!((&draft["name"], &draft["state"], &draft["glb"]), (&json!("Coat hook"), &json!("draft"), &Value::Null));
+        let failed = &said["parts"][2];
+        assert_eq!((&failed["state"], &failed["verdict"], &failed["glb"]), (&json!("failed"), &json!("fail"), &json!("glb.b3.lid.r1")));
+        assert!(!said.to_string().contains("secret source"));
+    }
+
+    #[test]
+    fn a_part_carries_its_checks_without_their_geometry() {
+        let said = part(&read(), "p1").unwrap();
+        assert_eq!(said["findings"], json!([{ "severity": "warn", "label": "Thin strip", "message": "A strip is thin." }]));
+        assert_eq!(part(&read(), "nope").unwrap_err().code, "gone");
+    }
+
+    #[test]
+    fn a_blob_name_reaches_only_a_part_s_shape_and_picture() {
+        assert_eq!(blob_path("glb.a1.rail_bracket.r9").unwrap(), "/glb/a1/rail_bracket.glb?run=r9");
+        assert_eq!(blob_path("picture_dark.a1.lid.r9").unwrap(), "/thumbnail/a1/lid.png?run=r9&theme=dark");
+        for bad in [
+            "", "glb", "glb.a.b", "glb.a.b.c.d", "api.a.b.c", "glb...", "glb.a/../../api.b.c", "glb.a.b.c&x=1",
+            "glb.a.b.c\r\nHost: evil", "glb.a b.c.d", "glb.%2e.b.c",
+        ] {
+            assert_eq!(blob_path(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_listed_operations_parse() {
+        let ask = |op: &str, args: Value| parse(json!({ "id": 1, "op": op, "args": args })).unwrap().1;
+        assert_eq!(ask("library.list", json!({})), Ok(Op::Library {}));
+        assert_eq!(ask("chat.sing", json!({})).unwrap_err().code, "unknown_op");
+        let id = "0123456789abcdef0123456789abcdef";
+        assert!(ask("chat.open", json!({ "chat": id })).is_ok());
+        for bad in ["", "..", "../../../../../../etc/passwd....", "0123456789ABCDEF0123456789ABCDEF"] {
+            assert_eq!(ask("chat.open", json!({ "chat": bad })).unwrap_err().code, "bad_request", "{bad:?}");
+            assert_eq!(ask("photo.put", json!({ "photo": bad, "offset": 0 })).unwrap_err().code, "bad_request", "{bad:?}");
+        }
+        assert_eq!(ask("blob.get", json!({ "blob": "x", "offset": -1 })).unwrap_err().code, "bad_request");
+        assert!(parse(json!({ "op": "library.list" })).is_err());
+    }
+
+    #[test]
+    fn an_alert_names_a_part_the_way_the_phone_does() {
+        // LibraryTests.swift has the same two lines.
+        assert_eq!(alert_ref("0123456789abcdef0123456789abcdef"), "adb13b88b2b148cab03bc17873e1abfe");
+    }
+
+    #[test]
+    fn only_a_slicer_we_know_is_ever_opened() {
+        let at = |path: &str| slicer(&json!({ "opener": { "name": "x", "path": path } }));
+        assert_eq!(at("/Applications/BambuStudio.app/Contents/MacOS/BambuStudio"), Some(("BambuStudio", "Bambu Studio")));
+        assert_eq!(at("/Users/sam/Applications/PrusaSlicer.app"), Some(("PrusaSlicer", "PrusaSlicer")));
+        for other in ["/usr/local/bin/orca-slicer", "/Applications/Calculator.app", ""] {
+            assert_eq!(at(other), None, "{other}");
+        }
+        assert_eq!(slicer(&json!({ "opener": null })), None);
+    }
+
+    #[test]
+    fn a_blob_ends_with_a_short_piece() {
+        let bytes = vec![1; CHUNK];
+        let size = |offset| match chunk(1, &bytes, offset) {
+            Say::Chunk { bytes, .. } => bytes.len(),
+            Say::Json(_) => unreachable!(),
+        };
+        assert_eq!((size(0), size(CHUNK), size(usize::MAX)), (CHUNK, 0, 0));
+    }
+}

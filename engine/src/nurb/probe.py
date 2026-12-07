@@ -120,6 +120,10 @@ def finding_faces(shape, ctx, findings):
     downstream point at a finding instead of quoting its coordinate: the viewer paints
     the row's face, and `inspect --render` stands a camera along its normal.
     """
+    from .meshpart import Mesh
+
+    if isinstance(shape, Mesh):
+        return [None] * len(findings)  # a mesh has triangles, not faces to point at
     rows, _ = faces(shape, ctx)
     return [_on_face(rows, f.where) for f in findings]
 
@@ -139,9 +143,48 @@ def _face_line(row):
     )
 
 
+def _polish_lines(shape, limit):
+    """What polish() kept, and where each edge it could not chamfer sits.
+
+    Polish dropping edges is the pass doing its job, not a finding: the doctrine asks
+    for as many chamfers as will land. But "kept 23 of 26" is the first thing to read
+    when an edge looks sharp, and without it the only way to learn which ones is to
+    bisect the set by hand, which is the work polish exists to save.
+    """
+    from .polish import sharp_edges
+
+    report = sharp_edges(shape)
+    if report is None:
+        return []
+    asked, kept, placed = report
+    sharp = asked - kept
+    if not sharp:
+        return [f"  polish  kept all {asked} edges", ""]
+    lines = [
+        f"  polish  kept {kept} of {asked} edges, {sharp} left sharp because the"
+        f" chamfer would not land beside its neighbors. Midpoints:"
+    ]
+    for edge in sorted(placed, key=lambda e: -e.length)[:limit]:
+        c = edge.position_at(0.5)
+        lines.append(f"      {edge.length:8.2f}mm  at ({c.X:7.2f},{c.Y:7.2f},{c.Z:7.2f})")
+    if len(placed) > limit:
+        lines.append(f"      and {len(placed) - limit} more")
+    unplaced = sharp - len(placed)
+    if unplaced:
+        lines.append(
+            f"      {unplaced} more are not on the finished part where polish saw them,"
+            f" because the part moved or cut them afterwards, so they are not placed"
+        )
+    return lines + [""]
+
+
 def report(name, shape, ctx, findings, limit=12):
+    from . import meshpart
+
+    if isinstance(shape, meshpart.Mesh):
+        return meshpart.report(name, shape, ctx, findings)
     rows, bed = faces(shape, ctx)
-    box = shape.bounding_box()
+    box = checks._box(shape)
     concave = checks.concave_edges(shape)
     up = Vector(*ctx.up).normalized()
 
@@ -167,6 +210,8 @@ def report(name, shape, ctx, findings, limit=12):
         lines.append("")
     else:
         lines += ["  findings  none", ""]
+
+    lines += _polish_lines(shape, limit)
 
     shown = rows[:limit]
     lines.append(

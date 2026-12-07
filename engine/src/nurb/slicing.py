@@ -16,6 +16,8 @@ Local only. No account, no network call, no printer credentials: this runs the
 slicer that is already on the machine and reads the files it wrote.
 """
 
+import functools
+import glob
 import json
 import math
 import os
@@ -69,7 +71,7 @@ TUNED = {
 BRIM_RULES = ("warp_risk", "stability")
 
 
-def tuned(shape, ctx=None):
+def tuned(shape, ctx=None, own=None):
     """The process settings this part's geometry justifies, and the words for them.
 
     Returns (settings, notes): the overrides to lay over a stock process profile, and
@@ -80,8 +82,10 @@ def tuned(shape, ctx=None):
     """
     from . import checks
 
-    settings = dict(TUNED)
-    notes = [f"gyroid {settings['sparse_infill_density']}", f"{settings['wall_loops']} walls"]
+    # The person's own print preset is theirs to tune, so only the brim, which a
+    # finding asks for, is laid over it.
+    settings = {} if own else dict(TUNED)
+    notes = [f'print settings "{own}"'] if own else [f"gyroid {settings['sparse_infill_density']}", f"{settings['wall_loops']} walls"]
     # A plate of parts gets a brim when any one of them needs it: the setting is the
     # plate's, and the part that peels takes the print with it.
     shapes = shape if isinstance(shape, list) else [shape]
@@ -93,7 +97,7 @@ def tuned(shape, ctx=None):
     return settings, notes
 
 
-def app(search=None, printer=None):
+def app(search=None, printer=None, nozzle=NOZZLE):
     """The installed slicer's executable, or None.
 
     With `printer`, the first installed slicer whose bundle carries that machine,
@@ -106,7 +110,7 @@ def app(search=None, printer=None):
     if printer:
         for exe in found:
             bundle = vendors(exe)
-            if bundle and any(bundle.glob(f"*/machine/{printer} {NOZZLE} nozzle.json")):
+            if bundle and any(bundle.glob(f"*/machine/{printer} {nozzle} nozzle.json")):
                 return exe
     return found[0] if found else None
 
@@ -228,6 +232,35 @@ def _prusa_flat(sections, kind, name, seen=()):
     return full
 
 
+def prusa_nozzle(preset, nozzle):
+    """The PrusaSlicer printer preset for `nozzle`. Prusa names the 0.4 one either with
+    the size (`MK4S 0.4 nozzle`) or without it (`MINI & MINI+ Input Shaper`), and every
+    other size with it."""
+    bare = preset.removesuffix(f" {NOZZLE} nozzle")
+    return bare if nozzle == NOZZLE and bare == preset else f"{bare} {nozzle} nozzle"
+
+
+@functools.lru_cache(maxsize=64)
+def nozzle_sizes(slicer, prusa=None):
+    """The nozzle sizes an installed slicer has a machine preset for, or None when no
+    slicer here knows the machine. Cached: the bundles change with an app update, not
+    between two looks at the same project."""
+    found = set()
+    exe = prusaslicer() if prusa else None
+    if exe and _prusa_bundle(exe):
+        base = prusa.removesuffix(f" {NOZZLE} nozzle")
+        sizes = re.compile(rf"{re.escape(base)}(?: (\d\.\d+) nozzle)?")
+        for kind, name in _ini(_prusa_bundle(exe)):
+            hit = sizes.fullmatch(name) if kind == "printer" else None
+            if hit:
+                found.add(hit[1] or NOZZLE)
+    for _, path in installed():
+        bundle = vendors(path)
+        for machine_path in bundle.glob(f"*/machine/{slicer} * nozzle.json") if bundle and slicer else ():
+            found.add(machine_path.stem[len(slicer) + 1 : -len(" nozzle")])
+    return sorted(found) or None
+
+
 def prusa_presets(exe, preset, layer="0.20", filament="PLA"):
     """The printer, print and filament PrusaSlicer slices this machine with.
 
@@ -243,13 +276,20 @@ def prusa_presets(exe, preset, layer="0.20", filament="PLA"):
     printer = _prusa_flat(sections, "printer", preset)
     default = printer.get("default_print_profile", "")
     at_layer = re.sub(r"^\d\.\d+mm", f"{layer}mm", default)
-    process = at_layer if ("print", at_layer) in sections else default
+    # Prusa's bundle can name a default that it never defines (the MINI's 0.6 nozzle
+    # does), so a print for the same machine and nozzle stands in, at `layer` if any is.
+    tag = default.rsplit("@", 1)[-1]
+    kin = sorted((n for k, n in sections if k == "print" and n.endswith(f"@{tag}")), key=lambda n: not n.startswith(f"{layer}mm"))
+    process = next((p for p in (at_layer, default, *kin) if ("print", p) in sections), default)
     stock = printer.get("default_filament_profile", "").strip('"')
     suffix = stock.split("@", 1)[1] if "@" in stock else None
     model = sections.get(("printer_model", printer.get("printer_model", "")), {})
     offered = [m.strip().strip('"') for m in model.get("default_materials", "").split(";")]
     wanted = [f"Generic {filament} @{suffix}", f"Prusament {filament} @{suffix}"] if suffix else []
-    wanted += [m for m in offered if re.search(rf"(?<![\w-]){re.escape(filament)}(?![\w-])", m)]
+    matching = [m for m in offered if re.search(rf"(?<![\w-]){re.escape(filament)}(?![\w-])", m)]
+    # The model's list names one nozzle's variant (`@COREONE HF0.4`); this nozzle's own
+    # variant of the same spool comes first, so a 0.6 does not slice with 0.4 limits.
+    wanted += [f"{m.split('@', 1)[0]}@{suffix}" for m in matching if suffix and "@" in m] + matching
     material = next((m for m in wanted if ("filament", m) in sections), None)
     if material is None:
         raise Unavailable(f"PrusaSlicer ships no {filament} profile for {preset!r}")
@@ -355,6 +395,62 @@ def _flatpak_roots(app_id):
         home / ".local" / "share" / "flatpak" / "app" / app_id / "current" / "active",
         pathlib.Path("/var/lib/flatpak/app") / app_id / "current" / "active",
     )
+
+
+def _own_roots(flavor):
+    """Where the slicer keeps the presets a person saved, one folder per account."""
+    home = pathlib.Path.home()
+    config = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
+    return [
+        home / "Library" / "Application Support" / flavor / "user",
+        config / flavor / "user",
+        home / ".var" / "app" / FLATPAKS[flavor] / "config" / flavor / "user",
+    ]
+
+
+def user_presets(exe, kind, machine_path=None):
+    """The person's own `kind` presets ("process" or "filament") in this slicer, as
+    {name: path}, only those that fit `machine_path` when it is given. A saved preset
+    lists its machines or takes its parent's list, the slicer's own rule."""
+    found = {}
+    for root in _own_roots(_flavor(exe)):
+        for path in sorted(root.glob(f"*/{kind}/*.json")):
+            data = _readable(path)
+            name = data.get("name") or path.stem
+            if name in found or data.get("instantiation") == "false":
+                continue
+            if machine_path is not None:
+                fits = data.get("compatible_printers")
+                if not fits and data.get("inherits"):
+                    parent = _parent_profile(path, data["inherits"])
+                    try:
+                        fits = _flatten(parent).get("compatible_printers") if parent else None
+                    except Unavailable:
+                        continue
+                if fits and machine_path.stem not in fits:
+                    continue
+            found[name] = path
+    return found
+
+
+def layer_height(process):
+    """The layer height a process slices at, in mm, as its settings say it, or None.
+    From the settings rather than the name, which a person's own preset need not carry."""
+    try:
+        return _flatten(process).get("layer_height")
+    except Unavailable:
+        return None
+
+
+def own_preset(exe, kind, name, machine_path):
+    """The path of the person's preset called `name`, or None when they named none."""
+    if not name:
+        return None
+    path = user_presets(exe, kind, machine_path).get(name)
+    if path is None:
+        word = "print" if kind == "process" else "filament"
+        raise Unavailable(f'{label(exe)} has no {word} preset called "{name}" for the {machine_path.stem}')
+    return path
 
 
 def _user_profile_roots(flavor):
@@ -474,6 +570,8 @@ def _preset_args(out_dir, machine_path, process, filament, settings=None, colors
     `colors` loads one filament per entry, the same preset in each, recolored where
     the entry is not None. A part on extruder 2 with one filament loaded prints on
     filament 1 without a word, so a part with text always gets its second filament.
+    `filament` can be a list instead, one preset per entry, for a plate whose parts
+    print in different materials.
     """
     flattened = []
     for kind, source in (("machine", machine_path), ("process", process)):
@@ -486,7 +584,7 @@ def _preset_args(out_dir, machine_path, process, filament, settings=None, colors
     machine_full, process_full = flattened
     filaments = []
     for i, color in enumerate(colors or [None]):
-        data = _flatten(filament)
+        data = _flatten(filament[i] if isinstance(filament, list) else filament)
         if color:
             data["filament_colour"] = [color]
         full = out_dir / ("filament.json" if i == 0 else f"filament{i + 1}.json")
@@ -544,8 +642,9 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
     return predicted, target
 
 
-def kit(root):
-    """What upgrading a 3MF to carry print settings needs, or why it cannot.
+def kit(root, material=None):
+    """What upgrading a 3MF to carry print settings needs, or why it cannot. `material`
+    is a part's own, when its card names one; otherwise the project's.
 
     Returns ((machine, process, filament, exe), None) when everything is in place,
     and (None, reason) when it is not. The reason is one line because a bare 3MF is
@@ -559,16 +658,28 @@ def kit(root):
         wanted, _ = checks.slicer_name(root)
         if not wanted:
             return None, "no printer named in printer.toml to tune settings for"
-        exe = app(printer=wanted)
+        size = checks.nozzle(root)
+        exe = app(printer=wanted, nozzle=size)
         bundle = vendors(exe)
         if bundle is None:
             return None, f"found {label(exe)} but not its profile bundle"
-        machine_path = machine(bundle, wanted)
-        material = (checks.printer(root).material or "PLA").upper()
+        machine_path = machine(bundle, wanted, size)
+        project_material = (checks.printer(root).material or "PLA").upper()
+        material = (material or project_material).upper()
         process, filament = profiles_for(machine_path, filament=material)
+        own_process, own_filament = checks.presets(root)
+        if material != project_material:
+            own_filament = None  # a saved filament is the project's plastic, not this part's
+        process = own_preset(exe, "process", own_process, machine_path) or process
+        filament = own_preset(exe, "filament", own_filament, machine_path) or filament
     except (ValueError, Unavailable) as exc:
         return None, str(exc).splitlines()[0]
     return (machine_path, process, filament, exe), None
+
+
+def filaments(machine_path, materials):
+    """The filament preset for each of `materials`, on this machine."""
+    return [profiles_for(machine_path, filament=m.upper())[1] for m in materials]
 
 
 def write_project(model, target, machine_path, process, filament, exe=None, settings=None, plate=PLATE, colors=None, timeout=None):
@@ -638,8 +749,8 @@ def _flatten(path, seen=None):
     # Bambu keeps large G-code fields in sibling fragments named after the preset.
     # They are part of the full profile the CLI requires, but their own bookkeeping
     # must not turn the selected leaf back into an uninstantiable template.
-    prefix = f"{path.stem} template "
-    for template in sorted(p for p in path.parent.glob("*.json") if p.stem.startswith(prefix)):
+    # Matched by the glob itself: a vendor folder holds thousands of presets.
+    for template in sorted(path.parent.glob(f"{glob.escape(path.stem)} template *.json")):
         patch = _read_profile(template)
         for key in ("name", "inherits", "instantiation", "from", "type"):
             patch.pop(key, None)
@@ -656,16 +767,30 @@ def _read_profile(path):
 
 def _parent_profile(path, name):
     """Find a named parent in this vendor first, then elsewhere in the bundle."""
+    if path.parent.name == "base":
+        # Bambu Studio's Create Filament keeps the base it makes in filament/base/, and
+        # the base is looked up from as if it sat with the presets that inherit it.
+        path = path.parent.parent / path.name
     direct = path.parent / f"{name}.json"
     if direct.is_file():
         return direct
     profiles = path.parents[2]
     kind = path.parent.name
+    # Each vendor's own folder first: a system preset is nearly always there, and the
+    # walk below reads every file in the tree, thousands of them.
+    for root in (profiles, profiles.parent / "system") if profiles.name == "user" else (profiles,):
+        near = [v / kind / f"{name}.json" for v in sorted(root.glob("*")) if (v / kind / f"{name}.json").is_file()]
+        if len(near) == 1:
+            return near[0]
     matches = sorted(
         candidate
         for candidate in profiles.glob(f"*/{kind}/**/*.json")
         if candidate.stem == name
     )
+    if not matches and profiles.name == "user":
+        # A preset the person saved inherits from the slicer's own copy of its system
+        # profiles, which sits beside their folder.
+        matches = sorted(p for p in (profiles.parent / "system").glob(f"*/{kind}/**/*.json") if p.stem == name)
     return matches[0] if len(matches) == 1 else None
 
 

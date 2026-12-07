@@ -1,0 +1,28 @@
+// Settings every configuration shares. A fresh clone builds for the simulator with
+// nothing else in place.
+//
+// To run on your own iPhone, put your team and your own bundle id in
+// Configs/Signing.local.xcconfig, which git ignores:
+//
+//   DEVELOPMENT_TEAM = ABCDE12345
+//   NURB_BUNDLE_ID = com.example.nurb
+
+IPHONEOS_DEPLOYMENT_TARGET = 18.0
+SDKROOT = iphoneos
+TARGETED_DEVICE_FAMILY = 1,2
+SWIFT_VERSION = 6.0
+SWIFT_STRICT_CONCURRENCY = complete
+
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
+NURB_BUNDLE_ID = app.nurb.ios
+// The folder the app and its share extension both reach.
+NURB_APP_GROUP = group.$(NURB_BUNDLE_ID)
+
+MARKETING_VERSION = 1.2.0
+CURRENT_PROJECT_VERSION = 1
+
+// xcconfig reads // as a comment, so the empty $() keeps it out of the URL.
+NURB_RELAY_URL = wss:/$()/relay.nurb.app
+
+#include? "Signing.local.xcconfig"

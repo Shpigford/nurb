@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
-import AssemblyStrip, { assemblyOf } from "./AssemblyStrip"
+import AssemblyStrip, { assemblyOf, partTree } from "./AssemblyStrip"
 import { part } from "./fixtures"
 
 afterEach(cleanup)
@@ -21,6 +21,34 @@ describe("AssemblyStrip", () => {
     const sub = { ...part("sub", "/g/s"), uses: ["leaf"], assembly: "top" }
     const leaf = { ...part("leaf", "/g/f"), assembly: "top" }
     expect(assemblyOf(leaf, [top, sub, leaf]).map((p) => p.name)).toEqual(["sub", "leaf"])
+  })
+
+  it("outlines every part under the assembly that places it, each once", () => {
+    const top = { ...part("top", "/g/t"), uses: ["sub", "shared"] }
+    const sub = { ...part("sub", "/g/s"), uses: ["leaf", "shared"], assembly: "top" }
+    const leaf = { ...part("leaf", "/g/f"), assembly: "top" }
+    const shared = { ...part("shared", "/g/x"), assembly: "top" }
+    const tree = partTree([leaf, loose, shared, sub, top])
+    expect(tree.map(({ part, depth, parent }) => [part.name, depth, parent?.name ?? null])).toEqual([
+      ["loose", 0, null],
+      ["top", 0, null],
+      ["sub", 1, "top"],
+      ["leaf", 2, "sub"],
+      ["shared", 2, "sub"],
+    ])
+  })
+
+  it("nests a part two assemblies place under the one the engine gave it to", () => {
+    const a = { ...part("a", "/g/a"), uses: ["y"] }
+    const y = { ...part("y", "/g/y"), uses: ["x"], assembly: "a" }
+    const b = { ...part("b", "/g/b"), uses: ["x"] }
+    const x = { ...part("x", "/g/x"), assembly: "b" }
+    expect(partTree([a, b, x, y]).map(({ part, parent }) => [part.name, parent?.name ?? null])).toEqual([
+      ["a", null],
+      ["y", "a"],
+      ["b", null],
+      ["x", "b"],
+    ])
   })
 
   it("moves between the assembly and a part", () => {

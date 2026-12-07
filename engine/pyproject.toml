@@ -1,6 +1,6 @@
 [project]
 name = "nurb"
-version = "1.14.1"
+version = "1.25.0"
 description = "Agentic CAD for 3D printing"
 authors = [
     { name = "Josh Pigford", email = "josh@joshpigford.com" }
@@ -15,6 +15,7 @@ classifiers = [
 ]
 dependencies = [
     "build123d>=0.11.1",
+    "manifold3d>=3.0",
     "mcp>=2.2.0",
     "pillow>=11.0",
     "trimesh>=4.12.2",
@@ -34,6 +35,15 @@ testpaths = ["tests"]
 [build-system]
 requires = ["uv_build>=0.11.26,<0.12.0"]
 build-backend = "uv_build"
+
+[tool.uv]
+# On Intel Macs, the last one that comes ready-made for them. Anything newer is compiled on
+# the person's own computer at first launch, which fails without a compiler. It comes in
+# through mcp, for signing in to other servers, which nurb does not do.
+constraint-dependencies = [
+    "cryptography<49; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "cryptography>=50; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+]
 
 [tool.uv.build-backend]
 module-name = "nurb"

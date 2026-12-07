@@ -1,0 +1,164 @@
+import Foundation
+
+/// A part as the computer describes it in `library.list`.
+struct Part: Codable, Identifiable, Hashable, Sendable {
+    struct Project: Codable, Hashable, Sendable {
+        let id: String
+        let name: String
+        /// Whether the person named this project, or it only holds this part.
+        let folder: Bool
+    }
+
+    enum State: String, Codable, Sendable { case draft, unbuilt, building, built, failed }
+    enum Verdict: String, Codable, Sendable { case none, pass, warn, fail }
+
+    let id: String
+    let name: String
+    let slug: String
+    let project: Project
+    /// The slug of the assembly this part is inside.
+    let assembly: String?
+    let state: State
+    let verdict: Verdict
+    let checks: Int
+    let sizeMm: [Double]?
+    let builtAt: String?
+    let revision: Int?
+    /// Blob names. A name never means different bytes later.
+    let glb: String?
+    let picture: String?
+    let pictureDark: String?
+    /// The part's public page, when it has one.
+    let link: Link?
+
+    struct Link: Codable, Hashable, Sendable {
+        let url: String
+        /// False once the part was built again since.
+        let current: Bool
+    }
+
+    /// "94 × 100.6 × 42 mm"
+    var size: String? {
+        guard let sizeMm, sizeMm.count == 3 else { return nil }
+        return sizeMm.map { $0.formatted(.number.precision(.fractionLength(0...1)).grouping(.never)) }
+            .joined(separator: " × ") + " mm"
+    }
+
+    var built: Date? { builtAt.flatMap { Self.time($0) } }
+
+    /// The engine writes Python's ISO form, which carries microseconds only when there are some.
+    private static func time(_ text: String) -> Date? {
+        (try? Date(text, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true).timeZone(separator: .colon)))
+            ?? (try? Date(text, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: false).timeZone(separator: .colon)))
+    }
+
+    /// The line at the top of the part's panel.
+    var headline: String {
+        switch state {
+        case .draft: "Not made yet"
+        case .unbuilt: "Not built yet"
+        case .building: "Building"
+        case .failed: glb == nil ? "The build did not work" : "The last change did not build"
+        case .built:
+            switch verdict {
+            case .warn: "Ready, \(Self.things(checks)) to check"
+            case .fail: "Needs a fix"
+            case .pass, .none: "Ready to print"
+            }
+        }
+    }
+
+    /// The line under its name on a card, or nil when the size says enough.
+    var note: String? {
+        switch state {
+        case .draft, .unbuilt, .building: headline
+        case .failed: "Did not build"
+        case .built:
+            switch verdict {
+            case .warn: "\(Self.things(checks)) to check"
+            case .fail: "Needs a fix"
+            case .pass, .none: size == nil ? "Ready to print" : nil
+            }
+        }
+    }
+
+    private static func things(_ count: Int) -> String { count == 1 ? "1 thing" : "\(count) things" }
+}
+
+/// One thing the checks said, in `part.get`.
+struct Finding: Codable, Hashable, Sendable {
+    let severity: String
+    let label: String?
+    let message: String
+}
+
+struct PartDetail: Codable, Sendable {
+    let findings: [Finding]
+    /// The slicer this part opens in on the computer. Nil when there is none.
+    let slicer: String?
+}
+
+/// The whole library, and what the first screen shows of it.
+struct Library: Codable, Equatable, Sendable {
+    var parts: [Part] = []
+
+    enum Card: Identifiable, Hashable {
+        case part(Part)
+        case project(Part.Project, [Part])
+
+        var id: String {
+            switch self {
+            case .part(let part): part.id
+            case .project(let project, _): project.id
+            }
+        }
+        fileprivate var order: Order {
+            switch self {
+            case .part(let part): Order(part)
+            case .project(let project, let parts):
+                Order(draft: false, built: parts.compactMap(\.builtAt).max() ?? "", name: project.name)
+            }
+        }
+    }
+
+    /// Drafts first, then the newest build, the way the desktop sorts.
+    fileprivate struct Order: Comparable {
+        let draft: Bool
+        let built: String
+        let name: String
+
+        init(draft: Bool, built: String, name: String) {
+            (self.draft, self.built, self.name) = (draft, built, name)
+        }
+        init(_ part: Part) {
+            self.init(draft: part.state == .draft, built: part.builtAt ?? "", name: part.name)
+        }
+        static func < (a: Self, b: Self) -> Bool {
+            if a.draft != b.draft { return a.draft }
+            if a.built != b.built { return a.built > b.built }
+            return a.name.localizedStandardCompare(b.name) == .orderedAscending
+        }
+    }
+
+    /// The first screen: loose parts, and one card for each project. A part inside an
+    /// assembly is reached through the assembly.
+    var cards: [Card] {
+        let shown = parts.filter { $0.assembly == nil }
+        let loose = shown.filter { !$0.project.folder }.map(Card.part)
+        let projects = Dictionary(grouping: shown.filter(\.project.folder), by: \.project.id).values
+            .map { Card.project($0[0].project, sorted($0)) }
+        return (loose + projects).sorted { $0.order < $1.order }
+    }
+
+    func parts(in project: String) -> [Part] {
+        sorted(parts.filter { $0.project.id == project && $0.assembly == nil })
+    }
+
+    func pieces(of part: Part) -> [Part] {
+        sorted(parts.filter { $0.project.id == part.project.id && $0.assembly == part.slug })
+    }
+
+    func part(_ id: String) -> Part? { parts.first { $0.id == id } }
+
+    private func sorted(_ parts: [Part]) -> [Part] { parts.sorted { Order($0) < Order($1) } }
+}

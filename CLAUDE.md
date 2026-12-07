@@ -12,6 +12,10 @@ Built on build123d (OCCT), so parts are real B-rep solids.
 - Watch processes, not agents. A subagent with no command running is stuck, so stop it.
 - When a run has more than a few steps, keep the checklist in `.context/TASKS.md` and tick items as they land. It survives the context summary; your memory of the plan does not.
 
+## Work in progress: the iOS app
+
+An iPhone and iPad companion is being built in phases. The plan, the decisions already made and where it stands are in `docs/ios-app/`; start with `PROGRESS.md`. A phase's PR updates that file, so a new worktree always starts from the current state.
+
 ## The part contract
 
 One convention carries the whole system:
@@ -44,7 +48,10 @@ engine/     the Python engine and the local serve process (uv project; run every
 packages/   @nurb/ui (tokens, viewer, panels, cards) and @nurb/workbench (the part page the engine serves and the app embeds)
 desktop/    the Tauri app: Rust core, React shell, bundles the engine wheel
 site/       nurb.app marketing pages
+relay/      the Cloudflare Worker a phone and a computer meet at; its own lockfile and wrangler.jsonc, outside the npm workspace
+ios/        the iPhone and iPad app: SwiftUI, RealityKit, no packages (ios/README.md)
 functions/  nurb.app's Pages Functions: shared-part links at /s/<id>, stored in the R2 bucket bound as SHARES
+video/      the launch video for a release: Remotion scenes cut to music, one scene list per version, outside the npm workspace (`/launch-video`)
 ```
 
 ## Running it
@@ -79,22 +86,26 @@ engine/src/nurb/printers.toml    shipped printer profiles, named by a project's 
 engine/src/nurb/card.py          the card's AUTO block
 engine/src/nurb/extract.py       duplication across sibling parts, up to alpha-equivalence
 engine/src/nurb/mesh.py          import_stl(), the flat-faced meshes that can be a solid
+engine/src/nurb/meshpart.py      load_mesh() and Mesh, a part that stays triangles and is cut and joined with mesh booleans
 engine/src/nurb/scan.py          a mesh file measured, and described as words plus a picture for a chat attachment
 engine/src/nurb/threemf.py       the 3MF reader, standard library only, Bambu multi-file layout included
 engine/src/nurb/measurements.py  measured(), and the refusal to guess
 engine/src/nurb/edit.py          the keyword-default rewrite behind Apply
 engine/src/nurb/labels.py        a person's names for spots on a part, snapped to the surface and checked against each build
 engine/src/nurb/text.py          add_text(), lettering in the bundled fonts in engine/src/nurb/fonts/, carried as its own body for colour
+engine/src/nurb/drawings.py      add_artwork() and artwork(), a logo or drawing kept with the project: SVG read, PNG traced
 engine/src/nurb/render.py        headless PNG through the numpy rasterizer in raster.py
 engine/src/nurb/raster.py        GLB in, flat-shaded PNG out: the four views, the composite, and the PNG encoder
 engine/src/nurb/slicing.py       the handoff to an installed slicer, and the two numbers back
 engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE_HOST overrides it), and a shared link back into the library
 engine/src/nurb/og.py            the link card a shared part shows when its link is pasted somewhere
+engine/src/nurb/document.py      pages with pictures of parts as a PDF: an assembly's instructions for the strip's button, and export_document's pages
 engine/src/nurb/doctrine.md      the doctrine itself, shipped in the package
 engine/src/nurb/serve.py         HTTP, websocket and MCP on one port, the one process that owns the database
 engine/src/nurb/mcp_server.py    the tool dispatcher: tools.json is the contract, this is its only implementation
 engine/src/nurb/tools.json       the tool contract an agent sees
 engine/src/nurb/db.py            the SQLite store: projects, parts, revisions, build runs
+engine/src/nurb/sync.py          the library kept the same across a person's computers, through a folder they already sync
 engine/src/nurb/materialize.py   rows written back out as the folder the engine can build
 engine/src/nurb/folder.py        import_folder and checkout, the two doors between a folder and the store
 engine/src/nurb/guide.py         doctrine, vocabulary and kernel notes as the one document a model reads
@@ -103,6 +114,8 @@ engine/examples/notch/           the real parts, which are also the calibration 
 engine/tests/test_notch_fit.py   the hanging interface, asserted for every configuration
 engine/tests/                    rules and examples, both cases per rule
 ```
+
+The phone's side of the desktop is `desktop/src-tauri/src/phone/`, in Rust with no window involved, and `relay/PROTOCOL.md` is the contract it shares with `relay/` and `ios/`. A phone may ask only for what `ops.rs` lists, and no operation takes a path. `ios/bin/e2e` runs all three together against a scratch library, and `/release-ios` ships the phone app on its own version.
 
 The model leaderboard (tasks, scorer, runner, and every submitted run) lives in its own repo, [Shpigford/nurb-benchmarks](https://github.com/Shpigford/nurb-benchmarks): submissions dwarf everything else and keep growing, so they stay out of this repo. `site/benchmarks.html` here is regenerated from that repo's submissions by the `/leaderboard` skill.
 
@@ -128,13 +141,19 @@ The recurring failure mode in this repo: a change lands in the Python engine or 
 
 The shell renders the part surface in-process from `packages/workbench` (`PartView`, `useProject`, `api.ts`, `live.ts`) and reads projects and parts straight from the serve over `fetch` and the `/ws` change bus; there is no iframe, no `postMessage`, and no polling. Selection is local state in `desktop/src/App.tsx`. So check each seam: a new server field reaches the app only through the workbench's `api.ts` types and whichever of `ProjectsRail.tsx` or `PartView` shows it; anything the rail summarises (part counts, last built) comes from `GET /api/projects`, so a new summary field needs that route; a change to a `packages/workbench` module is a change to the app, so run the desktop checks after it too. The page origin is `tauri://localhost` in the bundle and `http://localhost:1420` under `tauri dev`: the serve's CORS allowlist and its same-origin write guard name both, and a secure context refuses `ws://localhost` (loopback by IP is exempt), so verify transport changes in a `tauri build --debug` bundle, never only in dev. Labels: embed mode no longer exists, and the app speaks to hobbyists, so no user-facing string names a `.py` or `.md` file.
 
+A chat turn belongs to `desktop/src-tauri/src/turns.rs`, not to the chat column. The runner owns the session, the queue, and writing both sides into the project's transcript, for every agent; `desktop/src/turns.ts` and `Chat.tsx` only subscribe and draw. Anything a turn has to do goes in the runner, because the column can close mid-turn and the turn must not notice. Its rules are tested against a fake agent in `turns_tests.rs`.
+
 The check is cheap: grep `desktop/src` for the concept you touched, and run `npm run typecheck` plus `npm test` in `desktop/` whenever it or `packages/workbench` changed. Debug builds listen on `127.0.0.1:7399` for `create:`, `open:`, `import:`, `part:`, `param:`, `send:`, `eval:` and plain composer text, so a WKWebView can be driven and probed without touching the keyboard; `eval:` results land on the app's stderr. Point a debug bundle at a scratch data home with `NURB_DESKTOP_DATA=<dir>` (provisioning happens once per home, so reuse it); and activate the window before `screencapture -l<id>`, because an occluded WKWebView paints blank. The composer hooks (`send:` and plain text) work only under `tauri dev`, because their page side is gated on `import.meta.env.DEV`, which a `tauri build --debug` bundle does not set; in a debug bundle, fill the visible textarea and call its form's `requestSubmit()` through `eval:`. Either way only the visible chat sends, so enter the workspace with `part:` first.
 
 ### The part is the unit, the project is a folder
 
-Most people make one part at a time. So creation, chat, the workspace header and the library all speak in parts: "New part" opens the workspace in one click, the conversation belongs to the part, and nothing may say "project" where the person is looking at a part.
+Most people make one part at a time. So creation, chat, the workspace header and the library all speak in parts: "New part" opens the workspace in one click, a part on its own owns its conversation, and nothing may say "project" where the person is looking at a part.
 
 A project is a folder. Someone who knows several parts are coming can make one empty from the library and fill it, or add a part to one later. Either way the folder carries no code: a system, like a storage set whose bins and rails must agree, is still extracted from parts that already exist (see "Systems are extracted, never scaffolded"), never set up ahead of them.
+
+People only ever see the word "project". "Folder" is the code's name for a project someone named (`folder = true`), and it stays in the code: in a desktop app it reads as a folder in Finder, which is a different thing, the one Import reads and checkout writes.
+
+A folder is designed in one conversation, because people design a set together: one tab per folder, one conversation for all its parts, and the agent is told which part is on screen when that changes. The folder's tab opens on its overview, its strip moves between the overview, the print plate and each part, and the print plate lays the parts out in rows on the project's bed, one 3MF per plate when they need more than one. Rows rather than a tighter packing, because the slicer's own arrange packs better and rows are what a person can predict.
 
 ### Tool names stay boring
 
@@ -179,7 +198,7 @@ This is source-available under FSL-1.1-MIT, which converts each release to MIT t
 
 - **No secrets, ever.** No API keys, no absolute paths pointing into a home directory, no personal data in committed files or test fixtures.
 - **Public API is `engine/src/nurb/__init__.py`.** Anything exported there is a promise. Everything else is internal and free to change. Keep the surface small.
-- **Dependencies are a cost.** Five right now: build123d, mcp, pillow, trimesh, websockets. Adding a sixth needs a reason that survives being asked out loud.
+- **Dependencies are a cost.** Six right now: build123d, manifold3d, mcp, pillow, trimesh, websockets. manifold3d is the sixth because editing a downloaded mesh as it is needs mesh booleans, and converting a dense mesh to a solid costs a minute a save. Adding a seventh needs a reason that survives being asked out loud.
 - **Watch the transitive license surface.** build123d is Apache-2.0, but it pulls OCP, whose wheel bundles OCCT native libraries under LGPL-2.1-with-exception. That is fine while we dynamically link and do not redistribute them. It stops being automatic if nurb is ever bundled into a single-file binary, which would require shipping the OCCT license and keeping the library replaceable. Attribution lives in the README's third-party notices.
 - **Never commit Satoshi.** Its Fontshare license allows embedding it in the app and serving it on nurb.app, and forbids a public repository. `packages/ui/scripts/fetch-satoshi.sh` downloads it before the workbench and desktop builds (strict under `NURB_REQUIRE_FONTS=1`, which the release sets), and the site loads it from Fontshare's servers. The Nucleo icons in `Icon.tsx` are capped at 100 in public source by their license, and `@nurb/ui` stays private, because publishing it would make it an icon library.
 - **Errors are the interface.** Most users will meet this tool through a failure. Tracebacks get trimmed to the user's own file; messages say what went wrong and what to do, never just "invalid input".

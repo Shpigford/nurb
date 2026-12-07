@@ -1,0 +1,1020 @@
+use super::*;
+
+/// One prompt the fake agent was given, and how the test ends it.
+struct Asked {
+    text: String,
+    done: oneshot::Sender<Result<String, String>>,
+}
+
+#[derive(Default)]
+struct Fake {
+    saved: Mutex<Option<(String, String)>>,
+    stored: Mutex<HashSet<String>>,
+    /// What the next starts answer. Empty means a new session each time.
+    starts: Mutex<VecDeque<Result<String, String>>>,
+    /// Said through the sink before a start resolves.
+    replay: Mutex<Vec<ChatEvent>>,
+    started: Mutex<Vec<(String, Option<String>)>>,
+    /// Holds a start open until the test lets it go.
+    gate: Mutex<Option<oneshot::Receiver<()>>>,
+    sinks: Mutex<Vec<Sink>>,
+    asked: Mutex<VecDeque<Asked>>,
+    cancelled: Mutex<Vec<String>>,
+    closed: Mutex<Vec<String>>,
+    selected: Mutex<Vec<Option<String>>>,
+    posts: Mutex<Vec<(String, Value)>>,
+    refuse: Mutex<Option<String>>,
+    /// What a user message's write answers.
+    answer: Mutex<Value>,
+    slow_prose: Mutex<Option<Duration>>,
+    activity: Mutex<Vec<Activity>>,
+    news: Mutex<Vec<News>>,
+    title: Mutex<Option<String>>,
+    bad_file: Mutex<Option<String>>,
+    /// What an answered size gives to tell the agent.
+    say: Mutex<Option<String>>,
+}
+
+struct FakeHost(Arc<Fake>);
+
+impl Host for FakeHost {
+    fn start(&self, _: &str, agent: &str, resume: Option<String>, sink: Sink) -> Later<Result<String, String>> {
+        let fake = self.0.clone();
+        fake.started.lock().unwrap().push((agent.into(), resume));
+        fake.sinks.lock().unwrap().push(sink.clone());
+        let gate = fake.gate.lock().unwrap().take();
+        Box::pin(async move {
+            if let Some(gate) = gate {
+                let _ = gate.await;
+            }
+            for event in std::mem::take(&mut *fake.replay.lock().unwrap()) {
+                sink.send(event);
+            }
+            let count = fake.started.lock().unwrap().len();
+            fake.starts.lock().unwrap().pop_front().unwrap_or(Ok(format!("session-{count}")))
+        })
+    }
+    fn prompt(&self, _: &str, text: String, _: Vec<String>) -> Later<Result<String, String>> {
+        let (done, wait) = oneshot::channel();
+        self.0.asked.lock().unwrap().push_back(Asked { text, done });
+        Box::pin(async move { wait.await.unwrap_or(Err("the agent went away".into())) })
+    }
+    fn cancel(&self, session: &str) {
+        self.0.cancelled.lock().unwrap().push(session.into());
+    }
+    fn close(&self, session: &str) {
+        self.0.closed.lock().unwrap().push(session.into());
+    }
+    fn answer(&self, _: &str, _: u32, _: String) -> Result<(), String> {
+        Ok(())
+    }
+    fn check_files(&self, _: &str, _: Vec<String>) -> Later<Result<(), String>> {
+        let bad = self.0.bad_file.lock().unwrap().clone();
+        Box::pin(async move { bad.map_or(Ok(()), Err) })
+    }
+    fn thumbnails(&self, files: Vec<String>) -> Later<Vec<Option<String>>> {
+        Box::pin(async move { files.iter().map(|_| Some("data:image/png;base64,x".into())).collect() })
+    }
+    fn name(&self, _: &str, _: String) -> Later<Option<String>> {
+        let title = self.0.title.lock().unwrap().clone();
+        Box::pin(async move { title })
+    }
+    fn post(&self, path: String, body: Value) -> Later<Result<Value, String>> {
+        let fake = self.0.clone();
+        Box::pin(async move {
+            if let Some(refused) = fake.refuse.lock().unwrap().clone() {
+                return Err(refused);
+            }
+            let wait = if body["role"] == "assistant" { *fake.slow_prose.lock().unwrap() } else { None };
+            if let Some(wait) = wait {
+                tokio::time::sleep(wait).await;
+            }
+            if path.contains("/asks/") {
+                let say = fake.say.lock().unwrap().clone();
+                fake.posts.lock().unwrap().push((path, body));
+                return Ok(json!({ "say": say }));
+            }
+            let user = body["role"] == "user";
+            fake.posts.lock().unwrap().push((path, body));
+            Ok(if user { fake.answer.lock().unwrap().clone() } else { json!({}) })
+        })
+    }
+    fn saved(&self, _: &str) -> Option<(String, String)> {
+        self.0.saved.lock().unwrap().clone()
+    }
+    fn select(&self, _: &str, session: Option<String>) {
+        self.0.selected.lock().unwrap().push(session);
+    }
+    fn is_stored(&self, session: &str) -> bool {
+        self.0.stored.lock().unwrap().contains(session)
+    }
+    fn mark_stored(&self, session: &str) {
+        self.0.stored.lock().unwrap().insert(session.into());
+    }
+    fn activity(&self, activity: Activity) {
+        self.0.activity.lock().unwrap().push(activity);
+    }
+    fn news(&self, _: &str, news: News) {
+        self.0.news.lock().unwrap().push(news);
+    }
+}
+
+fn bench() -> (Arc<Fake>, Turns) {
+    let fake = Arc::new(Fake::default());
+    let turns = Turns::new(Arc::new(FakeHost(fake.clone())));
+    (fake, turns)
+}
+
+fn said(text: &str, agent: &str) -> Message {
+    Message {
+        id: new_id(),
+        text: text.into(),
+        files: Vec::new(),
+        agent: agent.into(),
+        new_part: false,
+        whole_project: false,
+        on_stage: None,
+        from: None,
+    }
+}
+
+async fn until<T>(what: &str, mut found: impl FnMut() -> Option<T>) -> T {
+    for _ in 0..400 {
+        if let Some(value) = found() {
+            return value;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("never happened: {what}");
+}
+
+impl Fake {
+    async fn next(&self) -> Asked {
+        until("the agent was asked", || self.asked.lock().unwrap().pop_front()).await
+    }
+    fn say(&self, event: ChatEvent) {
+        let sink = self.sinks.lock().unwrap().last().unwrap().clone();
+        sink.send(event);
+    }
+    fn rows(&self) -> Vec<(String, String)> {
+        self.posts
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(path, _)| path.ends_with("/messages"))
+            .map(|(_, body)| (body["role"].as_str().unwrap().into(), body["content"].as_str().unwrap().into()))
+            .collect()
+    }
+}
+
+async fn idle(project: &Project) {
+    until("the project went idle", || (project.live().status.phase == Phase::Idle).then_some(())).await
+}
+
+fn text(text: &str) -> ChatEvent {
+    ChatEvent::AgentText { text: text.into() }
+}
+
+fn tool(id: &str, title: &str, status: &str, part: Option<&str>) -> ChatEvent {
+    ChatEvent::ToolCall {
+        id: id.into(),
+        title: title.into(),
+        kind: "nurb".into(),
+        status: status.into(),
+        part_write: part.map(|name| PartWrite { project_id: "p1".into(), part_name: name.into() }),
+        input: None,
+        output: None,
+        locations: Vec::new(),
+    }
+}
+
+fn pair(role: &str, content: &str) -> (String, String) {
+    (role.into(), content.into())
+}
+
+#[tokio::test]
+async fn a_turn_and_its_queue_finish_with_nobody_watching() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    let watcher = project.watch(Box::new(|_| {}));
+    project.send(said("a hook", "codex"));
+    let first = fake.next().await;
+    project.send(said("make it red", "codex"));
+    project.unwatch(watcher);
+
+    fake.say(text("Making "));
+    fake.say(text("it."));
+    first.done.send(Ok("end_turn".into())).unwrap();
+    let second = fake.next().await;
+    assert_eq!(second.text, "make it red");
+    second.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    project.flush().await;
+    assert_eq!(fake.rows(), [pair("user", "a hook"), pair("assistant", "Making it."), pair("user", "make it red")]);
+    // One agent for both, and the library hears one stretch of work.
+    assert_eq!(fake.started.lock().unwrap().len(), 1);
+    let activity: Vec<_> = fake.activity.lock().unwrap().iter().map(|a| (a.busy, a.completed)).collect();
+    assert_eq!(activity, [(true, false), (false, true)]);
+}
+
+#[tokio::test]
+async fn a_screen_that_opens_mid_turn_sees_what_it_missed() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("a hook", "codex"));
+    let asked = fake.next().await;
+    fake.say(text("Making "));
+    fake.say(text("it."));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let hear = seen.clone();
+    project.watch(Box::new(move |update| hear.lock().unwrap().push(serde_json::to_value(update).unwrap())));
+    let first = seen.lock().unwrap()[0].clone();
+    assert_eq!(first["type"], "snapshot");
+    assert_eq!(first["status"]["phase"], "running");
+    assert_eq!(first["entries"][0]["event"]["text"], "Making it.");
+    fake.say(text(" Done."));
+    assert_eq!(seen.lock().unwrap()[1]["entry"]["event"]["text"], " Done.");
+    asked.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    // The finished block names its row, so a screen can hand over without a blink.
+    let prose = seen.lock().unwrap().iter().find(|u| u["entry"]["event"]["type"] == "prose").cloned().unwrap();
+    project.flush().await;
+    let posts = fake.posts.lock().unwrap();
+    assert_eq!(posts.last().unwrap().1["id"], prose["entry"]["row"]);
+    assert_eq!(posts.last().unwrap().1["agent"], "codex");
+}
+
+#[tokio::test]
+async fn two_sends_at_once_start_one_agent() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("one", "codex"));
+    project.send(said("two", "codex"));
+    fake.next().await.done.send(Ok("end_turn".into())).unwrap();
+    assert_eq!(fake.next().await.text, "two");
+    assert_eq!(fake.started.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_repeated_send_is_one_turn() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    let message = said("a hook", "codex");
+    project.send(message.clone());
+    project.send(message.clone());
+    fake.next().await.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    project.send(message);
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert!(fake.asked.lock().unwrap().is_empty());
+    assert_eq!(fake.rows(), [pair("user", "a hook")]);
+}
+
+#[tokio::test]
+async fn a_signed_out_agent_leaves_no_message_and_no_part() {
+    let (fake, turns) = bench();
+    fake.starts.lock().unwrap().push_back(Err("auth_required: Codex is not signed in on this Mac".into()));
+    let project = turns.project("p1");
+    project.send(said("a hook", "codex"));
+    until("the refusal", || project.live().status.trouble.clone()).await;
+    idle(&project).await;
+    assert!(fake.posts.lock().unwrap().is_empty());
+    let back = project.reclaim();
+    assert_eq!(back.len(), 1);
+    assert_eq!(back[0].text, "a hook");
+    assert!(project.reclaim().is_empty());
+}
+
+#[tokio::test]
+async fn a_failed_turn_holds_the_queue() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("one", "claude"));
+    let asked = fake.next().await;
+    project.send(said("two", "claude"));
+    project.send(said("three", "claude"));
+    asked.done.send(Err("You have hit your limit.".into())).unwrap();
+    idle(&project).await;
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert!(fake.asked.lock().unwrap().is_empty());
+    {
+        let live = project.live();
+        assert_eq!(live.status.trouble.as_deref(), Some("You have hit your limit."));
+        assert!(live.status.paused);
+    }
+    let back: Vec<_> = project.reclaim().into_iter().map(|m| m.text).collect();
+    assert_eq!(back, ["two", "three"]);
+    assert_eq!(fake.rows(), [pair("user", "one")]);
+}
+
+#[tokio::test]
+async fn stop_returns_the_queue_and_starts_nothing() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("one", "codex"));
+    let asked = fake.next().await;
+    project.send(said("two", "codex"));
+    project.send(said("three", "codex"));
+    project.stop();
+    assert_eq!(*fake.cancelled.lock().unwrap(), ["session-1"]);
+    // An agent can finish cleanly in the moment it is stopped.
+    asked.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    let back: Vec<_> = project.reclaim().into_iter().map(|m| m.text).collect();
+    assert_eq!(back, ["two", "three"]);
+    assert!(fake.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn stop_before_the_agent_is_up_sends_nothing() {
+    let (fake, turns) = bench();
+    let (open, gate) = oneshot::channel();
+    *fake.gate.lock().unwrap() = Some(gate);
+    let project = turns.project("p1");
+    project.send(said("one", "codex"));
+    until("the start", || fake.started.lock().unwrap().first().cloned()).await;
+    project.stop();
+    open.send(()).unwrap();
+    idle(&project).await;
+    assert!(fake.posts.lock().unwrap().is_empty());
+    assert!(fake.asked.lock().unwrap().is_empty());
+    assert_eq!(project.reclaim()[0].text, "one");
+}
+
+#[tokio::test]
+async fn a_stopped_claude_is_gone_before_the_next_turn() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("one", "claude"));
+    let asked = fake.next().await;
+    project.stop();
+    asked.done.send(Ok("error_during_execution".into())).unwrap();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert_eq!(project.live().status.phase, Phase::Stopping);
+    fake.say(ChatEvent::SessionError { message: "Stopped. The next message picks the conversation back up.".into() });
+    idle(&project).await;
+    project.send(said("two", "claude"));
+    fake.next().await;
+    assert_eq!(fake.started.lock().unwrap()[1], ("claude".into(), Some("session-1".into())));
+}
+
+#[tokio::test]
+async fn a_dead_sessions_last_words_do_not_reach_the_next_one() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("one", "codex"));
+    let asked = fake.next().await;
+    let old = fake.sinks.lock().unwrap()[0].clone();
+    old.send(ChatEvent::SessionError { message: "Codex stopped unexpectedly.".into() });
+    asked.done.send(Err("gone".into())).unwrap();
+    idle(&project).await;
+    project.send(said("two", "codex"));
+    fake.next().await;
+    old.send(text("late words"));
+    old.send(ChatEvent::SessionError { message: "again".into() });
+    let live = project.live();
+    assert_eq!(live.status.session.as_deref(), Some("session-2"));
+    assert!(live.text.is_empty());
+    // Not a transcript the app can trust to resume: it crashed.
+    assert_eq!(fake.started.lock().unwrap()[1].1, None);
+}
+
+#[tokio::test]
+async fn earlier_words_land_before_the_next_message() {
+    let (fake, turns) = bench();
+    *fake.slow_prose.lock().unwrap() = Some(Duration::from_millis(80));
+    let project = turns.project("p1");
+    project.send(said("one", "codex"));
+    let asked = fake.next().await;
+    project.send(said("two", "codex"));
+    fake.say(text("first answer"));
+    asked.done.send(Ok("end_turn".into())).unwrap();
+    fake.next().await;
+    assert_eq!(fake.rows(), [pair("user", "one"), pair("assistant", "first answer"), pair("user", "two")]);
+}
+
+#[tokio::test]
+async fn prose_is_split_where_the_agent_turns_to_a_tool() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("one", "codex"));
+    let asked = fake.next().await;
+    fake.say(text("Planning."));
+    fake.say(tool("t1", "write_part_source", "in_progress", Some("hook")));
+    fake.say(tool("t1", "write_part_source", "completed", Some("hook")));
+    fake.say(tool("t1", "write_part_source", "completed", Some("hook")));
+    fake.say(text("Built."));
+    asked.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    project.flush().await;
+    assert_eq!(fake.rows(), [pair("user", "one"), pair("assistant", "Planning."), pair("assistant", "Built.")]);
+    let posts = fake.posts.lock().unwrap();
+    let links: Vec<_> = posts.iter().filter(|(path, _)| path.ends_with("part-links")).collect();
+    // Once per part and turn, filed under the message that asked for it.
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].1["part_name"], "hook");
+    assert_eq!(links[0].1["turn_id"], posts[0].1["id"]);
+    drop(posts);
+    // The finished step goes with the words after it, so it cannot pile up.
+    assert!(project.live().entries.iter().all(|entry| entry.row.is_some()));
+}
+
+#[tokio::test]
+async fn the_driver_says_when_its_own_blocks_are_done() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("one", "claude"));
+    let asked = fake.next().await;
+    fake.say(text("Making the shel"));
+    fake.say(ChatEvent::Prose { text: "Making the shelf.".into() });
+    asked.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    project.flush().await;
+    assert_eq!(fake.rows(), [pair("user", "one"), pair("assistant", "Making the shelf.")]);
+}
+
+#[tokio::test]
+async fn an_old_conversation_comes_over_once() {
+    let (fake, turns) = bench();
+    *fake.saved.lock().unwrap() = Some(("old".into(), "codex".into()));
+    fake.starts.lock().unwrap().push_back(Ok("old".into()));
+    *fake.replay.lock().unwrap() = vec![
+        ChatEvent::UserText { text: "a hook".into() },
+        text("Made "),
+        tool("t1", "write_part_source", "completed", Some("hook")),
+        text("it."),
+        ChatEvent::UserText { text: "taller".into() },
+    ];
+    let project = turns.project("p1");
+    project.watch(Box::new(|_| {}));
+    // Typed while it comes over, so it waits its turn behind the old words.
+    project.send(said("now red", "codex"));
+    fake.next().await;
+    {
+        let posts = fake.posts.lock().unwrap();
+        assert_eq!(posts[0].0, "/api/projects/p1/messages/import");
+        assert_eq!(
+            posts[0].1["messages"],
+            json!([
+                { "role": "user", "content": "a hook" },
+                { "role": "assistant", "content": "Made it." },
+                { "role": "user", "content": "taller" },
+            ])
+        );
+        // A replayed write belongs to a turn long over, so it files no link.
+        assert_eq!(posts.len(), 2);
+        assert_eq!(posts[1].1["content"], "now red");
+    }
+    // The next launch finds it stored, and starts nothing until there is a message.
+    let again = Turns::new(Arc::new(FakeHost(fake.clone())));
+    again.project("p1").watch(Box::new(|_| {}));
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert_eq!(fake.started.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_resumed_stored_conversation_replays_nothing() {
+    let (fake, turns) = bench();
+    *fake.saved.lock().unwrap() = Some(("kept".into(), "codex".into()));
+    fake.stored.lock().unwrap().insert("kept".into());
+    fake.starts.lock().unwrap().push_back(Ok("kept".into()));
+    *fake.replay.lock().unwrap() = vec![ChatEvent::UserText { text: "a hook".into() }, text("Made it.")];
+    let project = turns.project("p1");
+    project.send(said("red", "claude"));
+    fake.next().await;
+    // The agent that ran it answers, whatever the default is now.
+    assert_eq!(fake.started.lock().unwrap()[0], ("codex".into(), Some("kept".into())));
+    assert_eq!(fake.rows(), [pair("user", "red")]);
+    assert!(project.live().entries.is_empty());
+}
+
+#[tokio::test]
+async fn an_import_that_fails_is_tried_again() {
+    let (fake, turns) = bench();
+    *fake.saved.lock().unwrap() = Some(("old".into(), "codex".into()));
+    fake.starts.lock().unwrap().push_back(Ok("old".into()));
+    *fake.replay.lock().unwrap() = vec![text("Made it.")];
+    *fake.refuse.lock().unwrap() = Some("the disk is full".into());
+    let project = turns.project("p1");
+    project.watch(Box::new(|_| {}));
+    until("the refusal", || project.live().status.trouble.clone()).await;
+    assert!(fake.stored.lock().unwrap().is_empty());
+    assert_eq!(*fake.closed.lock().unwrap(), ["old"]);
+    *fake.refuse.lock().unwrap() = None;
+    fake.starts.lock().unwrap().push_back(Ok("old".into()));
+    *fake.replay.lock().unwrap() = vec![text("Made it.")];
+    project.send(said("red", "codex"));
+    fake.next().await;
+    assert!(fake.stored.lock().unwrap().contains("old"));
+}
+
+#[tokio::test]
+async fn the_agent_is_told_what_is_on_screen_when_it_changes() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    let looking = |part: Option<&str>| Message {
+        whole_project: true,
+        on_stage: part.map(str::to_string),
+        ..said("change it", "codex")
+    };
+    let mut heard = Vec::new();
+    for part in [Some("bin"), Some("bin"), Some("lid"), None] {
+        project.send(looking(part));
+        let asked = fake.next().await;
+        heard.push(asked.text.clone());
+        asked.done.send(Ok("end_turn".into())).unwrap();
+        idle(&project).await;
+    }
+    assert_eq!(heard[0], "change it\n\n(On screen: the \"bin\" part.)");
+    assert_eq!(heard[1], "change it");
+    assert_eq!(heard[2], "change it\n\n(On screen: the \"lid\" part.)");
+    assert_eq!(heard[3], "change it\n\n(On screen: the whole project, no one part.)");
+    // The transcript holds only what the person typed.
+    assert!(fake.rows().iter().all(|(_, said)| said == "change it"));
+}
+
+#[tokio::test]
+async fn a_new_part_is_named_and_shown() {
+    let (fake, turns) = bench();
+    *fake.answer.lock().unwrap() = json!({ "part": "new_part_2", "drafted": true });
+    *fake.title.lock().unwrap() = Some("Drawer Bin".into());
+    let project = turns.project("p1");
+    let shown = Arc::new(Mutex::new(Vec::new()));
+    let hear = shown.clone();
+    project.watch(Box::new(move |update| {
+        if let Update::PartStarted { name } = update {
+            hear.lock().unwrap().push(name);
+        }
+    }));
+    project.send(Message { new_part: true, whole_project: true, ..said("a bin", "codex") });
+    let asked = fake.next().await;
+    assert!(asked.text.contains("filed as \"new_part_2\""));
+    assert_eq!(*shown.lock().unwrap(), ["new_part_2"]);
+    let titled = until("the title", || {
+        fake.posts.lock().unwrap().iter().find(|(path, _)| path.ends_with("draft/title")).cloned()
+    })
+    .await;
+    assert_eq!(titled.1, json!({ "part": "new_part_2", "title": "Drawer Bin" }));
+}
+
+#[tokio::test]
+async fn signing_in_answers_the_message_already_said() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("a hook", "cursor"));
+    fake.next().await.done.send(Err("auth_required: Cursor is not signed in on this Mac".into())).unwrap();
+    idle(&project).await;
+    assert!(project.live().status.retry);
+    project.signed_in();
+    assert_eq!(fake.next().await.text, "a hook");
+    assert_eq!(fake.rows(), [pair("user", "a hook")]);
+}
+
+#[tokio::test]
+async fn a_refused_file_goes_back_with_its_message() {
+    let (fake, turns) = bench();
+    *fake.bad_file.lock().unwrap() = Some("huge.png is too large to attach (over 10MB)".into());
+    let project = turns.project("p1");
+    project.send(Message { files: vec!["/tmp/huge.png".into()], ..said("this", "claude") });
+    until("the refusal", || project.live().status.trouble.clone()).await;
+    idle(&project).await;
+    assert!(fake.started.lock().unwrap().is_empty());
+    assert_eq!(project.reclaim()[0].files, ["/tmp/huge.png"]);
+    *fake.bad_file.lock().unwrap() = None;
+    project.send(Message { files: vec!["/tmp/hook.png".into()], ..said("this", "claude") });
+    fake.next().await;
+    let posts = fake.posts.lock().unwrap();
+    assert_eq!(posts[0].1["files"], json!(["hook.png"]));
+    assert_eq!(posts[0].1["thumbnails"], json!(["data:image/png;base64,x"]));
+}
+
+#[tokio::test]
+async fn a_fresh_conversation_forgets_the_agent_and_waits_for_the_turn() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("one", "codex"));
+    let asked = fake.next().await;
+    assert!(project.fresh(None).is_err());
+    asked.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    project.fresh(Some("claude".into())).unwrap();
+    assert_eq!(*fake.closed.lock().unwrap(), ["session-1"]);
+    assert_eq!(fake.selected.lock().unwrap().last(), Some(&None));
+    project.send(said("two", "codex"));
+    fake.next().await;
+    assert_eq!(fake.started.lock().unwrap()[1], ("claude".into(), None));
+}
+
+#[tokio::test]
+async fn a_permission_is_answered_once() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("one", "codex"));
+    let _asked = fake.next().await;
+    fake.say(ChatEvent::PermissionRequest { id: 7, title: "Run it".into(), options: Vec::new() });
+    assert!(project.answer(7, "yes".into()).is_ok());
+    assert!(project.live().status.permissions.is_empty());
+    assert!(project.answer(7, "no".into()).is_err());
+}
+
+#[tokio::test]
+async fn an_unwatched_agent_is_let_go_and_picked_back_up() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("one", "codex"));
+    fake.next().await.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    let turn = project.live().turns;
+    // Something happened since, so this timer is stale.
+    project.let_go(turn - 1);
+    assert!(fake.closed.lock().unwrap().is_empty());
+    let watcher = project.watch(Box::new(|_| {}));
+    project.let_go(turn);
+    assert!(fake.closed.lock().unwrap().is_empty());
+    project.unwatch(watcher);
+    project.let_go(turn);
+    assert_eq!(*fake.closed.lock().unwrap(), ["session-1"]);
+    project.send(said("two", "codex"));
+    fake.next().await;
+    assert_eq!(fake.started.lock().unwrap()[1].1.as_deref(), Some("session-1"));
+}
+
+#[tokio::test]
+async fn signing_out_lets_go_of_that_agent_and_waits_for_a_running_turn() {
+    let (fake, turns) = bench();
+    let (codex, claude) = (turns.project("p1"), turns.project("p2"));
+    codex.send(said("one", "codex"));
+    fake.next().await.done.send(Ok("end_turn".into())).unwrap();
+    idle(&codex).await;
+    claude.send(said("two", "claude"));
+    let running = fake.next().await;
+    // A watched screen keeps it too: the account it started with is the reason to go.
+    let _watcher = codex.watch(Box::new(|_| {}));
+
+    assert!(turns.let_go_of("claude").is_err());
+    assert!(fake.closed.lock().unwrap().is_empty());
+    turns.let_go_of("codex").unwrap();
+    assert_eq!(*fake.closed.lock().unwrap(), ["session-1"]);
+
+    running.done.send(Ok("end_turn".into())).unwrap();
+    idle(&claude).await;
+    turns.let_go_of("claude").unwrap();
+    assert_eq!(*fake.closed.lock().unwrap(), ["session-1", "session-2"]);
+    codex.send(said("three", "codex"));
+    fake.next().await;
+    assert_eq!(fake.started.lock().unwrap()[2].1.as_deref(), Some("session-1"));
+}
+
+#[tokio::test]
+async fn a_queued_message_can_be_taken_back() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("one", "codex"));
+    let asked = fake.next().await;
+    let (second, third) = (said("two", "codex"), said("three", "codex"));
+    project.send(second.clone());
+    project.send(third);
+    assert_eq!(project.unqueue(&second.id).unwrap().text, "two");
+    assert!(project.unqueue(&second.id).is_none());
+    asked.done.send(Ok("end_turn".into())).unwrap();
+    assert_eq!(fake.next().await.text, "three");
+}
+
+#[tokio::test]
+async fn a_deleted_project_ends_its_agent() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("one", "codex"));
+    let _asked = fake.next().await;
+    assert_eq!(turns.working().len(), 1);
+    turns.forget("p1");
+    assert_eq!(*fake.closed.lock().unwrap(), ["session-1"]);
+    assert!(turns.working().is_empty());
+}
+
+/// The tool's detail can be capped or come late, and the link must not depend on it.
+#[test]
+fn a_part_write_is_known_when_it_completes() {
+    let update = |status: Option<&str>, part: Option<&str>| ChatEvent::ToolCallUpdate {
+        id: "t1".into(),
+        title: None,
+        status: status.map(str::to_string),
+        part_write: part.map(|name| PartWrite { project_id: "p1".into(), part_name: name.into() }),
+        input: None,
+        output: None,
+        locations: Vec::new(),
+    };
+    let mut writes = HashMap::new();
+    assert!(finished_write(&mut writes, &tool("t1", "write_part_source", "in_progress", None)).is_none());
+    assert!(finished_write(&mut writes, &update(None, Some("stand"))).is_none());
+    assert_eq!(finished_write(&mut writes, &update(Some("completed"), None)).unwrap().part_name, "stand");
+    assert!(finished_write(&mut writes, &update(Some("completed"), None)).is_none());
+    assert!(finished_write(&mut writes, &tool("t1", "mcp__nurb__edit_part_source", "in_progress", Some("lid"))).is_none());
+    assert!(finished_write(&mut writes, &update(Some("failed"), None)).is_none());
+    assert!(finished_write(&mut writes, &tool("t2", "run_build", "completed", Some("lid"))).is_none());
+}
+
+#[tokio::test]
+async fn a_project_deleted_while_its_agent_starts_leaves_no_process() {
+    let (fake, turns) = bench();
+    let (open, gate) = oneshot::channel();
+    *fake.gate.lock().unwrap() = Some(gate);
+    turns.project("p1").send(said("one", "codex"));
+    until("the start", || fake.started.lock().unwrap().first().cloned()).await;
+    turns.forget("p1");
+    open.send(()).unwrap();
+    until("the close", || fake.closed.lock().unwrap().first().cloned()).await;
+    assert!(fake.posts.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn letting_go_of_an_agent_that_already_left_keeps_its_conversation() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("one", "claude"));
+    fake.next().await.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    fake.say(ChatEvent::SessionError { message: "Claude stopped unexpectedly (exit 1)".into() });
+    let turn = project.live().turns;
+    project.let_go(turn);
+    assert_eq!(project.live().resume.as_deref(), Some("session-1"));
+}
+
+#[tokio::test]
+async fn a_new_part_asked_for_again_is_still_a_new_part() {
+    let (fake, turns) = bench();
+    *fake.answer.lock().unwrap() = json!({ "part": "new_part", "drafted": true });
+    let project = turns.project("p1");
+    project.send(Message { new_part: true, whole_project: true, ..said("a lid", "cursor") });
+    fake.next().await.done.send(Err("auth_required: Cursor is not signed in on this Mac".into())).unwrap();
+    idle(&project).await;
+    project.signed_in();
+    assert!(fake.next().await.text.contains("filed as \"new_part\""));
+}
+
+#[tokio::test]
+async fn what_waits_behind_a_new_part_is_about_it() {
+    let (fake, turns) = bench();
+    let (open, gate) = oneshot::channel();
+    *fake.gate.lock().unwrap() = Some(gate);
+    *fake.answer.lock().unwrap() = json!({ "part": "new_part", "drafted": true });
+    let project = turns.project("p1");
+    project.send(Message { new_part: true, whole_project: true, ..said("a hook", "codex") });
+    project.send(Message { whole_project: true, ..said("make it 40", "codex") });
+    open.send(()).unwrap();
+    let first = fake.next().await;
+    assert_eq!(project.live().status.queue[0].on_stage.as_deref(), Some("new_part"));
+    // The agent's first write names the part, and the message follows the name.
+    fake.say(tool("t1", "write_part_source", "completed", Some("hook")));
+    first.done.send(Ok("end_turn".into())).unwrap();
+    assert_eq!(fake.next().await.text, "make it 40\n\n(On screen: the \"hook\" part.)");
+}
+
+#[tokio::test]
+async fn words_that_trail_a_turn_stay_out_of_the_next_answer() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("a", "codex"));
+    fake.next().await.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    fake.say(text("late tail."));
+    project.send(said("b", "codex"));
+    let second = fake.next().await;
+    fake.say(text("Answer b."));
+    second.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    project.flush().await;
+    assert_eq!(
+        fake.rows(),
+        [pair("user", "a"), pair("assistant", "late tail."), pair("user", "b"), pair("assistant", "Answer b.")]
+    );
+}
+
+#[tokio::test]
+async fn a_message_shows_from_the_moment_it_is_sent() {
+    let (fake, turns) = bench();
+    let (_open, gate) = oneshot::channel::<()>();
+    *fake.gate.lock().unwrap() = Some(gate);
+    let project = turns.project("p1");
+    project.send(said("a hook", "codex"));
+    assert_eq!(project.live().status.current.as_ref().unwrap().text, "a hook");
+}
+
+#[tokio::test]
+async fn switching_agents_mid_chat_warns_the_user_and_briefs_the_new_agent_once() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("make a strip", "codex"));
+    fake.next().await.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let hear = seen.clone();
+    project.watch(Box::new(move |update| hear.lock().unwrap().push(serde_json::to_value(update).unwrap())));
+
+    project.fresh(Some("claude".into())).unwrap();
+    let snapshot = seen.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(snapshot["type"], "snapshot");
+    assert_eq!(snapshot["entries"][0]["event"]["type"], "note");
+    assert!(snapshot["entries"][0]["event"]["text"]
+        .as_str()
+        .unwrap()
+        .contains("Switched to Claude. This starts a fresh conversation"));
+
+    // First turn to Claude carries the hidden handoff note; the stored user row does not.
+    project.send(said("continue the strip", "claude"));
+    let first = fake.next().await;
+    assert!(first.text.starts_with("continue the strip\n\n"));
+    assert!(first.text.contains("switched to you from Codex"));
+    assert!(first.text.contains("Call get_project and read_guide first"));
+    first.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+
+    // Second turn to Claude does not repeat the handoff note.
+    project.send(said("make it thicker", "claude"));
+    let second = fake.next().await;
+    assert_eq!(second.text, "make it thicker");
+    second.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    project.flush().await;
+    assert_eq!(
+        fake.rows(),
+        [
+            pair("user", "make a strip"),
+            pair("user", "continue the strip"),
+            pair("user", "make it thicker"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn switching_agents_before_any_turn_emits_no_handoff() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.fresh(Some("codex".into())).unwrap();
+    project.fresh(Some("claude".into())).unwrap();
+    assert!(project.live().entries.is_empty());
+
+    project.send(said("a hook", "claude"));
+    let asked = fake.next().await;
+    assert_eq!(asked.text, "a hook");
+}
+
+#[tokio::test]
+async fn a_switch_handoff_survives_signing_in_to_the_new_agent() {
+    let (fake, turns) = bench();
+    *fake.saved.lock().unwrap() = Some(("old".into(), "codex".into()));
+    fake.stored.lock().unwrap().insert("old".into());
+    let project = turns.project("p1");
+
+    project.fresh(Some("claude".into())).unwrap();
+    project.send(said("keep going", "claude"));
+    fake.next()
+        .await
+        .done
+        .send(Err("auth_required: Claude is not signed in on this Mac".into()))
+        .unwrap();
+    idle(&project).await;
+
+    project.signed_in();
+    let retried = fake.next().await;
+    assert!(retried.text.contains("switched to you from Codex"));
+}
+
+#[tokio::test]
+async fn a_message_already_in_the_transcript_is_not_asked_again() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    // The app closed on this one's answer, and the phone that wrote it sent it again.
+    *fake.answer.lock().unwrap() = json!({ "repeated": true });
+    let mut again = said("a hook", "codex");
+    again.from = Some("phone".into());
+    project.send(again);
+    idle_after(&project).await;
+    assert!(fake.asked.lock().unwrap().is_empty());
+    let (status, _) = project.now();
+    assert!(status.queue.is_empty() && status.trouble.is_none());
+    assert_eq!(fake.activity.lock().unwrap().last().map(|a| (a.busy, a.completed)), Some((false, false)));
+}
+
+#[tokio::test]
+async fn a_phones_message_never_reaches_an_agent_it_was_not_written_for() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("a hook", "codex"));
+    let first = fake.next().await;
+    let mut phones = said("in red", "claude");
+    phones.from = Some("phone".into());
+    let id = phones.id.clone();
+    project.send(phones);
+    first.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    assert!(fake.asked.lock().unwrap().is_empty());
+    let (status, _) = project.now();
+    assert!(!status.paused && status.trouble.is_some(), "nothing of this window's to take back");
+    assert_eq!(project.returned("phone"), [id.clone()]);
+    assert!(project.reclaim().is_empty() && !project.take_back(&id, "another phone"));
+    assert!(!project.has(&id) && project.take_back(&id, "phone") && project.take_back(&id, "phone"));
+
+    // What nobody took back never runs, whoever sends next and to whatever agent.
+    let mut left = said("left behind", "codex");
+    left.from = Some("phone".into());
+    project.send(said("another", "codex"));
+    let second = fake.next().await;
+    project.send(left);
+    project.stop();
+    second.done.send(Ok("cancelled".into())).unwrap();
+    idle(&project).await;
+    project.fresh(Some("claude".into())).unwrap();
+    project.send(said("start over", "claude"));
+    let third = fake.next().await;
+    assert!(third.text.starts_with("start over\n\n"), "the switch from Codex briefs Claude");
+    third.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    assert!(fake.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_message_taken_back_does_not_run_when_a_copy_arrives_late() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    let mut late = said("a hook", "codex");
+    late.from = Some("phone".into());
+    assert!(project.take_back(&late.id, "phone"), "it never arrived, so it will not run");
+    project.send(late.clone());
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert!(fake.asked.lock().unwrap().is_empty() && !project.has(&late.id));
+    late.id = new_id();
+    project.send(late.clone());
+    fake.next().await;
+    assert!(!project.take_back(&late.id, "phone"), "this one is running");
+}
+
+#[tokio::test]
+async fn the_agent_hears_of_the_sizes_when_the_last_one_is_answered() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("a hook", "codex"));
+    let first = fake.next().await;
+    let answer = |message: Message| project.answer_size("ask", json!({ "size": "25", "unit": "mm" }), message);
+    // It may still be asking, and an answer now would go back without the others.
+    assert!(answer(said("", "codex")).await.is_err() && !fake.posts.lock().unwrap().iter().any(|(path, _)| path.contains("/asks/")));
+    first.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    // One answer is written down, and others are still missing.
+    assert_eq!(answer(said("", "codex")).await, Ok(None));
+    assert_eq!(project.now().0.phase, Phase::Idle);
+    // The last one goes to the agent, and nobody has to write. Again, for a reply that got lost.
+    *fake.say.lock().unwrap() = Some("Rail width: 25 mm.".into());
+    let last = said("", "codex");
+    for _ in 0..2 {
+        answer(last.clone()).await.unwrap();
+    }
+    let told = fake.next().await;
+    assert_eq!(told.text, "Rail width: 25 mm.");
+    told.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    let posts = fake.posts.lock().unwrap();
+    assert!(posts.iter().any(|(_, body)| body["role"] == "user" && body["id"] == last.id.as_str() && body["content"] == "Rail width: 25 mm."));
+}
+
+/// Idle again, once something has started.
+async fn idle_after(project: &Project) {
+    until("a turn came and went", || (project.live().turns > 0 && project.live().status.phase == Phase::Idle).then_some(())).await
+}
+
+#[tokio::test]
+async fn what_became_of_a_turn_is_said_once_and_a_stop_is_not_news() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    // Two messages and one part are one thing to tell.
+    let one = said("a hook", "codex");
+    project.send(one.clone());
+    let first = fake.next().await;
+    project.send(said("thanks", "codex"));
+    fake.say(ChatEvent::PermissionRequest { id: 7, title: "Run it".into(), options: Vec::new() });
+    first.done.send(Ok("end_turn".into())).unwrap();
+    fake.next().await.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    let two = Message { on_stage: Some("hook".into()), ..said("how tall is it", "codex") };
+    project.send(two.clone());
+    fake.next().await.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    let three = said("taller", "codex");
+    project.send(three.clone());
+    fake.next().await.done.send(Err("You have hit your limit.".into())).unwrap();
+    idle(&project).await;
+    project.send(said("wider", "codex"));
+    let stopped = fake.next().await;
+    project.stop();
+    stopped.done.send(Ok("cancelled".into())).unwrap();
+    idle(&project).await;
+    until("the news", || (fake.news.lock().unwrap().len() >= 5).then_some(())).await;
+    assert_eq!(*fake.news.lock().unwrap(), [
+        News::Asked,
+        News::Done { since: one.id, part: None },
+        News::Done { since: two.id, part: two.on_stage },
+        News::Failed { since: three.id, part: None },
+        News::Stopped,
+    ]);
+}

@@ -30,8 +30,8 @@ def test_own_names_are_whatever_init_adds_to_build123d():
 
 
 def test_the_documented_vocabulary_is_the_exported_one():
-    """What the doctrine names in prose: part, polish, the convexity pair, measured,
-    and the assembly four."""
+    """What the doctrine names in prose: part, polish, the convexity pair, measured, fit_steps,
+    the assembly five, the mesh pair, the gears and print_in_place."""
     assert set(api.own_names()) == {
         "part",
         "reject",
@@ -42,15 +42,34 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "FilamentColor",
         "concave_edges",
         "measured",
+        "fit_steps",
         "stand",
         "counterbore",
+        "grille",
+        "hole",
         "assembly",
         "use",
+        "cut_from",
         "hinge",
+        "drive",
         "obstacle",
         "show_with",
+        "scanned",
+        "split_for_bed",
         "add_text",
+        "add_artwork",
+        "artwork",
         "Literal",
+        "gear",
+        "ring_gear",
+        "rack",
+        "planetary",
+        "mesh_angle",
+        "pitch_radius",
+        "center_distance",
+        "print_in_place",
+        "load_mesh",
+        "Mesh",
     }
 
 

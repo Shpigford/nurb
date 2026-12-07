@@ -72,21 +72,64 @@ struct AgentPrefs {
     model_rows: HashMap<String, Vec<ConfigRow>>,
 }
 
+/// A reopened Antigravity conversation knows only its own model, so its list
+/// is not what Antigravity offers and must never stand in for it.
+fn narrowed(agent: &str, rows: &[ConfigRow]) -> bool {
+    agent == "antigravity"
+        && rows
+            .iter()
+            .any(|row| row.category == "model" && row.options.len() < 2)
+}
+
 pub struct PrefStore {
     file: PathBuf,
     agents: Mutex<HashMap<String, AgentPrefs>>,
+    /// Who answers a new part. The window decides and says so here.
+    default_agent: Mutex<String>,
+}
+
+const DEFAULT_AGENT: &str = "default-agent";
+
+#[tauri::command]
+pub fn set_default_agent(prefs: tauri::State<PrefStore>, agent: String) -> Result<(), String> {
+    let agent = crate::agents::AgentKind::parse(&agent)?;
+    prefs.set_default_agent(agent.id());
+    Ok(())
 }
 
 impl PrefStore {
     pub fn load(dir: &Path) -> Self {
         let file = dir.join("agent-config.json");
-        let agents = fs::read_to_string(&file)
+        let mut agents: HashMap<String, AgentPrefs> = fs::read_to_string(&file)
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
+        // Older versions saved these; dropping one makes the picker ask again.
+        if let Some(prefs) = agents.get_mut("antigravity") {
+            if narrowed("antigravity", &prefs.rows) {
+                prefs.rows.clear();
+            }
+        }
+        let default_agent = fs::read_to_string(dir.join(DEFAULT_AGENT))
+            .ok()
+            .filter(|agent| crate::agents::AgentKind::parse(agent).is_ok())
+            .unwrap_or_else(|| "claude".into());
         Self {
             file,
             agents: Mutex::new(agents),
+            default_agent: Mutex::new(default_agent),
+        }
+    }
+
+    pub fn default_agent(&self) -> String {
+        self.default_agent.lock().unwrap().clone()
+    }
+
+    fn set_default_agent(&self, agent: &str) {
+        let mut now = self.default_agent.lock().unwrap();
+        if *now != agent {
+            *now = agent.into();
+            let _ = fs::write(self.file.with_file_name(DEFAULT_AGENT), agent);
         }
     }
 
@@ -148,7 +191,7 @@ impl PrefStore {
 
     /// Keep the lists a live session reported, for the next picker to draw.
     pub fn cache(&self, agent: &str, rows: Vec<ConfigRow>) {
-        if rows.is_empty() {
+        if rows.is_empty() || narrowed(agent, &rows) {
             return;
         }
         let mut agents = self.agents.lock().unwrap();
@@ -267,6 +310,17 @@ mod tests {
         assert!(reloaded.chosen("codex").is_empty());
     }
 
+    #[test]
+    fn the_default_agent_is_claude_until_the_window_says_otherwise() {
+        let dir = scratch("default-agent");
+        let store = PrefStore::load(&dir);
+        assert_eq!(store.default_agent(), "claude");
+        store.set_default_agent("codex");
+        assert_eq!(PrefStore::load(&dir).default_agent(), "codex");
+        std::fs::write(dir.join(super::DEFAULT_AGENT), "nobody").unwrap();
+        assert_eq!(PrefStore::load(&dir).default_agent(), "claude");
+    }
+
     /// The two agents name the same option differently; the category is what
     /// makes one store work for both.
     #[test]
@@ -304,6 +358,27 @@ mod tests {
             vec![("model".to_string(), "sonnet".to_string())]
         );
         assert!(store.rows("claude").is_empty());
+    }
+
+    #[test]
+    fn a_one_model_antigravity_list_is_never_kept() {
+        let dir = scratch("agy-narrowed");
+        let store = PrefStore::load(&dir);
+        store.cache("antigravity", vec![row("model", "model", "gemini-4-hydrogen")]);
+        store.cache("codex", vec![row("model", "model", "gpt-5.6-sol")]);
+        assert!(store.rows("antigravity").is_empty());
+
+        std::fs::write(
+            dir.join("agent-config.json"),
+            r#"{"antigravity":{"rows":[{"id":"model","category":"model","name":"Model",
+                 "value":"gemini-4-hydrogen","options":[{"value":"gemini-4-hydrogen","name":"Gemini 4 Hydrogen"}]}]},
+               "codex":{"rows":[{"id":"model","category":"model","name":"Model",
+                 "value":"gpt-5.6-sol","options":[{"value":"gpt-5.6-sol","name":"GPT"}]}]}}"#,
+        )
+        .unwrap();
+        let reloaded = PrefStore::load(&dir);
+        assert!(reloaded.rows("antigravity").is_empty());
+        assert_eq!(reloaded.rows("codex").len(), 1);
     }
 
     #[test]

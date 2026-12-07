@@ -12,6 +12,7 @@ still one solid, the base and letters fused: that is what prints, so it is what 
 check judges.
 """
 
+import contextvars
 import dataclasses
 import functools
 import math
@@ -52,6 +53,12 @@ MARGIN_MIN = 1.5
 # The shortest run a flattened outline keeps, in mm.
 SHORTEST = 0.01
 
+# Every raised or flush `add_text` in the build running now, as (style, letter body,
+# record). A part that labels its pieces and then joins them, like each step of a fit
+# test, builds a new shape that has lost its record; this is how the letters are found
+# again. None outside a build.
+DRAWN = contextvars.ContextVar("nurb_drawn", default=None)
+
 
 @dataclass
 class Lettering:
@@ -61,8 +68,8 @@ class Lettering:
     text, the letters are the text bodies. `blank` is the part before text, for cosmetic
     checks and wall probe origins. `structure` also keeps engraving cuts, so structural
     checks see the material left behind without treating added glyphs as walls.
-    `smallest` is the size of the smallest text on the part, and
-    `stroke` the narrowest stroke that size draws. `swap_mm` is the height above the bed
+    `stroke` is the narrowest stroke on the part, `smallest` the size of the text or
+    artwork that draws it, and `font` its name, so the check names the right one. `swap_mm` is the height above the bed
     where every letter starts, when there is one: raised text on the part's top face,
     printed as modelled. That is where a printer with one filament pauses for a swap.
     """
@@ -233,10 +240,42 @@ def add_text(body, text, face=None, *, size=None, depth=0.6, style="raised", fon
         to make it adjustable. Leave it out for light letters.
 
     Call it last. Raised and flush text are carried on the returned part so they show,
-    and export, in their own color; a later boolean or move builds a new shape and the
-    text becomes the part's color. Empty text returns the part unchanged.
+    and export, in their own color. Labelled pieces joined into the part keep their
+    letters, like each step of a fit test; a move, or a cut into the letters, after it
+    makes the text the part's color. Empty text returns the part unchanged.
     """
-    from build123d import Pos, Text, extrude
+    from build123d import Compound, Text
+
+    if style not in STYLES:
+        raise ValueError(f"style is one of {', '.join(STYLES)}, not {style!r}")
+    if depth <= 0:
+        raise ValueError(f"depth must be more than 0mm, not {depth}")
+    path = font_file(font)
+    if not text.strip():
+        return body
+    _check_characters(text, font)
+
+    def drawn(at):
+        return Text(text, at, font=font, font_path=str(path), rotation=rotation)
+
+    def flat(at):
+        return _merged(Compound([_flattened(f, max(0.2, at / 50)) for f in drawn(at).faces()]))
+
+    return place(
+        body, flat, face, size=size, depth=depth, style=style, margin=margin, color=color,
+        name=font, ratio=STROKE[font], probe=drawn,
+    )
+
+
+def place(body, sketch_at, face=None, *, size, depth, style, margin, color, name, ratio, probe=None):
+    """Raise, engrave or inlay a flat drawing on a face of `body`: the core of `add_text`.
+
+    `sketch_at(size)` draws it at a size, flat on XY, anywhere. `ratio` is its
+    narrowest stroke as a fraction of the size, which is what the `text` check judges,
+    and `name` is what that check calls it. `probe(size)`, when cheaper, measures the
+    drawing for fitting; outlines scale with size, so one measurement at 10 does.
+    """
+    from build123d import Pos, extrude
 
     from .color import carry, checked
 
@@ -246,48 +285,35 @@ def add_text(body, text, face=None, *, size=None, depth=0.6, style="raised", fon
         color = checked(color)
     if depth <= 0:
         raise ValueError(f"depth must be more than 0mm, not {depth}")
-    path = font_file(font)
-    if not text.strip():
-        return body
-    _check_characters(text, font)
 
     face = face if face is not None else _top_face(body)
     plane = _plane(face)
     room = plane.to_local_coords(face).bounding_box()
 
-    def drawn(at):
-        return Text(text, at, font=font, font_path=str(path), rotation=rotation)
-
-    def flat(at):
-        from build123d import Compound
-
-        return Compound([_flattened(f, max(0.2, at / 50)) for f in drawn(at).faces()])
-
     if margin is None:
         margin = max(MARGIN_MIN, MARGIN * min(room.size.X, room.size.Y))
     if size is None:
-        # Outlines scale exactly with size, so one measurement at 10mm sizes the rest.
-        probe = drawn(10.0).bounding_box()
-        fit = min((room.size.X - 2 * margin) / probe.size.X, (room.size.Y - 2 * margin) / probe.size.Y)
+        measured = (probe or sketch_at)(10.0).bounding_box()
+        fit = min((room.size.X - 2 * margin) / measured.size.X, (room.size.Y - 2 * margin) / measured.size.Y)
         if fit <= 0:
-            raise ValueError(f"no room for text on a {room.size.X:.1f} x {room.size.Y:.1f}mm face inside a {margin:.1f}mm margin")
+            raise ValueError(f"no room on a {room.size.X:.1f} x {room.size.Y:.1f}mm face inside a {margin:.1f}mm margin")
         size = 10.0 * fit
     elif size <= 0:
         raise ValueError(f"size must be more than 0mm, not {size}")
 
-    sketch = _merged(flat(size))
+    sketch = sketch_at(size)
     middle = sketch.bounding_box().center()
     sketch = plane.location * (Pos(room.center().X - middle.X, room.center().Y - middle.Y) * sketch)
     normal = plane.z_dir
 
-    before = lettering(body)
+    before = lettering(body) or recovered(body)
     structure = before.structure if before else body
     base = before.base if before else body
     letters = before.letters if before else None
     if style == "engraved":
         color = before.color if before else None
     elif letters is not None and color != before.color:
-        raise ValueError("all the text on a part prints in one color; give every add_text the same color")
+        raise ValueError("all the text and artwork on a part print in one color; give every add_text and add_artwork the same color")
     cut = None
     if style == "raised":
         new = extrude(sketch, amount=depth, dir=normal)
@@ -311,22 +337,26 @@ def add_text(body, text, face=None, *, size=None, depth=0.6, style="raised", fon
             swap = round(face.center().Z - box.min.Z, 3)
     if before:
         swap = swap if swap is not None and before.swap_mm == swap else None
-    stroke = STROKE[font] * size
-    smallest = min(size, before.smallest) if before else size
+    stroke, smallest = ratio * size, size
+    if before and before.stroke <= stroke:
+        stroke, smallest, name = before.stroke, before.smallest, before.font
     whole._nurb_text = Lettering(
         blank=before.blank if before else body,
         structure=structure,
         base=base,
         letters=letters,
         smallest=smallest,
-        stroke=min(stroke, before.stroke) if before else stroke,
-        font=font,
+        stroke=stroke,
+        font=name,
         swap_mm=swap,
         owner=whole.wrapped,
         location=whole.location,
         color=color,
     )
     carry(body, whole, cut)
+    drawn = DRAWN.get()
+    if drawn is not None and style != "engraved":
+        drawn.append((style, new if style == "raised" else cut, whole._nurb_text))
     return whole
 
 
@@ -337,6 +367,60 @@ def lettering(shape):
     if found is None or wrapped is None or not wrapped.IsPartner(found.owner) or shape.location != found.location:
         return None
     return found
+
+
+def recovered(shape):
+    """The lettering of `shape` rebuilt from this build's `add_text` calls, or None.
+
+    For a part whose labelled pieces were joined after `add_text`: the join is a new
+    shape, so its record is gone, and without one the checks judge every letter as part
+    of the print (five labelled fit-test steps raised 359 inside-corner warnings). The
+    letters inside the shape's box count when all of them still lie whole inside it;
+    once one was moved or cut into, the part keeps no lettering, as before.
+    """
+    drawn = DRAWN.get()
+    if not drawn or getattr(shape, "wrapped", None) is None:
+        return None
+    room = shape.bounding_box()
+
+    def within(body):
+        box = body.bounding_box()
+        return all(
+            lo - 1e-3 <= a and b <= hi + 1e-3
+            for lo, a, b, hi in zip(room.min, box.min, box.max, room.max)
+        )
+
+    inside = [(style, body, record) for style, body, record in drawn if within(body)]
+    if not inside or len({r.color for _, _, r in inside}) > 1:
+        return None
+    bodies = [b for _, b, _ in inside]
+    letters = bodies[0].fuse(*bodies[1:]) if len(bodies) > 1 else bodies[0]
+    # One cut, which also proves the letters are inside: then it takes out exactly them.
+    base = shape - letters
+    if abs(shape.volume - base.volume - letters.volume) > 1e-3 * letters.volume:
+        return None
+    # Raised letters stand on the part, so the part without them is what was labelled;
+    # flush letters fill a cut level with the face, so the blank keeps them.
+    raised = [b for s, b, _ in inside if s == "raised"]
+    if len(raised) == len(bodies):
+        blank = base
+    elif raised:
+        blank = shape - (raised[0].fuse(*raised[1:]) if len(raised) > 1 else raised[0])
+    else:
+        blank = shape
+    thinnest = min((r for _, _, r in inside), key=lambda r: r.stroke)
+    return Lettering(
+        blank=blank,
+        structure=blank,
+        base=base,
+        letters=letters,
+        smallest=thinnest.smallest,
+        stroke=thinnest.stroke,
+        font=thinnest.font,
+        color=inside[0][2].color,
+        owner=shape.wrapped,
+        location=shape.location,
+    )
 
 
 def moved(shape, location):

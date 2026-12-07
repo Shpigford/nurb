@@ -1,0 +1,347 @@
+# nurb iOS app: progress
+
+## Status: 1.0.0 is on the App Store
+
+Version 1.0.0 (build 202612041555, tag `ios-v1.0.0`) was approved and released in December 2026: https://apps.apple.com/app/id6842592369. Version 1.1.0 added scanning an object in 3D and is on the App Store. Version 1.2.0 adds starting a part from a shared photo or Visual Intelligence, the folding iPhone layout and a scan crash fix, and went to App Review in December 2026. The next version goes through `/release-ios`.
+
+### Phase 1: Turns that outlive the window
+**Status:** Completed (#444)
+**Verified:** Yes. Debug bundle with stub agents for failures, and with real Claude (Sonnet) and real Codex: build, edit, queued question after the tab closed, and Codex resumed after a relaunch with no duplicates
+
+#### Evidence
+- 902 engine, 125 Rust (32 for the runner), 50 desktop, 392 packages tests pass.
+- Bundle: tab closed mid-turn, the turn finished, the part built, the queued message went out; reopening mid-turn showed the missed text; stop returned two queued messages in order; a limit held the queue; signed out left no message or part; a Grok reply survived a switch to Claude; an old ACP chat came over once across two launches.
+
+#### Decisions
+- One runner per project, because the app only ever mounted project conversations. Per-part chat plumbing removed from the desktop.
+- The default agent stays in the window for now and rides on each message. Phase 3 needs Rust to know it.
+- The queue is in memory. Phase 3 must decide what an acknowledged phone message survives.
+- What was on screen is captured when a message is written, not when its turn comes.
+- An unwatched idle agent is let go after 10 minutes.
+- One adversarial review found seven bugs, all fixed. The four confirmed in the runner have tests.
+
+#### Blockers
+
+### Phase 2: Pair a phone and see your parts
+**Status:** Completed
+**Verified:** Yes, by `ios/bin/e2e` on the final code, the suites below, and one independent review. There was no separate check per criterion
+
+#### Tasks completed
+- `relay/`: the Worker, the `Room` object, caps, kill switch, `PROTOCOL.md`, 13 tests, `relay.yml`. Not deployed: that is the maintainer's call.
+- `desktop/src-tauri/src/phone/`: `channel.rs` (Noise), `ops.rs` (the allowlist), `book.rs` (phones and keys), `host.rs` (who may do what), `relay.rs` (the socket), `mod.rs` (the app around it).
+- Settings, Phones, in debug builds only.
+- `ios/`: the app, its tests, `ios.yml`, `ios/bin/e2e`.
+- `engine/tests/golden/part.glb`, tested from both sides.
+- `site/pair.html`, `site/_headers` and the app-association file.
+
+#### Evidence
+- `ios/bin/e2e`, with a real relay, a real debug bundle and a simulator. It covers pairing by code and by pasted link, a used code, a code older than five minutes, the library against `GET /api/parts`, a rebuild reaching the open part, the bytes the relay sent on, the relay going away and coming back, and a removed phone both online and offline.
+- A clean clone builds and passes the iOS tests with `CODE_SIGNING_ALLOWED=NO`.
+- A release bundle, run from a scratch home, shows no Phones section, opens no socket and makes no Keychain item.
+- The QR code drawn by the desktop decodes to the link it stands for.
+- The color of each face on the phone matches the desktop's own light formula to within one step.
+- Suites: 903 engine, 147 Rust, 52 desktop, 22 iOS, 13 relay.
+
+#### Design
+Paper, the nurb product design file, page "44 · iPhone and iPad, and Settings Phones": Settings Phones, iPhone Welcome, Scan, Library, Library when the computer can't be reached, Part, iPad Library, iPad Part, and nurb.app/pair. References: [Brave](https://mobbin.com/screens/f78f212b-8641-4431-835b-314ec4dae5f4) for the scan screen and its way out without a camera, [Givingli](https://mobbin.com/screens/34010ba8-dada-4dff-8133-0847ae6a3b28) for quiet tiles with words under them, [Apple Store](https://mobbin.com/screens/4f6a44a6-123f-4deb-a7cf-6831f34a9130) for the object first, and [Kraken](https://mobbin.com/screens/fbbfc3b8-8ae7-46cc-946b-fd6ce2dca710) for the list of devices.
+
+#### Decisions
+- The fallback for no camera is the pairing link, copied on the computer and pasted on the phone. A code short enough to type would need its own exchange that the relay cannot guess its way into, and the link needs nothing new.
+- Debug builds keep the computer's key in the scratch folder, because a rebuilt debug app is a new program to the Keychain and would stop every run on a permission dialog. Release builds use the Keychain, and an ignored test covers that path: `cargo test the_keychain -- --ignored`.
+- `hello` is also the phone's heartbeat, every 20 seconds. The relay cannot tell a sleeping Mac from a quiet one.
+- A refused phone deletes its saved library. It keeps its pairing, because a relay that lost its list looks the same until the computer connects again.
+- The phone does not light the part. RealityKit's tone curve turns the brand's red orange, so the desktop's light formula is baked into a small texture.
+- A removal made offline is remembered until the relay has heard it, even with no phones left.
+- No search on the phone yet. The bottom of the library is where the composer goes in Phase 3.
+
+#### Not checked
+- A physical iPhone: the camera scanner, the Keychain across a restart, background and foreground on a real network.
+- Opening a `nurb.app/pair` link in the app, which needs a signed build and the deployed association file.
+- A deployed relay. Everything ran against `wrangler dev`.
+
+#### Blockers
+
+### Phase 3: Make a part from the phone
+**Status:** Completed
+**Verified:** Yes, by `ios/bin/e2e`, the suites below, real turns with Claude and Codex, and one independent review. There was no separate check per criterion
+
+#### Tasks completed
+- Engine: a project can be asked for under an id the asker made, and a message sent twice says it was.
+- `turns.rs`: a message knows which phone wrote it. A stopped or failed turn gives unsent messages back to whoever wrote them, and a phone's message never reaches an agent other than the one its sender agreed to.
+- `phone/chat.rs` and nine chat and photo operations (`relay/PROTOCOL.md`, Conversations). `prefs.rs` knows the default agent, and the window tells it.
+- `background.rs`: keeps the Mac awake during a turn. While a phone is paired, closing the window only hides it, with a menu bar item and Quit.
+- iOS: `nurb/Talk/` (outbox, conversation, photos, Markdown), the composer, camera, consent sheet, and `PartScreen` as the part with its conversation.
+- `ios/bin/e2e` checks every criterion with `ios/bin/stub-claude` in place of Claude. `--pair` stops after pairing, to try things by hand.
+
+#### Evidence
+- `ios/bin/e2e` covers: consent and Not now, a part made from text, a sleep assertion during the turn and none after, streaming both ways, the phone app killed mid-turn, a queued message, Stop, Send again, a failed turn in its own words, two photos in the agent's prompt and in the transcript, a message written with the relay down and the app killed sent once, a part made with the window closed, the app quitting when no phone is paired, and no word of any of it readable at the relay.
+- It also closes nurb with a message in line, and checks that the message waits for the person instead of running after the restart.
+- Suites: 904 engine, 158 Rust, 52 desktop, 392 packages, 13 relay, 27 iOS.
+- Real agents, from the simulator: Claude made a coat hook and then changed its width. Codex asked for its own consent and described a photo.
+- The Dock icon brings a closed window back, and Quit ends the app and its engine.
+- Screens checked on iPhone and on iPad in both directions, in dark mode, and with large text.
+
+#### Design
+Paper, the nurb product design file, page "45 · iPhone and iPad, making a part": iPhone Library, Agree before the first send, Camera, and Part being designed, split, look, talk and waiting to send, then iPad Library and Part. References: [XChat](https://mobbin.com/screens/eb350ffe-1168-4786-a60f-ff9f082e592b) for photos inside the composer, [Thumbtack](https://mobbin.com/screens/b48c2bd2-deb9-4a22-bc58-9c9c7e305d98) for the camera's three places, and [Structured](https://mobbin.com/screens/fd506bc7-2c02-4ba0-ab7c-85f42d286c8e) for saying exactly what is sent.
+
+#### Decisions
+- No event journal. Opening a conversation gives everything that is not a row yet, so a phone that lost its connection opens it again. `seq` counts library events only.
+- The computer acknowledges a message when it has it in memory. The phone keeps its copy until the row is in the transcript, and asks the computer about it until then. One the computer no longer has waits for the person to send it again, so nothing runs by surprise after a restart and nothing is written to disk for it.
+- The phone makes the id of the part it starts, so it can open that conversation before the computer has heard of it.
+- What waited behind a stopped or failed turn leaves the queue for a list that never runs, until whoever wrote it takes it back.
+- Consent is kept on the phone for each agent, and each message names the agent it was written for. The computer refuses a mismatch when the message arrives, and the runner checks again when its turn comes.
+- The default agent stays a choice in the window, which tells Rust.
+- The menu bar item is there only while the window is closed.
+- The composer is on the library and under a part. A project's own page has none yet: ask for another part in the conversation of one of its parts.
+
+#### Not checked
+- A physical iPhone: taking a photo, and a real network.
+- The two menu bar items by a real click. Nothing can press them without taking over the mouse.
+- Pasting the pairing link on the last run: the simulator's clipboard had stopped working, so the script skipped it. It passed in the runs before, and that screen did not change.
+- Sleep with the lid closed, which macOS does regardless.
+- nurb closing between a message's row and its prompt leaves the message in the transcript with no answer, as it did before this phase. Ask again.
+
+#### Blockers
+
+### Phase 4: Number cards
+**Status:** Completed
+**Verified:** Yes, by `ios/bin/e2e`, the suites below, real turns with Claude and Codex, and one independent review. There was no separate check per criterion
+
+#### Tasks completed
+- Engine: the `ask_measurement` tool, its card as a row of the transcript, `POST /api/projects/{id}/asks/{ask}` for the answer, and the guide's words on when to ask. A build now lists the provisional sizes it read as `unmeasured`, which the guide had already promised.
+- `turns.rs`: `answer_size` records an answer and sends all of them to the agent with the last one. `phone/`: the operation `chat.size`, and `asks` in `chat.history` (`relay/PROTOCOL.md`, Conversations).
+- Desktop: `SizeCard` in `packages/ui`, at the end of the conversation. The served page shows the question only.
+- iOS: `Screens/SizeCard.swift`, and "Claude needs a size" above the conversation.
+- `ios/bin/e2e` has a section for it, and `ios/bin/stub-claude` asks for two sizes.
+
+#### Evidence
+- `ios/bin/e2e` covers: one question on both devices, words refused as a size, `1 1/4` in stored as 31.75 mm, an answer on the phone closing the question on the computer and the reverse, "I don't know" stored as a provisional guess, nothing told to the agent until the last answer, one message with both, and the part built from them.
+- Real agents, from the simulator and not told about the card: Claude asked for four sizes, went on alone after two sizes and two guesses, and named both guesses when it reported. Codex asked for one, answered on the desktop, and went on.
+- Suites: 931 engine, 160 Rust, 52 desktop, 293 shared UI, 106 workbench, 29 iOS.
+- Screens checked on iPhone and on iPad in both directions, over the keyboard, in dark mode and with large text. The desktop card was checked in the app and in the gallery.
+
+#### Design
+Paper, the nurb product design file, page "46 · Number cards": iPhone with the card, iPhone over the keyboard, iPad, and the desktop workspace. References: [HBX](https://mobbin.com/screens/ad216623-7949-482b-8a59-a06f95444623) for the unit switch beside its own field, [Claude](https://mobbin.com/screens/465d155d-404f-40b5-8fc5-ba686cec318b) and [ChatGPT](https://mobbin.com/screens/50742fd6-21ec-4669-87e3-9c17c9f41d21) for one question at a time with a count. Skip was added after the mockups.
+
+#### Decisions
+- The tool does not wait for the answer. The person may need an hour to find the calipers, and no agent keeps a call open that long. The agent ends its turn, and the answers are its next message.
+- Several sizes go back together, with the last answer. Until the turn that asked has ended, no card can be answered, because another may be coming.
+- The computer reads what was typed, so fractions work the same on both. A unit typed beside the number wins over the switch. `1,250` and a bare fraction in mm are asked about again.
+- "Send a photo" writes the start of an ordinary message. The card stays until the agent records the size or asks again.
+- A card closes by itself when the agent records that size, asks for it again, or writes the part after the person said something else, unless the source still reads a size nobody gave. Skip closes it without telling the agent, and a new conversation closes them all.
+- Not knowing never replaces a size somebody measured.
+- With the computer out of reach a card cannot be answered, and says so. A size written as a message waits and goes, as before.
+
+#### Not checked
+- A physical iPhone and its keyboards.
+- "Send a photo" to the end: the button and the message it starts were not driven by a script.
+- If the phone never hears the reply to the last answer, and the turn then cannot start, the sizes are recorded and the agent does not go on. Ask it to.
+- A card asked for by an agent outside the app is answered to the app's own agent, because the tools cannot tell who called.
+- The library does not mark a part that waits for a size. Phase 5's alerts are where that belongs.
+
+#### Blockers
+
+### Phase 5: Ready alerts and the handoff
+**Status:** Completed
+**Verified:** Yes, by `ios/bin/e2e`, the suites below, a real alert from Apple, real turns with Claude and Codex, the real Bambu Studio, and one independent review. There was no separate check per criterion
+
+#### Tasks completed
+- Relay: the `Push` object signs for every room and has the only words an alert can carry. Caps, and tests with a made-up key (`relay/PROTOCOL.md`, Alerts).
+- Computer: `turns.rs` says how a turn ended, and `phone/host.rs` decides which phones hear about it. Push tokens are in its list of phones. `part.open`, `part.file`, `part.link` and `part.unlink` hand a part over.
+- iOS: `App/Alerts.swift`, `Part/Spot.swift` and `Screens/Handoff.swift`. The part screen has the slicer button, a share menu and "Point at a spot", and a wait offers "Tell me when it's ready".
+- `ios/bin/e2e` has three new sections, and `ios/bin/outside` stands in for Apple and nurb.app.
+- The app's id is `app.nurb.ios`. The App ID, the App Store Connect record named "nurb" and two push keys limited to that id exist.
+
+#### Evidence
+- A throwaway Worker, since deleted, got Apple's own answers on both push servers, from the Worker and from a Durable Object.
+- Apple took one alert, with the relay's payload and headers and the real sandbox key, and delivered it to the simulator. It was sent from the Mac, not from a Worker.
+- `ios/bin/e2e` covers: permission asked from the first wait, no alert while the part is on the screen, one alert for one turn, no name or id in it, and a tap that opens the part from the background, from another part and from a closed app. Also the slicer getting the build on the screen, the shared file, a link made after a question and turned off, and two spots checked against the engine's own surface.
+- Real agents, from the simulator: Claude said which face a spot was on and how thick it was there, and changed the part. Codex made a spacer, its alert said it was ready, and Bambu Studio opened it on the Mac.
+- `engine/tests/golden/spots.json` holds lines through a part and the sentence for each. The desktop and the phone are both tested against it.
+- Suites: 931 engine, 171 Rust, 52 desktop, 107 workbench, 17 relay, 35 iOS.
+- Screens checked on iPhone and iPad, in dark mode and with large text.
+
+#### Design
+Paper, the nurb product design file, page "47 · Ready alerts and the handoff": iPhone Part ready, Wait with the alert offer, Share menu, A spot in the composer, Opened on the computer, and iPad Part ready. References: [Apple Store](https://mobbin.com/screens/e3e050cb-11eb-40c4-8359-bcb945bae9e7) for sharing at the top right of an object, and [Cursor](https://mobbin.com/screens/98ccb3f5-a86d-4d61-b958-f4d4a34215fb) and [Linktree](https://mobbin.com/screens/ac445336-eb82-43b4-acff-bca8222d9727) for numbered marks tied to words.
+
+#### Decisions
+- A phone hears about a turn it wrote to, or looked at while it ran. Somebody working at the computer does not make their phone ring.
+- "Ready" only when something was built and the checks did not fail it. An answer in words says there is a reply, and a missing size or a question says so.
+- What was built is read from the transcript, because Codex does not say which part a tool call wrote.
+- An alert names its part by a hash of the part's id, which the phone works out for itself. So a tap works with the computer asleep.
+- The offer is there only when the relay has a key for that kind of app and iOS gave the app a token.
+- A link made on the phone can be turned off on the phone.
+- The bundle id follows the site's domain. The Mac app keeps `dev.nurb.desktop`, because it has shipped.
+
+#### Not checked
+- An alert all the way through a deployed relay. The two halves ran separately, because the relay is not deployed.
+- The production key, which needs a TestFlight build.
+- A physical iPhone.
+- A real link on nurb.app from the phone. The script uses a stand-in, and the engine's side of it is what the desktop already ships.
+- OrcaSlicer and PrusaSlicer opening a part from the phone. The choice between them is tested.
+- Pointing with VoiceOver, which has no way to say where on the part.
+
+#### Blockers
+
+### Phase 6: Ship it
+**Status:** Completed
+**Verified:** Yes. Three criteria each by an independent check, and the fourth by the maintainer: the TestFlight build on a real iPhone paired with a release build of the Mac app through `relay.nurb.app`, and the alert came with the phone locked
+
+#### Tasks completed
+- Relay: live at `relay.nurb.app`, with the sandbox and production push keys.
+- iOS: "Try a demo" on Welcome opens `Demo.bundle` through an `AppState` of its own. Three parts, each with the conversation in which Claude made it. `ios/bin/demo` copies them out of a simulator. Also a privacy manifest, and links to the privacy page from Welcome and from the computer's sheet.
+- Desktop: pairing is on in release builds, and Settings, Phones says where to get the phone app. Crash reports no longer say that the app was opened, and send nothing at all when they are off.
+- Site: `/ios`, which is also the support page, and `/privacy`.
+- Release: `ios/bin/testflight`, `ios/bin/appstore` with `ios/AppStore/`, and the `/release-ios` skill.
+- `CONTRIBUTING.md` has the contributor grant, in words the maintainer approved.
+
+#### Evidence
+- A release Mac app and a Release build of the iOS app paired through `relay.nurb.app`, and an imported project showed up on the phone. An alert went from that Mac app through the deployed relay and Apple to the simulator's lock screen.
+- Build 1.0.0 (202612032052) is in TestFlight, valid, with the internal group "Team". The listing, seven pictures, the age rating and the review notes are in App Store Connect as a draft.
+- The privacy page was checked sentence by sentence against the relay's code and against the deployed Worker.
+- `ios/bin/e2e` passes from start to end, with a new section for the demo.
+- Suites: 931 engine, 171 Rust, 52 desktop, 293 shared UI, 107 workbench, 17 relay, 36 iOS. One engine test failed once in the parallel run, on a Mac busy with simulators, and passed three times alone. Nothing in the engine changed.
+- Screens checked on iPhone and iPad, in dark mode and with large text. The site was checked at 1440 and 390 wide.
+
+#### Design
+Paper, the nurb product design file, page "48 · The demo, nurb.app/ios and nurb.app/privacy". References: [Philips Hue](https://mobbin.com/screens/9382e176-132d-42eb-a941-a5028f130d0e) for a demo one tap from the first screen, and [Height](https://mobbin.com/sites/sections/3c42cbf3-c5ee-4e34-98f0-35e7b1458501) for the claim beside a real phone.
+
+#### Decisions
+- The demo has no composer. Nobody is there to answer, and an answer made up for it would show something nurb did not do.
+- A conversation in the demo opens at its beginning, because the reader was not there.
+- `/ios` and `/privacy` are live and not linked from the home page, the README or the changelog until the app can be downloaded. `/release-ios` has the list of what to change then.
+- Nothing in the repository can submit the app for review. A person presses that button.
+- The privacy answer is one item: a part somebody makes a public link for.
+
+#### Not checked
+- Opening a `nurb.app/pair` link in the app on a real phone.
+- Whether Apple accepts the demo in place of a working account. The review notes explain both ways to test.
+
+#### Blockers
+
+### Phase 7: Measure with the camera
+**Status:** Completed
+**Verified:** Partly. The accuracy test ran on a real iPhone 18 Pro. The finished screen ran in the simulator with a real LiDAR photo standing in for the camera, through `ios/bin/e2e` to the agent's prompt. The finished screen's live camera on a phone is not checked yet
+
+#### Evidence
+- The simulator, paired with a debug desktop app, measured the box photo at 86.6 mm, the same as the test screen on the phone, and the stand-in agent got "Rail width: 86.6 mm, measured with the phone's camera, so give or take 2 mm."
+- Suites: 936 engine, 36 iOS, the Rust agents tests.
+
+#### Design
+Paper, the nurb product design file, page "50 · Measure with the camera": the card with the button, Aim, Tap both ends, This one may be off, and the card filled from the camera. References: [Apple Store](https://mobbin.com/screens/4adb6dcc-b91b-4ef0-b296-092fb82a8b5f) and [Binance](https://mobbin.com/screens/662c60aa-e93a-401a-bc3c-14bb0bef1707) for one line of coaching over the camera, and [Redfin](https://mobbin.com/screens/27208efe-2b6f-4315-9f17-892cb418ac05) for the size on the line between the points.
+
+#### Decisions
+- The person taps the ends, not the agent, and the photo is not sent: only the number is.
+- Both ends are placed at the depth read between them, because the depth at an edge mixes in what is behind it.
+- A camera size is provisional, like a guess, so builds list it and a long print gets a fit test.
+- No full scan. It can come back for curved shapes if people ask.
+- The phone offers the camera only when the computer's `hello` lists `camera` in `how`. An older nurb on the computer refuses the answer, which the first try on a real phone against nurb 1.18 showed.
+
+#### Not checked
+- The finished screen with the live camera on a phone.
+- iPad Pro with LiDAR.
+
+### Phase 8: Scan an object
+**Status:** Built
+**Verified:** Yes. On an iPhone 18 Pro, a computer mouse scanned on the phone reached the desktop as a 114.6 x 79.4 x 49.4 mm object, 4,736 triangles, standing on its flat underside, and the agent built a case around it. The simulator hides the button, since Object Capture needs a LiDAR phone.
+
+#### Evidence
+- iOS: `ScanTests` turns an Object Capture style OBJ in metres with Y up into an STL in mm with Z up; `TalkTests` keeps a scan with its message through a restart and still reads messages saved before scans. 39 iOS tests pass.
+- Desktop: `a_scan_rides_with_a_message_and_reaches_the_agent_as_a_mesh_file` sends one through `scan.begin` and `scan.put`, refuses a torn STL and one over 40 MB, and checks the agent gets `scan.stl`. The turn then keeps it as the project's object, as for a scan attached on the computer.
+- Not run: `ios/bin/e2e`, which needs the desktop debug bundle.
+
+#### Decisions
+- The phone builds the shape itself at Apple's reduced detail and sends only that, a few megabytes as an STL in mm. A hundred photos through the relay to build on the Mac would take minutes and a protocol for it.
+- The model is turned from the OBJ's Y up to Z up on the phone, so the object stands on the bed the way it stood on the table.
+- One scan a message. It arrives named `scan`; a second one in the same project becomes `scan_2` beside it.
+- The phone offers it only when the computer's `hello` lists `scan.begin`, and only on a phone where `ObjectCaptureSession.isSupported`.
+
+#### Not checked
+- How long the build takes on older LiDAR phones.
+- A large object, near the 40 MB limit, through the relay.
+
+### Phase 9: Pictures from other apps
+**Status:** Built
+**Verified:** The share extension, yes, in a simulator paired with a debug desktop bundle: a picture shared from Photos opened nurb on the library with the picture in the new part's message, with nurb in the background, closed, and open on a part. Sent with words, it reached the agent as one picture with the message. Visual Intelligence, partly: on an iPhone 18 Pro with iOS 27.2.1, a paired development build appears among Visual Intelligence's results. The simulator has no Visual Intelligence framework.
+
+#### Evidence
+- `nurb` appears in the share sheet for one to three images. The extension writes them to the app group's `Inbox` and opens `nurb://photos`; the app takes them when it becomes active or opens that link.
+- `InboxTests`: pictures come back in the order they were shared, ten or more in one share included, and only once. 41 iOS tests pass.
+- A Release build for a device has `Share.appex` embedded with `NurbAppGroup` set, and its App Intents metadata lists `PictureSearch` (the image query), `PictureForPart`, `OpenPictureForPart` and `PictureSearchInApp` on the `visualIntelligence.semanticContentSearch` schema.
+- `ios/bin/e2e` stops at "the 3MF did not reach the phone" on this branch and on `origin/main` alike: the tap on "Share the 3MF file" does not land in the iOS 27.2 simulator. Every check before it passes.
+
+#### Decisions
+- Nothing is sent from the share sheet. The pictures go to the library's composer and the person says what they want there, because a picture alone is not a request and the extension would need its own copy of the connection to send.
+- A share extension cannot open its app through any API meant for it, so it asks the `UIApplication` in its responder chain. If that ever stops working, the extension says to open nurb, and the pictures wait in the inbox until it is.
+- Visual Intelligence gets one result for any picture, "Make a part for this", with the picture as its thumbnail, and only on a phone paired with a computer. Matching the picture against the library's parts is left until it is shown to work on real photos.
+- The picture Visual Intelligence hands over stays in the app's caches until the next one; only the most recent is kept.
+- Pictures shared before pairing wait in the inbox and land after pairing.
+
+#### Not checked
+- Visual Intelligence on a device beyond nurb showing up: the thumbnail, the tap into the composer, and "More results".
+- Sharing on a real phone. A development build for a phone has no app group, so the first check is the TestFlight build, before App Review.
+- Whether App Review accepts one result for every picture, against Apple's advice to return nothing when nothing matches.
+- The first archive registers the extension's App ID and the app group under the team, through `-allowProvisioningUpdates`.
+
+## Left for the App Store
+- Nurb 1.18.0 for the Mac, the first release with Settings, Phones. App Review needs it, so it comes before the submission.
+- The TestFlight build is with Apple's beta review, for the public link of the group "Beta".
+- App Store Connect is filled in: privacy answers, price, countries, age rating and the review contact. Submitting is one button.
+- The app goes live by itself when Apple approves it, so the pull request for the site, the README and the changelog has to be ready before that.
+
+## Session log
+
+### 2026-12-03, Phase 6
+- Built in one run. An audit of everything that leaves a person's devices, made for the privacy page, found two places where the Mac app said less than it did. One adversarial review found four problems, all fixed. The worst were a missing privacy link in the app and a message to Sentry with crash reports turned off.
+
+### 2026-12-03, Phase 5
+- Built in one run. One adversarial review found eight problems, all fixed. The worst was an alert lost with a relay connection that had died. Trying it with real agents found two more: Codex's parts were announced as a reply, and the offer of an alert hid behind a keyboard that came back.
+
+### 2026-12-03, Phase 4
+- Built in one run. One adversarial review found nine problems and eight are fixed; the ninth is under Not checked. The worst was that `1 1/4"` typed with the switch on mm was saved as 1.25 mm, as measured.
+
+### 2026-12-03, Phase 3
+- Built in one run on one branch. One adversarial review found ten problems. Nine are fixed, and the tenth is under Not checked. The worst was that a phone's message left behind by a stopped turn ran ahead of the next message anyone sent.
+
+### 2026-12-02, Phase 2
+- Built in one run. One adversarial review found ten bugs and a second read found two more, all fixed. The worst was that removing the last phone while offline never reached the relay.
+
+### 2026-12-02
+- Research and plan written. Settled: chat only, stay running when paired, number cards, one PR per phase.
+
+## Lessons learned
+- Example parts' GLBs are 8 to 297 KB.
+- A cold serve takes well over 15 s to publish `serve.json`; wait for the file.
+- The encrypted relay and the native GLB view both ran as throwaway prototypes before the plan was written.
+- Stub agents for the real app are run with HOME=<scratch> with `.local/bin/claude` and `.grok/bin/grok`, `NURB_DESKTOP_DATA`, `NURB_TEST_HOOK_PORT`. Move them into `desktop/tests/` when `ios/bin/e2e` needs them.
+- A phone's live view must not wait on the project read: the store lock is held for a whole build.
+- workerd refuses to start a Worker whose entry exports anything but handlers and classes. The tests and a dry-run deploy both pass anyway, so boot it with `wrangler dev` too.
+- Running the relay's own `wrangler` for `pages dev` picks up `relay/wrangler.jsonc`, because the Pages shim lives in `relay/node_modules`. Use another copy for the site.
+- Scenery in a GLB has no normals: `trimesh.util.concatenate` drops them.
+- In accessibility tools a screen under a cover is still there, so a script has to wait for the cover to go, not for what is behind it to show.
+- `UIPasteboard.general.string` stops on a system prompt and can come back empty. `PasteButton` does neither.
+- `xcrun devicectl device orientation set --device <udid> landscapeRight` turns a simulator.
+- Simulator screenshots show the computer's own name, so they stay out of the repository.
+- `grep -q` at the end of a pipe hangs up early. Under `pipefail` a long accessibility tree then reads as "not found".
+- `axe tap` can do nothing on a busy Mac. `--tap-style physical` holds the touch long enough.
+- The agent's sandbox lets it write almost nowhere, so a stand-in writes its log in the folder it was started in.
+- To show the simulator's keyboard with a hardware one attached: `defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool NO` inside it.
+- Piping `ios/bin/e2e --pair` into `tail` never ends, because what it leaves running holds the pipe. Send its output to a file.
+- A keyboard that is already up keeps its kind when `keyboardType` changes. `reloadInputViews` sent to the first responder changes it.
+- Three letters turn up by luck in megabytes of ciphertext. Look for something longer when checking that nothing can be read.
+- A menu bar item may only be removed on the main thread. From another one the app dies with a trap.
+- One signature has to do for every alert: Apple answers `TooManyProviderTokenUpdates` when new ones come quickly.
+- Simulators on Apple silicon get real push tokens, given the `aps-environment` entitlement, and Apple's sandbox delivers to them.
+- The async versions of the notification delegate's methods finish off the main thread, and UIKit ends the app for it.
+- Apple lets a push key be limited to one app only when it is for sandbox or production, not both.
+- Two exports of the same part are never the same bytes.
+- A menu's rows in the simulator ignore `axe tap --tap-style physical`. The other kind works.
+- A field that has the keyboard when a sheet comes up gets it back when the sheet goes, after whatever the sheet's button did.
+- A stand-in agent that names the part it writes hides what Codex leaves out. Try both real ones.
+- A stand-in that writes the same source twice makes no second build, and its alert is a reply.
+- `ios/bin/e2e` keeps its library between runs. Delete `.context/e2e/data` after trying real agents in it.
+- A release build keeps its key in the login keychain, so running one with a scratch `HOME` needs a keychain made there first. Without one macOS shows a dialog.
+- The deployed site can carry what the repository does not: Cloudflare adds its visit counter to a page only for real browsers, so read it with a browser's user agent.
+- `ViewThatFits` measures text on one line, so it stacks things that would have wrapped. Choose by type size instead.
+- App Store Connect names every app's rounded icon `Placeholder.mill`. It is not a sign of a missing icon.
+- The store's pictures come from a library made by a real agent. Delete `.context/e2e/data` only after taking them.

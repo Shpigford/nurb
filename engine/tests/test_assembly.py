@@ -142,19 +142,6 @@ def test_printability_rules_stay_off_assemblies(project):
     assert all(f.rule == "motion" for f in checks.run(shape))
 
 
-def test_a_hinge_knows_which_parameter_posed_it(project):
-    """`hinge(at=open_deg)` ties the joint to the slider without anyone saying so.
-    Arithmetic strips the link, correctly: `at=open_deg / 2` is not the slider's own
-    value, and a rebuild is then the only honest way to pose it."""
-    path = write(project, "rig", FLAP_ASM)
-    shape, _, _ = builder.build(path)
-    assert shape._nurb_scene.hinges[0].param == "open_deg"
-
-    halved = write(project, "rig2", FLAP_ASM.replace("at=open_deg,", "at=open_deg / 2,"))
-    shape, _, _ = builder.build(halved)
-    assert shape._nurb_scene.hinges[0].param is None
-
-
 def test_a_shared_file_edit_reaches_through_the_use_cache(project):
     """measurements.toml and system.py feed geometry without touching the part
     file's mtime, so the cache stamp has to cover them or an assembly keeps
@@ -184,8 +171,8 @@ def test_a_shared_file_edit_reaches_through_the_use_cache(project):
     assert after != before  # the old entry was evicted, not joined
 
 
-def test_an_assembly_glb_keeps_its_movers_as_named_nodes(project):
-    """The node names are the viewer's contract for posing a joint client-side."""
+def test_an_assembly_glb_keeps_each_piece_as_its_own_nodes(project):
+    """The viewer opens a clicked piece and pulls pieces apart by these names."""
     import io
 
     import trimesh
@@ -195,8 +182,8 @@ def test_an_assembly_glb_keeps_its_movers_as_named_nodes(project):
     glb = builder.to_glb(shape)
     scene = trimesh.load(io.BytesIO(glb), file_type="glb")
     names = set(scene.geometry)
-    assert "joint0" in names
-    assert "fixed" in names
+    # Neither solid came from use(), so each is a piece with no part to open.
+    assert names == {"part@@0", "part@@1"}
     # A plain part stays one anonymous blob; nothing downstream should start
     # depending on node names existing for everything.
     write(project, "plate", PLATE)
@@ -244,25 +231,6 @@ def test_a_stop_that_turns_true_interrupts_the_sweep_between_poses(project):
     assert [f.rule for f in checks.run(shape, stop=lambda: False)] == ["motion"] * 2
 
 
-def test_a_float_parameter_builds_geometry_inside_an_assembly(project):
-    """The runtime wraps float arguments so a hinge can name its slider, and the
-    wrapped value has to survive being copied into geometry. `Box(width, ...)` copies
-    it, and the bare constructor call that a copy makes used to crash the build."""
-    path = write(project, "tray", '''from nurb import *
-
-
-@assembly
-def tray(width=40.0, open_deg=0.0):
-    base = Box(width, 30, 2)
-    lid = hinge(Pos(0, 0, 3) * Box(width, 30, 2), Axis((0, -15, 2), (1, 0, 0)),
-                through=(0, 90), at=open_deg, name="lid")
-    return base, lid
-''')
-    shape, _, _ = builder.build(path)
-    assert round(shape.bounding_box().size.X, 3) == 40
-    assert shape._nurb_scene.hinges[0].param == "open_deg"
-
-
 THREADED_ASM = '''from nurb import *
 
 
@@ -291,6 +259,24 @@ def test_an_assembly_prints_as_its_parts_laid_flat_and_apart(project):
     assert boxes[0].max.X < boxes[1].min.X or boxes[1].max.X < boxes[0].min.X
 
 
+def test_an_assembly_prints_only_the_parts_it_returns(project):
+    # A sibling placed as context and a copy built only to read its size are not the
+    # assembly's parts, so neither reaches the plate.
+    write(project, "hook", "from nurb import *\n\n@part\ndef hook(w=10.0):\n    return Box(w, 10, 10)\n")
+    write(project, "wall", "from nurb import *\n\n@part\ndef wall(w=50.0):\n    return Box(w, 5, 40)\n")
+    rig = write(
+        project,
+        "rig",
+        "from nurb import *\n\n@assembly\ndef rig(gap=1.0):\n"
+        "    w = obstacle(use(\"wall\"))\n"
+        "    probe = use(\"hook\", w=99.0)  # read for its size, never placed\n"
+        "    h = Pos(0, 5 + gap, 0) * use(\"hook\")\n"
+        "    return w, h\n",
+    )
+    shape, _, _ = builder.build(rig)
+    assert [s.label for s in builder.print_set(shape)] == ["hook"]
+
+
 def test_a_part_prints_as_itself(project):
     shape, _, _ = builder.build(write(project, "plate", PLATE))
     assert builder.print_set(shape) == [shape]
@@ -301,6 +287,27 @@ def test_a_print_set_wraps_onto_a_new_row_at_the_bed_edge(project):
     shape, _, _ = builder.build(write(project, "pair", THREADED_ASM))
     a, b = (s.bounding_box() for s in builder.print_set(shape, bed=(25, 25, 25)))
     assert a.max.Y < b.min.Y  # 10 + 5 gap + 20 is past 25, so the second starts a row
+
+
+def test_a_print_set_deeper_than_the_bed_counts_what_hangs_off(project):
+    write(project, "plate", PLATE)
+    shape, _, _ = builder.build(write(project, "pair", THREADED_ASM))
+    # Two rows of 10, 5 apart: 25 deep, so they fit 25 exactly and the second hangs off 20.
+    assert builder.off_plate(builder.print_set(shape, bed=(25, 25, 25)), (25, 25, 25)) == 0
+    assert builder.off_plate(builder.print_set(shape, bed=(25, 20, 25)), (25, 20, 25)) == 1
+
+
+@pytest.mark.parametrize("fmt", ["3mf", "stl"])
+def test_a_bare_export_says_when_parts_hang_off_the_plate(project, fmt):
+    from nurb import engine_run
+
+    write(project, "plate", PLATE)
+    write(project, "pair", THREADED_ASM)
+    (project / "printer.toml").write_text("bed = [25, 20, 25]\n")
+    note = engine_run._export_in_process(project, "pair", fmt)["note"]
+    assert "2 parts laid out to print, 1 is past the edge of the 25 x 20mm plate, so it needs a second plate" in note
+    (project / "printer.toml").write_text("bed = [25, 25, 25]\n")
+    assert "past the edge" not in engine_run._export_in_process(project, "pair", fmt)["note"]
 
 
 def test_a_print_set_3mf_keeps_one_named_object_per_part(project, tmp_path):
@@ -348,6 +355,31 @@ def stand(lift=0.0):
 '''
 
 
+def test_an_assembly_glb_names_only_the_parts_use_placed(project):
+    """A label set by hand names no part, so a click on that piece opens nothing."""
+    import io
+
+    import trimesh
+
+    write(project, "plate", PLATE)
+    path = write(
+        project,
+        "shelf",
+        '''from nurb import *
+
+
+@assembly
+def shelf():
+    stand = Pos(0, 0, 10) * Box(10, 10, 10)
+    stand.label = "stand"
+    return Pos(0, 40, 0) * use("plate"), stand
+''',
+    )
+    shape, _, _ = builder.build(path)
+    scene = trimesh.load(io.BytesIO(builder.to_glb(shape)), file_type="glb")
+    assert set(scene.geometry) == {"part@plate@0", "part@@1"}
+
+
 def test_an_assembly_glb_keeps_the_colors_of_the_parts_it_moved(project):
     """A placed part is the same part somewhere else, so it shows in its own colors."""
     import io
@@ -360,9 +392,9 @@ def test_an_assembly_glb_keeps_the_colors_of_the_parts_it_moved(project):
     shape, _, _ = builder.build(path)
     scene = trimesh.load(io.BytesIO(builder.to_glb(shape)), file_type="glb")
     names = set(scene.geometry)
-    assert {"fixed", "color-d8c8a0-0", "color-222222-0"} <= names
+    assert names == {"color-d8c8a0-0@drive@0", "color-222222-0@drive@0", "part@plate@1"}
     # The colored bodies sit where the moved part sits, not where it was modelled.
-    knob = scene.geometry["color-222222-0"].bounds
+    knob = scene.geometry["color-222222-0@drive@0"].bounds
     assert knob[0][2] == pytest.approx(12.0, abs=0.01)
     assert knob[1][2] == pytest.approx(14.0, abs=0.01)
     assert (knob[0][:2] + knob[1][:2]) / 2 == pytest.approx((5.0, 0.0), abs=0.01)

@@ -1,4 +1,5 @@
 import type { BuildEvent, BuildStats, Finding, Measurement, Param, Spec, ToolStep } from "../src/types"
+import type { AskedSize } from "../src/SizeCard"
 import type { PartCardPart } from "../src/PartCard"
 import flaggedFindingsJson from "./flagged.findings.json"
 
@@ -67,6 +68,11 @@ export const measurementChanged: Measurement = {
   previous_value_mm: 180,
   stale_parts: ["bracket", "end_cap"],
 }
+
+export const sizesAsked: AskedSize[] = [
+  { id: "a", name: "rail_width", measure: "", why: "", unit: "mm", guess_mm: 25, state: "measured", value_mm: 31.75, told: false },
+  { id: "b", name: "lip_height", measure: "From the shelf up to the top of the lip.", why: "The hook has to clear it.", unit: "mm", guess_mm: 8, state: "open", value_mm: null, told: false },
+]
 
 const AGO = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString()
 

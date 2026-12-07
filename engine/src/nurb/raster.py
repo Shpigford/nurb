@@ -11,15 +11,18 @@ passes, look at the part from the opposed corner, from above and from
 underneath, because a slot cut through the face that presses on the desk passes
 every check and holds nothing.
 
-No GPU, no window, and no imaging library: triangles are projected with numpy
-and rasterized into a z-buffer (one tile of pixels per triangle), the strokes
-are depth-tested against it, the result is downsampled 2x for anti-aliasing, and
-the PNG is built here out of zlib and struct. Nothing in this module imports
+No GPU, no window, and no imaging library: a mesh too big to draw is first
+coarsened to the pixel, triangles are projected with numpy and rasterized into
+a z-buffer (one tile of pixels per triangle, the small ones in batches), the
+strokes are depth-tested against it, the result is downsampled 2x for
+anti-aliasing, and the PNG is built here out of zlib and struct. Nothing in this module imports
 `nurb`, because importing the package pulls in OCCT and costs four seconds that
 a thumbnail should not pay.
 """
 
+import concurrent.futures
 import io
+import os
 import struct
 import zlib
 
@@ -73,6 +76,10 @@ LABEL = (0x4B, 0x55, 0x66)
 PAPER = (0xFF, 0xFF, 0xFF)
 
 MAX_FACES = 400_000
+# Tile sizes, in supersampled pixels, that triangles are drawn in batches of rather than
+# one per pass of a Python loop. A big part is mostly triangles a few pixels across,
+# and the loop's own overhead was most of the time its picture took.
+BATCHED = (4, 8, 16, 32)
 
 
 class Unrenderable(ValueError):
@@ -124,6 +131,42 @@ def composite(glb_bytes, tile=TILE, cut=None):
         _text(canvas[y : y + strip, x : x + tw], name.upper(), 4, 2)
         canvas[y + strip : y + strip + th, x : x + tw] = picture
     return encode_png(canvas)
+
+
+def turntable(glb_bytes, frames=36, width=480, height=360, ground=PAPER):
+    """The part turning once about its print axis, as (h, w, 3) RGB frames on `ground`.
+
+    The camera walks round the part at the iso view's height, starting at the iso view,
+    rather than the part turning under it, so every face keeps its tone and the shadow
+    stays put under it. The framing is the part's bounding cylinder rather than each
+    frame's own box, which would breathe in and out as a long part turned.
+    """
+    mesh, _ = _split(glb_bytes)
+    verts = np.asarray(mesh.vertices, dtype=np.float64)
+    lo, hi = verts.min(axis=0), verts.max(axis=0)
+    middle = (lo[:2] + hi[:2]) / 2
+    radius = max(float(np.linalg.norm(verts[:, :2] - middle, axis=1).max()), 1e-9)
+    t = np.linspace(0.0, 2 * np.pi, 64, endpoint=False)
+    ring = np.stack([middle[0] + radius * np.cos(t), middle[1] + radius * np.sin(t)], axis=1)
+    bounds = np.vstack([np.column_stack([ring, np.full(64, z)]) for z in (lo[2], hi[2])])
+    if len(mesh.faces) > MAX_FACES:
+        # Once for the whole turn: coarsened per frame, a big mesh would change its
+        # detail as it turned, and pay for it every frame.
+        mesh, _ = _within_budget(mesh, None, VIEW, width * SUPERSAMPLE, height * SUPERSAMPLE, framed=bounds)
+    start = np.arctan2(VIEW[1], VIEW[0])
+    across, rise = np.linalg.norm(VIEW[:2]), VIEW[2]
+    # Computed once here rather than raced for by every frame.
+    mesh.face_normals, mesh.face_adjacency_edges, mesh.face_adjacency_angles
+
+    def draw(i):
+        a = start + 2 * np.pi * i / frames
+        view = np.array([across * np.cos(a), across * np.sin(a), rise])
+        return _flatten(_frame(mesh, None, None, width, height, view, bounds=bounds), ground)
+
+    # Threads, because nearly all of a frame is numpy on whole images, which lets go of
+    # the GIL: a turn draws in a fraction of the time one frame after another takes.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
+        return list(pool.map(draw, range(frames)))
 
 
 def _check_names(names):
@@ -203,12 +246,11 @@ def _camera(verts, view, width, height):
     return project, scale
 
 
-def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW):
-    if len(mesh.faces) + (len(ghost.faces) if ghost is not None else 0) > MAX_FACES:
-        raise Unrenderable(f"too many triangles to draw ({len(mesh.faces)})")
-
+def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=None):
     ss = SUPERSAMPLE
     w, h = width * ss, height * ss
+    if _face_count(mesh, ghost) > MAX_FACES:
+        mesh, ghost = _within_budget(mesh, ghost, view, w, h)
     verts = np.asarray(mesh.vertices, dtype=np.float64)
     faces = np.asarray(mesh.faces, dtype=np.int64)
     normals = np.asarray(mesh.face_normals, dtype=np.float64)
@@ -216,6 +258,8 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW):
     view = view / np.linalg.norm(view)
     lo, hi = verts.min(axis=0), verts.max(axis=0)
     framed = verts if ghost is None else np.vstack([verts, np.asarray(ghost.vertices, dtype=np.float64)])
+    if bounds is not None:  # a frame of a sequence, framed the same as the rest of it
+        framed = bounds
     center = (framed.min(axis=0) + framed.max(axis=0)) / 2
     project, scale = _camera(framed, view, w, h)
 
@@ -224,12 +268,12 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW):
     paint = mesh.metadata.get("paint")
     # A section view re-cuts the faces, and paint for the uncut mesh describes none of them.
     colors = _colors(normals, paint if paint is not None and len(paint) == len(faces) else None)
-    strokes = _stroked_edges(mesh, faces, normals, visible)
+    strokes = _stroked_edges(mesh, visible)
 
     depth_px, face_px = _rasterize(pts, depth, faces, visible, w, h)
     color = np.zeros((h, w, 4), dtype=np.uint8)
     painted = face_px >= 0
-    color[painted, :3] = np.array(colors, dtype=np.uint8)[face_px[painted]]
+    color[painted, :3] = colors[face_px[painted]]
     color[painted, 3] = 255
     if cap_normal is not None:
         depth_px, painted = _cap(color, pts, depth, faces, visible, depth_px, painted, cap_normal)
@@ -263,6 +307,60 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW):
     return _halve(image) if ss > 1 else image
 
 
+def _face_count(mesh, ghost):
+    return len(mesh.faces) + (len(ghost.faces) if ghost is not None else 0)
+
+
+def _within_budget(mesh, ghost, view, w, h, framed=None):
+    """(mesh, ghost) coarsened until together they fit under MAX_FACES.
+
+    A whole machine as one assembly runs to millions of triangles, nearly all of
+    them smaller than a pixel of the picture, and drawing each one costs a pass
+    of the rasterizer's loop. Merging every vertex inside a one-pixel cell drops
+    the triangles the picture could not show anyway, so a big part gets drawn
+    rather than refused. The cell grows until the budget holds, which it always
+    does eventually, because a cell the size of the part leaves nothing.
+
+    The part is what the picture is for, so it is coarsened only as far as it
+    needs on its own, and the scenery takes whatever budget is left, or is left
+    out when it cannot fit.
+    """
+    if framed is None:
+        framed = np.asarray(mesh.vertices) if ghost is None else np.vstack([mesh.vertices, ghost.vertices])
+    _, scale = _camera(framed, view, w, h)
+    cell = 1.0 / scale
+    while len(mesh.faces) > MAX_FACES:
+        mesh = _coarsened(mesh, cell)
+        cell *= 2
+    if not len(mesh.faces):
+        raise Unrenderable("no geometry to draw")
+    cell = 1.0 / scale
+    while ghost is not None and _face_count(mesh, ghost) > MAX_FACES:
+        ghost = _coarsened(ghost, cell)
+        ghost = ghost if len(ghost.faces) else None
+        cell *= 2
+    return mesh, ghost
+
+
+def _coarsened(mesh, cell):
+    """The mesh with all the vertices in each `cell`-sized cube merged at their mean, and
+    the triangles that collapsed to a line or a point dropped. Paint follows its faces."""
+    verts = np.asarray(mesh.vertices, dtype=np.float64)
+    keys = np.floor((verts - verts.min(axis=0)) / cell).astype(np.int64)
+    span = keys.max(axis=0) + 1
+    _, cluster = np.unique((keys[:, 0] * span[1] + keys[:, 1]) * span[2] + keys[:, 2], return_inverse=True)
+    cluster = cluster.reshape(-1)
+    count = np.bincount(cluster)
+    merged = np.stack([np.bincount(cluster, weights=verts[:, i]) for i in range(3)], axis=1) / count[:, None]
+    faces = cluster[np.asarray(mesh.faces)]
+    keep = (faces[:, 0] != faces[:, 1]) & (faces[:, 1] != faces[:, 2]) & (faces[:, 2] != faces[:, 0])
+    out = trimesh.Trimesh(merged, faces[keep], process=False)
+    paint = mesh.metadata.get("paint")
+    if paint is not None and len(paint) == len(mesh.faces):
+        out.metadata["paint"] = paint[keep]
+    return out
+
+
 def _cap(color, pts, depth, faces, visible, depth_px, painted, cap_normal):
     """Close an uncapped cut by painting its back faces the tone the cap would take.
 
@@ -273,7 +371,7 @@ def _cap(color, pts, depth, faces, visible, depth_px, painted, cap_normal):
     fill = (back_face >= 0) & ~painted
     if not fill.any():
         return depth_px, painted
-    color[fill, :3] = np.array(_colors(np.asarray([cap_normal], dtype=np.float64))[0], dtype=np.uint8)
+    color[fill, :3] = _colors(np.asarray([cap_normal], dtype=np.float64))[0]
     color[fill, 3] = 255
     depth_px = np.where(fill, back_depth, depth_px)
     return depth_px, painted | fill
@@ -359,7 +457,7 @@ def _ghost_over(color, ghost, project, view, part_depth, stroke_width, scale):
     painted = face_px >= 0
     if not painted.any():
         return color
-    strokes = _stroked_edges(ghost, faces, normals, visible)
+    strokes = _stroked_edges(ghost, visible)
     edge = _stroke_mask(pts, depth, strokes, depth_px, stroke_width, scale) & painted
     nearer = depth_px > part_depth
     alpha = np.where(nearer, GHOST_ALPHA, GHOST_BEHIND)
@@ -381,13 +479,22 @@ def _ghost_over(color, ghost, project, view, part_depth, stroke_width, scale):
 def _rasterize(pts, depth, faces, visible, w, h):
     """Per pixel: depth towards the eye (-inf where nothing paints) and the face index (-1).
 
-    A z-buffer, one triangle at a time. Sorting whole triangles back to front
+    A z-buffer: big triangles one at a time, small ones in batches by size, to the
+    same pixels either way. Sorting whole triangles back to front
     paints a far wall's long sliver over a near top face whenever their
     centroids disagree with their pixels, and a pocket floor is exactly that.
     """
     zbuf = np.full((h, w), -np.inf, dtype=np.float64)
     fbuf = np.full((h, w), -1, dtype=np.int64)
-    for fi in np.nonzero(visible)[0]:
+    shown = np.nonzero(visible)[0]
+    xs, ys = pts[faces[shown], 0], pts[faces[shown], 1]
+    left = np.maximum(np.floor(xs.min(axis=1)).astype(np.int64), 0)
+    right = np.minimum(np.ceil(xs.max(axis=1)).astype(np.int64), w - 1)
+    top = np.maximum(np.floor(ys.min(axis=1)).astype(np.int64), 0)
+    bottom = np.minimum(np.ceil(ys.max(axis=1)).astype(np.int64), h - 1)
+    tile = np.maximum(right - left, bottom - top) + 1
+    small = (left <= right) & (top <= bottom) & (tile <= BATCHED[-1])
+    for fi in shown[~small]:
         tri = faces[fi]
         x, y = pts[tri, 0], pts[tri, 1]
         z = depth[tri]
@@ -410,29 +517,82 @@ def _rasterize(pts, depth, faces, visible, w, h):
         nearer = inside & (gz > ztile)
         ztile[nearer] = gz[nearer]
         fbuf[y0 : y1 + 1, x0 : x1 + 1][nearer] = fi
+    done = ~small
+    for size in BATCHED:
+        batch = ~done & (tile <= size)
+        if not batch.any():
+            continue
+        done |= batch
+        # A chunk at a time, so a million small triangles never holds more than a few
+        # million samples at once.
+        rows, chunk = np.nonzero(batch)[0], (1 << 20) // (size * size)
+        for at in range(0, len(rows), chunk):
+            pick = rows[at : at + chunk]
+            _rasterize_batch(pts, depth, faces, shown[pick], left[pick], top[pick], right[pick], bottom[pick], size, zbuf, fbuf)
     return zbuf, fbuf
 
 
-def _stroke_mask(pts, depth, strokes, zbuf, width, scale):
+def _rasterize_batch(pts, depth, faces, fis, x0, y0, x1, y1, size, zbuf, fbuf):
+    """Draw many triangles that each fit a `size`-pixel tile into the z-buffer at once.
+
+    The same arithmetic as the loop in `_rasterize`, per triangle, on every pixel of
+    its tile. Where two triangles cover a pixel the nearer one wins, and on an exact
+    tie the lower face index, which is what drawing them one at a time in order does.
+    """
+    w = zbuf.shape[1]
+    tri = faces[fis]
+    x, y, z = pts[tri, 0][:, :, None, None], pts[tri, 1][:, :, None, None], depth[tri][:, :, None, None]
+    step = np.arange(size)
+    gx = (x0[:, None, None] + step[None, None, :]) + 0.5
+    gy = (y0[:, None, None] + step[None, :, None]) + 0.5
+    w0 = (x[:, 1] - x[:, 0]) * (gy - y[:, 0]) - (y[:, 1] - y[:, 0]) * (gx - x[:, 0])
+    w1 = (x[:, 2] - x[:, 1]) * (gy - y[:, 1]) - (y[:, 2] - y[:, 1]) * (gx - x[:, 1])
+    w2 = (x[:, 0] - x[:, 2]) * (gy - y[:, 2]) - (y[:, 0] - y[:, 2]) * (gx - x[:, 2])
+    area = w0 + w1 + w2
+    corner = area[:, 0, 0][:, None, None]
+    ahead = (w0 >= 0) & (w1 >= 0) & (w2 >= 0)
+    behind = (w0 <= 0) & (w1 <= 0) & (w2 <= 0)
+    inside = np.where(corner > 0, ahead, behind) & (np.abs(corner) >= 1e-9)
+    inside &= (step[None, None, :] <= (x1 - x0)[:, None, None]) & (step[None, :, None] <= (y1 - y0)[:, None, None])
+    which, row, col = np.nonzero(inside)
+    if not len(which):
+        return
+    gz = ((w1 * z[:, 0] + w2 * z[:, 1] + w0 * z[:, 2]) / area)[inside]
+    pixel = (y0[which] + row) * w + (x0[which] + col)
+    face = fis[which]
+    # Per pixel, the nearest sample and then the lowest face: sorted, the first of each run.
+    order = np.lexsort((face, -gz, pixel))
+    pixel, gz, face = pixel[order], gz[order], face[order]
+    first = np.ones(len(pixel), dtype=bool)
+    first[1:] = pixel[1:] != pixel[:-1]
+    pixel, gz, face = pixel[first], gz[first], face[first]
+    zflat, fflat = zbuf.reshape(-1), fbuf.reshape(-1)
+    wins = (gz > zflat[pixel]) | ((gz == zflat[pixel]) & (face < fflat[pixel]))
+    zflat[pixel[wins]] = gz[wins]
+    fflat[pixel[wins]] = face[wins]
+
+
+def _stroke_mask(pts, depth, edges, zbuf, width, scale):
     """Boolean (h, w) of the edge stroke: crease and silhouette samples the z-buffer has in front."""
     h, w = zbuf.shape
     mask = np.zeros((h, w), dtype=bool)
-    edges = {tuple(sorted(e)) for lst in strokes.values() for e in lst}
-    if not edges:
+    if not len(edges):
         return mask
     slack = 3.0 / scale
-    xs, ys = [], []
-    for a, b in edges:
-        pa, pb = pts[a], pts[b]
-        n = max(2, int(np.ceil(np.hypot(*(pb - pa)))) + 1)
-        t = np.linspace(0.0, 1.0, n)
-        ix = np.clip((pa[0] + (pb[0] - pa[0]) * t).astype(np.int64), 0, w - 1)
-        iy = np.clip((pa[1] + (pb[1] - pa[1]) * t).astype(np.int64), 0, h - 1)
-        z = depth[a] + (depth[b] - depth[a]) * t
-        keep = z >= zbuf[iy, ix] - slack
-        xs.append(ix[keep])
-        ys.append(iy[keep])
-    xs, ys = np.concatenate(xs), np.concatenate(ys)
+    a, b = edges[:, 0], edges[:, 1]
+    pa, pb = pts[a], pts[b]
+    # Every edge sampled about once a pixel along its length, all edges in one array.
+    n = np.maximum(2, np.ceil(np.hypot(*(pb - pa).T)).astype(np.int64) + 1)
+    edge = np.repeat(np.arange(len(edges)), n)
+    i = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
+    # np.linspace's own arithmetic, so a sample lands on the same pixel the per-edge version put it on.
+    t = i * (1.0 / (n[edge] - 1))
+    t[i == n[edge] - 1] = 1.0
+    ix = np.clip((pa[edge, 0] + (pb[edge, 0] - pa[edge, 0]) * t).astype(np.int64), 0, w - 1)
+    iy = np.clip((pa[edge, 1] + (pb[edge, 1] - pa[edge, 1]) * t).astype(np.int64), 0, h - 1)
+    z = depth[a][edge] + (depth[b][edge] - depth[a][edge]) * t
+    keep = z >= zbuf[iy, ix] - slack
+    xs, ys = ix[keep], iy[keep]
     r = int(np.ceil(width / 2))
     for dx in range(-r, r + 1):
         for dy in range(-r, r + 1):
@@ -481,6 +641,7 @@ def _split(glb_bytes):
 
 def _paint_of(node):
     """A node's paint as an RGB row: the part's own tones, the text's, or a color."""
+    node = node.split("@")[0]  # an assembly's piece names its part after the paint
     if node == "text":
         return np.array([TEXT, TEXT, TEXT])
     if node.startswith("color-"):
@@ -505,18 +666,14 @@ def _colors(normals, paint=None):
         out[text] = np.array(TEXT_TONES, dtype=np.float64)[tones[text]]
         own = paint[:, 0] >= 0
         out[own] = paint[own] * np.array(SHADES)[tones[own]][:, None]
-    return [tuple(int(c) for c in row) for row in np.clip(np.round(out), 0, 255)]
+    return np.clip(np.round(out), 0, 255).astype(np.uint8)
 
 
-def _stroked_edges(mesh, faces, normals, visible):
-    """face index -> [(va, vb), ...] of the edges to stroke when that face paints.
-
-    A crease sharper than EDGE_ANGLE_DEG between two visible faces, or a
-    silhouette (one face towards the eye, the other away).
-    """
-    strokes = {}
+def _stroked_edges(mesh, visible):
+    """(k, 2) vertex pairs of the edges to stroke: a crease sharper than EDGE_ANGLE_DEG
+    between two visible faces, or a silhouette (one face towards the eye, the other away)."""
     if not len(mesh.face_adjacency):
-        return strokes
+        return np.zeros((0, 2), dtype=np.int64)
     pairs = np.asarray(mesh.face_adjacency)
     edges = np.asarray(mesh.face_adjacency_edges)
     angles = np.degrees(np.asarray(mesh.face_adjacency_angles))
@@ -524,13 +681,7 @@ def _stroked_edges(mesh, faces, normals, visible):
     b_vis = visible[pairs[:, 1]]
     sharp = (angles > EDGE_ANGLE_DEG) & a_vis & b_vis
     silhouette = a_vis != b_vis
-    for (fa, fb), (va, vb), keep in zip(pairs, edges, sharp | silhouette):
-        if not keep:
-            continue
-        for f in (int(fa), int(fb)):
-            if visible[f]:
-                strokes.setdefault(f, []).append((int(va), int(vb)))
-    return strokes
+    return np.unique(np.sort(edges[sharp | silhouette], axis=1), axis=0)
 
 
 # A 5x7 uppercase font, drawn by hand for this file: the only text a picture

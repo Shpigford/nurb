@@ -9,7 +9,7 @@ import type { ReactNode, SVGProps } from "react"
 // 11810 download · 11809 expand · 12597 eye · 61037 link · 2020 chevron-up
 // 1903 minus · 11742 arrow-up · 61842 media-stop (glyph) · 62372 loader
 // 11984 chat-bubble · 12594 dots · 1897 trash · 12065 ruler · 12602 gear
-// 12383 user · 60577 rect-logout · 1942 box · 12591 copy · 1976 folder · 2012 tag · 1955 pointer · 11854 upload-3 (share).
+// 12383 user · 60577 rect-logout · 1942 box · 12591 copy · 1976 folder · 2012 tag · 1955 pointer · 11854 upload-3 (share) · 1975 file.
 
 export type IconName =
   | "chevron-left"
@@ -44,6 +44,7 @@ export type IconName =
   | "tag"
   | "pointer"
   | "share"
+  | "file"
 
 const PATHS: Record<IconName, ReactNode> = {
   share: (
@@ -235,6 +236,13 @@ const PATHS: Record<IconName, ReactNode> = {
     <>
       <circle cx="4" cy="4" r="1" fill="currentColor" stroke="none" />
       <path d="m1.25,2.25v3.086c0,.265.105.52.293.707l4.105,4.105c.781.781,2.047.781,2.828,0l1.672-1.672c.781-.781.781-2.047,0-2.828L6.043,1.543c-.188-.188-.442-.293-.707-.293h-3.086c-.552,0-1,.448-1,1Z" />
+    </>
+  ),
+  file: (
+    <>
+      <path d="m6.75,4.25h3.5c0-.321-.127-.627-.353-.853l-2.295-2.295c-.226-.226-.532-.353-.851-.353v3.5Z" fill="currentColor" stroke="none" />
+      <polyline points="6.75 .75 6.75 4.25 10.25 4.25" />
+      <path d="m7.603,1.103l2.294,2.294c.226.226.353.532.353.852v5.001c0,1.105-.895,2-2,2H3.75c-1.105,0-2-.895-2-2V2.75C1.75,1.645,2.645.75,3.75.75h3.001c.32,0,.626.127.852.353Z" />
     </>
   ),
   pointer: (

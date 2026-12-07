@@ -79,7 +79,72 @@ def test_get_project_reports_its_top_level_printer_profile(conn):
 
     body = payload(call(conn, "get_project", {"project_id": project_id}))
 
-    assert body["printer"] == "prusa_mk4s"
+    assert body["printer"] == {"profile": "prusa_mk4s", "material": "pla", "nozzle": "0.4", "process": None, "filament": None}
+
+
+def test_set_printer_keeps_what_it_was_not_sent(conn):
+    project_id = db.create_project(conn, "printer project", 'profile = "prusa_mk4s"\nmaterial = "asa"\n')
+
+    body = payload(call(conn, "set_printer", {"project_id": project_id, "nozzle": "0.6"}))
+    assert body["printer"] == {"profile": "prusa_mk4s", "material": "asa", "nozzle": "0.6", "process": None, "filament": None}
+
+    body = payload(call(conn, "set_printer", {"project_id": project_id, "profile": "bambu_p1s"}))
+    assert body["printer"] == {"profile": "bambu_p1s", "material": "asa", "nozzle": "0.6", "process": None, "filament": None}
+    assert "material" in message(call(conn, "set_printer", {"project_id": project_id, "material": "wood"}))
+
+
+def test_set_printer_keeps_the_rest_of_an_imported_printer_toml(conn):
+    project_id = db.create_project(conn, "imported", 'profile = "prusa_mk4s"\nbed = [200.0, 200.0, 200.0]\n\n[part.lid]\nmin_wall = 1.2\n')
+
+    call(conn, "set_printer", {"project_id": project_id, "nozzle": "0.6"})
+    import tomllib
+
+    saved = tomllib.loads(db.get_project(conn, project_id)["printer_toml"])
+    assert saved["nozzle"] == "0.6" and saved["profile"] == "prusa_mk4s"
+    assert saved["bed"] == [200.0, 200.0, 200.0] and saved["part"]["lid"]["min_wall"] == 1.2
+
+
+def test_a_saved_preset_lets_go_when_what_it_was_for_changes(conn):
+    project_id = db.create_project(conn, "presets", 'profile = "bambu_p1s"\n')
+    body = payload(call(conn, "set_printer", {"project_id": project_id, "process": "Strong", "filament": "My PETG"}))
+    assert (body["printer"]["process"], body["printer"]["filament"]) == ("Strong", "My PETG")
+    # A new spool lets go of the filament preset and keeps the print preset.
+    body = payload(call(conn, "set_printer", {"project_id": project_id, "material": "asa"}))
+    assert (body["printer"]["process"], body["printer"]["filament"]) == ("Strong", None)
+    # A new nozzle lets go of both, and an empty name goes back to the standard pick.
+    body = payload(call(conn, "set_printer", {"project_id": project_id, "nozzle": "0.6"}))
+    assert body["printer"]["process"] is None
+    body = payload(call(conn, "set_printer", {"project_id": project_id, "process": "Strong"}))
+    body = payload(call(conn, "set_printer", {"project_id": project_id, "process": ""}))
+    assert body["printer"]["process"] is None
+
+
+def test_a_preset_name_is_written_as_toml_reads_it(conn):
+    import tomllib
+
+    project_id = db.create_project(conn, "names", '[part.lid]\nmin_wall = 1.2\n')
+    call(conn, "set_printer", {"project_id": project_id, "process": 'Fast 🚀 "v2"'})
+    saved = tomllib.loads(db.get_project(conn, project_id)["printer_toml"])
+    assert saved["process"] == 'Fast 🚀 "v2"' and saved["part"]["lid"]["min_wall"] == 1.2
+
+
+def test_the_material_shown_falls_back_to_the_machines_config(conn):
+    from nurb import checks
+
+    checks.global_file().parent.mkdir(parents=True, exist_ok=True)
+    checks.global_file().write_text('material = "ABS"\n')
+    project_id = db.create_project(conn, "home material", 'profile = "bambu_p1s"\n')
+    body = payload(call(conn, "get_project", {"project_id": project_id}))
+    assert body["printer"]["material"] == "abs"
+
+
+def test_set_printer_checks_only_what_it_changes(conn):
+    # An imported folder can name a nozzle the list does not offer; a change of
+    # machine keeps it rather than refusing.
+    project_id = db.create_project(conn, "odd nozzle", 'profile = "prusa_mk4s"\nnozzle = "0.25"\n')
+
+    body = payload(call(conn, "set_printer", {"project_id": project_id, "profile": "bambu_p1s", "material": "petg"}))
+    assert body["printer"] == {"profile": "bambu_p1s", "material": "petg", "nozzle": "0.25", "process": None, "filament": None}
 
 
 def test_a_bad_enum_names_its_path(conn):
@@ -119,8 +184,8 @@ def test_a_part_that_raises_is_a_result_not_a_tool_failure(conn):
 
 def test_the_first_write_names_the_part_the_person_started(conn):
     project_id = new_project(conn)
-    draft_id, _ = db.create_draft_part(conn, project_id, "a cube for the desk")
-    db.add_message(conn, project_id, "user", "a cube for the desk", {}, part="new_part")
+    draft_id, draft = db.create_draft_part(conn, project_id, "a cube for the desk")
+    db.add_message(conn, project_id, "user", "a cube for the desk", {}, part=draft)
     shown = payload(call(conn, "get_project", {"project_id": project_id}))["parts"]
     assert shown[0]["source"] is None and "write_part_source" in shown[0]["note"]
 
@@ -143,8 +208,8 @@ def test_the_first_write_names_the_part_the_person_started(conn):
 def test_in_a_folder_the_steps_before_the_first_write_join_the_new_part(conn):
     project_id = db.create_project(conn, "desk", folder=True)
     db.add_message(conn, project_id, "user", "about the whole desk", {})
-    db.create_draft_part(conn, project_id, "a cube")
-    db.add_message(conn, project_id, "user", "a cube", {}, part="new_part")
+    _, draft = db.create_draft_part(conn, project_id, "a cube")
+    db.add_message(conn, project_id, "user", "a cube", {}, part=draft)
     call(conn, "get_project", {"project_id": project_id})
     call(conn, "write_part_source", {"project_id": project_id, "part_name": "cube", "source": CUBE})
     rows = conn.execute("SELECT content, part FROM messages ORDER BY sequence_number").fetchall()
@@ -155,8 +220,8 @@ def test_in_a_folder_the_steps_before_the_first_write_join_the_new_part(conn):
 
 def test_the_placeholder_name_is_refused(conn):
     project_id = new_project(conn)
-    db.create_draft_part(conn, project_id, "a cube")
-    said = message(call(conn, "write_part_source", {"project_id": project_id, "part_name": "new_part", "source": CUBE}))
+    _, draft = db.create_draft_part(conn, project_id, "a cube")
+    said = message(call(conn, "write_part_source", {"project_id": project_id, "part_name": draft, "source": CUBE}))
     assert "placeholder" in said
 
 
@@ -909,6 +974,38 @@ def test_a_shared_file_change_builds_one_importer_now_and_queues_the_rest(conn):
     assert names[queued] == "bin_b"
 
 
+RACK = """from nurb import *
+
+
+@assembly
+def rack():
+    return use("bin_a"), Pos(40, 0, 0) * use("bin_b")
+"""
+
+
+def test_a_shared_file_change_rebuilds_an_assembly_that_places_its_importers(conn):
+    """The assembly imports nothing itself, but the parts it places do, so it must move with them."""
+    from nurb import engine_run
+
+    project_id = new_project(conn)
+    payload(call(conn, "write_shared_source", {"project_id": project_id, "name": "system", "source": "WALL = 2.0\n"}))
+    for name in ("bin_a", "bin_b"):
+        payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": name, "source": SHELF.format(name=name)}))
+    payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "rack", "source": RACK}))
+    while engine_run.take_rebuild():
+        pass
+    rack = next(row for row in db.parts_of(conn, project_id) if row["name"] == "rack")
+    assert json.loads(db.latest_run(conn, rack["id"])["stats"])["bbox"][2] == pytest.approx(2.0)
+
+    result = payload(
+        call(conn, "edit_shared_source", {"project_id": project_id, "name": "system", "old_string": "WALL = 2.0", "new_string": "WALL = 3.0"})
+    )
+    while (part_id := engine_run.take_rebuild()) is not None:
+        engine_run.run_build(conn, part_id)
+    assert json.loads(db.latest_run(conn, rack["id"])["stats"])["bbox"][2] == pytest.approx(3.0)
+    assert "rack" in result["importers"]
+
+
 def test_a_shared_file_refuses_bad_source_and_a_parts_name(conn):
     project_id = new_project(conn)
     payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "cube", "source": CUBE}))
@@ -971,3 +1068,24 @@ def test_a_tool_saying_a_part_s_old_name_is_told_the_new_one(conn):
     conn.execute("UPDATE part_revisions SET created_at = '2020-01-01T00:00:00+00:00'")
     payload(call(conn, "write_part_source", stale))
     assert sorted(row["name"] for row in db.parts_of(conn, project_id)) == ["block", "cube"]
+
+
+def test_one_part_of_a_set_prints_in_its_own_material(conn):
+    from nurb import checks, materialize
+
+    project_id = db.create_project(conn, "set", 'profile = "bambu_p1s"\nmaterial = "petg"\n', folder=True)
+    payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "cube", "source": CUBE}))
+
+    body = payload(call(conn, "set_printer", {"project_id": project_id, "part_name": "cube", "material": "asa"}))
+    assert body["part"] == {"name": "cube", "material": "asa"}
+    assert body["printer"]["material"] == "petg"  # the project keeps its own
+    part = payload(call(conn, "get_project", {"project_id": project_id}))["parts"][0]
+    assert part["material"] == "asa"
+    # The warp check reads the part's material, over the project's.
+    root = materialize.materialize(conn, project_id)
+    assert checks.from_card(root / "parts" / "cube.py").material == "asa"
+
+    payload(call(conn, "set_printer", {"project_id": project_id, "part_name": "cube", "material": None}))
+    assert "material" not in payload(call(conn, "get_project", {"project_id": project_id}))["parts"][0]
+    assert "one nozzle" in message(call(conn, "set_printer", {"project_id": project_id, "part_name": "cube", "nozzle": "0.6"}))
+    assert "no part called" in message(call(conn, "set_printer", {"project_id": project_id, "part_name": "nope", "material": "pla"}))

@@ -26,7 +26,7 @@ import {
   SphereGeometry,
   Vector3,
 } from "three"
-import type { Light, Material, Object3D, PerspectiveCamera, Plane } from "three"
+import type { Light, Material, Object3D, PerspectiveCamera, Plane, Raycaster } from "three"
 import { Frustum } from "three"
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js"
 import type { Severity } from "../types"
@@ -56,6 +56,12 @@ export const palette = {
   // Amber and violet are lit by the same key, so both are pre-darkened the same way.
   ghost: 0x835b2a,
   cap: 0x6d659c,
+  // Every other piece of a part cut to fit the bed: the accent's darker neighbour, so the
+  // cuts read without any piece looking like a second filament.
+  pieceAlt: 0x8f2a12,
+  // An edge polish left sharp: the one cool color on the stage, so it reads against the
+  // red part, the amber and red findings, and both stage grounds.
+  sharp: 0x4da3ff,
 } as const
 
 export type Palette = typeof palette
@@ -195,6 +201,8 @@ export function cameraSeesBox(camera: PerspectiveCamera, box: Box3): boolean {
 
 // A body the part gave its own color is a `color-<rrggbb>-<i>` node (builder.to_glb).
 const COLOR_NODE = /^color-([0-9a-f]{6})-/
+// A piece of a part cut to fit the bed is `piece-<i>-<tint>`, tint 0 or 1 by checkerboard.
+const PIECE_NODE = /^piece-\d+-1$/
 
 /** The color a node's name carries, or null for the part's own and the text's. */
 export function chosenColor(name: string): number | null {
@@ -240,7 +248,10 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
     if (geometry.attributes.color) material.vertexColors = true
     const mesh = new Mesh(geometry, material)
     for (const m of ([] as Material[]).concat(src.material)) m.dispose() // the GLB's own, never drawn
-    mesh.name = src.name || src.parent?.name || ""
+    // An assembly's piece names its part and its place after the paint: text@sign@2.
+    const [paint, piece, at] = (src.name || src.parent?.name || "").split("@")
+    mesh.name = paint
+    if (at !== undefined) mesh.userData.piece = { part: piece, index: Number(at) }
     if (mesh.name === "context") {
       // Obstacles are scenery: the machine a part mounts to, the wall behind it. Grey-blue,
       // never the accent, because only the part being made is the part.
@@ -250,13 +261,14 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
     } else {
       const own = chosenColor(mesh.name)
       if (mesh.name === "text") material.color.setHex(pal.text)
+      if (PIECE_NODE.test(mesh.name)) material.color.setHex(pal.pieceAlt)
       if (own !== null) material.color.setHex(own).multiplyScalar(CHOSEN_EXPOSURE)
       const outline = new LineSegments(
         new EdgesGeometry(geometry, EDGE_ANGLE),
         new LineBasicMaterial({
           color: own !== null ? edgeOf(own) : mesh.name === "text" ? pal.textEdge : pal.edge,
           transparent: true,
-          opacity: 0.35,
+          opacity: EDGE_OPACITY,
           clippingPlanes: [plane],
         })
       )
@@ -265,6 +277,117 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
     group.add(mesh)
   }
   return group
+}
+
+/** An assembly's pieces: the meshes whose node named a piece (see buildPartGroup). */
+const pieceMeshes = (group: Object3D): Mesh[] =>
+  group.children.filter((c) => (c as Mesh).isMesh && c.userData.piece) as Mesh[]
+
+/** How many pieces are on screen: none for a part, or for an assembly built before pieces had names. */
+export function pieceCount(group: Object3D): number {
+  return new Set(pieceMeshes(group).map((m) => m.userData.piece.index)).size
+}
+
+// Pulled apart, each piece lifts clear of what it overlaps below it, plus a gap that
+// grows with the assembly, so a peg rises off its token and a drawer out of its box. Across,
+// the pieces only need a little room. Nothing sinks, so the lowest piece stays on the bed.
+const GAP = 0.06
+const SPREAD = 0.25
+// Two footprints that only touch are side by side, not one over the other.
+const TOUCH = 1e-3
+
+interface Extent {
+  /** Along across-one, across-two and up: the piece's box in the part's own mm. */
+  lo: [number, number, number]
+  hi: [number, number, number]
+}
+
+/** Each piece's extent in a frame whose third axis is the part's up. */
+function extents(meshes: Mesh[], axes: Vector3[]): Map<number, Extent> {
+  const out = new Map<number, Extent>()
+  const corner = new Vector3()
+  for (const mesh of meshes) {
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
+    const { min, max } = mesh.geometry.boundingBox!
+    const index = mesh.userData.piece.index as number
+    const e = out.get(index) ?? { lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] }
+    for (let i = 0; i < 8; i++) {
+      corner.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z)
+      axes.forEach((axis, k) => {
+        const d = corner.dot(axis)
+        e.lo[k] = Math.min(e.lo[k], d)
+        e.hi[k] = Math.max(e.hi[k], d)
+      })
+    }
+    out.set(index, e)
+  }
+  return out
+}
+
+const overlaps = (a: Extent, b: Extent) =>
+  a.lo[0] < b.hi[0] - TOUCH && b.lo[0] < a.hi[0] - TOUCH && a.lo[1] < b.hi[1] - TOUCH && b.lo[1] < a.hi[1] - TOUCH
+const footprint = (e: Extent) => (e.hi[0] - e.lo[0]) * (e.hi[1] - e.lo[1])
+
+/** Each piece moved apart from the rest by `amount`, 0 to 1; 0 puts them back. */
+export function explodePieces(group: Object3D, amount: number, up: [number, number, number] = [0, 0, 1]): void {
+  const meshes = pieceMeshes(group)
+  const axis = new Vector3(...up).normalize()
+  const one = new Vector3().crossVectors(axis, Math.abs(axis.z) < 0.9 ? new Vector3(0, 0, 1) : new Vector3(1, 0, 0)).normalize()
+  const axes = [one, new Vector3().crossVectors(axis, one), axis]
+  const pieces = extents(meshes, axes)
+  const all = [...pieces.values()]
+  const lo = [0, 1, 2].map((k) => Math.min(...all.map((e) => e.lo[k])))
+  const hi = [0, 1, 2].map((k) => Math.max(...all.map((e) => e.hi[k])))
+  const gap = GAP * Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
+  // From the bottom up, and where two start level the bigger first: what is smaller sits
+  // in or on it, so it is the one that lifts.
+  const order = [...pieces].sort(
+    ([i, a], [j, b]) => a.lo[2] - b.lo[2] || footprint(b) - footprint(a) || i - j
+  )
+  const lift = new Map<number, number>()
+  for (const [index, piece] of order) {
+    let by = 0
+    for (const [below, rise] of lift) {
+      const under = pieces.get(below)!
+      if (overlaps(piece, under)) by = Math.max(by, under.hi[2] + rise + gap - piece.lo[2])
+    }
+    lift.set(index, by)
+  }
+  const middle = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2]
+  for (const mesh of meshes) {
+    const index = mesh.userData.piece.index as number
+    const piece = pieces.get(index)!
+    const across = [0, 1].map((k) => ((piece.lo[k] + piece.hi[k]) / 2 - middle[k]) * SPREAD)
+    mesh.position
+      .copy(axes[0])
+      .multiplyScalar(across[0])
+      .addScaledVector(axes[1], across[1])
+      .addScaledVector(axis, lift.get(index)!)
+      .multiplyScalar(amount)
+  }
+  group.updateMatrixWorld(true)
+}
+
+/** The part a ray first meets as a piece, or null over nothing, scenery, or a piece no part placed. */
+export function pieceUnder(group: Object3D, ray: Raycaster, plane: Plane, cutting: boolean): string | null {
+  const hit = ray
+    .intersectObjects(printed(group as Group), false)
+    .find((i) => !cutting || plane.distanceToPoint(i.point) >= 0)
+  return (hit?.object.userData.piece?.part as string | undefined) || null
+}
+
+// Lifted toward white, so the part's own color still says what it is, and outlined solid.
+const LIT = 0x555555
+const EDGE_OPACITY = 0.35
+const LIT_EDGE_OPACITY = 1
+
+/** Light every piece of `part`, the ones a change to it would change, and only those. */
+export function lightPiece(group: Object3D, part: string | null): void {
+  for (const mesh of pieceMeshes(group)) {
+    const on = !!part && mesh.userData.piece.part === part
+    ;(mesh.material as MeshStandardMaterial).emissive.setHex(on ? LIT : 0)
+    for (const edge of mesh.children) ((edge as LineSegments).material as LineBasicMaterial).opacity = on ? LIT_EDGE_OPACITY : EDGE_OPACITY
+  }
 }
 
 const printed = (group: Group) => group.children.filter((c) => (c as Mesh).isMesh && c.name !== "context" && c.name !== "target")
@@ -400,6 +523,69 @@ export function glowOutline(face: number[], plane: Plane, pal: Palette): LineSeg
   outline.renderOrder = 998
   geometry.dispose()
   return outline
+}
+
+/**
+ * An edge polish() could not chamfer: its path, solid where it can be seen and faint
+ * where the part hides it, and a dot at its midpoint, the point inspect reports.
+ * The hidden pass draws through the solid like a pin, so an edge on the far side is
+ * still on screen without passing for one on the near side.
+ */
+export function sharpEdgeMark(line: number[], at: [number, number, number], scale: number, plane: Plane, pal: Palette): Group {
+  const segments: number[] = []
+  for (let i = 0; i + 5 < line.length; i += 3) segments.push(...line.slice(i, i + 6))
+  const geometry = new BufferGeometry()
+  geometry.setAttribute("position", new BufferAttribute(new Float32Array(segments), 3))
+  const mark = new Group()
+  const seen = new LineSegments(geometry, new LineBasicMaterial({ color: pal.sharp, clippingPlanes: [plane] }))
+  const hidden = new LineSegments(
+    geometry,
+    new LineBasicMaterial({ color: pal.sharp, transparent: true, opacity: 0.35, depthTest: false, depthWrite: false, clippingPlanes: [plane] })
+  )
+  hidden.renderOrder = 997
+  const dot = new Mesh(new SphereGeometry(1, 12, 8), new MeshBasicMaterial({ color: pal.sharp, depthTest: false, depthWrite: false }))
+  dot.position.set(at[0], at[1], at[2])
+  dot.scale.setScalar(scale * 0.8)
+  dot.renderOrder = 999
+  mark.add(seen, hidden, dot)
+  return mark
+}
+
+/**
+ * A point-to-point ruler drawn in the part's own mm: endpoint dots, and a line
+ * between them once both spots are placed. Drawn through the solid like pins so
+ * measurements across walls or cavities stay legible from any angle.
+ */
+export function measureMark(
+  points: readonly [number, number, number][],
+  scale: number,
+  plane: Plane,
+  pal: Palette
+): Group {
+  const mark = new Group()
+  if (points.length === 0) return mark
+  const dotGeom = new SphereGeometry(1, 12, 8)
+  // Cool blue reads cleanly against the red-orange part on both light and dark stage grounds.
+  const dotMat = new MeshBasicMaterial({ color: pal.sharp, depthTest: false, depthWrite: false, clippingPlanes: [plane] })
+  for (const pt of points) {
+    const dot = new Mesh(dotGeom, dotMat)
+    dot.position.set(pt[0], pt[1], pt[2])
+    dot.scale.setScalar(scale * 0.85)
+    dot.renderOrder = 999
+    mark.add(dot)
+  }
+  if (points.length >= 2) {
+    const [a, b] = points
+    const geometry = new BufferGeometry()
+    geometry.setAttribute("position", new BufferAttribute(new Float32Array([...a, ...b]), 3))
+    const line = new LineSegments(
+      geometry,
+      new LineBasicMaterial({ color: pal.sharp, depthTest: false, depthWrite: false, clippingPlanes: [plane] })
+    )
+    line.renderOrder = 998
+    mark.add(line)
+  }
+  return mark
 }
 
 /**

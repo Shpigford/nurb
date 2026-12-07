@@ -47,7 +47,8 @@ export default function App() {
   })
 
   const parts = project?.parts ?? []
-  const part = parts.find((p) => p.name === partName) ?? parts[0] ?? null
+  // A folder with no part named opens on the folder itself.
+  const part = parts.find((p) => p.name === partName) ?? (project?.folder ? null : parts[0] ?? null)
   const messages = project?.messages ?? []
 
   useEffect(() => {
@@ -80,7 +81,8 @@ export default function App() {
       header={{
         start: (
           <HeaderStack
-            label="PROJECT"
+            // The breadcrumb names the project that is open; this switches to another.
+            label="SWITCH TO"
             value={
               <select
                 aria-label="Project"

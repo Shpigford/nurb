@@ -89,3 +89,38 @@ def test_the_real_measurements_carry_provenance():
 
 def test_the_bracket_pitch_is_what_the_library_was_built_on():
     assert measured("bracket_pitch", start=REAL) == 25.16
+
+
+def _stepped(tmp_path, body, value=0.2):
+    from nurb import builder
+
+    write(tmp_path, f'[slot_fit]\nvalue = {value}\nhow = "snug, fit table"\nprovisional = true\n[gap]\nvalue = 0.3\nhow = "x"\n')
+    (tmp_path / "parts").mkdir()
+    path = tmp_path / "parts" / "slot_fit_test.py"
+    path.write_text(f"from nurb import *\n\n@part\ndef slot_fit_test():\n{body}\n")
+    return builder.build(path)[0]
+
+
+def test_fit_steps_bracket_the_start_and_ride_on_the_build(tmp_path):
+    shape = _stepped(tmp_path, '    return Part() + [Pos(i * 12, 0, 0) * Box(10, 10, 1 + c) for i, c in enumerate(fit_steps("slot_fit"))]', 0.3)
+    assert shape._nurb_fit_steps == {"slot_fit": [0.1, 0.2, 0.3, 0.4, 0.5]}
+
+
+def test_fit_steps_never_go_under_a_tenth(tmp_path):
+    shape = _stepped(tmp_path, '    return Box(1, 1, 1 + sum(fit_steps("slot_fit", by=0.05, count=4)))', 0.1)
+    assert shape._nurb_fit_steps == {"slot_fit": [0.1, 0.15, 0.2, 0.25]}
+
+
+def test_one_fit_test_steps_one_measurement(tmp_path):
+    with pytest.raises(MeasurementError, match="make a second fit test for 'gap'"):
+        _stepped(tmp_path, '    fit_steps("slot_fit")\n    fit_steps("gap")\n    return Box(1, 1, 1)')
+
+
+def test_fit_steps_at_the_top_of_the_file_are_recorded_too(tmp_path):
+    from nurb import builder
+
+    write(tmp_path, '[slot_fit]\nvalue = 0.2\nhow = "snug"\nprovisional = true\n')
+    (tmp_path / "parts").mkdir()
+    path = tmp_path / "parts" / "slot_fit_test.py"
+    path.write_text('from nurb import *\n\nSTEPS = fit_steps("slot_fit")\n\n@part\ndef slot_fit_test():\n    return Box(1, 1, 1 + sum(STEPS))\n')
+    assert builder.build(path)[0]._nurb_fit_steps == {"slot_fit": [0.1, 0.2, 0.3, 0.4, 0.5]}

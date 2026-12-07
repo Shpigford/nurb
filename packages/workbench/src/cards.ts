@@ -1,0 +1,59 @@
+import { words, type PartCardPart } from "@nurb/ui"
+import { absolute, type Part } from "./api"
+
+/** rail_bracket is Rail bracket wherever a part is spoken of. */
+export const spokenName = (part: { name: string; title?: string | null }) => part.title ?? words(part.name)
+
+/** Print time as people say it: "2 h 10 min", "35 min". */
+export function printTime(seconds: number): string {
+  const minutes = Math.max(1, Math.round(seconds / 60))
+  const hours = Math.floor(minutes / 60)
+  return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`
+}
+
+/** What one copy of a part costs to print at its defaults, when the slicer has priced it.
+ * Not the latest build's price: that one is wherever the sliders were left. */
+export function priced(part: Part): { seconds: number; grams: number | null } | null {
+  const slice = part.default_slice
+  return slice?.kind === "slice" && slice.seconds != null ? { seconds: slice.seconds, grams: slice.grams ?? null } : null
+}
+
+/** A part's picture on a card: its thumbnail, or its size to draw one from. */
+export function cardPicture(part: Part): { thumbnailUrl: string | null; bbox: number[] | null } {
+  const build = part.build
+  const bbox = build?.stats?.bbox ?? null
+  return {
+    thumbnailUrl: build?.thumbnail_url ? absolute(build.thumbnail_url) : null,
+    bbox: Array.isArray(bbox) ? bbox : null,
+  }
+}
+
+/** A part as a card draws it, in the library and on a folder's overview. */
+export function partCard(
+  part: Part,
+  { folder = null, designing = false, pieces = 0 }: { folder?: string | null; designing?: boolean; pieces?: number } = {}
+): PartCardPart {
+  const build = part.build
+  const status: PartCardPart["status"] =
+    part.source === null
+      ? "draft"
+      : !build
+        ? "unbuilt"
+        : !build.finished_at
+          ? "building"
+          : build.status === "ok"
+            ? "built"
+            : "failed"
+  return {
+    ...cardPicture(part),
+    id: part.id,
+    name: spokenName(part),
+    status,
+    revision: part.revision,
+    builtAt: build?.finished_at ?? null,
+    buildingSince: status === "building" ? (build?.started_at ?? null) : null,
+    folder,
+    designing,
+    pieces: pieces || undefined,
+  }
+}

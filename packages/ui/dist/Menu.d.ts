@@ -20,6 +20,8 @@ export interface MenuItem {
     disabled?: boolean;
     /** Hover text, for a note too long to sit in the row. */
     title?: string;
+    /** How far the row is nested under the ones above it, for a menu that is an outline. */
+    depth?: number;
 }
 export default function Menu({ label, items, align, above, className, menuClassName, trigger, footer, portal, disabled, triggerClassName, onOpenChange, filter, }: {
     label: string;

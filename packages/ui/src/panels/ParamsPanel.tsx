@@ -16,8 +16,9 @@ import LoadingButton from "../motion/LoadingButton"
 import { duration, ease } from "../motion/tokens"
 import { DetentMarks, useSliderDetents } from "../motion/useSliderDetents"
 import { cue } from "../sound"
-import type { BuildStats, Param, Params } from "../types"
-import { adjustable, decimals, detentsFor, dirtyValues, rangeFor, TEXT_MAX, tidy, type Measurement } from "./paramsState"
+import type { BuildStats, Param, Params, Variant } from "../types"
+import VariantPicker from "./VariantPicker"
+import { adjustable, currentVariant, decimals, detentsFor, dirtyValues, rangeFor, TEXT_MAX, tidy, type Measurement } from "./paramsState"
 
 // motion wants a tuple; ease.out is a plain number[].
 const OUT = ease.out as [number, number, number, number]
@@ -56,6 +57,10 @@ export interface ParamsPanelProps {
   note?: string | null
   /** Asks the agent for colors. Given only where there is a chat to ask in. */
   onSuggestColors?: (hasColors: boolean) => void
+  /** The part's saved variants. The picker shows only with onSaveVariant. */
+  variants?: Variant[]
+  onSaveVariant?: (name: string) => Promise<void>
+  onDeleteVariant?: (name: string) => void
 }
 
 function formatValue(value: number, int: boolean, step: number): string {
@@ -63,6 +68,12 @@ function formatValue(value: number, int: boolean, step: number): string {
 }
 
 // A python identifier as a rail label: shelf_width -> shelf width.
+/** "holster.stl and truck_insert.stl", the names the person attached them under. */
+export function meshNames(paths: string[]): string {
+  const names = paths.map((path) => path.split("/").pop() ?? path)
+  return names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
+}
+
 function label(name: string) {
   return name.replace(/_/g, " ")
 }
@@ -650,6 +661,9 @@ export default function ParamsPanel({
   error,
   note,
   onSuggestColors,
+  variants = [],
+  onSaveVariant,
+  onDeleteVariant,
 }: ParamsPanelProps) {
   const rows = useMemo(() => params.filter(adjustable), [params])
   const pinned = useMemo(() => params.filter((p) => !adjustable(p)), [params])
@@ -661,6 +675,8 @@ export default function ParamsPanel({
   const colors = rows.filter((p) => p.kind === "color")
   const dirty = useMemo(() => dirtyValues(params, values), [params, values])
   const dirtyCount = Object.keys(dirty).length
+  const [preferred, setPreferred] = useState<string | null>(null)
+  const current = useMemo(() => currentVariant(params, values, variants, preferred), [params, values, variants, preferred])
   // Two panels on one page (a compare view) must not share control ids.
   const prefix = useId()
 
@@ -683,6 +699,23 @@ export default function ParamsPanel({
         </div>
       ) : null}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-3">
+        {onSaveVariant && rows.length > 0 ? (
+          <VariantPicker
+            variants={variants}
+            current={current}
+            dirty={dirtyCount > 0}
+            // A variant holds every value, so picking one replaces the sliders whole.
+            onPick={(variant) => {
+              setPreferred(variant?.name ?? null)
+              onChange(variant ? { ...variant.values } : {})
+            }}
+            onSave={async (name) => {
+              await onSaveVariant(name)
+              setPreferred(name)
+            }}
+            onDelete={(name) => onDeleteVariant?.(name)}
+          />
+        ) : null}
         {pinned.length > 0 ? (
           <>
             <SectionRule>Set by the plan</SectionRule>
@@ -782,11 +815,19 @@ export default function ParamsPanel({
       </div>
 
       {stats?.size_mm ? (
-        <div className="chrome shrink-0 border-t border-line-soft px-4 py-2">
+        <div className="chrome flex shrink-0 flex-col gap-0.5 border-t border-line-soft px-4 py-2">
           <span className="mono-caption text-muted">
             {stats.size_mm.map((n) => Math.round(n * 10) / 10).join(" × ")} mm
+            {stats.pieces && stats.pieces > 1 ? ` · prints in ${stats.pieces} pieces` : null}
             {building ? " · rebuilding" : null}
           </span>
+          {stats.meshes?.length ? (
+            // A part cut from an attached file is triangles, not a solid: say which
+            // files, so the missing chamfers and STEP export have a visible reason.
+            <span className="text-xs leading-4 text-ink-soft" data-testid="mesh-sources">
+              Made from {meshNames(stats.meshes)}
+            </span>
+          ) : null}
         </div>
       ) : null}
 

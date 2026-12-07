@@ -1,4 +1,4 @@
-import { BuildStats, Param, Params } from '../types';
+import { BuildStats, Param, Params, Variant } from '../types';
 import { Measurement } from './paramsState';
 export interface ParamsPanelProps {
     params: Param[];
@@ -23,7 +23,13 @@ export interface ParamsPanelProps {
     note?: string | null;
     /** Asks the agent for colors. Given only where there is a chat to ask in. */
     onSuggestColors?: (hasColors: boolean) => void;
+    /** The part's saved variants. The picker shows only with onSaveVariant. */
+    variants?: Variant[];
+    onSaveVariant?: (name: string) => Promise<void>;
+    onDeleteVariant?: (name: string) => void;
 }
+/** "holster.stl and truck_insert.stl", the names the person attached them under. */
+export declare function meshNames(paths: string[]): string;
 export declare function NumberRow({ id, param, value, dirty, measurements, nozzle, restLabel, onValue, }: {
     id: string;
     param: Param;
@@ -39,4 +45,4 @@ export declare const FILAMENTS: {
     name: string;
     hex: string;
 }[];
-export default function ParamsPanel({ params, measurements, nozzle, values, onChange, onApply, building, applying, stats, error, note, onSuggestColors, }: ParamsPanelProps): import("react").JSX.Element | null;
+export default function ParamsPanel({ params, measurements, nozzle, values, onChange, onApply, building, applying, stats, error, note, onSuggestColors, variants, onSaveVariant, onDeleteVariant, }: ParamsPanelProps): import("react").JSX.Element | null;

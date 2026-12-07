@@ -2,6 +2,10 @@
 
 The [README](README.md) is about using nurb. This file is about hacking on it.
 
+## What you agree to
+
+By opening a pull request you say that you wrote the change, or have the right to submit it. You give Ordinary Systems LLC a permanent, worldwide, royalty-free, irrevocable and non-exclusive right to use, change, distribute and sublicense it as part of nurb, under the current license or another one, including through app stores. You keep the copyright, and you can use your work anywhere else.
+
 ## How it works
 
 ### The build loop
@@ -36,7 +40,7 @@ A build error takes the same path: the traceback is trimmed to the user's own pa
 | `engine/src/nurb/polish.py` | the bisecting polish pass, and chamfer with real errors |
 | `engine/src/nurb/crown.py` | `crown()`, a rounded bead on a rim, on request |
 | `engine/src/nurb/orient.py` | `stand()`, the diagonal print stance with its bed facet |
-| `engine/src/nurb/holes.py` | `counterbore()` and friends |
+| `engine/src/nurb/holes.py` | `hole()` and `counterbore()`, screw holes from the ISO tables |
 | `engine/src/nurb/assembly.py` | `assembly`, `use`, `hinge`, `obstacle` |
 | `engine/src/nurb/mesh.py` | `import_stl()`, flat-faced meshes that can become a solid |
 | `engine/src/nurb/scan.py` | measuring a foreign mesh in mm, a phone scan or a download |
@@ -92,7 +96,7 @@ The workbench URL takes `?part=<name>&variant=<name>` to deep-link the exact con
 
 ## Dependencies are a cost
 
-Runtime dependencies: build123d, mcp, pillow, trimesh, websockets. Adding another dependency needs a strong, stated reason. Anything new the workbench imports is bundled into `engine/src/nurb/workbench/` by its own build, because the workbench must keep working with no network.
+Runtime dependencies: build123d, manifold3d, mcp, pillow, trimesh, websockets. Adding another dependency needs a strong, stated reason. Anything new the workbench imports is bundled into `engine/src/nurb/workbench/` by its own build, because the workbench must keep working with no network.
 
 ## Testing
 
@@ -119,6 +123,18 @@ npm run tauri dev --workspace desktop
 The repo root is an npm workspace holding `desktop/`, `packages/ui` (the React design package) and `packages/workbench` (the part page), so one `npm install` at the root serves both and the only lockfile is the root one. Debug builds run nurb out of the checkout and need no provisioning. Release builds provision everything on first launch into `~/Library/Application Support/dev.nurb.desktop`: a managed CPython and venv with the bundled nurb wheel, a pinned Node, and the agent ACP adapters. `desktop/README.md` has the full provisioning and signing story.
 
 The page the server shows at `/` is the built output of `packages/workbench`: `npm run build --workspace packages/workbench` writes it into `engine/src/nurb/workbench/`, which is gitignored and carried in the wheel. So `uv build` and `desktop/scripts/release.sh` both need that build to have run first, and a server with no bundle answers `/` with the npm command to run.
+
+## The phone app
+
+`ios/` is the iPhone and iPad app, `relay/` is the Cloudflare Worker that connects it to a computer, and `desktop/src-tauri/src/phone/` is the computer's side. `relay/PROTOCOL.md` is what all three follow, so read it before you change one of them. Each folder has its own README, its own tests and its own CI job, and neither is part of the npm workspace.
+
+```
+cd relay && npm ci && npm test
+xcodebuild test -project ios/nurb.xcodeproj -scheme nurb -destination "platform=iOS Simulator,name=iPhone 17"
+ios/bin/e2e
+```
+
+The last one runs all three together on one Mac with a scratch library. Never commit signing files, keys or a team id; `.gitignore` covers the usual names.
 
 ## Debugging the workbench
 

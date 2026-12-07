@@ -9,6 +9,12 @@ export interface Finding {
     /** A point on the guilty geometry, for the pin. */
     where?: [number, number, number] | null;
 }
+/** An edge polish() could not chamfer, in part coordinates: its midpoint and its path as flat xyz. */
+export interface SharpEdge {
+    at: [number, number, number];
+    length: number;
+    line: number[];
+}
 export type ParamKind = "float" | "int" | "bool" | "str" | "choice" | "color";
 export interface Param {
     name: string;
@@ -23,6 +29,14 @@ export interface Param {
 }
 /** Current slider values keyed by parameter name. */
 export type Params = Record<string, number | boolean | string>;
+/** A named set of slider values saved on a part. */
+export interface Variant {
+    name: string;
+    /** Every parameter the part still has, as saved. */
+    values: Params;
+    /** Parameters saved in it that the part no longer has. */
+    dropped: string[];
+}
 export interface SpecDimension {
     name: string;
     value_mm: number;
@@ -73,6 +87,10 @@ export interface BuildStats {
     triangles?: number;
     build_s?: number;
     render_error?: string;
+    /** How many pieces a part cut to fit the bed prints as. */
+    pieces?: number;
+    /** The attached files a mesh part was cut from, as the project keeps them. */
+    meshes?: string[];
 }
 export interface BuildEvent {
     id: string;
@@ -99,6 +117,35 @@ export interface Measurement {
     /** Parts that read this measurement and were built before it changed. */
     stale_parts?: string[];
 }
+/** A size the agent asked the person for, and what became of it. */
+export interface SizeAsk {
+    name: string;
+    measure: string;
+    why: string;
+    unit: "mm" | "in";
+    guess_mm: number;
+    state: "open" | "measured" | "guessed" | "dropped";
+    value_mm: number | null;
+    /** The answer went to the agent, with the others. */
+    told: boolean;
+}
+/** What the person typed, or that they do not know, or that they will not say. */
+export type SizeAnswer = {
+    size: string;
+    unit: "mm" | "in";
+    how?: "calipers" | "ruler" | "lookup";
+    guess?: never;
+} | {
+    guess: true;
+    size?: never;
+    unit?: never;
+    how?: never;
+} | {
+    skip: true;
+    size?: never;
+    unit?: never;
+    how?: never;
+};
 export interface MessageAttachment {
     id: string;
     url: string;
@@ -118,6 +165,10 @@ export type MessagePayload = {
 } | {
     type: "measurement";
     measurement: Measurement;
+    tool?: string;
+} | {
+    type: "ask";
+    ask: SizeAsk;
     tool?: string;
 } | {
     type: "step";
@@ -142,4 +193,6 @@ export interface Message {
     created_at: string;
     /** The part this line belongs to. Null is a folder's project-wide conversation. */
     part?: string | null;
+    /** Who answered, or who was asked. Absent on rows from before this was kept. */
+    agent?: string | null;
 }

@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Stands in for Claude Code in ios/bin/e2e, so the checks cost nothing and go the same way
+every time. Words in the message say what it does: "slow" talks for a while, "limit" fails,
+"make" writes a part, and "measure" asks for two sizes and makes a part of the answers. It writes down every prompt in asked.jsonl, in the project's folder."""
+import json, os, pathlib, re, signal, sys, time, urllib.request
+
+args = sys.argv[1:]
+if args[:1] == ["--version"]:
+    sys.exit(print("2.1.400 (Claude Code)"))
+if args[:1] == ["auth"]:
+    sys.exit(0)
+if "--input-format" not in args:
+    sys.exit(print("Cable clip"))
+
+
+def out(said):
+    print(json.dumps(said), flush=True)
+
+
+def stop(*_):
+    out({"type": "result", "subtype": "error_during_execution", "is_error": True, "errors": ["interrupted"]})
+    os._exit(0)
+
+
+signal.signal(signal.SIGINT, stop)
+server = json.loads(args[args.index("--mcp-config") + 1])["mcpServers"]["nurb"]
+base = server["url"].removesuffix("/mcp")
+project = re.search(r'project_id "(\w+)"', " ".join(args)).group(1)
+# Where it was started, because nurb lets an agent write almost nowhere else.
+log = pathlib.Path("asked.jsonl")
+out({"type": "system", "subtype": "init", "session_id": "x", "tools": ["mcp__nurb__read_guide"], "mcp_servers": [{"name": "nurb", "status": "connected"}]})
+
+
+def say(text, pause=0.05):
+    for word in re.findall(r"\S+\s*", text):
+        out({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": word}}})
+        time.sleep(pause)
+    out({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}})
+
+
+def tool(name, arguments):
+    """A real call to the real tools, shown the way Claude shows one."""
+    out({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": name, "name": f"mcp__nurb__{name}", "input": arguments}]}})
+    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
+    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", **server.get("headers", {})}
+    try:
+        answer = urllib.request.urlopen(urllib.request.Request(server["url"], json.dumps(call).encode(), headers), timeout=180).read().decode()
+    except OSError as error:
+        answer = str(error)
+    out({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": name, "content": answer[:400]}]}})
+
+
+for line in sys.stdin:
+    message = json.loads(line)
+    if message.get("type") != "user":
+        continue
+    content = message["message"]["content"]
+    blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
+    text = " ".join(block.get("text", "") for block in blocks)
+    with log.open("a") as file:
+        file.write(json.dumps({"project": project, "text": text.split("\n")[0], "all": text, "pictures": sum(b["type"] == "image" for b in blocks)}) + "\n")
+    words = text.lower()
+    if "limit" in words:
+        out({"type": "result", "is_error": True, "result": "You have hit your limit. It resets at 3pm."})
+        continue
+    if "slow" in words:
+        say("Working it out slowly: " + " ".join(f"step {n}," for n in range(1, 41)) + " done.", 0.5)
+    elif "rail width:" in words:
+        say("Thanks, that is all I need.")
+        tool("write_part_source", {"project_id": project, "part_name": "rail_hook", "source": "from nurb import *\n\n\n@part\ndef rail_hook(width=40.0):\n    return Box(width, measured(\"rail_width\"), measured(\"lip_height\"))\n"})
+        say("Here is the rail hook.")
+    elif "measure" in words:
+        say("Two sizes and I can build it.")
+        tool("ask_measurement", {"project_id": project, "name": "rail_width", "unit": "mm", "guess_mm": 25, "measure": "Across the flat face, from edge to edge.", "why": "The hook has to slide on without wobbling."})
+        tool("ask_measurement", {"project_id": project, "name": "lip_height", "unit": "mm", "guess_mm": 8, "measure": "From the shelf up to the top of the lip.", "why": "The hook has to clear it."})
+    elif "make" in words:
+        say("I'll make that. The cable is the only size that matters.")
+        tool("record_measurement", {"project_id": project, "name": "cable_width", "value_mm": 6, "how": "user stated", "provisional": False})
+        time.sleep(2)
+        tool("pin_spec", {
+            "project_id": project, "part_name": "cable_clip", "summary": "A clip that screws under a desk and holds one charger cable.",
+            "params": [{"name": "width", "kind": "float", "default": 40.0, "description": "How long the clip is"}],
+            "dimensions": [
+                {"name": "cable_width", "value_mm": 6, "how": "user stated", "source": "asked", "provisional": False},
+                {"name": "screw_hole", "value_mm": 4, "how": "a common wood screw", "source": "doctrine", "provisional": True},
+            ],
+            "acceptance": [{"criterion": "The cable stays in when you pull on it.", "check": "min_wall"}],
+            "conventions": {"expose_params": True, "parameter_style": "plain words"},
+        })
+        # Long enough to look at the wait, on a busy Mac too.
+        time.sleep(10)
+        tool("write_part_source", {"project_id": project, "part_name": "cable_clip", "source": f"# Written {time.time()}, because the same source again is no new build.\nfrom nurb import *\n\n\n@part\ndef cable_clip(width=40.0):\n    return Box(width, 20, 10)\n"})
+        say("Here is the **cable clip**.\n\n- It is 40 mm wide\n- The slot fits your 6 mm cable")
+    else:
+        say(f"You said: {text.splitlines()[0][:60]}")
+    out({"type": "result", "subtype": "success", "is_error": False, "result": "ok", "stop_reason": "end_turn"})

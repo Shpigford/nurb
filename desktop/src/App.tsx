@@ -7,11 +7,10 @@ import { ask, message, open as pickFolder } from "@tauri-apps/plugin-dialog";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { cue, duration, ease, Icon, IconButton, LiveActivity, UpdateCard, useLiveActivity } from "@nurb/ui";
+import { cue, duration, ease, HeaderDivider, IconButton, LiveActivity, UpdateCard, useLiveActivity, type Message } from "@nurb/ui";
 import {
   configure,
   createProject,
-  fetchProject,
   fetchProjects,
   importFolder,
   listParts,
@@ -20,44 +19,36 @@ import {
   openSharedPart,
   peekSharedPart,
   promoteToFolder,
+  renamePart,
+  syncNow,
   type LibraryPart,
   type ProjectSummary,
   type SharedPeek,
+  type SyncStatus,
 } from "@nurb/workbench/api";
 import { reconnect, useLive } from "@nurb/workbench/live";
 import { useProject } from "@nurb/workbench/useProject";
 import PartView, { conversationHidden } from "@nurb/workbench/PartView";
 import AddAgent from "./AddAgent";
-import Chat, { AGENT_LABEL, NEW_PART, PROJECT_CHAT } from "./Chat";
-import {
-  chatKey,
-  markChatSeen,
-  renameChatColumn,
-  renameChatKey,
-  retainChatColumns,
-  updateChatActivity,
-  type ChatColumn,
-} from "./chatColumns";
+import Chat, { AGENT_LABEL } from "./Chat";
+import type { TurnActivity } from "./turns";
 import EngineStarting from "./EngineStarting";
 import { createLatestRequestGate } from "./latestRequest";
 import Library from "./Library";
 import ProjectPanel from "./ProjectPanel";
 import { openInSlicer, saveToDownloads } from "./downloads";
-import { isDraft, messagesForPart, moveTargets, titleCase } from "./parts";
+import { isDraft, moveTargets, titleCase } from "./parts";
 import ProjectPicker from "./ProjectPicker";
 import SharedPartDialog from "./SharedPartDialog";
 import Setup from "./Setup";
+import HeaderTabs, { type TabView } from "./HeaderTabs";
+import { closeTab, keepProjects, openTab, readTabs, renameInTabs, settleActive, stepTab, writeTabs, type Tab, type Tabs } from "./tabs";
 import Settings, { type AboutInfo, type SettingsSection } from "./Settings";
 import { broughtOver, importV1Folders, notBroughtOver } from "./v1Import";
 
 /** What the picker needs to know about the part it is placing. */
 type PickTarget = { id: string | null; name: string; project_id: string; folder: boolean };
 
-// A part being started inside a folder: the parts the folder already had, its
-// last turn before the draft, and the part once the agent has written it.
-// A new part in a folder, from the click until its row exists. The names the folder
-// already had tell the new row apart.
-type Draft = { projectId: string; had: string[] };
 
 type ServeInfo = {
   url: string;
@@ -71,12 +62,17 @@ type AgentStatus = {
   label: string;
   installed: boolean;
   loggedIn: boolean | null;
+  account: string | null;
   detail: string | null;
   note: string;
   install: string | null;
 };
 
 const PROJECT_KEY = "nurb.project";
+
+// One empty list, so a project still loading does not look like a new transcript on
+// every render.
+const NO_MESSAGES: Message[] = [];
 
 // motion's types want a tuple; ease.out is a plain number[].
 const OUT = ease.out as [number, number, number, number];
@@ -136,7 +132,10 @@ function App() {
   const [moveError, setMoveError] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(readProject);
   const [partName, setPartName] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  // The parts open in tabs. The workspace shows the active one; the library is not a tab.
+  const [tabs, setTabs] = useState<Tabs>(readTabs);
+  const projectIdRef = useRef(projectId);
+  projectIdRef.current = projectId;
   const [importing, setImporting] = useState(false);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const listSeq = useRef(0);
@@ -145,20 +144,13 @@ function App() {
   // a chat column cannot mount before it has one.
   const [dirs, setDirs] = useState<Record<string, string>>({});
 
-  const [columns, setColumns] = useState<ChatColumn[]>([]);
-  const lastColumnId = useRef(0);
-  // The folder just made, until its refetch says so itself: the chat has already
-  // moved to the part, and must not vanish for the round trip.
-  const [promoted, setPromoted] = useState<string | null>(null);
-  // The engine makes a part's container a folder when the agent writes a second part
-  // into it, and files the conversation so far under the first part. The chat moves
-  // there too, and stays on screen, running turn and all, until the person picks a
-  // part or leaves.
-  const [heldChat, setHeldChat] = useState<{ id: string; part: string } | null>(null);
-  const seenFolder = useRef<{ id: string; folder: boolean } | null>(null);
-  const [busyChats, setBusyChats] = useState<Record<string, boolean>>({});
+  // The agent at work in each project that has a turn running. Turns run in the app
+  // itself (src-tauri/src/turns.rs), so this holds whether or not one is on screen.
+  const [busyChats, setBusyChats] = useState<Record<string, string>>({});
   const busyRef = useRef(busyChats);
   busyRef.current = busyChats;
+  // Projects whose turn ended while nobody was looking.
+  const [unseenChats, setUnseenChats] = useState<ReadonlySet<string>>(new Set());
 
   const [agentStatuses, setAgentStatuses] = useState<AgentStatus[]>([]);
   const [agentStatusState, setAgentStatusState] = useState<"loading" | "ready" | "error">("loading");
@@ -170,12 +162,25 @@ function App() {
     () => localStorage.getItem("nurb-default-agent") ?? "claude",
   );
 
+  // The app itself needs to know, for a first message that comes from a phone.
+  useEffect(() => {
+    void invoke("set_default_agent", { agent: defaultAgent }).catch(() => {});
+  }, [defaultAgent]);
+
   const [about, setAbout] = useState<AboutInfo | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   // The project panel (sheet 31), opened over whatever screen asked for it.
   const [projectPanel, setProjectPanel] = useState<{ id: string; name: string } | null>(null);
   // A request waiting in a part's composer, put there by the project panel and never sent for the person.
-  const [composerSeed, setComposerSeed] = useState<{ projectId: string; part: string; text: string } | null>(null);
+  // The project whose next message starts a new part, from New part until that part exists.
+  const [newPartIn, setNewPartIn] = useState<string | null>(null);
+  // Anywhere else in the project leaves the new part unstarted.
+  const showPart = useCallback((name: string | null) => {
+    setNewPartIn(null);
+    setPartName(name);
+  }, []);
+  const [composerSeed, setComposerSeed] = useState<{ projectId: string; text: string } | null>(null);
   const [chatHidden, setChatHidden] = useState(conversationHidden);
   const [showAddAgent, setShowAddAgent] = useState(false);
   const [showGeminiKey, setShowGeminiKey] = useState(false);
@@ -247,8 +252,24 @@ function App() {
     if (library) setAllParts(library.parts);
     if (!data) return;
     setProjects(data.projects);
+    const alive = (id: string) => data.projects.some((p) => p.id === id);
+    setTabs((open) => keepProjects(open, alive));
+    // A deleted project's turn has nowhere to put what it makes. Asked again first: a
+    // phone can start a project while this list was on its way, and a window that was
+    // closed can wake up holding an old one.
+    const missing = Object.keys(busyRef.current).filter((id) => !alive(id));
+    if (missing.length > 0) {
+      void fetchProjects()
+        .then((again) => {
+          for (const id of missing) {
+            if (!again.projects.some((p) => p.id === id)) void invoke("turn_forget", { projectId: id }).catch(() => {});
+          }
+        })
+        .catch(() => {});
+    }
+    if (projectIdRef.current && !alive(projectIdRef.current)) setScreen("library");
     setProjectId((current) =>
-      current && data.projects.some((p) => p.id === current)
+      current && alive(current)
         ? current
         : data.projects[0]?.id ?? null,
     );
@@ -257,6 +278,22 @@ function App() {
   useEffect(() => {
     if (served) void loadProjects();
   }, [served, loadProjects]);
+
+  // Coming to the window is when a person may have just left another computer, and
+  // leaving it is when they may be about to. The serve merges the other computers'
+  // copies and writes this one's; with no sync folder chosen it does nothing, and the
+  // merge's own change event redraws the library.
+  useEffect(() => {
+    if (!served) return;
+    const sync = () => void syncNow().then(setSyncStatus).catch(() => {});
+    sync();
+    window.addEventListener("focus", sync);
+    window.addEventListener("blur", sync);
+    return () => {
+      window.removeEventListener("focus", sync);
+      window.removeEventListener("blur", sync);
+    };
+  }, [served]);
 
   // nurb 0.x listed its folders in a file the database never read. The shell
   // hands that list over once, so this does its work on the first launch after
@@ -285,23 +322,17 @@ function App() {
   // was showing has nothing left to show.
   useEffect(() => {
     if (!missing) return;
+    const gone = projectIdRef.current;
+    setTabs((open) => keepProjects(open, (id) => id !== gone));
     setProjectId(null);
     setScreen("library");
     void loadProjects();
   }, [missing, loadProjects]);
 
-  // The mounted column is the conversation, so it goes along, running turn and all.
-  const moveChat = useCallback((dir: string, was: string, name: string) => {
-    setColumns((list) => renameChatColumn(list, dir, was, name));
-    setBusyChats((map) => renameChatKey(map, chatKey(dir, was), chatKey(dir, name)));
-  }, []);
-
-  // A rename moves the part's conversation and, when it is the open part, the selection.
+  // A rename carries the selection and the tab. The conversation is the project's.
   const partRenamed = (renamedIn: string, was: string, name: string) => {
-    invoke("rename_part_chat", { projectId: renamedIn, was, name }).catch((e) => setError(String(e)));
-    const dir = dirs[renamedIn];
-    if (dir) moveChat(dir, was, name);
     if (renamedIn === projectId) setPartName((open) => (open === was ? name : open));
+    setTabs((open) => renameInTabs(open, renamedIn, was, name));
   };
 
   useLive((event) => {
@@ -311,22 +342,8 @@ function App() {
   });
 
   useEffect(() => writeProject(projectId), [projectId]);
+  useEffect(() => writeTabs(tabs), [tabs]);
 
-  useEffect(() => {
-    if (!project) return;
-    const seen = seenFolder.current;
-    seenFolder.current = { id: project.id, folder: project.folder };
-    if (seen?.id !== project.id || seen.folder || !project.folder || promoted === project.id) return;
-    const first = project.messages.find((m) => m.part)?.part;
-    if (!first) return;
-    invoke("rename_part_chat", { projectId: project.id, was: PROJECT_CHAT, name: first }).catch((e) =>
-      setError(String(e)),
-    );
-    const dir = dirs[project.id];
-    if (dir) moveChat(dir, PROJECT_CHAT, first);
-    setHeldChat({ id: project.id, part: first });
-  }, [project, promoted, dirs, moveChat]);
-  useEffect(() => setHeldChat(null), [projectId, partName]);
 
   // The part page speaks to the window through one event, so a panel deep in the
   // workbench can put its work in the pod without knowing the shell exists.
@@ -381,6 +398,23 @@ function App() {
     }
   }, [allParts, screen, projectId, startActivity, activityDone, activityFailed]);
 
+  // A tab names its part only inside a folder; a part on its own is its container.
+  // Until the lists say which, the name is kept and the tab settles once they do.
+  const folderOf = useRef<(id: string) => boolean | undefined>(() => undefined);
+  folderOf.current = (id) =>
+    projects.find((p) => p.id === id)?.folder ?? allParts.find((p) => p.project_id === id)?.folder;
+  const tabFor = useCallback(
+    (id: string, part: string | null): Tab => ({ projectId: id, part: folderOf.current(id) === false ? null : part }),
+    [],
+  );
+
+  // Moving within the workspace (the part switcher, a draft getting its name, a
+  // part moved into a folder) carries the active tab along.
+  useEffect(() => {
+    if (screen !== "workspace" || !projectId) return;
+    setTabs((open) => settleActive(open, tabFor(projectId, partName)));
+  }, [screen, projectId, partName, tabFor, projects, allParts]);
+
   const selectProject = useCallback((id: string) => {
     setProjectId(id);
     setPartName(null);
@@ -390,6 +424,8 @@ function App() {
 
   // A part card is the door into the workspace, wherever the card was shown.
   const openPart = useCallback((id: string, name: string | null) => {
+    setTabs((open) => openTab(open, tabFor(id, name)));
+    setNewPartIn(null);
     setProjectId(id);
     setPartName(name);
     setScreen("workspace");
@@ -405,54 +441,23 @@ function App() {
       .catch((e) => setError(String(e)));
   }, [projectId, dirs, projects]);
 
-  // A folder keeps a conversation for each part in it, plus one about the folder
-  // itself. A project holding a single part has one conversation, and the part
-  // and the project are the same thing, so it is the project's.
-  // A new part has a conversation of its own before it has a row to file it under.
-  const drafting = draft !== null && draft.projectId === projectId && partName === null;
-  const isFolder = project?.folder || promoted === projectId;
-  const chatPart = drafting
-    ? NEW_PART
-    : heldChat?.id === projectId
-    ? heldChat.part
-    : isFolder
-    ? partName ?? PROJECT_CHAT
-    : PROJECT_CHAT;
-
-  // One chat per conversation, mounted for as long as its turn runs.
+  // The engine makes a part's container a folder when the agent writes a second part
+  // into it. The part being designed stays on screen rather than giving way to the
+  // folder's overview in the middle of the turn.
+  const seenFolder = useRef<{ id: string; folder: boolean } | null>(null);
   useEffect(() => {
-    if (!projectId || !dirs[projectId]) return;
-    const dir = dirs[projectId];
-    // The last conversation picks up where it left off, under the agent that
-    // ran it; a part with no saved chat starts fresh with the default.
-    invoke<{ sessionId: string; agent: string } | null>("saved_chat", {
-      projectId,
-      part: chatPart,
-    })
-      .catch(() => null)
-      .then((saved) =>
-        setColumns((list) =>
-          list.some((col) => col.path === dir && col.part === chatPart)
-            ? list
-            : [
-                ...list,
-                {
-                  id: ++lastColumnId.current,
-                  path: dir,
-                  part: chatPart,
-                  agent: saved?.agent ?? null,
-                  resume: saved?.sessionId ?? null,
-                  gen: 0,
-                  unseen: false,
-                },
-              ],
-        ),
-      );
-  }, [projectId, dirs, chatPart]);
+    if (!project) return;
+    const seen = seenFolder.current;
+    seenFolder.current = { id: project.id, folder: project.folder };
+    if (seen?.id !== project.id || seen.folder || !project.folder || partName !== null) return;
+    const first = project.messages.find((m) => m.part)?.part ?? project.parts.find((p) => !p.assembly)?.name;
+    if (first) setPartName(first);
+  }, [project, partName]);
 
   const activeDir = projectId ? dirs[projectId] ?? null : null;
   // The part on screen, the way the workbench picks it when none is named.
-  const stagePart = partName ?? project?.parts.find((p) => !p.assembly)?.name ?? null;
+  // A folder with no part chosen has the whole folder on screen.
+  const stagePart = project?.folder ? partName : partName ?? project?.parts.find((p) => !p.assembly)?.name ?? null;
   const chatParts = useMemo(
     () =>
       (project?.parts ?? []).map((p) => ({
@@ -466,23 +471,40 @@ function App() {
   const chatVisible = screen === "workspace" && !chatHidden;
 
   // Who is at work on the part on screen, for the stage of a part with no design yet.
-  const activeColumn = columns.find((col) => col.path === activeDir && col.part === chatPart);
-  const designer =
-    activeDir && busyChats[chatKey(activeDir, chatPart)]
-      ? AGENT_LABEL[activeColumn?.agent ?? defaultAgent] ?? null
-      : null;
+  const designer = projectId ? AGENT_LABEL[busyChats[projectId] ?? ""] ?? null : null;
+
+  // What a turn's end means for this window, read when it ends.
+  const watchedChat = useRef<string | null>(null);
+  watchedChat.current = chatVisible ? projectId : null;
+  useEffect(() => {
+    const heard = listen<TurnActivity>("turn-activity", ({ payload: { projectId: id, agent, busy, completed } }) => {
+      setBusyChats((map) => {
+        const { [id]: _, ...rest } = map;
+        return busy ? { ...rest, [id]: agent } : rest;
+      });
+      if (busy) return;
+      if (watchedChat.current !== id) setUnseenChats((seen) => new Set(seen).add(id));
+      // Every completed turn gets a cue: "ready" is for someone watching the part,
+      // "arrival" carries to another window, where the reply is news.
+      if (completed) cue(document.hasFocus() ? "ready" : "arrival");
+    });
+    void invoke<TurnActivity[]>("turn_list")
+      .then((list) => setBusyChats((map) => ({ ...Object.fromEntries(list.map((a) => [a.projectId, a.agent])), ...map })))
+      .catch(() => {});
+    return () => {
+      heard.then((off) => off()).catch(() => {});
+    };
+  }, []);
 
   useEffect(() => {
-    setColumns((list) => retainChatColumns(list, activeDir, busyRef.current));
-  }, [activeDir]);
-
-  useEffect(() => {
-    // A turn finished out of sight keeps its errors and replies until the
-    // conversation is shown, even when its part is already on stage.
-    if (activeDir && chatVisible) {
-      setColumns((list) => markChatSeen(list, activeDir, chatPart));
-    }
-  }, [activeDir, chatVisible, chatPart]);
+    if (!projectId || !chatVisible) return;
+    setUnseenChats((seen) => {
+      if (!seen.has(projectId)) return seen;
+      const rest = new Set(seen);
+      rest.delete(projectId);
+      return rest;
+    });
+  }, [projectId, chatVisible]);
 
   const findUpdate = useCallback(async () => {
     if (!import.meta.env.PROD || found.current) return found.current?.update ?? null;
@@ -552,7 +574,7 @@ function App() {
   // and still act on this render's state.
   const shortcuts = useRef<Record<string, () => void>>({});
   useEffect(() => {
-    const unlisten = ["new-part", "import-folder", "find", "library", "settings"].map((action) =>
+    const unlisten = ["new-part", "import-folder", "find", "library", "settings", "close-tab", "next-tab", "previous-tab"].map((action) =>
       listen(`menu:${action}`, () => shortcuts.current[action]?.()),
     );
     return () => {
@@ -620,58 +642,38 @@ function App() {
     }
   };
 
+  const signOutAgent = async (id: string) => {
+    try {
+      await invoke("agent_logout", { agent: id });
+    } finally {
+      await refreshAgents();
+    }
+  };
+
   // A new part is its own container until the person puts it in a project, so
   // the library never shows an empty shelf waiting to be filled.
-  // Inside a folder the part is started there, so the agent works beside its
-  // siblings and their shared sizes. The engine makes the part's row with the
-  // first prompt, and the conversation becomes the part's from then on.
+  // Inside a folder the part is asked for in the folder's conversation, so the agent
+  // works beside its siblings and their shared sizes.
   const newPart = useCallback(async (folderId?: string) => {
     setLibraryError(null);
     try {
       if (folderId) {
-        const folder = await fetchProject(folderId);
-        const dir = dirs[folderId];
-        const running = dir ? busyRef.current[chatKey(dir, NEW_PART)] : false;
-        if (!running) {
-          await invoke("select_part_chat", { projectId: folderId, part: NEW_PART, sessionId: null });
-          setColumns((list) => list.filter((col) => !(col.path === dir && col.part === NEW_PART)));
-          setDraft({ projectId: folderId, had: folder.parts.map((part) => part.name) });
-        }
-        setProjectId(folderId);
-        setPartName(null);
+        openPart(folderId, null);
+        setNewPartIn(folderId);
         setShowAll(false);
-        setScreen("workspace");
+        setChatHidden(false);
         return folderId;
       }
       const created = await createProject(undefined, false);
       await loadProjects();
-      setProjectId(created.id);
-      setPartName(null);
+      openPart(created.id, null);
       setShowAll(true);
-      setScreen("workspace");
       return created.id;
     } catch (e) {
       setLibraryError(e instanceof Error ? e.message : String(e));
       return null;
     }
-  }, [loadProjects, dirs]);
-
-  // The first part the folder did not have when the draft began is the one it
-  // made: the row the first prompt created, or for an agent that stores no
-  // transcript, the part it wrote. The column is keyed by a stable id, so the
-  // running turn moves with it.
-  useEffect(() => {
-    if (!draft) return;
-    const made = allParts.find((part) => part.project_id === draft.projectId && !draft.had.includes(part.name));
-    if (!made) return;
-    setDraft(null);
-    invoke("rename_part_chat", { projectId: draft.projectId, was: NEW_PART, name: made.name }).catch((e) =>
-      setError(String(e)),
-    );
-    const dir = dirs[draft.projectId];
-    if (dir) moveChat(dir, NEW_PART, made.name);
-    if (projectId === draft.projectId) setPartName((open) => open ?? made.name);
-  }, [draft, allParts, projectId, dirs, moveChat]);
+  }, [loadProjects, openPart]);
 
   // The agent's first write names a draft. Nothing in the shell asked for that
   // rename, so the conversation and the selection follow it here. A rename the
@@ -688,19 +690,15 @@ function App() {
     }
   }, [allParts]);
 
-  // A card says its part is being designed while that part's conversation has a turn running.
-  const designing = useMemo(
-    () =>
-      new Set(
-        allParts
-          .filter((part) => {
-            const dir = dirs[part.project_id];
-            return Boolean(dir && busyChats[chatKey(dir, part.folder ? part.name : PROJECT_CHAT)]);
-          })
-          .map((part) => part.id),
-      ),
-    [allParts, dirs, busyChats],
-  );
+  // A card says its part is being designed while that part's conversation has a turn
+  // running. A project's conversation covers all its parts, so its own card says so.
+  const designing = useMemo(() => {
+    const busy = (projectId: string) => projectId in busyChats;
+    return new Set([
+      ...allParts.filter((part) => !part.folder && busy(part.project_id)).map((part) => part.id),
+      ...projects.filter((project) => project.folder && busy(project.id)).map((project) => project.id),
+    ]);
+  }, [allParts, projects, busyChats]);
 
   // The part's own container becomes the folder when it has no project yet;
   // otherwise the folder is made and the part moves into it.
@@ -712,13 +710,9 @@ function App() {
         let projectTarget = "id" in target ? target.id : null;
         if (!projectTarget && "name" in target) {
           if (!part.folder) {
+            // The part's conversation stays where it is and becomes the folder's.
             const folder = await promoteToFolder(part.project_id, target.name);
             projectTarget = folder.id;
-            // The one conversation a loose part has is now that part's own.
-            await invoke("rename_part_chat", { projectId: folder.id, was: PROJECT_CHAT, name: part.name });
-            const dir = dirs[folder.id];
-            if (dir) moveChat(dir, PROJECT_CHAT, part.name);
-            setPromoted(folder.id);
           } else {
             const folder = await createProject(target.name, true);
             projectTarget = folder.id;
@@ -738,7 +732,7 @@ function App() {
         setMoving(false);
       }
     },
-    [loadProjects, dirs, moveChat],
+    [loadProjects],
   );
 
   // A named project is a folder; a part's own container is never named.
@@ -895,53 +889,46 @@ function App() {
     };
   }, [served, selectProject, runImport, openPart, createFolder]);
 
-  const startFresh = async (path: string, part: string, agent: string | null = null) => {
-    if (!projectId) return;
-    try {
-      await invoke("select_part_chat", { projectId, part, sessionId: null });
-    } catch (e) {
-      setError(String(e));
-      return;
-    }
-    setColumns((list) =>
-      list.map((col) =>
-        col.path === path && col.part === part
-          ? { ...col, resume: null, agent, gen: col.gen + 1 }
-          : col,
-      ),
-    );
+  // Shows whichever tab the change left active, or the library when none is left.
+  const showTabs = (next: Tabs) => {
+    setTabs(next);
+    const tab = next.active === null ? null : next.open[next.active];
+    if (!tab) return setScreen("library");
+    setNewPartIn(null);
+    setProjectId(tab.projectId);
+    setPartName(tab.part);
+    setShowAll(false);
+    setScreen("workspace");
   };
 
-  const chatStarted = (path: string, part: string, id: string, agent: string) => {
-    if (projectId) {
-      invoke("select_part_chat", { projectId, part, sessionId: id }).catch((e) =>
-        setError(String(e)),
-      );
-    }
-    setColumns((list) =>
-      list.map((col) =>
-        col.path === path && col.part === part ? { ...col, resume: id, agent } : col,
-      ),
-    );
+  // A closed tab's conversation keeps any turn it is running, and the library card
+  // says the part is being designed.
+  const closeTabAt = (index: number) => {
+    const next = closeTab(tabs, index);
+    if (screen === "workspace" && index === tabs.active) showTabs(next);
+    else setTabs(next);
   };
 
-  const chatBusy = (
-    path: string,
-    part: string,
-    agent: string,
-    busy: boolean,
-    visible: boolean,
-  ) => {
-    const key = chatKey(path, part);
-    const wasBusy = Boolean(busyRef.current[key]);
-    setBusyChats((map) => {
-      if (busy) return { ...map, [key]: true };
-      if (!(key in map)) return map;
-      const { [key]: _, ...rest } = map;
-      return rest;
-    });
-    setColumns((list) => updateChatActivity(list, path, part, agent, busy, visible, wasBusy));
-  };
+  const tabParts = tabs.open.map((tab) =>
+    tab.part
+      ? allParts.find((p) => p.project_id === tab.projectId && p.name === tab.part)
+      : allParts.find((p) => p.project_id === tab.projectId && !p.folder && !p.assembly),
+  );
+  const tabViews: TabView[] = tabs.open.map((tab, i) => {
+    const part = tabParts[i];
+    const folder = projects.find((p) => p.id === tab.projectId);
+    return {
+      key: tab.projectId,
+      folder: Boolean(folder?.folder),
+      label:
+        // The same name the header has always shown, so a tab reads as the part.
+        folder?.folder ? folder.name : part && !isDraft(part) ? part.title ?? part.name : "New part",
+      renamable: Boolean(!folder?.folder && part && !isDraft(part)),
+      thumbnail: !folder?.folder && part && !isDraft(part) && part.build?.thumbnail_url ? absolute(part.build.thumbnail_url) : null,
+      busy: tab.projectId in busyChats,
+      unseen: unseenChats.has(tab.projectId),
+    };
+  });
 
   // Three screens stand in front of the app, and each one hands over rather than
   // cutting: the window dissolves from setup, to the engine starting, to the app.
@@ -952,6 +939,11 @@ function App() {
   const leaveOverlays = () => {
     setSettingsSection(null);
     setProjectPanel(null);
+  };
+  // From the library, stepping starts at the first tab or the last.
+  const stepTabs = (by: 1 | -1) => {
+    leaveOverlays();
+    showTabs(stepTab(screen === "workspace" ? tabs : { ...tabs, active: null }, by));
   };
   const openFolder =
     screen === "workspace"
@@ -979,6 +971,11 @@ function App() {
             leaveOverlays();
             setScreen("library");
           },
+          "close-tab": () => {
+            if (screen === "workspace" && tabs.active !== null) closeTabAt(tabs.active);
+          },
+          "next-tab": () => stepTabs(1),
+          "previous-tab": () => stepTabs(-1),
           settings: () => setSettingsSection((section) => section ?? "agents"),
         };
 
@@ -1021,6 +1018,28 @@ function App() {
     </AnimatePresence>
   );
 
+  // The same cells head the library and the workspace, so switching reads as one bar.
+  const headerTabs = (
+    <HeaderTabs
+      tabs={tabViews}
+      active={screen === "workspace" ? tabs.active : null}
+      onLibrary={() => setScreen("library")}
+      onSelect={(index) =>
+        // A project's tab clicked again goes back to its overview, as the breadcrumb's first step did.
+        screen === "workspace" && index === tabs.active && tabViews[index]?.folder ? showPart(null) : showTabs({ ...tabs, active: index })
+      }
+      onClose={closeTabAt}
+      onNewPart={() => void newPart(openFolder)}
+      onRename={(index, name) => {
+        const part = tabParts[index];
+        if (!part) return;
+        renamePart(part.id, name)
+          .then((renamed) => partRenamed(part.project_id, renamed.was, renamed.name))
+          .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+      }}
+    />
+  );
+
   // Every screen stays mounted. A conversation lives in its Chat component, and
   // unmounting one ends the turn it is running, so leaving the workspace hides
   // it rather than tearing it down.
@@ -1042,11 +1061,11 @@ function App() {
           project={project}
           chatHidden={chatHidden}
           onChatHiddenChange={setChatHidden}
-          opening={Boolean(projectId) && !project && !drafting}
+          opening={Boolean(projectId) && !project}
           partName={partName}
-          starting={drafting}
           designer={designer}
-          onSelectPart={setPartName}
+          onSelectPart={showPart}
+          newPart={newPartIn === projectId}
           onOpenProject={project && projectId ? () => setProjectPanel({ id: projectId, name: project.name }) : undefined}
           onNewPart={project?.folder ? () => void newPart(project.id) : undefined}
           onAddToProject={
@@ -1057,7 +1076,7 @@ function App() {
                 }
               : undefined
           }
-          onPointAt={(text) => projectId && setComposerSeed({ projectId, part: chatPart, text })}
+          onPointAt={(text) => projectId && setComposerSeed({ projectId, text })}
           onPartRenamed={(was, name) => projectId && partRenamed(projectId, was, name)}
           onManagePrinters={() => setSettingsSection("printers")}
           onSaveFile={saveToDownloads}
@@ -1070,102 +1089,58 @@ function App() {
               <>
                 {/* The window's own buttons are painted here by macOS. */}
                 <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />
-                <div className="h-full w-px bg-line" />
+                <HeaderDivider />
               </>
             ),
-            nav: (
-              <button
-                type="button"
-                aria-label="Back to library"
-                title="Back to library (⌘[)"
-                onClick={() => setScreen("library")}
-                className="chrome flex h-full items-center gap-1.5 px-4 text-muted transition-colors hover:text-ink"
-              >
-                <Icon name="chevron-left" />
-                <span className="mono-label">Library</span>
-              </button>
+            nav: headerTabs,
+            end: (
+              <div className="relative">
+                <IconButton
+                  icon="gear"
+                  label={syncStatus?.problems.length ? "Settings, sync needs attention" : "Settings"}
+                  title={syncStatus?.problems.length ? "Sync needs attention (⌘,)" : "Settings (⌘,)"}
+                  onClick={() => setSettingsSection(syncStatus?.problems.length ? "general" : "agents")}
+                />
+                {syncStatus?.problems.length ? (
+                  <span className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-fail" />
+                ) : null}
+              </div>
             ),
-            end: <IconButton icon="gear" label="Settings" title="Settings (⌘,)" onClick={() => setSettingsSection("agents")} />,
           }}
           chat={
-            <>
-              {columns.map((col) => {
-                const agent = col.agent ?? defaultAgent;
-                const visible =
-                  col.path === activeDir && col.part === chatPart && chatVisible;
-                return (
-                  <Chat
-                    key={`${col.id}:${col.gen}:${agent}`}
-                    path={col.path}
-                    part={col.part}
-                    // A folder's own conversation speaks of the folder; every
-                    // other column speaks of the part it belongs to.
-                    wholeProject={Boolean(project?.folder) && col.part === PROJECT_CHAT}
-                    // A draft's name is a placeholder the agent replaces, so it is "this part".
-                    subject={
-                      col.part === NEW_PART
-                        ? project?.name ?? "this project"
-                        : col.part === PROJECT_CHAT
-                        ? project?.folder
-                          ? project.name
-                          : project?.parts[0] && !isDraft(project.parts[0])
-                          ? project.parts[0].name
-                          : "this part"
-                        : project?.parts.some((p) => p.name === col.part && isDraft(p))
-                        ? "this part"
-                        : col.part
-                    }
-                    // The selected project's transcript, whichever screen is up:
-                    // an empty list resets the column's sequence floor, and a step
-                    // recorded against zero is pruned the moment the list returns.
-                    messages={
-                      // The first prompt is filed under the row it created, a moment
-                      // before the column follows it there.
-                      col.path === activeDir && col.part === NEW_PART
-                        ? draft
-                          ? (project?.messages ?? []).filter(
-                              (m) =>
-                                m.part != null &&
-                                !draft.had.includes(m.part) &&
-                                project?.parts.some((p) => p.name === m.part),
-                            )
-                          : []
-                        : col.path === activeDir
-                        ? messagesForPart(
-                            project?.messages ?? [],
-                            col.part === PROJECT_CHAT ? null : col.part,
-                            project?.folder ?? false,
-                          )
-                        : []
-                    }
-                    landed={col.path === activeDir ? project?.messages ?? [] : []}
-                    agent={agent}
-                    agents={chatAgents}
-                    resume={col.resume}
-                    hidden={!visible}
-                    // Addressed to the part's own column: the project's column can be the visible one
-                    // for a render while the switch to the part lands.
-                    seed={
-                      visible && composerSeed?.projectId === projectId && composerSeed.part === col.part
-                        ? composerSeed.text
-                        : null
-                    }
-                    onSeed={() => setComposerSeed(null)}
-                    onSession={(id) => chatStarted(col.path, col.part, id, agent)}
-                    onFresh={() => startFresh(col.path, col.part)}
-                    onAgent={(id, unstarted) => {
-                      if (unstarted) chooseAgent(id);
-                      startFresh(col.path, col.part, id);
-                    }}
-                    onBusy={(busy) => chatBusy(col.path, col.part, agent, busy, visible)}
-                    onSignIn={signInAgent}
-                    parts={col.path === activeDir ? chatParts : undefined}
-                    onStage={stagePart}
-                    onOpenPart={col.path === activeDir ? setPartName : undefined}
-                  />
-                );
-              })}
-            </>
+            projectId && activeDir ? (
+              <Chat
+                key={projectId}
+                projectId={projectId}
+                path={activeDir}
+                // A folder's conversation speaks of the folder; a part on its own
+                // is spoken of by name, and a draft's name is a placeholder the
+                // agent replaces, so it is "this part".
+                wholeProject={Boolean(project?.folder)}
+                subject={
+                  project?.folder
+                    ? project.name
+                    : project?.parts[0] && !isDraft(project.parts[0])
+                    ? project.parts[0].name
+                    : "this part"
+                }
+                // A folder's conversation is every line in it, including turns
+                // filed under one part from before a folder had one conversation.
+                messages={project?.id === projectId ? project.messages : NO_MESSAGES}
+                defaultAgent={defaultAgent}
+                agents={chatAgents}
+                hidden={!chatVisible}
+                seed={chatVisible && composerSeed?.projectId === projectId ? composerSeed.text : null}
+                onSeed={() => setComposerSeed(null)}
+                onAgent={chooseAgent}
+                onSignIn={signInAgent}
+                parts={chatParts}
+                onStage={stagePart}
+                onOpenPart={showPart}
+                newPart={chatVisible && newPartIn === projectId}
+                onPartStarted={showPart}
+              />
+            ) : null
           }
         />
       </div>
@@ -1198,8 +1173,10 @@ function App() {
             if (id === projectId) setProjectId(null);
             void loadProjects();
           }}
-          onSettings={() => setSettingsSection("agents")}
+          syncProblem={Boolean(syncStatus?.problems.length)}
+          onSettings={() => setSettingsSection(syncStatus?.problems.length ? "general" : "agents")}
           onOpenProject={(id, name) => setProjectPanel({ id, name })}
+          tabs={headerTabs}
         />
       </div>
 
@@ -1211,7 +1188,7 @@ function App() {
             onClose={() => setProjectPanel(null)}
             onAsk={(part, text) => {
               setChatHidden(false);
-              setComposerSeed({ projectId: projectPanel.id, part, text });
+              setComposerSeed({ projectId: projectPanel.id, text });
               setProjectPanel(null);
               openPart(projectPanel.id, part);
             }}
@@ -1228,8 +1205,11 @@ function App() {
             serve={serveInfo}
             about={about}
             onCheckUpdates={import.meta.env.PROD ? () => void checkUpdatesNow() : undefined}
+            syncStatus={syncStatus}
+            onSyncStatus={setSyncStatus}
             initialSection={settingsSection}
             onSignIn={signInAgent}
+            onSignOut={signOutAgent}
             onMoreAgents={() => setShowAddAgent(true)}
             onClose={() => setSettingsSection(null)}
           />

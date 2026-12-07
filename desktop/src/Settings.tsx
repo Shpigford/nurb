@@ -9,7 +9,6 @@ import {
   HeaderStack,
   Icon,
   LoadingButton,
-  Lockup,
   PanelStrip,
   Stage,
   AddPrinterDialog,
@@ -22,6 +21,7 @@ import {
   setSoundVolume,
   setThemeChoice,
   type ThemeChoice,
+  Lockup,
 } from "@nurb/ui";
 import {
   addPrinter,
@@ -29,27 +29,33 @@ import {
   removePrinter,
   setDefaultPrinter,
   slicerName,
+  type SyncStatus,
   type Workshop,
 } from "@nurb/workbench/api";
 import { connectCommands, maskToken } from "./connect";
 import { readCrashReports, setCrashReports } from "./crashReports";
 import { syncWindowTheme } from "./windowTheme";
 import About from "./About";
+import PhonesSetting from "./PhonesSetting";
+import { onPhones, readPhones, type PhonesState } from "./phones";
+import SyncSetting from "./SyncSetting";
 import { AGENT_LABEL } from "./Chat";
 
 type SettingsAgent = {
   id: string;
   label: string;
   loggedIn: boolean | null;
+  account: string | null;
   detail: string | null;
 };
 
-export type SettingsSection = "agents" | "printers" | "connect" | "general" | "about";
+export type SettingsSection = "agents" | "printers" | "phones" | "connect" | "general" | "about";
 
 // The nav at the left, in the order a new user meets them.
 const SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: "agents", label: "Agents" },
   { id: "printers", label: "Printers" },
+  { id: "phones", label: "Phones" },
   { id: "connect", label: "Connect" },
   { id: "general", label: "General" },
   { id: "about", label: "About" },
@@ -75,9 +81,13 @@ type Props = {
   about: AboutInfo | null;
   // Optional, so the button only appears once the shell hands it the updater.
   onCheckUpdates?: () => void;
+  // Shared sync status so General updates as soon as a window-focus sync finishes.
+  syncStatus: SyncStatus | null;
+  onSyncStatus: (status: SyncStatus) => void;
   // Which section opens first, so the printer row in the rail lands on Printers.
   initialSection?: SettingsSection;
   onSignIn: (id: string) => Promise<boolean>;
+  onSignOut: (id: string) => Promise<void>;
   onMoreAgents: () => void;
   onClose: () => void;
 };
@@ -108,8 +118,11 @@ export default function Settings({
   serve,
   about,
   onCheckUpdates,
+  syncStatus,
+  onSyncStatus,
   initialSection = "agents",
   onSignIn,
+  onSignOut,
   onMoreAgents,
   onClose,
 }: Props) {
@@ -120,6 +133,8 @@ export default function Settings({
   const [crashReports, setCrashReportsShown] = useState<boolean | null>(null);
   // The rail's error line is on another screen, so a failed sign-in reports here.
   const [signInError, setSignInError] = useState<string | null>(null);
+  // Which agent is signing out, so only its row waits.
+  const [signingOut, setSigningOut] = useState<string | null>(null);
   // One key per copyable row, so only the row you pressed says so.
   const [copied, setCopied] = useState<string | null>(null);
   const [revealed, setRevealed] = useState(false);
@@ -128,6 +143,8 @@ export default function Settings({
   const [addingPrinter, setAddingPrinter] = useState(false);
   const [printerBusy, setPrinterBusy] = useState(false);
   const [printerError, setPrinterError] = useState<string | null>(null);
+  // Null until the shell has read its list, which leaves the section out of the nav.
+  const [phones, setPhones] = useState<PhonesState | null>(null);
   // One object so the rows read from a single non-null value.
   const connect = serve ? { ...connectCommands(serve), token: serve.token } : null;
   // The nav's trailing captions, present only once there is an answer to show.
@@ -135,6 +152,7 @@ export default function Settings({
   const counts: Partial<Record<SettingsSection, string>> = {
     agents: agentStatusState === "ready" ? `${signedIn}/${agents.length}` : undefined,
     printers: workshop ? String(workshop.printers.length) : undefined,
+    phones: phones?.phones.length ? String(phones.phones.length) : undefined,
   };
 
   useEffect(() => {
@@ -144,6 +162,16 @@ export default function Settings({
       .catch((e) => live && setPrinterError(e instanceof Error ? e.message : String(e)));
     return () => {
       live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    const off = onPhones((state) => live && setPhones(state));
+    readPhones().then((state) => live && setPhones(state), () => {});
+    return () => {
+      live = false;
+      void off.then((stop) => stop());
     };
   }, []);
 
@@ -246,7 +274,7 @@ export default function Settings({
               aria-label="Settings sections"
               className="flex w-[212px] shrink-0 flex-col gap-0.5 border-r border-line-soft px-2.5 py-3.5"
             >
-              {SECTIONS.map((entry) => {
+              {SECTIONS.filter((entry) => entry.id !== "phones" || phones).map((entry) => {
                 const selected = entry.id === section;
                 return (
                   <button
@@ -256,11 +284,14 @@ export default function Settings({
                     onClick={() => setSection(entry.id)}
                     className={`flex h-[30px] w-full shrink-0 cursor-default items-center gap-2 rounded-[3px] px-2.5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
                       selected ? "bg-raised" : "hover:bg-raised/60"
-                    } ${entry.id === "about" ? "mt-auto" : ""}`}
+                    }`}
                   >
                     <span className="mono-value min-w-0 flex-1 truncate text-left text-ink uppercase">
                       {entry.label}
                     </span>
+                    {entry.id === "general" && syncStatus?.problems.length ? (
+                      <span className="size-1.5 shrink-0 rounded-full bg-fail" aria-label="Sync needs attention" />
+                    ) : null}
                     {counts[entry.id] ? (
                       <span className="mono-caption shrink-0 text-muted">{counts[entry.id]}</span>
                     ) : null}
@@ -274,7 +305,7 @@ export default function Settings({
                 <section className="flex flex-col gap-3.5 px-7 py-5.5">
                   <SectionHead
                     title="Agents"
-                    note="The agent does the modelling. Sign in once; it stays signed in."
+                    note="The agent does the modelling. Sign in once; it stays signed in until you sign out."
                   />
                   {agentStatusState === "loading" && (
                     <p className="mono-label text-muted" role="status">
@@ -289,50 +320,90 @@ export default function Settings({
                   {agentStatusState === "ready" && (
                     <>
                       <div className="flex flex-col">
-                        {agents.map((agent, index) => (
-                          <div
-                            className={`flex h-10 shrink-0 items-center justify-between ${
-                              index === agents.length - 1 ? "" : "border-b border-line-soft"
-                            }`}
-                            key={agent.id}
-                          >
-                            <span className="font-mono text-[11px] text-ink">
-                              {AGENT_LABEL[agent.id] ?? agent.label}
-                            </span>
-                            {agent.loggedIn === false ? (
-                              <LoadingButton
-                                label={agent.id === "gemini" ? "Add key" : "Sign in"}
-                                pendingLabel="Signing in"
-                                successLabel="Signed in"
-                                errorLabel="Try again"
-                                disabled={signingIn !== null && signingIn !== agent.id}
-                                onAction={async () => {
-                                  setSignInError(null);
-                                  let signed: boolean;
-                                  try {
-                                    signed = await onSignIn(agent.id);
-                                  } catch (e) {
-                                    setSignInError(String(e));
-                                    throw e;
-                                  }
-                                  // The key prompt was closed without a key, so
-                                  // nothing was signed in and the button says so.
-                                  if (!signed) throw new Error("No key");
-                                  cue("success");
-                                }}
-                              />
-                            ) : agent.loggedIn ? (
-                              <span className="btn-label flex items-center gap-1.5 text-pass" title={agent.detail ?? undefined}>
-                                <Icon name="check" />
-                                Signed in
-                              </span>
-                            ) : (
-                              <span className="btn-label text-muted" title={agent.detail ?? undefined}>
-                                Status unknown
-                              </span>
-                            )}
-                          </div>
-                        ))}
+                        {agents.map((agent, index) => {
+                          const identity = agent.loggedIn
+                            ? [agent.account, agent.detail].filter(Boolean).join(" · ") || null
+                            : null;
+                          return (
+                            <div
+                              className={`flex h-12 shrink-0 items-center justify-between gap-4 ${
+                                index === agents.length - 1 ? "" : "border-b border-line-soft"
+                              }`}
+                              key={agent.id}
+                            >
+                              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                <span className="truncate font-mono text-[11px] leading-4 text-ink">
+                                  {AGENT_LABEL[agent.id] ?? agent.label}
+                                </span>
+                                {identity ? (
+                                  <span
+                                    className="truncate font-mono text-[10.5px] leading-4 text-muted"
+                                    title={identity}
+                                  >
+                                    {identity}
+                                  </span>
+                                ) : null}
+                              </div>
+                              {agent.loggedIn === false ? (
+                                <LoadingButton
+                                  label={agent.id === "gemini" ? "Add key" : "Sign in"}
+                                  pendingLabel="Signing in"
+                                  successLabel="Signed in"
+                                  errorLabel="Try again"
+                                  disabled={signingIn !== null && signingIn !== agent.id}
+                                  onAction={async () => {
+                                    setSignInError(null);
+                                    let signed: boolean;
+                                    try {
+                                      signed = await onSignIn(agent.id);
+                                    } catch (e) {
+                                      setSignInError(String(e));
+                                      throw e;
+                                    }
+                                    // The key prompt was closed without a key, so
+                                    // nothing was signed in and the button says so.
+                                    if (!signed) throw new Error("No key");
+                                    cue("success");
+                                  }}
+                                />
+                              ) : agent.loggedIn ? (
+                                <span className="flex shrink-0 items-center gap-4">
+                                  <span className="btn-label flex items-center gap-1.5 text-pass">
+                                    <Icon name="check" />
+                                    Signed in
+                                  </span>
+                                  {/* Signing out is how a different account gets in. */}
+                                  <button
+                                    type="button"
+                                    disabled={signingOut !== null || signingIn !== null}
+                                    onClick={async () => {
+                                      setSignInError(null);
+                                      setSigningOut(agent.id);
+                                      try {
+                                        await onSignOut(agent.id);
+                                      } catch (e) {
+                                        setSignInError(String(e));
+                                      } finally {
+                                        setSigningOut(null);
+                                      }
+                                    }}
+                                    className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-faint uppercase transition-colors hover:text-fail disabled:opacity-50"
+                                  >
+                                    {signingOut === agent.id
+                                      ? "Signing out"
+                                      : agent.id === "gemini"
+                                        ? "Remove key"
+                                        : "Sign out"}
+                                  </button>
+                                </span>
+                              ) : (
+                                <span className="btn-label shrink-0 text-muted" title={agent.detail ?? undefined}>
+                                  Status unknown
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                       <button
                         type="button"
@@ -465,6 +536,8 @@ export default function Settings({
                 </section>
               ) : null}
 
+              {section === "phones" && phones ? <PhonesSetting state={phones} /> : null}
+
               {section === "about" && about ? <About {...about} onCheckUpdates={onCheckUpdates} /> : null}
 
               {section === "general" ? (
@@ -535,7 +608,7 @@ export default function Settings({
                         <div className="flex min-w-0 flex-col gap-0.5">
                           <span className="font-mono text-[11px] text-ink">Crash reports</span>
                           <span className="text-[13.5px] leading-[18px] text-muted">
-                            When something breaks, send the error to the nurb developers so it gets fixed. Your parts and chats are never included.
+                            When nurb itself breaks, send the error to the nurb developers so it gets fixed. Your parts and chats are not attached, though an error's own text can mention one by name.
                           </span>
                         </div>
                         <button
@@ -552,6 +625,7 @@ export default function Settings({
                         </button>
                       </div>
                     ) : null}
+                    <SyncSetting status={syncStatus} onChange={onSyncStatus} />
                   </div>
                 </section>
               ) : null}

@@ -64,6 +64,9 @@
   --color-pass: #00a45a;
   --color-pass-wash: #e2f7ed;
   --color-warn: #e08700;
+  /* An edge polish left sharp, the viewer's palette.sharp: one value in both themes,
+     because the line it names is drawn over the part, which keeps its color too. */
+  --color-sharp: #4da3ff;
   --color-warn-wash: #fdf1dc;
   --color-fail: #b3001b;
   --color-fail-wash: #fce8ea;

@@ -1,0 +1,368 @@
+//! A conversation as a phone sees it. The turn runner owns it (turns.rs); this folds what
+//! the runner holds into what fits on a phone, and the transcript into its rows.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use tokio::sync::{mpsc, Notify};
+
+use super::host::{now, Out};
+use super::channel::Say;
+use crate::acp::ChatEvent;
+use crate::agents::AgentKind;
+use crate::turns::{Entry, Message, Phase, Project, Status};
+
+/// Words arrive a few at a time, so they are gathered this long before they go out.
+const GATHER: Duration = Duration::from_millis(120);
+
+/// The rows one read gives, newest last.
+const ROWS: usize = 200;
+
+/// A message may carry 8 MB and a photo's small picture up to 400 KB, so the oldest
+/// pictures give way.
+const PICTURES: usize = 3 << 20;
+
+/// Who answers here: the agent this conversation has, or the one a new one would get.
+#[derive(Clone)]
+pub struct Who {
+    pub computer: String,
+    pub agent: String,
+}
+
+pub fn agent(id: &str) -> Value {
+    match AgentKind::parse(id) {
+        Ok(kind) => json!({ "id": kind.id(), "label": kind.label(), "maker": kind.maker() }),
+        Err(_) => json!({ "id": id, "label": id, "maker": id }),
+    }
+}
+
+fn label(id: &str) -> String {
+    AgentKind::parse(id).map_or_else(|_| id.to_string(), |kind| kind.label().to_string())
+}
+
+/// What the agent is doing, in the desktop's own words (chatItems.ts).
+fn doing(entries: &[Entry]) -> Option<&'static str> {
+    let mut running: Vec<(&str, &str)> = Vec::new();
+    for entry in entries {
+        match &entry.event {
+            ChatEvent::ToolCall { id, title, status, .. } if !matches!(status.as_str(), "completed" | "failed") => {
+                running.push((id, title));
+            }
+            ChatEvent::ToolCallUpdate { id, status: Some(status), .. } if matches!(status.as_str(), "completed" | "failed") => {
+                running.retain(|(running, _)| running != id);
+            }
+            _ => {}
+        }
+    }
+    let (_, title) = running.last()?;
+    let tool = title.strip_prefix("mcp__nurb__").unwrap_or(title);
+    let starts = |words: &[&str]| words.iter().any(|word| tool.starts_with(word));
+    Some(match tool {
+        "pin_spec" | "amend_spec" => "planning the part",
+        "record_measurement" => "noting the sizes",
+        "ask_measurement" => "asking for a size",
+        "find_photos" => "looking at the photos",
+        "set_label" | "delete_label" => "labeling the part",
+        "list_variants" | "save_variant" | "delete_variant" => "saving variants of the part",
+        "write_part_source" | "edit_part_source" | "write_shared_source" | "edit_shared_source" | "run_build" => "building the part",
+        "export_document" => "drawing the pages",
+        _ if starts(&["render", "inspect", "check", "verify", "compare"]) => "checking the part",
+        _ if starts(&["export", "slice"]) => "preparing the print",
+        _ => "working",
+    })
+}
+
+/// Why a turn did not finish, as something a person holding a phone can act on.
+fn trouble(said: &str, who: &Who, label: &str) -> String {
+    if said.contains("auth_required") {
+        return format!("{label} is signed out on {}. Sign in there, then try again here.", who.computer);
+    }
+    if said.contains("claude_missing") {
+        return format!("Claude Code is not installed on {}. Open nurb there to see how to install it.", who.computer);
+    }
+    if said.contains("claude_outdated") {
+        return format!("Claude Code on {} is too old for nurb. Update it there, then try again here.", who.computer);
+    }
+    said.to_string()
+}
+
+fn message(message: &Message, phone: &str) -> Value {
+    json!({
+        "id": message.id,
+        "text": message.text,
+        // A scan rides as a file too, and it is not a photo.
+        "photos": message.files.iter().filter(|file| !file.to_lowercase().ends_with(".stl")).count(),
+        "mine": message.from.as_deref() == Some(phone),
+    })
+}
+
+/// The conversation right now, less the finished blocks this phone was already given.
+pub fn view(chat: &str, phone: &str, who: &Who, ((status, entries), returned): &((Status, Vec<Entry>), Vec<String>), given: &mut HashSet<String>) -> Value {
+    let agent_id = status.agent.as_deref().unwrap_or(&who.agent);
+    let name = label(agent_id);
+    let heard = entries.iter().map(|entry| entry.at).max().unwrap_or(0).max(status.since);
+    let mut said = Vec::new();
+    let mut notes = Vec::new();
+    let mut text = "";
+    for entry in entries {
+        match (&entry.event, &entry.row) {
+            (ChatEvent::Prose { text }, Some(row)) if given.insert(row.clone()) => said.push(json!({ "id": row, "text": text })),
+            (ChatEvent::AgentText { text: streaming }, _) => text = streaming,
+            (ChatEvent::Note { text }, _) => notes.push(text),
+            _ => {}
+        }
+    }
+    // Somebody's own stop is not a thing that went wrong.
+    let (stopped, wrong) = (status.trouble.as_ref()).map_or((None, None), |said| if said.starts_with("Stopped") { (Some(said), None) } else { (None, Some(said)) });
+    notes.extend(stopped);
+    json!({
+        "chat": chat,
+        "agent": agent(agent_id),
+        "phase": match status.phase {
+            Phase::Idle => "idle",
+            Phase::Restoring => "restoring",
+            Phase::Starting => "starting",
+            Phase::Running => "working",
+            Phase::Stopping => "stopping",
+        },
+        "doing": doing(entries),
+        // Not a time: the two clocks need not agree.
+        "quiet_s": now().saturating_sub(heard) / 1000,
+        "current": status.current.as_ref().map(|current| message(current, phone)),
+        "queue": status.queue.iter().map(|waiting| message(waiting, phone)).collect::<Vec<_>>(),
+        "returned": returned,
+        "questions": status.permissions.iter().map(|asked| json!({
+            "id": asked.id,
+            "title": if asked.title.starts_with(&format!("{name} ")) { asked.title.clone() } else { format!("{name} wants to use: {}", asked.title) },
+            "options": asked.options,
+        })).collect::<Vec<_>>(),
+        "trouble": wrong.map(|said| trouble(said, who, &name)),
+        "retry": status.retry,
+        "said": said,
+        "text": text,
+        "notes": notes,
+    })
+}
+
+/// One phone watching one conversation, until dropped.
+pub struct Watching {
+    pub chat: String,
+    pub project: Arc<Project>,
+    watcher: u32,
+    telling: tokio::task::JoinHandle<()>,
+}
+
+impl Watching {
+    /// Starts watching, and gives what the phone should show first.
+    pub fn start(project: Arc<Project>, chat: String, phone: String, who: Who, conn: u32, out: mpsc::UnboundedSender<Out>) -> (Self, Value) {
+        let stirred = Arc::new(Notify::new());
+        let stir = stirred.clone();
+        // Called with the conversation locked, so it only says that something changed.
+        let watcher = project.watch(Box::new(move |_| stir.notify_one()));
+        let mut given = HashSet::new();
+        let seen = |project: &Project, phone: &str| (project.now(), project.returned(phone));
+        let mut last = view(&chat, &phone, &who, &seen(&project, &phone), &mut given);
+        let first = last.clone();
+        let (watched, of) = (project.clone(), chat.clone());
+        let telling = tokio::spawn(async move {
+            loop {
+                stirred.notified().await;
+                tokio::time::sleep(GATHER).await;
+                let mut next = view(&chat, &phone, &who, &seen(&watched, &phone), &mut given);
+                if next == last {
+                    continue;
+                }
+                let event = json!({ "ev": "chat", "data": next });
+                if out.send(Out { conn, say: Say::Json(event), answers: false }).is_err() {
+                    return;
+                }
+                next["said"] = json!([]);
+                last = next;
+            }
+        });
+        (Self { chat: of, project, watcher, telling }, first)
+    }
+}
+
+impl Drop for Watching {
+    fn drop(&mut self) {
+        self.telling.abort();
+        self.project.unwatch(self.watcher);
+    }
+}
+
+/// The transcript as a phone shows it: what was said, the plan, a size that changed, and a
+/// part that was written. The steps in between stay on the computer, as they do there.
+pub fn history(read: &Value, after: i64, lost: &[&str]) -> Value {
+    let all = read["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let seq = |row: &Value| row["sequence_number"].as_i64().unwrap_or(0);
+    let last = all.iter().map(seq).max().unwrap_or(0);
+    let mut room = PICTURES;
+    let mut rows: Vec<Value> = all
+        .iter()
+        .rev()
+        .filter(|row| seq(row) > after)
+        .filter_map(|row| shown(row, &mut room))
+        .take(ROWS)
+        .collect();
+    rows.reverse();
+    // This computer does not have these, and will not send them.
+    let lost: Vec<_> = lost.iter().filter(|id| !all.iter().any(|row| row["id"] == **id)).collect();
+    // Every question with its answer so far, because an answer changes a row already read.
+    let asks: Vec<_> = all.iter().filter(|row| row["payload"]["type"] == "ask").filter_map(asked).collect();
+    json!({
+        "rows": rows,
+        "asks": asks,
+        "lost": lost,
+        "last": last,
+        "sizes": read["measurements"].as_array().map_or(0, Vec::len),
+        "planned": !read["spec"].is_null(),
+    })
+}
+
+/// A size the agent asked for, while its card is still of use: open, or answered and not
+/// yet on its way to the agent with the others.
+fn asked(row: &Value) -> Option<Value> {
+    let ask = &row["payload"]["ask"];
+    let open = ask["state"] == "open";
+    if !open && (ask["state"] == "dropped" || ask["told"] == true) {
+        return None;
+    }
+    Some(json!({
+        "id": row["id"],
+        "name": super::ops::words(ask["name"].as_str().unwrap_or_default()),
+        "measure": ask["measure"],
+        "why": ask["why"],
+        "unit": ask["unit"],
+        "guess_mm": ask["guess_mm"],
+        "open": open,
+        "guessed": ask["state"] == "guessed",
+        "mm": ask["value_mm"],
+    }))
+}
+
+fn shown(row: &Value, room: &mut usize) -> Option<Value> {
+    let payload = &row["payload"];
+    let mut out = json!({ "id": row["id"], "seq": row["sequence_number"] });
+    match payload["type"].as_str() {
+        Some("spec") => {
+            let spec = &payload["spec"];
+            out["plan"] = json!({
+                "summary": spec["summary"],
+                "sizes": spec["dimensions"].as_array().into_iter().flatten().map(|size| json!({
+                    "name": super::ops::words(size["name"].as_str().unwrap_or_default()),
+                    "mm": size["value_mm"],
+                    "source": if size["provisional"] == true { "A guess until it is measured" } else { source(size) },
+                    "guess": size["provisional"] == true,
+                })).collect::<Vec<_>>(),
+                "done_when": spec["acceptance"].as_array().into_iter().flatten().map(|item| item["criterion"].clone()).collect::<Vec<_>>(),
+            });
+            return Some(out);
+        }
+        Some("measurement") => {
+            let size = &payload["measurement"];
+            let (was, is) = (size["previous_value_mm"].as_f64()?, size["value_mm"].as_f64()?);
+            if was == is {
+                return None;
+            }
+            out["size"] = json!({ "name": super::ops::words(size["name"].as_str().unwrap_or_default()), "was": was, "mm": is });
+            return Some(out);
+        }
+        Some("part_written") => {
+            out["part"] = payload["part_id"].clone();
+            return Some(out);
+        }
+        Some(_) if row["content"].as_str().is_none_or(str::is_empty) => return None,
+        _ => {}
+    }
+    let files = row["files"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let text = row["content"].as_str().unwrap_or_default();
+    let role = row["role"].as_str().unwrap_or_default();
+    if !matches!(role, "user" | "assistant") || (text.is_empty() && files.is_empty()) {
+        return None;
+    }
+    out["mine"] = json!(role == "user");
+    out["text"] = json!(text);
+    out["agent"] = row["agent"].as_str().map_or(Value::Null, |agent| json!(label(agent)));
+    let pictures = row["thumbnails"].as_array().map(Vec::as_slice).unwrap_or_default();
+    out["files"] = files
+        .iter()
+        .enumerate()
+        .map(|(at, name)| {
+            let picture = pictures.get(at).and_then(Value::as_str).and_then(|picture| picture.split_once("base64,")).map(|(_, data)| data);
+            let picture = picture.filter(|data| data.len() <= *room);
+            *room -= picture.map_or(0, str::len);
+            json!({ "name": name, "picture": picture })
+        })
+        .collect();
+    Some(out)
+}
+
+/// Where a size came from, in the desktop card's words (SpecCard.tsx).
+fn source(size: &Value) -> &'static str {
+    let how = size["how"].as_str().unwrap_or_default().to_lowercase();
+    let says = |words: &[&str]| how.split(|c: char| !c.is_alphanumeric()).any(|word| words.contains(&word));
+    match size["source"].as_str() {
+        Some("standard") => "Published",
+        Some("measured") => "You measured",
+        Some("asked") => "You told us",
+        Some(_) => "Rule of thumb",
+        // Plans from before the source was kept say it in prose.
+        None if says(&["caliper", "measured", "ruler", "tape"]) => "You measured",
+        None if says(&["user", "stated", "asked", "said", "told"]) => "You told us",
+        None if says(&["standard", "spec", "published", "listing", "datasheet", "nominal"]) => "Published",
+        None => "Rule of thumb",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_phone_gets_what_was_said_and_the_cards_and_not_the_steps() {
+        let read = json!({
+            "measurements": [{ "name": "cable" }], "spec": { "summary": "x" },
+            "messages": [
+                { "id": "1", "sequence_number": 1, "role": "user", "content": "a clip", "files": ["pasted-image.jpg"], "thumbnails": ["data:image/jpeg;base64,AAAA"] },
+                { "id": "2", "sequence_number": 2, "role": "event", "content": null, "payload": { "type": "step", "step": { "input": "secret" } } },
+                { "id": "3", "sequence_number": 3, "role": "event", "content": null, "payload": { "type": "measurement", "measurement": { "name": "cable", "value_mm": 6.0, "previous_value_mm": null } } },
+                { "id": "4", "sequence_number": 4, "role": "event", "content": null, "payload": { "type": "spec", "spec": {
+                    "summary": "A clip.", "acceptance": [{ "criterion": "It holds." }],
+                    "dimensions": [{ "name": "cable_width", "value_mm": 6.0, "how": "the user said so", "provisional": false },
+                                   { "name": "hole", "value_mm": 4.0, "how": "guess", "source": "doctrine", "provisional": true }] } } },
+                { "id": "5", "sequence_number": 5, "role": "event", "content": null, "payload": { "type": "measurement", "measurement": { "name": "cable", "value_mm": 7.0, "previous_value_mm": 6.0 } } },
+                { "id": "6", "sequence_number": 6, "role": "assistant", "content": "Done.", "agent": "codex" },
+                { "id": "7", "sequence_number": 7, "role": "assistant", "content": null, "payload": { "type": "ask", "ask": { "name": "old", "state": "measured", "told": true } } },
+                { "id": "8", "sequence_number": 8, "role": "assistant", "content": null, "payload": { "type": "ask", "ask": { "name": "other", "state": "dropped", "told": false } } },
+                { "id": "9", "sequence_number": 9, "role": "assistant", "content": null, "payload": { "type": "ask", "ask": {
+                    "name": "rail_width", "measure": "Across it.", "why": "It slides.", "unit": "in", "guess_mm": 25.0, "state": "open", "value_mm": null, "told": false } } },
+            ],
+        });
+        let all = history(&read, 0, &["6", "x"]);
+        let ids: Vec<_> = all["rows"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["1", "4", "5", "6"]);
+        assert_eq!((&all["last"], &all["sizes"], &all["planned"]), (&json!(9), &json!(1), &json!(true)));
+        // Even when nothing new was said, because an answer changes a row read before.
+        assert_eq!(history(&read, 9, &[])["asks"], json!([{
+            "id": "9", "name": "Rail width", "measure": "Across it.", "why": "It slides.", "unit": "in",
+            "guess_mm": 25.0, "open": true, "guessed": false, "mm": null }]));
+        assert_eq!(all["rows"][0]["files"], json!([{ "name": "pasted-image.jpg", "picture": "AAAA" }]));
+        assert_eq!(all["rows"][1]["plan"]["sizes"][0], json!({ "name": "Cable width", "mm": 6.0, "source": "You told us", "guess": false }));
+        assert_eq!(all["rows"][1]["plan"]["sizes"][1]["source"], "A guess until it is measured");
+        assert_eq!(all["rows"][3]["agent"], "Codex");
+        assert_eq!(all["lost"], json!(["x"]));
+        assert!(!all.to_string().contains("secret"));
+        assert_eq!(history(&read, 5, &[])["rows"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn pictures_stop_at_what_one_message_may_carry_and_the_newest_win() {
+        let big = format!("data:image/jpeg;base64,{}", "A".repeat(PICTURES / 2 + 1));
+        let row = |seq: u32| json!({ "id": seq.to_string(), "sequence_number": seq, "role": "user", "content": "", "files": ["a.jpg"], "thumbnails": [big] });
+        let said = history(&json!({ "messages": [row(1), row(2)] }), 0, &[]);
+        assert!(said["rows"][0]["files"][0]["picture"].is_null() && said["rows"][1]["files"][0]["picture"].is_string());
+    }
+}

@@ -21,13 +21,6 @@ export declare function HeaderStack({ label, value, className }: {
     value: ReactNode;
     className?: string;
 }): import("react").JSX.Element;
-export type HeaderTone = "pass" | "warn" | "fail" | "none" | "building";
-export declare function HeaderStatus({ tone, label, detail, className, }: {
-    tone: HeaderTone;
-    label: string;
-    detail?: string;
-    className?: string;
-}): import("react").JSX.Element;
 export declare function HeaderIcons({ children, className }: {
     children: ReactNode;
     className?: string;

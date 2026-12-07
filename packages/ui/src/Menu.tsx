@@ -41,6 +41,8 @@ export interface MenuItem {
   disabled?: boolean
   /** Hover text, for a note too long to sit in the row. */
   title?: string
+  /** How far the row is nested under the ones above it, for a menu that is an outline. */
+  depth?: number
 }
 
 export default function Menu({
@@ -162,20 +164,26 @@ export default function Menu({
             <Popover
               id={id}
               ref={menuRef}
-              style={portal ? anchor : undefined}
+              // Until it is measured, a portalled menu stays fixed and unseen. Left in
+              // the page's flow it would lengthen the page for a frame, and anything
+              // that scrolled meanwhile would anchor it off the top of the window.
+              style={portal ? (anchor ?? { position: "fixed", top: 0, left: 0, visibility: "hidden" }) : undefined}
               className={clsx(
                 "z-30 min-w-[168px] overflow-hidden rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]",
-                footer ? "pt-1" : "py-1",
+                // A sticky find field sits flush with the top, so nothing scrolls past above it.
+                filter ? (footer ? null : "pb-1") : footer ? "pt-1" : "py-1",
                 !portal && (above ? "absolute bottom-full mb-1" : "absolute top-full mt-1"),
                 !portal && (align === "right" ? "right-0" : "left-0"),
                 menuClassName,
               )}
             >
               {filter ? (
-                <div className="sticky top-0 z-10 -mt-1 mb-1 flex h-8 items-center gap-2 border-b border-line-soft bg-ground px-3">
+                <div className="sticky top-0 z-10 mb-1 flex h-8 items-center gap-2 border-b border-line-soft bg-ground px-3">
                   <Icon name="search" className="text-muted" />
                   <input
-                    autoFocus
+                    // Focused without scrolling: the page must not move to reach a
+                    // field in a menu that floats over it.
+                    ref={focusQuietly}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     onKeyDown={(e) => {
@@ -330,7 +338,9 @@ function MenuRows({ items, onPick }: { items: MenuItem[]; onPick: (item: MenuIte
               </span>
             ) : null}
             {item.icon ? <Icon name={item.icon} /> : null}
-            <span className="min-w-0 flex-1 truncate">{item.label}</span>
+            <span className="min-w-0 flex-1 truncate" style={item.depth ? { paddingLeft: item.depth * 14 } : undefined}>
+              {item.label}
+            </span>
             {item.trailing ? <span className="shrink-0">{item.trailing}</span> : null}
           </button>
         </Fragment>
@@ -373,6 +383,11 @@ function Popover({
       {children}
     </motion.div>
   )
+}
+
+// Stable, so the field is focused once when it mounts rather than on every render.
+function focusQuietly(el: HTMLInputElement | null) {
+  el?.focus({ preventScroll: true })
 }
 
 function portalize(portal: boolean | undefined, node: ReactNode) {

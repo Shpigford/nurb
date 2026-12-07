@@ -1,0 +1,107 @@
+{
+ "last": 10,
+ "sizes": 0,
+ "planned": true,
+ "rows": [
+  {
+   "files": [],
+   "mine": true,
+   "id": "af33b4d47caf438589240a7e6d3596f0",
+   "seq": 1,
+   "text": "An open tray for my desk drawer with three sections, 180 mm by 100 mm and 35 mm tall. One big section for pens and two small ones for clips.",
+   "agent": "Claude"
+  },
+  {
+   "files": [],
+   "mine": false,
+   "id": "ac8f2c14f88943d4997349b7be038532",
+   "seq": 2,
+   "text": "I'm making an open desk drawer tray, 180 by 100 by 35 mm, with one long pen section and two small clip sections.",
+   "agent": "Claude"
+  },
+  {
+   "id": "c7706c8342984ed19244da76effa9dcc",
+   "seq": 4,
+   "plan": {
+    "sizes": [
+     {
+      "source": "You told us",
+      "name": "Length",
+      "mm": 180,
+      "guess": false
+     },
+     {
+      "source": "You told us",
+      "name": "Width",
+      "mm": 100,
+      "guess": false
+     },
+     {
+      "source": "You told us",
+      "name": "Height",
+      "mm": 35,
+      "guess": false
+     },
+     {
+      "mm": 2.4,
+      "source": "Rule of thumb",
+      "guess": false,
+      "name": "Wall"
+     },
+     {
+      "mm": 2,
+      "source": "Rule of thumb",
+      "guess": false,
+      "name": "Floor"
+     },
+     {
+      "mm": 54,
+      "source": "Rule of thumb",
+      "guess": false,
+      "name": "Pen section width"
+     }
+    ],
+    "summary": "An open tray that sits in a desk drawer: one long section for pens along the full length and two equal small sections for clips beside it. Outside size 180 x 100 x 35 mm.",
+    "doneWhen": [
+     "Outside size is 180 x 100 x 35 mm",
+     "No wall thinner than the printer can lay",
+     "Prints without supports",
+     "One solid, nothing floating"
+    ]
+   }
+  },
+  {
+   "id": "1618d386c4eb4ccfbc982b22ed585850",
+   "seq": 6,
+   "part": "desk_tray"
+  },
+  {
+   "mine": false,
+   "id": "cc09dfd534b74e4c8fab8406d7bf8b18",
+   "seq": 8,
+   "text": "Test build at a larger size to check the sliders hold up.",
+   "files": []
+  },
+  {
+   "mine": false,
+   "id": "9991f81c25a041c2a0d183381dc16b1b",
+   "seq": 9,
+   "text": "Back to the size you asked for.",
+   "files": []
+  },
+  {
+   "seq": 10,
+   "mine": false,
+   "files": [],
+   "agent": "Claude",
+   "text": "The desk tray is built and passes every print check with no warnings.\n\n- **Size:** 180 x 100 x 35 mm on the outside, exactly as you gave it.\n- **Pen section:** runs the full length, 175 mm long and 54 mm wide inside.\n- **Clip sections:** two equal ones behind it, each about 86 x 39 mm inside.\n- **Walls and floor:** 2.4 mm walls and dividers, 2 mm floor.\n- **Printing:** open side up, no supports, with a small bevel on the top rim and the four outside corners.\n\nI treated 180 x 100 as the tray's outside size. If that is your drawer's inside size, drop the length and width sliders by a millimetre or two so it slides in.\n\nThe pen section width has its own slider, and the clip sections take whatever is left. I also test-built it at 240 x 130 x 50 and it held together, but past roughly 200 x 100 the checks warn that the corners may lift off the bed.",
+   "id": "5be7fcceb35847139700e2fcb9b7a21c"
+  }
+ ],
+ "agent": {
+  "label": "Claude",
+  "maker": "Anthropic",
+  "id": "claude"
+ },
+ "asks": []
+}

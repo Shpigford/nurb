@@ -283,6 +283,18 @@ def test_a_run_carries_its_slice(tmp_path):
         conn.close()
 
 
+def test_a_new_printer_choice_drops_the_print_times_priced_for_the_old_one(tmp_path):
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        project, _, run_id = _one_run(conn)
+        db.set_run_result(conn, run_id, "slice", {"seconds": 1200})
+        db.set_printer(conn, project, 'nozzle = "0.6"\n')
+        row = conn.execute("SELECT slice FROM build_runs WHERE id = ?", (run_id,)).fetchone()
+        assert row["slice"] is None
+    finally:
+        conn.close()
+
+
 def test_a_fresh_run_carries_none(tmp_path):
     conn = db.connect(tmp_path / "x.db")
     try:
@@ -499,6 +511,26 @@ def test_moving_a_part_out_of_a_folder_takes_the_measurements_it_reads(tmp_path)
         conn.close()
 
 
+def test_moving_a_part_carries_the_scans_it_reads(tmp_path):
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        source = 'from nurb import *\n\n@part\ndef holder(w=1.0):\n    s = scanned("phone")\n    return Box(1, 1, 1)\n'
+        loose = db.create_project(conn, "container")
+        part_id = db.create_part(conn, loose, "holder", source)
+        db.add_project_file(conn, loose, "objects/phone.stl", b"solid x\nendsolid x\n")
+        folder_a = db.create_project(conn, "Folder", folder=True)
+        db.move_part(conn, part_id, folder_a)
+        assert [r["path"] for r in db.project_files_of(conn, folder_a)] == ["objects/phone.stl"]
+
+        # Out of a folder, only the scans this part reads go with it.
+        db.add_project_file(conn, folder_a, "objects/drill.stl", b"solid y\nendsolid y\n")
+        folder_b = db.create_project(conn, "Other", folder=True)
+        db.move_part(conn, part_id, folder_b)
+        assert [r["path"] for r in db.project_files_of(conn, folder_b)] == ["objects/phone.stl"]
+    finally:
+        conn.close()
+
+
 def test_moving_a_part_takes_its_history_and_its_chat(tmp_path):
     conn = db.connect(tmp_path / "x.db")
     try:
@@ -627,24 +659,26 @@ def test_a_draft_part_has_no_revision_and_a_free_name(tmp_path):
     conn = db.connect(tmp_path / "x.db")
     project_id = db.create_project(conn, "shelves", folder=True)
     first, name = db.create_draft_part(conn, project_id, "a bin")
-    assert name == "new_part"
+    assert db.DRAFT_NAMES.match(name)
     _, second = db.create_draft_part(conn, project_id, None)
-    assert second == "new_part_2"
+    assert db.DRAFT_NAMES.match(second) and second != name
     row = conn.execute("SELECT current_revision_id, title FROM parts WHERE id = ?", (first,)).fetchone()
     assert (row["current_revision_id"], row["title"]) == (None, "a bin")
     # The newest draft is the one being described; an older one was walked away from.
-    assert db.draft_of(conn, project_id)["name"] == "new_part_2"
+    assert db.draft_of(conn, project_id)["name"] == second
     conn.close()
 
 
-def test_a_draft_never_takes_a_deleted_parts_name(tmp_path):
+def test_a_draft_never_takes_a_deleted_parts_name(tmp_path, monkeypatch):
     conn = db.connect(tmp_path / "x.db")
     project_id = db.create_project(conn, "shelves", folder=True)
-    gone, _ = db.create_draft_part(conn, project_id, "a bin")
-    db.add_message(conn, project_id, "user", "a bin", {}, part="new_part")
+    draws = iter([7, 7, 8])
+    monkeypatch.setattr(db.random, "randrange", lambda _: next(draws))
+    gone, was = db.create_draft_part(conn, project_id, "a bin")
+    db.add_message(conn, project_id, "user", "a bin", {}, part=was)
     db.delete_part(conn, gone)
     _, name = db.create_draft_part(conn, project_id, "a lid")
-    assert name == "new_part_2"
+    assert (was, name) == ("new_part_7", "new_part_8")
     conn.close()
 
 
@@ -652,3 +686,19 @@ def test_a_draft_is_titled_by_the_opening_words():
     assert db.draft_title("  a hook   for the shed ") == "a hook for the shed"
     assert db.draft_title("one two three four five six seven eight, nine ten") == "one two three four five six seven eight…"
     assert db.draft_title("") is None
+
+
+def test_moving_a_part_carries_the_artwork_it_reads(tmp_path):
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        home = db.create_project(conn, "home", folder=True)
+        target = db.create_project(conn, "target", folder=True)
+        part_id = db.create_part(conn, home, "tag", 'from nurb import *\nadd_artwork(Box(9, 9, 2), "logo")\n')
+        db.add_project_file(conn, home, "artwork/logo.svg", b"<svg/>")
+        db.add_project_file(conn, home, "artwork/other.svg", b"<svg/>")
+
+        db.move_part(conn, part_id, target)
+
+        assert [row["path"] for row in db.project_files_of(conn, target)] == ["artwork/logo.svg"]
+    finally:
+        conn.close()

@@ -1,0 +1,59 @@
+#!/bin/bash
+# Archives the app and sends it to App Store Connect, where it lands in TestFlight.
+#
+#   ios/bin/testflight                  the version in Configs/Base.xcconfig, and a new build number
+#   SKIP_UPLOAD=1 ios/bin/testflight    everything but sending it
+#
+# Needs a Mac with Xcode signed in to the team's Apple account. Do not hand xcodebuild the
+# App Store Connect API key: that key may not sign for distribution, and the error it gives
+# is about a missing certificate.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$root/ios"
+
+# The team is public anyway, in the file that lets nurb.app/pair open the app.
+team="${DEVELOPMENT_TEAM:-$(sed -nE 's/.*"([A-Z0-9]{10})\.app\.nurb\.ios".*/\1/p' "$root/site/.well-known/apple-app-site-association")}"
+build="$(date -u +%Y%m%d%H%M)"
+archive=build/nurb.xcarchive
+app="$archive/Products/Applications/nurb.app"
+rm -rf "$archive" build/export
+mkdir -p build
+
+if [ -z "${SKIP_UPLOAD:-}" ] && [ -n "$(git status --porcelain)" ]; then
+  echo "There are changes here that are not committed. What people test should be a commit." >&2
+  exit 1
+fi
+
+echo "Archiving build $build for team $team"
+NURB_REQUIRE_FONTS=1 xcodebuild archive -quiet -project nurb.xcodeproj -scheme nurb -configuration Release \
+  -destination 'generic/platform=iOS' -archivePath "$archive" -allowProvisioningUpdates \
+  DEVELOPMENT_TEAM="$team" CURRENT_PROJECT_VERSION="$build"
+
+# What a person's own settings file could have changed, and a reviewer would never see.
+is() { [ "$(/usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist")" = "$2" ] || { echo "The archive's $1 is not $2. Is there a Signing.local.xcconfig?" >&2; exit 1; }; }
+is NurbRelayURL wss://relay.nurb.app
+is CFBundleIdentifier app.nurb.ios
+for file in Fonts/Satoshi-Variable.ttf Demo.bundle/library.json PrivacyInfo.xcprivacy PlugIns/Share.appex/Share; do
+  [ -f "$app/$file" ] || { echo "The archive has no $file." >&2; exit 1; }
+done
+version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")"
+
+if [ -n "${SKIP_UPLOAD:-}" ]; then
+  echo "Archived $version ($build), and sent nothing: ios/$archive"
+  exit 0
+fi
+
+cat >build/ExportOptions.plist <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>method</key><string>app-store-connect</string>
+  <key>destination</key><string>upload</string>
+  <key>signingStyle</key><string>automatic</string>
+  <key>teamID</key><string>$team</string>
+  <key>manageAppVersionAndBuildNumber</key><false/>
+</dict></plist>
+EOF
+xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist build/ExportOptions.plist -exportPath build/export -allowProvisioningUpdates
+echo "Sent $version ($build). It shows up in TestFlight once Apple has processed it, which takes about ten minutes."
+echo "To send it to App Review: ios/bin/appstore submit --auto --build $build   (or --hold)"

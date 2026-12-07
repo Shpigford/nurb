@@ -5,16 +5,19 @@ sequence `nurb dev` runs, and write what came back into build_runs.
 """
 
 import atexit
+import contextlib
 import hashlib
 import json
 import multiprocessing
 import pathlib
+import sys
 import threading
 import time
 import traceback
 from dataclasses import replace
 
-from . import builder, checks, db, materialize, probe, raster, registry, sandbox
+from . import builder, checks, db, materialize, pieces, probe, raster, registry, sandbox
+from .polish import stats as polish_stats
 
 BUILD_TIMEOUT_SECONDS = 240
 
@@ -32,6 +35,42 @@ def _empty_result(error, *, timed_out=False):
     }
 
 
+_BINARY_IMPORT_MARKERS = (
+    "dlopen",
+    "mach-o",
+    "incompatible architecture",
+    "cannot open shared object",
+    "undefined symbol",
+    "symbol not found",
+    "cpython-",
+    ".so",
+    ".pyd",
+)
+
+
+def _import_hint(exc):
+    """Actionable hint when a part imports a package nurb does not ship or a binary built for another Python."""
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    available = (
+        "nurb (build123d), numpy, PIL (Pillow), trimesh, the Python standard library, "
+        "and this project's own shared modules"
+    )
+    if isinstance(exc, ModuleNotFoundError):
+        return (
+            f"nurb builds parts in its own sandboxed Python {version} with no package installer; "
+            f"only {available} are available. Rewrite this part without external third-party packages."
+        )
+    if isinstance(exc, ImportError):
+        detail = str(exc).lower()
+        if any(marker in detail for marker in _BINARY_IMPORT_MARKERS):
+            return (
+                f"nurb builds parts in its own sandboxed Python {version} and cannot load compiled "
+                f"extensions built for another Python version; only {available} are available. "
+                "Rewrite this part without external third-party packages."
+            )
+    return None
+
+
 def _user_traceback(exc, path):
     """Trim nurb's own frames so the trace starts in the user's part file."""
     tb = exc.__traceback__
@@ -45,13 +84,13 @@ def _user_traceback(exc, path):
     return "".join(traceback.format_exception(type(exc), exc, tb))
 
 
-def _root_for(scratch_root, database_path, project_id):
+def _root_for(scratch_root, database_path, project_id, revision_id=None):
     """The folder the engine builds from, written out fresh when rows are the truth."""
     if database_path is None:
         return pathlib.Path(scratch_root)
     connection = db.connect(database_path)
     try:
-        return pathlib.Path(materialize.materialize(connection, project_id))
+        return pathlib.Path(materialize.materialize(connection, project_id, revision_id=revision_id))
     finally:
         connection.close()
 
@@ -84,14 +123,37 @@ def _build_in_process(
         result["params"] = getattr(exc, "_nurb_params", [])
         return result
     except BaseException as exc:
-        result["error"] = f"{type(exc).__name__}: {exc}"
-        result["traceback"] = _user_traceback(exc, path)
+        error = f"{type(exc).__name__}: {exc}"
+        tb = _user_traceback(exc, path)
+        hint = _import_hint(exc)
+        if hint:
+            # Above the exception line, not after it: the app shows a failed
+            # build's last line to the person, and the hint is for the agent.
+            error = f"{hint}\n{error}"
+            *frames, last = tb.rstrip().split("\n")
+            tb = "\n".join([*frames, hint, last]) + "\n"
+        result["error"] = error
+        result["traceback"] = tb
         result["params"] = getattr(exc, "_nurb_params", [])
         return result
 
     ctx, card_error = _context(root, path, profile, params)
+    # Read before anything rebuilds the shape: the steps ride on the part's own result.
+    fit_steps = getattr(shape, "_nurb_fit_steps", None)
 
     try:
+        # Read before pieces.apply, which hands back a new Compound without the log.
+        try:
+            polished = polish_stats(shape)
+        except Exception:  # a report that cannot be read must not fail a build that worked
+            polished = None
+        log = getattr(shape, "_nurb_polish", None)
+        teeth = getattr(shape, "_nurb_teeth", None)
+        shape = pieces.apply(shape, ctx.bed)
+        if log:
+            shape._nurb_polish = log
+        if teeth:
+            shape._nurb_teeth = teeth
         glb = builder.to_glb(shape, tolerance, up=ctx.up)
         stats = {
             **builder.stats(shape),
@@ -104,6 +166,18 @@ def _build_in_process(
         pose = getattr(shape, "_nurb_pose", None)
         if pose is not None:
             stats["pose"] = pose
+        from .objects import placed
+
+        shown = placed(shape)
+        if shown:
+            stats["objects"] = shown
+        split = getattr(shape, "_nurb_pieces", None)
+        if split:
+            stats["pieces"] = len(split)
+        if polished:
+            stats["polish"] = polished
+        if fit_steps:
+            stats["fit_steps"] = fit_steps
     except Exception as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"
         result["traceback"] = _user_traceback(exc, path)
@@ -111,37 +185,40 @@ def _build_in_process(
     result["glb_bytes"] = glb
     result["stats"] = stats
 
-    try:
-        found = checks.run(shape, ctx)
-        rows = probe.finding_faces(shape, ctx, found) if found else []
-        if any(row is not None for row in rows):
-            shape.mesh(tolerance)  # checks.run destroys the GLB's tessellation
-        result["findings"] = [
-            {
-                "rule": f.rule,
-                "label": f.label,
-                "severity": f.severity,
-                "message": f.said,
-                "where": list(f.where) if f.where else None,
-                "face": [round(v, 2) for v in builder.face_triangles(row["face"])] if row is not None else None,
-            }
-            for f, row in zip(found, rows)
-        ]
+    # The rules and the measurements that pin their findings ask the same spans of the
+    # same faces, so they share one memo for this unchanged shape.
+    with checks.shared_spans():
         try:
-            result["inspect"] = probe.report(part_name, shape, ctx, found, limit=12)
-        except Exception as exc:  # a measuring failure must not hide the build
-            result["inspect"] = [f"  inspect failed: {type(exc).__name__}: {exc}"]
-    except Exception as exc:
-        result["findings"] = [
-            {
-                "rule": "check",
-                "label": "the check itself failed",
-                "severity": checks.FAIL,
-                "message": f"{type(exc).__name__}: {exc}",
-                "where": None,
-                "face": None,
-            }
-        ]
+            found = checks.run(shape, ctx)
+            rows = probe.finding_faces(shape, ctx, found) if found else []
+            if any(row is not None for row in rows):
+                shape.mesh(tolerance)  # checks.run destroys the GLB's tessellation
+            result["findings"] = [
+                {
+                    "rule": f.rule,
+                    "label": f.label,
+                    "severity": f.severity,
+                    "message": f.said,
+                    "where": list(f.where) if f.where else None,
+                    "face": [round(v, 2) for v in builder.face_triangles(row["face"])] if row is not None else None,
+                }
+                for f, row in zip(found, rows)
+            ]
+            try:
+                result["inspect"] = probe.report(part_name, shape, ctx, found, limit=12)
+            except Exception as exc:  # a measuring failure must not hide the build
+                result["inspect"] = [f"  inspect failed: {type(exc).__name__}: {exc}"]
+        except Exception as exc:
+            result["findings"] = [
+                {
+                    "rule": "check",
+                    "label": "the check itself failed",
+                    "severity": checks.FAIL,
+                    "message": f"{type(exc).__name__}: {exc}",
+                    "where": None,
+                    "face": None,
+                }
+            ]
     if card_error:
         result["findings"].insert(
             0,
@@ -158,7 +235,14 @@ def _build_in_process(
     # Keep rendering in the killable worker. The same deadline now bounds geometry,
     # checks and the picture instead of letting rasterization run after the timer.
     try:
-        result["render"] = raster.composite(result["glb_bytes"])
+        from . import meshpart, scan
+
+        glb = result["glb_bytes"]
+        if isinstance(shape, meshpart.Mesh) and shape.triangles > scan.PICTURED:
+            # The rasterizer is linear in triangles, and a downloaded mesh has far more
+            # than a solid's tessellation: drawn whole, the picture is most of a rebuild.
+            glb = scan._thinned(shape.trimesh, scan.PICTURED).export(file_type="glb")
+        result["render"] = raster.composite(glb)
     except Exception as exc:
         result["stats"] = {
             **result["stats"],
@@ -205,7 +289,8 @@ def _solid(scratch_root, part_name, overrides, profile, database_path, project_i
     # Always the polished build, whatever the page is showing: draft is a preview
     # economy, and a file somebody downloads is on its way to a slicer.
     shape, params, _ = builder.build(path, overrides=overrides)
-    return root, shape, _context(root, path, profile, params)[0]
+    ctx = _context(root, path, profile, params)[0]
+    return root, pieces.apply(shape, ctx.bed), ctx
 
 
 def _export_in_process(
@@ -229,7 +314,6 @@ def _export_in_process(
 
     from build123d import Compound, export_step
 
-    from . import slicing
     from .text import lettering
 
     root, shape, ctx = _solid(
@@ -239,18 +323,33 @@ def _export_in_process(
     # STEP is for CAD and keeps an assembly assembled; the print formats get the parts.
     plate = builder.print_set(shape, ctx.bed) if fmt in ("3mf", "stl") else [shape]
     laid_out = f"{len(plate)} parts laid out to print" if len(plate) > 1 else None
+    off = builder.off_plate(plate, ctx.bed) if len(plate) > 1 else 0
+    # Only a bare file keeps them there: with print settings the slicer arranges the
+    # set onto as many plates as it needs (Bambu Studio, checked with 40 parts on a P1S).
+    spill = (
+        f"{off} {'is' if off == 1 else 'are'} past the edge of the {ctx.bed[0]:g} x {ctx.bed[1]:g}mm plate, "
+        f"so {'it needs' if off == 1 else 'they need'} a second plate"
+        if off else None
+    )
     if fmt == "3mf" or for_slice:
         plate_by_filament, colors = builder.by_filament(plate)
     # One filament slices from the STL. PrusaSlicer is only ever handed the STL, so a
     # colored part there still gets an estimate, one that leaves out the purge.
     if for_slice and len(colors or []) <= 1:
         fmt = "stl"
+    # The estimate slices with what the 3MF download embeds, so the number on the
+    # print time row is the number the file prints in.
+    tuned = None
+    if for_slice:
+        from . import slicing
+
+        tuned = dict(zip(("settings", "notes"), slicing.tuned(plate, ctx, own=checks.presets(root)[0])))
     with tempfile.TemporaryDirectory() as scratch:
         target = pathlib.Path(scratch) / f"{part_name}.{fmt}"
         if fmt == "3mf":
             builder.write_3mf(plate_by_filament, target, colors)
             if for_slice:
-                return {"bytes": target.read_bytes(), "filename": target.name, "colors": colors}
+                return {"bytes": target.read_bytes(), "filename": target.name, "colors": colors, "tuned": tuned}
             lettered = lettering(shape)
             text_note = None
             if colors and len(colors) > 1:
@@ -267,28 +366,238 @@ def _export_in_process(
                     # One filament and no AMS still makes two colors: pause where the
                     # letters start and load the second one.
                     text_note += f" (with one filament, pause at {lettered.swap_mm:g}mm and swap)"
-            kit, why = slicing.kit(root)
-            if kit:
-                # The slicer runs outside the walls, on the file rather than the part's
-                # code, so this hands over what it needs and `export_geometry` runs it.
-                settings, notes = slicing.tuned(plate, ctx)
-                finish = {"kit": kit, "settings": settings, "colors": colors, "notes": notes}
-            else:
-                if "printer.toml" in why:
-                    # The CLI's reason names a file; here the picker is on the page.
-                    why = "choose a printer to embed tuned settings"
-                note = _fallback_note(why, colors)
-            note = ", ".join(n for n in (laid_out, text_note, note) if n)
+            finish, note = _print_finish(root, plate, ctx, colors)
+            note = ", ".join(n for n in (laid_out, None if finish else spill, text_note, note) if n)
         elif fmt == "stl":
             builder.write_stl(plate[0] if len(plate) == 1 else Compound(children=plate), target)
+            # One STL is one mesh to a slicer, which cannot arrange it apart.
+            if spill:
+                spill += "; a 3MF keeps each part separate for the slicer to move"
+            note = ", ".join(n for n in (laid_out, spill) if n) or None
+        elif fmt == "glb":
+            # The viewer's geometry for a picture, as the build would store it.
+            target.write_bytes(builder.to_glb(shape, tolerance, up=ctx.up))
         elif fmt == "step":
+            from .meshpart import Mesh
+
+            if isinstance(shape, Mesh):
+                raise ValueError(
+                    f"{part_name} is a mesh, and STEP carries solids. Export it as STL or 3MF"
+                )
             export_step(shape, str(target))
         else:
             raise ValueError(f"nurb does not export {fmt!r}")
+        return {"bytes": target.read_bytes(), "filename": target.name, "note": note, "finish": finish, "colors": None, "tuned": tuned}
+
+
+def _print_finish(root, plate, machine, colors, materials=None):
+    """(finish, note): the print settings to embed in a 3MF of `plate`, or, when the
+    project cannot have them, the note saying why the file is bare. `machine.material`
+    is what the plate prints in; `materials`, one per filament slot, is a plate whose
+    parts print in different ones."""
+    from . import slicing
+
+    kit, why = slicing.kit(root, machine.material)
+    if kit and materials:
+        try:
+            kit = (kit[0], kit[1], slicing.filaments(kit[0], materials), kit[3])
+        except slicing.Unavailable as exc:
+            kit, why = None, str(exc).splitlines()[0]
+    if kit:
+        # The slicer runs outside the walls, on the file rather than the part's
+        # code, so this hands over what it needs and `export_geometry` runs it.
+        settings, notes = slicing.tuned(plate, machine, own=checks.presets(root)[0])
+        if materials:
+            notes = [*notes, " and ".join(m.upper() for m in dict.fromkeys(materials)) + " on their own filaments"]
+        return {"kit": kit, "settings": settings, "colors": colors, "notes": notes}, None
+    if "printer.toml" in why:
+        # The CLI's reason names a file; here the picker is on the page.
+        why = "choose a printer to embed tuned settings"
+    note = _fallback_note(why, colors)
+    if materials:
+        note += f", {' and '.join(m.upper() for m in dict.fromkeys(materials))} on their own filaments"
+    return None, note
+
+
+def _part_material(root, part_name, machine):
+    """What one part prints in: the material its card names, or the project's."""
+    try:
+        own = checks.part_material(pathlib.Path(root) / "parts" / f"{part_name}.py")
+    except ValueError:
+        own = None  # a card that does not parse is its build's finding to report
+    # A material the checks do not know is the build's finding too, not the plate's.
+    return own if own in checks.SHRINK else machine.material or "pla"
+
+
+NOTHING_ON_PLATE ="Nothing is on the plate yet. Put a part on it first."
+PLATE_TOO_FULL = (
+    "Some parts run past the edge of the plate. Split them onto more plates, or keep "
+    "what fits, and export again."
+)
+
+# Each part as last built for a plate, or why it did not build, so changing how many
+# of each goes on it lays the plate out again without building every part again, and
+# an edit to one part rebuilds that part alone. Bounded, because a plate is a few
+# dozen parts and a long session would otherwise keep every revision of each.
+_plate_shapes = {}
+PLATE_CACHE_LIMIT = 256
+
+
+def _part_digest(root, part_name, part_names):
+    """Everything one part's build reads: the folder's files, less the other parts'
+    sources, except those it places (and those they place) when it is an assembly, and
+    the part a fit test cuts from."""
+    from . import shared
+
+    parts = root / "parts"
+    others = set(part_names)
+    need, todo = set(), [part_name]
+    while todo:
+        name = todo.pop()
+        path = parts / f"{name}.py"
+        if name in need or not path.is_file():
+            continue
+        need.add(name)
+        source = path.read_text()
+        todo += [*shared.placed(source), *shared.cut(source)]
+    digest = hashlib.blake2b(digest_size=16)
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or "__pycache__" in path.parts:
+            continue
+        if path.parent == parts and path.suffix == ".py" and path.stem in others and path.stem not in need:
+            continue
+        digest.update(str(path.relative_to(root)).encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def _plate_in_process(
+    scratch_root,
+    items,
+    part_names=(),
+    split=False,
+    fmt="glb",
+    plate=None,
+    name="plate",
+    profile=None,
+    tolerance=0.1,
+    database_path=None,
+    project_id=None,
+):
+    """A folder's print plate. `items` is (part name, how many, overrides, label) for
+    each row on it, the overrides being a variant's values or None and the label what
+    its pieces are called, so one part can go on at several variants. `part_names` is
+    every part the folder has, which tells a part's source from a shared file it imports.
+
+    As "glb", every plate with what is on it, for the page to show. As "3mf", the one
+    plate numbered `plate`, as the file to print, which is refused while anything on
+    it hangs off the bed: a slicer opens that as an error. `plate="all"` is the whole
+    set for a slicer that takes print settings to arrange onto its own plates.
+    """
+    import tempfile
+
+    from . import slicing
+
+    root = _root_for(scratch_root, database_path, project_id)
+    machine = checks.printer(root, profile)
+    bed = machine.bed
+    if len(_plate_shapes) > PLATE_CACHE_LIMIT:
+        _plate_shapes.clear()
+    shapes, pieces, too_big, broken = {}, [], [], []
+    for part_name, count, *rest in items:
+        overrides = rest[0] if rest else None
+        row = rest[1] if len(rest) > 1 else part_name
+        key = (
+            str(root), profile, tuple(bed), part_name, _part_digest(root, part_name, part_names),
+            json.dumps(overrides, sort_keys=True),
+        )
+        if key not in _plate_shapes:
+            try:
+                _plate_shapes[key] = builder.print_set(_solid(root, part_name, overrides, profile, None, None)[1], bed)
+            except Exception as exc:
+                _plate_shapes[key] = _last_line(exc)
+        built = _plate_shapes[key]
+        if isinstance(built, str):
+            broken.append({"name": row, "error": built})
+            continue
+        shapes[row] = built
+        # Splitting onto more plates cannot help a piece bigger than the bed itself;
+        # its own checks already say so, so it stays off, and an assembly with such a
+        # piece stays off whole rather than going on as a partial set.
+        if any(p.bounding_box().size.X > bed[0] + 1e-6 or p.bounding_box().size.Y > bed[1] + 1e-6 for p in built):
+            too_big.append(row)
+            continue
+        pieces += [(row, p) for _ in range(count) for p in built]
+    # The whole set goes to the slicer unsplit, for it to arrange onto its own plates.
+    laid = builder.plates(pieces, bed, split=split and plate != "all")
+    if fmt == "glb":
+        kit, _ = slicing.kit(root)
+        return {
+            "bed": [bed[0], bed[1]],
+            # The slicer that can take the whole set and arrange it onto its own plates,
+            # which packs tighter than rows; None when the plates go out one file each.
+            "arranger": slicing.label(kit[3]) if kit else None,
+            "too_big": too_big,
+            "broken": broken,
+            # How many plates splitting would take, which the overflow offer names.
+            "needed": len(laid) if split else len(builder.plates(pieces, bed, split=True)),
+            # Pieces per part, so keeping what fits can count whole sets of an assembly.
+            "pieces": {row: len(built) for row, built in shapes.items()},
+            "plates": [
+                {
+                    "pieces": [{"name": k, "on": builder.on_plate(s, bed)} for k, s in placed],
+                    "glb": builder.plate_glb([s for _, s in placed], bed, tolerance) if placed else None,
+                }
+                for placed in laid
+            ],
+        }
+    if plate == "all":
+        # Hanging pieces and all: the slicer lays them onto as many plates as they need.
+        placed = laid[0]
+        if not placed:
+            raise ValueError(NOTHING_ON_PLATE)
+    elif plate is None or not 0 <= plate < len(laid) or not laid[plate]:
+        raise ValueError("That plate has nothing on it. Put a part on the plate first.")
+    else:
+        placed = laid[plate]
+        if not all(builder.on_plate(s, bed) for _, s in placed):
+            raise ValueError(PLATE_TOO_FULL)
+    chosen = [solid for _, solid in placed]
+    for part_name, solid in placed:
+        solid.label = part_name
+    # A part whose card names its own material keeps it on the plate: each material
+    # gets its own filament slots, the way colors do, and whether two plastics can share
+    # a bed stays the slicer's call. The brim is the plate's, so the one that shrinks
+    # most decides.
+    materials = [_part_material(root, part_name, machine) for part_name, _ in placed]
+    kinds = list(dict.fromkeys(materials))
+    slot_materials = None
+    if len(kinds) > 1:
+        by_filament, colors, slot_materials = builder.by_material(chosen, materials)
+    else:
+        by_filament, colors = builder.by_filament(chosen)
+    plate_machine = replace(machine, material=max(kinds, key=lambda m: checks.SHRINK[m]))
+    with tempfile.TemporaryDirectory() as scratch:
+        target = pathlib.Path(scratch) / f"{name}.3mf"
+        builder.write_3mf(by_filament, target, colors)
+        finish, note = _print_finish(root, chosen, plate_machine, colors, slot_materials)
+        if plate == "all" and not finish:
+            raise ValueError(
+                "Only Bambu Studio or OrcaSlicer, with the project's printer chosen, can arrange "
+                "the whole set. Export the plates one at a time instead."
+            )
+        where = "" if plate == "all" else " on this plate"
+        count = f"{len(chosen)} {'part' if len(chosen) == 1 else 'parts'}{where}"
+        note = ", ".join(n for n in (count, note) if n)
         return {"bytes": target.read_bytes(), "filename": target.name, "note": note, "finish": finish, "colors": None}
 
 
-OPS = {"build": _build_in_process, "export": _export_in_process}
+def _last_line(exc):
+    lines = str(exc).strip().splitlines()
+    return lines[-1] if lines else type(exc).__name__
+
+
+OPS = {"build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process}
 
 
 def _worker_main(connection, walls=None):
@@ -360,9 +669,12 @@ class _EngineWorker:
     def run(self, request, timeout):
         # The worker never opens the library: written out here, the project is all it
         # can see, and nothing a part does inside the walls reaches the database.
+        revision_id = request.pop("revision_id", None)
         if request.get("database_path") is not None:
             try:
-                request["scratch_root"] = str(_root_for(None, request.pop("database_path"), request["project_id"]))
+                request["scratch_root"] = str(
+                    _root_for(None, request.pop("database_path"), request["project_id"], revision_id)
+                )
             except Exception as exc:
                 return _empty_result(str(exc) if isinstance(exc, ValueError) else f"{type(exc).__name__}: {exc}")
         if self.process is None or not self.process.is_alive():
@@ -385,6 +697,59 @@ class _EngineWorker:
 
 _WORKER = _EngineWorker()
 _WORKER_LOCK = threading.Lock()
+
+# The serve's store lock, while this thread holds it. A build is a round trip to the
+# worker that can take minutes, and held through it the lock froze every read the app
+# makes: the rail, the part page, the chat. So the slow waits let it go, the way a
+# slice and a download already do (issue #296), and take it back before touching the
+# store again. Writes stay one at a time; only the wait is shared.
+_store = threading.local()
+
+
+@contextlib.contextmanager
+def holding(lock):
+    """Mark `lock`, already acquired by this thread, as the store lock that slow
+    worker waits may release."""
+    before, _store.lock = getattr(_store, "lock", None), lock
+    try:
+        yield
+    finally:
+        _store.lock = before
+
+
+@contextlib.contextmanager
+def store_released():
+    """Let go of the store lock, when this thread holds one, for a wait that touches
+    no connection. A wait for another build of the same revision counts: that build
+    takes the lock back to record its run."""
+    lock = getattr(_store, "lock", None)
+    if lock is None:
+        yield
+        return
+    _store.lock = None
+    lock.release()
+    try:
+        yield
+    finally:
+        lock.acquire()
+        _store.lock = lock
+
+
+@contextlib.contextmanager
+def _taken(lock):
+    """`lock`, waited for with the store lock let go."""
+    with store_released():
+        lock.acquire()
+    try:
+        yield
+    finally:
+        lock.release()
+
+
+def _on_worker(request, timeout):
+    with store_released(), _WORKER_LOCK:
+        return _WORKER.run(request, timeout)
+
 
 # Parts whose own source did not change but whose build is out of date, because a
 # shared file they import did. The serve's background builder works through them.
@@ -427,8 +792,7 @@ def build(
         "profile": profile,
         "tolerance": tolerance,
     }
-    with _WORKER_LOCK:
-        return _WORKER.run(request, timeout)
+    return _on_worker(request, timeout)
 
 
 def _part_row(conn, part_id):
@@ -451,6 +815,55 @@ def part_identity(conn, part_id):
     row = _part_row(conn, part_id)
     database_path = str(conn.execute("PRAGMA database_list").fetchone()["file"])
     return database_path, row["project_id"], row["name"]
+
+
+def plate_geometry(database_path, project_id, items, part_names, *, split=False, fmt="glb", plate=None, name="plate"):
+    """A folder's print plate, laid out in the worker; see `_plate_in_process`.
+
+    As "3mf", (bytes, filename, note) with print settings embedded when the project can
+    have them. As "glb", the plates for the page. Raises ValueError with a sentence when
+    there is nothing to hand over.
+    """
+    request = {
+        "op": "plate",
+        "scratch_root": None,
+        "database_path": database_path,
+        "project_id": project_id,
+        "items": [list(item) for item in items],
+        "part_names": list(part_names),
+        "split": split,
+        "fmt": fmt,
+        "plate": plate,
+        "name": name,
+    }
+    # Each part on the plate is a build of its own the first time it is laid out.
+    timeout = BUILD_TIMEOUT_SECONDS * max(1, len(items))
+    result = _on_worker(request, timeout)
+    if result.get("error"):
+        raise ValueError(result["error"])
+    if fmt == "glb":
+        return result
+    data, note = result["bytes"], result["note"]
+    if result["finish"]:
+        data, said = _with_settings(data, result["filename"], result["finish"], BUILD_TIMEOUT_SECONDS)
+        note = ", ".join(n for n in (note, said) if n)
+    if plate == "all":
+        arranged = _plates_in(data)
+        if arranged:
+            note = f"{note}, arranged onto {arranged} {'plate' if arranged == 1 else 'plates'}"
+    return data, result["filename"], note
+
+
+def _plates_in(data):
+    """How many plates a slicer's project file holds, or None for a bare 3MF."""
+    import io
+    import zipfile
+
+    try:
+        settings = zipfile.ZipFile(io.BytesIO(data)).read("Metadata/model_settings.config").decode()
+    except KeyError:
+        return None
+    return settings.count("<plate>") or None
 
 
 def export_geometry(
@@ -481,13 +894,20 @@ def export_geometry(
     return data, result["filename"], note
 
 
+def picture_geometry(identity, overrides=None, timeout=BUILD_TIMEOUT_SECONDS, deadline=None):
+    """The part as the viewer's GLB at these values, built without recording a run: a
+    picture for a page of instructions must not become the build the app shows."""
+    return _geometry_result(identity, "glb", overrides=overrides, timeout=timeout, deadline=deadline)["bytes"]
+
+
 def slice_geometry(identity, *, overrides=None, profile=None, multicolor=True):
-    """The model and filament colors to load together for this estimate."""
+    """The model, the filament colors to load with it, and the tuned settings the 3MF
+    download would embed, as {"settings", "notes"}."""
     result = _geometry_result(
         identity, "3mf" if multicolor else "stl",
         overrides=overrides, profile=profile, for_slice=True,
     )
-    return result["bytes"], result["filename"], result["colors"]
+    return result["bytes"], result["filename"], result["colors"], result["tuned"]
 
 
 def _geometry_result(
@@ -513,8 +933,7 @@ def _geometry_result(
             "fmt": fmt,
             "for_slice": for_slice,
         }
-        with _WORKER_LOCK:
-            result = _WORKER.run(request, remaining)
+        result = _on_worker(request, remaining)
     if result.get("error") or not result.get("bytes"):
         raise ValueError(result.get("error") or "the export came back empty")
     return result
@@ -561,19 +980,21 @@ def export_part(conn, part_id, fmt, overrides=None, profile=None, timeout=BUILD_
     )
 
 
-def _build_project(database_path, project_id, part_name, overrides, profile, timeout):
+def _build_project(database_path, project_id, part_name, overrides, profile, timeout, revision_id=None):
     request = {
         "op": "build",
         "scratch_root": None,
         "database_path": str(database_path),
         "project_id": project_id,
+        # The store lock is let go while this waits for the worker, and an edit in
+        # that window must not become the source this run is filed under.
+        "revision_id": revision_id,
         "part_name": part_name,
         "overrides": overrides,
         "profile": profile,
         "tolerance": 0.1,
     }
-    with _WORKER_LOCK:
-        return _WORKER.run(request, timeout)
+    return _on_worker(request, timeout)
 
 
 def run_build(
@@ -600,7 +1021,7 @@ def run_build(
         gate = _INFLIGHT.setdefault(revision_id, _Inflight())
         gate.waiters += 1
     try:
-        with gate.lock:
+        with _taken(gate.lock):
             if gate.run_id is not None and gate.overrides == (overrides or {}):
                 done = conn.execute(
                     "SELECT * FROM build_runs WHERE id = ?", (gate.run_id,)
@@ -662,8 +1083,11 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline):
             overrides,
             profile,
             remaining,
+            row["current_revision_id"],
         )
 
+    if conn.execute("SELECT 1 FROM part_revisions WHERE id = ?", (row["current_revision_id"],)).fetchone() is None:
+        raise ValueError(f"{row['name']} was deleted while it built")
     run_id = db.new_id()
     with conn:
         conn.execute(
@@ -687,4 +1111,23 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline):
             ),
         )
     db.changed("build", run_id, row["project_id"])
+    if not overrides:
+        _rebuild_cut_from(conn, row)
     return run_id, result
+
+
+def _rebuild_cut_from(conn, row):
+    """Queue the fit tests cut from a part that just built as saved, so a test never shows
+    the part as it was, whether its source, a measurement or a shared file changed. One
+    that has never built is the unbuilt pass's job."""
+    from . import shared
+
+    users = [
+        other["id"]
+        for other in db.parts_of(conn, row["project_id"])
+        if other["kind"] == "part" and other["id"] != row["id"] and row["name"] in shared.cut(other["source"])
+        and conn.execute(
+            "SELECT 1 FROM build_runs WHERE revision_id = ?", (other["current_revision_id"],)
+        ).fetchone()
+    ]
+    want_rebuild(users, row["project_id"])

@@ -246,7 +246,8 @@ function page(id, meta, sharedAt, origin) {
     gltf.scene.traverse((node) => {
       if (!node.isMesh) return;
       if (!node.geometry.attributes.normal) node.geometry.computeVertexNormals();
-      const name = node.name || (node.parent && node.parent.name) || "";
+      // An assembly's piece names its part after the paint: text@sign@2.
+      const name = (node.name || (node.parent && node.parent.name) || "").split("@")[0];
       const context = name === "context";
       // A body in a color the part chose is a color-<rrggbb>-<i> node, toned down the
       // way the workbench does so the bright key does not clip it to white.
