@@ -41,7 +41,7 @@ def test_locations_move_a_mesh_and_a_solid_starts_one(tmp_path):
     assert moved.center().X == pytest.approx(100)
     turned = Rot(0, 0, 90) * Mesh(Box(40, 10, 10))
     assert turned.bounding_box().size.Y == pytest.approx(40)
-    assert mesh.sources == moved.sources == (str(tmp_path / "part.stl"),)
+    assert mesh.sources == moved.sources == ((tmp_path / "part.stl").as_posix(),)
     joined = Mesh(Box(40, 10, 10)) + moved
     assert joined.sources == moved.sources
 

@@ -130,7 +130,7 @@ def _installed(name):
     for an executable.
     """
     bundle = pathlib.Path(f"/Applications/{name}.app/Contents/MacOS/{name}")
-    if bundle.is_file():
+    if sys.platform == "darwin" and bundle.is_file():
         return bundle
     for command in COMMANDS.get(name, (name, name.lower())):
         found = shutil.which(command)

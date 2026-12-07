@@ -413,6 +413,7 @@ def test_a_non_ascii_token_is_refused_not_crashed(home):
         assert refused.value.code == 401
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no SIGTERM: a kill there runs no handler, and the next serve reads the stale file as a dead predecessor")
 def test_sigterm_removes_the_state_file(home):
     """uvicorn re-raises the signal after its shutdown, which would skip the cleanup
     that keeps a client from waiting on a port nobody listens to."""

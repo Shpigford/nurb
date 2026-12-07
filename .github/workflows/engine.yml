@@ -11,12 +11,15 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Windows runs the whole suite too: it has no build sandbox, and its paths, home
+    # folder and processes all differ. Gated tests say why in their skip reason.
+    runs-on: ${{ matrix.os }}
     # The suite is about 28 CPU-minutes on a runner, so it is split six ways by a hash of
     # each test's id (tests/conftest.py). Public repos run parallel jobs for free.
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-2022]
         shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
@@ -44,4 +47,5 @@ jobs:
       - run: uv run pytest -q -n auto --dist worksteal
         working-directory: engine
         env:
+          PYTHONUTF8: "1"
           NURB_TEST_SHARD: ${{ matrix.shard }}/6

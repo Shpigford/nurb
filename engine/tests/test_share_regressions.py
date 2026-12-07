@@ -3,6 +3,7 @@
 import concurrent.futures
 import io
 import json
+import sys
 import threading
 import xml.etree.ElementTree as ET
 import zipfile
@@ -153,6 +154,7 @@ def test_a_shared_link_cannot_plant_a_file_the_store_models(library, path):
     assert conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == before
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no execute bit, so os.access reports every file runnable")
 def test_nothing_from_a_link_comes_out_executable(library, tmp_path):
     import os
     from nurb import folder
