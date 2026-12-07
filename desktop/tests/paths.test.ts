@@ -1,22 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pathName, pathParentName } from "../src/paths.ts";
+import { pathName } from "../src/paths.ts";
 
 // A path reaches the page from the Rust side with the operating system's own
-// separator. Splitting on "/" alone made a project's folder name double as its
-// id, so on Windows the "id" was the whole path and every request came back
-// "no project".
+// separator, so splitting on "/" alone leaves a Windows path whole.
 
 test("a Windows path gives its last segment, not itself", () => {
   const dir = "C:\\Users\\someone\\AppData\\Roaming\\dev.nurb.desktop\\projects\\5f61bfca";
   assert.equal(pathName(dir), "5f61bfca");
-  assert.equal(pathParentName(dir), "projects");
 });
 
 test("a Mac path behaves as it always did", () => {
   const dir = "/Users/someone/.nurb/projects/5f61bfca";
   assert.equal(pathName(dir), "5f61bfca");
-  assert.equal(pathParentName(dir), "projects");
 });
 
 test("a trailing separator does not invent a segment", () => {
@@ -26,7 +22,6 @@ test("a trailing separator does not invent a segment", () => {
 
 test("a path with no separator is its own name", () => {
   assert.equal(pathName("bracket"), "bracket");
-  assert.equal(pathParentName("bracket"), "bracket");
 });
 
 test("an empty path stays empty rather than becoming undefined", () => {
