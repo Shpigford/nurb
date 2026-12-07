@@ -56,6 +56,7 @@ import { AttachmentDraft, foldDrafts, restoreDraftText, stashDraft, unstashDraft
 import { useTurn, type TurnMessage, type TurnStatus } from "./turns";
 import { titleCase } from "./parts";
 import { pathName } from "./paths";
+import { submitForm } from "./submitForm";
 
 type Permission = TurnStatus["permissions"][number];
 
@@ -613,7 +614,7 @@ function Chat({
     // Same hook, submit half.
     if (!import.meta.env.DEV || hidden) return;
     const unlisten = listen("test-send", () => {
-      inputRef.current?.form?.requestSubmit();
+      submitForm(inputRef.current?.form);
     });
     return () => {
       unlisten.then((stop) => stop()).catch(() => {});
@@ -848,7 +849,7 @@ function Chat({
   const keydown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      event.currentTarget.form?.requestSubmit();
+      submitForm(event.currentTarget.form);
     }
   };
 
