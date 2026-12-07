@@ -9,6 +9,7 @@ two numbers from the files a slicer leaves behind.
 import json
 import os
 import pathlib
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -386,6 +387,7 @@ def test_no_slicer_installed_is_none_not_a_crash():
     assert slicing.app(search=("NoSuchSlicerExistsHere",)) is None
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a Linux command and share tree; Windows finds programs by their .exe")
 def test_a_hyphenated_linux_command_and_share_tree_are_found(tmp_path, monkeypatch):
     exe = tmp_path / "usr" / "bin" / "orca-slicer"
     exe.parent.mkdir(parents=True)
@@ -401,7 +403,7 @@ def test_a_hyphenated_linux_command_and_share_tree_are_found(tmp_path, monkeypat
 
 def _fake_slicer(root, name, machines):
     """An unpacked-AppImage layout: the executable beside resources/profiles."""
-    exe = root / name / name
+    exe = root / name / (f"{name}.exe" if sys.platform == "win32" else name)
     exe.parent.mkdir(parents=True)
     exe.write_text("#!/bin/sh\n")
     exe.chmod(0o755)
@@ -620,6 +622,14 @@ filament_type = PETG
 """
 
 
+def home(monkeypatch, path):
+    """`path` as the home folder, which Windows reads from USERPROFILE, and no APPDATA
+    so the person's own slicer presets stay out of it."""
+    monkeypatch.setenv("HOME", str(path))
+    monkeypatch.setenv("USERPROFILE", str(path))
+    monkeypatch.delenv("APPDATA", raising=False)
+
+
 def _fake_prusa(tmp_path, footer):
     """A PrusaSlicer bundle whose executable writes a G-code ending in `footer`."""
     exe = tmp_path / "PrusaSlicer.app" / "Contents" / "MacOS" / "PrusaSlicer"
@@ -696,7 +706,7 @@ def _saved_presets(home, machine="Bambu Lab P1S 0.4 nozzle"):
 
 
 def test_a_saved_preset_is_offered_for_the_machines_its_parent_fits(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path))
+    home(monkeypatch, tmp_path)
     _saved_presets(tmp_path)
     exe = pathlib.Path("/Applications/BambuStudio.app/Contents/MacOS/BambuStudio")
     machine = pathlib.Path("/x/BBL/machine/Bambu Lab P1S 0.4 nozzle.json")
@@ -713,7 +723,7 @@ def test_a_saved_preset_is_offered_for_the_machines_its_parent_fits(tmp_path, mo
 def test_a_created_filament_finds_its_base_and_the_base_finds_the_system(tmp_path, monkeypatch):
     """Bambu Studio's Create Filament writes a base into filament/base/, and the presets
     it makes per printer inherit that base, which inherits a system filament."""
-    monkeypatch.setenv("HOME", str(tmp_path))
+    home(monkeypatch, tmp_path)
     root = tmp_path / "Library" / "Application Support" / "BambuStudio"
     system = root / "system" / "BBL" / "filament"
     system.mkdir(parents=True)
@@ -739,7 +749,7 @@ def test_a_created_filament_finds_its_base_and_the_base_finds_the_system(tmp_pat
 
 
 def test_the_layer_height_comes_from_the_settings_not_the_name(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path))
+    home(monkeypatch, tmp_path)
     _saved_presets(tmp_path)
     exe = pathlib.Path("/Applications/BambuStudio.app/Contents/MacOS/BambuStudio")
     machine = pathlib.Path("/x/BBL/machine/Bambu Lab P1S 0.4 nozzle.json")
@@ -764,6 +774,7 @@ def test_the_prusa_preset_for_a_nozzle_names_its_size():
     assert slicing.prusa_nozzle(mini, "0.6") == f"{mini} 0.6 nozzle"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake PrusaSlicer is a shell script")
 def test_prusa_totals_are_read_past_the_config_dump(tmp_path):
     """PrusaSlicer prints its totals and then several thousand config lines."""
     exe = _fake_prusa(tmp_path, "; some_setting = 1\\n" * 3000)
