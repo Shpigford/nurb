@@ -215,7 +215,11 @@ impl Supervisor {
         // so one retry on a fresh port covers the race.
         match self.attempt() {
             Ok(running) => Ok(running),
-            Err(second) => Err(format!("{first}; retry: {}", second.message())),
+            Err(second) => match second.message() {
+                // The same reason twice is one reason.
+                second if second == first => Err(first),
+                second => Err(format!("{first}; retry: {second}")),
+            },
         }
     }
 
@@ -246,7 +250,14 @@ impl Supervisor {
                         });
                     }
                 }
-                return Err(NotReady::Exited(format!("the serve exited: {status}")));
+                // The engine says why on its way out, and that sentence is what
+                // the person should read. The reader thread may still be draining
+                // the pipe, so give it a moment.
+                thread::sleep(Duration::from_millis(200));
+                let said = last_words(&self.tail.lock().unwrap());
+                return Err(NotReady::Exited(
+                    said.unwrap_or_else(|| format!("the serve exited: {status}")),
+                ));
             }
             if Instant::now() >= deadline {
                 kill_tree(&child);
@@ -374,6 +385,17 @@ impl Supervisor {
             kill_tree(&child);
         }
     }
+}
+
+/// The message of the exception that ended the serve: the last stderr line,
+/// when it is Python's `SomeError: message` line.
+fn last_words(tail: &VecDeque<String>) -> Option<String> {
+    let line = tail.iter().rev().find(|line| !line.trim().is_empty())?;
+    let (name, message) = line.split_once(": ")?;
+    let exception = !name.starts_with(char::is_whitespace)
+        && name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.')
+        && (name.ends_with("Error") || name.ends_with("Exception"));
+    exception.then(|| message.trim().to_string())
 }
 
 /// Passes the serve's stderr through to ours, keeps its tail, and reports each
@@ -644,6 +666,20 @@ fn kill_tree(child: &ManagedChild) {
 
 #[cfg(all(test, unix))]
 mod tests {
+    #[test]
+    fn the_exception_that_ended_the_serve_is_its_last_words() {
+        let tail = |lines: &[&str]| lines.iter().map(|l| l.to_string()).collect::<std::collections::VecDeque<_>>();
+        let said = super::last_words(&tail(&[
+            "Traceback (most recent call last):",
+            "  File \"serve.py\", line 3, in run",
+            "RuntimeError: Your library was saved by a newer nurb. Update nurb to open it.",
+            "",
+        ]));
+        assert_eq!(said.as_deref(), Some("Your library was saved by a newer nurb. Update nurb to open it."));
+        assert_eq!(super::last_words(&tail(&["  serving http://127.0.0.1:7373"])), None);
+        assert_eq!(super::last_words(&tail(&["    raise ValueError: inside a frame"])), None);
+    }
+
     use super::*;
     use std::process::Command;
     use std::sync::atomic::AtomicU64;

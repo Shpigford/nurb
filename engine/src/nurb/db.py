@@ -480,7 +480,7 @@ def migrate(conn):
     have = conn.execute("PRAGMA user_version").fetchone()[0]
     if have > len(MIGRATIONS):
         raise RuntimeError(
-            f"{path()} was written by a newer nurb (schema {have}, this one knows {len(MIGRATIONS)}). Upgrade nurb."
+            "Your library was saved by a newer nurb. Update nurb to open it."
         )
     for i, sql in enumerate(MIGRATIONS, start=1):
         if i <= have:
