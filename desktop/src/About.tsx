@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { brand, Button, Icon } from "@nurb/ui";
+import { Button, Icon, Lockup } from "@nurb/ui";
 import lgpl from "./licenses/OCCT_LICENSE_LGPL_21.txt?raw";
 import occtException from "./licenses/OCCT_LGPL_EXCEPTION.txt?raw";
 import uvMit from "./licenses/UV_LICENSE_MIT.txt?raw";
@@ -92,7 +92,7 @@ export default function About({
   return (
     <>
       <section className="flex flex-col gap-4.5 px-7 pt-5.5 pb-7">
-        <img src={brand.lockup} alt="nurb" className="h-9 w-[130px] shrink-0" />
+        <Lockup size="about" />
         <div className="font-mono text-[11px] leading-4 tracking-[0.02em] text-muted uppercase">
           {versionLine}
         </div>
@@ -151,7 +151,7 @@ export default function About({
               JetBrains Mono font (SIL OFL 1.1), each with its own licence file. Fetched at first launch
               rather than shipped: Node.js (MIT), the Codex chat adapter and the Gemini CLI under their
               publishers' own terms, a standalone CPython (PSF), and the CAD engine's dependencies, including
-              trimesh (MIT), websockets (BSD-3-Clause) and numpy (BSD-3-Clause).
+              trimesh (MIT), manifold3d (Apache-2.0), websockets (BSD-3-Clause) and numpy (BSD-3-Clause).
             </p>
           </License>
         </div>

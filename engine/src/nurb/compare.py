@@ -135,7 +135,13 @@ def _sample(mesh):
 
 
 def _to_surface(points, mesh):
-    """Unsigned distance from each point to the mesh's surface.
+    """Unsigned distance from each point to the mesh's surface."""
+    return nearest(points, mesh)[0]
+
+
+def nearest(points, mesh):
+    """For each point: the distance to the mesh's surface, the closest point on it, and
+    the normal of the triangle that point is on.
 
     Exact point-to-triangle distance, prefiltered through a KD-tree of triangle
     corners. The candidate ball is complete by construction: the nearest triangle
@@ -153,14 +159,22 @@ def _to_surface(points, mesh):
         mesh.vertices, mesh.faces, max_edge=MAX_EDGE
     )
     triangles = vertices[faces]
+    normals = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+    lengths = np.linalg.norm(normals, axis=1)
+    normals = normals / np.where(lengths == 0, 1, lengths)[:, None]
     corners = triangles.reshape(-1, 3)
     tree = cKDTree(corners)
-    nearest, _ = tree.query(points)
-    out = np.empty(len(points))
+    reach, _ = tree.query(points)
+    distance = np.empty(len(points))
+    closest = np.empty((len(points), 3))
+    facing = np.empty((len(points), 3))
     for i, (point, ball) in enumerate(
-        zip(points, tree.query_ball_point(points, nearest + MAX_EDGE + 1e-6))
+        zip(points, tree.query_ball_point(points, reach + MAX_EDGE + 1e-6))
     ):
-        near = triangles[np.unique(np.asarray(ball) // 3)]
-        closest = trimesh.triangles.closest_point(near, np.broadcast_to(point, near.shape[:1] + (3,)))
-        out[i] = np.linalg.norm(closest - point, axis=1).min()
-    return out
+        which = np.unique(np.asarray(ball) // 3)
+        near = triangles[which]
+        on = trimesh.triangles.closest_point(near, np.broadcast_to(point, near.shape[:1] + (3,)))
+        gaps = np.linalg.norm(on - point, axis=1)
+        best = int(gaps.argmin())
+        distance[i], closest[i], facing[i] = gaps[best], on[best], normals[which[best]]
+    return distance, closest, facing

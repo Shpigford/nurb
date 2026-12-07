@@ -21,23 +21,37 @@ use agent_client_protocol::schema::v1::{
     HttpHeader, McpCapabilities, McpServer, McpServerHttp, SessionUpdate, ToolCallStatus,
 };
 
+use crate::agents::AgentKind;
 use crate::supervisor::ServeInfo;
 
-/// The name the entry carries, and the prefix a tool call wears once a model
-/// has it. Changing it renames every tool the models see.
+/// The kind a nurb tool row carries, and the prefix its calls wore before
+/// ENTRY, which old transcripts still replay.
 pub(crate) const SERVER: &str = "nurb";
+
+/// The name the session's entry carries, and the prefix a tool call wears once
+/// a model has it. Not "nurb": Settings tells people to add a server by that
+/// name to their own agent config, and Codex merges a configured server's keys
+/// over the session's, so a stale token or an `enabled = false` there broke
+/// the app's tools (#491). Changing it renames every tool the models see.
+pub(crate) const ENTRY: &str = "nurb_app";
 
 /// How long a capture waits on the serve. It is a local process, so a slow
 /// answer means something is wrong rather than something is far away.
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Whether the agent takes an http MCP server. Antigravity does but stopped
+/// saying so in 1.5.24, so it is taken at its word only when the word is yes.
+pub(crate) fn speaks_http(kind: AgentKind, caps: &McpCapabilities) -> bool {
+    caps.http || kind == AgentKind::Antigravity
+}
+
 /// The MCP entry for one session, or nothing when the agent cannot speak
 /// http. The serve publishes its tools over http alone.
-pub(crate) fn nurb_mcp_server(caps: &McpCapabilities, serve: &ServeInfo) -> Option<McpServer> {
-    if !caps.http {
+pub(crate) fn nurb_mcp_server(kind: AgentKind, caps: &McpCapabilities, serve: &ServeInfo) -> Option<McpServer> {
+    if !speaks_http(kind, caps) {
         return None;
     }
-    let mut http = McpServerHttp::new(SERVER, format!("{}/mcp", serve.url.trim_end_matches('/')));
+    let mut http = McpServerHttp::new(ENTRY, format!("{}/mcp", serve.url.trim_end_matches('/')));
     http.headers.push(HttpHeader::new(
         "Authorization",
         format!("Bearer {}", serve.token),
@@ -112,10 +126,14 @@ const DESCRIBE_TIMEOUT: Duration = Duration::from_secs(90);
 /// A mesh file as the serve sees it: its measurements in words, and a PNG of it
 /// from four sides. Claude cannot open a file at all, and no agent can be
 /// counted on to read a 3MF.
-pub(crate) async fn describe_mesh(serve: &ServeInfo, path: &str) -> Result<(String, Vec<u8>), String> {
+pub(crate) async fn describe_mesh(
+    serve: &ServeInfo,
+    path: &str,
+    project_id: &str,
+) -> Result<(String, Vec<u8>), String> {
     use base64::Engine;
     let port = serve.port;
-    let request = serde_json::json!({ "path": path }).to_string();
+    let request = serde_json::json!({ "path": path, "project": project_id }).to_string();
     tauri::async_runtime::spawn_blocking(move || {
         let (status, body) = loopback_post(port, "/api/mesh", &request, DESCRIBE_TIMEOUT)?;
         let json: serde_json::Value =
@@ -128,6 +146,54 @@ pub(crate) async fn describe_mesh(serve: &ServeInfo, path: &str) -> Result<(Stri
             .decode(json["png"].as_str().unwrap_or_default())
             .map_err(|e| format!("the serve sent a broken picture: {e}"))?;
         Ok((text, png))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Keep an attached SVG with the project as artwork a part can put on a face.
+/// Returns the sentence that names it for the agent, and a picture of the
+/// outlines it became, since no agent reads an SVG's paths as a shape.
+pub(crate) async fn keep_artwork(
+    serve: &ServeInfo,
+    project_id: &str,
+    path: &str,
+) -> Result<(String, Vec<u8>), String> {
+    use base64::Engine;
+    let port = serve.port;
+    let route = format!("/api/projects/{project_id}/artwork");
+    let request = serde_json::json!({ "path": path }).to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (status, body) = loopback_post(port, &route, &request, DESCRIBE_TIMEOUT)?;
+        let json: serde_json::Value =
+            serde_json::from_str(&body).map_err(|_| format!("the serve answered {status}: {body}"))?;
+        if !(200..300).contains(&status) {
+            return Err(json["error"].as_str().unwrap_or(body.trim()).to_string());
+        }
+        let told = json["told"].as_str().unwrap_or_default().to_string();
+        let png = base64::engine::general_purpose::STANDARD
+            .decode(json["png"].as_str().unwrap_or_default())
+            .map_err(|e| format!("the serve sent a broken picture: {e}"))?;
+        Ok((told, png))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Keep an attached mesh with the project as the object its parts are made for.
+/// Returns the sentence that tells the agent its name and how a part reads it.
+pub(crate) async fn keep_object(serve: &ServeInfo, project_id: &str, path: &str) -> Result<String, String> {
+    let port = serve.port;
+    let route = format!("/api/projects/{project_id}/objects");
+    let request = serde_json::json!({ "path": path }).to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (status, body) = loopback_post(port, &route, &request, DESCRIBE_TIMEOUT)?;
+        let json: serde_json::Value =
+            serde_json::from_str(&body).map_err(|_| format!("the serve answered {status}: {body}"))?;
+        if !(200..300).contains(&status) {
+            return Err(json["error"].as_str().unwrap_or(body.trim()).to_string());
+        }
+        Ok(json["told"].as_str().unwrap_or_default().to_string())
     })
     .await
     .map_err(|error| error.to_string())?
@@ -149,19 +215,23 @@ fn tool_names() -> &'static [String] {
 }
 
 /// The bare tool name behind whatever spelling an adapter gave it. Agents
-/// namespace MCP tools differently (`mcp__nurb__run_build`, `mcp.nurb.run_build`,
-/// `nurb/run_build`), and some pass the name through untouched, so the
+/// namespace MCP tools differently (`mcp__nurb_app__run_build`, `mcp.nurb_app.run_build`,
+/// `nurb_app/run_build`), and some pass the name through untouched, so the
 /// namespace is peeled off a separator at a time.
 pub(crate) fn nurb_tool(title: &str) -> Option<String> {
-    let mut rest = title;
-    for host in ["mcp__", "mcp.", "mcp:"] {
+    // Antigravity titles a call "Run mcp_nurb_list_projects".
+    let mut rest = title.strip_prefix("Run ").unwrap_or(title);
+    for host in ["mcp__", "mcp.", "mcp:", "mcp_"] {
         if let Some(without) = rest.strip_prefix(host) {
             rest = without;
             break;
         }
     }
-    let rest = rest.strip_prefix(SERVER).unwrap_or(rest);
-    for separator in ["__", "/", ".", ":"] {
+    let rest = rest
+        .strip_prefix(ENTRY)
+        .or_else(|| rest.strip_prefix(SERVER))
+        .unwrap_or(rest);
+    for separator in ["__", "/", ".", ":", "_"] {
         if let Some(tool) = rest.strip_prefix(separator) {
             if !tool.is_empty() {
                 return Some(tool.to_string());
@@ -190,12 +260,19 @@ pub(crate) fn named(title: String, kind: String) -> (String, String) {
 // On a machine with many MCP servers Codex keeps their tools out of the prompt
 // until the model searches for them, and asked plainly it answered NO TOOL twice
 // with the server connected; told to search first it called the tool every time.
-pub(crate) const PROBE_PROMPT: &str = "The MCP server named \"nurb\" is attached to this session. Call its tool list_projects (it may be spelled list_projects, mcp__nurb__list_projects or mcp.nurb.list_projects; if it is not in your tool list, search your MCP tools for it first) and reply with its raw output. Do not call any other tool. If it truly does not exist, reply NO TOOL.";
+pub(crate) const PROBE_PROMPT: &str = "The MCP server named \"nurb_app\" is attached to this session. Call its tool list_projects (it may be spelled list_projects, mcp__nurb_app__list_projects or mcp.nurb_app.list_projects; if it is not in your tool list, search your MCP tools for it first) and reply with its raw output. Do not call any other tool. If it truly does not exist, reply NO TOOL.";
 
-/// Whether the probe reached the server: a tool call the app recognised as
-/// nurb's, or an answer carrying the key `list_projects` replies with.
+/// Whether the probe reached the server: a call to one of nurb's tools, or an
+/// answer carrying the quoted key `list_projects` replies with. A bare
+/// "projects" also matches a model explaining that it could not reach them.
 pub(crate) fn tools_reached(reply: &str, saw_nurb_call: bool) -> bool {
-    saw_nurb_call || reply.contains("projects")
+    saw_nurb_call || reply.contains("\"projects\"")
+}
+
+/// Whether a tool call in the probe was one of nurb's tools. Codex reports a
+/// server that failed to start as a call named `startup`, which proves nothing.
+pub(crate) fn probe_call(title: &str) -> bool {
+    nurb_tool(title).is_some_and(|tool| tool_names().contains(&tool))
 }
 
 /// The part a written path names, or None for anything that is not a part:
@@ -260,7 +337,9 @@ pub(crate) fn now() -> String {
 }
 
 pub(crate) fn verdict_path(data: &Path) -> PathBuf {
-    data.join("mcp-tools.json")
+    // Renamed when the probe stopped trusting a failed startup (#491), so a
+    // false pass cached by the old check is asked again.
+    data.join("mcp-probe.json")
 }
 
 pub(crate) fn read_verdict(data: &Path, key: &str) -> Option<Verdict> {
@@ -399,6 +478,29 @@ pub(crate) async fn capture(
     .map_err(|error| format!("Could not save the part back to the project: {error}"))?
 }
 
+/// A tool call can hold the store for minutes while it builds, and a turn's words
+/// wait behind it rather than being lost.
+const STORE_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// One JSON write to the serve, for the turn runner's transcript.
+pub(crate) async fn post(
+    serve: &ServeInfo,
+    path: String,
+    body: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let port = serve.port;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (status, answer) = loopback_post(port, &path, &body.to_string(), STORE_TIMEOUT)?;
+        let answer: serde_json::Value = serde_json::from_str(&answer).unwrap_or_default();
+        if (200..300).contains(&status) {
+            return Ok(answer);
+        }
+        Err(answer["error"].as_str().unwrap_or("The project would not save that.").to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 /// A minimal loopback POST, the mirror of the supervisor's GET. The serve is
 /// always on 127.0.0.1, so there is no TLS here and never will be, and it
 /// answers with Content-Length and honours Connection: close, which makes
@@ -452,13 +554,13 @@ mod tests {
 
     #[test]
     fn an_http_agent_gets_the_serve_endpoint_with_its_token() {
-        let entry = nurb_mcp_server(&caps(true), &serve());
+        let entry = nurb_mcp_server(AgentKind::Codex, &caps(true), &serve());
 
         assert_eq!(
             serde_json::to_value(entry.unwrap()).unwrap(),
             serde_json::json!({
                 "type": "http",
-                "name": "nurb",
+                "name": "nurb_app",
                 "url": "http://127.0.0.1:7373/mcp",
                 "headers": [{ "name": "Authorization", "value": "Bearer t" }],
             })
@@ -469,7 +571,8 @@ mod tests {
     /// rather than carrying a transport the serve does not speak.
     #[test]
     fn an_agent_without_http_gets_no_server() {
-        assert!(nurb_mcp_server(&caps(false), &serve()).is_none());
+        assert!(nurb_mcp_server(AgentKind::Codex, &caps(false), &serve()).is_none());
+        assert!(nurb_mcp_server(AgentKind::Antigravity, &caps(false), &serve()).is_some());
     }
 
     #[test]
@@ -482,6 +585,11 @@ mod tests {
             "nurb/run_build",
             "nurb.run_build",
             "nurb:run_build",
+            "Run mcp_nurb_run_build",
+            "mcp__nurb_app__run_build",
+            "mcp.nurb_app.run_build",
+            "nurb_app__run_build",
+            "Run mcp_nurb_app_run_build",
             "run_build",
         ] {
             assert_eq!(
@@ -498,6 +606,10 @@ mod tests {
             named("Read".into(), "read".into()),
             ("Read".to_string(), "read".to_string())
         );
+        assert_eq!(
+            named("Run ls".into(), "execute".into()),
+            ("Run ls".to_string(), "execute".to_string())
+        );
     }
 
     #[test]
@@ -506,6 +618,19 @@ mod tests {
         // A model that calls the tool and says nothing still proved it.
         assert!(tools_reached("", true));
         assert!(!tools_reached("NO TOOL", false));
+        // Issue #491: a model explaining it could not reach the tool.
+        assert!(!tools_reached("I couldn't reach list_projects, so no projects to show.", false));
+    }
+
+    /// Codex reports a server that failed to start as a call titled
+    /// `mcp__<server>__startup`, which is not the tools answering.
+    #[test]
+    fn only_a_call_to_a_real_nurb_tool_proves_the_tools_reached() {
+        assert!(probe_call("mcp__nurb_app__list_projects"));
+        assert!(probe_call("Run mcp_nurb_app_list_projects"));
+        assert!(!probe_call("mcp__nurb_app__startup"));
+        assert!(!probe_call("mcp__nurb__startup"));
+        assert!(!probe_call("Read"));
     }
 
     /// A stand-in for the serve: takes one request, answers it, and hands the

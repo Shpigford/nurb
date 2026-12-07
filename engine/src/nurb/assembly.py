@@ -19,8 +19,8 @@ An assembly is a part file whose function returns placed solids instead of one s
         return mount, door, machine
 
 The joint parameter is an ordinary keyword default, so the viewer's existing slider
-already animates it: drag `open_deg` and the door swings in the browser. Nothing in the
-viewer knows assemblies exist.
+already animates it: drag `open_deg` and the door swings in the browser. All the viewer
+knows of an assembly is which part each piece is, so it can open one and pull them apart.
 
 Checking an assembly runs the sweep instead of the printability rules: each
 hinged solid is rotated through its declared range and intersected against everything
@@ -28,9 +28,15 @@ else, and the finding reports the angle where it jams and the coordinates of the
 contact. The printability rules still run where they belong, on the individual parts.
 
 Collision is measured as intersection volume, so two faces that merely kiss at zero
-volume are reported clear; in plastic a zero-clearance pass is already a bind, and the
-declared range should carry the same honesty about clearance that a tongue's `fit`
-carries about width.
+volume are not a jam. They are not clear either: in plastic a zero-clearance pass is
+already a bind. So the sweep also measures the distance between every pair it walks,
+and a pair that comes closer than the fits table's moving gap somewhere along the
+travel, with clear poses on both sides of that stretch, is a warning: it will rub or
+catch once printed. The whole travel is read, not just the part ahead of the slider,
+so the answer is the same wherever the slider sits. A pair near at every pose is the
+joint itself (a knuckle on its hinge line, teeth in mesh) and is judged by the fit,
+not the motion, and a stretch that runs into either end of the travel is the stop
+that ends it: a door resting on it, or the approach to a jam the sweep already reports.
 """
 
 import copy
@@ -39,6 +45,7 @@ import pathlib
 import sys
 from dataclasses import dataclass, field
 
+from .inplace import MOVING
 from .registry import PartDef, declared, param_docs, parameter_controls
 
 # Findings come from checks.py's vocabulary so an assembly's report reads exactly like
@@ -65,32 +72,20 @@ class Hinge:
     at: float
     name: str
     step: float
-    param: str | None = None  # the keyword that drove `at`, when one did
 
 
-class _Named(float):
-    """A float that remembers which parameter it was.
+@dataclass
+class Drive:
+    """One parameter that moves a whole mechanism, and the range it claims to reach."""
 
-    The viewer wants to drive a joint without a rebuild, and for that it has to know
-    which slider is which hinge. Nothing in `hinge(at=open_deg)` says so -- by the
-    time the value arrives it is just 0.0. So the runtime hands the assembly function
-    its float arguments wrapped in these, and `hinge` reads the name straight off its
-    `at`. Passed through arithmetic the name is lost, which is the right behaviour:
-    `at=open_deg / 2` is no longer the slider's own value, and a rebuild is the only
-    honest way to pose it.
-    """
-
-    __slots__ = ("param",)
-
-    def __new__(cls, value, param):
-        self = float.__new__(cls, value)
-        self.param = param
-        return self
-
-    # Geometry copies its arguments (`Box(width, ...)` deep-copies them), and a copy
-    # rebuilds the object from these, so both have to come back.
-    def __getnewargs__(self):
-        return float(self), self.param
+    param: str
+    lo: float
+    hi: float
+    at: float
+    step: float
+    # The assembly's solids at another value of the parameter, in the order returned.
+    repose: object = field(default=None, repr=False)
+    rest: list = field(default_factory=list, repr=False)  # the solids at `at`
 
 
 @dataclass
@@ -98,6 +93,7 @@ class Scene:
     """What the sweep needs: who moves, about what, and what is in the way."""
 
     hinges: list = field(default_factory=list)
+    drive: Drive | None = None
     statics: list = field(default_factory=list)  # placed parts that do not move
     obstacles: list = field(default_factory=list)  # context geometry, never printed
     uses: tuple = ()  # the part files use() built, so a watcher can rebuild dependents
@@ -115,36 +111,11 @@ class PrintInstance:
     solid: object = field(default=None, compare=False, repr=False)
 
 
-NODE = "joint{}"  # the GLB node for scene.hinges[i]; the exporter and the payload both speak it
-
-
-def wire(scene):
-    """The joints as the part payload carries them: which GLB node each hinge is,
-    about what axis it turns, and which slider drives it.
-
-    This is the viewer's half of the client-side posing contract. With it a joint
-    drag is a transform at whatever rate the screen paints, not a rebuild
-    round-trip per tick.
-    """
-    return [
-        {
-            "node": NODE.format(i),
-            "param": h.param,
-            "name": h.name,
-            "origin": [h.axis.position.X, h.axis.position.Y, h.axis.position.Z],
-            "dir": [h.axis.direction.X, h.axis.direction.Y, h.axis.direction.Z],
-            "lo": h.lo,
-            "hi": h.hi,
-            "at": h.at,
-        }
-        for i, h in enumerate(scene.hinges)
-    ]
-
-
 @dataclass
 class _Recorder:
     draft: bool = False
     hinges: dict = field(default_factory=dict)  # id(solid) -> Hinge
+    drive: tuple | None = None  # (param, lo, hi, step) as drive() declared it
     obstacles: dict = field(default_factory=dict)  # id(solid) -> name
     uses: set = field(default_factory=set)  # resolved paths use() has built
     instances: list = field(default_factory=list)  # flattened printable bill of materials
@@ -196,6 +167,80 @@ def _stamp(root, path):
     return max(times)
 
 
+def _sibling(root, name):
+    path = root / "parts" / f"{name.replace('-', '_')}.py"
+    if not path.is_file():
+        raise FileNotFoundError(f"no part named {name!r} ({path} does not exist)")
+    return path
+
+
+def _build(root, path, overrides, draft):
+    """A sibling part as built, cached on its file and the shared files that feed it."""
+    from . import builder
+
+    key = (str(path), _stamp(root, path), tuple(sorted(overrides.items())), draft)
+    if key not in _built:
+        _built[key] = builder.build(path, overrides=overrides or None, draft=draft)[0]
+        # One stamp per file: a save invalidates, history does not accumulate.
+        stale = [k for k in _built if k[0] == key[0] and k[1] != key[1]]
+        for k in stale:
+            del _built[k]
+    return _built[key]
+
+
+def cut_from(name, region):
+    """The piece of the sibling part `name` inside `region`, for a fit test.
+
+    A fit test prints the part's real mating surface, so it should be the part's own
+    geometry and not a redrawing that can drift from it. Only a part whose name ends
+    in `_fit_test` may call this, and it gets the part as saved, at its own defaults,
+    so a print of the test answers for the part that will be printed. The result is a
+    new solid that keeps nothing of the part but its shape: a whole part's split,
+    scenery or placements can never ride along into the test's export.
+    """
+    from .meshpart import Mesh
+
+    frame = sys._getframe(1)
+    here = pathlib.Path(frame.f_globals.get("__file__") or "")
+    if here.parent.name != "parts":
+        # The library reads the call from the fit test's own source, to rebuild it and
+        # link its measurements, so a call from a shared helper would go unseen.
+        raise ValueError('call cut_from("<part>", region) in the fit test\'s own file, not from a helper')
+    if not here.stem.endswith("_fit_test"):
+        raise ValueError(
+            "cut_from() is for fit tests: name the part <part>_fit_test. A part that "
+            "places whole siblings is an @assembly with use()"
+        )
+    if name.replace("-", "_").endswith("_fit_test"):
+        raise ValueError("cut a fit test from the part it tests, not from another fit test")
+    root = project_root(here.resolve().parent)
+    path = _sibling(root, name)
+    built = _build(root, path, {}, False)
+    if getattr(built, "_nurb_scene", None) is not None:
+        raise ValueError(f"{name} is an assembly; cut from one of the parts it places")
+    piece = built & region
+    empty = not piece.trimesh.volume if isinstance(piece, Mesh) else not piece or piece.volume <= 0
+    if empty:
+        raise ValueError(
+            f"the region does not overlap {name}; place the box over the surface to test "
+            f"(the part spans {_span(built)})"
+        )
+    # A boolean already returns a fresh shape, but copy() and moved() carry these
+    # markers, and a split or a scene riding along is how a test exports as the part.
+    for marker in [a for a in vars(piece) if a.startswith("_nurb_")]:
+        delattr(piece, marker)
+    return piece
+
+
+def _span(shape):
+    try:
+        bb = shape.bounding_box()
+    except AttributeError:
+        lo, hi = shape.trimesh.bounds
+        return f"X {lo[0]:.1f} to {hi[0]:.1f}, Y {lo[1]:.1f} to {hi[1]:.1f}, Z {lo[2]:.1f} to {hi[2]:.1f}"
+    return f"X {bb.min.X:.1f} to {bb.max.X:.1f}, Y {bb.min.Y:.1f} to {bb.max.Y:.1f}, Z {bb.min.Z:.1f} to {bb.max.Z:.1f}"
+
+
 def use(name, **overrides):
     """Build a sibling part by name and return its solid, placed where it was modelled.
 
@@ -206,33 +251,34 @@ def use(name, **overrides):
     about to move it and two assemblies sharing one Python object would move each
     other.
     """
-    from . import builder
+    from .meshpart import Mesh
 
     rec = _recorder("use()")
     root = _caller_root()
-    path = root / "parts" / f"{name.replace('-', '_')}.py"
-    if not path.is_file():
-        raise FileNotFoundError(f"no part named {name!r} ({path} does not exist)")
+    path = _sibling(root, name)
     rec.uses.add(str(path))
-    key = (str(path), _stamp(root, path), tuple(sorted(overrides.items())), rec.draft)
-    if key not in _built:
-        _built[key] = builder.build(path, overrides=overrides or None, draft=rec.draft)[0]
-        # One stamp per file: a save invalidates, history does not accumulate.
-        stale = [k for k in _built if k[0] == key[0] and k[1] != key[1]]
-        for k in stale:
-            del _built[k]
-    shape = copy.copy(_built[key])
+    built = _build(root, path, overrides, rec.draft)
+    if isinstance(built, Mesh):
+        raise ValueError(
+            f"{name} is a mesh part, and an assembly places solids with joints and "
+            "clearances that a mesh cannot carry. Join meshes inside one part with + instead"
+        )
+    shape = copy.copy(built)
     shape.label = name
     nested = getattr(shape, "_nurb_scene", None)
+    start = len(rec.instances)
     if nested is None:
         rec.instances.append(
-            PrintInstance(str(path), tuple(sorted(overrides.items())), _built[key])
+            PrintInstance(str(path), tuple(sorted(overrides.items())), built)
         )
     else:
         # A nested assembly is not itself printable. Its leaf instances already carry
         # the exact overrides used while building it, so flatten those without losing
         # repeated parts or rebuilding from defaults later.
         rec.instances.extend(nested.instances)
+    # The tag rides through Pos(), rotate() and the rest, so the wrapper can print only
+    # what the assembly returns: a use() made to measure, or placed as an obstacle, is not printed.
+    shape._nurb_instances = range(start, len(rec.instances))
     return shape
 
 
@@ -263,9 +309,34 @@ def hinge(solid, axis, through, at=0.0, name=None, step=3.0):
         at=float(at),
         name=name or getattr(solid, "label", "") or "the moving part",
         step=float(step),
-        param=getattr(at, "param", None),
     )
     return posed
+
+
+def drive(param, through, step=3.0):
+    """Declare that the parameter named `param` moves the whole mechanism through `through`.
+
+    A hinge moves one solid about one axis. A gear train, a rack, a planetary set or
+    a cam moves many solids at once, each by its own rule, and those rules are already
+    written in the assembly: it poses every gear from the parameter. So the parameter
+    is the joint. The sweep calls the assembly again at each step of `through` and
+    checks every pair whose placement relative to each other changed, which is what
+    catches teeth that grind at one angle and clear at the next.
+
+    `step` is in the parameter's own units, degrees for a turn and mm for a slide.
+    One step's motion should be smaller than a tooth's width or the sweep can step
+    over a clash, so a train that turns 60 degrees for a tooth wants a step of a few
+    degrees. The viewer's slider spans exactly `through`.
+    """
+    rec = _recorder("drive()")
+    if rec.drive is not None:
+        raise ValueError(f"drive() declared twice: an assembly has one drive, and {rec.drive[0]!r} is it")
+    lo, hi = float(through[0]), float(through[1])
+    if not lo < hi:
+        raise ValueError(f"drive({param!r}) needs a range that goes somewhere, not ({lo}, {hi})")
+    if step <= 0:
+        raise ValueError(f"drive({param!r}) needs a positive step, not {step}")
+    rec.drive = (param, lo, hi, float(step))
 
 
 def obstacle(solid, name="an obstacle"):
@@ -320,14 +391,9 @@ def assembly(fn):
         rec = _Recorder(draft=draft)
         _active.append(rec)
         try:
-            # Floats go in knowing their own names, so `hinge(at=open_deg)` can tie
-            # the joint to the slider that drives it. Bools are ints; leave both.
-            call = {
-                k: _Named(v, k) if type(v) is float else v for k, v in kwargs.items()
-            }
             if takes_draft:
-                call["draft"] = draft
-            result = fn(**call)
+                kwargs["draft"] = draft
+            result = fn(**kwargs)
         finally:
             _active.pop()
 
@@ -339,10 +405,19 @@ def assembly(fn):
                     f"hinge({h.name!r}) was declared but the hinged solid was not "
                     f"returned. Return what hinge() returned, not what went in."
                 )
+        printed = {
+            n
+            for s in solids
+            if id(s) not in rec.obstacles
+            for n in getattr(s, "_nurb_instances", ())
+        }
         scene = Scene(
             uses=tuple(sorted(rec.uses)),
-            instances=tuple(rec.instances),
+            instances=tuple(i for n, i in enumerate(rec.instances) if n in printed),
         )
+        if rec.drive is not None:
+            scene.drive = _declare_drive(fn, kwargs, draft, rec.drive, len(solids))
+            scene.drive.rest = solids
         for s in solids:
             if id(s) in rec.hinges:
                 scene.hinges.append(rec.hinges[id(s)])
@@ -367,6 +442,38 @@ def assembly(fn):
     return wrapped
 
 
+def _declare_drive(fn, kwargs, draft, declared_drive, count):
+    """The Drive a scene carries, with a way to rebuild the mechanism at any value."""
+    param, lo, hi, step = declared_drive
+    if param not in kwargs:
+        named = ", ".join(k for k in kwargs if k != "draft") or "none"
+        raise ValueError(
+            f"drive({param!r}) names no parameter of this assembly (it has: {named}). "
+            "Name the keyword default the slider moves"
+        )
+    at = kwargs[param]
+    if isinstance(at, bool) or not isinstance(at, (int, float)):
+        raise ValueError(f"drive({param!r}) needs a number parameter, and {param} defaults to {at!r}")
+    if not lo <= at <= hi:
+        raise ValueError(f"{param} is {at}, outside the ({lo:g}, {hi:g}) its drive() declares")
+
+    def repose(value):
+        rec = _Recorder(draft=draft)
+        _active.append(rec)
+        try:
+            out = _flatten(fn(**{**kwargs, param: value}))
+        finally:
+            _active.pop()
+        if len(out) != count:
+            raise ValueError(
+                f"the assembly returns {len(out)} solids at {param}={value:g} and {count} "
+                f"at {param}={at:g}: return the same solids, in the same order, at every value"
+            )
+        return out
+
+    return Drive(param, lo, hi, float(at), step, repose)
+
+
 # --- the sweep ---------------------------------------------------------------
 
 
@@ -384,14 +491,164 @@ def _inside(bb, outer, slack=0.5):
     )
 
 
-def _apart(a, b):
+def _apart(a, b, by=0.0):
+    """True when two boxes are more than `by` apart along some axis.
+
+    Boxes that far apart hold solids at least that far apart, so neither a boolean nor
+    a distance between them can tell the sweep anything it does not already know.
+    """
     return (
-        a.max.X < b.min.X
-        or b.max.X < a.min.X
-        or a.max.Y < b.min.Y
-        or b.max.Y < a.min.Y
-        or a.max.Z < b.min.Z
-        or b.max.Z < a.min.Z
+        a.max.X + by < b.min.X
+        or b.max.X + by < a.min.X
+        or a.max.Y + by < b.min.Y
+        or b.max.Y + by < a.min.Y
+        or a.max.Z + by < b.min.Z
+        or b.max.Z + by < a.min.Z
+    )
+
+
+@dataclass
+class _Box:
+    min: object  # build123d Vector
+    max: object
+
+
+def _reach(h):
+    """A box that holds the hinged solid at every angle it can take.
+
+    The solid stays within the cylinder about its axis that its own box's farthest
+    corner sweeps, and between the planes square to the axis through its nearest and
+    farthest corners: distance from a line is convex, so no point of the box lies
+    farther out than a corner. The box of that cylinder is what a fixed part has to
+    come near before any pose is worth testing against it, so a part outside it is
+    dropped once for the whole sweep instead of once per pose.
+    """
+    import math
+
+    from build123d import Vector
+
+    bb = h.solid.bounding_box()
+    origin = Vector(h.axis.position)
+    u = Vector(h.axis.direction).normalized()
+    corners = [
+        Vector(x, y, z) - origin
+        for x in (bb.min.X, bb.max.X)
+        for y in (bb.min.Y, bb.max.Y)
+        for z in (bb.min.Z, bb.max.Z)
+    ]
+    along = [c.dot(u) for c in corners]
+    radius = max((c - u * c.dot(u)).length for c in corners)
+    ends = [origin + u * min(along), origin + u * max(along)]
+    pad = [radius * math.sqrt(max(0.0, 1.0 - k * k)) for k in (u.X, u.Y, u.Z)]
+    lo = [min(e.X for e in ends), min(e.Y for e in ends), min(e.Z for e in ends)]
+    hi = [max(e.X for e in ends), max(e.Y for e in ends), max(e.Z for e in ends)]
+    return _Box(
+        Vector(*(v - p for v, p in zip(lo, pad))),
+        Vector(*(v + p for v, p in zip(hi, pad))),
+    )
+
+
+def _nears(pairs, place, meshes, within):
+    """The `pairs` closer than `within` mm at one pose, as {pair: gap}.
+
+    `place(i)` is solid i where this pose puts it. Measured between the meshes, good to
+    their hundredth of a millimetre: the walk asks at every pose and at every step of
+    a bisection, and the exact distance between two helical gears costs a second where
+    the meshes answer in milliseconds. The one pose a finding reports is measured
+    again on the exact faces, in _graze_finding.
+    """
+    out = {}
+    for i, j in pairs:
+        a, b = meshes(place(i)), meshes(place(j))
+        ba, bb = a.bounding_box(), b.bounding_box()
+        if any(ba[k + 3] + within < bb[k] or bb[k + 3] + within < ba[k] for k in range(3)):
+            continue
+        gap = a.min_gap(b, within + _MESH_TOLERANCE)
+        if gap < within:
+            out[(i, j)] = gap
+    return out
+
+
+@dataclass
+class _Graze:
+    """A pass closer than the moving gap, with clear poses on both sides of it."""
+
+    pair: tuple  # indices of the two solids
+    lo: float  # the gap is lost after this pose and found again before `hi`, both bisected
+    hi: float
+    at: float  # the walked pose where the pair came closest
+
+
+def _grazes(walk, near_at, resolution, stop=None):
+    """Each pair's closest pass that the motion enters and leaves again.
+
+    `walk` is [(pose, {pair: gap})] over the whole travel the joint reaches, in pose
+    order, so the answer does not depend on where the slider happens to sit. A pair
+    near at every pose is the joint itself (a knuckle on its hinge line, teeth in mesh),
+    and a run that reaches either end of the walk is the stop that ends the travel (a
+    door resting on it, or the approach to a jam, which the jam already reports), so
+    only a run with clear poses on both sides of it counts. `near_at(pose, pairs)`
+    answers like one entry of the walk and is what bisects each edge of the run.
+    """
+
+    def edge(clear, near, pair):
+        while abs(near - clear) > resolution:
+            if stop and stop():
+                raise Interrupted
+            mid = (clear + near) / 2
+            if pair in near_at(mid, [pair]):
+                near = mid
+            else:
+                clear = mid
+        return near
+
+    found = []
+    for pair in sorted({p for _, n in walk for p in n}):
+        flags = [pair in n for _, n in walk]
+        best = None  # (first, last, pose, gap) of the closest bounded run
+        k = 0
+        while k < len(flags):
+            if not flags[k]:
+                k += 1
+                continue
+            last = k
+            while last + 1 < len(flags) and flags[last + 1]:
+                last += 1
+            if k > 0 and last < len(flags) - 1:
+                pose, gap = min(((walk[m][0], walk[m][1][pair]) for m in range(k, last + 1)), key=lambda s: s[1])
+                if best is None or gap < best[3]:
+                    best = (k, last, pose, gap)
+            k = last + 1
+        if best is not None:
+            first, last, pose, _ = best
+            a = edge(walk[first - 1][0], walk[first][0], pair)
+            b = edge(walk[last + 1][0], walk[last][0], pair)
+            found.append(_Graze(pair, min(a, b), max(a, b), pose))
+    return found
+
+
+def _graze_finding(g, solids, names, unit, pose):
+    """A pass that rubs, in checks.py's vocabulary, measured on the exact faces.
+
+    `solids` are where the closest walked pose put them and `names` what to call each.
+    The meshes are good to a hundredth, so a pass they put just under the gap can
+    measure just over it on the exact faces, and then it is not a graze: None.
+    """
+    from .checks import WARN, Finding
+
+    i, j = g.pair
+    a, b = names[i], names[j]
+    gap, p, q = solids[i].distance_to_with_closest_points(solids[j])
+    if gap >= MOVING:
+        return None
+    return Finding(
+        RULE,
+        WARN,
+        f"{a} passes {gap:.2f}mm from {b} at {pose}{g.at:.1f}{unit}, under the {MOVING:g}mm "
+        f"a moving pair needs from {pose}{g.lo:.1f} to {g.hi:.1f}{unit}",
+        plain=f"{a} brushes past {b} with only {gap:.1f}mm to spare, so once printed it will likely rub or catch there",
+        value=g.at,
+        where=tuple(round(v, 2) for v in ((p.X + q.X) / 2, (p.Y + q.Y) / 2, (p.Z + q.Z) / 2)),
     )
 
 
@@ -433,16 +690,20 @@ def _hits(moved, others):
     return worst, where
 
 
-def _limit(h, others, direction, stop=None):
+def _limit(h, others, direction, stop=None, near=None):
     """The last clear angle sweeping from the pose toward one end of the range.
 
     Coarse steps find the first collision, bisection then pins the boundary to under
     a tenth of a degree. Angles are absolute joint angles, not offsets from the pose.
+
+    With `near(t)`, each clear pose is measured too, and the walk comes back as the
+    third value, [(angle, {pair: gap})] in walk order, for _grazes.
     """
     end = h.hi if direction > 0 else h.lo
     span = abs(end - h.at)
+    walk = []
     if span < 1e-9:
-        return end, None
+        return end, None, walk
     clear, hit, contact = h.at, None, None
     steps = int(span // h.step) + 1
     for i in range(1, steps + 1):
@@ -455,8 +716,10 @@ def _limit(h, others, direction, stop=None):
             hit, contact = t, where
             break
         clear = t
+        if near:
+            walk.append((t, near(t)))
     if hit is None:
-        return end, None
+        return end, None, walk
     while abs(hit - clear) > 0.1:
         if stop and stop():
             raise Interrupted
@@ -467,7 +730,7 @@ def _limit(h, others, direction, stop=None):
             hit, contact = mid, where
         else:
             clear = mid
-    return clear, contact
+    return clear, contact, walk
 
 
 def sweep(scene, stop=None):
@@ -481,13 +744,18 @@ def sweep(scene, stop=None):
     """
     from .checks import FAIL, Finding
 
-    found = []
+    found = drive_sweep(scene.drive, stop) if scene.drive else []
+    meshes = _Meshes()
     for h in scene.hinges:
         others = (
             scene.statics
             + scene.obstacles
             + [o.solid for o in scene.hinges if o is not h]
         )
+        # Whatever stays clear of everywhere the hinged solid can reach, grown by the
+        # moving gap, can neither jam it nor rub it, at any pose.
+        reach = _reach(h)
+        others = [o for o in others if not _apart(reach, o.bounding_box(), MOVING)]
         if not others:
             continue
         vol, where = _hits(h.solid, others)
@@ -503,8 +771,21 @@ def sweep(scene, stop=None):
                 )
             )
             continue
-        for direction, end in ((+1, h.hi), (-1, h.lo)):
-            reached, contact = _limit(h, others, direction, stop)
+        # Solid 0 is the hinged one where angle t puts it, the rest stand still.
+        names = [h.name, *(getattr(o, "label", "") or "a fixed part" for o in others)]
+        pairs = [(0, k) for k in range(1, len(names))]
+
+        def placed(t, h=h, others=others):
+            return [h.solid.rotate(h.axis, t - h.at) if t != h.at else h.solid, *others]
+
+        def near_at(t, which, placed=placed):
+            return _nears(which, placed(t).__getitem__, meshes, MOVING)
+
+        walks = {}
+        for direction in (+1, -1):
+            reached, contact, walks[direction] = _limit(
+                h, others, direction, stop, lambda t, near_at=near_at, pairs=pairs: near_at(t, pairs)
+            )
             if contact is None:
                 continue
             found.append(
@@ -517,4 +798,242 @@ def sweep(scene, stop=None):
                     where=contact[:3],
                 )
             )
+        walk = [*reversed(walks[-1]), (h.at, near_at(h.at, pairs)), *walks[+1]]
+        for g in _grazes(walk, near_at, 0.1, stop):
+            graze = _graze_finding(g, placed(g.at), names, " deg", "")
+            if graze is not None:
+                found.append(graze)
     return found
+
+
+# --- the drive sweep ----------------------------------------------------------
+#
+# A gear train sweeps many solids against each other at every pose, which B-rep
+# booleans price at a second or more a pair on helical teeth. Meshes answer the same
+# question in milliseconds: each solid is tessellated once, because a placed part
+# shares its geometry with every other placement of it and only its location moves,
+# and manifold intersects the moved meshes. The tolerance is a hundredth of a
+# millimetre, a tenth of the play a printed pair carries, so a mesh contact is a real one.
+
+_MESH_TOLERANCE = 0.01
+_MESH_EPS = 0.01  # mm3; a mesh boolean's noise floor on faces that merely touch
+
+
+def _matrix(solid):
+    import numpy as np
+
+    t = solid.location.wrapped.Transformation()
+    return np.array([[t.Value(r, c) for c in range(1, 5)] for r in range(1, 4)] + [[0, 0, 0, 1]])
+
+
+class _Meshes:
+    """Each solid as a manifold where it is placed, tessellated once per shape."""
+
+    def __init__(self):
+        self.local = {}
+
+    def __call__(self, solid):
+        import manifold3d
+        import numpy as np
+        from build123d import Location
+
+        from .meshpart import _from_solid
+
+        key = solid.wrapped.TShape()
+        if key not in self.local:
+            at_origin = copy.copy(solid)
+            at_origin.location = Location()
+            tri = _from_solid(at_origin)
+            self.local[key] = manifold3d.Manifold(
+                manifold3d.Mesh(
+                    vert_properties=np.asarray(tri.vertices, dtype=np.float32),
+                    tri_verts=np.asarray(tri.faces, dtype=np.uint32),
+                )
+            )
+        return self.local[key].transform(_matrix(solid)[:3])
+
+
+def _label(solid, i):
+    return getattr(solid, "label", "") or f"solid {i + 1}"
+
+
+def _same_place(a, b):
+    """True when two solids are the same shape in the same place.
+
+    A placed part shares its geometry with every placement of it, so its matrix says
+    where it went. A solid the assembly makes itself, a shaft or an obstacle, is made
+    anew on every call, so the test falls back to where its vertices landed.
+    """
+    import numpy as np
+    from build123d import Vector
+
+    if a.wrapped.TShape() == b.wrapped.TShape():
+        return np.allclose(_matrix(a), _matrix(b), atol=1e-6)
+    va, vb = a.vertices(), b.vertices()
+    return len(va) == len(vb) and all((Vector(x) - Vector(y)).length < 1e-6 for x, y in zip(va, vb))
+
+
+def _moved_pairs(rest, poses):
+    """The pairs whose placement relative to each other changes anywhere along the drive.
+
+    Every pose of the walk is asked, not just the neighbours of the slider's value: a
+    dwell, a cam or a lost-motion slide starts a pair moving halfway through the range.
+    """
+    import numpy as np
+
+    def delta(a, b):
+        # How far a solid moved from its rest pose, or None for "moved, by its own rule".
+        if a.wrapped.TShape() == b.wrapped.TShape():
+            return _matrix(b) @ np.linalg.inv(_matrix(a))
+        return np.eye(4) if _same_place(a, b) else None
+
+    pairs = set()
+    for posed in poses:
+        deltas = [delta(a, b) for a, b in zip(rest, posed)]
+        for i in range(len(rest)):
+            for j in range(i + 1, len(rest)):
+                di, dj = deltas[i], deltas[j]
+                if di is None or dj is None or not np.allclose(di, dj, atol=1e-6):
+                    pairs.add((i, j))
+    return sorted(pairs)
+
+
+def _drive_hits(solids, pairs, meshes):
+    """The worst overlap among `pairs` at one pose: (volume, where, a, b) or None."""
+    placed = {}
+
+    def mesh(i):
+        if i not in placed:
+            placed[i] = meshes(solids[i])
+        return placed[i]
+
+    worst = None
+    for i, j in pairs:
+        a, b = mesh(i).bounding_box(), mesh(j).bounding_box()
+        if any(a[k + 3] < b[k] or b[k + 3] < a[k] for k in range(3)):
+            continue
+        common = mesh(i) ^ mesh(j)
+        vol = common.volume()
+        if vol > _MESH_EPS and (worst is None or vol > worst[0]):
+            lo, hi = common.bounding_box()[:3], common.bounding_box()[3:]
+            where = tuple(round((a + b) / 2, 2) for a, b in zip(lo, hi))
+            worst = (vol, where, _label(solids[i], i), _label(solids[j], j))
+    return worst
+
+
+def _swept_boxes(poses, meshes):
+    """Each solid's box over every walked pose: the room it needs for the whole drive."""
+    out = None
+    for solids in poses:
+        boxes = [meshes(s).bounding_box() for s in solids]
+        if out is None:
+            out = [list(b) for b in boxes]
+            continue
+        for o, b in zip(out, boxes):
+            o[:3] = [min(u, v) for u, v in zip(o[:3], b[:3])]
+            o[3:] = [max(u, v) for u, v in zip(o[3:], b[3:])]
+    return out
+
+
+def _drive_limit(d, pairs, meshes, direction, stop, near=None):
+    """The last clear value walking from the declared pose toward one end.
+
+    Returns it with the contact that stopped the walk, or None, and, with
+    `near(solids)`, the walk as [(value, {pair: gap})] in walk order, for _grazes.
+    """
+    end = d.hi if direction > 0 else d.lo
+    span = abs(end - d.at)
+    walk = []
+    clear, hit, contact = d.at, None, None
+    steps = int(span // d.step) + (0 if span % d.step < 1e-9 else 1)
+    for i in range(1, steps + 1):
+        if stop and stop():
+            raise Interrupted
+        t = d.at + direction * min(i * d.step, span)
+        solids = d.repose(t)
+        found = _drive_hits(solids, pairs, meshes)
+        if found:
+            hit, contact = t, found
+            break
+        clear = t
+        if near:
+            walk.append((t, near(solids)))
+    if hit is None:
+        return end, None, walk
+    resolution = min(0.1, d.step / 10)
+    while abs(hit - clear) > resolution:
+        if stop and stop():
+            raise Interrupted
+        mid = (hit + clear) / 2
+        found = _drive_hits(d.repose(mid), pairs, meshes)
+        if found:
+            hit, contact = mid, found
+        else:
+            clear = mid
+    return clear, contact, walk
+
+
+def drive_sweep(d, stop=None):
+    """Findings for a drive: the value where the mechanism jams, and what struck what."""
+    from .checks import FAIL, Finding
+
+    values = sorted({min(d.at + i * d.step, d.hi) for i in range(1, int((d.hi - d.at) / d.step) + 2)}
+                    | {max(d.at - i * d.step, d.lo) for i in range(1, int((d.at - d.lo) / d.step) + 2)})
+    poses = [d.repose(v) for v in values if v != d.at]
+    pairs = _moved_pairs(d.rest, poses)
+    if not pairs:
+        return []
+    meshes = _Meshes()
+    # A pair whose boxes, each grown over every walked pose, stay more than the moving
+    # gap apart can neither strike nor rub anywhere along the drive, so it is dropped
+    # once here instead of being boxed again at every pose and every bisection.
+    room = _swept_boxes([d.rest, *poses], meshes)
+    pairs = [
+        (i, j)
+        for i, j in pairs
+        if not any(room[i][k + 3] + MOVING < room[j][k] or room[j][k + 3] + MOVING < room[i][k] for k in range(3))
+    ]
+    if not pairs:
+        return []
+    found = _drive_hits(d.rest, pairs, meshes)
+    if found:
+        _, where, a, b = found
+        return [
+            Finding(
+                RULE,
+                FAIL,
+                f"{a} and {b} collide before anything moves, at {d.param} = {d.at:g}",
+                plain=f"{a} and {b} overlap already, before anything turns. Their teeth are out of step or they sit too close",
+                value=d.at,
+                where=where,
+            )
+        ]
+    def near(solids):
+        return _nears(pairs, solids.__getitem__, meshes, MOVING)
+
+    def near_at(t, which):
+        return _nears(which, d.repose(t).__getitem__, meshes, MOVING)
+
+    out, walks = [], {}
+    for direction in (+1, -1):
+        reached, contact, walks[direction] = _drive_limit(d, pairs, meshes, direction, stop, near)
+        if contact is None:
+            continue
+        _, where, a, b = contact
+        out.append(
+            Finding(
+                RULE,
+                FAIL,
+                f"jams at {d.param} = {reached:.1f} of the ({d.lo:g}, {d.hi:g}) declared: {a} strikes {b}",
+                plain=f"it jams when {d.param} reaches {reached:.1f}: {a} runs into {b}",
+                value=reached,
+                where=where,
+            )
+        )
+    walk = [*reversed(walks[-1]), (d.at, near(d.rest)), *walks[+1]]
+    for g in _grazes(walk, near_at, min(0.1, d.step / 10), stop):
+        solids = d.repose(g.at)
+        graze = _graze_finding(g, solids, [_label(s, i) for i, s in enumerate(solids)], "", f"{d.param} = ")
+        if graze is not None:
+            out.append(graze)
+    return out

@@ -253,3 +253,46 @@ def write(part_path, shape, ctx=None, findings=None, variants=None):
     if now != was:
         card.write_text(now, encoding="utf-8")
     return card, now != was, thin(now)
+
+
+def with_material(text, material):
+    """The card `text` with its settings block naming `material` for this part alone,
+    or naming none when `material` is None, so the part prints in its project's.
+
+    Edited as lines rather than re-serialized, because the block is hand-written TOML
+    with comments and a person's ordering, and tomllib only reads.
+    """
+    import tomllib
+
+    opening = f"```{checks.CARD_SETTINGS}"
+    if not text or opening not in text:
+        if not material:
+            return text
+        fence = f'{opening}\n[printer]\nmaterial = "{material}"\n```\n'
+        return f"{text.rstrip()}\n\n{fence}" if text and text.strip() else fence
+    head, rest = text.split(opening, 1)
+    block, tail = rest.split("```", 1)
+    out, table = [], None
+    header = re.compile(r"^\[\s*([^\[\]]+?)\s*\]\s*(#.*)?$")
+    for line in block.split("\n"):
+        stripped = line.strip()
+        if found := header.match(stripped):
+            table = found.group(1)
+        # `_apply` reads material from either table, so both lose it.
+        elif table in ("printer", "part") and re.match(r"material\s*=", stripped):
+            continue
+        out.append(line)
+    if material:
+        at = next((i for i, line in enumerate(out) if (h := header.match(line.strip())) and h.group(1) == "printer"), None)
+        if at is not None:
+            out.insert(at + 1, f'material = "{material}"')
+        else:
+            while out and not out[-1].strip():
+                out.pop()
+            out += ["", "[printer]", f'material = "{material}"', ""]
+    block = "\n".join(out)
+    try:
+        tomllib.loads(block)
+    except tomllib.TOMLDecodeError as exc:
+        raise ValueError(f"the card's settings block is not valid TOML ({exc})") from None
+    return f"{head}{opening}{block}```{tail}"

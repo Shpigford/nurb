@@ -1,4 +1,4 @@
-import { Box3, Group, LineSegments, Mesh, Vector3, Light, Object3D, PerspectiveCamera, Plane } from 'three';
+import { Box3, Group, LineSegments, Mesh, Vector3, Light, Object3D, PerspectiveCamera, Plane, Raycaster } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Severity } from '../types';
 export declare const palette: {
@@ -16,6 +16,8 @@ export declare const palette: {
     readonly warn: 14714624;
     readonly ghost: 8608554;
     readonly cap: 7169436;
+    readonly pieceAlt: 9382418;
+    readonly sharp: 5088255;
 };
 export type Palette = typeof palette;
 export declare const stageColors: () => {
@@ -60,6 +62,14 @@ export declare function cameraSeesBox(camera: PerspectiveCamera, box: Box3): boo
 export declare function chosenColor(name: string): number | null;
 /** One Mesh per isMesh node, each with its own material, the clip plane and an edge overlay (v1:1908-1928). */
 export declare function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette): Group;
+/** How many pieces are on screen: none for a part, or for an assembly built before pieces had names. */
+export declare function pieceCount(group: Object3D): number;
+/** Each piece moved apart from the rest by `amount`, 0 to 1; 0 puts them back. */
+export declare function explodePieces(group: Object3D, amount: number, up?: [number, number, number]): void;
+/** The part a ray first meets as a piece, or null over nothing, scenery, or a piece no part placed. */
+export declare function pieceUnder(group: Object3D, ray: Raycaster, plane: Plane, cutting: boolean): string | null;
+/** Light every piece of `part`, the ones a change to it would change, and only those. */
+export declare function lightPiece(group: Object3D, part: string | null): void;
 /**
  * A part sits on the plate, centered, the way a slicer plates it. Where its own origin
  * falls is a modeling datum and nothing to do with printing (v1:1950-1960). Returns the
@@ -81,6 +91,19 @@ export declare function placeCap(cap: Mesh, plane: Plane, box: Box3): void;
 export declare function glowMesh(face: number[], severity: Severity, plane: Plane, pal: Palette): Mesh;
 /** The outline that says which finding is the emphasized one. */
 export declare function glowOutline(face: number[], plane: Plane, pal: Palette): LineSegments;
+/**
+ * An edge polish() could not chamfer: its path, solid where it can be seen and faint
+ * where the part hides it, and a dot at its midpoint, the point inspect reports.
+ * The hidden pass draws through the solid like a pin, so an edge on the far side is
+ * still on screen without passing for one on the near side.
+ */
+export declare function sharpEdgeMark(line: number[], at: [number, number, number], scale: number, plane: Plane, pal: Palette): Group;
+/**
+ * A point-to-point ruler drawn in the part's own mm: endpoint dots, and a line
+ * between them once both spots are placed. Drawn through the solid like pins so
+ * measurements across walls or cavities stay legible from any angle.
+ */
+export declare function measureMark(points: readonly [number, number, number][], scale: number, plane: Plane, pal: Palette): Group;
 /**
  * Pins draw through the solid on purpose: a rule reports a point on a face, so the pin
  * sits half inside the material and a marker you cannot see is worse than none (v1:798-808).

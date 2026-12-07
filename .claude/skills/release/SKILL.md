@@ -26,7 +26,7 @@ Start from up-to-date origin/main. One PR is the release: if the current branch 
 
 ## Step 1: Pick the version
 
-If the user named a version, use it. Otherwise decide and propose one: read what's merged since the last tag, recommend a minor bump for new capabilities and a patch for fixes-and-polish-only, and say why in one line. The PR is the proposal; merging it is the user's yes.
+If the user named a version, use it. Otherwise decide and propose one: read what's merged since the last `v*` tag (the `ios-v*` ones are the phone app's), recommend a minor bump for new capabilities and a patch for fixes-and-polish-only, and say why in one line. The PR is the proposal; merging it is the user's yes.
 
 ```bash
 gh release list --limit 5
@@ -54,7 +54,7 @@ Run `npm install --package-lock-only` at the repository root after those edits, 
 
 Then write the changelog into the same PR: run /changelog for the pending version. Pre-merge there is no tag yet, so it draws from the PRs merged since the last tag plus this branch's own changes, dated today.
 
-Refresh the site's hero in the same PR: `npm run site:hero --workspace packages/ui`. It draws the `hero` sheet in `packages/ui/gallery/sheets.tsx` from the components the app ships and writes `site/app.jpg`, so nurb.app shows the app as it is in this release. Look at `site/app.jpg` before committing it. If the part, the conversation or the numbers on that sheet no longer match what the app does, fix the sheet, not the image.
+Check the site's hero in the same PR. Its tabs show `site/app.jpg` and `site/shots/*.jpg` (each 2880x1800), and `.github/app.png` and `.github/plate.png` (1600x1000) illustrate the README. All of them are captures of the real app, not a drawing: the gallery's `hero` sheet cannot draw the tab bar, the breadcrumb or the workbench panels, so do not run `npm run site:hero`, which would overwrite the capture with it. When the release changes how the workspace looks, recapture: a `tauri build --debug` bundle run with `NURB_DESKTOP_DATA=<scratch dir>` and `NURB_TEST_HOOK_PORT=<free port>`, `size:1440x900` and `eval:document.documentElement.dataset.theme='light'` through the hook, a part built by one real chat turn, then `screencapture -x -o -l <window id>`. Never store a theme choice in the debug app: it shares WebKit storage and `.window-state.json` with the installed app, so back that file up and put it back afterwards.
 
 Prove the agreement before pushing: `cd engine && uv run pytest tests/test_version.py -q`, then run `npm ci --ignore-scripts` at the repository root to prove a clean workspace install. Commit the bump, lockfile, changelog and hero images together with a plain-sentence message, push, and open the PR against main with the release summary as the body (what shipped, in user-visible terms). Then stop and hand the merge to the user.
 
@@ -86,3 +86,7 @@ curl -sL https://github.com/Shpigford/nurb/releases/download/desktop-latest/late
 ```
 
 Report with the release URL and what is now true: desktop users see the one-click update at next launch, new downloads from the site carry the new version, and the site's changelog names what changed. If any probe disagrees, say which channel is not live yet instead of calling the release done.
+
+## Step 5: The launch video, for a minor release
+
+When the version's minor number went up, run the `launch-video` skill for it once the release is live. It makes the announcement video from the changelog this release just wrote, and hands the user the file to post. A patch release does not get one.

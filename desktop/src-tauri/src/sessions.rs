@@ -25,6 +25,10 @@ pub struct SessionMeta {
     /// The nurb version the session last took a prompt on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<String>,
+    /// Whether this conversation's turns are in the project's own transcript.
+    /// Before the app stored every agent's turns, an ACP agent kept its own.
+    #[serde(default)]
+    pub stored: bool,
 }
 
 /// The conversation currently attached to a part. `None` is a durable
@@ -72,6 +76,20 @@ impl SessionStore {
         }
         if let Some(part) = part {
             self.select_part_chat(project, &part, Some(session_id.to_string()));
+        }
+    }
+
+    pub fn is_stored(&self, session_id: &str) -> bool {
+        self.sessions.lock().unwrap().get(session_id).is_some_and(|meta| meta.stored)
+    }
+
+    /// Only a session already on file: a new entry here would read as one from an
+    /// older nurb (see `engine_changed`).
+    pub fn mark_stored(&self, session_id: &str) {
+        let mut sessions = self.sessions.lock().unwrap();
+        if let Some(meta) = sessions.get_mut(session_id).filter(|meta| !meta.stored) {
+            meta.stored = true;
+            self.save_sessions(&sessions);
         }
     }
 
@@ -143,28 +161,6 @@ impl SessionStore {
         self.save_part_chats(&part_chats);
     }
 
-    /// A renamed part keeps its conversation: the pointer and the session it names
-    /// move to the new name. A session's metadata does not say which project it is
-    /// in, and part names repeat across projects, so only the pointer can pick it.
-    pub fn rename_part(&self, project: &str, was: &str, name: &str) {
-        let mut moved = None;
-        {
-            let mut part_chats = self.part_chats.lock().unwrap();
-            for chat in part_chats.iter_mut() {
-                if chat.project == project && chat.part == was {
-                    chat.part = name.to_string();
-                    moved = chat.session_id.clone();
-                }
-            }
-            self.save_part_chats(&part_chats);
-        }
-        let mut sessions = self.sessions.lock().unwrap();
-        if let Some(meta) = moved.and_then(|id| sessions.get_mut(&id)) {
-            meta.part = Some(name.to_string());
-        }
-        self.save_sessions(&sessions);
-    }
-
     fn save_sessions(&self, sessions: &HashMap<String, SessionMeta>) {
         // Write-then-rename so a crash mid-write never eats the store.
         let tmp = self.file.with_extension("json.tmp");
@@ -230,6 +226,22 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    /// A new entry would read as a conversation from an older nurb, and the first
+    /// prompt would tell the agent the app was updated.
+    #[test]
+    fn only_a_recorded_session_is_marked_stored() {
+        let dir = std::env::temp_dir().join(format!("nurb-stored-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let store = SessionStore::load(&dir);
+        store.mark_stored("s1");
+        assert!(!store.is_stored("s1"));
+        assert!(!store.engine_changed("s1", "1.17.0"));
+        store.record("s1", "codex", "p1", Some("//project".into()));
+        store.mark_stored("s1");
+        assert!(SessionStore::load(&dir).is_stored("s1"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn an_update_between_prompts_is_reported_once() {
         let dir = std::env::temp_dir().join(format!("nurb-engine-{}", std::process::id()));
@@ -250,35 +262,5 @@ mod tests {
         drop(sessions);
         assert!(reloaded.engine_changed("old", "1.12.0"));
         fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn a_renamed_part_keeps_its_conversation() {
-        let dir = std::env::temp_dir().join(format!("nurb-rename-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let store = SessionStore::load(&dir);
-        store.record("s1", "claude", "p1", Some("bracket".into()));
-        store.rename_part("p1", "bracket", "shelf_bracket");
-        assert_eq!(store.saved_chat("p1", "shelf_bracket").map(|c| c.0), Some("s1".to_string()));
-        assert!(store.saved_chat("p1", "bracket").is_none());
-        assert_eq!(store.part_of("s1", "p1"), Some("shelf_bracket".to_string()));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_rename_leaves_other_projects_alone() {
-        let dir = std::env::temp_dir().join(format!("nurb-rename-scope-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let store = SessionStore::load(&dir);
-        // Every loose part's chat sits under the same sentinel, so a promotion
-        // moving one project's must not touch another's.
-        store.record("s1", "claude", "p1", Some("//project".into()));
-        store.record("s2", "claude", "p2", Some("//project".into()));
-        store.rename_part("p1", "//project", "bracket");
-        assert_eq!(store.saved_chat("p1", "bracket").map(|c| c.0), Some("s1".to_string()));
-        assert_eq!(store.part_of("s1", "p1"), Some("bracket".to_string()));
-        assert_eq!(store.saved_chat("p2", "//project").map(|c| c.0), Some("s2".to_string()));
-        assert_eq!(store.part_of("s2", "p2"), Some("//project".to_string()));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -7,6 +7,8 @@ A rule takes the shape and a Context and yields Findings. Rules compose: they ne
 see each other, and `run` gathers them.
 """
 
+import contextlib
+import contextvars
 import pathlib
 from dataclasses import dataclass, field, replace
 from math import asin, atan2, cos, degrees, pi, sin, sqrt
@@ -43,6 +45,11 @@ LABELS = {
     "build_volume": "too big",
     # Covers both states of the rule: letters too small, and raised letters on the bed face.
     "text": "lettering",
+    "object": "cuts into it",
+    "in_place": "pieces fuse",
+    # Covers both of the sweep's findings: a pose where the motion stops, and a pass
+    # with less than the moving gap to spare.
+    "motion": "jams or rubs",
 }
 
 
@@ -112,9 +119,17 @@ class Context:
     warp_radius: float = 8.0  # a plan corner rounded under this is still a peel point
     material: str | None = None  # what this prints in; scales warp_area, see SHRINK
     accepted: dict = field(default_factory=dict)  # rule -> how many are already known
+    # Faces gear(), ring_gear() and rack() made, which the face rules leave alone: a tooth is
+    # thin at its tip, small in its facets and tilted where it meets the bed by design,
+    # and the generator already holds it to the nozzle.
+    teeth: frozenset = frozenset()
 
 
 RULES = {}
+
+# Judged across several solids rather than per part, so they are not in RULES: how an
+# assembly moves, and how a print-in-place set holds apart. Each still has a label.
+ACROSS = ("motion", "in_place")
 
 
 def rule(name):
@@ -126,7 +141,7 @@ def rule(name):
 
 
 # The rules that read the part with its text on; every other rule reads `judged`.
-WHOLE = ("solids", "mesh", "text", "build_volume")
+WHOLE = ("solids", "mesh", "text", "build_volume", "object")
 
 
 def judged(shape, *, cosmetic=False):
@@ -140,6 +155,15 @@ def judged(shape, *, cosmetic=False):
 
 
 def run(shape, ctx=None, only=None, stop=None):
+    with shared_spans():
+        return _run(shape, ctx, only, stop)
+
+
+def _run(shape, ctx=None, only=None, stop=None):
+    from . import meshpart
+
+    if isinstance(shape, meshpart.Mesh):
+        return meshpart.check(shape, ctx or Context(), only)
     # An assembly's compound carries its recorded joints, and motion is the only
     # thing worth judging about it: overhang and min_wall on an assembled scene
     # would report confident nonsense about parts that each checked clean alone.
@@ -147,8 +171,43 @@ def run(shape, ctx=None, only=None, stop=None):
     if scene is not None:
         from .assembly import sweep
 
-        return sweep(scene, stop)
+        # Sorted like every other part's findings: a jam reads before a pass that rubs.
+        return sorted(sweep(scene, stop), key=lambda f: (f.severity != FAIL, f.rule))
     ctx = ctx or Context()
+    teeth = getattr(shape, "_nurb_teeth", None)
+    if teeth:
+        ctx = replace(ctx, teeth=ctx.teeth | teeth)
+    if getattr(shape, "_nurb_in_place", None):
+        # Bodies printed together on purpose: each is judged as its own print, and the
+        # set on the gap between them and their footing on the bed.
+        from .inplace import bodies
+        from .inplace import findings as in_place
+
+        found = in_place(shape, ctx) if not only or "in_place" in only else []
+        # The bed and what the part is made for are questions about the whole set.
+        for name in ("build_volume", "object"):
+            if not only or name in only:
+                found.extend(RULES[name](shape, ctx))
+        per_body = [r for r in (only or RULES) if r not in ("object", "in_place", "build_volume")]
+        for i, body in enumerate(bodies(shape) if per_body else [], 1):
+            for f in run(body, ctx, per_body, stop):
+                found.append(replace(f, message=f"body {i}: {f.message}", plain=f"piece {i}: {f.said}"))
+        return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
+    split = getattr(shape, "_nurb_pieces", None)
+    if split:
+        # A part cut for the bed prints as its pieces, so each is judged as its own
+        # print, and the whole once against what it is made for.
+        found = []
+        per_piece = [r for r in (only or RULES) if r != "object"]
+        for i, piece in enumerate(split if per_piece else [], 1):
+            for f in _run(piece, ctx, per_piece, stop):
+                found.append(replace(f, message=f"piece {i}: {f.message}", plain=f"piece {i}: {f.said}"))
+        shown = getattr(shape, "_nurb_shown", None)
+        if shown and (not only or "object" in only):
+            from .objects import interference
+
+            found.extend(interference(shape, shown))
+        return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
     # Added lettering has its own rule; engraving still changes structural geometry.
     # Piece count, mesh integrity and printer fit all need the finished part.
     blank = judged(shape)
@@ -169,6 +228,10 @@ def run(shape, ctx=None, only=None, stop=None):
 
 
 # --- geometry helpers --------------------------------------------------------
+
+
+def _tooth(face, ctx):
+    return bool(ctx.teeth) and face.wrapped.TShape() in ctx.teeth
 
 
 def edge_faces(shape):
@@ -272,6 +335,21 @@ def solids(shape, ctx):
     ]
 
 
+@rule("object")
+def object_(shape, ctx):
+    """A part that cuts into what it is made for.
+
+    What show_with() puts beside the part is never judged as print, but the part is
+    judged against it: a holder that cuts into the drill it holds does not hold it.
+    """
+    shown = getattr(shape, "_nurb_shown", None)
+    if not shown:
+        return []
+    from .objects import interference
+
+    return interference(shape, shown)
+
+
 @rule("text")
 def text(shape, ctx):
     """Letters too small to print.
@@ -305,15 +383,21 @@ def text(shape, ctx):
     if lettered.stroke >= ctx.min_wall:
         return found
 
-    need = ctx.min_wall / STROKE[lettered.font]
+    need = ctx.min_wall * lettered.smallest / lettered.stroke
+    if lettered.font in STROKE:
+        plain = (
+            f"the letters are too small to print cleanly. Make them at least {need:.1f}mm, "
+            "or shorten the text so it has room to grow"
+        )
+    else:
+        plain = f"the artwork's thinnest lines are too thin to print cleanly. Make it at least {need:.0f}mm across"
     return found + [
         Finding(
             "text",
             WARN,
             f"{lettered.font} at {lettered.smallest:.1f}mm draws {lettered.stroke:.2f}mm strokes, under the "
             f"{ctx.min_wall:.2f}mm this printer lays down reliably; size {need:.1f}mm or more",
-            plain=f"the letters are too small to print cleanly. Make them at least {need:.1f}mm, "
-            "or shorten the text so it has room to grow",
+            plain=plain,
             value=round(lettered.smallest, 2),
         )
     ]
@@ -382,7 +466,7 @@ def sliver(shape, ctx):
     silence. The count is the assertion, not the individual faces, because which face
     is which shifts as soon as anything upstream of the polish pass moves.
     """
-    small = [f for f in shape.faces() if f.area < ctx.sliver_area]
+    small = [f for f in shape.faces() if f.area < ctx.sliver_area and not _tooth(f, ctx)]
     allowed = ctx.accepted.get("sliver", 0)
     if len(small) <= allowed:
         return []
@@ -403,7 +487,7 @@ def sliver(shape, ctx):
 @rule("build_volume")
 def build_volume(shape, ctx):
     """Does it fit on the printer at all."""
-    size = shape.bounding_box().size
+    size = _box(shape).size
     up = Vector(*ctx.up).normalized()
     if _standing(shape, up) is None:
         got = sorted([size.X, size.Y, size.Z], reverse=True)
@@ -467,7 +551,54 @@ def _sample_normals(face, grid=5):
     return out or [face.normal_at(face.center())]
 
 
+# Spans already measured while a check pass runs, keyed by the shape and the direction.
+# An exact bounding box costs OCCT a sampling of every curved face (a third of a second
+# for a filleted name tag), and the rules ask the same question of the same shape and the
+# same faces again and again: the whole part's bed about ten times a pass, each face about
+# five. None outside `shared_spans`, so nothing is remembered between builds.
+_SPANS = contextvars.ContextVar("nurb_spans", default=None)
+
+
+@contextlib.contextmanager
+def shared_spans():
+    """Remember `_span` answers until the block ends. Nested blocks share the outer one.
+
+    Only for a stretch where the geometry does not change; the shapes are held, so a
+    key cannot be reused by a freed shape inside the block.
+    """
+    if _SPANS.get() is not None:
+        yield
+        return
+    token = _SPANS.set({})
+    try:
+        yield
+    finally:
+        _SPANS.reset(token)
+
+
+def _remembered(shape, key, measure):
+    known = _SPANS.get()
+    if known is None:
+        return measure()
+    key = (hash(shape), *key)
+    for held, value in known.get(key, ()):
+        if held.wrapped.IsSame(shape.wrapped):
+            return value
+    value = measure()
+    known.setdefault(key, []).append((shape, value))
+    return value
+
+
+def _box(shape):
+    """The shape's exact bounding box, measured once per `shared_spans` block."""
+    return _remembered(shape, ("box",), shape.bounding_box)
+
+
 def _span(shape, up):
+    return _remembered(shape, (up.X, up.Y, up.Z), lambda: _measure_span(shape, up))
+
+
+def _measure_span(shape, up):
     """How far a shape reaches along the build direction, as (lowest, highest).
 
     Off the bounding box, not off the vertices. A curved face has vertices only where
@@ -484,7 +615,7 @@ def _span(shape, up):
         local = Plane(origin=(0, 0, 0), z_dir=up).to_local_coords(shape)
         box = local.bounding_box()
         return box.min.Z, box.max.Z
-    box = shape.bounding_box()
+    box = _box(shape)
     corners = [
         Vector(x, y, z)
         for x in (box.min.X, box.max.X)
@@ -1426,6 +1557,32 @@ def machine_only(block):
     return {k: v for k, v in block.items() if k not in NOT_SETTINGS}
 
 
+# The nozzle sizes a slicer ships machine presets for: Bambu's four and Prusa's three
+# more. The picker offers only the ones the installed slicer has for the machine.
+NOZZLES = ("0.2", "0.25", "0.3", "0.4", "0.5", "0.6", "0.8")
+
+
+def nozzle(root):
+    """The nozzle this project prints with, from printer.toml, or 0.4. It picks the
+    slicer's machine preset, never a check setting."""
+    return nozzle_of(_read_toml(pathlib.Path(root) / PRINTER_FILE, PRINTER_FILE))
+
+
+def nozzle_of(block):
+    """`nozzle` for an already-read printer.toml."""
+    size = str(block.get("nozzle") or "0.4")
+    if size not in NOZZLES:
+        raise ValueError(f"{PRINTER_FILE}: no {size}mm nozzle. have: {', '.join(NOZZLES)}")
+    return size
+
+
+def presets(root):
+    """(process, filament): the names of the person's own slicer presets this project
+    prints with, from printer.toml, each None for the stock pick."""
+    block = _read_toml(pathlib.Path(root) / PRINTER_FILE, PRINTER_FILE)
+    return block.get("process") or None, block.get("filament") or None
+
+
 def slicer_name(root, name=None):
     """What a slicer calls this project's machine, and the nurb profile it came from.
 
@@ -1472,7 +1629,7 @@ def printer(root, name=None):
         _apply(ctx, {"printer": machine_only(have[name])}, f"profile {name!r}")
     # profile is resolved above; export is a workflow preference cmd_export reads
     for settings_block, where in ((home, str(global_file())), (block, PRINTER_FILE)):
-        facts = {k: v for k, v in settings_block.items() if k not in ("profile", "printers", "export")}
+        facts = {k: v for k, v in settings_block.items() if k not in ("profile", "printers", "export", "nozzle", "process", "filament")}
         _apply(ctx, {"printer": facts}, where)
     return ctx
 
@@ -1484,20 +1641,25 @@ CARD_SETTINGS = "toml"  # the fence a card uses to carry them
 
 def settings(part_path):
     """The card's settings block, parsed. An empty dict when there is none."""
-    import tomllib
-
     card = pathlib.Path(part_path).with_suffix(".md")
     if not card.is_file():
         return {}
-    text = card.read_text(encoding="utf-8")  # cards say mm², so never the locale default
+    # Cards say mm², so never the locale default.
+    return settings_of(card.read_text(encoding="utf-8"), card.name)
+
+
+def settings_of(text, where="the card"):
+    """A card's settings block parsed from its text. An empty dict when there is none."""
+    import tomllib
+
     opening = f"```{CARD_SETTINGS}"
-    if opening not in text:
+    if not text or opening not in text:
         return {}
     block = text.split(opening, 1)[1].split("```", 1)[0]
     try:
         return tomllib.loads(block)
     except tomllib.TOMLDecodeError as exc:
-        raise ValueError(f"{card.name}: settings block is not valid TOML ({exc})") from exc
+        raise ValueError(f"{where}: settings block is not valid TOML ({exc})") from exc
 
 
 def _apply(ctx, block, where):
@@ -1518,6 +1680,14 @@ def _apply(ctx, block, where):
                 f"have: {', '.join(sorted(SHRINK))}"
             )
     return ctx
+
+
+def part_material(part_path=None, block=None):
+    """The material a part's card names for that part alone, or None when it prints in
+    its project's. Mixed sets are why: the bracket in ASA, the knob in PETG."""
+    block = settings(part_path) if block is None else block
+    named = {**block.get("printer", {}), **block.get("part", {})}.get("material")
+    return str(named).lower() if named else None
 
 
 def from_card(part_path, base=None):
@@ -1645,6 +1815,8 @@ def bed_bevel(shape, ctx):
         return []
     found = []
     for face in shape.faces():
+        if _tooth(face, ctx):
+            continue  # a helical flank leans where it meets the bed, and it is not polish
         low, high = _span(face, up)
         if low > bed + 1e-4:
             continue  # does not reach the plate
@@ -1704,8 +1876,8 @@ def concave_cosmetic(shape, ctx):
     limit = ctx.cosmetic_chamfer * 1.42 * 1.15
     found = []
     for face in shape.faces():
-        if face.geom_type != GeomType.PLANE:
-            continue
+        if face.geom_type != GeomType.PLANE or _tooth(face, ctx):
+            continue  # the land between a rack's teeth is a tooth space, not a polish strip
         perimeter = sum(e.length for e in face.edges())
         if perimeter <= 0:
             continue
@@ -1839,8 +2011,8 @@ def min_wall(shape, ctx, probe_shape=None):
     thinnest, spot = None, None
     floor = ctx.min_wall * 0.01
     for face in (probe_shape if probe_shape is not None else shape).faces():
-        if face.area < ctx.sliver_area:
-            continue  # a face this small has no wall to speak of
+        if face.area < ctx.sliver_area or _tooth(face, ctx):
+            continue  # a face this small has no wall to speak of, and a tooth's is gear()'s
         for point, normal in _probes(face):
             inward = -normal
             hits = shape.find_intersection_points(Axis(point + inward * PROBE, inward))

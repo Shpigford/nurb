@@ -152,9 +152,9 @@ export default function PartCard({
             {part.designing ? "Being designed" : "No design yet"}
           </span>
         ) : (
-          <span>{built ? `Built ${built}` : "Not built yet"}</span>
+          <span className="shrink-0">{built ? `Built ${built}` : "Not built yet"}</span>
         )}
-        <span className={failed ? "text-warn" : undefined}>
+        <span className={`min-w-0 truncate pl-3 ${failed ? "text-warn" : ""}`}>
           {failed ? "Failed" : (folder ?? (draft ? "" : rev(part.revision)))}
         </span>
       </div>

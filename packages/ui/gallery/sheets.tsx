@@ -14,7 +14,6 @@ import {
   HeaderDivider,
   HeaderIcons,
   HeaderStack,
-  HeaderStatus,
   Icon,
   IconButton,
   Lockup,
@@ -24,6 +23,7 @@ import {
   ParamsPanel,
   RailDisclosure,
   PartCard,
+  ProjectCard,
   SpecCard,
   Stage,
   StageColumn,
@@ -219,10 +219,23 @@ function LibrarySheet({ desktop = false, update = false }: { desktop?: boolean; 
           <p className="mono-label text-on-stage-muted">12 parts · Bench shelf</p>
           <p className="mono-caption text-on-stage-muted [letter-spacing:0.11em]">Sort ▾ last built</p>
         </div>
-        <div className="grid min-h-0 grid-cols-4 gap-3 overflow-hidden">
-          {libraryParts.map((part) => (
+        <div className="grid min-h-0 grid-cols-4 gap-3 overflow-hidden pt-2">
+          {/* A project is one card for its parts, among the parts that stand alone. */}
+          <ProjectCard
+            project={{ id: "bench", name: "Bench shelf", parts: 4, builtAt: libraryParts[0].builtAt, designing: true, pictures: libraryParts.slice(3, 7) }}
+            onOpen={noop}
+          />
+          {libraryParts.slice(0, 3).map((part) => (
             <PartCard key={part.id} part={part} onOpen={noop} />
           ))}
+          <ProjectCard
+            project={{ id: "notch", name: "Notch", parts: 13, builtAt: libraryParts[3].builtAt, pictures: libraryParts.slice(7, 10) }}
+            onOpen={noop}
+          />
+          {libraryParts.slice(10).map((part) => (
+            <PartCard key={part.id} part={part} onOpen={noop} />
+          ))}
+          <ProjectCard project={{ id: "empty", name: "Desk set", parts: 0, pictures: [] }} onOpen={noop} />
         </div>
       </main>
     </>,
@@ -249,11 +262,9 @@ function LibraryEmptySheet() {
 const SUGGESTIONS = ["A hook for the shop vac hose", "A tray for my hex keys", "A clip that holds the spool end"]
 
 function WorkspaceHeader({
-  status,
   tabs,
   desktop = false,
 }: {
-  status: { tone: "none" | "pass" | "warn" | "fail" | "building"; label: string; detail?: string }
   tabs?: boolean
   desktop?: boolean
 }) {
@@ -272,8 +283,6 @@ function WorkspaceHeader({
           </HeaderCell>
           <HeaderDivider />
           <HeaderStack label="Project" value="Bench shelf" />
-          <HeaderDivider />
-          <HeaderStatus tone={status.tone} label={status.label} detail={status.detail} />
         </>
       }
       end={
@@ -378,7 +387,7 @@ function FirstRunSheet({ desktop = false }: { desktop?: boolean }) {
         ) : null}
       </StageEmpty>
     </>,
-    <WorkspaceHeader status={{ tone: "none", label: "Draft", detail: "no part yet" }} desktop={desktop} />
+    <WorkspaceHeader desktop={desktop} />
   )
 }
 
@@ -515,15 +524,7 @@ function BuiltSheet({ desktop, dirty, exportOpen, failed, disclosuresOpen }: Bui
         }
       />
     </>,
-    <WorkspaceHeader
-      status={
-        failed
-          ? { tone: "fail", label: "Failed", detail: "rev 05 · 0:12" }
-          : { tone: "pass", label: "Built", detail: "rev 04 · 0:47" }
-      }
-      tabs
-      desktop={desktop}
-    />
+    <WorkspaceHeader tabs desktop={desktop} />
   )
 }
 
@@ -606,7 +607,7 @@ function HeroSheet() {
         }
       />
     </>,
-    <WorkspaceHeader status={{ tone: "pass", label: "Checks pass", detail: "rev 01 · 0:06" }} tabs desktop />
+    <WorkspaceHeader tabs desktop />
   )
 }
 

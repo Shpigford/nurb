@@ -1,0 +1,109 @@
+import clsx from "clsx"
+import Icon from "./Icon"
+import IsoBox from "./IsoBox"
+import Menu, { useContextMenu, type MenuItem } from "./Menu"
+import { relativeTime } from "./format"
+import { useIsDark } from "./theme"
+
+export interface ProjectCardProject {
+  id: string
+  name: string
+  parts: number
+  /** When its newest part last built. */
+  builtAt?: string | null
+  /** Its parts, newest first; the card pictures up to four. A part with no picture
+   * yet is drawn from its size, the way its own card draws it. */
+  pictures: { thumbnailUrl?: string | null; bbox?: number[] | null }[]
+  /** A turn is running in the project's conversation. */
+  designing?: boolean
+}
+
+// A project in the library: one card for all its parts, the way an assembly's card
+// stands for the pieces it places. The sheets behind it say there is more than one
+// thing inside, and the pictures say what.
+export default function ProjectCard({
+  project,
+  onOpen,
+  menu,
+}: {
+  project: ProjectCardProject
+  onOpen: () => void
+  menu?: MenuItem[]
+}) {
+  const context = useContextMenu()
+  const dark = useIsDark()
+  const built = relativeTime(project.builtAt)
+  const shown = project.pictures.slice(0, 4)
+  return (
+    <div onContextMenu={(e) => context.open(e, menu)} className="group relative">
+      {context.menu}
+      <div aria-hidden="true" className="absolute inset-x-4 -top-2 h-6 rounded-t-[6px] border border-line bg-raised" />
+      <div aria-hidden="true" className="absolute inset-x-2 -top-1 h-6 rounded-t-[6px] border border-panel-edge bg-ground" />
+      <div className="relative flex flex-col rounded-[6px] border border-panel-edge bg-ground transition-shadow focus-within:shadow-[var(--shadow-panel)] hover:shadow-[var(--shadow-panel)]">
+        <button
+          type="button"
+          onClick={onOpen}
+          aria-label={`Open ${project.name}`}
+          className="absolute inset-0 z-10 rounded-[6px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        />
+        <div
+          className={clsx(
+            "grid h-[148px] gap-px overflow-hidden rounded-t-[6px] border-b border-line-soft bg-line-soft",
+            shown.length > 1 ? "grid-cols-2" : "grid-cols-1",
+            shown.length > 2 ? "grid-rows-2" : "grid-rows-1"
+          )}
+        >
+          {shown.length === 0 ? (
+            <div className="flex items-center justify-center bg-raised/60 text-faint">
+              <Icon name="folder" />
+            </div>
+          ) : (
+            // Three pictures leave the fourth cell, which stays the card's own ground.
+            [...shown, ...(shown.length === 3 ? [null] : [])].map((picture, i) => (
+              <div key={i} className="min-h-0 bg-ground">
+                {!picture ? null : picture.thumbnailUrl ? (
+                  <img
+                    src={dark ? `${picture.thumbnailUrl}&theme=dark` : picture.thumbnailUrl}
+                    alt=""
+                    className="size-full object-contain p-1.5"
+                  />
+                ) : (
+                  <IsoBox bbox={picture.bbox} ghost={!picture.bbox} className="size-full" />
+                )}
+              </div>
+            ))
+          )}
+        </div>
+        {menu && menu.length > 0 ? (
+          <div className="absolute top-2 right-2 z-20 flex items-center gap-1 transition-opacity lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100 lg:has-[[aria-expanded=true]]:opacity-100">
+            <Menu
+              label={`More for ${project.name}`}
+              className="[&>button]:size-7 [&>button]:rounded-[4px] [&>button]:border [&>button]:border-panel-edge [&>button]:bg-ground [&>button]:shadow-[var(--shadow-control)]"
+              items={menu}
+            />
+          </div>
+        ) : null}
+        <div className="flex flex-col gap-1.5 px-[13px] py-[11px]">
+          <div className="flex items-center gap-2">
+            <span className="text-muted"><Icon name="folder" /></span>
+            <h2 className="min-w-0 flex-1 truncate text-[13.5px] leading-[18px] font-semibold tracking-[-0.01em] text-ink">
+              {project.name}
+            </h2>
+          </div>
+          <p className="mono-caption truncate text-muted normal-case [letter-spacing:0.08em]">
+            {project.parts} {project.parts === 1 ? "part" : "parts"}
+          </p>
+        </div>
+        <div className="mono-caption flex items-center justify-between border-t border-line-soft px-[13px] py-2 text-muted [letter-spacing:0.08em]">
+          <span className="flex items-center gap-2">
+            {project.designing ? (
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-accent motion-safe:animate-pulse" />
+            ) : null}
+            {project.designing ? "Being designed" : built ? `Built ${built}` : project.parts ? "Not built yet" : "No parts yet"}
+          </span>
+          <span>Project</span>
+        </div>
+      </div>
+    </div>
+  )
+}

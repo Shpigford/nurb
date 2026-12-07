@@ -23,13 +23,23 @@
   .hero .cta { display: flex; align-items: center; gap: 16px; }
   .hero .cta .link { font-size: 15px; color: var(--ink-soft); }
   .hero .fine { margin-top: -12px; color: var(--on-stage-muted); }
+  .hero .phone-new { font-size: 15px; font-weight: 500; color: var(--accent-ink); }
   .window {
     aspect-ratio: 1440 / 830; overflow: hidden;
     border: 1px solid var(--panel-edge); border-bottom: 0; border-radius: 14px 14px 0 0;
     box-shadow: 0 24px 64px rgba(24, 42, 74, .15), 0 2px 6px rgba(24, 42, 74, .08);
     background: var(--stage);
   }
-  .window img { width: 100%; height: auto; }
+  .window { position: relative; }
+  .window img { position: absolute; top: 0; left: 0; width: 100%; height: auto; opacity: 0; transition: opacity .25s; }
+  .window img.on { opacity: 1; }
+  .shots { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 16px; }
+  .shot-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 6px; background: rgba(255, 255, 255, .7); border: 1px solid var(--panel-edge); }
+  .shot-tabs button { height: 34px; padding: 0 14px; border: 0; border-radius: 4px; background: none; font: 500 14px var(--sans); color: var(--ink-soft); cursor: pointer; white-space: nowrap; }
+  .shot-tabs button:hover { color: var(--ink); }
+  .shot-tabs button[aria-selected="true"] { background: var(--ink); color: #fff; }
+  .shot-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .shot-caption { font-size: 15px; line-height: 22px; color: var(--on-stage-muted); text-align: right; max-width: 520px; }
 
   /* ---- conversation ---- */
   .convo .wrap { display: flex; gap: 96px; align-items: flex-start; padding-top: 128px; padding-bottom: 128px; }
@@ -39,6 +49,16 @@
   .facts b { width: 180px; flex: none; font: 700 16px/24px var(--display); }
   .facts span { font-size: 15px; line-height: 24px; color: var(--ink-soft); }
   .chat-stage { flex: 1; display: flex; justify-content: center; padding: 48px; border-radius: 10px; background-size: 32px 32px; }
+
+  /* ---- the phone app ---- */
+  .phone .wrap { display: flex; gap: 96px; align-items: center; padding-top: 32px; padding-bottom: 128px; }
+  .phone .copy { display: flex; flex-direction: column; gap: 20px; width: 520px; flex: none; }
+  .phone .cta { display: flex; align-items: center; gap: 20px; margin-top: 12px; }
+  .phone .cta .link { font-size: 15px; color: var(--ink-soft); }
+  .phones { flex: 1; display: flex; justify-content: center; align-items: flex-start; gap: 28px; padding: 56px 32px; border-radius: 10px; background-size: 32px 32px; }
+  .phones .device { flex: none; padding: 7px; border-radius: 42px; background: var(--ink); box-shadow: 0 12px 32px rgba(24, 42, 74, .18); }
+  .phones .device img { display: block; width: 236px; height: auto; border-radius: 35px; }
+  .phones .device + .device { margin-top: 64px; }
 
   /* A transcript drawn the way the app draws one. */
   .panel {
@@ -150,9 +170,95 @@
   .bring h3 { font-size: 28px; line-height: 32px; letter-spacing: -.022em; }
   .bring p { font-size: 16px; line-height: 25px; color: var(--ink-soft); }
 
+  /* ---- colors ---- */
+  .colors .wrap { display: flex; gap: 96px; align-items: center; padding-top: 32px; padding-bottom: 128px; }
+  .colors .copy { display: flex; flex-direction: column; gap: 20px; width: 520px; flex: none; }
+  .pad-stage { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 36px; padding: 64px 48px; border-radius: 10px; }
+  .pad { width: 360px; max-width: 100%; height: auto; overflow: visible; }
+  .pad .top { transition: fill .2s; }
+  .color-controls { display: flex; flex-direction: column; width: 440px; max-width: 100%; }
+  .color-controls .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 18px; border-bottom: 1px solid var(--line-soft); }
+  .color-controls .row > span { font-size: 15px; color: var(--ink); }
+  .swatches { display: flex; gap: 6px; }
+  .swatches button { width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(18, 24, 33, .18); cursor: pointer; padding: 0; }
+  .swatches button[aria-checked="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ink); }
+  .swatches button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .color-controls .foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px; }
+  .color-controls .foot span { white-space: nowrap; font: 500 10px/12px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .ghost { white-space: nowrap; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 4px; background: #fff; font: 500 13px var(--sans); color: var(--ink); cursor: pointer; }
+  .ghost:hover { border-color: var(--panel-edge); }
+  .ghost:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ---- fit test ---- */
+  .fit { display: flex; flex-direction: column; }
+  .fit .warn { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px; background: #fdf1dc; border-bottom: 1px solid var(--line-soft); }
+  .fit .warn b { font: 600 14px/20px var(--sans); color: var(--warn-ink); }
+  .fit .warn span { font: 500 10px/12px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--warn-ink); }
+  .fit .ask { display: flex; flex-direction: column; gap: 12px; padding: 16px 18px 18px; }
+  .fit .ask p { font-size: 15px; line-height: 22px; color: var(--ink-soft); }
+  .fit .ask p b { color: var(--ink); }
+  .fit .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .fit .btns .yes { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+  /* ---- print plate ---- */
+  .plate .wrap { display: flex; gap: 96px; align-items: center; padding-top: 128px; padding-bottom: 128px; }
+  .plate .copy { display: flex; flex-direction: column; gap: 20px; width: 520px; flex: none; }
+  .plate-stage { flex: 1; min-width: 0; display: flex; gap: 24px; align-items: stretch; padding: 40px; border-radius: 10px; }
+  .plate-list { width: 240px; flex: none; display: flex; flex-direction: column; }
+  .plate-list .strip { padding: 0 16px; }
+  .plate-list .item { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line-soft); font-size: 14px; color: var(--ink); }
+  .plate-list .item i { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+  .plate-list .item span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .plate-list .item b { font: 500 12px/16px var(--mono); color: var(--ink-soft); }
+  .plate-list .item.off { color: var(--faint); }
+  .plate-list .item.off i { background: none !important; border: 1px dashed var(--panel-edge); }
+  .plate-list .sum { display: flex; flex-direction: column; gap: 4px; margin-top: auto; padding: 14px 16px; }
+  .plate-list .sum div { display: flex; justify-content: space-between; font: 500 12px/16px var(--mono); color: var(--ink-soft); }
+  .plate-list .sum div span { color: var(--muted); letter-spacing: .1em; text-transform: uppercase; font-size: 10px; }
+  .plate-list .open { margin: 0 16px 16px; height: 36px; border: 0; border-radius: 4px; background: var(--ink); color: #fff; font: 600 13px var(--sans); }
+  .bed { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .bed svg { width: 100%; height: auto; display: block; }
+  .bed .cap { font: 500 10px/12px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--on-stage-muted); }
+
+  /* ---- the details ---- */
+  .details .wrap { display: flex; flex-direction: column; gap: 56px; padding-top: 128px; padding-bottom: 64px; }
+  .details .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 64px; }
+  .details .head > div { display: flex; flex-direction: column; gap: 20px; }
+  .details .head .lede { width: 400px; flex: none; }
+  .bento { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+  .bento > div { display: flex; flex-direction: column; gap: 28px; padding: 32px; border-radius: 10px; background: var(--stage); }
+  .bento > div > div:first-child { display: flex; flex-direction: column; gap: 10px; }
+  .bento h4 { font: 700 22px/28px var(--display); letter-spacing: -.02em; color: var(--ink); }
+  .bento p { font-size: 15px; line-height: 23px; color: var(--ink-soft); }
+  .bento .panel { margin-top: auto; }
+  .mini { display: flex; flex-direction: column; }
+  .mini > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line-soft); font-size: 14px; line-height: 20px; color: var(--ink); }
+  .mini > div:last-child { border-bottom: 0; }
+  .mini > div > span:first-child { min-width: 0; }
+  .mini small { font: 500 10px/12px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+  .mini .now { color: var(--pass-ink); }
+  .mini .dot { display: inline-flex; align-items: center; gap: 8px; }
+  .mini .dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
+  .mini code { font: 500 12px var(--mono); color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mini .go { padding: 0 10px; height: 26px; border-radius: 3px; background: var(--ink); color: #fff; font: 600 12px/26px var(--sans); }
+  .tabs { overflow: hidden; display: flex; align-items: flex-end; gap: 2px; padding: 8px 8px 0; background: var(--raised); border-bottom: 1px solid var(--line); }
+  .tabs span { padding: 7px 12px; border-radius: 5px 5px 0 0; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .tabs span.on { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
+  .also { display: flex; flex-wrap: wrap; gap: 10px 28px; padding: 24px 0 0; border-top: 1px solid var(--line); font-size: 15px; color: var(--ink-soft); }
+  .also b { font-weight: 600; color: var(--ink); }
+
+  @media (max-width: 1100px) {
+    .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .plate .wrap, .colors .wrap { gap: 48px; }
+    .plate .copy, .colors .copy { width: 420px; }
+    .plate-list { width: 200px; }
+  }
+
   @media (max-width: 1100px) {
     .convo .wrap { gap: 48px; }
     .convo .copy { width: 420px; }
+    .phone .wrap { gap: 48px; }
+    .phone .copy { width: 420px; }
     .grid8 { grid-template-columns: repeat(2, 1fr); }
     .grid8 > div:nth-child(n) { padding: 24px 24px 28px; border-right: 1px solid var(--ink-line); border-bottom: 1px solid var(--ink-line); }
     .grid8 > div:nth-child(2n+1) { padding-left: 0; }
@@ -171,11 +277,25 @@
     .hero .cta .btn { justify-content: center; }
     .hero .cta .link { text-align: center; }
     .hero .fine { margin-top: 0; text-align: center; font-size: 10px; }
+    .hero .phone-new { text-align: center; }
     /* On a phone the whole window is too small to read; show the part. */
     .window { aspect-ratio: 350 / 260; border-radius: 12px 12px 0 0; }
-    .window img { width: 230%; max-width: none; margin: -50% 0 0 -72%; }
+    .window img { width: 230%; max-width: none; left: var(--mx, -72%); top: var(--my, -32%); }
+    .shots { flex-direction: column; align-items: stretch; gap: 10px; }
+    .shot-tabs { display: grid; grid-template-columns: 1fr 1fr; }
+    .shot-tabs button { padding: 0 10px; font-size: 14px; }
+    .shot-caption { text-align: left; font-size: 14px; }
     .convo .wrap { flex-direction: column; gap: 28px; padding-top: 72px; padding-bottom: 56px; }
     .convo .copy { width: auto; gap: 16px; }
+    .phone .wrap { flex-direction: column; align-items: stretch; gap: 28px; padding-top: 0; padding-bottom: 72px; }
+    .phone .copy { width: auto; gap: 16px; }
+    .phone .cta { flex-direction: column; align-items: stretch; gap: 14px; }
+    .phone .cta .btn { justify-content: center; }
+    .phone .cta .link { text-align: center; }
+    .phones { padding: 32px 12px; gap: 12px; }
+    .phones .device { padding: 5px; border-radius: 30px; }
+    .phones .device img { width: min(150px, 38vw); border-radius: 25px; }
+    .phones .device + .device { margin-top: 40px; }
     .facts { margin-top: 8px; }
     .facts > div { flex-direction: column; gap: 2px; }
     .chat-stage { padding: 0; background: none; width: 100%; }
@@ -195,6 +315,20 @@
     .download p { font-size: 16px; line-height: 25px; }
     .hinge .row:last-child { flex-direction: column; gap: 8px; }
     .hinge .row .now { text-align: left; }
+    .colors .wrap { flex-direction: column; align-items: stretch; gap: 28px; padding-top: 0; padding-bottom: 72px; }
+    .colors .copy, .plate .copy { width: auto; gap: 16px; }
+    .pad-stage { padding: 40px 20px; gap: 28px; }
+    .color-controls .row { padding: 10px 14px; }
+    .swatches { gap: 5px; }
+    .swatches button { width: 20px; height: 20px; }
+    .plate .wrap { flex-direction: column; align-items: stretch; gap: 28px; padding-top: 72px; padding-bottom: 72px; }
+    .plate-stage { flex-direction: column-reverse; padding: 16px; }
+    .plate-list { width: auto; }
+    .details .wrap { gap: 32px; padding-top: 72px; padding-bottom: 40px; }
+    .details .head { flex-direction: column; align-items: stretch; gap: 16px; }
+    .details .head .lede { width: auto; }
+    .bento { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .bento > div { padding: 24px; gap: 20px; }
   }
 </style>
 </head>
@@ -214,6 +348,8 @@
       </button>
       <nav>
         <a href="#how">How it works</a>
+        <a href="#details">Features</a>
+        <a href="#phone">iPhone</a>
         <a href="/changelog">What's new</a>
         <a href="https://github.com/Shpigford/nurb">GitHub</a>
         <a class="btn ink sm" href="#start"><svg><use href="#i-apple"/></svg>Download</a>
@@ -234,10 +370,23 @@
           <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">Intel Mac?</a>
         </div>
         <span class="mono-cap fine">Free · Apple silicon and Intel</span>
+        <a class="link phone-new" href="#phone">New: nurb for iPhone and iPad</a>
       </div>
     </div>
+    <div class="shots">
+      <div class="shot-tabs" role="tablist" aria-label="Things made in nurb">
+        <button type="button" role="tab" aria-selected="true" aria-controls="shot-0" id="tab-0">Assemblies</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="shot-1" id="tab-1">Colors and text</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="shot-2" id="tab-2">Print plate</button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="shot-3" id="tab-3">Library</button>
+      </div>
+      <p class="shot-caption" aria-live="polite"></p>
+    </div>
     <div class="window">
-      <img src="app.jpg" width="2880" height="1800" alt="The nurb app: the conversation on the left, a gridfinity shelf built on the stage, and its parameters as sliders on the right">
+      <img id="shot-0" class="on" src="app.jpg" width="2880" height="1800" style="--mx:-70%;--my:-70%" data-caption="A floppy drive phone stand: two parts that print apart and fit together, checked with a fit test before the long print." alt="The nurb app: a floppy drive phone stand built as an assembly of two parts, with its conversation, sliders and a fit test card">
+      <img id="shot-1" src="shots/colors.jpg" width="2880" height="1800" loading="lazy" style="--mx:-76%;--my:-56%" data-caption="A key tray in three colors, with the word on the front typed into a box. Each color prints on its own filament." alt="The nurb app: a three-color key tray on the stage, with its text, font and color choices beside it">
+      <img id="shot-2" src="shots/plate.jpg" width="2880" height="1800" loading="lazy" style="--mx:-70%;--my:-66%" data-caption="Thirteen parts of a tool wall, laid out on two plates for your printer, one file each." alt="The nurb app: a project's print plate with thirteen parts in rows and a count for each">
+      <img id="shot-3" src="shots/library.jpg" width="2880" height="1800" loading="lazy" style="--mx:-53%;--my:-18%" data-caption="Every part and project you've made, each with its whole history." alt="The nurb app: the library, with projects and parts as cards">
     </div>
   </section>
 </div>
@@ -251,6 +400,7 @@
       <div class="facts">
         <div><b>It asks, never guesses</b><span>It asks for the real dimension instead of inventing one.</span></div>
         <div><b>Millimeters, not menus</b><span>Every dimension becomes a slider you can drag. Words on the part are a box you type in.</span></div>
+        <div><b>Point at it</b><span>Click a spot on the part and say "make this thicker". Your AI knows where you mean.</span></div>
         <div><b>Your tweaks stick</b><span>Drag a slider and your AI keeps designing from your numbers.</span></div>
         <div><b>Files that just work</b><span>3MF or STL for your slicer, with lettering on its own filament. STEP if a machine shop asks.</span></div>
       </div>
@@ -272,6 +422,31 @@
         </div>
         <div class="composer"><div><span>Ask a follow-up…</span><i>SEND</i></div></div>
       </div>
+    </div>
+  </div>
+</section>
+
+<section class="phone" id="phone">
+  <div class="wrap">
+    <div class="copy">
+      <span class="label">New · iPhone and iPad</span>
+      <h2>Make a part<br>from your phone.</h2>
+      <p class="lede">Say what you need or photograph what it has to fit. nurb on your Mac designs it, and your phone tells you when it's ready.</p>
+      <div class="facts">
+        <div><b>Ask from anywhere</b><span>Type, dictate or send a photo. Your phone tells you when the part is ready.</span></div>
+        <div><b>Turn it around</b><span>See the real part in 3D. Touch a spot and say what should change there.</span></div>
+        <div><b>Measure when it asks</b><span>Answer in millimeters or inches, or measure with the camera on an iPhone with LiDAR.</span></div>
+        <div><b>Send it to the slicer</b><span>Open it in Bambu Studio, OrcaSlicer or PrusaSlicer on your Mac, from anywhere.</span></div>
+      </div>
+      <div class="cta">
+        <a class="btn ink" href="https://apps.apple.com/app/id6842592369"><svg><use href="#i-apple"/></svg>Get it on the App Store</a>
+        <a class="link" href="/ios">How it works with your Mac</a>
+      </div>
+      <span class="mono-cap">Free · iOS 18 or later · works with nurb on your Mac</span>
+    </div>
+    <div class="phones stage">
+      <div class="device"><img src="ios-app/ask.jpg" width="598" height="1300" loading="lazy" alt="The nurb library on an iPhone, with a box that asks what you want to make"></div>
+      <div class="device"><img src="ios-app/hook.jpg" width="598" height="1300" loading="lazy" alt="A headphone hook in the nurb app on an iPhone, marked ready to print, with a button that opens it in Bambu Studio on the Mac"></div>
     </div>
   </div>
 </section>
@@ -307,6 +482,44 @@
   </div>
 </section>
 
+<section class="colors" id="colors">
+  <div class="wrap">
+    <div class="copy">
+      <span class="label">Multi-color parts</span>
+      <h2>Pick the colors.<br>Get the filaments.</h2>
+      <p class="lede">A dark screen inlay, red knobs, a white key on a black pad. Each region of the part gets its own color, and the file comes out ready for a multi-color print.</p>
+      <div class="facts">
+        <div><b>Filament swatches</b><span>Pick each color from real filament colors, or any color you like.</span></div>
+        <div><b>Suggest colors</b><span>One click asks your AI for a color scheme that suits the part.</span></div>
+        <div><b>One filament per color</b><span>The 3MF opens in your slicer with every color already loaded, and the estimate counts the purge between them.</span></div>
+      </div>
+    </div>
+    <div class="pad-stage stage">
+      <svg class="pad" viewBox="0 0 360 214" aria-hidden="true">
+        <rect class="side" data-region="body" x="10" y="24" width="340" height="180" rx="24"/>
+        <rect class="top" data-region="body" x="10" y="10" width="340" height="180" rx="24"/>
+        <g>
+          <rect class="side" data-region="keys" x="38" y="44" width="54" height="54" rx="10"/><rect class="top" data-region="keys" x="38" y="38" width="54" height="54" rx="10"/>
+          <rect class="side" data-region="keys" x="104" y="44" width="54" height="54" rx="10"/><rect class="top" data-region="keys" x="104" y="38" width="54" height="54" rx="10"/>
+          <rect class="side" data-region="keys" x="170" y="44" width="54" height="54" rx="10"/><rect class="top" data-region="keys" x="170" y="38" width="54" height="54" rx="10"/>
+          <rect class="side" data-region="keys" x="38" y="110" width="54" height="54" rx="10"/><rect class="top" data-region="keys" x="38" y="104" width="54" height="54" rx="10"/>
+          <rect class="side" data-region="keys" x="104" y="110" width="54" height="54" rx="10"/><rect class="top" data-region="keys" x="104" y="104" width="54" height="54" rx="10"/>
+          <rect class="side" data-region="keys" x="170" y="110" width="54" height="54" rx="10"/><rect class="top" data-region="keys" x="170" y="104" width="54" height="54" rx="10"/>
+        </g>
+        <circle class="side" data-region="knob" cx="288" cy="107" r="40"/>
+        <circle class="top" data-region="knob" cx="288" cy="100" r="40"/>
+      </svg>
+      <div class="panel color-controls">
+        <div class="strip"><span>Colors</span><span>Macro pad</span></div>
+        <div class="row" data-for="body"><span>Body</span><div class="swatches" role="radiogroup" aria-label="Body color"></div></div>
+        <div class="row" data-for="keys"><span>Keys</span><div class="swatches" role="radiogroup" aria-label="Keys color"></div></div>
+        <div class="row" data-for="knob"><span>Knob</span><div class="swatches" role="radiogroup" aria-label="Knob color"></div></div>
+        <div class="foot"><span id="filament-count">3 colors · 3 filaments</span><button type="button" class="ghost" id="suggest">Suggest colors</button></div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section class="checks">
   <div class="wrap">
     <div class="top">
@@ -332,14 +545,16 @@
 <section class="wrap pair">
   <div class="card">
     <div>
-      <span class="label">Real-world shapes</span>
-      <h3>Some shapes come<br class="wide"> from a phone, not a ruler.</h3>
-      <p>Sweep the thing for ten seconds with a free scanning app. nurb reads the shape in millimeters and builds your part against its real contour.</p>
+      <span class="label">Fit tests</span>
+      <h3>Test the tricky bit<br class="wide"> before the long print.</h3>
+      <p>When a part takes over an hour and has a fit nobody has printed yet, nurb offers a small test piece of just the spots that have to fit. Print it in minutes, say how it went, and the long print starts with a fit you know. Or skip it.</p>
     </div>
-    <div class="panel rows">
-      <div><span>siding_scan.obj</span><span>Phone scan · 10 s</span></div>
-      <div><span>Read as</span><b>300 × 250 mm · 5 mm courses</b></div>
-      <div><span>Bracket</span><b><svg width="12" height="12" style="color:var(--pass)"><use href="#i-check"/></svg>Hugs the profile</b></div>
+    <div class="panel fit">
+      <div class="warn"><b>Test the fit first?</b><span>Print · 3 h 40 m</span></div>
+      <div class="ask">
+        <p>Print the <b>fit test</b> first: 14 minutes, 5 g. Did it fit?</p>
+        <div class="btns"><span class="ghost yes" style="line-height:30px">It fits</span><span class="ghost" style="line-height:30px">Too loose</span><span class="ghost" style="line-height:30px">Too tight</span></div>
+      </div>
     </div>
   </div>
   <div class="card">
@@ -352,6 +567,142 @@
       <div class="row"><span>Lid hinge · swing</span><b>110°</b></div>
       <div class="track" aria-hidden="true"><i class="fill"></i><i class="jam"></i><i class="knob"></i></div>
       <div class="row"><span class="was">Was: jams at 84° on the shelf above</span><span class="now">Now: rests open</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="plate" id="plate">
+  <div class="wrap">
+    <div class="copy">
+      <span class="label">Projects and the print plate</span>
+      <h2>A whole set,<br>one plate at a time.</h2>
+      <p class="lede">Bins and the rail they hang on, a drawer and its dividers. A project keeps parts that belong together in one tab and one conversation, and lays them out on your printer's bed.</p>
+      <div class="facts">
+        <div><b>How many of each</b><span>Set a count per part, or leave one off. Ask your AI and it sets the plate up for you.</span></div>
+        <div><b>More than one bed</b><span>A set too big for one bed splits across plates, one 3MF each.</span></div>
+        <div><b>Straight to the slicer</b><span>Bambu Studio and OrcaSlicer take the whole set and pack it onto their own plates.</span></div>
+      </div>
+    </div>
+    <div class="plate-stage stage">
+      <div class="panel plate-list">
+        <div class="strip"><span>On the plate</span><span>Desk set</span></div>
+        <div class="item"><i style="background:#ff7050"></i><span>Rail</span><b>×2</b></div>
+        <div class="item"><i style="background:#4f8de8"></i><span>Bin 2×2</span><b>×2</b></div>
+        <div class="item"><i style="background:#24a865"></i><span>Bin 1×2</span><b>×4</b></div>
+        <div class="item"><i style="background:#f5c242"></i><span>Label clip</span><b>×6</b></div>
+        <div class="item off"><i></i><span>Drawer lid</span><b>off</b></div>
+        <div class="sum"><div><span>Print time</span>9 h 10 m</div><div><span>Filament</span>412 g</div></div>
+        <button class="open" type="button" tabindex="-1">Open in Bambu Studio</button>
+      </div>
+      <div class="bed">
+        <span class="cap">Bambu Lab P1S · 256 × 256 mm</span>
+        <svg viewBox="0 0 384 384" aria-label="Fourteen parts laid out in rows on a 256 mm print bed" role="img">
+          <defs><pattern id="g" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#c9dcee" stroke-width="1"/></pattern></defs>
+          <rect x="0" y="0" width="384" height="384" rx="10" fill="#fff" stroke="#bdcee2"/>
+          <rect x="0" y="0" width="384" height="384" rx="10" fill="url(#g)"/>
+          <g stroke="rgba(18,24,33,.25)" stroke-width="1">
+            <rect x="20" y="20" width="344" height="22" rx="4" fill="#ff7050"/>
+            <rect x="20" y="50" width="344" height="22" rx="4" fill="#ff7050"/>
+            <rect x="20" y="82" width="124" height="124" rx="8" fill="#4f8de8"/>
+            <rect x="152" y="82" width="124" height="124" rx="8" fill="#4f8de8"/>
+            <rect x="284" y="82" width="62" height="124" rx="8" fill="#24a865"/>
+            <rect x="20" y="216" width="62" height="124" rx="8" fill="#24a865"/>
+            <rect x="90" y="216" width="62" height="124" rx="8" fill="#24a865"/>
+            <rect x="160" y="216" width="62" height="124" rx="8" fill="#24a865"/>
+            <rect x="232" y="216" width="36" height="22" rx="3" fill="#f5c242"/>
+            <rect x="276" y="216" width="36" height="22" rx="3" fill="#f5c242"/>
+            <rect x="320" y="216" width="36" height="22" rx="3" fill="#f5c242"/>
+            <rect x="232" y="246" width="36" height="22" rx="3" fill="#f5c242"/>
+            <rect x="276" y="246" width="36" height="22" rx="3" fill="#f5c242"/>
+            <rect x="320" y="246" width="36" height="22" rx="3" fill="#f5c242"/>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="details" id="details">
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <span class="label">Everything else</span>
+        <h2>The rest of the workshop.</h2>
+      </div>
+      <p class="lede">The things you reach for once a part is real: going back, handing it to a friend, and making sure it fits your machine.</p>
+    </div>
+    <div class="bento">
+      <div>
+        <div><h4>Every version kept</h4><p>Each change is saved, grouped by the message that asked for it. Look back at any version and bring it back. Nothing after it is lost.</p></div>
+        <div class="panel mini">
+          <div><span>Make the lip 2 mm taller</span><small class="now">Current</small></div>
+          <div><span>Add a notch for the cable</span><small>Rev 6</small></div>
+          <div><span>Wider, for the big phone</span><small>Rev 5</small></div>
+        </div>
+      </div>
+      <div>
+        <div><h4>Share a link</h4><p>Anyone can open it in a browser, no account: the part in 3D, its size, and 3MF and STL downloads. Open in nurb adds a copy to their own library.</p></div>
+        <div class="panel mini">
+          <div><code>nurb.app/s/k3f9wq</code><span class="go">Copy link</span></div>
+          <div><span>Phone stand</span><small>Shared</small></div>
+        </div>
+      </div>
+      <div>
+        <div><h4>Name a spot</h4><p>Label a place on the part, like "hinge pin" or "cable exit", so you and your AI talk about the same spot. A label says so when a change moves the surface out from under it.</p></div>
+        <div class="panel mini">
+          <div><span class="dot">hinge pin</span><small>On the part</small></div>
+          <div><span class="dot">cable exit</span><small>On the part</small></div>
+        </div>
+      </div>
+      <div>
+        <div><h4>Parts that go together</h4><p>An assembly shows its parts in place and exports each one laid flat to print. A stand-in shows the thing a part holds, like the phone on a stand, and never prints.</p></div>
+        <div class="panel mini">
+          <div><span>Phone stand</span><small>Assembly · 3 parts</small></div>
+          <div><span>The phone</span><small>Stand-in · not printed</small></div>
+        </div>
+      </div>
+      <div>
+        <div><h4>Bring in a scan</h4><p>Making a holder, a mount or a cover for something you own? Drop in a 3D scan of it from any scanner, scan it with the iPhone app, or drop in the STEP file its maker publishes for an exact fit. Your AI builds the part around it and tells you anywhere it won't fit.</p></div>
+        <div class="panel mini">
+          <div><span>Cordless drill</span><small>Scan · 231 × 79 × 203 mm</small></div>
+          <div><span>Drill stand</span><small>Fits around it</small></div>
+        </div>
+      </div>
+      <div>
+        <div><h4>Point at the real thing</h4><p>Tap the scan where the part should grab, like a handlebar or the back of a tool. nurb measures that spot, round or flat, so the clamp is the right size without a ruler.</p></div>
+        <div class="panel mini">
+          <div><span class="dot">Handlebar</span><small>Round · 22.2 mm across</small></div>
+        </div>
+      </div>
+      <div>
+        <div><h4>Bigger than your bed</h4><p>A part too long for your printer prints in pieces that each fit, with holes for a short piece of filament to line them up. Change printers and the pieces change with it.</p></div>
+        <div class="panel mini">
+          <div><span>Nail gun mount</span><small>Prints in 2 pieces</small></div>
+        </div>
+      </div>
+      <div>
+        <div><h4>Your printer</h4><p>27 printer profiles across Bambu Lab, Prusa, Voron, Creality and Anycubic. The checks and the bed size follow your machine, and parts open in Bambu Studio, OrcaSlicer or PrusaSlicer.</p></div>
+        <div class="panel mini">
+          <div><span>Bambu Lab P1S</span><small>256 × 256 mm</small></div>
+          <div><span>Prusa CORE One</span><small>250 × 220 mm</small></div>
+          <div><span>Voron 2.4 350</span><small>350 × 350 mm</small></div>
+        </div>
+      </div>
+      <div>
+        <div><h4>Several parts open</h4><p>Open parts in tabs and move between them while your AI keeps working in each. A project gets one tab with an overview of every part in it.</p></div>
+        <div class="panel">
+          <div class="tabs"><span>Library</span><span class="on">Desk set</span><span>Hose adapter</span><span>Name tag</span></div>
+          <div class="mini"><div><span>Desk set</span><small>Project · 5 parts</small></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="also">
+      <span><b>Dark mode</b> that follows your Mac</span>
+      <span><b>Queue</b> your next message while your AI works</span>
+      <span><b>Attach</b> photos, PDFs, 3MF files and scans</span>
+      <span><b>Keyboard shortcuts</b> for the library and the part</span>
+      <span><b>A chime</b> when a long job finishes</span>
+      <span><b>Updates itself</b></span>
     </div>
   </div>
 </section>
@@ -371,7 +722,7 @@
     <div>
       <span class="label">Bring your own AI</span>
       <h3>Use the AI you already pay for.</h3>
-      <p>Sign in to Claude, ChatGPT or Grok inside the app. Already use Claude Code, Codex or Cursor? Connect it in Settings and it designs parts in the same window.</p>
+      <p>The chat runs Claude, Codex, Gemini, Antigravity, Cursor or Grok on your own subscription. Prefer your own terminal? Settings has one command to connect Claude Code, Codex or Cursor to the same parts.</p>
     </div>
   </div>
 </section>
@@ -381,6 +732,8 @@
     <div class="left"><img src="vendor/brand/nurb-lockup.svg" alt="nurb"><span>© 2026 Ordinary Systems LLC</span></div>
     <nav>
       <a href="/changelog">What's new</a>
+      <a href="/ios">iPhone and iPad</a>
+      <a href="/privacy">Privacy</a>
       <a href="https://github.com/Shpigford/nurb">GitHub</a>
       <a href="https://x.com/Shpigford">@shpigford</a>
     </nav>
@@ -396,6 +749,17 @@
     hdr.classList.remove('open');
     menuBtn.setAttribute('aria-expanded', 'false');
   });
+  // The hero's tabs: each swaps in a real capture of the app and its caption.
+  const shotTabs = [...document.querySelectorAll('.shot-tabs button')];
+  const shotCaption = document.querySelector('.shot-caption');
+  const showShot = (i) => {
+    shotTabs.forEach((t, j) => t.setAttribute('aria-selected', String(i === j)));
+    document.querySelectorAll('.window img').forEach((img, j) => img.classList.toggle('on', i === j));
+    shotCaption.textContent = document.getElementById(`shot-${i}`).dataset.caption;
+  };
+  shotTabs.forEach((t, i) => t.addEventListener('click', () => showShot(i)));
+  showShot(0);
+
   // The tag on the text section: the words follow the box, shrinking to fit the way
   // the app fits them, and the style switch swaps how the letters sit.
   const tag = document.querySelector('.tag');
@@ -417,6 +781,39 @@
   }));
   addEventListener('resize', fit);
   document.fonts.ready.then(fit);
+
+  // The macro pad on the colors section: each region takes a filament color, and the
+  // sides are the same color in shade, the way the viewer lights them.
+  const filaments = { White: '#f2f3f5', Black: '#25282d', Orange: '#ff6a3d', Blue: '#2f6fdf', Yellow: '#f5c242', Green: '#24a865' };
+  const shade = (hex) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * .72).toString(16).padStart(2, '0')).join('');
+  const schemes = [
+    { body: 'Black', keys: 'White', knob: 'Orange' },
+    { body: 'White', keys: 'Blue', knob: 'Yellow' },
+    { body: 'Blue', keys: 'White', knob: 'Orange' },
+    { body: 'Green', keys: 'Black', knob: 'White' },
+  ];
+  let scheme = 0;
+  const paint = (region, name) => {
+    document.querySelectorAll(`.pad [data-region="${region}"]`).forEach((el) =>
+      el.setAttribute('fill', el.classList.contains('side') ? shade(filaments[name]) : filaments[name]));
+    document.querySelectorAll(`.row[data-for="${region}"] .swatches button`).forEach((b) =>
+      b.setAttribute('aria-checked', String(b.dataset.name === name)));
+    const n = new Set([...document.querySelectorAll('.swatches [aria-checked="true"]')].map((b) => b.dataset.name)).size;
+    document.getElementById('filament-count').textContent = `3 regions · ${n} filament${n === 1 ? '' : 's'}`;
+  };
+  document.querySelectorAll('.color-controls .row').forEach((row) => {
+    const box = row.querySelector('.swatches');
+    for (const name of Object.keys(filaments)) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.name = name;
+      b.setAttribute('aria-label', name); b.title = name; b.style.background = filaments[name];
+      b.addEventListener('click', () => paint(row.dataset.for, name));
+      box.append(b);
+    }
+  });
+  const apply = (s) => Object.entries(s).forEach(([region, name]) => paint(region, name));
+  apply(schemes[0]);
+  document.getElementById('suggest').addEventListener('click', () => apply(schemes[scheme = (scheme + 1) % schemes.length]));
 </script>
 </body>
 </html>

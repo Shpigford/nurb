@@ -1,0 +1,102 @@
+import Foundation
+import Testing
+
+@testable import nurb
+
+private func part(
+    _ slug: String, project: String? = nil, assembly: String? = nil, state: Part.State = .built,
+    verdict: Part.Verdict = .pass, checks: Int = 0, size: [Double]? = [94, 100.64, 42], built: String? = nil, glb: String? = "glb"
+) -> Part {
+    Part(
+        id: slug, name: slug, slug: slug,
+        project: .init(id: project ?? slug, name: project ?? slug, folder: project != nil),
+        assembly: assembly, state: state, verdict: verdict, checks: checks, sizeMm: size, builtAt: built, revision: 1,
+        glb: glb, picture: nil, pictureDark: nil, link: nil)
+}
+
+struct LibraryTests {
+    @Test func anAlertNamesAPartTheWayTheComputerDoes() {
+        // ops.rs has the same two lines.
+        #expect(Alerts.ref("0123456789abcdef0123456789abcdef") == "adb13b88b2b148cab03bc17873e1abfe")
+    }
+
+    @Test func readsWhatTheComputerSends() throws {
+        let sent = #"{"parts":[{"id":"p1","name":"Rail bracket","slug":"rail_bracket","project":{"id":"a","name":"Shelf","folder":true},"assembly":null,"state":"built","verdict":"warn","checks":2,"size_mm":[10,20.04,3.5],"built_at":"2026-12-02T21:31:24.079964+00:00","revision":3,"glb":"glb.a.rail_bracket.r","picture":"picture.a.rail_bracket.r","picture_dark":null,"new_field":1}]}"#
+        let library = try JSONDecoder.nurb.decode(Library.self, from: Data(sent.utf8))
+        let part = try #require(library.parts.first)
+        #expect(part.size == "10 × 20 × 3.5 mm")
+        #expect(part.headline == "Ready, 2 things to check")
+        #expect(abs(try #require(part.built).timeIntervalSince1970 - 1_796_247_084.08) < 0.01)
+        // And it survives being saved and read again.
+        #expect(try JSONDecoder().decode(Library.self, from: JSONEncoder().encode(library)) == library)
+    }
+
+    @Test func aTimeWithoutMicrosecondsIsStillATime() {
+        #expect(part("a", built: "2026-12-02T21:31:24+00:00").built != nil)
+    }
+
+    @Test func theFirstScreenHasAProjectOnceAndTheNewestFirst() {
+        let library = Library(parts: [
+            part("old", built: "2026-01-01"), part("draft", state: .draft, glb: nil), part("new", built: "2026-03-01"),
+            part("bin", project: "Kitchen", built: "2026-02-01"), part("lid", project: "Kitchen", built: "2026-01-02"),
+            part("box", built: "2026-01-15"), part("hinge", assembly: "box", built: "2026-04-01"),
+        ])
+        #expect(library.cards.map(\.id) == ["draft", "new", "Kitchen", "box", "old"])
+        #expect(library.parts(in: "Kitchen").map(\.slug) == ["bin", "lid"])
+        // Every part is somewhere: loose, in its project, or inside its assembly.
+        let hinge = Library(parts: [part("box", project: "P"), part("hinge", project: "P", assembly: "box")])
+        #expect(hinge.pieces(of: hinge.parts[0]).map(\.slug) == ["hinge"])
+        #expect(hinge.parts(in: "P").map(\.slug) == ["box"])
+    }
+
+    @Test func eachStateSaysWhatItIs() {
+        #expect(part("a").headline == "Ready to print")
+        #expect(part("a").note == nil)
+        #expect(part("a", verdict: .warn, checks: 1).note == "1 thing to check")
+        #expect(part("a", verdict: .fail, checks: 1).headline == "Needs a fix")
+        #expect(part("a", state: .failed, verdict: .fail).headline == "The last change did not build")
+        #expect(part("a", state: .failed, verdict: .fail, glb: nil).headline == "The build did not work")
+        #expect(part("a", state: .draft, verdict: .none, size: nil, glb: nil).note == "Not made yet")
+    }
+}
+
+struct SavedTests {
+    private func folder() -> URL { .temporaryDirectory.appending(path: UUID().uuidString) }
+
+    @Test func readsABlobOnceAndKeepsIt() async throws {
+        let saved = Saved(folder: folder())
+        let reads = Counter()
+        let read: @Sendable (String) async throws -> Data = { name in
+            await reads.add()
+            try await Task.sleep(for: .milliseconds(20))
+            return Data(name.utf8)
+        }
+        async let a = saved.blob("x", from: read)
+        async let b = saved.blob("x", from: read)
+        #expect(try await [a, b] == [Data("x".utf8), Data("x".utf8)])
+        #expect(try await saved.blob("x", from: read) == Data("x".utf8))
+        #expect(await reads.count == 1)
+    }
+
+    @Test func dropsTheOldestWhenItIsFullAndEverythingWhenAsked() async throws {
+        let saved = Saved(folder: folder(), most: 250)
+        for name in ["a", "b", "c"] {
+            _ = try await saved.blob(name) { _ in Data(count: 100) }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        _ = await saved.blob("a")
+        await saved.trim()
+        #expect(await saved.blob("a") != nil)
+        #expect(await saved.blob("b") == nil)
+        await saved.keep(Library(parts: [part("x")]))
+        #expect(await saved.library()?.parts.count == 1)
+        await saved.forget()
+        #expect(await saved.library() == nil)
+        #expect(await saved.blob("a") == nil)
+    }
+}
+
+private actor Counter {
+    var count = 0
+    func add() { count += 1 }
+}

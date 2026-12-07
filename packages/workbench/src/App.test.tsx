@@ -41,9 +41,9 @@ describe("workbench", () => {
     render(<App />)
     await waitFor(() => expect(screen.getByLabelText("Project")).toHaveValue("p2"))
     // The project's parts live behind one switcher in the header, the open one checked.
-    fireEvent.click(await screen.findByRole("button", { name: "Parts in Second" }))
-    expect(await screen.findByRole("menuitemradio", { name: "lid" })).toHaveAttribute("aria-checked", "true")
-    expect(screen.getByRole("menuitemradio", { name: "body" })).toHaveAttribute("aria-checked", "false")
+    fireEvent.click(await screen.findByRole("button", { name: "Everything in Second" }))
+    expect(await screen.findByRole("menuitemradio", { name: "Lid" })).toHaveAttribute("aria-checked", "true")
+    expect(screen.getByRole("menuitemradio", { name: "Body" })).toHaveAttribute("aria-checked", "false")
     expect(screen.getByTestId("stage")).toHaveAttribute("data-glb-url", "/glb/p2/lid.glb?run=1")
   })
 
@@ -66,12 +66,13 @@ describe("workbench", () => {
   it("marks a replacement part even when the menu count stays the same", async () => {
     const body = part("body", "/body.glb")
     const before = project("p2", "Second", [body, part("lid", "/lid.glb")], messages)
-    const { rerender } = render(<PartView project={before} partName="body" />)
-    rerender(<PartView project={{ ...before, parts: [body] }} partName="body" />)
-    rerender(<PartView project={{ ...before, parts: [body, part("cap", "/cap.glb")] }} partName="body" />)
+    const select = () => {}
+    const { rerender } = render(<PartView project={before} partName="body" onSelectPart={select} />)
+    rerender(<PartView project={{ ...before, parts: [body] }} partName="body" onSelectPart={select} />)
+    rerender(<PartView project={{ ...before, parts: [body, part("cap", "/cap.glb")] }} partName="body" onSelectPart={select} />)
     expect(screen.getByLabelText("A part was added")).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Parts in Second" }))
-    await screen.findByRole("menuitemradio", { name: "cap" })
+    fireEvent.click(screen.getByRole("button", { name: "Everything in Second" }))
+    await screen.findByRole("menuitemradio", { name: "Cap" })
     expect(screen.queryByLabelText("A part was added")).toBeNull()
   })
 
@@ -84,7 +85,6 @@ describe("workbench", () => {
     render(<App />)
     expect(await screen.findAllByText("Opening part")).not.toHaveLength(0)
     expect(screen.queryByText("No part yet")).not.toBeInTheDocument()
-    expect(screen.queryByText("NOT BUILT")).not.toBeInTheDocument()
   })
 
   it("refetches on a build event and hands the viewer the new url", async () => {

@@ -1,0 +1,832 @@
+import Foundation
+import Network
+import SwiftUI
+import UIKit
+
+/// The one model behind every screen: which computer, whether it is in reach, and its parts.
+@MainActor @Observable
+final class AppState {
+    enum Reach: Equatable {
+        case connecting
+        case connected
+        /// The computer is asleep, off, or has nurb closed.
+        case away
+        /// The relay is there and will not let this phone in.
+        case refused
+        /// This phone has no network.
+        case offline
+        /// The two apps cannot talk, and this says which to update.
+        case outdated(String)
+        /// There is no computer. These are the parts and conversations in `Demo.bundle`.
+        case demo
+    }
+
+    /// False until the Keychain was read, so nothing says there is no computer too soon.
+    private(set) var begun = false
+    private(set) var computer: Computer?
+    private(set) var reach: Reach
+    private(set) var library: Library?
+    private(set) var lastConnected: Date?
+    /// A link that opened the app while a computer is already connected.
+    var asking: PairingCode?
+    /// Photos another app handed over, for the next new part. The library takes them.
+    var brought: [Photo] = []
+
+    /// Who answers a new part, as the computer last said. Nil when its nurb has no
+    /// conversations to offer.
+    private(set) var agent: Agent?
+    /// What the computer's nurb can do, as it last said.
+    private(set) var ops: Set<String> = []
+    /// The ways of measuring a size that the computer's nurb takes, as it last said.
+    private(set) var measures: Set<String> = []
+    /// Whether an alert would get here, which takes a relay that can send one.
+    private(set) var alertable = false
+    /// The computer knows where to send alerts for this phone.
+    private(set) var alerting = false
+    /// Projects an agent is at work in, with its name.
+    private(set) var working: [String: String] = [:]
+    /// The conversation on the screen.
+    private(set) var conversation: Conversation?
+    let outbox = Outbox()
+    /// The agents the person agreed to send to.
+    private var agreed: Set<String> = []
+    private var delivering = false
+    private var reading = false
+    private var unread = false
+
+    let saved: Saved
+    private let relay: URL
+    private var connection: Connection?
+    private var running: Task<Void, Never>?
+    private var pinging: Task<Void, Never>?
+    private var refreshing = false
+    private var stale = false
+    private var seen = (epoch: "", seq: 0)
+    private let network = NWPathMonitor()
+    private var online = true
+
+    private static let ping: Duration = .seconds(20)
+    private static let lastConnectedKey = "lastConnected"
+    private static let agreedKey = "agreed"
+    private static let agentKey = "agent"
+
+    init(relay: URL = AppState.relayURL, saved: Saved = Saved(), reach: Reach = .connecting) {
+        self.relay = relay
+        self.saved = saved
+        self.reach = reach
+        guard reach != .demo else { return }
+        network.pathUpdateHandler = { [weak self] path in
+            let online = path.status == .satisfied
+            Task { @MainActor in self?.network(online) }
+        }
+        network.start(queue: .main)
+        Alerts.shared.changed = { [weak self] in self?.tellAlerts() }
+        Alerts.shared.shows = { [weak self] in self?.refs.contains($0) == true }
+    }
+
+    /// A model of its own for the demo, so nothing of the person's is near it. It connects
+    /// to nothing, and what it shows was made and said for real and then copied here.
+    static func demo() async -> AppState {
+        let state = AppState(saved: Saved(folder: Bundle.main.url(forResource: "Demo", withExtension: "bundle")!, plain: true), reach: .demo)
+        state.library = await state.saved.library()
+        return state
+    }
+
+    nonisolated static var relayURL: URL {
+        let set = Bundle.main.object(forInfoDictionaryKey: "NurbRelayURL") as? String
+        return set.flatMap(URL.init(string:)) ?? URL(string: "wss://relay.nurb.app")!
+    }
+
+    /// Reads what this phone remembers, once, and only with the app on the screen. iOS can
+    /// start an app ahead of time on a phone nobody has unlocked since it restarted, and
+    /// then both stores look empty.
+    private func begin() {
+        guard !begun else { return }
+        begun = true
+        // Keychain items outlive a deleted app. A new install starts with no computer.
+        if !UserDefaults.standard.bool(forKey: "launched") {
+            Keychain.clear()
+            UserDefaults.standard.set(true, forKey: "launched")
+        }
+        computer = Keychain.read()
+        lastConnected = UserDefaults.standard.object(forKey: Self.lastConnectedKey) as? Date
+        agreed = Set(UserDefaults.standard.stringArray(forKey: Self.agreedKey) ?? [])
+        agent = UserDefaults.standard.data(forKey: Self.agentKey).flatMap { try? JSONDecoder().decode(Agent.self, from: $0) }
+        outbox.load()
+    }
+
+    // MARK: Staying connected
+
+    /// iOS stops a socket soon after the app leaves the screen, so this runs only while it
+    /// is in front and starts over each time.
+    func appeared() {
+        begin()
+        guard computer != nil else { return }
+        bringIn()
+        Task { await Alerts.shared.refresh() }
+        Alerts.shared.clear(refs)
+        guard running == nil else { return }
+        reach = online ? .connecting : .offline
+        running = Task { [weak self] in
+            if self?.library == nil, let kept = await self?.saved.library() { self?.library = kept }
+            await self?.stayConnected()
+        }
+    }
+
+    func disappeared() {
+        running?.cancel()
+        running = nil
+        let closing = connection
+        connection = nil
+        Task { [saved] in
+            await closing?.close()
+            await saved.trim()
+        }
+    }
+
+    func tryAgain() {
+        disappeared()
+        appeared()
+    }
+
+    private func network(_ now: Bool) {
+        let back = now && !online
+        online = now
+        if !now, running != nil { reach = .offline }
+        if back, running != nil { tryAgain() }
+    }
+
+    private func stayConnected() async {
+        var pause: TimeInterval = 1
+        while !Task.isCancelled, let computer {
+            let connection = Connection(computer: computer, relay: relay)
+            self.connection = connection
+            await connection.open()
+            var ending = Connection.Ending.lost
+            for await event in connection.events {
+                guard !Task.isCancelled else { break }
+                switch event {
+                case .ready:
+                    if await greet(connection) { pause = 1 }
+                case .away:
+                    reach = .away
+                    conversation?.lost()
+                case .changed(let working):
+                    heard(working)
+                    refresh()
+                    readConversation()
+                case .chat(let now): heard(now)
+                case .closed(let why): ending = why
+                }
+            }
+            await connection.close()
+            guard !Task.isCancelled else { return }
+            self.connection = nil
+            conversation?.lost()
+            var wait = pause
+            switch ending {
+            case .refused:
+                await refused()
+                // It may only be that the computer has not told the relay about us yet.
+                wait = 30
+            case .wait(let asked):
+                reach = .away
+                wait = asked
+            case .lost:
+                if case .outdated = reach {} else { reach = online ? (pause > 1 ? .away : .connecting) : .offline }
+            }
+            pause = min(pause * 2, 30)
+            try? await Task.sleep(for: .seconds(wait))
+        }
+    }
+
+    private struct HelloArgs: Encodable {
+        let proto = 1
+        let min = 1
+        let app: String
+        let epoch: String
+        let after: Int
+    }
+
+    private struct HelloAnswer: Decodable {
+        let min: Int
+        let name: String
+        let epoch: String
+        let seq: Int
+        let reset: Bool
+        let ops: [String]
+        let agent: Agent?
+        let working: [Working]?
+        let alerts: [String]?
+        let how: [String]?
+    }
+
+    private func hello(_ connection: Connection) async throws -> HelloAnswer {
+        let late = Task {
+            while true {
+                try await Task.sleep(for: Connection.greetingTime)
+                await connection.closeIfSilent()
+            }
+        }
+        defer { late.cancel() }
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        return try await connection.ask("hello", HelloArgs(app: version, epoch: seen.epoch, after: seen.seq))
+    }
+
+    /// Says hello, reads the library, and keeps saying hello so a computer that fell
+    /// asleep is noticed.
+    private func greet(_ connection: Connection) async -> Bool {
+        do {
+            let answer = try await hello(connection)
+            guard answer.min <= 1 else {
+                reach = .outdated("Update nurb on this \(UIDevice.current.model) to see your parts.")
+                return false
+            }
+            heard(answer)
+            refresh()
+            tellAlerts()
+            if let conversation { Task { await open(conversation) } }
+            Task { await reconcile() }
+            // A computer that comes and goes is greeted each time, on the same socket.
+            pinging?.cancel()
+            pinging = Task { [weak self] in await self?.keepPinging(connection) }
+            return true
+        } catch let refusal as Connection.Refusal {
+            reach = .outdated(refusal.message)
+            return false
+        } catch {
+            return false
+        }
+    }
+
+    private func keepPinging(_ connection: Connection) async {
+        while connection === self.connection {
+            try? await Task.sleep(for: Self.ping)
+            guard !Task.isCancelled, connection === self.connection, reach == .connected else { return }
+            guard let answer = try? await hello(connection) else { return }
+            if answer.reset {
+                refresh()
+                readConversation()
+            }
+            heard(answer)
+        }
+    }
+
+    private func heard(_ answer: HelloAnswer) {
+        seen = (answer.epoch, answer.seq)
+        reach = .connected
+        heard(answer.working ?? [])
+        ops = Set(answer.ops)
+        measures = Set(answer.how ?? [])
+        alertable = ops.contains("alerts.set") && answer.alerts?.contains(Alerts.env) == true
+        let next = answer.ops.contains("chat.send") ? answer.agent : nil
+        if next != agent {
+            agent = next
+            UserDefaults.standard.set(try? JSONEncoder().encode(next), forKey: Self.agentKey)
+        }
+        lastConnected = .now
+        UserDefaults.standard.set(Date.now, forKey: Self.lastConnectedKey)
+        if var computer, computer.name != answer.name {
+            computer.name = answer.name
+            self.computer = computer
+            try? Keychain.write(computer)
+        }
+    }
+
+    /// A phone that was removed shows nothing it had saved.
+    private func refused() async {
+        reach = .refused
+        library = nil
+        working = [:]
+        await saved.forget()
+    }
+
+    /// Reads the library. One read at a time, and one more after it if something changed
+    /// meanwhile, because a read can wait behind a long build.
+    func refresh() {
+        stale = true
+        guard !refreshing, let connection else { return }
+        refreshing = true
+        Task {
+            defer { refreshing = false }
+            while stale, connection === self.connection {
+                stale = false
+                do {
+                    let library: Library = try await connection.ask("library.list")
+                    // Removed a moment ago, and what was saved is already gone.
+                    guard connection === self.connection else { break }
+                    if library != self.library { self.library = library }
+                    await saved.keep(library)
+                    await savePictures(library)
+                } catch is Connection.Refusal {
+                    // The computer is there and its engine is starting, or too busy to say
+                    // so. Nothing announces the end of that, so this asks again.
+                    stale = true
+                    try? await Task.sleep(for: .seconds(3))
+                } catch {
+                    break
+                }
+            }
+            // A newer connection asked while this one was failing.
+            if stale, connection !== self.connection { Task { refresh() } }
+        }
+    }
+
+    /// Pictures are a few kilobytes each, so every card has one when there is no computer.
+    /// A change waiting to be read comes first, and the rest of these after it.
+    private func savePictures(_ library: Library) async {
+        let reading = connection
+        let dark = UITraitCollection.current.userInterfaceStyle == .dark
+        for part in library.parts {
+            guard !stale, connection === reading else { return }
+            guard let name = dark ? part.pictureDark : part.picture else { continue }
+            _ = try? await blob(name)
+        }
+    }
+
+    // MARK: Reading a part
+
+    /// The saved copy, or the computer's when it is in reach.
+    func blob(_ name: String) async throws -> Data {
+        guard let connection else {
+            guard let saved = await saved.blob(name) else { throw Connection.Closed() }
+            return saved
+        }
+        return try await saved.blob(name) { try await connection.blob($0) }
+    }
+
+    func detail(of part: Part) async throws -> PartDetail {
+        guard let connection else { throw Connection.Closed() }
+        return try await connection.ask("part.get", ["part": part.id])
+    }
+
+    // MARK: Handing a part over
+
+    private struct PartArgs: Encodable { let part: String }
+    private struct Opened: Decodable { let app: String }
+    private struct FileAnswer: Decodable { let blob, name: String }
+    private struct LinkAnswer: Decodable { let url: String }
+
+    private func hand<Answer: Decodable & Sendable>(_ op: String, _ part: Part, as: Answer.Type = Answer.self) async throws -> Answer {
+        guard let connection else { throw Connection.Closed() }
+        return try await connection.ask(op, PartArgs(part: part.id))
+    }
+
+    /// Opens the part in the slicer on the computer, and says which one that was.
+    func openOnComputer(_ part: Part) async throws -> String {
+        try await hand("part.open", part, as: Opened.self).app
+    }
+
+    private static let shared = URL.temporaryDirectory.appending(path: "share")
+
+    /// The part's 3MF, in a file with its name.
+    func file(of part: Part) async throws -> URL {
+        let answer: FileAnswer = try await hand("part.file", part)
+        guard let connection else { throw Connection.Closed() }
+        let data = try await connection.blob(answer.blob)
+        // Only the last one is kept.
+        let folder = Self.shared
+        try? FileManager.default.removeItem(at: folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: (answer.name as NSString).lastPathComponent)
+        try data.write(to: file, options: .completeFileProtectionUntilFirstUserAuthentication)
+        return file
+    }
+
+    /// Puts the part as it is now at its public link, which it gets if it has none.
+    func link(to part: Part) async throws -> String {
+        try await hand("part.link", part, as: LinkAnswer.self).url
+    }
+
+    func unlink(_ part: Part) async throws {
+        _ = try await hand("part.unlink", part, as: Connection.Nothing.self)
+    }
+
+    // MARK: Alerts
+
+    private struct AlertArgs: Encodable {
+        let token: String?
+        let env: String
+    }
+
+    /// Tells the computer where an alert for this phone goes, or that none should.
+    private func tellAlerts() {
+        let alerts = Alerts.shared
+        guard alertable, let connection, alerts.answer == .no || (alerts.answer == .yes && alerts.token != nil) else { return }
+        let token = alerts.answer == .yes ? alerts.token : nil
+        Task {
+            let told = try? await connection.ask("alerts.set", AlertArgs(token: token, env: Alerts.env), as: Connection.Nothing.self)
+            alerting = told != nil && token != nil
+        }
+    }
+
+    /// What an alert could call the conversation on the screen.
+    private var refs: Set<String> {
+        guard let chat = conversation?.chat else { return [] }
+        return Set([chat] + (library?.parts.filter { $0.project.id == chat }.map(\.id) ?? [])).reduce(into: []) { $0.insert(Alerts.ref($1)) }
+    }
+
+    private func chat(at place: Place?) -> String? {
+        switch place {
+        case .part(let id): library?.part(id)?.project.id
+        case .new(let chat): chat
+        case .project, nil: nil
+        }
+    }
+
+    /// Where an alert leads from here. Nil until this phone knows the part it is about. A
+    /// screen that shows it already stays, with what is being written there.
+    func place(of ref: String, from here: Place?) -> Place? {
+        let shown = chat(at: here)
+        if let part = library?.parts.first(where: { Alerts.ref($0.id) == ref }) {
+            // A part asked for here is the only one in its conversation.
+            if case .new? = here, shown == part.project.id { return here }
+            return .part(part.id)
+        }
+        if let part = library?.parts.first(where: { Alerts.ref($0.project.id) == ref }) {
+            if shown == part.project.id { return here }
+            // Every part of a project shows its conversation, and the project's page does not.
+            return .part((library?.parts(in: part.project.id).first ?? part).id)
+        }
+        return outbox.messages.first { Alerts.ref($0.chat) == ref }.map { .new($0.chat) }
+    }
+
+    // MARK: Conversations
+
+    private struct ChatArgs: Encodable { let chat: String }
+    private struct HistoryArgs: Encodable {
+        let chat: String
+        let after: Int
+        var sent: [String] = []
+    }
+
+    private func heard(_ now: [Working]) {
+        let next = Dictionary(now.map { ($0.chat, $0.agent) }, uniquingKeysWith: { $1 })
+        if next != working { working = next }
+    }
+
+    /// A screen shows this conversation, until it says otherwise. A part and the pieces of
+    /// an assembly share one, and a screen goes away after the next one came.
+    func show(_ chat: String) {
+        guard !chat.isEmpty else { return }
+        if conversation?.chat != chat { conversation = Conversation(chat: chat) }
+        guard let conversation else { return }
+        conversation.screens += 1
+        Alerts.shared.clear(refs)
+        guard conversation.screens == 1 else { return }
+        Task {
+            if let kept = await saved.blob("chat.\(chat)"), conversation.rows.isEmpty,
+                let history = try? JSONDecoder().decode(ChatHistory.self, from: kept)
+            {
+                conversation.read(history, all: true)
+                conversation.lost()
+            }
+            if reach == .connected { await open(conversation) }
+        }
+    }
+
+    func hide(_ chat: String) {
+        guard let conversation, conversation.chat == chat else { return }
+        conversation.screens -= 1
+        guard conversation.screens <= 0 else { return }
+        self.conversation = nil
+        Task { [connection] in _ = try? await connection?.ask("chat.close", as: Connection.Nothing.self) }
+    }
+
+    /// What is going on first, because the transcript can wait behind a build.
+    private func open(_ conversation: Conversation) async {
+        guard let connection, let now: ChatNow = try? await connection.ask("chat.open", ChatArgs(chat: conversation.chat)),
+            conversation === self.conversation
+        else { return }
+        conversation.heard(now, first: true)
+        takeBack(now)
+        readConversation()
+    }
+
+    private func heard(_ now: ChatNow) {
+        guard let conversation, conversation.chat == now.chat else { return }
+        conversation.heard(now)
+        takeBack(now)
+    }
+
+    /// Reads what the transcript gained. One read at a time, and one more when something
+    /// changed meanwhile.
+    private func readConversation() {
+        unread = true
+        guard !reading else { return }
+        reading = true
+        Task {
+            defer { reading = false }
+            while unread, let connection, let conversation {
+                unread = false
+                let all = !conversation.whole
+                guard let more = try? await history(of: conversation.chat, after: all ? 0 : conversation.last, connection) else { break }
+                guard conversation === self.conversation else {
+                    unread = true
+                    continue
+                }
+                conversation.read(more, all: all)
+                if let data = try? JSONEncoder().encode(conversation.kept) { await saved.put(data, as: "chat.\(conversation.chat)") }
+            }
+        }
+    }
+
+    /// Reads a transcript, and with it what became of the messages sent there.
+    private func history(of chat: String, after: Int, _ connection: Connection) async throws -> ChatHistory {
+        let sent = outbox.messages.filter { $0.chat == chat && $0.state == .sent }.map(\.id)
+        let history: ChatHistory = try await connection.ask("chat.history", HistoryArgs(chat: chat, after: after, sent: sent))
+        outbox.landed(Set(history.rows.map(\.id)))
+        // nurb was closed there, or somebody took it off the line. It waits for the person
+        // rather than going again by itself.
+        for id in history.lost ?? [] { outbox.mark(id, .held("Not sent. Your computer no longer has it.")) }
+        return history
+    }
+
+    /// Whether the person said yes to this agent, which they are asked once.
+    func mayAsk(_ agent: Agent) -> Bool { agreed.contains(agent.id) }
+
+    func agree(to agent: Agent) {
+        agreed.insert(agent.id)
+        UserDefaults.standard.set(Array(agreed), forKey: Self.agreedKey)
+    }
+
+    /// Takes a message. It goes out now, or when the computer is in reach.
+    func send(_ text: String, photos: [Photo], scan: Scan? = nil, to agent: Agent, chat: String, part: Part?) {
+        let new = library?.parts.contains { $0.project.id == chat } != true
+        let part = part.flatMap { $0.project.folder ? $0.slug : nil }
+        let scans = scan.map { [$0] } ?? []
+        outbox.add(
+            Outgoing(chat: chat, text: text, photos: photos.map(\.id), scans: scans.isEmpty ? nil : scans.map(\.id), agent: agent.id, new: new, part: part),
+            photos: photos, scans: scans)
+        deliver()
+    }
+
+    /// The computer takes a scan of an object, and this phone can make one.
+    var scans: Bool { ops.contains("scan.begin") && ObjectScanScreen.possible }
+
+    /// Sends what is waiting, in the order it was written.
+    private func deliver() {
+        guard !delivering, reach == .connected else { return }
+        delivering = true
+        Task {
+            defer { delivering = false }
+            var tries = 0
+            while let connection, reach == .connected, let next = outbox.messages.first(where: \.unsent) {
+                do {
+                    for id in next.photos {
+                        guard let photo = outbox.photo(id) else { continue }
+                        try await connection.send(photo)
+                    }
+                    for id in next.scans ?? [] {
+                        guard let scan = outbox.scan(id) else { continue }
+                        try await connection.send(scan)
+                    }
+                    outbox.mark(next.id, .handing)
+                    _ = try await connection.ask("chat.send", SendArgs(next), as: Connection.Nothing.self)
+                    outbox.mark(next.id, .sent)
+                    tries = 0
+                } catch let refusal as Connection.Refusal {
+                    tries += 1
+                    switch refusal.code {
+                    // Nothing says when the engine is up, so this asks again.
+                    case "starting": try? await Task.sleep(for: .seconds(3))
+                    case _ where (refusal.code.hasPrefix("photo_") || refusal.code.hasPrefix("scan_")) && tries < 3: break
+                    default:
+                        tries = 0
+                        outbox.mark(next.id, .held(refusal.message))
+                        // Who answers may be what changed.
+                        if let answer = try? await hello(connection) { heard(answer) }
+                    }
+                } catch {
+                    // The connection went. The next one starts here again.
+                    return
+                }
+            }
+        }
+    }
+
+    private struct SendArgs: Encodable {
+        let chat, msg, text, agent: String
+        let photos: [String]
+        /// Left out when there is none, so a computer from before scans reads it as it always did.
+        let scans: [String]?
+        let new: Bool
+        let part: String?
+
+        init(_ message: Outgoing) {
+            (chat, msg, text, agent) = (message.chat, message.id, message.text, message.agent)
+            (photos, scans, new, part) = (message.photos, message.scans, message.new, message.part)
+        }
+    }
+
+    /// Finds out what became of everything sent before, for the conversations no screen
+    /// shows. A transcript can wait behind a build, so what is still to go does not.
+    private func reconcile() async {
+        deliver()
+        for chat in Set(outbox.messages.filter { $0.state == .sent }.map(\.chat)) where chat != conversation?.chat {
+            guard let connection else { return }
+            _ = try? await history(of: chat, after: 0, connection)
+        }
+    }
+
+    /// A turn that was stopped, or failed, leaves what waited behind it to whoever wrote it.
+    private func takeBack(_ now: ChatNow) {
+        for id in now.returned {
+            Task { await takeBack(id, from: now.chat, because: "Not sent, because the turn before it did not finish.") }
+        }
+    }
+
+    private struct UnsendArgs: Encodable { let chat, msg: String }
+    private struct Taken: Decodable { let taken: Bool }
+
+    private func takeBack(_ id: String, from chat: String, because why: String) async {
+        guard let connection, let answer: Taken = try? await connection.ask("chat.unsend", UnsendArgs(chat: chat, msg: id)), answer.taken else { return }
+        outbox.mark(id, .held(why))
+    }
+
+    /// Takes a message off the line, to change or to drop. Nil when it is already on its way.
+    func take(_ message: Outgoing) async -> Outgoing? {
+        if message.shared {
+            await takeBack(message.id, from: message.chat, because: "Not sent.")
+            guard case .held? = outbox.messages.first(where: { $0.id == message.id })?.state else { return nil }
+        }
+        return outbox.messages.first { $0.id == message.id }
+    }
+
+    /// Sends one that came back, as a new message, to whoever answers now.
+    func sendAgain(_ message: Outgoing, to agent: Agent) {
+        let photos = message.photos.compactMap(outbox.photo).map { Photo(saved: $0.data, id: .newID()) }
+        let scans = (message.scans ?? []).compactMap(outbox.scan).map { Scan(data: $0.data) }
+        outbox.remove(message.id)
+        outbox.add(
+            Outgoing(
+                chat: message.chat, text: message.text, photos: photos.map(\.id), scans: scans.isEmpty ? nil : scans.map(\.id),
+                agent: agent.id, new: message.new, part: message.part),
+            photos: photos, scans: scans)
+        deliver()
+    }
+
+    func stop(_ chat: String) {
+        Task { [connection] in _ = try? await connection?.ask("chat.stop", ChatArgs(chat: chat), as: Connection.Nothing.self) }
+    }
+
+    /// Asks the last message again, once what stopped it is put right.
+    func retry(_ chat: String) {
+        Task { [connection] in _ = try? await connection?.ask("chat.retry", ChatArgs(chat: chat), as: Connection.Nothing.self) }
+    }
+
+    private struct AnswerArgs: Encodable {
+        let chat: String
+        let question: Int
+        let option: String
+    }
+
+    func answer(_ question: ChatNow.Question, _ option: String, in chat: String) {
+        Task { [connection] in
+            _ = try? await connection?.ask("chat.answer", AnswerArgs(chat: chat, question: question.id, option: option), as: Connection.Nothing.self)
+        }
+    }
+
+    private struct SizeArgs: Encodable {
+        let chat, ask, msg, agent: String
+        let size, unit, how, part: String?
+        let skip: Bool
+    }
+    private struct SizeAnswer: Decodable { let say: String? }
+
+    /// Answers a card that asked for a size, or says it is not known, or skips it. The computer records it
+    /// at once. `id` names the answer, so sending it again after a lost reply is safe.
+    func answer(_ ask: ChatAsk, size: String?, unit: String, how: String?, skip: Bool, id: String, to agent: Agent, chat: String, part: Part?) async throws {
+        guard let connection else { throw Connection.Closed() }
+        let part = part.flatMap { $0.project.folder ? $0.slug : nil }
+        let args = SizeArgs(chat: chat, ask: ask.id, msg: id, agent: agent.id, size: size, unit: size == nil ? nil : unit, how: size == nil ? nil : how, part: part, skip: skip)
+        let answer: SizeAnswer
+        do {
+            answer = try await connection.ask("chat.size", args)
+        } catch let refusal as Connection.Refusal {
+            // Who answers may be what changed, or somebody answered first.
+            if let now = try? await hello(connection) { heard(now) }
+            readConversation()
+            throw refusal
+        }
+        // The last one sends them all, as words of this phone's like any other.
+        if let say = answer.say, !outbox.messages.contains(where: { $0.id == id }), conversation?.rows.contains(where: { $0.id == id }) != true {
+            outbox.add(Outgoing(id: id, chat: chat, text: say, photos: [], agent: agent.id, new: false, part: part, state: .sent), photos: [])
+        }
+        readConversation()
+    }
+
+    // MARK: Pairing
+
+    private struct PairArgs: Encodable {
+        let proof: String
+        let name: String
+    }
+
+    private struct PairAnswer: Decodable { let name: String }
+
+    enum PairingTrouble: LocalizedError {
+        case used, away, offline
+
+        var errorDescription: String? {
+            switch self {
+            case .used: "That code no longer works. Each one works once, for five minutes. Make a new one on your computer."
+            case .away: "Can't reach your computer. Check that nurb is open there and still showing the code."
+            case .offline: "There is no internet connection here."
+            }
+        }
+    }
+
+    /// Pairs with the computer that made this code, in place of any before it.
+    func pair(_ code: PairingCode) async throws {
+        begin()
+        guard online else { throw PairingTrouble.offline }
+        var computer = Computer(code: code)
+        let connection = Connection(computer: computer, relay: relay)
+        await connection.open()
+        let late = Task {
+            try await Task.sleep(for: .seconds(15))
+            await connection.close()
+        }
+        defer {
+            late.cancel()
+            Task { await connection.close() }
+        }
+        var paired = false
+        events: for await event in connection.events {
+            switch event {
+            case .ready:
+                let name = UIDevice.current.name
+                do {
+                    let answer: PairAnswer = try await connection.ask("pair", PairArgs(proof: code.proof, name: name))
+                    computer.name = answer.name
+                    paired = true
+                } catch is Connection.Refusal {
+                    throw PairingTrouble.used
+                } catch {
+                    throw PairingTrouble.away
+                }
+                break events
+            case .closed(.refused): throw PairingTrouble.used
+            case .closed, .away: throw PairingTrouble.away
+            case .changed, .chat: break
+            }
+        }
+        guard paired else { throw PairingTrouble.away }
+        // Connecting the same computer again keeps what was written for it.
+        await forget(outbox: self.computer?.room != computer.room)
+        try Keychain.write(computer)
+        self.computer = computer
+        appeared()
+    }
+
+    /// Tells the computer, when it is in reach, and forgets everything here.
+    func forget(outbox forgetting: Bool = true) async {
+        if reach == .connected, let connection {
+            _ = try? await connection.ask("unpair", as: Connection.Nothing.self)
+        }
+        disappeared()
+        Alerts.shared.leave()
+        Keychain.clear()
+        computer = nil
+        library = nil
+        lastConnected = nil
+        agent = nil
+        (ops, measures, alertable, alerting) = ([], [], false, false)
+        working = [:]
+        conversation = nil
+        if forgetting { outbox.clear() }
+        agreed = []
+        UserDefaults.standard.removeObject(forKey: Self.agreedKey)
+        UserDefaults.standard.removeObject(forKey: Self.agentKey)
+        seen = ("", 0)
+        UserDefaults.standard.removeObject(forKey: Self.lastConnectedKey)
+        try? FileManager.default.removeItem(at: Self.shared)
+        await saved.forget()
+    }
+
+    /// A pairing link that opened the app, or the share extension saying it left photos.
+    func open(_ url: URL) {
+        if url.scheme == "nurb" { return bringIn() }
+        guard let code = PairingCode(url.absoluteString) else { return }
+        asking = code
+    }
+
+    /// Takes what the share extension left. Without a computer they wait there, for after pairing.
+    private func bringIn() {
+        guard computer != nil else { return }
+        Task {
+            let pictures = await Task.detached { Inbox.take() }.value
+            bring(pictures)
+        }
+    }
+
+    /// Photos from outside the app, made ready the way the camera's are.
+    func bring(_ pictures: [Data]) {
+        guard !pictures.isEmpty else { return }
+        Task {
+            let photos = await Task.detached { pictures.compactMap { Photo($0) } }.value
+            brought += photos
+        }
+    }
+}

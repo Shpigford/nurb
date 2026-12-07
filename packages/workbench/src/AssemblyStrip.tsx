@@ -1,6 +1,6 @@
 import clsx from "clsx"
 import { useEffect, useRef, useState } from "react"
-import { useIsDark } from "@nurb/ui"
+import { Icon, useIsDark } from "@nurb/ui"
 import { absolute, type Part } from "./api"
 
 /** The assembly a part belongs to, then the parts it places: what the strip shows. */
@@ -12,6 +12,31 @@ export function assemblyOf(part: Part | null, parts: Part[]): Part[] {
   return [top, ...top.uses.flatMap((name) => parts.filter((p) => p.name === name))]
 }
 
+export type Branch = { part: Part; depth: number; parent: Part | null }
+
+/**
+ * Every part of a project as an outline: each top-level part, then the parts it
+ * places indented under it, all the way down. A part two assemblies place sits
+ * under the first, so each part appears once.
+ */
+export function partTree(parts: Part[]): Branch[] {
+  const byName = new Map(parts.map((p) => [p.name, p]))
+  const seen = new Set<string>()
+  const out: Branch[] = []
+  // A part goes under the top-level assembly the engine gave it to, so the outline
+  // agrees with the strip and the assembly's count when two assemblies place it.
+  const visit = (part: Part | undefined, depth: number, parent: Part | null, root: string) => {
+    if (!part || seen.has(part.name) || (parent && part.assembly !== root)) return
+    seen.add(part.name)
+    out.push({ part, depth, parent })
+    for (const name of part.uses ?? []) visit(byName.get(name), depth + 1, part, root)
+  }
+  for (const part of parts) if (!part.assembly) visit(part, 0, null, part.name)
+  // A part whose assembly the outline never reached (a use() loop) still shows.
+  for (const part of parts) visit(part, 0, null, part.name)
+  return out
+}
+
 const named = (part: Part) => part.title ?? part.name.charAt(0).toUpperCase() + part.name.slice(1).replace(/_/g, " ")
 
 // An assembly is the thing being made and its parts are what gets printed, so the
@@ -20,16 +45,20 @@ export default function AssemblyStrip({
   group,
   selected,
   onSelect,
+  onInstructions,
 }: {
   group: Part[]
   selected: Part | null
   onSelect: (name: string) => void
+  /** Draws and saves this assembly's printable instructions; the button waits on it. */
+  onInstructions?: (assembly: string) => Promise<void>
 }) {
   const dark = useIsDark()
   const row = useRef<HTMLDivElement | null>(null)
   // Which ends have more parts past them, so the edge fades instead of a scrollbar
   // drawing over the tiles.
   const [more, setMore] = useState({ left: false, right: false })
+  const [drawing, setDrawing] = useState(false)
   const measure = () => {
     const el = row.current
     if (!el) return
@@ -76,9 +105,11 @@ export default function AssemblyStrip({
     )
   }
   return (
+    // Centred by auto margins, not left-1/2: a box pinned at the middle may only
+    // grow into the right half, which hid the last parts once the strip grew.
     <nav
       aria-label={`Parts of ${named(top)}`}
-      className="panel absolute top-4 left-1/2 z-10 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-stretch gap-1 rounded-[6px] p-1"
+      className="panel absolute inset-x-0 top-4 z-10 mx-auto flex w-fit max-w-[calc(100%-2rem)] items-stretch gap-1 rounded-[6px] p-1"
     >
       {/* The assembly stays put; only its parts scroll when they do not fit. */}
       {tile(top, `Assembly · ${pieces.length} ${pieces.length === 1 ? "part" : "parts"}`)}
@@ -97,6 +128,32 @@ export default function AssemblyStrip({
       >
         {pieces.map((part) => tile(part))}
       </div>
+      {/* Instructions are about the whole set, so they sit on the strip that names it. */}
+      {onInstructions ? (
+        <>
+          <span aria-hidden="true" className="my-1 w-px shrink-0 bg-line" />
+          <button
+            type="button"
+            title="Download step-by-step assembly instructions as a PDF"
+            disabled={drawing}
+            aria-busy={drawing}
+            onClick={() => {
+              setDrawing(true)
+              // A failure is reported by the caller; the button only has to come back.
+              onInstructions(top.name)
+                .catch(() => {})
+                .finally(() => setDrawing(false))
+            }}
+            className="flex shrink-0 items-center gap-2 rounded-[4px] px-2.5 text-left text-ink-soft transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:cursor-progress disabled:hover:bg-transparent"
+          >
+            <Icon name={drawing ? "loader" : "file"} className={drawing ? "text-accent motion-safe:animate-spin" : undefined} />
+            <span className="flex flex-col">
+              <span className="text-[13px] leading-4 font-medium">Instructions</span>
+              <span className="mono-caption text-muted">{drawing ? "Drawing pages..." : "Step-by-step PDF"}</span>
+            </span>
+          </button>
+        </>
+      ) : null}
     </nav>
   )
 }

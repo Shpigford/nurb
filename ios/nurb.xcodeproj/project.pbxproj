@@ -1,0 +1,415 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		4E5552420000000000000001 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4E5552420000000000000002;
+			proxyType = 1;
+			remoteGlobalIDString = 4E5552420000000000000003;
+			remoteInfo = nurb;
+		};
+		4E555242000000000000002C = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4E5552420000000000000002;
+			proxyType = 1;
+			remoteGlobalIDString = 4E5552420000000000000023;
+			remoteInfo = Share;
+		};
+		4E5552420000000000000020 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Share.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		4E5552420000000000000021 = {isa = PBXFileSystemSynchronizedRootGroup; path = Share; sourceTree = "<group>"; };
+		4E5552420000000000000022 = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>"; };
+		4E555242000000000000002B = {isa = PBXBuildFile; fileRef = 4E5552420000000000000020; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		4E5552420000000000000004 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = nurb.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4E5552420000000000000005 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = nurbTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		4E5552420000000000000006 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Debug.xcconfig; path = Configs/Debug.xcconfig; sourceTree = SOURCE_ROOT; };
+		4E5552420000000000000007 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Configs/Release.xcconfig; sourceTree = SOURCE_ROOT; };
+		4E5552420000000000000008 = {isa = PBXFileSystemSynchronizedRootGroup; path = nurb; sourceTree = "<group>"; };
+		4E5552420000000000000009 = {isa = PBXFileSystemSynchronizedRootGroup; path = nurbTests; sourceTree = "<group>"; };
+		4E555242000000000000000A = {
+			isa = PBXGroup;
+			children = (
+				4E5552420000000000000008,
+				4E5552420000000000000009,
+				4E5552420000000000000021,
+				4E5552420000000000000022,
+				4E555242000000000000000B,
+				4E555242000000000000000C,
+			);
+			sourceTree = "<group>";
+		};
+		4E555242000000000000000B = {
+			isa = PBXGroup;
+			children = (
+				4E5552420000000000000006,
+				4E5552420000000000000007,
+			);
+			name = Configs;
+			sourceTree = "<group>";
+		};
+		4E555242000000000000000C = {
+			isa = PBXGroup;
+			children = (
+				4E5552420000000000000004,
+				4E5552420000000000000005,
+				4E5552420000000000000020,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		4E5552420000000000000003 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4E555242000000000000000D;
+			buildPhases = (
+				4E555242000000000000000E,
+				4E555242000000000000000F,
+				4E5552420000000000000010,
+				4E5552420000000000000011,
+				4E555242000000000000002A,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				4E555242000000000000002D,
+			);
+			fileSystemSynchronizedGroups = (
+				4E5552420000000000000008,
+				4E5552420000000000000022,
+			);
+			name = nurb;
+			productName = nurb;
+			productReference = 4E5552420000000000000004;
+			productType = "com.apple.product-type.application";
+		};
+		4E5552420000000000000012 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4E5552420000000000000013;
+			buildPhases = (
+				4E5552420000000000000014,
+				4E5552420000000000000015,
+				4E5552420000000000000016,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				4E5552420000000000000017,
+			);
+			fileSystemSynchronizedGroups = (
+				4E5552420000000000000009,
+			);
+			name = nurbTests;
+			productName = nurbTests;
+			productReference = 4E5552420000000000000005;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		4E5552420000000000000023 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4E5552420000000000000024;
+			buildPhases = (
+				4E5552420000000000000027,
+				4E5552420000000000000028,
+				4E5552420000000000000029,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				4E5552420000000000000021,
+				4E5552420000000000000022,
+			);
+			name = Share;
+			productName = Share;
+			productReference = 4E5552420000000000000020;
+			productType = "com.apple.product-type.app-extension";
+		};
+		4E5552420000000000000027 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E5552420000000000000028 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E5552420000000000000029 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E555242000000000000002A = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				4E555242000000000000002B,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E555242000000000000002D = {
+			isa = PBXTargetDependency;
+			target = 4E5552420000000000000023;
+			targetProxy = 4E555242000000000000002C;
+		};
+		4E5552420000000000000002 = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					4E5552420000000000000012 = {
+						TestTargetID = 4E5552420000000000000003;
+					};
+				};
+			};
+			buildConfigurationList = 4E5552420000000000000018;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 4E555242000000000000000A;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 4E555242000000000000000C;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				4E5552420000000000000003,
+				4E5552420000000000000012,
+				4E5552420000000000000023,
+			);
+		};
+		4E5552420000000000000011 = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			name = "Add fonts";
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/bin/fonts\"\n";
+		};
+		4E5552420000000000000017 = {
+			isa = PBXTargetDependency;
+			target = 4E5552420000000000000003;
+			targetProxy = 4E5552420000000000000001;
+		};
+		4E555242000000000000000E = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E555242000000000000000F = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E5552420000000000000010 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E5552420000000000000014 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E5552420000000000000015 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E5552420000000000000016 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4E5552420000000000000019 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4E5552420000000000000006;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				COPY_PHASE_STRIP = NO;
+			};
+			name = Debug;
+		};
+		4E555242000000000000001A /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4E5552420000000000000007;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				COPY_PHASE_STRIP = NO;
+			};
+			name = Release;
+		};
+		4E555242000000000000001B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = nurb;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
+				INFOPLIST_KEY_NSCameraUsageDescription = "nurb uses the camera to read the code on your computer's screen, for the photos you take for a part, and to scan the object a part is made for.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				"INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone" = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				"INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad" = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NURB_BUNDLE_ID)";
+				PRODUCT_NAME = nurb;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+			};
+			name = Debug;
+		};
+		4E555242000000000000001C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = nurb;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
+				INFOPLIST_KEY_NSCameraUsageDescription = "nurb uses the camera to read the code on your computer's screen, for the photos you take for a part, and to scan the object a part is made for.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				"INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone" = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				"INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad" = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NURB_BUNDLE_ID)";
+				PRODUCT_NAME = nurb;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+			};
+			name = Release;
+		};
+		4E555242000000000000001D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "";
+				CODE_SIGN_ENTITLEMENTS = "";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NURB_BUNDLE_ID).tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/nurb.app/nurb";
+			};
+			name = Debug;
+		};
+		4E555242000000000000001E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "";
+				CODE_SIGN_ENTITLEMENTS = "";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NURB_BUNDLE_ID).tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/nurb.app/nurb";
+			};
+			name = Release;
+		};
+		4E5552420000000000000025 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "";
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = Configs/Share.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Configs/Share-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = nurb;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NURB_BUNDLE_ID).share";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+			};
+			name = Debug;
+		};
+		4E5552420000000000000026 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Configs/Share.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Configs/Share-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = nurb;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(NURB_BUNDLE_ID).share";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+			};
+			name = Release;
+		};
+		4E5552420000000000000024 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4E5552420000000000000025,
+				4E5552420000000000000026,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4E5552420000000000000018 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4E5552420000000000000019,
+				4E555242000000000000001A,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4E555242000000000000000D = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4E555242000000000000001B,
+				4E555242000000000000001C,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4E5552420000000000000013 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4E555242000000000000001D,
+				4E555242000000000000001E,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+	};
+	rootObject = 4E5552420000000000000002;
+}

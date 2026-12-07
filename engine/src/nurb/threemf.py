@@ -9,7 +9,9 @@ the root model through the production extension's `path`, so a component's objec
 looked up in whichever file it names.
 
 Colours, materials, slice settings and thumbnails are all ignored. What comes back is
-the shape, in millimetres, one mesh per build item.
+the shape, in millimetres, one mesh per build item. Slicer modifiers, negative parts and
+support blockers are components too, told apart only by the subtype in the slicer's
+settings, so they are left out: they are not material.
 """
 
 import pathlib
@@ -71,6 +73,7 @@ class _Reader:
     def __init__(self, archive):
         self.archive = archive
         self.files = {}
+        self.subtypes = self.part_subtypes()
 
     def root(self):
         """The model the package's relationships name, which is nearly always ROOT."""
@@ -114,6 +117,14 @@ class _Reader:
                     break
         return names
 
+    def part_subtypes(self):
+        """Bambu and Orca's subtype for each part, keyed (root object id, component objectid)."""
+        try:
+            settings = ET.fromstring(self.archive.read("Metadata/model_settings.config"))
+        except (KeyError, ET.ParseError):
+            return {}
+        return {(o.get("id"), p.get("id")): p.get("subtype") for o in settings.iter("object") for p in o.iter("part")}
+
     def triangles(self, file, object_id, transform, depth):
         """(vertices, faces) pairs for one object, with every transform above it applied."""
         if depth > DEPTH:
@@ -137,9 +148,15 @@ class _Reader:
             # The unit is the file's own, so it scales the mesh before any transform:
             # a transform's translation is in the units of the file that holds it.
             verts = verts * scale
+            if np.linalg.det(transform[:3]) < 0:
+                # A mirror turns the triangles inside out, so their winding flips back.
+                faces = faces[:, ::-1]
             return [(verts @ transform[:3] + transform[3], faces)]
         out = []
         for component in _children(obj, "components", "component"):
+            # The settings name the parts of the objects the build places, so only there.
+            if depth == 0 and self.subtypes.get((object_id, component.get("objectid")), "normal_part") != "normal_part":
+                continue
             child = _transform(component.get("transform"))
             # A component's translation is in its parent's file units.
             child[3] *= scale

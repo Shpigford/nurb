@@ -4,7 +4,7 @@ import Icon from "../Icon"
 import Floating from "../layout/Floating"
 import { rev } from "../format"
 
-export type ExportFormat = "3mf" | "stl" | "step"
+export type ExportFormat = "3mf" | "stl" | "step" | "gif"
 
 /** What the slicer said about the last export, once it has answered. */
 export interface ExportStatus {
@@ -256,6 +256,25 @@ export default function ExportMenu({ partId, export: runExport, status, revision
                 <span className="text-xs leading-4 text-ink-soft">Saves a 3MF and opens it there.</span>
               </button>
             ) : null}
+            {/* A picture to post rather than a file to print, so it never becomes the button's default. */}
+            <button
+              type="button"
+              role="menuitem"
+              disabled={preparing !== null}
+              onClick={() => void download("gif")}
+              className="mt-1 flex w-full flex-col gap-0.5 border-t border-line-soft px-3 pt-2.5 pb-2 text-left transition-colors hover:bg-raised focus-visible:bg-raised focus-visible:outline-none disabled:opacity-60 disabled:hover:bg-transparent"
+            >
+              <span className="flex w-full items-center">
+                <span className="mono-value uppercase text-ink">Turntable GIF</span>
+                {preparing === "gif" ? (
+                  <span className="mono-caption ml-auto flex items-center gap-1.5 text-muted">
+                    <span className="size-1.5 rounded-full bg-accent" />
+                    preparing
+                  </span>
+                ) : null}
+              </span>
+              <span className="text-xs leading-4 text-ink-soft">The part turning on a loop, to post with your print.</span>
+            </button>
           </div>
 
 

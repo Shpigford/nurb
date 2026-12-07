@@ -67,6 +67,44 @@ def slab():
     }
 
 
+def test_fit_tests_stay_behind_and_a_confirmed_clearance_arrives_as_a_guess(library):
+    from nurb import fit_tests
+
+    conn, project = library
+    confirmed = "snug, fit table, started at 0.2 on bambu_x1c in petg" + fit_tests.PROVENANCE
+    db.set_measurement(conn, project, "slot_fit", 0.4, confirmed)
+    db.create_part(conn, project, "slab", 'from nurb import *\n@part\ndef slab():\n    return Box(10 + measured("slot_fit"), 10, 2)\n')
+    db.create_part(conn, project, "slab_fit_test", 'from nurb import *\n@part\ndef slab_fit_test():\n    return Box(10 + measured("slot_fit"), 10, 1)\n')
+    db.create_part(conn, project, "tray", 'from nurb import *\n@assembly\ndef tray():\n    return [use("slab"), use("slab_fit_test")]\n')
+
+    row, run = build(conn, project, "slab_fit_test")
+    with pytest.raises(ValueError, match="can't be shared"):
+        share.bundle(conn, row, run, {})
+
+    row, run = build(conn, project, "tray")
+    with pytest.raises(ValueError, match="places slab_fit_test"):
+        share.bundle(conn, row, run, {})
+
+    row, run = build(conn, project, "slab")
+    shared = share.bundle(conn, row, run, {})
+    assert shared["measurements"] == [
+        {"name": "slot_fit", "value": 0.4, "unit": "mm", "how": "snug, fit table", "provisional": True}
+    ]
+
+    # A link from before this still opens without the sharer's fit test in it.
+    old = {**share.bundle(conn, *build(conn, project, "slab"), {})}
+    old["measurements"] = [{"name": "slot_fit", "value": 0.4, "unit": "mm", "how": confirmed, "provisional": False}]
+    opened, _ = share.land(conn, old)
+    [m] = db.measurements_of(conn, opened)
+    assert (m["how"], m["provisional"]) == ("snug, fit table", 1)
+    # And one whose fit test named its nozzle.
+    old["measurements"][0]["how"] = confirmed.replace(" in petg", " in petg with a 0.6mm nozzle")
+    opened, _ = share.land(conn, old)
+    assert db.measurements_of(conn, opened)[0]["how"] == "snug, fit table"
+    with pytest.raises(share.ShareError, match="can't be shared"):
+        share.land(conn, {**old, "name": "slab_fit_test"})
+
+
 def client_for(conn):
     lock = threading.Lock()
     server = mcp_server.make_server(conn, "http://localhost", lock=lock)
@@ -98,6 +136,26 @@ def test_bad_supporting_files_leave_no_partial_copy(library, files):
     with pytest.raises(share.ShareError):
         share.land(conn, {"format": 1, "name": "slab", "source": "", "files": files})
     assert conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == before
+
+
+@pytest.mark.parametrize("path", ["printer.toml", "measurements.toml", "helper.py", "parts/other.py", "parts/slab.md"])
+def test_a_shared_link_cannot_plant_a_file_the_store_models(library, path):
+    # import_folder keeps these in the project row and the parts, never as files, so a
+    # link carrying one was made by hand: a planted printer.toml would drive every check
+    # while the panel shows no printer.
+    conn, _ = library
+    with pytest.raises(share.ShareError):
+        share.land(conn, {"format": 1, "name": "slab", "source": "", "files": [{"path": path, "content": "eA=="}]})
+
+
+def test_nothing_from_a_link_comes_out_executable(library, tmp_path):
+    import os
+    from nurb import folder
+    conn, _ = library
+    script = {"path": "open me.command", "content": "IyEvYmluL3NoCg==", "executable": True}
+    project, _ = share.land(conn, {"format": 1, "name": "slab", "source": "", "files": [script]})
+    folder.checkout(conn, project, tmp_path / "exported")
+    assert not os.access(tmp_path / "exported" / "open me.command", os.X_OK)
 
 
 @pytest.mark.parametrize("whole_project", [False, True])
@@ -172,3 +230,30 @@ def test_all_shared_files_use_the_snapshot_even_when_source_changes(library, mon
     copied, _ = share.land(conn, json.loads(captured["part.json"]))
     _, run = build(conn, copied, "slab")
     assert json.loads(run["stats"])["bbox"][0] == pytest.approx(10)
+
+
+def test_sharing_one_part_leaves_out_a_siblings_mesh_and_unrelated_files(home):
+    conn = db.connect()
+    folder = db.create_project(conn, "Desk", folder=True)
+    db.create_part(conn, folder, "lid", "from nurb import *\n\n@part\ndef lid(w=10.0):\n    return Box(w, w, w)\n")
+    db.create_part(conn, folder, "holster",
+                   'from nurb import *\n\n@part\ndef holster():\n    return load_mesh("meshes/paid_model.stl")\n')
+    db.add_project_file(conn, folder, "meshes/paid_model.stl", b"x" * 1000)
+    db.add_project_file(conn, folder, "notes/private.txt", b"not for the public")
+    lid = next(r for r in db.parts_of(conn, folder) if r["name"] == "lid")
+    bundle = share.bundle(conn, lid, {"params": "[]", "findings": "[]", "stats": "{}"}, {})
+    assert [f["path"] for f in bundle["files"]] == []
+
+
+def test_a_mesh_read_by_the_part_or_a_module_still_travels(home):
+    conn = db.connect()
+    folder = db.create_project(conn, "Desk", folder=True)
+    db.create_part(conn, folder, "holster",
+                   'from nurb import *\n\n@part\ndef holster():\n    return load_mesh("meshes/own.stl")\n')
+    db.create_part(conn, folder, "shapes", 'SHELL = "meshes/shell.stl"\n', kind="module")
+    for name in ("own", "shell", "other"):
+        db.add_project_file(conn, folder, f"meshes/{name}.stl", b"x")
+    db.add_project_file(conn, folder, "helpers/__init__.py", b"DEPTH = 12.0\n")
+    holster = next(r for r in db.parts_of(conn, folder) if r["name"] == "holster")
+    bundle = share.bundle(conn, holster, {"params": "[]", "findings": "[]", "stats": "{}"}, {})
+    assert sorted(f["path"] for f in bundle["files"]) == ["helpers/__init__.py", "meshes/own.stl", "meshes/shell.stl"]

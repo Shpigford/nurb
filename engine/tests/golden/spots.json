@@ -1,0 +1,12 @@
+[
+  {"from":[80,-90,70],"to":[0,0,8],"spot":"This spot on the part: 5.2, -5.8, 12 mm, on a face pointing up."},
+  {"from":[80,-90,70],"to":[-12,4,3],"spot":"This spot on the part: 0.4, -8.6, 12 mm, on a face pointing up."},
+  {"from":[80,-90,70],"to":[17,-8,2],"spot":"This spot on the part: 18.5, -10, 3.7 mm, on a side face pointing -Y."},
+  {"from":[80,-90,70],"to":[10,0,15],"spot":"This spot on the part: 11.3, -1.6, 16 mm, on a face pointing up."},
+  {"from":[80,-90,70],"to":[-19,9,1],"spot":"This spot on the part: -3.2, -6.8, 12 mm, on a face pointing up."},
+  {"from":[-60,80,50],"to":[6,2,10],"spot":"This spot on the part: 2.7, 5.9, 12 mm, on a face pointing up."},
+  {"from":[-70,-70,-40],"to":[0,0,2],"spot":"This spot on the part: 6.7, 6.7, 6 mm, on a face pointing down."},
+  {"from":[3,-100,4],"to":[3,0,4],"spot":null},
+  {"from":[100,3,5],"to":[0,3,5],"spot":"This spot on the part: 20, 3, 5 mm, on a side face pointing +X."},
+  {"from":[80,-90,70],"to":[300,300,300],"spot":null}
+]

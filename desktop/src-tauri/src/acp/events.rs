@@ -3,9 +3,24 @@ use agent_client_protocol::schema::v1::{
 };
 use agent_client_protocol::schema::MaybeUndefined;
 use serde::Serialize;
-use tauri::ipc::Channel;
 
-/// What the webview receives. Mirrors ChatEvent in src/Chat.tsx.
+/// Where a session's events go. The turn runner listens (turns.rs), and every
+/// screen that shows the conversation reads it from there.
+#[derive(Clone)]
+pub(crate) struct Sink(std::sync::Arc<dyn Fn(ChatEvent) + Send + Sync>);
+
+impl Sink {
+    pub(crate) fn new(hear: impl Fn(ChatEvent) + Send + Sync + 'static) -> Self {
+        Self(std::sync::Arc::new(hear))
+    }
+
+    pub(crate) fn send(&self, event: ChatEvent) {
+        mirror(&event);
+        (self.0)(event);
+    }
+}
+
+/// What a screen receives. Mirrors ChatEvent in src/chatItems.ts.
 #[derive(Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(crate) enum ChatEvent {
@@ -117,7 +132,7 @@ pub(crate) struct PermissionChoice {
 /// replayed transcripts hide it because it is framing, not user text.
 const CONTEXT_PREFIX: &str = "Context: nurb project \"";
 
-pub(super) fn forward(channel: &Channel<ChatEvent>, update: SessionUpdate, replaying: bool) {
+pub(super) fn forward(sink: &Sink, update: SessionUpdate, replaying: bool) {
     let event = match update {
         // Live turns render the composer text locally; only a session/load
         // replay carries user chunks worth forwarding. The app's own context
@@ -193,16 +208,13 @@ pub(super) fn forward(channel: &Channel<ChatEvent>, update: SessionUpdate, repla
         _ => None,
     };
     if let Some(event) = event {
-        mirror(&event);
-        let _ = channel.send(event);
+        sink.send(event);
     }
 }
 
 /// Dev diagnostics: the webview's console is unreachable without an
-/// interactive Safari, so every chat event mirrors to stderr. Call sites that
-/// send on the channel directly (permissions, notes, session errors) must
-/// mirror too, or log-driven debugging goes blind exactly when it matters.
-pub(crate) fn mirror(event: &ChatEvent) {
+/// interactive Safari, so every chat event mirrors to stderr.
+fn mirror(event: &ChatEvent) {
     #[cfg(debug_assertions)]
     {
         use std::io::Write;

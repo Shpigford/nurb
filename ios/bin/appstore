@@ -1,0 +1,324 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# dependencies = ["pyjwt[crypto]"]
+# ///
+"""The app's page in App Store Connect, from the files in ios/AppStore.
+
+    ios/bin/appstore status    the version there, its build, and what is still missing
+    ios/bin/appstore push      makes the version if it is not there, writes the listing and the
+                               pictures, and attaches the newest build
+    ios/bin/appstore submit --auto | --hold [--build N]
+                               waits for the build, pushes, and sends the version to App Review.
+                               --auto puts it on sale when Apple approves it, --hold waits for a
+                               person to release it. --build names the build ios/bin/testflight sent
+    ios/bin/appstore beta      gives the newest build to people who join through the TestFlight
+                               link, after Apple's beta review, which this asks for
+
+The version comes from ios/Configs/Base.xcconfig. `submit` is the one command here that people
+outside the team end up seeing, so the /release-ios skill runs it only after a person said yes.
+Uses the same App Store Connect key as desktop/scripts/release.sh, from desktop/.env.
+"""
+import hashlib, json, os, pathlib, re, sys, time, tomllib, urllib.error, urllib.request
+
+import jwt
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+STORE = ROOT / "ios/AppStore"
+LOCALE = "en-US"
+PICTURES = {"APP_IPHONE_67": "iphone", "APP_IPAD_PRO_3GEN_129": "ipad"}
+EDITABLE = ("PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY")
+CONTACT = ("contactFirstName", "contactLastName", "contactPhone", "contactEmail")
+MOST = {"subtitle": 30, "keywords": 100, "promotional_text": 170, "description": 4000, "review_notes": 4000, "whats_new": 4000}
+
+
+def settings():
+    found = dict(re.findall(r'^(\w+)="?([^"\n]*)"?$', (ROOT / "desktop/.env").read_text(), re.M)) if (ROOT / "desktop/.env").exists() else {}
+    missing = [name for name in ("APPLE_API_KEY", "APPLE_API_ISSUER", "APPLE_API_KEY_PATH") if not found.get(name)]
+    if missing:
+        sys.exit(f"desktop/.env has no {', '.join(missing)}. See desktop/.env.example.")
+    return found
+
+
+ENV = settings()
+KEY = pathlib.Path(ENV["APPLE_API_KEY_PATH"]).expanduser().read_text()
+
+
+def ask(method, path, data=None):
+    now = int(time.time())
+    token = jwt.encode({"iss": ENV["APPLE_API_ISSUER"], "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"}, KEY, "ES256", {"kid": ENV["APPLE_API_KEY"]})
+    request = urllib.request.Request(
+        "https://api.appstoreconnect.apple.com" + path, json.dumps({"data": data}).encode() if data else None,
+        {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, method=method)
+    try:
+        return json.loads(urllib.request.urlopen(request, timeout=60).read() or b"{}").get("data")
+    except urllib.error.HTTPError as error:
+        said = json.loads(error.read() or b"{}").get("errors", [])
+        sys.exit(f"{method} {path}: " + ("; ".join(e.get("detail", e.get("title", "")) for e in said) or str(error)))
+
+
+def patch(thing, **attributes):
+    return ask("PATCH", f"/v1/{thing['type']}/{thing['id']}", {"type": thing["type"], "id": thing["id"], "attributes": attributes})
+
+
+def to(kind, id):
+    return {"data": {"type": kind, "id": id}}
+
+
+def ours(things):
+    return next(thing for thing in things if thing["attributes"]["locale"] == LOCALE)
+
+
+def state(version):
+    return version["attributes"]["appVersionState"]
+
+
+def look(make=False):
+    """The app, this version or the one that can become it, its words, and the app's own words."""
+    app = ask("GET", "/v1/apps?filter[bundleId]=app.nurb.ios")[0]
+    versions = ask("GET", f"/v1/apps/{app['id']}/appStoreVersions?filter[platform]=IOS&limit=50")
+    version = next((v for v in versions if v["attributes"]["versionString"] == wanted()), None) or next((v for v in versions if state(v) in EDITABLE), None)
+    if not version and not make:
+        sys.exit(f"Version {wanted()} is not in App Store Connect yet. push and submit make it.")
+    if not version:
+        version = ask("POST", "/v1/appStoreVersions", {
+            "type": "appStoreVersions", "attributes": {"platform": "IOS", "versionString": wanted()},
+            "relationships": {"app": to("apps", app["id"])}})
+        versions.append(version)
+        print(f"Made version {wanted()}")
+    infos = ask("GET", f"/v1/apps/{app['id']}/appInfos")
+    info = next((i for i in infos if i["attributes"]["state"] != "READY_FOR_DISTRIBUTION"), infos[0])
+    words = ours(ask("GET", f"/v1/appStoreVersions/{version['id']}/appStoreVersionLocalizations"))
+    return app, versions, version, info, words
+
+
+def wanted():
+    return re.search(r"^MARKETING_VERSION = (\S+)", (ROOT / "ios/Configs/Base.xcconfig").read_text(), re.M)[1]
+
+
+def builds(app, more=""):
+    one = f"&filter[version]={BUILD}" if BUILD else ""
+    return ask("GET", f"/v1/builds?filter[app]={app['id']}&filter[preReleaseVersion.version]={wanted()}{one}{more}&sort=-uploadedDate&limit=1")
+
+
+def newest(app):
+    return next(iter(builds(app, "&filter[processingState]=VALID")), None)
+
+
+def reviewer(version, versions):
+    """Who App Review can call. A new version starts without them, so they come from the last one."""
+    detail = ask("GET", f"/v1/appStoreVersions/{version['id']}/appStoreReviewDetail")
+    if detail and all(detail["attributes"][name] for name in CONTACT):
+        return detail
+    for other in versions:
+        old = other is not version and ask("GET", f"/v1/appStoreVersions/{other['id']}/appStoreReviewDetail")
+        if old and all(old["attributes"][name] for name in CONTACT):
+            contact = {name: old["attributes"][name] for name in CONTACT}
+            if detail:
+                return patch(detail, **contact)
+            return ask("POST", "/v1/appStoreReviewDetails", {"type": "appStoreReviewDetails", "attributes": contact, "relationships": {"appStoreVersion": to("appStoreVersions", version["id"])}})
+    return detail
+
+
+def pictures(words, kind, folder):
+    """Replaces the set only when it differs, because Apple takes a while over each one."""
+    files = sorted((STORE / folder).glob("*.jpg"))
+    sets = ask("GET", f"/v1/appStoreVersionLocalizations/{words['id']}/appScreenshotSets")
+    there = next((s for s in sets if s["attributes"]["screenshotDisplayType"] == kind), None)
+    there = there or ask("POST", "/v1/appScreenshotSets", {
+        "type": "appScreenshotSets", "attributes": {"screenshotDisplayType": kind},
+        "relationships": {"appStoreVersionLocalization": to("appStoreVersionLocalizations", words["id"])}})
+    old = ask("GET", f"/v1/appScreenshotSets/{there['id']}/appScreenshots")
+    sums = [hashlib.md5(file.read_bytes()).hexdigest() for file in files]
+    if [shot["attributes"]["sourceFileChecksum"] for shot in old] == sums:
+        return print(f"  {folder}: the {len(files)} pictures are there already")
+    for shot in old:
+        ask("DELETE", f"/v1/appScreenshots/{shot['id']}")
+    for file, checksum in zip(files, sums):
+        data = file.read_bytes()
+        shot = ask("POST", "/v1/appScreenshots", {
+            "type": "appScreenshots", "attributes": {"fileName": file.name, "fileSize": len(data)},
+            "relationships": {"appScreenshotSet": to("appScreenshotSets", there["id"])}})
+        for part in shot["attributes"]["uploadOperations"]:
+            piece = data[part["offset"] : part["offset"] + part["length"]]
+            urllib.request.urlopen(urllib.request.Request(part["url"], piece, {h["name"]: h["value"] for h in part["requestHeaders"]}, method=part["method"]), timeout=120)
+        patch(shot, uploaded=True, sourceFileChecksum=checksum)
+    print(f"  {folder}: {len(files)} pictures")
+
+
+def push():
+    listing = tomllib.loads((STORE / "listing.toml").read_text())
+    for name, most in MOST.items():
+        if len(listing[name].strip()) > most:
+            sys.exit(f"listing.toml: {name} has {len(listing[name].strip())} characters and Apple takes {most}.")
+    app, versions, version, info, words = look(make=True)
+    print(f"nurb {wanted()}, {state(version).lower().replace('_', ' ')}")
+    if state(version) not in EDITABLE:
+        sys.exit("  That takes no changes now.")
+    if version["attributes"]["versionString"] != wanted():
+        patch(version, versionString=wanted())
+    first = len(versions) == 1
+    said = {} if first else {"whatsNew": listing["whats_new"].strip()}
+    patch(words, description=listing["description"].strip(), keywords=listing["keywords"], promotionalText=listing["promotional_text"],
+          supportUrl=listing["support_url"], marketingUrl=listing["marketing_url"], **said)
+    patch(ours(ask("GET", f"/v1/appInfos/{info['id']}/appInfoLocalizations")), subtitle=listing["subtitle"], privacyPolicyUrl=listing["privacy_url"])
+    one, two = listing["categories"]
+    ask("PATCH", f"/v1/appInfos/{info['id']}", {"type": "appInfos", "id": info["id"], "relationships": {"primaryCategory": to("appCategories", one), "secondaryCategory": to("appCategories", two)}})
+    patch(ask("GET", f"/v1/appInfos/{info['id']}/ageRatingDeclaration"), **listing["age_rating"])
+    # Nothing of anyone else's is shown in the app.
+    patch(app, contentRightsDeclaration="DOES_NOT_USE_THIRD_PARTY_CONTENT")
+    review = {"notes": listing["review_notes"].strip(), "demoAccountRequired": False}
+    detail = reviewer(version, versions)
+    if detail and detail["attributes"]["contactPhone"]:
+        patch(detail, **review)
+    elif detail:
+        # Apple takes no change to these without somebody to call, and no version has one yet.
+        if detail["attributes"]["notes"] != review["notes"]:
+            print("  The review notes changed here and not there. Fill in the App Review contact, then push again.")
+    else:
+        ask("POST", "/v1/appStoreReviewDetails", {"type": "appStoreReviewDetails", "attributes": review, "relationships": {"appStoreVersion": to("appStoreVersions", version["id"])}})
+    print("  words, categories and age rating")
+    for kind, folder in PICTURES.items():
+        pictures(words, kind, folder)
+    if build := newest(app):
+        ask("PATCH", f"/v1/appStoreVersions/{version['id']}/relationships/build", {"type": "builds", "id": build["id"]})
+        print(f"  build {build['attributes']['version']}")
+    print()
+    status()
+
+
+def status():
+    app, _, version, info, words = look()
+    build = ask("GET", f"/v1/appStoreVersions/{version['id']}/build")
+    print(f"Version {version['attributes']['versionString']}, {state(version).lower().replace('_', ' ')}, with build {build['attributes']['version'] if build else 'none'}")
+    missing = lacking(version, words, build)
+    print("\n".join(f"  missing: {what}" for what in missing) or "  Everything this can see is there.")
+    print("  It cannot see the privacy answers, the price and the countries. The /release-ios skill has them.")
+    print(f"  https://appstoreconnect.apple.com/apps/{app['id']}/distribution")
+
+
+def lacking(version, words, build):
+    missing = []
+    if version["attributes"]["versionString"] != wanted():
+        missing.append(f"the version here is {wanted()}: push")
+    if not build:
+        missing.append("a build: ios/bin/testflight, ten minutes, then push")
+    if not words["attributes"]["description"]:
+        missing.append("the listing: push")
+    sets = ask("GET", f"/v1/appStoreVersionLocalizations/{words['id']}/appScreenshotSets")
+    for kind, folder in PICTURES.items():
+        there = next((s for s in sets if s["attributes"]["screenshotDisplayType"] == kind), None)
+        shots = ask("GET", f"/v1/appScreenshotSets/{there['id']}/appScreenshots") if there else []
+        states = [(shot["attributes"]["assetDeliveryState"] or {}).get("state") for shot in shots]
+        if not states or set(states) != {"COMPLETE"}:
+            missing.append(f"{folder} pictures: {', '.join(map(str, states)) or 'none'}")
+    detail = ask("GET", f"/v1/appStoreVersions/{version['id']}/appStoreReviewDetail")
+    if not detail or not all(detail["attributes"][name] for name in CONTACT):
+        missing.append("who App Review can call, by hand")
+    return missing
+
+
+def submit(release):
+    app, _, version, _, _ = look(make=True)
+    # Once it is ready for review Apple takes no more changes, and all that is left is sending it.
+    if state(version) != "READY_FOR_REVIEW":
+        for _ in range(90):
+            build = next(iter(builds(app)), None)
+            how = build["attributes"]["processingState"] if build else "NOT_THERE_YET"
+            if how in ("VALID", "FAILED", "INVALID"):
+                break
+            print(f"Waiting for Apple to process the build ({how.lower().replace('_', ' ')})", flush=True)
+            time.sleep(30)
+        if how != "VALID":
+            sys.exit(f"The build is {how.lower().replace('_', ' ')}. Nothing was sent to review.")
+        push()
+        _, _, version, _, _ = look()
+        patch(version, releaseType=release)
+        # New pictures take Apple a few minutes.
+        for _ in range(20):
+            missing = lacking(version, look()[4], ask("GET", f"/v1/appStoreVersions/{version['id']}/build"))
+            if not any("pictures" in what for what in missing):
+                break
+            time.sleep(30)
+        if missing:
+            sys.exit("Nothing was sent to review: " + "; ".join(missing))
+    send(app, version)
+    print(f"nurb {wanted()} is with App Review. " + ("It goes on sale when Apple approves it." if release == "AFTER_APPROVAL" else "After approval it waits for a person to release it."))
+    print(f"  https://appstoreconnect.apple.com/apps/{app['id']}/distribution")
+
+
+def send(app, version):
+    def held(how):
+        return ask("GET", f"/v1/reviewSubmissions?filter[app]={app['id']}&filter[platform]=IOS&filter[state]={how}") or []
+
+    def holds(sub):
+        items = ask("GET", f"/v1/reviewSubmissions/{sub['id']}/items?include=appStoreVersion") or []
+        return items, any((item["relationships"]["appStoreVersion"].get("data") or {}).get("id") == version["id"] for item in items)
+
+    # A rejected submission stays open and keeps the version, so no other submission can take it.
+    # Sending it again is marking what was rejected as resolved, then submitting the same one.
+    for sub in held("UNRESOLVED_ISSUES"):
+        items, mine = holds(sub)
+        if mine:
+            for item in items:
+                if item["attributes"]["state"] == "REJECTED":
+                    patch(item, resolved=True)
+            return patch(sub, submitted=True)
+    sub = next(iter(held("READY_FOR_REVIEW")), None) or ask("POST", "/v1/reviewSubmissions", {
+        "type": "reviewSubmissions", "attributes": {"platform": "IOS"}, "relationships": {"app": to("apps", app["id"])}})
+    if not holds(sub)[1]:
+        ask("POST", "/v1/reviewSubmissionItems", {"type": "reviewSubmissionItems", "relationships": {
+            "reviewSubmission": to("reviewSubmissions", sub["id"]), "appStoreVersion": to("appStoreVersions", version["id"])}})
+    patch(sub, submitted=True)
+
+
+def beta():
+    words = tomllib.loads((STORE / "listing.toml").read_text())["testflight"]
+    app = ask("GET", "/v1/apps?filter[bundleId]=app.nurb.ios")[0]
+    versions = ask("GET", f"/v1/apps/{app['id']}/appStoreVersions?filter[platform]=IOS&limit=50")
+    build = newest(app) or sys.exit("No build there is ready. ios/bin/testflight sends one, and it takes ten minutes.")
+    group = next((g for g in ask("GET", f"/v1/betaGroups?filter[app]={app['id']}") if not g["attributes"]["isInternalGroup"]), None)
+    if not group:
+        sys.exit("There is no group for people outside the team. Make one in TestFlight, with a public link.")
+
+    # The same person App Review calls, who stays out of this repository. A TestFlight build needs
+    # no App Store version of its own, so any version's will do.
+    details = (ask("GET", f"/v1/appStoreVersions/{version['id']}/appStoreReviewDetail") for version in versions)
+    person = next((d["attributes"] for d in details if d and all(d["attributes"][name] for name in CONTACT)), None)
+    if not person:
+        sys.exit("App Store Connect has no App Review contact yet. Fill it in on a version's page first.")
+    contact = {name: person[name] for name in CONTACT}
+    patch(ask("GET", f"/v1/apps/{app['id']}/betaAppReviewDetail"), **contact, demoAccountRequired=False, notes=words["notes"].strip())
+    write("betaAppLocalizations", "app", app, description=words["about"].strip(), feedbackEmail=words["feedback"],
+          marketingUrl="https://nurb.app/ios", privacyPolicyUrl="https://nurb.app/privacy")
+    write("betaBuildLocalizations", "build", build, whatsNew=words["try"].strip())
+
+    ask("POST", f"/v1/betaGroups/{group['id']}/relationships/builds", [{"type": "builds", "id": build["id"]}])
+    detail = ask("GET", f"/v1/builds/{build['id']}/buildBetaDetail")
+    if detail["attributes"]["externalBuildState"] == "READY_FOR_BETA_SUBMISSION":
+        ask("POST", "/v1/betaAppReviewSubmissions", {"type": "betaAppReviewSubmissions", "relationships": {"build": to("builds", build["id"])}})
+        detail = ask("GET", f"/v1/builds/{build['id']}/buildBetaDetail")
+    print(f"Build {build['attributes']['version']} in \"{group['attributes']['name']}\": {detail['attributes']['externalBuildState'].lower().replace('_', ' ')}")
+    print(f"  {group['attributes']['publicLink'] or 'the group has no public link'}")
+
+
+def write(kind, of, thing, **said):
+    """Words about an app or a build, whether or not there were any."""
+    there = [w for w in ask("GET", f"/v1/{thing['type']}/{thing['id']}/{kind}") if w["attributes"]["locale"] == LOCALE]
+    if there:
+        return patch(there[0], **said)
+    return ask("POST", f"/v1/{kind}", {"type": kind, "attributes": {"locale": LOCALE, **said}, "relationships": {of: to(thing["type"], thing["id"])}})
+
+
+said = sys.argv[1:]
+BUILD = said.pop(said.index("--build") + 1) if "--build" in said[:-1] else ""
+said = [word for word in said if word != "--build"]
+if said == ["push"]:
+    push()
+elif said == ["beta"]:
+    beta()
+elif said == ["status"]:
+    status()
+elif said in (["submit", "--auto"], ["submit", "--hold"]):
+    submit("AFTER_APPROVAL" if said[1] == "--auto" else "MANUAL")
+else:
+    sys.exit(__doc__)

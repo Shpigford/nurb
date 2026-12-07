@@ -1,0 +1,33 @@
+name: ios
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      # What the app's tests hold it to: the engine's GLB and the desktop's colors.
+      - "engine/tests/golden/**"
+      - "packages/ui/tokens.css"
+      - ".github/workflows/ios.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      # What the app's tests hold it to: the engine's GLB and the desktop's colors.
+      - "engine/tests/golden/**"
+      - "packages/ui/tokens.css"
+      - ".github/workflows/ios.yml"
+
+# Builds the way a fresh clone does: no team, no signing and no secrets, so a fork's pull
+# request runs the same.
+jobs:
+  ios:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick a simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name'].startswith('iPhone')))")
+          echo "SIM=$udid" >>"$GITHUB_ENV"
+      - name: Test
+        run: xcodebuild test -project ios/nurb.xcodeproj -scheme nurb -destination "platform=iOS Simulator,id=$SIM" -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO

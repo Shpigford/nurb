@@ -15,14 +15,21 @@ from typing import Literal  # noqa: F401  -- a choice parameter: style: Literal[
 import build123d as _b3d
 from build123d import *  # noqa: F401,F403  -- geometry vocabulary
 
-from .assembly import assembly, hinge, obstacle, show_with, use  # noqa: E402
+from .drawings import add_artwork, artwork  # noqa: E402
+from .assembly import assembly, cut_from, drive, hinge, obstacle, show_with, use  # noqa: E402
 from .checks import concave_edges, is_convex  # noqa: E402
 from .color import FilamentColor, add_color  # noqa: E402
 from .crown import crown  # noqa: E402
-from .holes import counterbore  # noqa: E402
-from .measurements import measured  # noqa: E402
+from .gears import center_distance, gear, mesh_angle, pitch_radius, planetary, rack, ring_gear  # noqa: E402
+from .grille import grille  # noqa: E402
+from .holes import counterbore, hole  # noqa: E402
+from .inplace import print_in_place  # noqa: E402
+from .measurements import fit_steps, measured  # noqa: E402
 from .mesh import import_stl  # noqa: E402  -- must win, see below
+from .meshpart import Mesh, load_mesh  # noqa: E402
+from .objects import scanned  # noqa: E402
 from .orient import stand  # noqa: E402
+from .pieces import split_for_bed  # noqa: E402
 from .polish import chamfer, polish  # noqa: E402  -- must win, see below
 from .registry import part, reject  # noqa: E402  -- must win over any build123d name
 from .text import add_text  # noqa: E402
@@ -32,6 +39,11 @@ from .text import add_text  # noqa: E402
 # for is missing, which builds different geometry on a different machine. This one
 # only draws with the fonts nurb ships, fits the text to the face, and keeps raised
 # and flush letters as their own body so they show and export in a second color.
+# `add_artwork` and `artwork` are here because "put my logo on this" and "make a
+# cookie cutter from this drawing" start from a picture the person already has. They
+# read the SVG or traced PNG kept with the project by name, so a part never opens a
+# file path, and `add_artwork` places it the way `add_text` places words, so the
+# thinnest lines are judged by the same check.
 # `add_color` is here because a multi-color print puts a filament on a body, and a part
 # that paints a region by hand ends up with one fused solid the slicer cannot split.
 # It keeps each region as its own body, so it shows in its color and exports on its own
@@ -39,6 +51,22 @@ from .text import add_text  # noqa: E402
 # `Literal` is here because a parameter with named options (a font, a style) is
 # declared as `style: Literal["raised", "flush"] = "raised"`, and the viewer shows it
 # as a picker. The keyword default is still the one declaration.
+# `scanned` is here because a holder, a mount or a cover is made for a real thing, and
+# a scan of it is the one source of its shape that is not a guess. It reads the object
+# by name from the project, already in mm and on the bed, and offers the outline, the
+# envelope and the fitted spot a part around it needs. It is never a solid to edit.
+# `split_for_bed` is here because a mount for a long tool is longer than most beds, and
+# the cut belongs after the build, against whichever printer the project has: the part
+# file marks itself, the runtime cuts it with pin holes for filament across each cut.
+# The gears are here because an involute tooth is the one shape an agent cannot
+# eyeball: trapezoid teeth render like gears and grind the first time they turn. The
+# maths is fixed and short, and `planetary` refuses the tooth counts that cannot
+# assemble before anything is printed. `drive` is here because a gear train moves many
+# solids at once by rules the assembly already writes, so the parameter is the joint,
+# and the sweep re-poses the whole mechanism along it to find the angle where teeth clash.
+# `print_in_place` is here because a gear cartridge or a captive hinge is several bodies
+# on purpose, and without a declaration the `solids` rule cannot tell that from a part
+# that came apart. The declaration names the gap, and the gap is what gets checked.
 # `polish` is here because the doctrine prescribes the algorithm and every project
 # would otherwise write it: chamfer is all or nothing, so one edge that cannot land
 # takes the pass down and the set gets narrowed by hand until it builds.
@@ -46,7 +74,10 @@ from .text import add_text  # noqa: E402
 # convexity test, and `measured`. The convexity test is here because a polish pass cannot
 # be written without it: chamfering an inside corner is the one polish mistake that looks
 # fine in code. `measured` is here because the alternative to asking for a dimension is
-# inventing one, and an invented one builds, checks clean and prints.
+# inventing one, and an invented one builds, checks clean and prints. `fit_steps` is
+# here because a stepped fit test only works when the app knows exactly which
+# clearances were printed: the values come from the engine and ride on the build, so
+# the "Which one fit?" buttons always match the labels on the plate.
 # `stand` is here because a diagonal print variant cannot be written without it: the
 # rotation is trivial, but the bed facet it cuts is a doctrine rule (2mm of flat, or the
 # first layer is one extrusion line wide and peels), and a part file left to tilt by
@@ -57,6 +88,15 @@ from .text import add_text  # noqa: E402
 # `counterbore` is here because the naive alternative is two cylinders that build,
 # check as an ordinary bridge, and print a screw seat on sagging air: the stepped
 # bridging stack is fixed print-farm practice, not a judgement, so it is generated.
+# `grille` is here because a vent is the most common thing cut into a lid or an
+# enclosure, and one laid out by hand drifts: change the panel and the outer cells
+# hang off as ragged half-holes or miss the face, where the cut does nothing and says
+# nothing. It keeps whole cells only, defaults its web to the project's min_wall and
+# nozzle, and costs the part one cut however many cells there are.
+# `hole` is here because a screw hole is a table lookup an agent gets wrong by copying:
+# a nut pocket drawn on the across-corners column is narrower than the nut across its
+# flats and the nut never goes in. The ISO numbers live in code, the pockets that float
+# a ceiling get the counterbore's bridge steps, and it never cuts a thread.
 # `reject` is here because a part that knows a configuration cannot work (a hole
 # narrower than the tool it holds) has to be able to say so, and the alternative is a
 # bare ValueError that the viewer can only present as a crash. A refusal through
@@ -75,6 +115,11 @@ from .text import add_text  # noqa: E402
 # anything. It is also the first name a model tries when a downloaded
 # file lands in a project. This one returns a real solid for the flat-faced meshes that
 # survive the trip, and refuses the rest pointing at measurement.
+# `load_mesh` is the other door for a downloaded file, the one with no size limit: the
+# mesh stays triangles and is cut and joined with mesh booleans, because the files
+# people want to change are curved and dense, and converting those to a solid costs
+# a minute a save. `Mesh` is here so a solid can start a mesh expression, since
+# build123d's operators raise on a mesh on their right.
 __all__ = [
     *getattr(_b3d, "__all__", [n for n in dir(_b3d) if not n.startswith("_")]),
     "part",
@@ -82,19 +127,38 @@ __all__ = [
     "is_convex",
     "concave_edges",
     "measured",
+    "fit_steps",
     "polish",
     "crown",
     "stand",
     "counterbore",
+    "grille",
+    "hole",
     "assembly",
     "use",
+    "cut_from",
     "hinge",
+    "drive",
+    "gear",
+    "ring_gear",
+    "rack",
+    "planetary",
+    "mesh_angle",
+    "pitch_radius",
+    "center_distance",
+    "print_in_place",
     "obstacle",
     "show_with",
+    "scanned",
+    "split_for_bed",
     "add_text",
+    "add_artwork",
+    "artwork",
     "add_color",
     "FilamentColor",
     "Literal",
+    "load_mesh",
+    "Mesh",
 ]
 # The version lives in pyproject.toml and nowhere else; a second copy here would drift.
 try:

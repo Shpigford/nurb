@@ -10,7 +10,6 @@ export type PartWrite = { project_id: string; part_name: string };
 
 // Mirrors ChatEvent in src-tauri/src/acp.rs.
 export type ChatEvent =
-  | { type: "user_text"; text: string }
   | { type: "agent_text"; text: string }
   | { type: "agent_thought"; text: string }
   // A finished block of assistant prose, which the driver sends once the
@@ -27,17 +26,14 @@ export type ChatEvent =
   | { type: "session_error"; message: string };
 
 export type Item =
-  | { kind: "user"; text: string; files?: string[]; thumbnails?: (string | null)[]; localId?: number }
-  | { kind: "agent"; text: string }
+  // `row` names the transcript row a finished block is being written to.
+  | { kind: "agent"; text: string; row?: string }
   | { kind: "thought"; text: string }
-  // `tool` and `seq` let a nurb step find its own transcript row: the row the
-  // dispatcher writes for it arrives with a sequence number above `seq`.
-  | { kind: "step"; toolKind?: string; tool?: string; seq?: number; step: ToolStep }
+  // `tool` and the step's start time let a nurb step find its own transcript row:
+  // the dispatcher writes it when the call ends.
+  | { kind: "step"; toolKind?: string; tool?: string; step: ToolStep }
   | { kind: "plan"; entries: PlanEntry[] }
-  // An untilSend note is about the last attempt (sign in, install, a refused
-  // file, a failed restore), so the next send clears it. If the trouble is still
-  // there, that send says so again.
-  | { kind: "note"; text: string; untilSend?: true };
+  | { kind: "note"; text: string };
 
 // Tool titles arrive as developer-speak ("Edit parts/lid.py", "nurb check").
 // The app's audience is hobbyists, so rows and permission dialogs translate what
@@ -89,10 +85,12 @@ export function describe(title: string, kind: string | undefined, mode: 0 | 1): 
 const ACTIVITY: [RegExp, string][] = [
   [/^(pin|amend)_spec$/, "planning the part"],
   [/^record_measurement$/, "noting the sizes"],
+  [/^ask_measurement$/, "asking for a size"],
   [/^find_photos$/, "looking at the photos"],
   [/^(set|delete)_label$/, "labelling the part"],
   [/^(write|edit)_(part|shared)_source$|^run_build$/, "building the part"],
   [/^(render|inspect|check|verify|compare)/, "checking the part"],
+  [/^export_document$/, "drawing the pages"],
   [/^(export|slice)/, "preparing the print"],
 ];
 
@@ -210,60 +208,50 @@ export function advanceStep(
   };
 }
 
-const WRITES_PART = /^(?:mcp__nurb__)?(?:write|edit)_part_source$/;
-
-/** A successful write gets its own transcript row, independent of tool detail and pruning. */
-export function finishedPartWrite(
-  writes: Map<string, PartWrite | null>,
-  event: Extract<ChatEvent, { type: "tool_call" | "tool_call_update" }>,
-): PartWrite | null {
-  if (!writes.has(event.id) && !WRITES_PART.test(event.title ?? "")) return null;
-  const part = event.part_write ?? writes.get(event.id) ?? null;
-  if (event.status === "completed" || event.status === "failed") {
-    writes.delete(event.id);
-    return event.status === "completed" ? part : null;
-  }
-  writes.set(event.id, part);
-  return null;
-}
-
 function settled(status: StepStatus): boolean {
   return status !== "running";
 }
 
-/**
- * Fold one event into the overlay. Permission events and titles are the caller's.
- * `seq` is the project's newest transcript sequence number, remembered on a step
- * so pruneLanded can tell its own row from an older call of the same tool.
- */
-export function applyChatEvent(items: Item[], event: ChatEvent, at: number, seq = 0): Item[] {
+/** Fold one event into the overlay. `row` is where a finished block is being stored. */
+export function applyChatEvent(items: Item[], event: ChatEvent, at: number, row?: string): Item[] {
   const last = items[items.length - 1];
   switch (event.type) {
-    case "user_text":
-      if (last && last.kind === "user") {
-        return [...items.slice(0, -1), { ...last, text: last.text + event.text }];
-      }
-      return [...items, { kind: "user", text: event.text }];
     case "note":
     case "session_error":
       return [...items, { kind: "note", text: event.type === "note" ? event.text : event.message }];
     case "agent_text":
     case "agent_thought": {
       const kind = event.type === "agent_text" ? "agent" : "thought";
-      if (last && last.kind === kind) {
+      if (last && last.kind === kind && !("row" in last)) {
         return [...items.slice(0, -1), { ...last, text: last.text + event.text }];
+      }
+      // Steps are not drawn, so a thought after a few tool calls would otherwise
+      // open a fresh Thinking row under the last one. Antigravity thinks between
+      // every call, which stacked a dozen of them.
+      if (kind === "thought") {
+        let at = items.length - 1;
+        while (at >= 0 && items[at].kind === "step") at--;
+        const prior = items[at];
+        if (prior?.kind === "thought") {
+          const next = [...items];
+          next[at] = { ...prior, text: prior.text + event.text };
+          return next;
+        }
       }
       return [...items, { kind, text: event.text } as Item];
     }
-    case "prose":
-      // The block is on its way to the project's transcript, so the streaming
-      // copy has done its job. So have the finished steps before it: the
-      // transcript keeps the ones that matter, in order, and left here they
-      // would pile up after the words they came before. A failure stays.
-      if (!last || last.kind !== "agent") return items;
-      return items.slice(0, -1).filter((item) => item.kind !== "step" || item.step.status !== "done");
+    case "prose": {
+      // The whole block, in place of its streamed copy, until its row arrives. The
+      // finished steps before it go too: the transcript keeps the ones that matter,
+      // in order, and left here they would pile up. A failure stays.
+      const before = last?.kind === "agent" && !("row" in last) ? items.slice(0, -1) : items;
+      return [
+        ...before.filter((item) => item.kind !== "step" || item.step.status !== "done"),
+        { kind: "agent", text: event.text, row },
+      ];
+    }
     case "tool_call":
-      return [...items, { kind: "step", toolKind: event.kind, tool: event.title, seq, step: stepFrom(event, at) }];
+      return [...items, { kind: "step", toolKind: event.kind, tool: event.title, step: stepFrom(event, at) }];
     case "tool_call_update":
       return items.map((item) =>
         item.kind === "step" && item.step.id === event.id
@@ -313,33 +301,24 @@ export function claudeNote(message: string): string | null {
   return null;
 }
 
+type Landed = { id: string; created_at: string; payload?: unknown };
+
 /**
- * Drop the nurb steps whose transcript row has arrived, so a call shows once.
- * A call that never reached the serve (the tools dropped, a transport error)
- * has no row and stays on screen with its failure.
+ * Drop what the transcript now has: a block of prose by its row, and a finished nurb
+ * step by the row its own call wrote. A call that never reached the serve (the tools
+ * dropped, a transport error) has no row and stays on screen with its failure.
  */
-export function pruneLanded(
-  items: Item[],
-  messages: { sequence_number?: number; payload?: { tool?: string } | null }[],
-): Item[] {
+export function pruneLanded(items: Item[], messages: Landed[]): Item[] {
   return items.filter((item) => {
+    if (item.kind === "agent") return !item.row || !messages.some((m) => m.id === item.row);
     if (item.kind !== "step" || item.toolKind !== "nurb" || !settled(item.step.status)) return true;
+    const called = Date.parse(item.step.started_at);
     return !messages.some(
-      (m) => m.payload?.tool === item.tool && (m.sequence_number ?? 0) > (item.seq ?? 0),
+      (m) =>
+        (m.payload as { tool?: string } | null | undefined)?.tool === item.tool &&
+        Date.parse(m.created_at) >= called,
     );
   });
-}
-
-/** A note once, however many paths report the same trouble in one turn. */
-export function withNote(items: Item[], text: string, { untilSend = false } = {}): Item[] {
-  const last = items[items.length - 1];
-  if (last && last.kind === "note" && last.text === text) return items;
-  return [...items, untilSend ? { kind: "note", text, untilSend } : { kind: "note", text }];
-}
-
-/** What a new send keeps: everything but the notes that asked for it. */
-export function clearUntilSend(items: Item[]): Item[] {
-  return items.filter((item) => item.kind !== "note" || !item.untilSend);
 }
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

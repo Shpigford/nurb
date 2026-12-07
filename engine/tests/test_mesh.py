@@ -318,6 +318,48 @@ def test_a_bambu_3mf_reads_its_components_from_their_own_files(tmp_path):
     assert [name for name, _ in loaded.metadata["objects"]] == ["Bracket"]
 
 
+@pytest.mark.parametrize("subtype", ["modifier_part", "negative_part", "support_blocker", "support_enforcer"])
+def test_a_bambu_part_that_is_not_shape_does_not_grow_the_shape(tmp_path, subtype):
+    """Bambu and Orca save a modifier as one more component of the object, told apart only
+    by its subtype in model_settings.config, where a part's id is the component's objectid
+    (checked against real BambuStudio 1.10 and 2.09 project files). Read as shape, a 60mm
+    modifier slab under a 20mm cube made the cube 60 x 60 x 20 (#519)."""
+    core = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
+    prod = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06"
+
+    def mesh_xml(extents, centre):
+        box = trimesh.creation.box(extents=extents)
+        box.apply_translation(centre)
+        vertices = "".join(f'<vertex x="{x}" y="{y}" z="{z}"/>' for x, y, z in box.vertices)
+        triangles = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in box.faces)
+        return f"<mesh><vertices>{vertices}</vertices><triangles>{triangles}</triangles></mesh>"
+
+    objects = (
+        f'<model unit="millimeter" xmlns="{core}"><resources>'
+        f'<object id="1" type="model">{mesh_xml((20, 20, 20), (10, 10, 10))}</object>'
+        f'<object id="2" type="model">{mesh_xml((60, 60, 5), (10, 10, 2.5))}</object>'
+        f"</resources><build/></model>"
+    )
+    root = (
+        f'<model unit="millimeter" xmlns="{core}" xmlns:p="{prod}"><resources>'
+        f'<object id="3" type="model"><components>'
+        f'<component p:path="/3D/Objects/object_1.model" objectid="1"/>'
+        f'<component p:path="/3D/Objects/object_1.model" objectid="2"/>'
+        f'</components></object></resources><build><item objectid="3"/></build></model>'
+    )
+    settings = (
+        '<config><object id="3"><metadata key="name" value="cube"/>'
+        f'<part id="1" subtype="normal_part"/><part id="2" subtype="{subtype}"/></object></config>'
+    )
+    target = tmp_path / "cube.3mf"
+    with zipfile.ZipFile(target, "w") as z:
+        z.writestr("3D/3dmodel.model", root)
+        z.writestr("3D/Objects/object_1.model", objects)
+        z.writestr("Metadata/model_settings.config", settings)
+    loaded, _, _ = scan.load(target)
+    assert loaded.extents.tolist() == pytest.approx([20, 20, 20])
+
+
 def test_a_3mf_that_is_not_a_zip_says_so(tmp_path):
     target = tmp_path / "broken.3mf"
     target.write_text("not a zip")

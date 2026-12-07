@@ -1,0 +1,463 @@
+import SwiftUI
+
+/// Where a tap leads. Ids rather than parts, so a rebuild shows up on the open screen.
+enum Place: Hashable {
+    case part(String)
+    case project(Part.Project)
+    /// A part just asked for, by the project the computer will make for it.
+    case new(String)
+}
+
+struct LibraryScreen: View {
+    let pair: () -> Void
+    /// Closes the demo, when this is one.
+    var leave: () -> Void = {}
+    @Environment(AppState.self) private var state
+    @State private var path: [Place] = []
+    @State private var showingComputer = false
+    @State private var text = ""
+    @State private var photos: [Photo] = []
+    @State private var asking: Agent?
+    @State private var taking = false
+    @State private var scan: Scan?
+    @State private var scanning = false
+    @FocusState private var writing: Bool
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    header
+                    ReachNote(pair: pair)
+                    content
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
+            }
+            .background(Theme.stage)
+            .refreshable { state.refresh() }
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationTitle("Parts")
+            .navigationDestination(for: Place.self) { place in
+                switch place {
+                case .part(let id): PartScreen(chat: state.library?.part(id)?.project.id ?? "", id: id, pair: pair)
+                case .new(let chat): PartScreen(chat: chat, pair: pair)
+                case .project(let project): ProjectScreen(project: project, pair: pair)
+                }
+            }
+        }
+        .onChange(of: Alerts.shared.tapped, initial: true) { follow() }
+        .onChange(of: state.brought, initial: true) { receive() }
+        // A part made a moment ago is known here only once the library was read again.
+        .onChange(of: state.library) { follow() }
+        .task(id: Alerts.shared.tapped) {
+            guard Alerts.shared.tapped != nil, (try? await Task.sleep(for: .seconds(30))) != nil else { return }
+            Alerts.shared.tapped = nil
+        }
+        .sheet(isPresented: $showingComputer) { ComputerSheet(pair: pair) }
+        .asks($asking, then: send)
+        .fullScreenCover(isPresented: $taking) { CameraScreen(photos: $photos) }
+        .fullScreenCover(isPresented: $scanning) { ObjectScanScreen { scan = $0 } }
+    }
+
+    @ViewBuilder private var composer: some View {
+        if state.reach == .demo {
+            DemoBar(fill: Theme.ground, pair: pair)
+                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.panelEdge, lineWidth: 1) }
+                .frame(maxWidth: 560)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+        } else if let agent = state.agent, state.reach != .refused {
+            Composer(
+                placeholder: "What do you want to make?", text: $text, photos: $photos, scan: $scan, scanning: $scanning, focus: $writing,
+                taking: $taking
+            ) {
+                if state.mayAsk(agent) { send(to: agent) } else { asking = agent }
+            }
+            .frame(maxWidth: 560)
+            .padding(.horizontal, 12)
+            .padding(.top, 20)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity)
+            .background {
+                LinearGradient(stops: [.init(color: Theme.stage.opacity(0), location: 0), .init(color: Theme.stage, location: 0.3)], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea(edges: .bottom)
+            }
+        }
+    }
+
+    /// Goes to the part a tapped alert is about.
+    private func follow() {
+        guard let ref = Alerts.shared.tapped, let place = state.place(of: ref, from: path.last) else { return }
+        Alerts.shared.tapped = nil
+        (showingComputer, taking, asking) = (false, false, nil)
+        if path.last != place { path = [place] }
+    }
+
+    /// Photos shared from another app start a new part here, with the person's words still to come.
+    private func receive() {
+        guard !state.brought.isEmpty, state.reach != .demo else { return }
+        photos += state.brought
+        state.brought = []
+        (showingComputer, taking, scanning) = (false, false, false)
+        path = []
+        writing = true
+    }
+
+    /// To the agent the person said yes to, which the computer may have changed since.
+    private func send(to agent: Agent) {
+        let chat = String.newID()
+        state.send(text.trimmingCharacters(in: .whitespacesAndNewlines), photos: photos, scan: scan, to: agent, chat: chat, part: nil)
+        (text, photos, scan, writing) = ("", [], nil, false)
+        path.append(.new(chat))
+    }
+
+    /// Parts asked for here that the computer does not have yet, newest first.
+    private var asked: [Outgoing] {
+        let known = Set(state.library?.parts.map(\.project.id) ?? [])
+        var seen = known
+        return state.outbox.messages.filter { $0.new && seen.insert($0.chat).inserted }.reversed()
+    }
+
+    private var header: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack { title; Spacer(minLength: 12); corner }
+            VStack(alignment: .leading, spacing: 8) { title; corner }
+        }
+        .padding(.top, 6)
+    }
+
+    private var title: some View {
+        Text("Parts")
+            .font(Theme.title(32, .largeTitle))
+            .tracking(-0.6)
+            .foregroundStyle(Theme.ink)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private var corner: some View {
+        if state.reach == .demo {
+            Button(action: leave) {
+                Text("Leave the demo")
+                    .font(Theme.text(15, .subheadline).weight(.medium))
+                    .foregroundStyle(Theme.ink)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .background(Theme.ground.opacity(0.7), in: .capsule)
+            }
+            .accessibilityIdentifier("leave-demo")
+        } else {
+            computer
+        }
+    }
+
+    private var computer: some View {
+        Button { showingComputer = true } label: {
+            HStack(spacing: 8) {
+                Circle().fill(state.reach.color).frame(width: 8, height: 8)
+                Text(state.computer?.name ?? "")
+                    .font(Theme.text(15, .subheadline).weight(.medium))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Theme.ink)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(Theme.ground.opacity(0.7), in: .capsule)
+        }
+        .accessibilityLabel("\(state.computer?.name ?? "Your computer"), \(state.reach.words)")
+        .accessibilityIdentifier("computer")
+    }
+
+    @ViewBuilder private var content: some View {
+        if state.reach == .demo {
+            Text("Open a part to turn it around and read the conversation that made it.")
+                .lineSpacing(4)
+                .foregroundStyle(Theme.onStageMuted)
+                .padding(.bottom, 6)
+        }
+        if let library = state.library {
+            if library.cards.isEmpty, asked.isEmpty {
+                Text(
+                    state.agent.map { "No parts yet. Say what you need below, and \($0.label) makes it on \(state.computer?.name ?? "your computer")." }
+                        ?? "No parts yet. Make one in nurb on \(state.computer?.name ?? "your computer") and it shows up here.")
+                    .lineSpacing(4)
+                    .foregroundStyle(Theme.onStageMuted)
+                    .padding(.top, 8)
+            } else {
+                CardGrid(cards: library.cards, asked: asked)
+            }
+        } else if state.reach == .connecting || state.reach == .connected {
+            ProgressView("Reading your parts")
+                .frame(maxWidth: .infinity)
+                .padding(.top, 120)
+        }
+    }
+}
+
+struct ProjectScreen: View {
+    let project: Part.Project
+    let pair: () -> Void
+    @Environment(AppState.self) private var state
+
+    private var parts: [Part] { state.library?.parts(in: project.id) ?? [] }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                ReachNote(pair: pair)
+                if parts.isEmpty {
+                    Text("This project has no parts now.").foregroundStyle(Theme.onStageMuted)
+                } else {
+                    CardGrid(cards: parts.map(Library.Card.part))
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .background(Theme.stage)
+        .navigationTitle(project.name)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct CardGrid: View {
+    let cards: [Library.Card]
+    var asked: [Outgoing] = []
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.dynamicTypeSize) private var type
+    @State private var fold: Fold?
+    @State private var room: CGFloat = 0
+
+    var body: some View {
+        grid(columns)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { GeometryReader { space in Color.clear.onChange(of: space.fold, initial: true) { fold = $1 } } }
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { room = $0 }
+    }
+
+    private var columns: [GridItem] {
+        // Each page of an open iPhone Duo is about a phone wide, so it takes a phone's columns,
+        // and the fold falls between two cards rather than through one.
+        if let fold, fold.upright, fold.frame.minX > 0, fold.frame.maxX < room {
+            let page = min(fold.frame.minX, room - fold.frame.maxX)
+            let least: CGFloat = type.isAccessibilitySize ? 280 : 150
+            let across = max(1, Int((page + 12) / (least + 12)))
+            let card = (page - CGFloat(across - 1) * 12) / CGFloat(across)
+            let gutter = fold.frame.maxX - CGFloat(across) * card - CGFloat(across - 1) * 12
+            return (0..<across * 2).map { GridItem(.fixed(card), spacing: $0 == across - 1 ? gutter : 12, alignment: .top) }
+        }
+        // Two across on a phone, and about four on an iPad. One when the words are large.
+        let least: CGFloat = type.isAccessibilitySize ? 280 : width == .compact ? 150 : 230
+        return [GridItem(.adaptive(minimum: least, maximum: 420), spacing: width == .compact ? 12 : 16, alignment: .top)]
+    }
+
+    private func grid(_ columns: [GridItem]) -> some View {
+        LazyVGrid(columns: columns, spacing: 20) {
+            ForEach(asked) { message in NavigationLink(value: Place.new(message.chat)) { AskedCard(message: message) } }
+            ForEach(cards) { card in
+                switch card {
+                case .part(let part): NavigationLink(value: Place.part(part.id)) { PartCard(part: part) }
+                case .project(let project, let parts):
+                    NavigationLink(value: Place.project(project)) { ProjectCard(project: project, parts: parts) }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A part that is only words so far.
+private struct AskedCard: View {
+    let message: Outgoing
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Tile { Image(systemName: "cube").font(.system(size: 28, weight: .light)).foregroundStyle(Theme.muted) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(message.text.isEmpty ? "From a photo" : message.text)
+                    .font(Theme.text(16, .callout).weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(2)
+                Text(words).font(Theme.text(14, .footnote)).foregroundStyle(Theme.onStageMuted)
+            }
+        }
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("asked")
+    }
+
+    private var words: String {
+        switch message.state {
+        case .waiting, .handing: state.reach == .connected ? "Sending" : "Waiting to send"
+        case .sent: "Starting"
+        case .held: "Not sent"
+        }
+    }
+}
+
+/// Says who is at work, in place of what the card says otherwise.
+private struct AtWork: View {
+    let agent: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().fill(Theme.accent).frame(width: 7, height: 7)
+            Text("\(agent) is working").font(Theme.text(14, .footnote))
+        }
+        .foregroundStyle(Theme.onStageMuted)
+    }
+}
+
+private struct PartCard: View {
+    let part: Part
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Tile { Picture(part: part) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(part.name)
+                    .font(Theme.text(16, .callout).weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(2)
+                if !part.project.folder, let agent = state.working[part.project.id] {
+                    AtWork(agent: agent)
+                } else if let note = part.note {
+                    HStack(spacing: 5) {
+                        if let color = part.mark { Circle().fill(color).frame(width: 7, height: 7) }
+                        Text(note).font(Theme.text(14, .footnote))
+                    }
+                    .foregroundStyle(Theme.onStageMuted)
+                } else if let size = part.size {
+                    Text(size).font(Theme.measure(12)).foregroundStyle(Theme.onStageMuted)
+                }
+            }
+        }
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("part-\(part.slug)")
+    }
+}
+
+private struct ProjectCard: View {
+    let project: Part.Project
+    let parts: [Part]
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Tile { if let first = parts.first { Picture(part: first) } }
+                // Cards behind the first say there is more than one, above the row's own top.
+                .background(alignment: .top) {
+                    RoundedRectangle(cornerRadius: Theme.radius)
+                        .fill(Theme.ground.opacity(0.6))
+                        .stroke(Theme.panelEdge.opacity(0.6), lineWidth: 1)
+                        .frame(height: 40)
+                        .padding(.horizontal, 12)
+                        .offset(y: -7)
+                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(project.name)
+                    .font(Theme.text(16, .callout).weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(2)
+                if let agent = state.working[project.id] {
+                    AtWork(agent: agent)
+                } else {
+                    Text(parts.count == 1 ? "1 part" : "\(parts.count) parts")
+                        .font(Theme.text(14, .footnote))
+                        .foregroundStyle(Theme.onStageMuted)
+                }
+            }
+        }
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("project-\(project.name)")
+    }
+}
+
+private struct Tile<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Color.clear
+            .aspectRatio(1.25, contentMode: .fit)
+            .overlay { content.padding(4) }
+            .background(Theme.ground, in: .rect(cornerRadius: Theme.radius))
+            .overlay { RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.panelEdge, lineWidth: 1) }
+            .clipShape(.rect(cornerRadius: Theme.radius))
+    }
+}
+
+/// The computer's own picture of the part.
+struct Picture: View {
+    let part: Part
+    @Environment(AppState.self) private var state
+    @Environment(\.colorScheme) private var scheme
+    @State private var image: UIImage?
+
+    private var name: String? { scheme == .dark ? part.pictureDark : part.picture }
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else if name == nil {
+                Image(systemName: "cube")
+                    .font(.system(size: 28, weight: .light))
+                    .foregroundStyle(Theme.muted)
+            } else {
+                Color.clear
+            }
+        }
+        .accessibilityHidden(true)
+        // Again when the computer comes back, for a picture that was not saved.
+        .task(id: "\(name ?? "") \(state.reach == .connected)") {
+            guard let name, let data = try? await state.blob(name) else { return }
+            image = await UIImage(data: data)?.byPreparingForDisplay()
+        }
+    }
+}
+
+extension Part {
+    /// The dot beside its status, and none when there is nothing to say.
+    var mark: Color? {
+        switch state {
+        case .draft, .unbuilt, .building: nil
+        case .failed: Theme.fail
+        case .built:
+            switch verdict {
+            case .warn: Theme.warn
+            case .fail: Theme.fail
+            case .pass, .none: Theme.pass
+            }
+        }
+    }
+}
+
+extension AppState.Reach {
+    var color: Color {
+        switch self {
+        case .connected: Theme.pass
+        case .connecting, .demo: Theme.muted
+        case .away, .offline, .outdated: Theme.warn
+        case .refused: Theme.fail
+        }
+    }
+
+    @MainActor var words: String {
+        switch self {
+        case .connected: "Connected"
+        case .connecting: "Connecting"
+        case .away: "Can't be reached"
+        case .offline: "This \(UIDevice.current.model) has no internet connection"
+        case .refused: "Not letting this \(UIDevice.current.model) in"
+        case .outdated: "Needs an update"
+        case .demo: "Demo"
+        }
+    }
+}

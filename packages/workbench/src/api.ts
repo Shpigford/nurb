@@ -1,4 +1,4 @@
-import type { ExportFormat, Finding, Message, Param, Params, Spec } from "@nurb/ui"
+import type { ExportFormat, Finding, Message, Param, Params, Spec, Variant } from "@nurb/ui"
 
 export interface ProjectSummary {
   id: string
@@ -22,6 +22,8 @@ export interface SliceResult {
   profile?: string
   /** The full preset chain, worth having next to the number it produced. */
   settings?: string
+  /** The process's layer height in mm, from its settings rather than its name. */
+  layer?: string | null
   run_id?: string
 }
 
@@ -55,10 +57,16 @@ export interface Part {
   revision: number | null
   source: string | null
   card_md: string | null
+  /** The material this part prints in when it differs from its project's; null when it prints in the project's. */
+  material?: string | null
   params: Param[]
   /** The slider values the newest run was built at; empty when it ran on the defaults. */
   overrides: Params
+  /** Named sets of slider values saved on the part. */
+  variants?: Variant[]
   build: PartBuild | null
+  /** The slicer's price for the current revision at its defaults, which is how the plate prints it. */
+  default_slice?: SliceResult | null
   labels?: PartLabel[]
   /** The sibling parts this assembly places; empty for a plain part. */
   uses?: string[]
@@ -70,6 +78,8 @@ export interface Part {
   measures?: string[]
   /** The latest print export eligible to confirm this coupon's measurements. */
   fit_export_id?: string | null
+  /** A stepped fit test's printed values: the person picks the one that fit. */
+  fit_steps?: { name: string; values: number[] } | null
 }
 
 /** A part's public link. `current` is false once the part has built again since. */
@@ -100,9 +110,22 @@ export interface ProjectMeasurement {
   value_changed_at: string | null
 }
 
+export type PrintChoice = { material?: string; nozzle?: string; process?: string; filament?: string }
+
 export interface Printer {
   name: string
   bed: number[] | null
+  /** What the project prints in and through, which pick the slicer's presets. */
+  material: string
+  nozzle: string
+  materials: string[]
+  nozzles: string[]
+  /** The person's own slicer presets, by name; null is nurb's standard pick. */
+  process: string | null
+  filament: string | null
+  /** The presets they saved that fit this machine and nozzle, empty when none. */
+  processes: string[]
+  filaments: string[]
 }
 
 /** A machine on the bench. The workshop list, not the project's one choice. */
@@ -154,6 +177,8 @@ export interface Project {
   printers: string[]
   spec: Spec | null
   measurements: ProjectMeasurement[]
+  /** How many of each plate row go on the print plate, by row key, and whether it is split. */
+  plate?: { parts: Record<string, { count?: number; on?: boolean }>; split: boolean }
   parts: Part[]
   /** The family's shared files (system.py and the like) and the parts that import each. */
   shared?: { name: string; used_by: string[] }[]
@@ -325,6 +350,17 @@ export function applyParams(partId: string, values: Params): Promise<ApplyResult
   return post(partUrl(partId, "apply"), { values })
 }
 
+/** Save the slider values under a name on the part, replacing a variant of that name. */
+export function saveVariant(partId: string, name: string, values: Params): Promise<{ name: string; values: Params }> {
+  return post(partUrl(partId, "variants"), { name, values })
+}
+
+export async function deleteVariant(partId: string, name: string): Promise<void> {
+  const url = partUrl(partId, `variants/${encodeURIComponent(name)}`)
+  const res = await fetch(base + url, { method: "DELETE" })
+  if (!res.ok) throw await refusal(res, "That variant did not come off.")
+}
+
 /** Every saved revision of the part, newest first. */
 export function fetchRevisions(partId: string): Promise<{ revisions: RevisionEntry[] }> {
   return get(partUrl(partId, "revisions"))
@@ -359,6 +395,94 @@ export async function exportPart(
   return { blob: await res.blob(), note: res.headers.get("X-Nurb-Print-Settings") }
 }
 
+/** An assembly's flat-pack instructions as a PDF, drawn by the engine from its build:
+ * the parts, a step per part bottom up, and the finished thing. */
+export async function exportInstructions(partId: string, values: Params): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(base + partUrl(partId, "instructions"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ values }),
+  })
+  if (!res.ok) throw await refusal(res, "The instructions did not finish.")
+  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
+  return { blob: await res.blob(), filename: named?.[1] ?? "instructions.pdf" }
+}
+
+/** One row on a folder's print plate: a part at its defaults or at one variant, and
+ * what the person chose for it. A part with several variants on can have several rows. */
+export interface PlateItem {
+  /** The row's key in the plate's settings: the part id, or the part id, "/" and the variant. */
+  key: string
+  part_id: string
+  name: string
+  count: number
+  on: boolean
+  /** The variant this row prints at, or null for the part's defaults. */
+  variant: string | null
+  /** Every variant the part has, on the plate or not. */
+  variants: string[]
+  /** How many pieces one of it prints as: an assembly is its parts. Null until it builds. */
+  pieces: number | null
+  /** Bigger than the bed, so no plate can hold it. */
+  too_big: boolean
+  /** Why it did not build for the plate, when it did not. */
+  error: string | null
+}
+
+export interface PlatePiece {
+  name: string
+  /** False for a piece that hangs off the bed's edge. */
+  on: boolean
+}
+
+export interface PlateLayout {
+  bed: [number, number] | null
+  /** The slicer that can take the whole set and arrange it onto its own plates, as the
+   * engine names it ("BambuStudio"); null when the plates go out one file each. */
+  arranger: string | null
+  split: boolean
+  /** The plate's settings this layout was made from, exactly as the project carries them. */
+  settings: { parts: Record<string, { count?: number; on?: boolean }>; split: boolean }
+  /** How many plates the set takes once split. */
+  needed: number
+  items: PlateItem[]
+  plates: { pieces: PlatePiece[]; glb_url: string | null }[]
+}
+
+export function fetchPlate(projectId: string): Promise<PlateLayout> {
+  return get(projectUrl(projectId, "plate"))
+}
+
+/** Change counts, what is left off, or the split, and get the plate laid out again.
+ * `parts` is by row key; a key for a variant not on the plate adds its row, and null
+ * takes a variant's row off. */
+export function setPlate(
+  projectId: string,
+  change: { parts?: Record<string, { count?: number; on?: boolean } | null>; split?: boolean }
+): Promise<PlateLayout> {
+  return post(projectUrl(projectId, "plate"), change)
+}
+
+/** One plate as a 3MF, or "all" for the whole set as a project the slicer arranges,
+ * with its name and the server's line about what is in it. */
+export async function exportPlate(
+  projectId: string,
+  plate: number | "all"
+): Promise<{ blob: Blob; filename: string; note: string | null }> {
+  const res = await fetch(base + projectUrl(projectId, "plate/export"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ plate }),
+  })
+  if (!res.ok) throw await refusal(res, "The plate did not export.")
+  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
+  return {
+    blob: await res.blob(),
+    filename: named?.[1] ?? (plate === "all" ? "plate.3mf" : `plate_${plate + 1}.3mf`),
+    note: res.headers.get("X-Nurb-Print-Settings"),
+  }
+}
+
 export function slicePart(partId: string): Promise<SliceResult> {
   return post(partUrl(partId, "slice"), {})
 }
@@ -382,62 +506,42 @@ export async function removePrinter(profile: string): Promise<Workshop> {
   return (await res.json()) as Workshop
 }
 
+/** Sync with the person's other computers through a folder they already sync. */
+export interface SyncStatus {
+  folder: string | null
+  synced_at: string | null
+  /** The other computers whose copies this one has read. */
+  computers: string[]
+  problems: string[]
+}
+
+export function fetchSync(): Promise<SyncStatus> {
+  return get("/api/sync")
+}
+
+export function syncNow(): Promise<SyncStatus> {
+  return post("/api/sync", {})
+}
+
+export function setSyncFolder(folder: string | null): Promise<SyncStatus> {
+  return post("/api/sync/folder", { folder })
+}
+
 export function setPrinter(projectId: string, profile: string): Promise<{ printer: Printer }> {
   return post(`/api/projects/${encodeURIComponent(projectId)}/printer`, { profile })
 }
 
-/**
- * Put one line of the conversation in the transcript. Naming a part files the
- * line under that part; without one it belongs to the folder's own conversation.
- * `newPart` says the line starts a new part in a folder, which the engine creates
- * then and there, so the reply carries the part it was filed under. `drafted` says
- * this line started a part, in a folder or as a new part of its own.
- */
-export function addMessage(
+/** Change the material, the nozzle or a saved preset ("" for the standard one), and keep the machine. */
+export function setPrintChoice(
   projectId: string,
-  role: "user" | "assistant",
-  content: string,
-  part?: string | null,
-  files?: string[],
-  thumbnails?: (string | null)[],
-  newPart?: boolean
-): Promise<Message & { drafted: boolean }> {
-  return post(`/api/projects/${encodeURIComponent(projectId)}/messages`, {
-    role,
-    content,
-    part,
-    files,
-    thumbnails,
-    new_part: newPart || undefined,
-  })
+  choice: PrintChoice
+): Promise<{ printer: Printer }> {
+  return post(`/api/projects/${encodeURIComponent(projectId)}/printer`, choice)
 }
 
-/**
- * Put a new part in the library from its first prompt, for an agent whose turns
- * the app does not store. Same rule as a stored first prompt: a folder starts one
- * when asked, a part's own container when it has none.
- */
-export function startPart(
-  projectId: string,
-  content: string,
-  newPart: boolean
-): Promise<{ part: string | null; drafted: boolean; part_id?: string | null }> {
-  return post(`/api/projects/${encodeURIComponent(projectId)}/draft`, { content, new_part: newPart, include_part_id: true })
-}
-
-export function addPartLink(projectId: string, partName: string, originId: string | null, turnId: string | null) {
-  return post<{ part_id: string }>(`/api/projects/${encodeURIComponent(projectId)}/part-links`, {
-    part_name: partName, origin_id: originId, turn_id: turnId,
-  })
-}
-
-/**
- * A short name for the draft a first prompt started, in place of the prompt's
- * opening words. `part` is the draft's name in a folder, null for a part's own
- * container. The engine ignores it once the agent has written the part.
- */
-export function titleDraft(projectId: string, part: string | null, title: string): Promise<{ named: boolean }> {
-  return post(`/api/projects/${encodeURIComponent(projectId)}/draft/title`, { part, title })
+/** Give one part its own material, or null to print in its project's. The part builds again. */
+export function setPartMaterial(partId: string, material: string | null): Promise<{ material: string | null; build: PartBuild }> {
+  return post(`/api/parts/${encodeURIComponent(partId)}/material`, { material })
 }
 
 /** A folder is a project the person named; without one the project holds a single part. */
@@ -472,7 +576,15 @@ export interface ProjectSystem {
   }[]
   /** What sibling parts build twice: a system waiting to be lifted. */
   repeats: { parts: string[]; statements: number; source: string }[]
-  measurements: { name: string; value_mm: number; how: string; provisional: boolean; used_by: string[] }[]
+  measurements: {
+    name: string
+    value_mm: number
+    how: string
+    provisional: boolean
+    used_by: string[]
+    /** What a fit test on this printer, material and nozzle turned the same start into, in another project. */
+    printed_before?: { value_mm: number; project: string; printer: string; material: string; nozzle: string } | null
+  }[]
 }
 
 export async function getSystem(id: string): Promise<ProjectSystem> {
@@ -495,19 +607,20 @@ export async function setSetting(id: string, file: string, name: string, value: 
 }
 
 /** Correct a measurement's value; every part that reads it rebuilds. */
-export async function setMeasurement(id: string, name: string, valueMm: number): Promise<ProjectSystem> {
+export async function setMeasurement(id: string, name: string, valueMm: number, how?: string): Promise<ProjectSystem> {
   const url = `/api/projects/${encodeURIComponent(id)}/measurements/${encodeURIComponent(name)}`
   const res = await fetch(base + url, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ value_mm: valueMm }),
+    body: JSON.stringify(how ? { value_mm: valueMm, how } : { value_mm: valueMm }),
   })
   if (!res.ok) throw await refusal(res, `${url} answered ${res.status}`)
   return (await res.json()) as ProjectSystem
 }
 
-export function confirmFit(partId: string, exportId: string): Promise<{ confirmed: boolean }> {
-  return post(partUrl(partId, "confirm-fit"), { export_id: exportId })
+/** Confirm a printed fit test. A stepped one names the step that fit, by its value. */
+export function confirmFit(partId: string, exportId: string, valueMm?: number): Promise<{ confirmed: boolean }> {
+  return post(partUrl(partId, "confirm-fit"), valueMm === undefined ? { export_id: exportId } : { export_id: exportId, value_mm: valueMm })
 }
 
 /** Write a project out as a folder of part files (the 0.x layout) at `directory`,

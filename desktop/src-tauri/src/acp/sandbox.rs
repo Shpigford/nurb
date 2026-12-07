@@ -66,6 +66,7 @@ fn profile(project: &Path, engine_root: &Path) -> String {
          (allow file-write*\n\
          \x20 (literal \"/dev/null\")\n\
          \x20 (literal \"/dev/tty\")\n\
+         \x20 (literal \"/dev/ptmx\")\n\
          \x20 (literal \"/dev/dtracehelper\")\n\
          \x20 (regex #\"^/dev/ttys[0-9]\")\n\
          \x20 (subpath \"/private/tmp\")\n\
@@ -210,6 +211,8 @@ mod tests {
         // Inside the project: allowed. The user's own dotfiles: refused.
         assert!(sh(&profile, &format!("echo hi > '{}/part.py'", project.display())));
         assert!(!sh(&profile, "echo hacked >> \"$HOME/nurb-sbx-canary\" && rm \"$HOME/nurb-sbx-canary\""));
+        // Agents that run commands in a terminal (Antigravity) open one through /dev/ptmx.
+        assert!(sh(&profile, "python3 -c 'import os; os.openpty()'"));
         // Agent state under each agent home writes fine (created and removed).
         for dot in [".claude", ".codex", ".gemini", ".cursor", ".grok"] {
             let existed = home().map(|h| h.join(dot).exists()).unwrap_or(false);

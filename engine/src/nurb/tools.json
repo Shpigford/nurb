@@ -17,7 +17,7 @@
  {
   "name": "get_project",
   "title": "Read a project",
-  "description": "Read a project: its pinned spec, measurements with provenance, and parts with current source and last build summary. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
+  "description": "Read a project: its pinned spec, measurements with provenance, meshes attached in chat and kept (a part opens one with load_mesh), the printer, material and nozzle it prints with, and parts with current source and last build summary. A build the app or slice_part has priced carries print: the print time in seconds and in words, the filament in grams, and the settings it was sliced with. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -445,7 +445,7 @@
  {
   "name": "read_measurements",
   "title": "Read measurements",
-  "description": "Read the project's measurements with provenance and whether each value is provisional, plus the project's parts and which measurements each reads. Millimetre rows return value_mm. An imported row in another unit returns its honest value and unit plus conversion instructions. Use measured(\"<name>\") in the part source to reference one.",
+  "description": "Read the project's measurements with provenance and whether each value is provisional, plus the project's parts and which measurements each reads. Millimetre rows return value_mm. A provisional row can carry printed_before: the value a fit test on the same printer, material and nozzle turned the same starting value into, in another project. An imported row in another unit returns its honest value and unit plus conversion instructions. Use measured(\"<name>\") in the part source to reference one.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -503,6 +503,64 @@
     "note": {
      "type": "string",
      "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "ask_measurement",
+  "title": "Ask for a measurement",
+  "description": "Put a card on the person's screen that asks for one real size, for a number only they can get: the rail in their garage, the gap under their shelf. Call it once for each size, all of them together, then end your turn. They type the size, say they do not know, or send a photo. The answers come back as their next message, already recorded under these names, so read them with measured(\"<name>\") and do not call record_measurement for them. Never ask for a published size (a screw, VESA, gridfinity) or one that is already on file.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "name",
+    "measure",
+    "why",
+    "unit",
+    "guess_mm"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 60,
+     "description": "The measurement's name in snake_case, which the card shows as words: rail_width reads Rail width."
+    },
+    "measure": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "Exactly what to measure, as one short sentence to someone holding a ruler: \"Across the flat face of the rail, from edge to edge.\""
+    },
+    "why": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 160,
+     "description": "What depends on it, as one short sentence: \"The hook has to slide on without wobbling.\""
+    },
+    "unit": {
+     "type": "string",
+     "enum": [
+      "mm",
+      "in"
+     ],
+     "description": "The unit this person uses, mm when you cannot tell. They can switch it, and the value is stored in mm."
+    },
+    "guess_mm": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "description": "The size to use when they do not know, in millimetres. It is recorded as provisional."
     }
    }
   },
@@ -684,7 +742,7 @@
  {
   "name": "run_build",
   "title": "Build the part",
-  "description": "Build the current source again without changing it and run every check. Every write_part_source and edit_part_source already builds, so this is only for a rebuild of unchanged source. Returns status, findings, stats, and inspect (the inspect report: findings resolved to faces, the largest faces, the concave edges). The build passes when there is no error and no finding with severity \"fail\". A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",
+  "description": "Build the current source again without changing it and run every check. Every write_part_source and edit_part_source already builds, so this is only for a rebuild of unchanged source. Returns status, findings, stats, and inspect (the inspect report: findings resolved to faces, the edges polish left sharp with their midpoints, the largest faces, the concave edges). The build passes when there is no error and no finding with severity \"fail\". A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -714,6 +772,371 @@
   },
   "_meta": {
    "anthropic/maxResultSizeChars": 100000
+  }
+ },
+ {
+  "name": "set_printer",
+  "title": "Set the printer, material, nozzle and presets",
+  "description": "Name what this project prints on: the machine, the material, the nozzle size, and optionally the person's own print or filament preset from Bambu Studio or OrcaSlicer. They pick the slicer presets for the print time and the 3MF download, and the material tightens warp_risk for plastics that shrink more than PLA. Send only what changes; the rest stays. A change of machine or nozzle lets go of both saved presets, and a change of material lets go of the filament preset. With part_name, sets that one part's own material instead, for a set whose parts print in different plastics (the bracket in ASA, the knob in PETG); null puts it back on the project's. get_project shows the current choice, and a part's own material on that part. Set it when the person tells you their printer, spool, nozzle or preset, never on a guess.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "One part, to give it its own material. Only material goes with it: the whole project prints on one machine through one nozzle."
+    },
+    "profile": {
+     "type": "string",
+     "description": "A shipped printer profile name, such as bambu_p1s."
+    },
+    "material": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "enum": [
+      "abs",
+      "asa",
+      "pc",
+      "petg",
+      "pla",
+      "pp",
+      null
+     ],
+     "description": "What the part prints in. PLA when never set. With part_name, null means the project's material."
+    },
+    "nozzle": {
+     "type": "string",
+     "enum": [
+      "0.2",
+      "0.25",
+      "0.3",
+      "0.4",
+      "0.5",
+      "0.6",
+      "0.8"
+     ],
+     "description": "Nozzle diameter in mm. 0.4 when never set."
+    },
+    "process": {
+     "type": "string",
+     "description": "The exact name of a print preset the person saved in their slicer, as they say it. An empty string goes back to nurb's pick: the slicer's standard preset with gyroid 10% and 3 walls."
+    },
+    "filament": {
+     "type": "string",
+     "description": "The exact name of a filament preset the person saved in their slicer. An empty string goes back to the slicer's stock preset for the material."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "read_plate",
+  "title": "Read the print plate",
+  "description": "Read the project's print plate: how many of each part go on it and which are left off, with a row for each variant a part prints at besides its defaults, the printer's bed, and how the set lays out, plate by plate, with any piece that sits past the bed's edge. The person sets the plate up in the app too, so read it before changing it. A part bigger than the bed, or one that does not build, is named with the reason. Laying out builds each part the first time, so on a large project the layout can still be working when this answers; read it again shortly.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "set_plate",
+  "title": "Set up the print plate",
+  "description": "Set how many of each part go on the project's print plate, leave a part off or put it back on, put a part on at one or more of its variants beside its defaults (three sizes of a stand, each with its own count), and choose whether a set too big for one plate is split across several. A part and a variant name one row; name only the rows to change and the rest keep what they have (a part's defaults go on once until set, and a variant goes on once it is named here). Answers with the plate laid out, as read_plate does. When pieces sit past the bed's edge, ask the person whether to split onto more plates or print fewer before doing either. In the app the person exports the plates or opens them in their slicer.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "parts": {
+     "type": "array",
+     "description": "The rows to change: a part, at its defaults or at one variant.",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "part_name"
+      ],
+      "properties": {
+       "part_name": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore. For an assembly, the assembly's name; it prints as its pieces."
+       },
+       "count": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 999,
+        "description": "How many of this row go on the plate."
+       },
+       "on": {
+        "type": "boolean",
+        "description": "false leaves the row off and keeps its count for when it goes back on."
+       },
+       "variant": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "description": "The variant this row prints at, by its name from list_variants. Leave it out, or null or an empty string, for the part at its defaults. A variant not on the plate yet goes on with this call, once unless count says otherwise."
+       },
+       "remove": {
+        "type": "boolean",
+        "description": "true takes this variant's row off the plate. A part's defaults always keep their row: set count to 0 or on to false instead."
+       }
+      }
+     }
+    },
+    "split": {
+     "type": "boolean",
+     "description": "true lays a set too big for one plate across as many plates as it needs, one file each; false keeps it on one plate, where what does not fit hangs off and cannot be exported."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "slice_part",
+  "title": "Slice the part for print time",
+  "description": "Slice the part's latest passing build in the person's slicer, the same way the app's print time row does, and return the print time in seconds and in words, the filament in grams, and the settings line it was sliced with (printer, process, filament). The answer is kept, so get_project shows it until the part builds again; read it there first and slice only when it is missing. Use it to answer how long a print takes, or to weigh a design change by its print time. A slice takes seconds to a minute. When no printer is chosen or no slicer is installed, the answer says what the person has to do in the app.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": true
+  }
+ },
+ {
+  "name": "export_part",
+  "title": "Export the part as a file",
+  "description": "Write the part's latest passing build to a 3MF or STL file on the person's computer, the same file the app's download menu gives them, and return its path and the print settings it carries. A 3MF carries the project's printer, filament and the part's colors for the slicer when it can; an STL is geometry only. A GIF is the part turning once on a loop, in its colors, for the person to post where they show their prints. Never overwrites: a second export of the same name gets a number, so if a call times out, look in the folder before exporting again, the way Finder names copies. Export only when the person asks for the file, and tell them where it is.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore."
+    },
+    "format": {
+     "type": "string",
+     "enum": [
+      "3mf",
+      "stl",
+      "gif"
+     ],
+     "description": "3mf, the default, for a slicer; stl for anything that reads plain meshes; gif for a turning picture to post."
+    },
+    "folder": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Optional full path of an existing folder to write into, such as one the person names. Defaults to their Downloads folder, where the app's own downloads go."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "export_plate",
+  "title": "Export the print plate",
+  "description": "Write the project's print plate to 3MF files on the person's computer, one file per plate, the same files the app's Export button gives them, and return their paths and the print settings they carry. Set the plate up with set_plate first, and read_plate to check nothing sits past the bed's edge. Never overwrites: a second export of the same name gets a number, so if a call times out, look in the folder before exporting again. Export only when the person asks for the files, and tell them where they are.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "plate": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Optional plate number, as read_plate counts them from 1. Omit for every plate."
+    },
+    "folder": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Optional full path of an existing folder to write into, such as one the person names. Defaults to their Downloads folder, where the app's own downloads go."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "export_document",
+  "title": "Export pages as a PDF",
+  "description": "Write pages with pictures of the project's parts to a PDF (or one PNG per page) on the person's computer: assembly instructions, a parts list, a build sheet. Each page has a heading (its step number unless you give one), a few sentences, and one to six pictures, each a part or an assembly from the angle you choose, at the parameter values you give over the values it last built at. For step-by-step assembly instructions, the assembly needs a step parameter that places only the first parts (see the guide's rule on instructions): make a page of every part to gather first, then one page per step with that step's value and a sentence saying what goes where. The result carries every page small: check them before you say where the file is. Never overwrites: a second export of the same title gets a number. Make one only when the person asks for it.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "title",
+    "pages"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "title": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 80,
+     "description": "The document's title, on every page's footer and as the file name, such as \"Desk lamp assembly\"."
+    },
+    "pages": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 40,
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "pictures"
+      ],
+      "properties": {
+       "heading": {
+        "type": "string",
+        "maxLength": 16,
+        "description": "Big type at the top left. Omit for the next step number, counting only pages without a heading, which is what a step page wants; give a word for a page that is not a step, such as \"Parts\"."
+       },
+       "text": {
+        "type": "string",
+        "maxLength": 400,
+        "description": "One to three short sentences beside the heading, in plain words: what to pick up, where it goes, which way round. Optional."
+       },
+       "pictures": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 6,
+        "items": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "part_name"
+         ],
+         "properties": {
+          "part_name": {
+           "type": "string",
+           "pattern": "^[a-z][a-z0-9_]*$",
+           "description": "A part or an assembly in this project, with a passing build."
+          },
+          "values": {
+           "type": "object",
+           "description": "Parameter values to draw it at, over the values it last built at, such as {\"step\": 2}. Omit to draw it as it last built."
+          },
+          "view": {
+           "type": "string",
+           "description": "iso (the default), back, top, under, or an x,y,z direction from the part toward the camera, with z up, such as \"1,-1,0.4\"."
+          },
+          "label": {
+           "type": "string",
+           "maxLength": 30,
+           "description": "A few words under the picture, such as \"2 x hinge pin\". Optional."
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "format": {
+     "type": "string",
+     "enum": [
+      "pdf",
+      "png"
+     ],
+     "description": "pdf, the default, is one file of every page; png is one picture file per page."
+    },
+    "folder": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Optional full path of an existing folder to write into, such as one the person names. Defaults to their Downloads folder."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
   }
  },
  {
@@ -980,6 +1403,249 @@
   "annotations": {
    "readOnlyHint": false,
    "destructiveHint": true
+  }
+ },
+ {
+  "name": "list_variants",
+  "title": "List variants",
+  "description": "List the part's variants: named sets of parameter values the person or an agent saved, such as a 0.6 nozzle version or a large size. Each has every parameter's value as saved; a parameter the part has since added reads its default, and one it has lost is named under dropped. The person picks a variant beside the sliders in the app, and the print plate can print a part at one.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "save_variant",
+  "title": "Save a variant",
+  "description": "Save a named set of parameter values on the part, so the person can pick it beside the sliders instead of keeping a copy of the part. Use this when the person wants several versions of one part (two nozzle sizes, two materials, three sizes); a copy of the part per version drifts apart. Give the values that differ from the part's defaults; every other parameter is saved at its current default, so later changes to the defaults leave the variant as saved. Saving under an existing name replaces that variant's values. The part's defaults themselves are changed in its source, not here.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name",
+    "name",
+    "values"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore."
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "description": "What the person calls this version, in their words: \"0.6 nozzle\", \"Large\", \"PETG\"."
+    },
+    "values": {
+     "type": "object",
+     "description": "Parameter name to value, typed as the part's signature declares: numbers, true or false, text, a choice's option, or a color like \"#e8704a\"."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "delete_variant",
+  "title": "Remove a variant",
+  "description": "Remove one of the part's variants, with any findings it had accepted. Only when the person asks.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name",
+    "name"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore."
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "description": "The variant's exact name, from list_variants."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true
+  }
+ },
+ {
+  "name": "add_object",
+  "title": "Bring in a scan of the object",
+  "description": "Keep a mesh file (STL, OBJ, PLY, GLB or 3MF) or a STEP model (.step, .stp) with the project as an object: the real thing a part is made for, like the drill a holder holds or the handlebar a clamp grips. It is stored in mm with its base on the bed, so a part reads it with scanned(\"name\"). In the app a scan the person attaches to the chat is already kept this way and the turn says its name; call this only for a file the person names by path. A file that names no unit is read as metres when it is under 10 units across, and the result says when that was a guess. A STEP model carries its own unit and is kept exact as well, so measure_object reads its holes and faces from the model itself (the result says exact).",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "path"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "path": {
+     "type": "string",
+     "description": "The mesh or STEP file's path on this computer."
+    },
+    "name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "What to call it in the part, lowercase snake_case. By default the file's name."
+    },
+    "units": {
+     "type": "string",
+     "enum": [
+      "mm",
+      "cm",
+      "m",
+      "in"
+     ],
+     "description": "The file's unit, only when the person said it or the guessed size is wrong."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "import_artwork",
+  "title": "Bring in a logo or drawing",
+  "description": "Keep a logo or a drawing with the project as artwork, so a part can put it on a face with add_artwork(body, \"name\") or use its outline with artwork(\"name\", size), for a cookie cutter, a stamp or a badge. An SVG is read as it is; a PNG or JPG is traced, so it works best as dark shapes on a light background. In the app an SVG attached to the chat is already kept this way and the turn says its name. For a picture attached to the chat, pass photo with its name from find_photos when the person wants it on a part, not when it is a photo of the thing the part is for. The result says how many shapes it found; look at the traced outline before using it when that number is surprising.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "photo": {
+     "type": "string",
+     "description": "A photo attached in the chat, by its name from find_photos."
+    },
+    "path": {
+     "type": "string",
+     "description": "An SVG, PNG or JPG file's path on this computer, when the person names one."
+    },
+    "name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "What to call it in the part, lowercase snake_case, like logo. By default the file's name."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "measure_object",
+  "title": "Measure a spot on the object",
+  "description": "Say what one spot on a scanned object is: flat, with the way it faces, or round, with its diameter, its axis and whether it is a hole. Use it on the point the person taps on the object (\"This spot on the object: x, y, z mm\") before modelling a clamp, a bracket or a mount against that spot. A tap is in the part's coordinates, where the part shows the object, so pass that part_name; in the part source the same read is .fit(near=...) on the object as the part placed it. rms_mm is how far the scan sits from the fitted shape: a few tenths is a clean read, more means the spot is not one simple shape. On an object that came as a STEP model, a flat or round face is read exactly from the model (exact is true, rms_mm 0).",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "object",
+    "point"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "object": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The object's name, from get_project's objects."
+    },
+    "point": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 3,
+     "maxItems": 3,
+     "description": "[x, y, z] in mm, on or near the object's surface: in the part's coordinates when part_name is given, else as the object was brought in."
+    },
+    "radius": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "description": "How far around the point to read, in mm. By default a twentieth of the object's size, between 4 and 20. Narrow it for a small feature, widen it for a big gentle curve."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part that shows the object, when the point is a tap on it there."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false
   }
  }
 ]

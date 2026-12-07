@@ -1,4 +1,22 @@
+import os
+import zlib
+
 import pytest
+
+
+def pytest_collection_modifyitems(config, items):
+    """NURB_TEST_SHARD=i/n keeps only this runner's share of the suite, so CI can split it
+    across parallel jobs. A hash of the test id rather than a file split, because a few
+    files hold most of the time."""
+    shard = os.environ.get("NURB_TEST_SHARD")
+    if not shard:
+        return
+    i, n = map(int, shard.split("/"))
+    keep, drop = [], []
+    for item in items:
+        (keep if zlib.crc32(item.nodeid.encode()) % n == i else drop).append(item)
+    config.hook.pytest_deselected(items=drop)
+    items[:] = keep
 
 
 @pytest.fixture(autouse=True)

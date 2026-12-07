@@ -127,6 +127,45 @@ def test_a_build_landing_on_a_variant_is_judged_by_that_variants_settings(conn):
     assert "min_wall" in rules({"width": 14.0})
 
 
+MISSING_PACKAGE = """from nurb import *
+import nonexistent_third_party_cad_pkg
+
+
+@part
+def thing():
+    return Box(10, 10, 10)
+"""
+
+
+def test_a_missing_third_party_package_explains_nurbs_runtime_packages(conn):
+    """Issue #448: when a part imports a package nurb does not ship, the build error
+    says which packages are available instead of letting the next agent churn probing."""
+    project_id = db.create_project(conn, "scratchpad")
+    thing = db.create_part(conn, project_id, "thing", MISSING_PACKAGE)
+
+    run_id, result = engine_run.run_build(conn, thing)
+    row = run_row(conn, run_id)
+    assert row["status"] == "error"
+    assert "ModuleNotFoundError" in row["error"]
+    assert "no package installer" in row["error"]
+    assert "nurb (build123d)" in row["error"]
+    assert "no package installer" in result["error"]
+    # The app shows the person the last line, so the real error stays there.
+    assert row["error"].strip().split("\n")[-1].startswith("ModuleNotFoundError")
+    assert result["error"].strip().split("\n")[-1].startswith("ModuleNotFoundError")
+
+
+def test_import_hint_recognizes_binary_abi_mismatches_and_ignores_ordinary_name_errors():
+    abi = ImportError("dlopen(/project/shapely/_geometry.cpython-311-darwin.so): incompatible architecture")
+    hint = engine_run._import_hint(abi)
+    assert hint is not None
+    assert "compiled extensions built for another Python version" in hint
+    assert "nurb (build123d)" in hint
+
+    ordinary = ImportError("cannot import name 'missing' from 'math'")
+    assert engine_run._import_hint(ordinary) is None
+
+
 # --- the same containment, through a running serve ----------------------------
 
 

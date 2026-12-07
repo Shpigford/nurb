@@ -66,6 +66,8 @@ def load(path, units=None):
     path = pathlib.Path(path)
     if not path.is_file():
         raise ValueError(f"no file at {path}")
+    if path.suffix.lower() in STEP:
+        return _load_step(path)
     try:
         if path.suffix.lower() == ".3mf":
             # trimesh reads 3MF only with networkx installed, so this reads it itself.
@@ -108,6 +110,51 @@ def load(path, units=None):
     # Welding by position changes no measurement and gives topology its true shape.
     mesh.merge_vertices(merge_tex=True, merge_norm=True)
     return mesh, unit, source
+
+
+STEP = (".step", ".stp")
+
+
+def _load_step(path):
+    """A STEP model as triangles in mm, with its exact solids in `metadata["brep"]`.
+
+    A board or a fan downloaded from its maker is exact, so the triangles are only for
+    drawing and the checks; whatever reads a size or a hole reads the solids.
+    """
+    from build123d import Compound, import_step
+
+    from . import builder
+
+    unreadable = (
+        f"{path.name} could not be read as a STEP model. The download may be cut short or not a STEP file at all; "
+        "download it again, or look for the same model as STL"
+    )
+    try:
+        shape = import_step(str(path))
+    except Exception:
+        raise ValueError(unreadable) from None
+    # A file the reader cannot parse comes back as nothing rather than an error.
+    if not shape.faces() and not shape.edges():
+        raise ValueError(unreadable)
+    solids = shape.solids()
+    if not solids:
+        raise ValueError(
+            f"{path.name} has no solids in it, only surfaces or lines, so it has no inside to measure or fit around. "
+            "Look for a download of the same model marked solid, or use its STL instead"
+        )
+    # Only the solids, gathered fresh: a reader's assembly keeps names and colours the
+    # STEP writer will not take back, and loose surfaces would read as walls with no inside.
+    brep = Compound(solids)
+    # Coarse around curves: these triangles are only drawn see-through and checked
+    # against, and a board's hundreds of tiny holes at the default take a minute.
+    mesh = builder.to_mesh(brep, 0.1, angular=0.5)
+    mesh.units = "mm"
+    mesh.metadata["brep"] = brep
+    # The tessellation splits every corner where two faces meet; welded, the solid is
+    # closed again, which the cut check's inside-or-out test depends on.
+    mesh.merge_vertices(merge_tex=True, merge_norm=True, digits_vertex=4)
+    # The reader converts the file's own unit to mm, so the unit is the file's.
+    return mesh, "mm", "file"
 
 
 def report(path, mesh, unit, source):
@@ -326,19 +373,20 @@ def _simplify(points, tolerance):
     return points[keep]
 
 
-# What a picture of an attached mesh draws at most. The rasterizer walks triangles one
-# at a time, about 70 microseconds each across the four views, and a download off a
-# model site can carry a million of them: a minute of waiting for a picture that looks
-# the same thinned. The measurements are always taken on the full mesh.
+# What a picture of an attached mesh draws at most. The rasterizer costs a few
+# microseconds a triangle across the four views, and a download off a model site can
+# carry a million of them: seconds on every build of a mesh part, for a picture that
+# looks the same thinned. The measurements are always taken on the full mesh.
 PICTURED = 30_000
 
 
-def describe(path):
+def describe(path, kept=None):
     """A mesh someone attached to a chat, as (what it measures, a four-view PNG).
 
     This is how an agent sees a file it cannot open: the picture shows the shape, the
-    words carry the millimetres the picture cannot. Nothing here says how to import
-    it, because the agent may not have the file at all, only this.
+    words carry the millimetres the picture cannot. `kept` is where the project stored
+    the file, when it did, and only then does the text say how a part opens it: an
+    agent told to load a file that is not there writes a part that cannot build.
     """
     from . import raster
 
@@ -364,17 +412,36 @@ def describe(path):
         lines.append("The picture lays them out in rows in the order listed, left to right from the front.")
         pictured = _laid_out([m for _, m in shown])
     else:
+        what = "STEP model" if mesh.metadata.get("brep") is not None else "mesh"
         lines = [
-            f'Attached mesh "{path.name}": {_size(mesh)} mm (x by y by z, {read}). '
+            f'Attached {what} "{path.name}": {_size(mesh)} mm (x by y by z, {read}). '
             f"{len(mesh.faces):,} triangles, {surface}."
         ]
         pictured = mesh
+    # Rounded to a hundredth, because an exporter's -1.4e-06 is a zero to a person.
+    low, high = (np.round(corner, 2) + 0.0 for corner in mesh.bounds)
+    lines.append(
+        f"It sits at x {low[0]:g} to {high[0]:g}, y {low[1]:g} to {high[1]:g}, "
+        f"z {low[2]:g} to {high[2]:g} mm."
+    )
     lines.append(
         "The picture shows it from four sides: ISO from the front-left corner above, BACK "
-        "from the back-right corner above, TOP straight down, UNDER from below. A mesh "
-        "is only triangles, so it cannot be edited as it is: to change it, model it as "
-        "a part from these measurements."
+        "from the back-right corner above, TOP straight down, UNDER from below."
     )
+    if kept:
+        opened = f'load_mesh("{kept}", object=1)' if len(objects) > 1 else f'load_mesh("{kept}")'
+        lines.append(
+            f"Kept with this project as {kept}. To change it as it is (cut away, join to "
+            f"another mesh or solid, move, scale), a part starts from {opened}"
+            + (", naming one object by its number or name" if len(objects) > 1 else "")
+            + ", which keeps it as a mesh at any size; read_guide has the rules. To get a "
+            "part whose own sizes are parameters, model it from these measurements instead."
+        )
+    else:
+        lines.append(
+            "A mesh is only triangles, and this one is not stored with any project, so "
+            "to change it, model it as a part from these measurements."
+        )
     picture = raster.composite(_thinned(pictured, PICTURED).export(file_type="glb"))
     return "\n".join(lines), picture
 
@@ -411,17 +478,10 @@ def _thinned(mesh, limit):
     Vertex clustering: crude next to quadric decimation, but it is numpy alone and
     plenty for a picture a few hundred pixels across.
     """
-    import trimesh
+    from . import raster
 
-    cells = 512
-    while len(mesh.faces) > limit and cells >= 8:
-        step = float(mesh.extents.max()) / cells
-        keys = np.floor((mesh.vertices - mesh.bounds[0]) / step).astype(np.int64)
-        _, first, inverse = np.unique(keys, axis=0, return_index=True, return_inverse=True)
-        faces = inverse.reshape(-1)[mesh.faces]
-        keep = (faces[:, 0] != faces[:, 1]) & (faces[:, 1] != faces[:, 2]) & (faces[:, 0] != faces[:, 2])
-        thinned = trimesh.Trimesh(vertices=mesh.vertices[first], faces=faces[keep], process=False)
-        if len(thinned.faces) <= limit:
-            return thinned
-        cells //= 2
+    cell = float(mesh.extents.max()) / 512
+    while len(mesh.faces) > limit:
+        mesh = raster._coarsened(mesh, cell)
+        cell *= 2
     return mesh

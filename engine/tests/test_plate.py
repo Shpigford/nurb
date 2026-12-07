@@ -1,0 +1,318 @@
+"""A folder's print plate: its parts laid out in rows, split across plates when asked."""
+
+import io
+import json
+import threading
+import zipfile
+
+import pytest
+import trimesh
+
+from nurb import builder, db, mcp_server
+
+BASE = "http://127.0.0.1:7373"
+
+TILE = """from nurb import *
+
+
+@part
+def tile(size=40.0):
+    return Box(size, size, 3)
+"""
+
+SLAB = """from nurb import *
+
+
+@part
+def slab():
+    return Box(300, 20, 3)
+"""
+
+
+@pytest.fixture
+def conn(tmp_path, monkeypatch):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    conn = db.connect(tmp_path / "x.db", check_same_thread=False)
+    yield conn
+    conn.close()
+
+
+def write(conn, project_id, name, source):
+    result = mcp_server.dispatch(
+        conn, "write_part_source", {"project_id": project_id, "part_name": name, "source": source}, BASE
+    )
+    assert result.is_error is False, result.content[0].text
+
+
+@pytest.fixture
+def client(conn):
+    from starlette.applications import Starlette
+    from starlette.testclient import TestClient
+
+    from nurb import serve
+
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    return TestClient(Starlette(routes=[r for r in routes if getattr(r, "path", "").startswith("/api/")]))
+
+
+def a_folder(conn, bed=(100, 100, 100)):
+    project_id = db.create_project(conn, "Tiles", folder=True)
+    db.set_printer(conn, project_id, f"bed = [{bed[0]}, {bed[1]}, {bed[2]}]\n")
+    write(conn, project_id, "tile", TILE)
+    return project_id
+
+
+def boxes(n, size=40):
+    from build123d import Box
+
+    return [(f"b{i}", Box(size, size, 3)) for i in range(n)]
+
+
+def test_rows_wrap_at_the_width_and_split_at_the_depth():
+    bed = (100, 100, 100)
+    # Two 40mm boxes to a row on a 100mm bed, two rows deep: eight is two plates.
+    (one,) = builder.plates(boxes(8), bed)
+    assert sum(builder.on_plate(s, bed) for _, s in one) == 4
+    split = builder.plates(boxes(8), bed, split=True)
+    assert [len(p) for p in split] == [4, 4]
+    assert all(builder.on_plate(s, bed) for plate in split for _, s in plate)
+
+
+def test_a_plate_is_centred_on_the_origin():
+    (plate,) = builder.plates(boxes(2), (100, 100, 100))
+    lo = min(s.bounding_box().min.X for _, s in plate)
+    hi = max(s.bounding_box().max.X for _, s in plate)
+    assert round(lo + hi, 6) == 0
+
+
+def test_the_plate_lists_the_folder_parts_once_each_by_default(conn, client):
+    project_id = a_folder(conn)
+    laid = client.get(f"/api/projects/{project_id}/plate").json()
+    assert [(i["name"], i["count"], i["on"]) for i in laid["items"]] == [("tile", 1, True)]
+    assert laid["bed"] == [100, 100] and laid["needed"] == 1
+    [plate] = laid["plates"]
+    assert plate["pieces"] == [{"name": "tile", "on": True}]
+    glb = client.get(plate["glb_url"])
+    assert glb.status_code == 200
+    assert set(trimesh.load(io.BytesIO(glb.content), file_type="glb").geometry) == {"part"}
+
+
+def test_too_many_hang_off_until_split_and_export_waits_for_the_choice(conn, client):
+    project_id = a_folder(conn)
+    part_id = db.parts_of(conn, project_id)[0]["id"]
+    laid = client.post(f"/api/projects/{project_id}/plate", json={"parts": {part_id: {"count": 6}}}).json()
+    [plate] = laid["plates"]
+    assert [p["on"] for p in plate["pieces"]].count(False) == 2
+    assert laid["needed"] == 2
+    # What hangs off is drawn as a stand-in, never as the part.
+    shown = trimesh.load(io.BytesIO(client.get(plate["glb_url"]).content), file_type="glb")
+    assert set(shown.geometry) == {"part", "context"}
+    refused = client.post(f"/api/projects/{project_id}/plate/export", json={"plate": 0})
+    assert refused.status_code == 409 and "Split them" in refused.json()["error"]
+
+    laid = client.post(f"/api/projects/{project_id}/plate", json={"split": True}).json()
+    assert [len(p["pieces"]) for p in laid["plates"]] == [4, 2]
+    second = client.post(f"/api/projects/{project_id}/plate/export", json={"plate": 1})
+    assert second.status_code == 200
+    assert second.headers["content-disposition"] == 'attachment; filename="tiles_plate_2.3mf"'
+    assert second.headers["x-nurb-print-settings"].startswith("2 parts on this plate")
+    model = zipfile.ZipFile(io.BytesIO(second.content)).read("3D/3dmodel.model").decode()
+    assert model.count("<item ") == 2
+
+
+def test_a_part_left_off_or_set_to_none_is_not_on_the_plate(conn, client):
+    project_id = a_folder(conn)
+    write(conn, project_id, "lid", TILE.replace("tile", "lid"))
+    tile, lid = sorted(db.parts_of(conn, project_id), key=lambda r: r["name"] != "tile")
+    laid = client.post(f"/api/projects/{project_id}/plate", json={"parts": {lid["id"]: {"on": False}, tile["id"]: {"count": 2}}}).json()
+    assert [p["name"] for p in laid["plates"][0]["pieces"]] == ["tile", "tile"]
+    # Left off keeps its count for when it goes back on.
+    assert {i["name"]: (i["count"], i["on"]) for i in laid["items"]} == {"tile": (2, True), "lid": (1, False)}
+    laid = client.post(f"/api/projects/{project_id}/plate", json={"parts": {tile["id"]: {"count": 0}}}).json()
+    assert laid["plates"] == []
+    assert client.post(f"/api/projects/{project_id}/plate/export", json={"plate": 0}).status_code == 409
+
+
+def test_a_part_bigger_than_the_bed_stays_off_and_says_so(conn, client):
+    project_id = a_folder(conn)
+    write(conn, project_id, "slab", SLAB)
+    laid = client.get(f"/api/projects/{project_id}/plate").json()
+    assert {i["name"]: i["too_big"] for i in laid["items"]} == {"tile": False, "slab": True}
+    assert [p["name"] for p in laid["plates"][0]["pieces"]] == ["tile"]
+
+
+def test_a_plate_survives_a_rename_of_its_part(conn, client):
+    project_id = a_folder(conn)
+    part_id = db.parts_of(conn, project_id)[0]["id"]
+    client.post(f"/api/projects/{project_id}/plate", json={"parts": {part_id: {"count": 3}}})
+    db.rename_part(conn, part_id, "square")
+    [item] = client.get(f"/api/projects/{project_id}/plate").json()["items"]
+    assert (item["name"], item["count"]) == ("square", 3)
+
+
+def test_a_bad_count_is_refused_with_a_sentence(conn, client):
+    project_id = a_folder(conn)
+    part_id = db.parts_of(conn, project_id)[0]["id"]
+    refused = client.post(f"/api/projects/{project_id}/plate", json={"parts": {part_id: {"count": -1}}})
+    assert refused.status_code == 400 and "whole number" in refused.json()["error"]
+    assert json.loads(conn.execute("SELECT plate FROM projects WHERE id = ?", (project_id,)).fetchone()[0] or "{}") == {}
+
+
+def test_editing_one_part_rebuilds_only_that_part_for_the_plate(tmp_path, monkeypatch):
+    from nurb import engine_run
+
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "tile.py").write_text(TILE)
+    (tmp_path / "parts" / "lid.py").write_text(TILE.replace("tile", "lid"))
+    built = []
+    solid = engine_run._solid
+    monkeypatch.setattr(engine_run, "_solid", lambda root, name, *rest: built.append(name) or solid(root, name, *rest))
+    monkeypatch.setattr(engine_run, "_plate_shapes", {})
+    items, names = [("tile", 1), ("lid", 1)], ["tile", "lid"]
+    engine_run._plate_in_process(tmp_path, items, names)
+    engine_run._plate_in_process(tmp_path, [("tile", 3), ("lid", 1)], names)
+    assert built == ["tile", "lid"]
+    (tmp_path / "parts" / "lid.py").write_text(TILE.replace("tile", "lid").replace("40.0", "30.0"))
+    engine_run._plate_in_process(tmp_path, items, names)
+    assert built == ["tile", "lid", "lid"]
+
+
+def test_the_plate_lists_parts_in_the_order_people_read_numbers(conn, client):
+    project_id = a_folder(conn)
+    write(conn, project_id, "bin_100", TILE.replace("tile", "bin_100"))
+    write(conn, project_id, "bin_30", TILE.replace("tile", "bin_30"))
+    items = client.get(f"/api/projects/{project_id}/plate").json()["items"]
+    assert [i["name"] for i in items] == ["bin_30", "bin_100", "tile"]
+
+
+def call(conn, name, args, deadline=None):
+    result = mcp_server.dispatch(conn, name, args, BASE, deadline=deadline)
+    return result.is_error, json.loads(result.content[0].text) if not result.is_error else result.content[0].text
+
+
+def test_the_agent_sets_counts_by_name_and_reads_the_plate_back(conn):
+    project_id = a_folder(conn)
+    failed, laid = call(conn, "set_plate", {"project_id": project_id, "parts": [{"part_name": "tile", "count": 3}]})
+    assert not failed
+    assert laid["parts"] == [{"part_name": "tile", "count": 3, "on": True}]
+    assert laid["plates"] == [{"plate": 1, "pieces": {"tile": 3}}] and laid["bed_mm"] == [100, 100]
+    # The page reads what the agent set.
+    assert db.plate_of(conn, project_id)["parts"][db.parts_of(conn, project_id)[0]["id"]]["count"] == 3
+    failed, read = call(conn, "read_plate", {"project_id": project_id})
+    assert (failed, read["plates"]) == (False, laid["plates"])
+
+
+def test_the_agent_is_told_when_the_set_does_not_fit_and_to_ask(conn):
+    project_id = a_folder(conn)
+    _, laid = call(conn, "set_plate", {"project_id": project_id, "parts": [{"part_name": "tile", "count": 6}]})
+    assert laid["plates"][0]["past_edge"] == 2
+    assert "splitting would take 2 plates" in laid["fits"] and "Ask the person" in laid["fits"]
+    _, split = call(conn, "set_plate", {"project_id": project_id, "split": True})
+    assert [p["pieces"] for p in split["plates"]] == [{"tile": 4}, {"tile": 2}] and "fits" not in split
+
+
+def test_a_part_the_project_does_not_have_is_refused_by_name(conn):
+    project_id = a_folder(conn)
+    failed, said = call(conn, "set_plate", {"project_id": project_id, "parts": [{"part_name": "lid", "count": 2}]})
+    assert failed and "no part called lid" in said
+
+
+def test_a_part_inside_an_assembly_is_refused_in_words(conn):
+    project_id = a_folder(conn)
+    write(conn, project_id, "pair", "from nurb import *\n\n\n@part\ndef pair():\n    return use(\"tile\") + Pos(50, 0, 0) * use(\"tile\")\n")
+    failed, said = call(conn, "set_plate", {"project_id": project_id, "parts": [{"part_name": "tile", "count": 2}]})
+    assert failed and "inside an assembly" in said
+
+
+def test_a_slow_first_layout_answers_in_time_and_keeps_going(conn, monkeypatch):
+    import threading
+    import time
+
+    from nurb import engine_run
+
+    project_id = a_folder(conn)
+    release = threading.Event()
+    real = engine_run.plate_geometry
+
+    def slow(*args, **kwargs):
+        release.wait(10)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(engine_run, "plate_geometry", slow)
+    monkeypatch.setattr(mcp_server, "PLATE_MARGIN_SECONDS", 0)
+    failed, said = call(conn, "read_plate", {"project_id": project_id}, deadline=time.monotonic() + 1)
+    assert not failed and "read_plate again" in said["laying_out"]
+    assert said["parts"] == [{"part_name": "tile", "count": 1, "on": True}]
+    release.set()
+    _, laid = call(conn, "read_plate", {"project_id": project_id})
+    assert laid["plates"] == [{"plate": 1, "pieces": {"tile": 1}}]
+
+
+def test_the_whole_set_goes_to_a_slicer_only_when_one_can_arrange_it(conn, client):
+    # A bed with no printer named has no slicer to embed settings, so no arranger.
+    project_id = a_folder(conn)
+    laid = client.get(f"/api/projects/{project_id}/plate").json()
+    assert laid["arranger"] is None
+    refused = client.post(f"/api/projects/{project_id}/plate/export", json={"plate": "all"})
+    assert refused.status_code == 409 and "Export the plates one at a time" in refused.json()["error"]
+
+
+def test_a_project_file_says_how_many_plates_the_slicer_made():
+    from nurb import engine_run
+
+    plain = io.BytesIO()
+    with zipfile.ZipFile(plain, "w") as bundle:
+        bundle.writestr("3D/3dmodel.model", "<model/>")
+    assert engine_run._plates_in(plain.getvalue()) is None
+    project = io.BytesIO()
+    with zipfile.ZipFile(project, "w") as bundle:
+        bundle.writestr("Metadata/model_settings.config", "<config><plate></plate><plate></plate></config>")
+    assert engine_run._plates_in(project.getvalue()) == 2
+
+
+@pytest.mark.skipif(not __import__("nurb.slicing", fromlist=["app"]).app(printer="Bambu Lab P1S"), reason="needs Bambu Studio or OrcaSlicer")
+def test_a_slicer_arranges_an_overflowing_set_onto_its_own_plates(conn, client):
+    project_id = db.create_project(conn, "Bins", folder=True)
+    db.set_printer(conn, project_id, 'profile = "bambu_p1s"\n')
+    write(conn, project_id, "tile", TILE.replace("size=40.0", "size=120.0"))
+    part_id = db.parts_of(conn, project_id)[0]["id"]
+    laid = client.post(f"/api/projects/{project_id}/plate", json={"parts": {part_id: {"count": 5}}}).json()
+    assert laid["arranger"] in ("BambuStudio", "OrcaSlicer")
+    sent = client.post(f"/api/projects/{project_id}/plate/export", json={"plate": "all"})
+    assert sent.status_code == 200, sent.text
+    assert sent.headers["content-disposition"] == 'attachment; filename="bins.3mf"'
+    assert "arranged onto 2 plates" in sent.headers["x-nurb-print-settings"]
+
+
+def test_parts_in_different_materials_get_their_own_filament_slots(conn, client):
+    # The bracket in ASA, the tile in the project's PETG: one 3MF, a filament each.
+    project_id = db.create_project(conn, "Mixed", folder=True)
+    db.set_printer(conn, project_id, 'bed = [200, 200, 100]\nmaterial = "petg"\n')
+    write(conn, project_id, "tile", TILE)
+    write(conn, project_id, "bracket", TILE.replace("def tile", "def bracket"))
+    mcp_server.dispatch(conn, "set_printer", {"project_id": project_id, "part_name": "bracket", "material": "asa"}, BASE)
+    sent = client.post(f"/api/projects/{project_id}/plate/export", json={"plate": 0})
+    assert sent.status_code == 200, sent.text
+    with zipfile.ZipFile(io.BytesIO(sent.content)) as bundle:
+        assignments = bundle.read("Metadata/model_settings.config").decode()
+    # On the object itself: Bambu Studio drops a lone part's own slot.
+    assert '">\n    <metadata key="extruder" value="2"/>' in assignments
+    assert "on their own filaments" in sent.headers["x-nurb-print-settings"]
+
+
+def test_by_material_gives_each_material_slots_after_the_last():
+    from build123d import Box
+
+    plain, other = Box(10, 10, 3), Box(10, 10, 3)
+    plain.label, other.label = "tile", "bracket"
+    entries, colors, kinds = builder.by_material([plain, other], ["petg", "asa"])
+    assert colors == [None, None] and kinds == ["petg", "asa"]
+    assert [[slot for slot, _, _ in e] for e in entries] == [[1], [2]]
+
+
+def test_a_card_material_the_checks_do_not_know_falls_to_the_project_s(tmp_path):
+    from nurb import checks, engine_run
+
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "knob.md").write_text('```toml\n[printer]\nmaterial = "tpu"\n```\n')
+    assert engine_run._part_material(tmp_path, "knob", checks.Context(material="petg")) == "petg"

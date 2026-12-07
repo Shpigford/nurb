@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nurb · privacy</title>
+<meta name="description" content="What nurb keeps, what leaves your computer, and who gets it.">
+<meta property="og:title" content="nurb · privacy">
+<meta property="og:description" content="What nurb keeps, what leaves your computer, and who gets it.">
+<meta property="og:url" content="https://nurb.app/privacy">
+<meta property="og:image" content="https://nurb.app/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="vendor/brand/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<style>
+  .page-head .intro { display: flex; flex-direction: column; gap: 16px; max-width: 720px; padding: 72px 0 64px; }
+  .page-head h1 { font-size: 64px; line-height: 66px; }
+  .page-head .lede { font-size: 19px; }
+  main.wrap { padding-top: 24px; padding-bottom: 96px; }
+  main section { display: flex; gap: 64px; padding: 48px 0; border-bottom: 1px solid var(--line); scroll-margin-top: 24px; }
+  main section:last-child { border-bottom: 0; }
+  main h2 { width: 280px; flex: none; font-size: 28px; line-height: 32px; letter-spacing: -.022em; }
+  main section > div { display: flex; flex-direction: column; gap: 14px; max-width: 720px; }
+  main p, main li { font-size: 17px; line-height: 28px; color: var(--ink-soft); text-wrap: pretty; }
+  main ul { padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+  main b { font-weight: 600; color: var(--ink); }
+  @media (max-width: 900px) {
+    .page-head .intro { padding: 40px 0; }
+    .page-head h1 { font-size: 46px; line-height: 48px; }
+    .page-head .lede { font-size: 17px; }
+    main.wrap { padding-top: 8px; padding-bottom: 56px; }
+    main section { flex-direction: column; gap: 16px; padding: 36px 0; }
+    main h2 { width: auto; }
+  }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <symbol id="i-apple" viewBox="0 0 17 20"><path d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9C3.6 4.8 2 5.8 1 7.4c-1.9 3.3-.5 8.2 1.4 10.9.9 1.3 2 2.8 3.4 2.7 1.4-.1 1.9-.9 3.5-.9s2.1.9 3.5.9c1.5 0 2.4-1.3 3.3-2.7 1-1.5 1.5-3 1.5-3.1-.1 0-2.9-1.1-3-4.6zM11.5 2.9c.7-.9 1.2-2.1 1.1-3.3-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.2 1.2.1 2.3-.6 3-1.5z"/></symbol>
+</svg>
+
+<div class="page-head stage">
+  <header class="site-head">
+    <div class="wrap masthead">
+      <a class="logo" href="/" aria-label="nurb home"><img src="vendor/brand/nurb-lockup.svg" alt="nurb"></a>
+      <button class="menu-btn" aria-label="Menu" aria-expanded="false">
+        <svg class="bars" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 7h16M3 15h16"/></svg>
+        <svg class="x" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 5l12 12M17 5 5 17"/></svg>
+      </button>
+      <nav>
+        <a href="/#how">How it works</a>
+        <a href="/changelog">What's new</a>
+        <a href="https://github.com/Shpigford/nurb">GitHub</a>
+        <a class="btn ink sm" href="/#start"><svg><use href="#i-apple"/></svg>Download</a>
+      </nav>
+    </div>
+  </header>
+  <div class="wrap">
+    <div class="intro">
+      <h1>Privacy</h1>
+      <p class="lede">What nurb keeps, what leaves your computer, and who gets it.</p>
+    </div>
+  </div>
+</div>
+
+<main class="wrap">
+  <section>
+    <h2>In short</h2>
+    <div>
+      <p>Your parts, photos and conversations are kept on your own computer. There are no accounts and no ads, and we do not sell anything about you.</p>
+      <p>What you ask for goes to the AI you picked, through your own plan with them. A part you make a public link for is kept on our site until you turn the link off. The rest of this page is the detail, and "we" is Ordinary Systems LLC, which makes nurb.</p>
+    </div>
+  </section>
+  <section>
+    <h2>Your AI</h2>
+    <div>
+      <p>nurb runs the AI tool you chose on your own Mac: Claude from Anthropic, Codex from OpenAI, Gemini or Antigravity from Google, Cursor, or Grok from xAI. Your messages, the files and photos you add, and the design and sizes of the part go from your Mac to that company, through your own account with them. Their privacy policy covers what happens there. None of it passes through us in a form we can read.</p>
+      <p>A photo you add on the Mac is sent as it is, which can include where it was taken. The phone app makes a smaller copy first, without that.</p>
+    </div>
+  </section>
+  <section>
+    <h2>The phone app</h2>
+    <div>
+      <p>Your iPhone or iPad talks to your own Mac through our relay, at relay.nurb.app. Your parts, messages and photos are encrypted on one and opened on the other. The relay cannot read them and does not keep them.</p>
+      <p>What the relay does keep, for each Mac that uses it:</p>
+      <ul>
+        <li>scrambled identifiers for the Mac and for the phones it lets in, with no names</li>
+        <li>how much passed through that day, and how many alerts were sent, so nobody can misuse it</li>
+      </ul>
+      <p>That is deleted 180 days after the Mac last connected, and Cloudflare, which runs the relay for us, can keep a recovery copy for up to 30 days more. The relay also sees the internet address of whoever connects, which it uses to slow down somebody who tries too often and does not store. It can see when a phone and a Mac are connected, and how much they send.</p>
+      <p>If you ask to be told when a part is ready, your Mac keeps the address Apple gave your phone for alerts. It hands that to the relay with each alert, and the relay passes it to Apple and forgets it. The alert says something like "Your part is ready" and carries a scrambled reference that only your phone and your Mac can match to a part. If Apple refuses one, we log Apple's reason and nothing about you.</p>
+      <p>The phone keeps a copy of the parts and conversations you opened there, and messages it has not sent yet. Disconnecting the computer in the app deletes them. Your Mac keeps the phone's name, which iOS gives as "iPhone" or "iPad". The camera is used to read the code on your Mac and to take photos for a part. The app has no analytics and nobody else's code in it.</p>
+    </div>
+  </section>
+  <section>
+    <h2>Public links</h2>
+    <div>
+      <p>When you choose to make a link, your Mac sends the part to nurb.app: its shape, pictures, files to print, the recipe it is made from, the sizes and notes it uses, and the files in its project. Conversations are not included. Anyone with the link can see and download it.</p>
+      <p>It stays until you turn the link off, which deletes it from our storage at Cloudflare. Turn the link off before you delete the part. If you deleted the part first and the link still works, write to us and we will take it down.</p>
+    </div>
+  </section>
+  <section>
+    <h2>Crash reports</h2>
+    <div>
+      <p>When the Mac app itself breaks, it sends us a report through Sentry, a service for that. The report has the error, the last lines the engine wrote, the versions of nurb and macOS, the kind of Mac, and how much memory was free. Your home folder's name and your Mac's name are taken out. Parts and chats are not attached, but an error's own words can name a part.</p>
+      <p>Turn this off in Settings, General. Versions up to 1.17 also told Sentry each time the app was opened, and sent the time zone and language with a report. Later versions do neither.</p>
+      <p>The phone app sends no reports. Apple may share crash data from phones whose owners agreed to that with Apple.</p>
+    </div>
+  </section>
+  <section>
+    <h2>Updates and setup</h2>
+    <div>
+      <p>The Mac app asks GitHub whether there is a new version when it opens and every six hours. The first time it opens, it downloads what it needs from GitHub, PyPI, npm and nodejs.org. An AI tool you add comes from the company that makes it. Those services see your internet address, as any website does.</p>
+    </div>
+  </section>
+  <section>
+    <h2>Your library on two Macs</h2>
+    <div>
+      <p>If you turn on syncing, nurb writes a copy of your library to a folder you choose, such as one in iCloud Drive or Dropbox. It holds your parts, conversations and photos, and nurb does not encrypt it. It never comes to us. Whoever runs that folder has their own policy.</p>
+    </div>
+  </section>
+  <section>
+    <h2>This website</h2>
+    <div>
+      <p>nurb.app runs on Cloudflare, which counts visits for us without cookies. A typeface comes from Fontshare, and a shared part's page loads its 3D viewer from jsDelivr, so those two see your internet address.</p>
+    </div>
+  </section>
+  <section>
+    <h2>Asking us</h2>
+    <div>
+      <p>Write to <a class="link" href="mailto:hello@nurb.app">hello@nurb.app</a> with a question, to have something deleted, or to ask what we have about you. With no accounts, that is usually only what you wrote to us. Anything you post on GitHub, including a report nurb starts for you there, is public.</p>
+      <p>If this page changes, the date below changes with it, and <a class="link" href="https://github.com/Shpigford/nurb/commits/main/site/privacy.html">every earlier version</a> stays readable.</p>
+      <p>Last changed December 3, 2026.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <div class="left"><img src="vendor/brand/nurb-lockup.svg" alt="nurb"><span>© 2026 Ordinary Systems LLC</span></div>
+    <nav>
+      <a href="/ios">iPhone and iPad</a>
+      <a href="/privacy">Privacy</a>
+      <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      <a href="https://x.com/Shpigford">@shpigford</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+  const hdr = document.querySelector('.site-head');
+  const menuBtn = hdr.querySelector('.menu-btn');
+  menuBtn.addEventListener('click', () =>
+    menuBtn.setAttribute('aria-expanded', hdr.classList.toggle('open')));
+  hdr.querySelector('nav').addEventListener('click', () => {
+    hdr.classList.remove('open');
+    menuBtn.setAttribute('aria-expanded', 'false');
+  });
+</script>
+</body>
+</html>

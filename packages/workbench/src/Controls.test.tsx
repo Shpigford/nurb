@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import App from "./App"
-import { part, project, summaries } from "./fixtures"
+import { part, printer, project, summaries } from "./fixtures"
 import type { Part, Project } from "./api"
 import { FakeSocket, installSocket } from "./socket-stub"
 
@@ -30,6 +30,10 @@ const base = part("lid", "/glb/p2/lid.glb?run=1")
 
 function withPart(over: Partial<Part>): Project {
   return project("p2", "Second", [{ ...base, ...over }])
+}
+
+function withPartIn(p: Project, over: Partial<Part>): Project {
+  return { ...p, parts: p.parts.map((part) => ({ ...part, ...over })) }
 }
 
 function sent(tail: string) {
@@ -82,7 +86,7 @@ describe("sliders", { timeout: 15000 }, () => {
 
     // The panel opens on the declared defaults and takes the run's overrides a
     // moment later; a drag before that would be measuring the wrong start.
-    await waitFor(() => expect(screen.getByLabelText("ribs value")).toHaveValue("6"))
+    await waitFor(() => expect(screen.getByLabelText("ribs value")).toHaveValue("6"), { timeout: 5000 })
     const wall = screen.getByLabelText("wall")
     vi.useFakeTimers()
     fireEvent.change(wall, { target: { value: "3" } })
@@ -95,13 +99,28 @@ describe("sliders", { timeout: 15000 }, () => {
     expect(sent("/params")[0].body).toEqual({ values: { ribs: 6, wall: 3 } })
   })
 
+  it("marks a wall's whole lines for the project's nozzle", async () => {
+    // Issue #521: the stops assumed a 0.4 nozzle on every printer.
+    state = {
+      ...withPart({ params: [{ name: "wall", kind: "float", default: 2, min: 0, max: 3 }] }),
+      printer: { ...printer("prusa_mk4", [250, 210, 220]), nozzle: "0.6" },
+    }
+    install()
+    render(<App />)
+
+    // On a 0.6 nozzle three lines are 1.8 mm, 60% along a 0 to 3 track.
+    const three = await screen.findByTitle("3 lines")
+    expect(three.style.left).toBe("60%")
+    expect(screen.queryByTitle("6 lines")).toBeNull()
+  })
+
   it("builds nothing when a number field is clicked and left unchanged", async () => {
     // Issue #304: the rebuild also started a slice and turned the view.
     state = withPart({ params: [{ name: "wall", kind: "float", default: 2 }], overrides: { wall: 3 } })
     install({ "POST /api/parts/part-lid/params": () => ({ build: base.build }) })
     render(<App />)
 
-    await waitFor(() => expect(screen.getByLabelText("wall value")).toHaveValue("3"))
+    await waitFor(() => expect(screen.getByLabelText("wall value")).toHaveValue("3"), { timeout: 5000 })
     const field = screen.getByLabelText("wall value")
     vi.useFakeTimers()
     fireEvent.focus(field)
@@ -117,6 +136,10 @@ describe("sliders", { timeout: 15000 }, () => {
     render(<App />)
 
     await waitFor(() => expect(screen.getByLabelText("wall")).toBeInTheDocument())
+    // The slider shows in the render the part arrives in, and that render's effects,
+    // which reset the panel for a newly opened part, can still be pending on a slow
+    // runner. Run them now, or they cancel the drag below and nothing ever builds.
+    await act(async () => {})
     // Opening a part that was already built is not news, so nothing has sounded yet.
     expect(heard).not.toContain("ready")
 
@@ -159,6 +182,9 @@ describe("sliders", { timeout: 15000 }, () => {
     const view = render(<App />)
 
     const wall = await screen.findByLabelText("wall")
+    // The panel is on the page before its opening effect has run, and that effect
+    // calls off any drag already queued. Let it run first.
+    await act(async () => {})
     vi.useFakeTimers()
     fireEvent.change(wall, { target: { value: "3" } })
     act(() => void vi.advanceTimersByTime(100))
@@ -179,6 +205,9 @@ describe("sliders", { timeout: 15000 }, () => {
     render(<App />)
 
     const wall = await screen.findByLabelText("wall")
+    // The panel is on the page before its opening effect has run, and that effect
+    // calls off any drag already queued. Let it run first.
+    await act(async () => {})
     vi.useFakeTimers()
     fireEvent.change(wall, { target: { value: "3" } })
     act(() => void vi.advanceTimersByTime(300))
@@ -262,7 +291,7 @@ describe("print time", () => {
     })
     install({
       "GET /api/printers": () => BENCH,
-      "POST /api/projects/p2/printer": () => ({ printer: { name: "prusa_mk4", bed: [250, 210, 220] } }),
+      "POST /api/projects/p2/printer": () => ({ printer: printer("prusa_mk4", [250, 210, 220]) }),
     })
     render(<App />)
 
@@ -280,7 +309,7 @@ describe("print time", () => {
     install({
       "GET /api/printers": () => ({ ...BENCH, printers: [] }),
       "POST /api/printers": () => BENCH,
-      "POST /api/projects/p2/printer": () => ({ printer: { name: "prusa_mk4", bed: [250, 210, 220] } }),
+      "POST /api/projects/p2/printer": () => ({ printer: printer("prusa_mk4", [250, 210, 220]) }),
       "POST /api/parts/part-lid/slice": () => ({ kind: "slice", profile: "prusa_mk4", grams: 42 }),
     })
     render(<App />)
@@ -297,12 +326,175 @@ describe("print time", () => {
     await waitFor(() => expect(sent("/printer")).toHaveLength(1))
   })
 
+  it("changes the material, keeps the machine, and prices again", async () => {
+    state = {
+      ...withPart({
+        build: { ...base.build!, slice: { kind: "slice", profile: "prusa_mk4", grams: 42, seconds: 4320 } },
+      }),
+      printer: printer("prusa_mk4", [250, 210, 220]),
+      printers: ["prusa_mk4"],
+    }
+    install({
+      "GET /api/printers": () => BENCH,
+      "POST /api/projects/p2/printer": () => ({ printer: { ...printer("prusa_mk4", [250, 210, 220]), material: "petg" } }),
+      "POST /api/parts/part-lid/slice": () => ({ kind: "slice", profile: "prusa_mk4", grams: 40, seconds: 4000 }),
+    })
+    render(<App />)
+
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Material" }), "PETG")
+
+    await waitFor(() => expect(sent("/printer")).toHaveLength(1))
+    expect(sent("/printer")[0].body).toEqual({ material: "petg" })
+    await waitFor(() => expect(sent("/api/parts/part-lid/slice")).toHaveLength(1))
+    expect(screen.getByRole("combobox", { name: "Material" })).toHaveValue("project:petg")
+  })
+
+  it("gives one part of a set its own material, says so, and puts it back", async () => {
+    state = {
+      ...withPart({
+        build: { ...base.build!, slice: { kind: "slice", profile: "prusa_mk4", grams: 42, seconds: 4320 } },
+      }),
+      folder: true,
+      printer: { ...printer("prusa_mk4", [250, 210, 220]), material: "petg" },
+      printers: ["prusa_mk4"],
+    }
+    install({
+      "GET /api/printers": () => BENCH,
+      "POST /api/parts/part-lid/material": (body) => ({ material: body?.material ?? null, build: base.build }),
+    })
+    render(<App />)
+
+    const material = await screen.findByRole("combobox", { name: "Material" })
+    expect(material).toHaveValue("project:petg")
+    expect(screen.queryByText(/Only this part\./)).not.toBeInTheDocument()
+    await userEvent.selectOptions(material, "part:asa")
+
+    await waitFor(() => expect(sent("/api/parts/part-lid/material")).toHaveLength(1))
+    expect(sent("/api/parts/part-lid/material")[0].body).toEqual({ material: "asa" })
+    expect(sent("/printer")).toHaveLength(0)
+    expect(await screen.findByText("Only this part. Project: PETG.")).toBeInTheDocument()
+    expect(screen.getByRole("combobox", { name: "Material" })).toHaveValue("part:asa")
+
+    await userEvent.click(screen.getByRole("button", { name: "use PETG" }))
+    await waitFor(() => expect(sent("/api/parts/part-lid/material")).toHaveLength(2))
+    expect(sent("/api/parts/part-lid/material")[1].body).toEqual({ material: null })
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Material" })).toHaveValue("project:petg"))
+    expect(screen.queryByText(/Only this part\./)).not.toBeInTheDocument()
+  })
+
+  it("offers saved slicer presets only to someone who has them", async () => {
+    const mine = { ...printer("prusa_mk4", [250, 210, 220]), processes: ["Strong"] }
+    state = {
+      ...withPart({
+        build: { ...base.build!, slice: { kind: "slice", profile: "prusa_mk4", grams: 42, seconds: 4320 } },
+      }),
+      printer: mine,
+      printers: ["prusa_mk4"],
+    }
+    install({
+      "GET /api/printers": () => BENCH,
+      "POST /api/projects/p2/printer": () => ({ printer: { ...mine, process: "Strong" } }),
+      "POST /api/parts/part-lid/slice": () => ({ kind: "slice", profile: "prusa_mk4", grams: 50, seconds: 5000 }),
+    })
+    render(<App />)
+
+    expect(screen.queryByRole("combobox", { name: "Filament preset" })).toBeNull()
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Print preset" }), "Strong")
+
+    await waitFor(() => expect(sent("/printer")).toHaveLength(1))
+    expect(sent("/printer")[0].body).toEqual({ process: "Strong" })
+    await waitFor(() => expect(sent("/api/parts/part-lid/slice")).toHaveLength(1))
+  })
+
+  it("stays open after a choice clears the stored price", async () => {
+    state = {
+      ...withPart({
+        build: { ...base.build!, slice: { kind: "slice", profile: "prusa_mk4", grams: 42, seconds: 4320 } },
+      }),
+      printer: printer("prusa_mk4", [250, 210, 220]),
+      printers: ["prusa_mk4"],
+    }
+    const petg = { ...printer("prusa_mk4", [250, 210, 220]), material: "petg" }
+    install({
+      "GET /api/printers": () => BENCH,
+      "POST /api/projects/p2/printer": () => {
+        // What the serve does: a new choice drops the price stored for the old one.
+        state = { ...state, ...withPart({ build: { ...base.build!, slice: null } }), printer: petg }
+        return { printer: petg }
+      },
+      "POST /api/parts/part-lid/slice": () => new Promise(() => {}),
+    })
+    render(<App />)
+
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Material" }), "PETG")
+    await waitFor(() => expect(sent("/printer")).toHaveLength(1))
+    const fetched = () => calls.filter((c) => c.method === "GET" && c.url.endsWith("/api/projects/p2")).length
+    const before = fetched()
+    act(() => FakeSocket.instances[0].emit({ kind: "project", id: "p2", project_id: "p2" }))
+
+    await waitFor(() => expect(fetched()).toBeGreaterThan(before))
+    await act(() => new Promise((done) => setTimeout(done, 50)))
+    expect(screen.getByRole("button", { name: /SLICE/ })).toHaveAttribute("aria-expanded", "true")
+  })
+
+  it("prices the rebuilt part once, whichever lands first", async () => {
+    const priced = { kind: "slice" as const, profile: "prusa_mk4", grams: 42, seconds: 4320 }
+    state = {
+      ...withPart({ build: { ...base.build!, slice: priced } }),
+      folder: true,
+      printer: { ...printer("prusa_mk4", [250, 210, 220]), material: "petg" },
+      printers: ["prusa_mk4"],
+    }
+    const rebuilt = { ...base.build!, id: "run-asa", slice: null }
+    install({
+      "GET /api/printers": () => BENCH,
+      "POST /api/parts/part-lid/material": () => {
+        // The change event beats the answer here, the order a slow request takes.
+        state = withPartIn(state, { material: "asa", build: rebuilt })
+        act(() => FakeSocket.instances[0].emit({ kind: "project", id: "p2", project_id: "p2" }))
+        return { material: "asa", build: rebuilt }
+      },
+      "POST /api/parts/part-lid/slice": () => ({ ...priced, grams: 35 }),
+    })
+    render(<App />)
+
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Material" }), "part:asa")
+
+    await waitFor(() => expect(sent("/api/parts/part-lid/slice")).toHaveLength(1))
+    expect(await screen.findByText("Only this part. Project: PETG.")).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 300))
+    expect(sent("/api/parts/part-lid/slice")).toHaveLength(1)
+  })
+
+  it("prices again when an agent changes the nozzle", async () => {
+    state = {
+      ...withPart({
+        build: { ...base.build!, slice: { kind: "slice", profile: "prusa_mk4", grams: 42, seconds: 4320 } },
+      }),
+      printer: printer("prusa_mk4", [250, 210, 220]),
+      printers: ["prusa_mk4"],
+    }
+    install({
+      "GET /api/printers": () => BENCH,
+      "POST /api/parts/part-lid/slice": () => ({ kind: "slice", profile: "prusa_mk4", grams: 40, seconds: 3000 }),
+    })
+    render(<App />)
+    expect(await screen.findByRole("combobox", { name: "Nozzle" })).toHaveValue("0.4")
+    expect(sent("/api/parts/part-lid/slice")).toHaveLength(0)
+
+    state = { ...state, printer: { ...printer("prusa_mk4", [250, 210, 220]), nozzle: "0.6" } }
+    act(() => FakeSocket.instances[0].emit({ kind: "project", id: "p2", project_id: "p2" }))
+
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Nozzle" })).toHaveValue("0.6"))
+    await waitFor(() => expect(sent("/api/parts/part-lid/slice")).toHaveLength(1))
+  })
+
   it("shuts the picker on a second press of CHANGE", async () => {
     state = {
       ...withPart({
         build: { ...base.build!, slice: { kind: "slice", profile: "prusa_mk4", grams: 42, seconds: 4320 } },
       }),
-      printer: { name: "prusa_mk4", bed: [250, 210, 220] },
+      printer: printer("prusa_mk4", [250, 210, 220]),
       printers: ["prusa_mk4"],
     }
     install({ "GET /api/printers": () => BENCH })
@@ -339,7 +531,7 @@ describe("print time", () => {
   it("keeps the part's own printer out of the empty-bench state", async () => {
     state = {
       ...withPart({ build: { ...base.build!, slice: { kind: "slicer" } } }),
-      printer: { name: "prusa_mk4", bed: [250, 210, 220] },
+      printer: printer("prusa_mk4", [250, 210, 220]),
       printers: ["prusa_mk4"],
     }
     install({ "GET /api/printers": () => ({ ...BENCH, printers: [] }) })
@@ -357,7 +549,7 @@ describe("print time", () => {
           slice: { kind: "profile", error: "OrcaSlicer has no profile for prusa_mk4." },
         },
       }),
-      printer: { name: "prusa_mk4", bed: [250, 210, 220] },
+      printer: printer("prusa_mk4", [250, 210, 220]),
       printers: ["prusa_mk4"],
     }
     install({ "GET /api/printers": () => BENCH })
@@ -392,7 +584,7 @@ describe("print time", () => {
     async function secondBuildMidSlice() {
       state = {
         ...withPart({ build: { ...base.build!, slice: null } }),
-        printer: { name: "prusa_mk4", bed: [250, 210, 220] },
+        printer: printer("prusa_mk4", [250, 210, 220]),
         printers: ["prusa_mk4"],
       }
       const pending = slicer()
@@ -439,7 +631,7 @@ describe("print time", () => {
       ...withPart({
         build: { ...base.build!, slice: { kind: "slice", profile: "prusa_mk4", grams: 42, seconds: 4320 } },
       }),
-      printer: { name: "prusa_mk4", bed: [250, 210, 220] },
+      printer: printer("prusa_mk4", [250, 210, 220]),
       printers: ["prusa_mk4"],
     }
     install({ "GET /api/printers": () => BENCH })

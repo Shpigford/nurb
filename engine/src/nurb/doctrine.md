@@ -52,7 +52,7 @@ bounding box and still exports, so nothing downstream catches it.
   +z, so every functional feature is grounded. A vertical extrusion or a vertical
   through hole is self-supporting. A shelf, loop, or band floated partway up with a gap
   underneath is not.
-- **A counterbore prints mouth toward the bed, and that floats its ceiling.** The shelf the screw head bears on is laid flat over the open pocket, and the smaller hole's first rim is a circle drawn on air; the `hole_ceiling` finding is this exact case, and it appears on any hole rising out of a bridged roof, not just screw pockets. Never answer it with supports inside a pocket nobody can clean: cut the hole with `counterbore(hole_dia, head_dia, head_depth, depth)`, which steps the transition through two sacrificial bridge layers, a slot bridged chord-to-chord across the pocket and the same slot turned ninety degrees across the first, so each layer spans only what the one before it laid and the whole stack prints support-free. Reach for it whenever a design wants a screw head, a nut, or any wider recess on the bed side of a hole.
+- **A counterbore prints mouth toward the bed, and that floats its ceiling.** The shelf the screw head bears on is laid flat over the open pocket, and the smaller hole's first rim is a circle drawn on air; the `hole_ceiling` finding is this exact case, and it appears on any hole rising out of a bridged roof, not just screw pockets. Never answer it with supports inside a pocket nobody can clean: cut the hole with `counterbore(hole_dia, head_dia, head_depth, depth)`, which steps the transition through two sacrificial bridge layers, a slot bridged chord-to-chord across the pocket and the same slot turned ninety degrees across the first, so each layer spans only what the one before it laid and the whole stack prints support-free. A screw head or a nut gets it through `hole(size, depth, kind="counterbore")` or `kind="nut"`, which carry the steps; reach for `counterbore` itself for any other wider recess on the bed side of a hole.
 - **Corbel rule.** Grounded does not mean a column to the bed. Support-free means no
   layer overhanging past 45 degrees. Where material would run to the plate only to
   satisfy printing, carry the feature on a 45 degree underside instead: a short vertical
@@ -63,7 +63,7 @@ bounding box and still exports, so nothing downstream catches it.
   steepen one or match it to a ratio. Let the landing point fall where 45 degrees puts
   it. Mismatched facet angles are a veto: every facet on the part, cosmetic or
   structural or corbel, has to read as one system.
-- **A large first layer peels its corners as it cools.** Every layer shrinks as it cools and pulls toward the middle of the part, and the pull lands hardest on a sharp plan corner, farthest from the middle and holding on at a point. Past about 20,000mm2 of first layer the accumulated pull beats corner adhesion, and `warp_risk` names the corners that will lift. The fixes are in the outline, which is what makes this a CAD problem where elephant's foot is not: round the vertical corners at 8mm or more, so the peel front is a curve instead of a point, and give a big plate a ribbed floor rather than a solid slab, which is stiffer per gram and halves what contracts. A 1mm polish chamfer is not relief here; it moves the point half a millimetre. The brim and the clean bed are the slicer's share, and they treat the symptom the outline caused. Material multiplies the pull: the threshold is calibrated on PLA, and naming what the machine prints in `printer.toml`, `material = "abs"` next to the profile line, tightens it fivefold, because ABS contracts 1 to 2% as it cools where PLA holds under half a percent. PETG judges as PLA, ASA as ABS, and PC and PP tighter still. At the far end the rule stops being about corners: a bed-covering part in ABS, ASA or PC is the wrong material, and the fix is PETG or PLA, not a wider brim.
+- **A large first layer peels its corners as it cools.** Every layer shrinks as it cools and pulls toward the middle of the part, and the pull lands hardest on a sharp plan corner, farthest from the middle and holding on at a point. Past about 20,000mm2 of first layer the accumulated pull beats corner adhesion, and `warp_risk` names the corners that will lift. The fixes are in the outline, which is what makes this a CAD problem where elephant's foot is not: round the vertical corners at 8mm or more, so the peel front is a curve instead of a point, and give a big plate a ribbed floor rather than a solid slab, which is stiffer per gram and halves what contracts. A 1mm polish chamfer is not relief here; it moves the point half a millimetre. The brim and the clean bed are the slicer's share, and they treat the symptom the outline caused. Material multiplies the pull: the threshold is calibrated on PLA, and naming what the machine prints in with `set_printer` (`material: "abs"`, or with `part_name` for one part of a mixed set) tightens it fivefold, because ABS contracts 1 to 2% as it cools where PLA holds under half a percent. PETG judges as PLA, ASA as ABS, and PC and PP tighter still. At the far end the rule stops being about corners: a bed-covering part in ABS, ASA or PC is the wrong material, and the fix is PETG or PLA, not a wider brim.
 - **Elephant's foot is a slicer setting**, not a CAD problem. Do not model around it.
 - **A pin under 5mm across is perimeters with nothing inside.** There is no room between the walls for infill, so a thin printed pin is a tube, loaded in bending at the weakest weld it has, its base. Under 3mm the nozzle is re-melting each ring as it lays the next, and the pin may not survive its own printing. `pin` fires on a free-standing vertical cylinder taller than twice its diameter; a stub or a locating nub has nothing to lever with and stays silent. The fixes, in order: thicken it past 5mm, give its base a structural chamfer sized like any other loaded junction, or model the hole instead and press in a metal pin, the same trade the fastener rules already make, because off-the-shelf steel beats printed plastic everywhere they compete.
 
@@ -72,32 +72,41 @@ bounding box and still exports, so nothing downstream catches it.
 - **No hole under 2mm across.** Below that the perimeters converge and the bore prints as a smear or closes outright. A locating hole that small is a drill's job: model a 1mm dimple to centre the bit and let steel cut the diameter.
 - **Every vertical bore prints small**, by the same few tenths the fastener table's medium column already absorbs for screws, and the physics does not care that a dowel or a shaft is not a screw. Any bore gets the medium column's slack against its rod's true diameter, and when the diameter genuinely matters, printing is the wrong finisher: model half a millimetre under and drill to size, because a drill holds a tolerance no printer does.
 - **A horizontal hole's crown is a bridge.** Under the printer's span limit no rule minds it, but the crown sags into the bore and prints out of round exactly where a fit would bear. Prefer standing the hole vertical; the orientation rules usually allow it. When the axis cannot move and roundness matters, roof the bore with two 45 degree chords meeting in a point above the crown, a teardrop, which is the counterbore's idea turned sideways: every layer leans on the one before instead of spanning air.
+- **Cut a vent with `grille`, never a loop of holes.** `lid - Pos(0, 0, thickness / 2) * grille(60, 40, thickness + 2, shape="hex")` fills the region with whole cells only, hex, round or slot, drops any cell that would cross the margin instead of cutting it partial, and refuses a region too small for one cell. Its web defaults to the project's min_wall, more on a nozzle wider than 0.4, so it does not read as a thin wall; a card that raises `min_wall` for its part needs the same number passed as `wall`. Every cell lands in one cut however many there are, where a loop of subtractions takes minutes on a lid. Make the vent's size and cell parameters of the part, and keep `depth` past the panel on both sides.
 
 ### Fasteners
 
-**A published standard is not a guess.** Measurements says never improvise a dimension, and a screw is the one place that rule gets misread: nobody has to measure an M3 cap screw, because ISO fixed its head at 5.5mm across in every box you will ever open. Take these from the table and spend the question you saved on something the table cannot answer.
+**A published standard is not a guess.** Measurements says never improvise a dimension, and a screw is the one place that rule gets misread: nobody has to measure an M3 cap screw, because ISO fixed its head at 5.5mm across in every box you will ever open. So never copy numbers out of a table for a screw: `hole(size, depth, kind)` carries them, and the question you saved goes to something no table can answer.
 
-| Thread | Clearance hole, close | medium | Cap head dia | Cap head height | Nut across flats | across corners | Nut thickness |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| M2 | 2.2 | 2.4 | 3.8 | 2.0 | 4.0 | 4.4 | 1.6 |
-| M2.5 | 2.7 | 2.9 | 4.5 | 2.5 | 5.0 | 5.5 | 2.0 |
-| M3 | 3.2 | 3.4 | 5.5 | 3.0 | 5.5 | 6.1 | 2.4 |
-| M4 | 4.3 | 4.5 | 7.0 | 4.0 | 7.0 | 7.7 | 3.2 |
-| M5 | 5.3 | 5.5 | 8.5 | 5.0 | 8.0 | 8.8 | 4.7 |
-| M6 | 6.4 | 6.6 | 10.0 | 6.0 | 10.0 | 11.1 | 5.2 |
-| M8 | 8.4 | 9.0 | 13.0 | 8.0 | 13.0 | 14.4 | 6.8 |
+`hole("M3", 12)` is a cutter to subtract, the same way up as `counterbore`: mouth at the origin, rising up +z, so it seats on a bottom face as it is, and `Pos(x, y, top) * Rot(180, 0, 0) * hole(...)` puts it in a top face. `depth` is the reach from the mouth, and a generous one is a through hole. The kinds:
 
-Clearance is ISO 273, cap head is ISO 4762 socket head, nut is ISO 4032 hex. In mm. Across corners is the one a round pocket has to clear, and it is the number people reach for the wrong column of: an M3 nut is 5.5 across the flats and will not go into a 5.5 hole.
+- `"clearance"`, the default: a plain hole the screw passes through.
+- `"counterbore"`: a socket head pocket, head plus 0.4 across and a layer deeper than the head, cut through `counterbore` so its ceiling prints without support. Put it on the bed side.
+- `"countersink"`: a 90 degree cone for a flat head screw. Put it on a top face; on the bed, its cone is a bevel on the first layer.
+- `"nut"`: a hex pocket for a nut, then the clearance hole on up. The same two bridge steps as a counterbore, so its ceiling prints too. Put it on the bed side.
+- `"insert"`: a blind pocket for a heat-set insert, `depth` deep, so make it the insert's length plus a millimetre. Usually from a top face.
 
-**Reach for the medium column.** A printed hole comes out under its modelled size, by a few tenths that vary with the machine, the material and how fast the perimeter was laid, so the close column is a fit you have to earn with a fit test rather than one you can assume. Medium already carries that much slack, which is why it is the default here and close is the exception a fit test has justified.
+Declare the size as a choice the person can change, `screw: Literal["M3", "M4"] = "M3"`, and the viewer shows it as a picker.
 
-**Give a screw head its pocket through `counterbore`, never a plain wider hole.** Head diameter plus about 0.4, head height plus a layer, and the pocket faces the bed with the shaft rising out of it: that is the shape the table above is sized for, and it is the shape `counterbore` cuts.
+| Thread | Clearance hole, close | medium | Cap head dia | Cap head height | Flat head dia | Nut across flats | across corners | Nut thickness |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| M2 | 2.2 | 2.4 | 3.8 | 2.0 | 3.8 | 4.0 | 4.4 | 1.6 |
+| M2.5 | 2.7 | 2.9 | 4.5 | 2.5 | 4.7 | 5.0 | 5.5 | 2.0 |
+| M3 | 3.2 | 3.4 | 5.5 | 3.0 | 6.72 | 5.5 | 6.1 | 2.4 |
+| M4 | 4.3 | 4.5 | 7.0 | 4.0 | 8.96 | 7.0 | 7.7 | 3.2 |
+| M5 | 5.3 | 5.5 | 8.5 | 5.0 | 11.2 | 8.0 | 8.8 | 4.7 |
+| M6 | 6.4 | 6.6 | 10.0 | 6.0 | 13.44 | 10.0 | 11.1 | 5.2 |
+| M8 | 8.4 | 9.0 | 13.0 | 8.0 | 17.92 | 13.0 | 14.4 | 6.8 |
 
-**A nut pocket is a hex prism, and `counterbore` cannot cut one.** It cuts a cylinder, so the pocket is modelled by hand: `extrude(RegularPolygon(across_corners / 2, 6), thickness + 0.2)` sized on the across-corners column, or a round pocket at across-corners plus 0.2 if the nut is free to spin. A hex takes about 0.2 of slack across the flats, and rotating the prism so a flat rather than a point faces up prints a cleaner socket. It floats its own ceiling exactly the way a screw head does and earns the same `hole_ceiling` finding, so the two sacrificial bridge layers still apply; that trick is the part of `counterbore` worth copying, and the cylinder is not.
+Clearance is ISO 273, cap head is ISO 4762 socket head, flat head is ISO 10642 (ISO 7046 below M3), nut is ISO 4032 hex. In mm. `hole` reads this same table, so read it here for the wall around a hole or the room a head needs, not to cut one. Across corners is the column people reach for wrong: an M3 nut is 5.5 across the flats and will not go into a 5.5 hole, and a hexagon drawn with its corners at 6.1 is only 5.3 across its flats, so it will not take the nut either. `hole` sizes the hexagon on the flats plus 0.2.
 
-**Heat-set inserts are the exception that proves the rule.** Their boss diameter is set by the insert a particular vendor ships and not by any standard, the same nominal thread differs by half a millimetre between brands, and the number that matters is the one on the bag in the user's drawer. Ask, or measure one, and record it with `measured()`.
+**Reach for the medium column.** A printed hole comes out under its modelled size, by a few tenths that vary with the machine, the material and how fast the perimeter was laid, so the close column is a fit you have to earn with a printed test rather than one you can assume. Medium already carries that much slack, which is why `hole` cuts it.
 
-**Never model a thread under M5.** A printed thread below that is slivers arranged in a helix: the crests print as smears, and what does print strips the first time it is torqued. The hardware above is the answer, a nut in its pocket or a heat-set insert, and even past M5 a modelled thread is a choice the card justifies, never a default.
+**A hole rising out of a pocket on the bed side floats its ceiling.** The kinds above already handle it. For a pocket no kind covers, a custom head or a washer recess, cut it with `counterbore(hole_dia, head_dia, head_depth, depth)` rather than two cylinders.
+
+**Heat-set inserts are the exception that proves the rule.** Their hole is set by the insert a particular vendor ships and not by any standard, the same nominal thread differs by half a millimetre between brands, and the number that matters is the one on the bag in the user's drawer. `hole(kind="insert")` starts from a common size; when the person has inserts on hand, ask, record the hole with `measured()`, and pass it as `insert_dia`.
+
+**Never model a thread under M5.** A printed thread below that is slivers arranged in a helix: the crests print as smears, and what does print strips the first time it is torqued. The hardware above is the answer, a nut in its pocket or a heat-set insert, and `hole` cuts both, and even past M5 a modelled thread is a choice the card justifies, never a default.
 
 **A loaded hole earns a fastener diameter of wall.** An M5 screw wants 5mm of material around its bore. Thinner, and the boss bulges as the screw seats, then splits along a layer weld, which is the one direction a boss cannot spare. The clearance columns say where the hole is; this says how much part has to be around it.
 
@@ -112,7 +121,7 @@ The fastener table covers steel meeting plastic. Two printed faces that work tog
 | moving | 0.3 | swings and slides through its whole travel, the hinge floor |
 | free | 0.5 | drops in every time, on any printer, in any material |
 
-In mm. The table is where a fit starts, never what lets it skip the fit test: the clearance is recorded as a provisional measurement, printed as a fit test, and corrected before a long part prints. Two limits: below 0.1 is not a tighter press, it is a bind that varies by machine, and a moving pair never ships at less than 0.3, because the 0.2 that swings freely on the printer that made it seizes on the next one.
+In mm. The table is where a fit starts, never proof of it: the clearance is recorded as a provisional measurement, so the app knows the fit is untested, and it is corrected when a print says it is off. Two limits: below 0.1 is not a tighter press, it is a bind that varies by machine, and a moving pair never ships at less than 0.3, because the 0.2 that swings freely on the printer that made it seizes on the next one.
 
 ## Print orientation
 
@@ -235,7 +244,7 @@ The polish pass runs last, after structure is finished.
    accepted set each time, never the result of the last attempt: an edge belongs to the
    shape it was selected from, and applying batches in sequence quietly re-chamfers the
    first body and returns it.
-6. **Text goes on with `add_text`, never with `Text` directly.** A part that has words on it (a name tag, a bin label, a filament swatch, a part number) takes the words as a parameter, `text="PLA Silk"`, so the person changes them by typing in the panel. `add_text(body, text, face, style=..., font=...)` draws only with the fonts nurb ships, because build123d's `Text` quietly falls back to a system font and the part then builds differently on another machine. It fits the text to the face unless you pass `size`, handles a stray piece like the dot on an "i" itself, and keeps raised and flush letters as their own body, which the viewer shows in a second color and the 3MF puts on a second filament. Call it last, after the polish pass: anything done to its result rebuilds the shape and the letters lose their color. Raised is the default and the right choice for small text, since a thin recess closes up; flush is for two-color prints where the face must stay flat; engraved is for one color. Cut-through text uses `font="Stencil"`, or the middles of O and A fall out. For letters in a color of their own, pass `color=text_color` and declare `text_color: FilamentColor = "#ffffff"`. Offer the style and font as choices on the part: `style: Literal["raised", "engraved", "flush"] = "raised"`. Keep all three styles in that choice even when the text sits on the face that prints against the bed: dropping one hides it from the person, who then never learns it exists. Raised text on the bed face fails the `text` check, which tells them to pick another style or ask for the part to be turned over; when they ask, turn it so the text faces up for raised and keep the face-down print for the other two. Text 0.6mm proud is three 0.2mm layers, which is where a one-filament printer pauses for the color swap.
+6. **Text goes on with `add_text`, never with `Text` directly.** A part that has words on it (a name tag, a bin label, a filament swatch, a part number) takes the words as a parameter, `text="PLA Silk"`, so the person changes them by typing in the panel. `add_text(body, text, face, style=..., font=...)` draws only with the fonts nurb ships, because build123d's `Text` quietly falls back to a system font and the part then builds differently on another machine. It fits the text to the face unless you pass `size`, handles a stray piece like the dot on an "i" itself, and keeps raised and flush letters as their own body, which the viewer shows in a second color and the 3MF puts on a second filament. Call it last, after the polish pass: a move, or a cut into the letters, after it and the letters lose their color. Labelling pieces and then joining them, like the steps of a fit test, keeps the letters. Raised is the default and the right choice for small text, since a thin recess closes up; flush is for two-color prints where the face must stay flat; engraved is for one color. Cut-through text uses `font="Stencil"`, or the middles of O and A fall out. For letters in a color of their own, pass `color=text_color` and declare `text_color: FilamentColor = "#ffffff"`. Offer the style and font as choices on the part: `style: Literal["raised", "engraved", "flush"] = "raised"`. Keep all three styles in that choice even when the text sits on the face that prints against the bed: dropping one hides it from the person, who then never learns it exists. Raised text on the bed face fails the `text` check, which tells them to pick another style or ask for the part to be turned over; when they ask, turn it so the text faces up for raised and keep the face-down print for the other two. Text 0.6mm proud is three 0.2mm layers, which is where a one-filament printer pauses for the color swap. A logo or a drawing goes on the same way: `add_artwork(body, "logo")` takes the same face, size, depth, style, rotation and color, and the same `text` check warns when its thinnest lines are too thin at that size. It reads artwork kept with the project by name, which `get_project` lists: an SVG attached in the chat is kept already and the turn names it; for a PNG or JPG of a logo or a drawing, call `import_artwork` with its name from `find_photos`, and look at the traced outline it returns. For a part that is the drawing's own shape, a cookie cutter, a stamp or a keychain, `artwork("cat", size=80)` is the outline as faces, `size` mm on its longer side, to extrude, offset or cut like any sketch. Make the size a parameter, so the person sets it in the panel.
 7. **Color goes on with `add_color`, one region at a time.** A multi-color printer puts a filament on a body, never on a face, so a region in its own color is a solid: an inlay cut level into a face (a screen, a dial), or a feature that stands on the part (knobs, trim). `add_color(part, screen_color, screen)` cuts `screen` out of the part where they overlap, adds it where it stands outside, and keeps it as its own body, which the viewer shows in that color and the 3MF puts on its own filament; `add_color(part, body_color)` with no region colors everything no region claims. Declare each adjustable color as `screen_color: FilamentColor = "#1a1a1a"` so the panel shows it as swatches, and regions in the same color share one filament. Call it after the polish pass and before `add_text`, in one chain at the end of the part. An assembly shows every part it places in that part's own colors, so color the parts, not the assembly. Choose regions a person would name, and make an inlay at least 0.6mm deep, three layers, or the color shows through thin. Every extra color costs purge and time on the printer, so suggest the fewest that make the design read: two or three, and four only when the person asks. When asked to suggest colors, use what the part looks like (a retro TV reads as a cream body, dark screen, warm knobs) and name the filaments the scheme needs.
 8. **What the part holds is shown with `show_with`, never modelled into it.** A phone on a stand, a tool in its holder, a bottle in a cage: model the object as a plain solid where it sits and return `show_with(part, phone)`. The viewer draws it see-through beside the part, the person can hide it from the View menu, and it is never printed, checked or exported. Never give it a color with `add_color` or fuse it to the part: then it prints, it lands in the 3MF, and the checks judge it as part of the print (a phone that only touches the stand fails as a second piece). It needs no `show_phone` parameter, because hiding it is the View menu's job. Call it last, after `add_text`.
 9. **Consistency is the polish.** One chamfer size across a family is what makes it read
@@ -268,6 +277,7 @@ Specific to OCCT, and measured on real parts rather than reasoned about.
 - **A batch chamfer failure is not a bad edge.** Every edge in a failing set chamfers
   fine on its own, so testing them one at a time reports that nothing is wrong. Bisect
   the set pairwise instead. "Try a smaller length" would never have found the rule above.
+- **`polish` already did that bisecting, and the build says what it dropped.** `stats.polish` is the count asked for and the count that landed, and the inspect report lists the midpoint of every edge left sharp, longest first. Read those before bisecting anything by hand: the sharp edges are the ones short of room, and the rule above says how much room they need.
 - **The second way a chamfer dies, where bisecting does not help**, is an edge whose end
   lands on a vertex with four faces around it and only three edges between them. Two of
   those faces touch at a point without sharing an edge, and OCCT has no cap for that
@@ -286,12 +296,20 @@ Specific to OCCT, and measured on real parts rather than reasoned about.
 - **A loft through three or more sections wanders unless `ruled=True`.** With two sections the flag changes nothing, measured to the same volume, so a plain taper is fine either way. At three, the smooth default fits one spline through all of them and the wall between sections is nowhere the numbers say: lofting a 20mm square through a 10mm waist, the wall halfway there reads 12.5mm across where the straight line says 15. Every wall thickness and overhang worked out from the section dimensions drifts by that much, silently, between the stations. `ruled=True` puts the wall exactly on the straight line between sections, which is why the gridfinity shelf builds as one five-section ruled loft. Mismatched sections are not the hazard they look like: a square lofts to a hexagon or to its own 45 degree twin without complaint, so there is no vertex-matching rule, only the spline one.
 - **A ruled loft between polygons polishes like a prism; a smooth loft to a curve does not.** The rim where a square meets a circle refuses a 1mm chamfer and accepts 0.5, and taking the kernel's "smaller length" advice there walks straight under the 0.8mm floor. When a lofted part is going to be polished, prefer ruled polygonal sections; a rim that has to be round anyway is `crown`'s case, not a shrinking chamfer's.
 - **Loft does not police its sections.** Two sections landing nearly in one plane, the shape a `Pos` typo makes, return a fraction-of-a-mm3 sliver solid instead of raising. It builds, exports and passes the one-solid check, so the bounding box and the render are what catch it. A loft whose result looks wrong by eye is wrong at a section, not at the surface.
-- **A subtraction that misses is a legal no-op.** Cut a solid that sits entirely outside the body, the way a honeycomb pattern does once its spacing walks it off the face, and OCCT returns the untouched body without complaint. The build is green, the code ran, and nothing was removed, so a cut is never confirmed by the fact that it built. Confirm the material left: the volume dropped by roughly what the cutter should have taken, the openings show in the build's inspect, or a section render shows them. A pattern of cuts also fails partly, some landing and some missing, which averages into a volume that looks plausible, so count the openings rather than trusting the total.
+- **A subtraction that misses is a legal no-op.** Cut a solid that sits entirely outside the body, the way a hand-spaced pattern of holes does once its spacing walks it off the face (a vent is `grille`'s job, which lays out whole cells inside the region every build), and OCCT returns the untouched body without complaint. The build is green, the code ran, and nothing was removed, so a cut is never confirmed by the fact that it built. Confirm the material left: the volume dropped by roughly what the cutter should have taken, the openings show in the build's inspect, or a section render shows them. A pattern of cuts also fails partly, some landing and some missing, which averages into a volume that looks plausible, so count the openings rather than trusting the total.
 - **Two faces on one surface fuse into a face the mesher cannot close.** A thread whose runout cone has the same apex and slope as the shaft's tip cone, or two cylinders on one axis at one radius, unite into a single face with a slit through it. The solid is valid and every B-rep rule passes, but the STL and 3MF carry edges shared by three triangles, and the slicer's repair prints them as stray bits. The `mesh` rule catches it. The fix is to make the surfaces differ, a different slope or a radius 0.1mm off, never to retry the boolean.
 - **A Fusion workaround is sometimes a real constraint wearing a disguise.** The gusset
   drop that existed only to escape `ASM_BL_NO_MATE` turned out to be the same "a chamfer
   needs room to land" constraint at a different number. Deleting it would have been
   wrong; restating it as a rule was right.
+
+## Starting from a mesh
+
+A mesh attached in chat is kept with the project under `meshes/`, and `get_project` lists what is kept. There are four ways to use one, and the request picks between them, not the file. When the part is made for the thing in the file, a holder, a mount, a case or a clamp around something the person owns, the file is the object and never the part: the turn names it as an object too, so read it with `scanned("name")` and build around it (see Designing around a scanned object). When the person wants a downloaded part changed as it is (cut a pocket, graft one part into another, trim a flange, scale it), open it with `load_mesh("meshes/holster.stl")`: it stays triangles, combines with `+`, `-` and `&` against another mesh or any solid, and moves with `Pos(...) * mesh` and `Rot(...) * mesh`. It has no size limit and rebuilds in well under a second at a hundred thousand triangles. When the file is small and flat-faced and the part needs chamfers or face selectors, `import_stl` makes it a real solid and refuses with the reason when it cannot. When its own sizes should be parameters, measure it and model it; nothing recovers a parameter from triangles.
+
+A mesh part is a part like any other: keyword defaults are its parameters, and they are where things sit and how big the cuts are (`pocket_width`, `holster_x`, `sink`), never the mesh's own dimensions. A mesh keeps the coordinates its file was drawn in, so read where it sits before placing anything against it: the attachment text gives its span on each axis, and the inspect report of a build gives the result's. A solid starts a mesh expression as `Mesh(Box(...))`, because build123d's operators raise on a mesh to their right.
+
+Two meshes joined must overlap: sink one into the other by a millimetre or two. Meshes that meet only along an edge or at a point, or sit a hair apart, come out as two pieces, and the build says so. Cut with boxes and cylinders sized from the spans, and check the picture after each cut, because a box placed from a guessed coordinate removes the wrong thing silently. A mesh has no edges to chamfer or faces to select, so polish does not apply, and its check pass covers being one closed piece that fits and its overhangs only. It exports as STL or 3MF, not STEP, and it cannot go in an assembly, which places solids; join meshes inside one part instead. A 3MF holding several objects opens one at a time, with `load_mesh(path, object=1)` by number or by name.
 
 ## Shared files
 
@@ -340,27 +358,11 @@ sliver = 6
 
 ### Variants
 
-A catalog entry that is the same function at different numbers is a variant, not a new
-file. It goes in the same fence, and `build`, `check`, `card` and `export` all walk it
-exactly as they walk the part's own defaults, so it gets its own STL, its own baselines
-and its own line in the AUTO block.
+A version of a part that is the same function at different numbers is a variant, not a new part: a 0.4 and a 0.6 nozzle version, PETG and ASA versions, three sizes of a stand. Save it with `save_variant`, and read the part's variants with `list_variants`. The person picks a variant beside the sliders, saves their own there, and can put a part on the print plate at several of them at once, each with its own count (`set_plate` takes a `variant` per row). A copy of the part per version drifts apart the first time one of them is fixed.
 
-```toml
-[variants.shelf_gridfinity_3x2]
-note = "The same shelf sized for the wide bin: three columns instead of two."
+A variant holds every slider value, so changing the part's defaults later leaves each variant as it was saved. A parameter added later reads its default in every variant; one removed is dropped from them. When a fix belongs in every version, change the geometry in the source, not the numbers in each variant.
 
-[variants.shelf_gridfinity_3x2.params]
-grid_x = 3
-bracket_count = 6
-
-[variants.shelf_gridfinity_3x2.accepted]
-sliver = 26
-```
-
-The test is whether it is the same geometry. A wider cradle on the same J is a variant.
-A different mechanism is a part, however similar the slab looks.
-
-`note` is one sentence saying why the variant exists, written in the user's words rather than the doctrine's, because the viewer shows it next to the variant and its reader is whoever is about to print the thing. The params are the how and never the why: `diagonal = true` explains nothing to someone who has not read the doctrine, and "prints tilted so it needs no supports" does.
+The test is whether it is the same geometry. A wider cradle on the same J is a variant. A different mechanism is a part, however similar the slab looks.
 
 ## Measurements
 
@@ -388,24 +390,67 @@ depth = measured("shelf_depth")
 An unknown name raises, naming what is on file. That failure is the point: it is the
 moment to ask rather than to pick something plausible.
 
+**Ask with `ask_measurement`, before you plan.** It puts a card on the person's screen with a number field, so they can answer at the bench with the calipers in one hand. Work out every size only they can give you, ask for all of them in one go, and end your turn there; the answers come back together as their next message. Three is usually the most a part needs, because the rest has a published size or is yours to choose. Say in `measure` where each jaw of the calipers goes, since "the width" of most things can be read two ways. Give an honest `guess_mm`: whoever does not know gets that number, recorded as provisional. A question that is not a size ("round or square?") is an ordinary sentence in the chat, and goes before the cards when the answer changes what to measure.
+
 **A published number is a measurement, not a guess.** When the part mates with a manufactured product or a published standard, a VESA mount, a gridfinity bin, a camera thread, the number already exists in a datasheet, and making somebody caliper a hole pattern a standards body fixed is friction wearing rigor's clothes. Research it, record it like any other measurement with `how` naming the source ("VESA MIS-D 100, manufacturer product page"), and ask only for what nobody published, like the opening the finished thing has to fit. Two limits keep this honest: the user's actual object outranks the spec when the two disagree, because clones drift, and a number inferred from a product photo or a listing's marketing copy was never published at all, so it is a guess and gets marked like one.
 
 **A photo is a shape, never a dimension.** It can identify the standard, that the siding is dutch lap, that the rail is 2020 extrusion, and the published profile carries the numbers from there. Pixels carry no millimetres, so a dimension read off a photo is a guess and gets marked like one.
 
-**A phone scan is reference geometry, not metrology.** Its error changes with the phone, capture mode, surface and technique, so no universal millimetre threshold makes it a caliper. nurb cannot read a scan file yet, so a number taken off one by the user is recorded with `how` naming the scan, and every scan-derived fit stays `provisional` until a fit test proves it against the real object.
+**A scan is reference geometry, not metrology.** Its error changes with the scanner, the surface and the technique: a dedicated scanner holds a few tenths, a phone a millimetre or so. Design around a scan with the clearances below, and never read a press fit or a snap off one: ask for that size with calipers.
+
+**A size measured with the phone's camera is good to about 2 mm.** The nurb app on a LiDAR iPhone can answer a size card from one photo, and that answer arrives saying so and is recorded as provisional. Use it as it is for the outside of a holder, a box or a cover, where a couple of millimetres of clearance absorbs it. For a press fit, a snap or anything that must not wobble, ask for that one size with calipers.
 
 **A fit against a real object is a guess until it is printed.** The object's number can be exact, a published spec or a caliper reading, and the fit is still not: a printer lays a bore a few tenths under its modelled size, by an amount that depends on the machine, the material and the speed. So the clearance a fit is modelled with is its own measurement, read through `measured()`, recorded `provisional = true` with `how` naming where it started ("snug, fit table, not printed yet"), never folded into the object's number.
 
-**Print a fit test before a long print.** When a part reads a provisional measurement and its print takes more than about an hour, build the fit test before calling the part ready: a second part in the same project named after the first with `_fit_test` on the end (`phone_stand_fit_test`), carrying only the mating surface, a thin ring or strip, minutes of filament. It reads the same measurements through `measured()`, which is how the app links the two: the long part shows Fit not tested above its download until the fit is confirmed, and the fit test asks the person Did it fit, with It fits, Too loose and Too tight. One fit test covers every untested fit it can reach, so put a puck ring and a pocket corner on one plate rather than testing one fit and sending the rest to the long print. In the workbench, download the current fit test as STL or 3MF at its saved dimensions. After the person prints that file and says it fits, the app clears the provisional flag on the measurements that went into it. For a loose or tight fit, correct the measurement, rebuild the fit test, and ask again. Under an hour, the part is its own fit test.
+**Never make a fit test unless the person asks for one, and never bring one up.** The app offers a fit test itself, as a button above the download, when a sliced print runs past an hour and the part has a fit nobody has printed: a provisional measurement, or a scanned object it is shaped around. So do not build one, suggest one, or list one under Needs you. When the person asks (the button writes "Make a fit test for this part before I print it" into the chat), make a second part in the same project named after the first with `_fit_test` on the end (`phone_stand_fit_test`), carrying only the mating surface, a thin ring or strip, a fraction of the part's filament. It reads the same measurements through `measured()`, which is how the app links the two, and the fit test asks the person Did it fit, with It fits, Too loose and Too tight, or Which one fit when it steps a clearance (below). One fit test covers every untested fit it can reach, so put a puck ring and a pocket corner on one plate rather than testing one fit at a time. After the person prints it and says it fits, the app clears the provisional flag on the measurements that went into it. For a loose or tight fit, correct the measurement, rebuild the fit test, and ask again.
+
+**Step a clearance instead of guessing it twice.** When the fit test covers a provisional clearance, print the mating feature once for each value of `fit_steps("slot_fit")`, side by side on one strip so they print as one piece, and label each one with its value: `add_text(tab, f"{c:g}")`. It returns five values 0.1 apart around the measured start, never under 0.1, and records them on the build, so the app asks Which one fit? with exactly those numbers, writes the chosen one as the measurement and clears the provisional flag, so do not ask in the chat which step fit and do not record it yourself. One fit test steps one measurement; read the object's own sizes with `measured()` as usual. Keep the single test for a fit that is not a gap you can widen, like a snap's catch. If every step was too loose or too tight, move the start past the end that missed and rebuild.
+
+**A clearance printed before is a better start than the table.** When `read_measurements` shows `printed_before` on a provisional clearance, a stepped fit test on the same printer, material and nozzle turned that same table value into another number. Start from that number, keep it provisional, and say where it came from in `how`. The person's measurement panel offers the same swap.
+
+**Cut the fit test from the part, never redraw it.** `cut_from("phone_stand", region)` builds the part as saved and returns only what lies inside `region`, a box placed over the mating surface: `return cut_from("phone_stand", Pos(0, 20, 4) * Box(70, 12, 8))`. Join a handle or a label to it if it needs one. The test is then the part's own surface, it rebuilds when the part changes, it reads the part's measurements without naming them, and its download is only the piece. When the piece leaves out some of the part's untested fits, name the ones it does test with `measured("name")` in the test's own file, so It fits clears only those. Only a part named `<part>_fit_test` may call it, in its own file. Never copy the part's shape code into the test, and never import, exec or run the part's file from another part: a redrawn surface drifts from the real one, and running a part's file by hand leaks its modules into other projects' builds. `use()` is for assemblies, and a fit test is not one.
 
 **When there is nobody to ask**, write the guess down and mark it `provisional = true`.
 The danger was never the guess, it is that a guess and a measurement look identical six
 months later. `how` is still required, because "eyeballed against a broom" tells the
-next person how far to trust it, and the checks list every provisional value until
-somebody picks up a caliper.
+next person how far to trust it, and every build lists the provisional values it read
+until somebody picks up a caliper.
 
 A measured value pays for itself across a family. Notch measured one bracket pitch and
 amortized it over sixteen parts.
+
+## Designing around a scanned object
+
+When the person brings in a scan, of a drill, a nailer, a bike handlebar, a game controller, the part is made for that thing: a holder, a wall mount, a cover, a clamp. The scan arrives with the turn as a picture and a size, already kept with the project under a name (get_project lists `objects`), in mm, sitting on the bed. It is never the part and never a solid to edit. A part reads it and builds around it:
+
+```python
+from nurb import *
+
+@part
+def drill_mount(depth=40.0, wall=4.0, fit: Literal["snug", "normal", "loose"] = "normal"):
+    drill = Pos(0, 0, wall) * scanned("drill")
+    pocket = extrude(drill.outline(along="-Z", fit=fit), amount=depth)
+    block = Box(drill.size.X + 2 * wall + 4, drill.size.Y + 2 * wall + 4, depth + wall, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    return show_with(block - pocket, drill)
+```
+
+**Four reads, and nothing else.** `scanned("name")` is the object; move it like a shape, `Pos(...) * Rot(...) * scanned("drill")`, so it sits where the part holds it. `.outline(along, fit)` is what it covers seen the way it goes in, grown by the fit, as a face at its leading end facing back, so `extrude(outline, amount=...)` is a pocket for a holder, a stand or a drawer insert. `.envelope(along, fit, step)` is the space it takes going in, built in layers, for a cover, a case or a sleeve to subtract; each layer holds everything that passes through it, so the object slides in along `along` without catching. `.fit(near=point)` says whether one spot is flat or round, with its diameter, axis and whether it is a hole, for a clamp around a handlebar or a bracket against a face; build from `.plane`, `.axis` and `.diameter`. `.size` and `.bounding_box()` give the overall numbers.
+
+**`along` is the way the object moves to go in.** "-Z" drops it in from above, which is a desk holder. A wall mount is the object turned so its back faces the wall and dropped in from above, or slid in sideways along "-X"; decide which with the person before modelling, because it decides the whole shape. When it is unclear which side goes against the wall, ask them to tap that side of the object and turn the scan so that side faces where the wall is.
+
+**The fit is a word the person can change.** Declare it as `fit: Literal["snug", "normal", "loose"] = "normal"` and pass it to `outline` and `envelope`, so the viewer shows it as a picker. Snug, normal and loose are 0.3, 0.6 and 1.0 mm, set for a scan's error; a number of mm works too when the person asks for one. Never invent a parameter called clearance or tolerance for the person to tune: the word is the control.
+
+**Show the object, always.** Return `show_with(part, drill)` with the object exactly where the part holds it. The person sees it see-through beside the part, and the `object` rule reports where the part cuts into it, in mm and where. A cut is a pocket placed wrong or too small; fix the placement before growing the fit.
+
+**A tap names a spot on the object.** "This spot on the object: x, y, z mm" is the person pointing at the scan where the part shows it. Read it with `measure_object` and that part's name before modelling against it, and in the source read the same spot with `.fit(near=(x, y, z))` on the object as the part placed it, so the read stays in the code and rebuilds with it.
+
+**A STEP model from its maker is exact.** An enclosure for a Raspberry Pi, a case for a fan, a mount for a board: the person downloads the maker's STEP file and it comes in as an object like a scan, and get_project marks it `exact`. Everything above works the same, and `.fit(near=...)` and `measure_object` answer from the model's own faces: a mounting hole is its true diameter and axis, with `exact` true and no rms to weigh. Read every hole and standoff that way and place screws and posts from those numbers, never from the outline.
+
+**No fit test unless they ask.** The app offers one for a long print shaped around a scan. When the person asks, make it a thin slice of the part where it meets the object with `cut_from`, so it reads the scan the same way the part does.
+
+## Bigger than the bed
+
+A part longer than the bed, a mount for a nail gun, a shelf rail, a long drawer insert, stays one part and prints in pieces: return it through `split_for_bed`, last, after `show_with`: `return split_for_bed(show_with(mount, nailer))`. After it builds, the runtime cuts it into the fewest pieces that fit the project's printer with a margin, puts holes for short lengths of 1.75mm filament across each cut wherever the wall can hold one, judges each piece as its own print, tints neighbours apart in the viewer, and lays the pieces out apart in a download. Change the printer and the pieces change with it, so never hard-code a bed size or cut by hand. Tell the person how it goes together: a short piece of filament in each pin hole, glue on the faces. A part that already fits is left whole, so a part that might outgrow the bed with a slider can say it from the start. It cannot keep colors or lettering yet and refuses a part with `add_color` or `add_text`, so a part that splits stays one filament.
 
 ## Assemblies
 
@@ -447,12 +492,7 @@ collision at a pose that was actually clear. The sweep refuses any intersection 
 is not a subset of its inputs and names the solid to fix, but the fix is to model the
 obstacle as something with honest volume in the first place.
 
-**Tangent is clear, and clear is not clearance.** Collision is intersection volume, so
-two faces that kiss at zero volume pass, the closed door resting on its stop included.
-In plastic a zero-clearance pass is already a bind. The declared range should carry
-the same honesty about clearance that a tongue's `fit` carries about width. The fits
-table puts numbers to that honesty: 0.3mm is the least a moving pair carries through
-its whole travel, and 0.5mm is what never binds.
+**Tangent is not a jam, and it is not clearance either.** A jam is intersection volume, so two faces that kiss at zero volume never stop the sweep, the closed door resting on its stop included. In plastic a zero-clearance pass is already a bind, so the sweep also measures the distance between the moving part and everything it passes, and holds it to the fits table: 0.3mm is the least a moving pair carries through its whole travel, and 0.5mm is what never binds. A pass that comes closer than 0.3mm somewhere along the travel and opens up again on both sides is a `motion` warning naming the stretch where the gap is lost, the closest pose, the gap measured on the exact faces and the spot: it will rub or catch once printed, so widen the gap there or move what it passes. The whole travel is read, so the warning is the same wherever the slider sits. A pair that is near at every pose is the joint itself and is not judged by the motion (a knuckle on its own hinge line, teeth in mesh), and neither is a stretch that runs into either end of the travel, which is the stop: the door resting on it, or the approach to a jam the sweep already reports.
 
 **The stop the sweep finds can be the detent the design wants.** The door that
 motivated all of this rests open at 240 degrees against the back of its own mount,
@@ -467,6 +507,52 @@ One hinge sweeps at a time; the others hold their pose, which is the conservativ
 reading of a mechanism you can only move one hand at a time. Printability rules stay
 off assemblies entirely: each part already answered them alone, and overhang measured
 on an assembled scene reports confident nonsense.
+
+## Mechanisms
+
+Gears, racks and print-in-place sets are where a part stops being a shape and starts being a machine, and a machine fails in ways a picture cannot show: teeth that look right and grind, a pin that snaps on the first pull, two bodies that print fused. Each of those has a tool here, so use the tool and never draw the geometry by hand.
+
+**Teeth come from `gear`, `ring_gear` and `rack`, never from a sketch.** Only an involute flank keeps the contact rolling at one ratio, and a trapezoid tooth renders exactly like one. Every gear sits on the bed with its axis on Z and tooth 0 along +X; a ring has a tooth space on +X; a rack runs along +X with its pitch line on Y=0 and its teeth up +Y. Two gears mesh at `center_distance(a, b, module)` apart, and `mesh_angle(driver, driven, turn, toward)` is how far to turn the driven gear so its teeth fall between the driver's at any `turn`. A pinion at the origin turned to `270 - 180 / teeth + turn` meshes a rack placed at `Pos(math.radians(turn) * pitch_radius(teeth, module), -pitch_radius(teeth, module), 0)`.
+
+**Size teeth for a nozzle, not for a textbook.** Module 1.5 is the default, 1.25 the least for anything that carries load, and 0.8 the floor a 0.4mm nozzle can draw at all. A pinion under 12 teeth undercuts and points its tips; go up a tooth before going down a module. `backlash` is the total play between two gears along the pitch circle, 0.2 by default, and both gears of a pair take the same value. Less binds on a printer that lays a flank a tenth fat.
+
+**Herringbone is the default for anything that carries load or prints in place.** A spur gear is loudest and weakest; a helical gear is quieter and stronger but pushes itself along its shaft; a herringbone cancels that thrust, centres itself, and keeps a print-in-place planet from walking out of its ring. Two gears meshing outside each other take opposite `helix` signs, and a gear inside a ring takes the ring's sign. 20 to 30 degrees is the range.
+
+**A planetary set is `planetary(sun, planet, count, module)`, and it refuses what cannot assemble.** The ring has to be sun plus twice the planet, the sun plus the ring has to divide by the planet count, and the planets need room between their tips. When it refuses, it says which counts would work. With the ring held, `ratio` is sun turns per carrier turn and `poses(turn)` gives the placements of the sun, each planet, the carrier and the ring with the sun turned `turn` degrees, already in mesh.
+
+**A gear train is the exception to extraction.** Gears that mesh share a module, and their tooth counts set where every shaft goes, so those numbers are chosen before the first gear exists, the way a published standard is. Put the module, the tooth counts and the shaft spacing in `system.py` from the start, and let every gear part and the housing read them.
+
+**Key a gear that carries torque.** A round bore slips on a round shaft under load. Give the shaft a D-flat or a hex and cut the same shape, plus the snug fit, into the gear. A round bore is for an idler spinning free on its pin, at the moving fit.
+
+**A printed pin is a weld waiting to break.** A pin standing upright is a stack of layer welds, and a pin that takes a shock across its axis snaps at the weld nearest its root on the first hard pull. Make a loaded pin 5mm or more across, print it lying down so the load runs along its strands, or replace it with a length of filament or a steel pin. A coupling that carries a sudden load wants a broad shape, lobes or a hex that seats by gravity, never a thin drive dog.
+
+**`drive(param, through, step)` makes one slider move the whole mechanism.** A hinge moves one solid about one axis; a gear train moves every gear at once, each by its own rule, and the assembly already writes those rules when it poses each gear from the parameter. So the parameter is the joint:
+
+```python
+@assembly
+def gearbox(turn=0.0):
+    drive("turn", through=(0, 120), step=2)
+    sun, planets, carrier, ring = planetary(12, 15, count=3).poses(turn)
+    return [sun * use("sun"), ring * use("ring"), *[p * use("planet") for p in planets]]
+```
+
+The sweep calls the assembly again at every step of `through` and checks every pair whose placement relative to each other changed, so it finds the angle where two teeth clash and names the pair. The slider spans exactly `through`. Return the same solids in the same order at every value. A step bigger than a tooth can jump a clash, so keep it under a third of a tooth on the fastest gear: `360 / teeth / 3` degrees.
+
+**`print_in_place(*bodies, gap=0.3)` is several bodies on purpose.** A gear cartridge, a captive hinge or a chain prints already assembled, and that is a set of bodies the one-piece rule would otherwise refuse. The declaration names the gap, and the check holds every pair to it and puts every body on the bed. The gap is measured square to the surfaces, and a helical flank leans away from the pitch circle, so meshing teeth need three times the gap as `backlash`: 0.9 for the 0.3 default. If a pair still comes up short, the check names it and the distance. Herringbone teeth are what hold a planet captive in its ring, top and bottom, with nothing else. To show the set turning, an assembly places each gear as its own part; the print-in-place part is what prints.
+
+## Print plate
+
+A project has a print plate: its parts, as many of each as the person wants, laid out in rows on their printer's bed. The person sets it up in the app, and you can with `set_plate`; `read_plate` says what is on it now. Name only the parts to change, by part name, and an assembly by its own name: it prints as its pieces. A part can go on more than once at different variants, three sizes of one stand on one plate: each variant is its own row with its own count, named by `part_name` and `variant`, and `remove` takes a variant's row off again.
+
+When pieces sit past the bed's edge, the answer says how many plates splitting would take. That choice is the person's, so ask whether to split onto more plates or print fewer, and change nothing until they say. A part bigger than the bed stays off whatever you do; say so rather than trying to fit it. The person exports the plates or opens them in their slicer from the app, which can pack them tighter than the rows do, so the plate count is the most it will take.
+
+## Print time and files
+
+The print time and filament weight come from the person's slicer, never from your own estimate. `get_project` carries the last one the app or you got for each part's build; when it is missing and the question needs it, `slice_part` gets it, the same slice the app's print time row runs. Use it to answer how long a print takes and to weigh a wall or infill change by what it costs, and say which settings it was sliced with.
+
+When the person asks for the file, `export_part` writes the part as a 3MF or STL and `export_plate` writes the plate, the same files the app's download menu and Export button give, into their Downloads unless they name a folder. Say where each file is and what print settings it carries. When they want something to post, `export_part` with `gif` writes the part turning on a loop, in its colors. Do not export unasked: the app's download is one click away for them.
+
+**Instructions are pages, and `export_document` writes them.** When the person asks for assembly instructions, a parts list or a sheet to print, write them as pages with pictures of the parts: a PDF in their Downloads, or one PNG per page. IKEA-style instructions are a page of every part to gather, each picture labelled with how many, then one page per step: a number, one or two plain sentences, and a picture of the assembly with that step done. A step is a parameter of the assembly: give it `step: int = N`, where N is its step count so the viewer still shows it whole, place only the parts the first `step` steps add, and lift the part the newest step adds clear of where it goes along the way it goes on, so the picture shows the motion. Each page then draws the assembly at `{"step": n}`. Choose the view that shows each step's joint, check every page in the sheet the result returns, and fix a step whose picture does not show what its words say before you hand the file over. Instructions describe the parts as they are: when a step cannot be done with them, tell the person and ask, rather than changing a part to make the instructions work.
 
 ## Verification
 

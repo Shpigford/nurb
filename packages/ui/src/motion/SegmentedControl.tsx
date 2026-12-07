@@ -29,6 +29,7 @@ export default function SegmentedControl({
   options: SegmentedOption[]
   /** Accessible name. An unlabelled group of radios announces nothing about what it switches. */
   label: string
+  /** Empty while nothing is picked yet. */
   value: string
   onValueChange: (value: string) => void
   className?: string
@@ -38,9 +39,9 @@ export default function SegmentedControl({
   const buttons = useRef<(HTMLButtonElement | null)[]>([])
   const [focused, setFocused] = useState<number | null>(null)
   const found = options.findIndex((option) => option.value === value)
-  const index = found < 0 ? 0 : found
+  const index = found < 0 && value ? 0 : found
   // Tab re-enters the group on the selected option, never on wherever focus last wandered.
-  const stop = focused ?? index
+  const stop = focused ?? Math.max(index, 0)
 
   const go = (next: number) => {
     const i = (next + options.length) % options.length

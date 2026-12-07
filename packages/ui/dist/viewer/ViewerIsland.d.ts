@@ -1,7 +1,9 @@
 import { JSX, ReactNode } from 'react';
 import { Object3D } from 'three';
-import { Finding } from '../types';
+import { Finding, SharpEdge } from '../types';
 export type Vec3 = [number, number, number];
+/** A point-to-point ruler in the part's own mm: one point while aiming, two once placed. */
+export type MeasurePoints = [Vec3] | [Vec3, Vec3];
 export interface CameraState {
     position: Vec3;
     target: Vec3;
@@ -10,6 +12,8 @@ export interface Section {
     axis: "x" | "y" | "z";
     /** 0..1 along the axis; dragging right keeps more material */
     t: number;
+    /** Drawn whole for now, while the cut keeps the side it chose, so the same half survives when it shows again. */
+    hidden?: boolean;
 }
 /** Page content pinned to a spot on the part: it rides along as the camera orbits. */
 export interface ViewerAnchor {
@@ -27,13 +31,25 @@ export interface ViewerIslandProps {
     findings?: Finding[];
     /** Index into `findings` of the one to emphasize. */
     highlight?: number | null;
+    /** Edges polish() left sharp, drawn as lines with a dot at each midpoint. */
+    sharpEdges?: SharpEdge[] | null;
+    /** A point-to-point measurement drawn over the part in its own mm. */
+    measure?: MeasurePoints | null;
     /** Called when the user clicks a finding's glow (index) or empty space (null). */
     onHighlight?: (index: number | null) => void;
     /** While set, a click on the part reports that spot instead, in the part's own mm. */
+    /** `on` says whether the spot is on the part or on the object shown beside it. */
     onPick?: ((pick: {
         point: Vec3;
         normal: Vec3;
+        on: "part" | "object";
     }) => void) | null;
+    /** An assembly's piece is lit and named under the pointer, and a click on it reports the part it is. */
+    onPiece?: ((part: string) => void) | null;
+    /** How many pieces the model on screen has, each time a model lands: 0 for a part. */
+    onPieces?: (count: number) => void;
+    /** 0 to 1, how far an assembly's pieces are pulled apart. Labels and check markers hide while it is above 0. */
+    explode?: number;
     /** Printer bed [width, depth] in mm; null hides the plate. */
     bed?: [number, number] | null;
     /** Print-up axis of the part's coordinates. Default [0,0,1]. */

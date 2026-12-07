@@ -1,0 +1,630 @@
+#!/bin/bash
+# The whole chain on this Mac: a local relay, a debug build of the desktop app with a
+# scratch library, and the iOS app in a simulator. Pairs them, then checks from both sides.
+#
+#   (cd desktop && npm run tauri -- build --debug --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}')
+#   ios/bin/e2e                 run the checks and stop everything
+#   ios/bin/e2e --keep          leave it all running, and say how to use it
+#   ios/bin/e2e --pair          pair them and leave it running, before any of the other checks
+#   NURB_E2E_HOME="$HOME" ios/bin/e2e --pair   the same with your own agents, which use your own plans, and your own slicer
+#   NURB_E2E_EXPIRY=1 ios/bin/e2e   also wait out a code, which takes five minutes
+#
+# Never touches the real library: the desktop app gets its own NURB_DESKTOP_DATA. It gets
+# its own home folder too, where Claude is ios/bin/stub-claude.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+app="$root/desktop/src-tauri/target/debug/bundle/macos/nurb.app/Contents/MacOS/nurb"
+out="${NURB_E2E_DIR:-$root/.context/e2e}"
+relay_port="${NURB_E2E_RELAY_PORT:-8797}"
+# Both apps talk to the tap, which passes everything to the relay and keeps what it sends on.
+tap_port="$((relay_port + 1))"
+# Apple's push server and nurb.app, as far as anything here can tell.
+outside_port="$((relay_port + 2))"
+hook_port="${NURB_E2E_HOOK_PORT:-7417}"
+sim_name="nurb e2e $(basename "$root")"
+sim_type="${NURB_E2E_DEVICE:-iPhone 17}"
+bundle=app.nurb.ios
+home="${NURB_E2E_HOME:-$out/home}"
+mkdir -p "$out/data" "$out/home/.local/bin" "$out/home/Downloads"
+ln -sf "$root/ios/bin/stub-claude" "$out/home/.local/bin/claude"
+find "$out/data" -name asked.jsonl -delete
+say() { printf '\n== %s\n' "$1"; }
+fail() { echo "FAIL: $1" >&2; [ -z "${sim:-}" ] || xcrun simctl io "$sim" screenshot "$out/failed.png" >/dev/null 2>&1 || true; exit 1; }
+pass() { echo "ok   $1"; }
+
+[ -x "$app" ] || fail "build the desktop app first (see the top of this file)"
+
+pids=()
+engine() { :; }
+field() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
+stop() {
+  # The app takes its engine with it when it quits, and not when it is killed.
+  engine GET /health 2>/dev/null | field "d['pid']" 2>/dev/null | xargs kill 2>/dev/null || true
+  for pid in ${pids[@]+"${pids[@]}"}; do pkill -TERM -P "$pid" 2>/dev/null || true; kill "$pid" 2>/dev/null || true; done
+}
+trap 'stop' EXIT
+
+# Waits for a command to succeed, for this many seconds.
+until_ok() { local n=$1; shift; for _ in $(seq "$n"); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done; return 1; }
+tap() { axe tap --tap-style physical --id "$1" --udid "$sim" >/dev/null; }
+press() { axe tap --tap-style physical --label "$1" --udid "$sim" >/dev/null; }
+# The prompts the stand-in agent was given, and how often one of them came.
+prompts() { find "$out/data" -name asked.jsonl -exec cat {} +; }
+asked() { [ "$(prompts | grep -ic "\"text\": \"$1" || true)" = "$2" ]; }
+# Writes a message and sends it. The composer is the same on the library and under a part.
+write() { tap composer; sleep 1; axe type "$1" --udid "$sim" >/dev/null; sleep 0.5; tap send; }
+awake() { pmset -g assertions | grep -E "pid $desktop_pid\(" | grep "PreventUserIdleSystemSleep" >/dev/null; }
+asleep() { ! awake; }
+quiet() { [ "$(tauri turn_list | field "len(d)")" = 0 ]; }
+
+"$root/ios/bin/outside" "$outside_port" "$out/alerts.jsonl" &
+pids+=($!)
+: >"$out/alerts.jsonl"
+# A key of the kind Apple gives out, made for this run.
+[ -e "$out/apns.p8" ] || openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$out/apns.p8" 2>/dev/null
+printf 'APNS_TEAM=E2E\nAPNS_SANDBOX_KEY_ID=E2E\nAPNS_SANDBOX_KEY="%s"\nAPNS_URL=http://127.0.0.1:%s\n' "$(awk '{printf "%s\\n", $0}' "$out/apns.p8")" "$outside_port" >"$out/relay.env"
+
+start_relay() {
+  (cd "$root/relay" && exec npx wrangler dev --port "$relay_port" --inspector-port "$((relay_port + 100))" --persist-to "$out/relay-state" --env-file "$out/relay.env" >>"$out/relay.log" 2>&1) &
+  relay_pid=$!
+  pids+=("$relay_pid")
+  until_ok 60 curl -s -o /dev/null "http://127.0.0.1:$relay_port/" || fail "the relay did not start; see $out/relay.log"
+}
+stop_relay() { pkill -TERM -P "$relay_pid" 2>/dev/null || true; kill "$relay_pid" 2>/dev/null || true; until_ok 20 bash -c "! curl -s -o /dev/null http://127.0.0.1:$relay_port/"; }
+
+# Runs JavaScript in the desktop app's window and prints what it returns.
+page() {
+  local before; before=$(wc -l <"$out/desktop.log")
+  printf 'eval:%s' "$1" | nc -w 2 127.0.0.1 "$hook_port" >/dev/null 2>&1 || true
+  for _ in $(seq 300); do
+    local said; said=$(tail -n +"$((before + 1))" "$out/desktop.log" | grep -a '^\[page\] ' | tail -1 || true)
+    [ -n "$said" ] && { echo "${said#\[page\] }"; return 0; }
+    sleep 0.1
+  done
+  return 1
+}
+tauri() { local args="${2:-}"; page "window.__TAURI_INTERNALS__.invoke('$1', ${args:-null} ?? {})"; }
+
+engine() { python3 - "$out/data" "$@" <<'PY'
+import json, pathlib, sys, urllib.request
+home = next(pathlib.Path(sys.argv[1]).rglob("serve.json"))
+base = json.loads(home.read_text())["url"]
+method, path, body = sys.argv[2], sys.argv[3], (sys.argv[4] if len(sys.argv) > 4 else None)
+request = urllib.request.Request(base + path, data=body.encode() if body else None, method=method, headers={"Content-Type": "application/json"})
+print(urllib.request.urlopen(request, timeout=600).read().decode())
+PY
+}
+
+ui() { axe describe-ui --udid "$sim"; }
+# Not `grep -q`, which hangs up early and makes a long description look like a failure.
+sees() { ui | grep -iF "$1" >/dev/null; }
+gone() { ! sees "$1"; }
+shot() { xcrun simctl io "$sim" screenshot "$out/$1.png" >/dev/null 2>&1; }
+
+say "Relay"
+start_relay
+"$root/ios/bin/tap" "$tap_port" "$relay_port" "$out/forwarded" &
+pids+=($!)
+pass "a local relay on port $relay_port"
+
+say "Desktop"
+: >"$out/desktop.log"
+# With your own home it is your own slicer too.
+[ -n "${NURB_E2E_HOME:-}" ] || export NURB_TEST_SLICER="$out/slicer"
+start_desktop() {
+HOME="$home" UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/uv}" npm_config_cache="${npm_config_cache:-$HOME/.npm}" \
+  NURB_DESKTOP_DATA="$out/data" NURB_TEST_HOOK_PORT="$hook_port" NURB_RELAY_URL="ws://127.0.0.1:$tap_port" \
+  NURB_SHARE_HOST="http://127.0.0.1:$outside_port" "$app" >>"$out/desktop.log" 2>&1 &
+desktop_pid=$!
+pids+=("$desktop_pid")
+}
+start_desktop
+# The first run makes its Python environment, which takes a while.
+until_ok 600 engine GET /health || fail "the engine did not start; see $out/desktop.log"
+until_ok 60 page "'up'" || fail "the window does not answer. A hidden window pauses: bring nurb to the front once"
+# Every debug app on this Mac shares one window store, so an agent picked in another run sticks.
+page "localStorage.setItem('nurb-default-agent', 'claude')" >/dev/null
+tauri set_default_agent "{agent: 'claude'}" >/dev/null
+for example in notch tags; do
+  engine GET /api/parts | grep "\"project_name\": *\"$example\"" >/dev/null || engine POST /api/import "{\"path\": \"$root/engine/examples/$example\"}" >/dev/null
+done
+# What an earlier run made.
+for id in $(engine GET /api/projects | field "' '.join(p['id'] for p in d['projects'] if p['name'] not in ('notch', 'tags'))"); do engine DELETE "/api/projects/$id" >/dev/null; done
+built() { [ "$(engine GET /api/parts | field "sum(1 for p in d['parts'] if p['build'] and p['build']['finished_at'])")" -ge 14 ]; }
+until_ok 180 built || fail "the example parts did not build"
+tag=$(engine GET /api/parts | field "next(p['id'] for p in d['parts'] if p['name']=='name_tag')")
+# A run that stopped halfway leaves the part at another size.
+engine POST "/api/parts/$tag/params" '{"values": {"length": 60.0}}' >/dev/null
+pass "a desktop app with the example parts"
+
+say "iOS app"
+sim=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next((d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name']=='$sim_name'), ''))")
+[ -n "$sim" ] || sim=$(xcrun simctl create "$sim_name" "$sim_type" 2>/dev/null)
+xcrun simctl bootstatus "$sim" -b >/dev/null
+# The empty $() keeps xcconfig from reading // as a comment.
+echo "NURB_RELAY_URL = ws:/\$()/127.0.0.1:$tap_port" >"$root/ios/Configs/Relay.local.xcconfig"
+xcodebuild build -quiet -project "$root/ios/nurb.xcodeproj" -scheme nurb -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$root/ios/build" >"$out/xcodebuild.log" 2>&1 || fail "the app did not build; see $out/xcodebuild.log"
+xcrun simctl uninstall "$sim" "$bundle" 2>/dev/null || true
+xcrun simctl install "$sim" "$root/ios/build/Build/Products/Debug-iphonesimulator/nurb.app"
+launch() { xcrun simctl terminate "$sim" "$bundle" 2>/dev/null || true; SIMCTL_CHILD_NURB_PAIR="${1:-}" xcrun simctl launch "$sim" "$bundle" >/dev/null; }
+
+launch
+until_ok 20 sees "Connect my computer" || fail "no welcome screen"
+shot welcome
+pass "a new install starts at Welcome"
+
+say "The demo"
+tap try-demo
+until_ok 10 sees "Leave the demo" || fail "the demo did not open"
+[ "$(ui | grep -c '"AXUniqueId" : "part-')" = 3 ] || fail "the demo does not have its three parts"
+gone "What do you want to make" || fail "the demo has a composer, and nobody would answer it"
+tap part-desk_headphone_hook
+until_ok 10 sees "My headband is 40 mm wide" || fail "a part in the demo has no conversation"
+sees "This is a demo" || fail "a part in the demo does not say it is one"
+shot demo
+tap demo-connect
+until_ok 10 sees "Scan the code on your computer" || fail "Connect in the demo leads nowhere"
+press Close
+sleep 1
+tap BackButton
+sleep 1
+tap leave-demo
+until_ok 10 sees "Connect my computer" || fail "leaving the demo did not go back to Welcome"
+pass "the demo opens, shows a real conversation, leads to pairing, and closes"
+
+leave_running() {
+  trap - EXIT
+  say "Left running"
+  echo "Simulator: $sim"
+  echo "Desktop window: pid $desktop_pid, data in $out/data, test hook on port $hook_port"
+  echo "Stop it with: kill ${pids[*]}"
+  exit 0
+}
+
+offered() { tauri phones_state | field "d['code']['ready']" | grep True >/dev/null; }
+say "Pairing"
+if [ "${NURB_E2E_EXPIRY:-}" = 1 ]; then
+  tauri phones_offer >/dev/null
+  until_ok 20 offered
+  old=$(tauri phones_state | field "d['code']['link']")
+  echo "waiting five minutes for a code to run out"
+  sleep 303
+  [ "$(tauri phones_state | field "d['code']")" = None ] || fail "an old code is still up"
+  launch "$old"
+  sleep 4
+  sees "Connect my computer" || fail "a code older than five minutes paired"
+  pass "a code older than five minutes is refused"
+fi
+for id in $(tauri phones_state | field "' '.join(p['id'] for p in d['phones'])"); do tauri phones_remove "{id: '$id'}" >/dev/null; done
+tauri phones_offer >/dev/null
+until_ok 20 offered || fail "the relay never took the code"
+code=$(tauri phones_state | field "d['code']['link']")
+launch "$code"
+until_ok 30 sees "Parts" || fail "the phone did not pair"
+[ "$(tauri phones_state | field "len(d['phones'])")" = 1 ] || fail "the computer does not list the phone"
+pass "a code pairs the phone"
+
+xcrun simctl uninstall "$sim" "$bundle"; xcrun simctl install "$sim" "$root/ios/build/Build/Products/Debug-iphonesimulator/nurb.app"
+launch "$code"
+sleep 4
+sees "Connect my computer" || fail "a used code paired again"
+[ "$(tauri phones_state | field "len(d['phones'])")" = 1 ] || fail "a used code added a phone"
+pass "the same code does not work twice"
+
+tauri phones_remove "{id: '$(tauri phones_state | field "d['phones'][0]['id']")'}" >/dev/null
+tauri phones_offer >/dev/null
+until_ok 20 offered
+launch "$(tauri phones_state | field "d['code']['link']")"
+until_ok 30 sees "project-notch" || fail "the library did not arrive"
+sleep 2
+shot library
+
+say "Pasting the link"
+axe tap --tap-style physical --id computer --udid "$sim" >/dev/null; sleep 1
+axe tap --tap-style physical --label "Connect a different computer" --udid "$sim" >/dev/null
+until_ok 10 sees "Scan the code" || fail "no way to connect without a camera"
+shot scan
+tauri phones_offer >/dev/null
+until_ok 20 offered
+link=$(tauri phones_state | field "d['code']['link']")
+printf '%s' "$link" | xcrun simctl pbcopy "$sim"
+sleep 1
+# The system's own button, which takes the other kind of tap. A busy Mac can lose one.
+pasted() { gone "Scan the code" || { axe tap --id paste-link --udid "$sim" >/dev/null || axe tap --label Paste --udid "$sim" >/dev/null; sleep 3; gone "Scan the code"; }; }
+# The library is there behind the scanner all along, so the scanner going is the sign.
+# A simulator's clipboard can stop working, and says so only by being empty.
+if [ "$(xcrun simctl pbpaste "$sim" 2>/dev/null)" = "$link" ]; then
+  until_ok 6 pasted || { shot paste-failed; fail "a pasted link did not connect"; }
+  sleep 1
+  [ "$(tauri phones_state | field "len(d['phones'])")" = 1 ] || fail "connecting again left the old entry behind"
+  pass "a pasted link connects, in place of the pairing before it"
+else
+  echo "SKIP pasting the link: this simulator's clipboard does not work"
+  tauri phones_withdraw >/dev/null
+  launch
+  until_ok 30 sees "project-notch"
+fi
+
+say "The library"
+container=$(xcrun simctl get_app_container "$sim" "$bundle" data)
+library="$container/Library/Application Support/library/library.json"
+engine GET /api/parts >"$out/parts.json"
+python3 - "$out/parts.json" "$library" <<'PY' || fail "the phone's library is not the computer's"
+import json, sys
+computer = json.load(open(sys.argv[1]))["parts"]
+phone = {p["id"]: p for p in json.load(open(sys.argv[2]))["parts"]}
+assert len(computer) == len(phone) >= 14, (len(computer), len(phone))
+for part in computer:
+    mine = phone[part["id"]]
+    assert mine["slug"] == part["name"] and mine["project"]["id"] == part["project_id"]
+    assert mine.get("sizeMm") == part["build"]["stats"]["bbox"] and mine.get("builtAt") == part["build"]["finished_at"]
+    assert mine["glb"].endswith(part["build"]["glb_url"].split("run=")[1]) and mine["checks"] == len(part["build"]["findings"])
+print(f"ok   all {len(phone)} parts match GET /api/parts")
+PY
+
+[ "${1:-}" != "--pair" ] || leave_running
+
+say "A part that changes"
+axe tap --tap-style physical --id project-tags --udid "$sim" >/dev/null
+until_ok 10 sees "part-name_tag" || fail "the project did not open"
+axe tap --tap-style physical --id part-name_tag --udid "$sim" >/dev/null
+until_ok 20 sees "60 × 20 × 3.6 mm" || fail "the part's size is not shown"
+sleep 2
+shot part
+axe swipe --start-x 200 --start-y 300 --end-x 300 --end-y 260 --udid "$sim" >/dev/null
+sleep 1
+shot part-turned
+cmp -s "$out/part.png" "$out/part-turned.png" && fail "a drag did not turn the part"
+axe tap --tap-style physical --label "Show the whole part" --udid "$sim" >/dev/null
+sleep 1
+shot part-again
+cmp -s "$out/part-turned.png" "$out/part-again.png" && fail "Show the whole part did nothing"
+engine POST "/api/parts/$tag/params" '{"values": {"length": 80.0}}' >/dev/null
+until_ok 30 sees "80 × 20 × 3.6 mm" || fail "the phone did not hear the rebuild"
+sleep 2
+shot part-rebuilt
+pass "a rebuild on the computer reaches the open part"
+
+say "Handing a part over"
+# The menu's own rows take the other kind of tap.
+choose() { tap share; sleep 1.2; axe tap --label "$1" --udid "$sim" >/dev/null; }
+shared() { engine GET /api/parts | field "next(p for p in d['parts'] if p['id']=='$tag')['share']"; }
+# Every export writes its own random ids and its own order, so this compares the shape.
+same_shape() { python3 - "$1" "$out/export.3mf" <<'PY'
+import re, sys, zipfile
+def shape(path):
+    model = zipfile.ZipFile(path).read("3D/3dmodel.model").decode()
+    return sorted(re.findall(r'<vertex [^>]+>', model)), len(re.findall(r'<triangle ', model))
+assert shape(sys.argv[1]) == shape(sys.argv[2]), "not the same shape"
+xs = [float(x) for x in re.findall(r'x="([-\d.]+)"', " ".join(shape(sys.argv[1])[0]))]
+assert abs(max(xs) - min(xs) - 80) < 0.01, "not the build that is on the screen"
+PY
+}
+python3 - "$out/data" "$tag" "$out/export.3mf" <<'PY'
+import json, pathlib, sys, urllib.request
+base = json.loads(next(pathlib.Path(sys.argv[1]).rglob("serve.json")).read_text())["url"]
+body = json.dumps({"format": "3mf", "values": {"length": 80.0}}).encode()
+request = urllib.request.Request(f"{base}/api/parts/{sys.argv[2]}/export", body, {"Content-Type": "application/json"})
+pathlib.Path(sys.argv[3]).write_bytes(urllib.request.urlopen(request, timeout=300).read())
+PY
+rm -f "$out/slicer"; rm -rf "$out/home/Downloads"; mkdir -p "$out/home/Downloads"
+if [ "$(engine GET /api/printers | field "bool(d['opener'])")" = True ]; then
+  until_ok 10 sees "open-in-slicer" || fail "a finished part does not offer the slicer"
+  tap open-in-slicer
+  until_ok 60 sees "Start the print from there" || fail "the phone does not say the slicer has it"
+  sleep 0.5; shot opened
+  opened=$(sed -n 2p "$out/slicer")
+  [ "$opened" = "$out/home/Downloads/name_tag.3mf" ] || fail "the computer opened $opened"
+  same_shape "$opened" || fail "the slicer did not get the part as it was last built"
+  pass "the part opens in $(sed -n 1p "$out/slicer") on the computer, as it was last built"
+else
+  echo "SKIP the slicer: this Mac has none"
+fi
+choose "Share the 3MF file"
+handed="$container/tmp/share/name_tag.3mf"
+until_ok 60 test -s "$handed" || fail "the 3MF did not reach the phone"
+sleep 3; shot share-file
+same_shape "$handed" || fail "the shared 3MF is not the desktop's"
+axe tap --tap-style physical -x 200 -y 160 --udid "$sim" >/dev/null; sleep 1
+pass "the phone shares the same 3MF the desktop saves"
+choose "Copy a link"
+until_ok 5 sees "Make a public link?" || fail "a part goes public without a question"
+sleep 0.5; shot link
+[ "$(shared)" = None ] || fail "the link was made before anyone agreed"
+axe tap --label "Make the link and copy it" --udid "$sim" >/dev/null
+until_ok 60 sees "Link copied" || fail "the link was not made"
+shared | grep "Ab3dE5gH7j" >/dev/null || fail "the computer does not know of the link"
+sleep 9; choose "Turn off the link"; sleep 1; axe tap --label "Turn it off" --udid "$sim" >/dev/null
+until_ok 30 bash -c "[ \"\$(axe describe-ui --udid $sim | grep -c 'The link is off')\" != 0 ]" || fail "the link is not turned off"
+[ "$(shared)" = None ] || fail "the computer still has the link"
+pass "a link is made after a question, and can be turned off"
+engine POST "/api/parts/$tag/params" '{"values": {"length": 60.0}}' >/dev/null
+
+say "Making a part"
+launch; until_ok 20 sees "project-notch"; sleep 1
+before=$(engine GET /api/parts | field "len(d['parts'])")
+asleep || fail "the computer is kept awake with no turn running"
+write "make a cable clip"
+until_ok 10 sees "Send this to Claude?" || fail "it did not ask before the first message to Claude"
+sleep 1; shot agree
+tap not-now; sleep 2
+[ -n "$(prompts)" ] && fail "a message went to the agent before anyone agreed"
+[ "$(engine GET /api/parts | field "len(d['parts'])")" = "$before" ] || fail "a part was started before anyone agreed"
+tap send; until_ok 10 sees "Send this to Claude?"; sleep 1; tap agree
+until_ok 20 sees "Claude is designing this" || fail "the phone does not say it is being designed"
+until_ok 10 sees "tell-me" || fail "the wait does not offer an alert"
+until_ok 10 awake || fail "nothing keeps the computer awake during a turn"
+sleep 1; shot designing
+tap tell-me
+until_ok 5 sees "Would Like to Send" || fail "iOS was not asked"
+axe tap --label Allow --udid "$sim" >/dev/null
+told() { cat $(find "$out/data" -name phones.json) | grep '"token"' >/dev/null; }
+until_ok 20 told || fail "the computer does not know where to send an alert"
+until_ok 30 sees "The plan" || fail "the plan is not shown"
+shot plan
+until_ok 90 sees "40 × 20 × 10 mm" || fail "the part did not reach the phone"
+engine GET /api/parts | grep '"cable_clip"' >/dev/null || fail "the part is not in the computer's library"
+until_ok 20 sees "Ready to print"
+until_ok 20 sees "It is 40 mm wide" || fail "the answer is not shown"
+until_ok 10 asleep || fail "the computer is still kept awake after the turn"
+sleep 2; shot made
+[ -s "$out/alerts.jsonl" ] && fail "an alert went to a phone that was showing the part"
+pass "a message from the phone makes a part, after the person agrees, and keeps the computer awake for it"
+clip() { engine GET /api/parts | field "next(p for p in d['parts'] if p['name']=='cable_clip')['$1']"; }
+chat=$(clip project_id)
+rows() { engine GET "/api/projects/$chat" | field "sum(1 for m in d['messages'] if (m['content'] or '').startswith('$1') and m['role']=='$2')"; }
+
+say "An alert"
+other() { xcrun simctl launch "$sim" com.apple.Preferences >/dev/null; }
+alerts() { [ "$(wc -l <"$out/alerts.jsonl" | tr -d ' ')" = "$1" ]; }
+deliver() { tail -1 "$out/alerts.jsonl" | field "json.dumps(d['body'])" >"$out/push.json"; xcrun simctl push "$sim" "$bundle" "$out/push.json" >/dev/null; sleep 1.5; }
+write "make another one"; until_ok 10 sees "Claude is working"
+other
+until_ok 60 alerts 1 || fail "a turn that ended with nobody looking sent no alert"
+sleep 5; alerts 1 || fail "one turn sent more than one alert"
+grep -iE "cable|clip|claude|$(clip id)|$chat" "$out/alerts.jsonl" >/dev/null && fail "the alert says what it is about"
+grep '"title": "Your part is ready"' "$out/alerts.jsonl" >/dev/null || fail "the alert does not say the part is ready"
+deliver; shot alert
+axe tap --tap-style physical -x 200 -y 90 --udid "$sim" >/dev/null
+until_ok 10 sees "Cable clip" || fail "the alert did not open its part"
+launch; until_ok 20 sees "project-tags"; sleep 1; tap project-tags; sleep 1; tap part-name_tag; until_ok 10 sees "60 × 20 × 3.6 mm"
+deliver; axe tap --tap-style physical -x 200 -y 90 --udid "$sim" >/dev/null
+until_ok 10 sees "40 × 20 × 10 mm" || fail "the alert did not leave the part before it"
+xcrun simctl terminate "$sim" "$bundle"; deliver
+axe tap --tap-style physical -x 200 -y 90 --udid "$sim" >/dev/null
+until_ok 20 sees "40 × 20 × 10 mm" || fail "the alert did not open its part from a closed app"
+pass "one alert for one turn, in words that name nothing, and it opens the part"
+
+say "Both sides of one conversation"
+write "slow please"
+until_ok 20 sees "step 3" || fail "the words do not stream to the phone"
+tauri turn_list | grep "$chat" >/dev/null || fail "the computer's window does not know of the turn"
+page "(async () => { const updates = []; const on = new (class { constructor() { this.id = window.__TAURI_INTERNALS__.transformCallback((m) => updates.push(m)); } toJSON() { return '__CHANNEL__:' + this.id; } })(); await window.__TAURI_INTERNALS__.invoke('turn_watch', {projectId: '$chat', onUpdate: on}); await new Promise(r => setTimeout(r, 1500)); return JSON.stringify(updates).includes('step 3') ? 'streams' : 'silent'; })()" | grep streams >/dev/null || fail "the turn does not stream on the computer"
+shot streaming
+xcrun simctl terminate "$sim" "$bundle"; sleep 3
+tauri turn_list | grep "$chat" >/dev/null || fail "closing the app on the phone stopped the turn"
+launch
+until_ok 30 sees "project-notch"; until_ok 10 sees "Claude is working" || fail "the library does not say who is at work"
+shot at-work
+tap part-cable_clip
+until_ok 20 sees "step 1" || fail "the phone does not show the turn it came back to"
+pass "a turn goes on without the phone, and is there when it comes back"
+write "and then in red"
+until_ok 10 sees "Goes next" || fail "a message during a turn does not wait"
+shot queued
+tap stop
+until_ok 20 quiet || fail "Stop on the phone did not stop the agent"
+until_ok 10 sees "Not sent, because" || fail "the message behind a stopped turn is gone"
+asked "and then in red" 0 || fail "a message went out behind a stopped turn"
+shot stopped
+press "Send again"
+until_ok 20 asked "and then in red" 1 || fail "Send again did not send it"
+until_ok 20 sees "You said: And then in red"
+until_ok 10 gone "Send again" || fail "a message that was sent still looks unsent"
+pass "Stop stops the agent, and what waited comes back to be sent again"
+tauri turn_send "{projectId: '$chat', message: {id: crypto.randomUUID().replace(/-/g, ''), text: 'slow from the desk', files: [], agent: 'claude'}}" >/dev/null
+until_ok 20 sees "slow from the desk" || fail "a message from the computer does not show on the phone"
+until_ok 20 sees "step 2" || fail "a turn started on the computer does not stream to the phone"
+tap stop; until_ok 20 quiet
+write "limit"
+until_ok 20 sees "You have hit your limit" || fail "the phone does not say why the turn failed"
+shot limit
+pass "a turn started on the computer shows here, and a failure says why"
+
+say "Pointing at a spot"
+launch; until_ok 20 sees "project-tags"; sleep 1; tap project-tags; sleep 1; tap part-name_tag
+until_ok 20 sees "60 × 20 × 3.6 mm"; sleep 3
+tap point; until_ok 5 sees "Tap a spot on the part" || fail "the button does not say what to do"
+axe tap --tap-style physical -x 200 -y 285 --udid "$sim" >/dev/null
+until_ok 5 sees "spot-1" || fail "a tap on the part did not become a spot"
+axe tap --label Continue --udid "$sim" >/dev/null 2>&1 || true
+sleep 1; shot spot
+axe touch -x 130 -y 212 --down --up --delay 0.9 --udid "$sim" >/dev/null 2>&1
+until_ok 5 sees "spot-2" || fail "touching and holding did not become a spot"
+axe type "thicker here please" --udid "$sim" >/dev/null; sleep 0.5; shot spots
+tap send
+until_ok 30 asked "This spot on the part" 1 || fail "the spot did not reach the agent"
+python3 - "$out" <<'PY' >"$out/spots.json"
+import json, pathlib, re, sys
+said = next(json.loads(line)["all"] for log in pathlib.Path(sys.argv[1], "data").rglob("asked.jsonl") for line in log.open() if "This spot" in line)
+print(json.dumps([[[float(v) for v in place.split(", ")], way] for place, way in re.findall(r"This spot on the part: (.+) mm, on (.+)\.", said)]))
+assert "thicker here please" in said.lower()
+PY
+(cd "$root/engine" && uv run python - "$out" "$tag" <<'PY') || fail "a spot is not where the engine has the surface"
+import json, pathlib, sys, urllib.request
+from nurb import labels
+out = pathlib.Path(sys.argv[1])
+base = json.loads(next((out / "data").rglob("serve.json")).read_text())["url"]
+part = next(p for p in json.load(urllib.request.urlopen(base + "/api/parts"))["parts"] if p["id"] == sys.argv[2])
+run = {"id": "x", "glb": urllib.request.urlopen(base + part["build"]["glb_url"]).read()}
+words = {"up": "a face pointing up", "down": "a face pointing down", "sloped": "a sloped face"}
+spots = json.loads((out / "spots.json").read_text())
+assert len(spots) == 2, spots
+for point, way in spots:
+    at, normal = labels.snap(run, point)
+    facing = labels.facing(normal)
+    # A spot is said in tenths, so it may sit that far off.
+    assert max(abs(a - b) for a, b in zip(at, point)) < 0.11, (point, at)
+    assert way == words.get(facing, f"a side face pointing {facing}"), (way, facing)
+print("ok   both spots are on the surface, and face the way the engine says")
+PY
+until_ok 30 quiet
+engine GET "/api/projects/$(engine GET /api/parts | field "next(p for p in d['parts'] if p['id']=='$tag')['project_id']")" | grep "This spot" >/dev/null || fail "the spot is not in the transcript the computer shows"
+until_ok 10 sees "thicker here please"; sleep 1; shot spot-said
+pass "a spot is a chip in the message, on the phone and for the agent"
+
+say "A size the agent asks for"
+launch; until_ok 20 sees "project-notch"; sleep 1
+write "measure my rail"
+until_ok 30 sees "Claude needs 2 sizes" || fail "the phone does not say what Claude waits for"
+sees "Across the flat face" || fail "the card is not on the phone"
+chat=$(engine GET /api/parts | field "next(p['project_id'] for p in d['parts'] if p['source'] is None)")
+printf 'part:%s' "$(engine GET /api/parts | field "next(p['name'] for p in d['parts'] if p['source'] is None)")" | nc -w 2 127.0.0.1 "$hook_port" >/dev/null 2>&1 || true
+card() { page "document.querySelector('section[aria-label^=\"Size needed\"]')?.textContent ?? 'no card'" | grep -F "$1" >/dev/null; }
+until_ok 20 card "Across the flat face" || fail "the card is not on the computer"
+size() { engine GET "/api/projects/$chat" | field "next((str(m['value_mm']) + ' ' + str(m['provisional']) for m in d['measurements'] if m['name']=='$1'), 'none')"; }
+tap size-field; sleep 2; shot size
+axe type "two" --udid "$sim" >/dev/null; tap use-size
+until_ok 10 sees "That is not a size" || fail "words pass for a size"
+[ "$(size rail_width)" = none ] || fail "words were recorded as a size"
+for _ in 1 2 3; do axe key 42 --udid "$sim" >/dev/null; done
+tap pick-in; tap pick-calipers; axe type "1 1/4" --udid "$sim" >/dev/null; sleep 0.5; tap use-size
+until_ok 10 sees "From the shelf up" || fail "the next question does not come up"
+[ "$(size rail_width)" = "31.75 False" ] || fail "inches are not stored as millimeters: $(size rail_width)"
+until_ok 10 card "31.75 mm" || fail "the answer from the phone does not show on the computer"
+card "Across the flat face" && fail "the question answered on the phone is still open on the computer"
+shot size-second
+prompts | grep -i "rail width:" >/dev/null && fail "the agent was told before every size was in"
+page "[...document.querySelectorAll('section[aria-label^=\"Size needed\"] button')].find((b) => b.textContent.includes('know')).click()" >/dev/null
+until_ok 10 gone "size-card" || fail "the card answered on the computer is still open on the phone"
+[ "$(size lip_height)" = "8.0 True" ] || fail "not knowing is not recorded as a guess: $(size lip_height)"
+until_ok 90 sees "40 × 31.8 × 8 mm" || fail "the agent did not go on with the answers"
+[ "$(prompts | grep -ic "rail width: 1 1/4 in (31.75 mm), measured with calipers.*lip height: I don't know. Use 8 mm" || true)" = 1 ] || fail "the agent was not told once, with both answers"
+card "no card" || fail "the card is still on the computer"
+sleep 1; shot size-done
+pass "a size is asked for on both, the first answer closes it on both, and the agent goes on by itself"
+
+say "A photo"
+launch; until_ok 20 sees "project-notch"; sleep 1
+tap add-photos; until_ok 10 sees "Get the whole thing in"; sleep 1; shot camera
+tap pick-photos; sleep 4; shot picker
+# The system's picker is another app's, so this touches the first two pictures by place.
+axe tap --tap-style physical -x "${NURB_E2E_PICK_X:-67}" -y "${NURB_E2E_PICK_Y:-420}" --udid "$sim" >/dev/null; sleep 1
+axe tap --tap-style physical -x "${NURB_E2E_PICK_X2:-200}" -y "${NURB_E2E_PICK_Y:-420}" --udid "$sim" >/dev/null; sleep 1; shot picked
+axe tap --tap-style physical -x "${NURB_E2E_PICK_OK_X:-363}" -y 133 --udid "$sim" >/dev/null
+until_ok 15 sees "Add 2 photos" || fail "the photos were not taken from the picker"
+sleep 1; shot chosen
+tap use-photos; sleep 1
+write "hold this for me"
+until_ok 30 asked "hold this for me" 1 || fail "the message with photos did not arrive"
+grep -qi '"text": "hold this for me.*"pictures": 2' <(prompts) || fail "the agent did not get the photos"
+holds() { engine GET /api/projects | field "' '.join(p['id'] for p in d['projects'])" | tr ' ' '\n' | while read -r id; do engine GET "/api/projects/$id" | field "sum(len([t for t in m['thumbnails'] if t]) for m in d['messages'] if (m['content'] or '').lower()=='hold this for me')"; done | grep -x 2 >/dev/null; }
+until_ok 10 holds || fail "the photos are not in the transcript the computer shows"
+until_ok 20 sees "message-photos"; sleep 1; shot photos
+pass "photos reach the agent and the transcript"
+
+say "Written with no computer in reach"
+stop_relay
+until_ok 40 sees "What you write waits here" || fail "the conversation does not say the computer is out of reach"
+write "wider by five"
+until_ok 10 sees "Waiting for" || fail "an unsent message is not shown"
+sleep 1; shot unsent
+xcrun simctl terminate "$sim" "$bundle"
+start_relay
+launch
+until_ok 90 asked "wider by five" 1 || fail "a message written out of reach never went"
+sleep 5
+asked "wider by five" 1 || fail "a message written out of reach went twice"
+pass "it goes once, after the computer is back, even when the app was closed in between"
+
+say "nurb is closed with a message in line"
+launch; until_ok 30 sees "part-cable_clip"; sleep 1; tap part-cable_clip; until_ok 10 sees "Ask for a change"
+write "slow again"; until_ok 20 sees "step 2"
+write "after the restart"; until_ok 10 sees "Goes next"
+engine GET /health | field "d['pid']" | xargs kill; kill "$desktop_pid"; sleep 3
+start_desktop
+until_ok 120 engine GET /health || fail "the engine did not start again"
+until_ok 120 sees "Your computer no longer has it" || fail "the phone does not say what was lost"
+shot lost
+asked "after the restart" 0 || fail "a message ran by itself after a restart"
+press "Send again"
+until_ok 30 asked "after the restart" 1 || fail "a lost message cannot be sent again"
+until_ok 60 page "'up'" || fail "the window does not answer"
+pass "a message nurb had not got to waits for the person, and does not run by itself"
+
+say "The window is closed"
+printf 'close:' | nc -w 2 127.0.0.1 "$hook_port" >/dev/null 2>&1 || true
+sleep 3
+kill -0 "$desktop_pid" 2>/dev/null || fail "closing the window quit the app with a phone paired"
+launch; until_ok 30 sees "project-notch"; sleep 1
+was=$(engine GET /api/parts | field "sum(1 for p in d['parts'] if p['name']=='cable_clip' and p['build'] and p['build']['finished_at'])")
+write "make another cable clip"
+built_more() { [ "$(engine GET /api/parts | field "sum(1 for p in d['parts'] if p['name']=='cable_clip' and p['build'] and p['build']['finished_at'])")" -gt "$was" ]; }
+until_ok 90 built_more || fail "nothing was made with the window closed"
+until_ok 30 sees "Ready to print"
+printf 'show:' | nc -w 2 127.0.0.1 "$hook_port" >/dev/null 2>&1 || true
+until_ok 30 page "'up'" || fail "the window does not come back"
+pass "with its window closed, the computer still makes a part for the phone"
+
+say "What the relay saw"
+python3 - "$out/forwarded" "$container/Library/Application Support/library/blobs" <<'PY' || fail "the relay could read something"
+import pathlib, sys
+seen = pathlib.Path(sys.argv[1]).read_bytes()
+blobs = [f.read_bytes() for f in pathlib.Path(sys.argv[2]).iterdir()]
+shape = next(b for b in blobs if b[:4] == b"glTF" and b'"text"' in b)
+# The check has to be able to fail: the shape did cross, and its own bytes say what it is.
+assert len(seen) > len(shape) > 20_000 and b'"text"' in shape
+# Long enough that random bytes do not spell them: three letters turn up by luck in megabytes.
+for word in (b"glTF\x02\0\0\0", b"\x89PNG\r\n", b"IHDR\0\0", b"name_tag", b"Name tag", b"notch", b"library.list", b"part.get", b"size_mm", b"findings", b"chat.send", b"cable", b"rail_width", b"flat face", b"step 3", b"low please"):
+    assert word not in seen, word
+for blob in blobs:
+    assert len(blob) < 400 or blob[200:232] not in seen
+print(f"ok   {len(seen):,} bytes went through the relay, and no name, shape or picture is in them")
+PY
+
+say "The relay stops"
+stop_relay
+until_ok 30 sees "Can't reach" || { axe tap --tap-style physical --label Back --udid "$sim" >/dev/null 2>&1 || true; axe tap --tap-style physical --label tags --udid "$sim" >/dev/null 2>&1 || true; }
+launch
+until_ok 40 sees "Can't reach" || fail "the phone does not say the computer is out of reach"
+sees "project-notch" || fail "the saved library is gone"
+sleep 1
+shot unreachable
+pass "the saved library stays, and it says why nothing answers"
+start_relay
+axe tap --tap-style physical --id reach-action --udid "$sim" >/dev/null 2>&1 || true
+until_ok 70 bash -c "! axe describe-ui --udid $sim | grep -qF \"Can't reach\"" || fail "it did not reconnect"
+pass "it comes back on its own"
+
+[ "${1:-}" != "--keep" ] || leave_running
+
+say "Removing the phone"
+tauri phones_remove "{id: '$(tauri phones_state | field "d['phones'][0]['id']")'}" >/dev/null
+until_ok 20 sees "is not letting this" || fail "the phone still has the library"
+shot removed
+[ -e "$library" ] && fail "the removed phone kept its saved library"
+launch
+sleep 5
+sees "project-notch" && fail "a removed phone came back"
+[ "$(tauri phones_state | field "len(d['phones'])")" = 0 ] || fail "the computer still lists it"
+pass "a removed phone is cut off, forgets the library, and cannot return"
+
+say "Removing a phone with no network"
+tauri phones_offer >/dev/null
+until_ok 20 offered
+launch "$(tauri phones_state | field "d['code']['link']")"
+until_ok 30 sees "project-notch" || fail "the phone did not pair again"
+stop_relay
+tauri phones_remove "{id: '$(tauri phones_state | field "d['phones'][0]['id']")'}" >/dev/null
+start_relay
+until_ok 90 sees "is not letting this" || fail "the relay never heard that the last phone was removed"
+off() { [ "$(tauri phones_state | field "d['link']")" = off ]; }
+until_ok 20 off || fail "the computer stayed connected for nobody"
+pass "a removal made offline reaches the relay, and then the computer lets go of it"
+
+say "Closing the window with no phone"
+printf 'close:' | nc -w 2 127.0.0.1 "$hook_port" >/dev/null 2>&1 || true
+until_ok 30 bash -c "! kill -0 $desktop_pid 2>/dev/null" || fail "with no phone paired, closing the window did not quit"
+pass "with no phone paired, closing the window quits"
+
+say "All good. Screenshots are in $out"

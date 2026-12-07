@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "react"
-import { AssistantMarkdown, MeasurementCard, SpecCard, changedSize, type Message } from "@nurb/ui"
+import { AssistantMarkdown, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, type Message } from "@nurb/ui"
 
 // Tool calls, the builds they ran, and sizes first written down (the plan lists those)
 // are how the part got made; the page shows what was said and what changed.
 function shown(message: Message): boolean {
   const payload = message.payload
   if (message.content || !payload) return true
-  if (payload.type === "step" || payload.type === "build" || payload.type === "part_written") return false
+  if (payload.type === "ask" || payload.type === "step" || payload.type === "build" || payload.type === "part_written") return false
   return payload.type !== "measurement" || changedSize(payload.measurement)
 }
 
@@ -56,6 +56,7 @@ export default function Transcript({ messages }: { messages: Message[] }) {
           <Payload message={message} />
         </div>
       ))}
+      <SizeCard asks={askedSizes(messages)} />
     </div>
   )
 }

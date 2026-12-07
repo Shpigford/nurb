@@ -1,0 +1,118 @@
+# The App Store listing. `ios/bin/appstore push` writes it to App Store Connect as a draft,
+# with the pictures in iphone/ and ipad/. Change it here: the next push overwrites what
+# somebody changed there.
+#
+# Apple has no API for the privacy answers, and the contact for App Review is a person's, so
+# both are filled in by hand. The /release-ios skill says with what.
+
+subtitle = "3D printed parts, by asking"
+privacy_url = "https://nurb.app/privacy"
+support_url = "https://nurb.app/ios#help"
+marketing_url = "https://nurb.app/ios"
+categories = ["GRAPHICS_AND_DESIGN", "PRODUCTIVITY"]
+keywords = "3d printing,3mf,stl,cad,slicer,model,design,maker,printer,bracket,hook,measure,calipers,ai"
+
+promotional_text = "Describe the part you need, or photograph what it has to fit. nurb on your Mac designs it, and your phone tells you when it's ready."
+
+description = """
+nurb makes 3D-printable parts from a conversation. This app puts that conversation in your pocket.
+
+You need nurb on a Mac, which is a free download from nurb.app, and a plan with one of the AI tools it works with: Claude, Codex, Gemini, Cursor or Grok. Your Mac does the designing. There is a demo in the app, so you can look around before you connect anything.
+
+ASK WHERE YOU ARE
+Type what you need, dictate it, or photograph the thing it has to fit. With LiDAR, scan the object in 3D and the part is shaped around it. You can put the phone away, and it tells you when the part is ready.
+
+MEASURE ONCE
+When a size matters, you get a card that says what to measure and why. Answer in millimeters or inches. If you don't know, say so, and it stays marked as a guess.
+
+SEE THE REAL PART
+Turn it around in 3D. Touch a spot and say what should change there. Every version is checked for overhangs, thin walls and other things that ruin a print.
+
+HAND IT TO THE SLICER
+Open the part in Bambu Studio, OrcaSlicer or PrusaSlicer on your Mac from wherever you are, share the 3MF, or copy a link to it.
+
+YOURS
+There is no account. You connect by scanning a code on your Mac, and what travels between the two is encrypted, so we can't read it. Before anything goes to an AI, the app says which one, and asks.
+
+Your Mac has to be awake with nurb open. While it isn't, you can still look at your parts, and what you write goes the next time this app is open and your Mac is awake.
+"""
+
+# What's new, from the second version on. Apple takes none for the first.
+whats_new = """
+Start a part from a photo. Share up to three pictures to nurb from Photos or any app, or on iOS 26 and later use Visual Intelligence and tap Make a part for this. The pictures go into a new part's message, so you can say what you want before you send it.
+
+On a folding iPhone, the conversation and the part each get their own side of the fold.
+
+Closing the scan screen while a scan is building no longer crashes the app.
+"""
+
+review_notes = """
+nurb on iPhone and iPad goes with nurb on a Mac, a free download at https://nurb.app. There are no accounts and no purchases.
+
+WITHOUT A MAC: choose "Try a demo" on the first screen. It has three parts to open and turn around, each with the real conversation that made it. The demo has no message field because nothing is there to answer, and we do not make up replies.
+
+WITH A MAC: 1. Install nurb on a Mac with Apple silicon or Intel. 2. Open Settings, Agents, and sign in to an AI tool you have a plan with. 3. Open Settings, Phones, and choose Connect a phone. 4. In this app choose Connect my computer and scan the code, or copy the link on the Mac and press Paste. 5. Type what you want to make. The first message asks for permission to send it to that AI company, by name (5.1.2(i)).
+
+This is not a remote desktop and shows no screen of the Mac. Every screen is native, over the person's own parts and messages. The app downloads no code: it receives text, pictures and 3D meshes.
+
+The camera reads the pairing code, takes photos for a part, and on a device with LiDAR scans an object in 3D with Apple's Object Capture, built on the device. The scan button is next to the message field, so it is not in the demo. Notifications are asked for only when somebody presses "Tell me when it's ready".
+
+nurb appears in the share sheet for one to three images, and on iOS 26 and later in Visual Intelligence as "Make a part for this". Either one opens the app with the pictures in a new part's message, and nothing is sent until the person presses send. Visual Intelligence offers nurb only on a phone paired with a Mac. Pictures shared before pairing wait in the app and appear after pairing, so neither shows in the demo.
+"""
+
+# What people see in TestFlight, and what Apple's beta reviewers read. `ios/bin/appstore beta`
+# sends these. The people who join come through a link, so they may know nothing about nurb.
+[testflight]
+feedback = "hello@nurb.app"
+about = """
+nurb makes 3D-printable parts from a conversation. This app puts that conversation on your iPhone or iPad. Your Mac does the designing, so you need nurb on it, a free download from nurb.app, and a plan with Claude, Codex, Gemini, Cursor or Grok.
+
+On the Mac, open Settings, Phones, choose Connect a phone, and scan the code here. If there is no Phones in Settings, update nurb first. No Mac nearby? Choose "Try a demo".
+"""
+try = """
+Connect your Mac, then ask for a part you really need. Good things to try:
+
+- Add a photo of what the part has to fit, or share one to nurb from Photos.
+- With LiDAR, tap the cube and scan the object the part is for. This needs nurb 1.20.0 on the Mac.
+- Answer a size when your AI asks for one.
+- Touch a spot on the part and ask for a change there.
+- Tap "Tell me when it's ready" and lock the phone.
+- Open the part in your slicer from here.
+
+Tell us where you got stuck, and what you were making. Take a screenshot to send it from TestFlight, or write to hello@nurb.app.
+"""
+notes = """
+nurb on iPhone and iPad goes with nurb on a Mac. There are no accounts and no purchases.
+
+To look at the app without a Mac, choose "Try a demo" on the first screen. It has three parts to open and turn around in 3D, each with the real conversation that made it.
+
+To use it with a Mac, install nurb from https://nurb.app (version 1.18.0 or later), sign in to an AI tool under Settings, Agents, then open Settings, Phones, choose Connect a phone, and scan the code or paste its link in this app. The first message asks for permission to send it to that AI company, by name.
+"""
+
+[age_rating]
+advertising = false
+ageAssurance = false
+alcoholTobaccoOrDrugUseOrReferences = "NONE"
+contests = "NONE"
+datingAndRelationships = false
+gambling = false
+gamblingSimulated = "NONE"
+gunsOrOtherWeapons = "NONE"
+healthOrWellnessTopics = false
+horrorOrFearThemes = "NONE"
+lootBox = false
+matureOrSuggestiveThemes = "NONE"
+medicalOrTreatmentInformation = "NONE"
+messagingAndChat = false
+parentalControls = false
+profanityOrCrudeHumor = "NONE"
+sharedLocation = false
+sexualContentGraphicAndNudity = "NONE"
+sexualContentOrNudity = "NONE"
+socialMedia = false
+socialMediaAgeRestricted = false
+unrestrictedWebAccess = false
+userGeneratedContent = false
+violenceCartoonOrFantasy = "NONE"
+violenceRealistic = "NONE"
+violenceRealisticProlongedGraphicOrSadistic = "NONE"

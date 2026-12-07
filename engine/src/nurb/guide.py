@@ -10,9 +10,9 @@ from . import __version__
 
 DOCTRINE = pathlib.Path(__file__).with_name("doctrine.md")
 
-# Both sections describe work this contract has no tool for, so they would read as
-# instructions the model cannot follow.
-DROPPED = ("Cards", "Assemblies")
+# Cards describe work this contract has no tool for, so they would read as instructions
+# the model cannot follow. Assemblies stay: they are written with write_part_source.
+DROPPED = ("Cards",)
 
 PREAMBLE = (
     "The doctrine below is binding, not advice; call get_project before you write part "
@@ -26,6 +26,13 @@ BUILD123D_SHEET = """# build123d reference
 `from nurb import *` gives a part file the vocabulary above plus all of build123d in
 algebra mode. Use only names listed here or above. Never assume a signature: a wrong
 guess costs a build. Everything is millimetres, +Z is up, the bed is Z=0.
+
+Runtime environment: parts build inside nurb's own sandboxed Python with no network, no
+subprocesses, and no package installer. Only `nurb` (build123d), `numpy`, `PIL` (Pillow),
+`trimesh`, and the Python standard library are available, plus the project's own shared
+modules. Never install or import external third-party packages (such as shapely or
+manifold3d) or rely on another Python environment or shell scripts: the part will fail
+to build in nurb and cannot be continued by another agent.
 
 Solids (centred on the origin unless align says otherwise):
   Box(length, width, height, align=Align.CENTER)    length is X, width is Y, height is Z

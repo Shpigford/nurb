@@ -257,7 +257,7 @@ def test_a_revision_is_built_once_when_two_callers_race(conn, monkeypatch, tmp_p
 
     builds = []
 
-    def slow_build(database_path, pid, part_name, overrides, profile, timeout):
+    def slow_build(database_path, pid, part_name, overrides, profile, timeout, revision_id=None):
         builds.append(part_name)
         time.sleep(0.5)
         return engine_run._empty_result(None)
@@ -285,3 +285,40 @@ def test_a_revision_is_built_once_when_two_callers_race(conn, monkeypatch, tmp_p
         "SELECT COUNT(*) FROM build_runs WHERE revision_id = ?", (revision,)
     ).fetchone()[0]
     assert runs == 1
+
+
+def test_a_build_records_the_revision_it_was_asked_for(tmp_path, monkeypatch):
+    """A build lets go of the serve's lock while it waits for the worker, and an edit
+    can land in that wait. The run is filed under the revision the build read, so
+    that is the source it has to build, not whatever is current by then."""
+    import threading
+
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    conn = db.connect(tmp_path / "x.db", check_same_thread=False)
+    project_id = db.create_project(conn, "cubes")
+    sized = "from nurb import *\n\n\n@part\ndef cube(width={}):\n    return Box(width, width, width)\n"
+    part = db.create_part(conn, project_id, "cube", sized.format("10.0"))
+    first = conn.execute("SELECT current_revision_id FROM parts WHERE id = ?", (part,)).fetchone()[0]
+    lock, built = threading.Lock(), []
+
+    def build():
+        with lock, engine_run.holding(lock):
+            built.append(engine_run.run_build(conn, part))
+
+    engine_run._WORKER_LOCK.acquire()  # the worker is busy with somebody else's build
+    try:
+        building = threading.Thread(target=build)
+        building.start()
+        time.sleep(0.5)
+        assert lock.acquire(timeout=5), "the build held the store lock while it waited"
+        try:
+            db.add_revision(conn, part, sized.format("30.0"))
+        finally:
+            lock.release()
+    finally:
+        engine_run._WORKER_LOCK.release()
+    building.join()
+    run_id, result = built[0]
+    assert run_row(conn, run_id)["revision_id"] == first
+    assert [p["default"] for p in result["params"]] == [10.0]
+    conn.close()

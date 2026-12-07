@@ -15,7 +15,7 @@ The newest `id="vX.Y.Z"` in `site/changelog.html` is the high-water mark in SemV
 
 ```bash
 grep -m1 'id="v' site/changelog.html
-git fetch --tags && git tag --sort=-v:refname | head -20
+git fetch --tags && git tag --list 'v*' --sort=-v:refname | head -20   # ios-v* tags are the phone app's
 ```
 
 Every tagged release newer than the high-water mark needs an entry. If the user describes a feature in free text instead, write that one entry into the version it shipped in (or the pending version if it hasn't shipped yet) and skip the sweep.
@@ -39,6 +39,8 @@ Yes: a new capability in the viewer or the modeling vocabulary, a new check, a b
 
 No: CI, tests, refactors, repo docs, CLAUDE.md, release plumbing, skill-file mechanics with no visible effect, marketing site tweaks.
 
+The page holds two apps' releases, and every entry's `.meta` starts with which: `<span class="app">Mac</span>` here. What only the phone app does stays out of a Mac release's entry: the `/release-ios` skill writes the phone's own entries, with `id="ios-vX.Y.Z"` and `<span class="app">iPhone and iPad</span>`. Leave those alone, and insert a Mac entry above them when it is newer.
+
 Group by capability, not by PR. Several PRs polishing one feature collapse into one line. A version whose every PR is internal gets no entry at all; say so in the report rather than padding.
 
 ## Step 3: Draft the copy
@@ -58,7 +60,7 @@ Insert the new `<article class="release" id="vX.Y.Z">` at the **top** of `<main>
 
 ```html
 <article class="release" id="v0.9.0">
-  <div class="meta"><span class="ver">v0.9.0</span><time datetime="2026-07-31">July 31, 2026</time></div>
+  <div class="meta"><span class="app">Mac</span><span class="ver">v0.9.0</span><time datetime="2026-07-31">July 31, 2026</time></div>
   <ul>
     <li><b class="tag new">new</b><span><b>Diagonal printing.</b> A part that prints better tilted...</span></li>
     <li><b class="tag">fixed</b><span>...</span></li>

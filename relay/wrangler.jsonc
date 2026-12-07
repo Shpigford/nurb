@@ -1,0 +1,23 @@
+{
+  // The relay phones and computers meet at. Its own Worker, because a Pages project
+  // cannot hold a Durable Object. Keep this file here and never at the repo root,
+  // where the site's Pages build would read it.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nurb-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-30",
+  "workers_dev": false,
+  "routes": [{ "pattern": "relay.nurb.app", "custom_domain": true }],
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }, { "name": "PUSH", "class_name": "Push" }] },
+  "exports": {
+    "Room": { "type": "durable-object", "storage": "sqlite" },
+    "Push": { "type": "durable-object", "storage": "sqlite" }
+  },
+  "ratelimits": [{ "name": "CONNECTS", "namespace_id": "7301", "simple": { "limit": 30, "period": 60 } }],
+  // The kill switch. "off" refuses new connections and ends open ones on their next frame.
+  // APNS_TOPIC is the iOS app's bundle id. Apple's keys are secrets and README.md names them;
+  // without them everything else works and no phone offers an alert.
+  "vars": { "RELAY": "on", "APNS_TOPIC": "app.nurb.ios" },
+  // Invocation logs would carry request headers, and those hold the tokens.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } }
+}

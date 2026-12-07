@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nurb for iPhone and iPad</title>
+<meta name="description" content="Describe or photograph the part you need. nurb on your Mac designs it, and it shows up on your iPhone or iPad to turn around, change and send to your slicer.">
+<meta property="og:title" content="nurb for iPhone and iPad">
+<meta property="og:description" content="Describe or photograph the part you need. nurb on your Mac designs it, and it shows up on your iPhone or iPad to turn around, change and send to your slicer.">
+<meta property="og:url" content="https://nurb.app/ios">
+<meta property="og:image" content="https://nurb.app/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="vendor/brand/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<style>
+  .hero .wrap.row { display: flex; align-items: center; justify-content: space-between; gap: 64px; padding-top: 48px; padding-bottom: 72px; }
+  .hero .copy { display: flex; flex-direction: column; align-items: flex-start; gap: 24px; max-width: 680px; }
+  .hero .lede { max-width: 520px; font-size: 19px; }
+  .hero .get { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding-top: 8px; }
+  .hero .get[hidden] { display: none; }
+  .hero .get p { max-width: 460px; line-height: 24px; color: var(--on-stage-muted); text-wrap: pretty; }
+  /* A phone or a tablet around a real capture of the app. */
+  .device { flex: none; padding: 9px; border-radius: 52px; background: var(--ink); }
+  .device img { width: 300px; height: auto; border-radius: 43px; }
+  .steps { padding-top: 112px; padding-bottom: 112px; display: flex; flex-direction: column; gap: 64px; }
+  .steps ol { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 48px; }
+  .steps li { display: flex; flex-direction: column; gap: 32px; }
+  .steps .shot { display: flex; justify-content: center; padding: 40px 0; border-radius: 10px; background: var(--stage); }
+  .steps .device { padding: 7px; border-radius: 42px; }
+  .steps .device img { width: 240px; border-radius: 35px; }
+  .steps h3, .needs h3 { font-size: 28px; line-height: 32px; letter-spacing: -.022em; }
+  .steps li > div:last-child { display: flex; flex-direction: column; gap: 10px; }
+  .steps p { font-size: 17px; line-height: 26px; color: var(--ink-soft); text-wrap: pretty; }
+  .works { display: flex; align-items: center; gap: 96px; padding-bottom: 112px; }
+  .works .shot { flex: 1; min-width: 0; display: flex; justify-content: center; padding: 56px 24px; border-radius: 10px; background: var(--stage); }
+  .works .device { flex: 0 1 auto; padding: 12px; border-radius: 30px; }
+  .works .device img { width: 460px; border-radius: 18px; }
+  .works .copy { display: flex; flex-direction: column; gap: 32px; width: 520px; flex: none; }
+  .works dl > div { padding: 18px 0; border-top: 1px solid var(--line); }
+  .works dt { font-size: 17px; line-height: 26px; font-weight: 600; color: var(--ink); }
+  .works dd { line-height: 25px; color: var(--ink-soft); text-wrap: pretty; }
+  .help { border-top: 1px solid var(--line); }
+  .help .wrap { display: flex; gap: 96px; padding-top: 96px; padding-bottom: 112px; }
+  .help .side { display: flex; flex-direction: column; gap: 20px; width: 400px; flex: none; }
+  .help dl { display: flex; flex-direction: column; gap: 32px; max-width: 760px; }
+  .help dt { font-size: 18px; line-height: 28px; font-weight: 600; color: var(--ink); }
+  .help dd { margin-top: 4px; font-size: 17px; line-height: 26px; color: var(--ink-soft); text-wrap: pretty; }
+  @media (max-width: 1180px) {
+    .works, .help .wrap { gap: 56px; }
+    .works .copy { width: 420px; }
+    .help .side { width: 280px; }
+  }
+  @media (max-width: 900px) {
+    .hero .wrap.row { flex-direction: column; align-items: flex-start; gap: 48px; padding-top: 40px; padding-bottom: 56px; }
+    .hero .lede { font-size: 17px; }
+    .hero .device { align-self: center; }
+    .steps { padding-top: 64px; padding-bottom: 64px; gap: 40px; }
+    .steps ol { grid-template-columns: 1fr; gap: 48px; }
+    .steps li { gap: 24px; }
+    .works { flex-direction: column; align-items: stretch; gap: 40px; padding-bottom: 64px; }
+    .works .shot { padding: 32px 20px; }
+    .works .copy { width: auto; }
+    .help .wrap { flex-direction: column; gap: 32px; padding-top: 56px; padding-bottom: 64px; }
+    .help .side { width: auto; }
+  }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <symbol id="i-apple" viewBox="0 0 17 20"><path d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9C3.6 4.8 2 5.8 1 7.4c-1.9 3.3-.5 8.2 1.4 10.9.9 1.3 2 2.8 3.4 2.7 1.4-.1 1.9-.9 3.5-.9s2.1.9 3.5.9c1.5 0 2.4-1.3 3.3-2.7 1-1.5 1.5-3 1.5-3.1-.1 0-2.9-1.1-3-4.6zM11.5 2.9c.7-.9 1.2-2.1 1.1-3.3-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.2 1.2.1 2.3-.6 3-1.5z"/></symbol>
+</svg>
+
+<div class="hero stage">
+  <header class="site-head">
+    <div class="wrap masthead">
+      <a class="logo" href="/" aria-label="nurb home"><img src="vendor/brand/nurb-lockup.svg" alt="nurb"></a>
+      <button class="menu-btn" aria-label="Menu" aria-expanded="false">
+        <svg class="bars" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 7h16M3 15h16"/></svg>
+        <svg class="x" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 5l12 12M17 5 5 17"/></svg>
+      </button>
+      <nav>
+        <a href="/#how">How it works</a>
+        <a href="/changelog">What's new</a>
+        <a href="https://github.com/Shpigford/nurb">GitHub</a>
+        <a class="btn ink sm" href="/#start"><svg><use href="#i-apple"/></svg>Download</a>
+      </nav>
+    </div>
+  </header>
+  <div class="wrap row">
+    <div class="copy">
+      <h1>Make a part from your phone</h1>
+      <p class="lede">Say what you need or photograph it. nurb on your Mac designs the part, and it shows up on your iPhone or iPad to turn around, change and send to your slicer.</p>
+      <div class="get" id="before-store" hidden>
+        <a class="btn" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg"><svg><use href="#i-apple"/></svg>Download nurb for Mac</a>
+        <p>The phone app is on its way to the App Store. It works with nurb on your Mac, so that is where to start.</p>
+      </div>
+      <div class="get" id="in-store">
+        <a class="btn" href="https://apps.apple.com/app/id6842592369"><svg><use href="#i-apple"/></svg>Get it on the App Store</a>
+        <p>Free, for iPhone and iPad with iOS 18 or later. It works with <a class="link" href="/#start">nurb on your Mac</a>.</p>
+      </div>
+    </div>
+    <div class="device"><img src="ios-app/hook.jpg" width="598" height="1300" alt="A headphone hook in the nurb app, marked ready to print, with a button that opens it in Bambu Studio on the Mac"></div>
+  </div>
+</div>
+
+<main>
+  <section class="wrap steps">
+    <h2>Start from wherever you are</h2>
+    <ol>
+      <li>
+        <div class="shot"><div class="device"><img src="ios-app/ask.jpg" width="598" height="1300" alt="The library on an iPhone, with a box that asks what you want to make" loading="lazy"></div></div>
+        <div><h3>Ask in a sentence</h3><p>Type it, say it with the keyboard's microphone, or add up to three photos of the thing it has to fit. Your phone tells you when it's ready.</p></div>
+      </li>
+      <li>
+        <div class="shot"><div class="device"><img src="ios-app/measure.jpg" width="598" height="1300" alt="A card that asks for the inner diameter of a tube, says where to measure it, and has 22.3 mm typed in" loading="lazy"></div></div>
+        <div><h3>Measure when it asks</h3><p>When a size matters, your AI asks for it and says where to measure. Answer in millimeters or inches, with the calipers in your other hand.</p></div>
+      </li>
+      <li>
+        <div class="shot"><div class="device"><img src="ios-app/point.jpg" width="598" height="1300" alt="A numbered mark on the arm of the hook, and the message Make this arm 10 mm longer" loading="lazy"></div></div>
+        <div><h3>Point at what to change</h3><p>Turn the part around, touch a spot, and say what should be different there. Then open it in the slicer on your Mac from where you are.</p></div>
+      </li>
+    </ol>
+  </section>
+
+  <section class="wrap works">
+    <div class="shot"><div class="device"><img src="ios-app/ipad.jpg" width="1200" height="1600" alt="The same hook on an iPad, with the conversation on the left and the part on the right" loading="lazy"></div></div>
+    <div class="copy">
+      <h2>Your Mac does the work</h2>
+      <dl>
+        <div><dt>Scan one code</dt><dd>In nurb on your Mac, open Settings, then Phones. There is no account to make.</dd></div>
+        <div><dt>Same parts, same conversation</dt><dd>Start on the phone and finish at the desk, or the other way around. Each shows what the other is doing.</dd></div>
+        <div><dt>Encrypted from one to the other</dt><dd>Your phone and your Mac can read what passes between them. We can't. <a class="link" href="/privacy">How that works</a></dd></div>
+        <div><dt>Keep the Mac awake</dt><dd>While it sleeps you can still look at your parts. What you write waits on the phone, and goes the next time you open nurb there with the Mac awake.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="help" id="help">
+    <div class="wrap">
+      <div class="side">
+        <h2>Help</h2>
+        <p class="lede">Something else? Write to <a class="link" href="mailto:hello@nurb.app">hello@nurb.app</a>.</p>
+      </div>
+      <dl>
+        <div><dt>My phone says it can't reach my computer</dt><dd>Wake the Mac, check that it is online, and open nurb. A laptop with its lid closed is asleep. If the phone was removed in Settings, Phones, scan a new code there.</dd></div>
+        <div><dt>I can't find Phones in Settings on my Mac</dt><dd>Your nurb is older than the phone app. Open Settings, then About, and check for updates.</dd></div>
+        <div><dt>Can I use it without a Mac?</dt><dd>Only the demo in the app. Designing and checking a part happens on your Mac.</dd></div>
+        <div><dt>Can I print from the phone?</dt><dd>You can open the part in Bambu Studio, OrcaSlicer or PrusaSlicer on your Mac, or share the 3MF file to another app. The print itself starts in your slicer.</dd></div>
+        <div><dt>What does it cost?</dt><dd>nurb is free on both. It uses the Claude, Codex, Gemini, Cursor or Grok plan you have on your Mac.</dd></div>
+      </dl>
+    </div>
+  </section>
+</main>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <div class="left"><img src="vendor/brand/nurb-lockup.svg" alt="nurb"><span>© 2026 Ordinary Systems LLC</span></div>
+    <nav>
+      <a href="/ios">iPhone and iPad</a>
+      <a href="/privacy">Privacy</a>
+      <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      <a href="https://x.com/Shpigford">@shpigford</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+  const hdr = document.querySelector('.site-head');
+  const menuBtn = hdr.querySelector('.menu-btn');
+  menuBtn.addEventListener('click', () =>
+    menuBtn.setAttribute('aria-expanded', hdr.classList.toggle('open')));
+  hdr.querySelector('nav').addEventListener('click', () => {
+    hdr.classList.remove('open');
+    menuBtn.setAttribute('aria-expanded', 'false');
+  });
+</script>
+</body>
+</html>
