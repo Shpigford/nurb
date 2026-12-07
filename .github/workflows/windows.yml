@@ -1,7 +1,9 @@
 name: windows
 
+# A pull request runs the Windows checks only, about five minutes. The installer (signing tool install plus a release build, another seven) is built on main, where release.sh picks it up, or by hand.
 on:
   push:
+    branches: [main]
     paths:
       - "desktop/**"
       - "engine/**"
@@ -82,7 +84,9 @@ jobs:
       - name: Install the locked Windows Python environment
         working-directory: engine
         run: uv sync --locked --dev --python 3.13
+      # engine.yml runs these, and the rest of the suite, on Windows for every pull request.
       - name: Test native Windows file locks, worker, serving and exports
+        if: github.event_name != 'pull_request'
         working-directory: engine
         run: uv run --no-sync pytest -q tests/test_platform_support.py tests/test_desktop_portability.py tests/test_approval.py tests/test_serve.py::test_second_serve_prints_first_url tests/test_serve.py::test_a_home_keeps_its_token_and_port_across_serves tests/test_serve.py::test_health_names_the_running_version
       - name: Stage the locked engine and verified uv sidecar
@@ -94,7 +98,7 @@ jobs:
         working-directory: desktop/src-tauri
         run: cargo test --locked --target x86_64-pc-windows-msvc credentials::tests::windows_credentials_round_trip_and_delete -- --ignored --exact
       - name: Prepare signing
-        if: env.AZURE_CLIENT_ID != ''
+        if: github.event_name != 'pull_request' && env.AZURE_CLIENT_ID != ''
         shell: pwsh
         run: |
           cargo install artifact-signing-cli --locked
@@ -103,6 +107,7 @@ jobs:
           @{ bundle = @{ windows = @{ signCommand = $command } } } | ConvertTo-Json -Depth 4 | Set-Content "$env:RUNNER_TEMP\signing.json"
           "NURB_SIGNING=$env:RUNNER_TEMP\signing.json" >> $env:GITHUB_ENV
       - name: Build Windows installer
+        if: github.event_name != 'pull_request'
         working-directory: desktop
         shell: pwsh
         run: |
@@ -110,7 +115,7 @@ jobs:
           npm run tauri -- build --target x86_64-pc-windows-msvc --config src-tauri/tauri.windows.conf.json @signing --bundles nsis
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Check the installer is signed
-        if: env.NURB_SIGNING != ''
+        if: github.event_name != 'pull_request' && env.NURB_SIGNING != ''
         shell: pwsh
         run: |
           $installer = Get-Item desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
@@ -118,6 +123,7 @@ jobs:
           if ($signature.Status -ne "Valid") { throw "$($installer.Name) is not signed: $($signature.StatusMessage)" }
           "Signed by $($signature.SignerCertificate.Subject)"
       - name: Upload Windows installer
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: nurb-windows-x64
