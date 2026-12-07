@@ -1,4 +1,5 @@
 import { isMac, shortcut } from "./platform";
+import WindowControls from "./WindowControls";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -342,7 +343,8 @@ export default function Library({
         </>
       }
       end={
-        <div className="flex h-full items-center gap-2 px-3">
+        <div className="flex h-full items-center">
+          <div className="flex h-full items-center gap-2 px-3">
           <label className="flex h-9 w-[230px] items-center gap-2 rounded-[3px] border border-line bg-ground px-2.5 focus-within:border-panel-edge">
             <Icon name="search" className="shrink-0 text-faint" />
             <input
@@ -369,6 +371,8 @@ export default function Library({
           >
             <span className="min-w-0 truncate">{folder ? `New part in ${folder.name}` : "New part"}</span>
           </Button>
+          </div>
+          <WindowControls />
         </div>
       }
     />

@@ -39,3 +39,25 @@ export function applicationFolder(path: string): string {
   const at = app > 0 ? app - 1 : parts.length - 2;
   return at >= 0 ? parts[at] : path;
 }
+
+type Keys = { code: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean };
+
+// The shortcuts the macOS menu bar carries. Windows draws no menu, so the window's
+// keydown answers the same keys. By physical key, so Ctrl+Shift+[ is the same key
+// on any layout.
+const SHORTCUTS: Record<string, string> = {
+  KeyN: "new-part",
+  KeyO: "import-folder",
+  KeyW: "close-tab",
+  "Shift+KeyW": "close-window",
+  KeyF: "find",
+  Comma: "settings",
+  BracketLeft: "library",
+  "Shift+BracketLeft": "previous-tab",
+  "Shift+BracketRight": "next-tab",
+};
+
+export function shortcutAction(e: Keys): string | null {
+  if (!e.ctrlKey || e.altKey || e.metaKey) return null;
+  return SHORTCUTS[`${e.shiftKey ? "Shift+" : ""}${e.code}`] ?? null;
+}

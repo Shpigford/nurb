@@ -275,6 +275,7 @@ fn test_hook(app: AppHandle) {
 /// The app's keyboard shortcuts live here too, as menu items, so the menu bar is
 /// where a person finds them. Each one is forwarded to the webview, which owns
 /// the screens, as `menu:<action>`.
+#[cfg_attr(windows, allow(dead_code))]
 fn install_menu(app: &AppHandle) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID};
     let menu = Menu::default(app)?;
@@ -385,6 +386,27 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Windows 11 opens snap layouts when the pointer rests on a native maximize button.
+/// The app draws its own, so it asks for them the keyboard's way, Win+Z.
+#[tauri::command]
+fn show_snap_layouts() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_LWIN,
+        };
+        let key = |vk: u16, flags: u32| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 },
+            },
+        };
+        let z = b'Z' as u16;
+        let mut inputs = [key(VK_LWIN, 0), key(z, 0), key(z, KEYEVENTF_KEYUP), key(VK_LWIN, KEYEVENTF_KEYUP)];
+        SendInput(inputs.len() as u32, inputs.as_mut_ptr(), std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -451,6 +473,9 @@ pub fn run() {
             let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
             app.manage(background::Background::default());
             phone::start(app.handle(), &dir);
+            // Windows draws its own title bar with no menu bar in it; the window's
+            // keydown answers the shortcuts the menu carries elsewhere.
+            #[cfg(not(windows))]
             install_menu(app.handle())?;
             #[cfg(windows)]
             {
@@ -473,6 +498,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            show_snap_layouts,
             platform_info,
             serve_info,
             serve_log,

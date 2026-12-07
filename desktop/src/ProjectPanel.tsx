@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import WindowControls, { drawsWindowControls } from "./WindowControls";
+import { isMac } from "./platform";
 import {
   Button,
   FloatingHeader,
@@ -121,10 +123,10 @@ export default function ProjectPanel({
       header={
         <FloatingHeader
           dragRegion
+          end={drawsWindowControls ? <WindowControls /> : undefined}
           cells={
             <>
-              <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />
-              <HeaderDivider />
+              {isMac ? <><div className="h-full w-[92px] shrink-0" data-tauri-drag-region /><HeaderDivider /></> : null}
               <HeaderCell>
                 <Lockup />
               </HeaderCell>
