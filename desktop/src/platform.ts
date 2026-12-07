@@ -9,6 +9,8 @@ export function identifyPlatform(value: string): DesktopPlatform {
 
 export const desktopPlatform = identifyPlatform(typeof navigator === "undefined" ? "" : navigator.platform);
 export const isMac = desktopPlatform === "macos";
+/** Where release.sh publishes an update feed entry. */
+export const updates = isMac || desktopPlatform === "windows";
 
 export function shortcut(key: string, platform: DesktopPlatform = desktopPlatform): string {
   return `${platform === "macos" ? "⌘" : "Ctrl+"}${key}`;

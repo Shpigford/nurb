@@ -1,4 +1,4 @@
-import { desktopPlatform, isMac, shortcut, shortcutAction } from "./platform";
+import { desktopPlatform, isMac, shortcut, shortcutAction, updates } from "./platform";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -510,7 +510,7 @@ function App() {
   }, [projectId, chatVisible]);
 
   const findUpdate = useCallback(async () => {
-    if (!isMac || !import.meta.env.PROD || found.current) return found.current?.update ?? null;
+    if (!updates || !import.meta.env.PROD || found.current) return found.current?.update ?? null;
     const next = await check();
     if (next && !found.current) {
       found.current = { update: next, ready: next.download().then(() => true, () => false) };
@@ -520,7 +520,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!isMac) return;
+    if (!updates) return;
     findUpdate().catch(() => {});
     const timer = setInterval(() => findUpdate().catch(() => {}), 6 * 60 * 60 * 1000);
     return () => clearInterval(timer);
@@ -548,7 +548,7 @@ function App() {
 
   // Asked for by the macOS menu item, which lives in Rust, and by About.
   const checkUpdatesNow = useCallback(async () => {
-    if (!isMac || !import.meta.env.PROD) return;
+    if (!updates || !import.meta.env.PROD) return;
     try {
       const next = await findUpdate();
       if (!next) {
@@ -1219,7 +1219,7 @@ function App() {
             signingIn={signingIn}
             serve={serveInfo}
             about={about}
-            onCheckUpdates={isMac && import.meta.env.PROD ? () => void checkUpdatesNow() : undefined}
+            onCheckUpdates={updates && import.meta.env.PROD ? () => void checkUpdatesNow() : undefined}
             syncStatus={syncStatus}
             onSyncStatus={setSyncStatus}
             initialSection={settingsSection}

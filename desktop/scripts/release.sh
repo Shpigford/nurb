@@ -14,12 +14,17 @@ set -euo pipefail
 # Sentry DSN for crash reports.
 # GitHub access comes from `gh auth login`.
 #
-# What lands where: the vX.Y.Z release carries the DMGs and the updater
-# archives; the rolling prerelease desktop-latest carries only latest.json,
+# What lands where: the vX.Y.Z release carries the DMGs, the updater
+# archives and the Windows installer; the rolling prerelease desktop-latest carries only latest.json,
 # which installed apps poll. The updater endpoint pins that rolling tag
 # rather than /releases/latest, so the feed moves only when this script says.
 # The release stays a draft until every file is on it, so the site's
 # /releases/latest/download links never point at a release without its DMGs.
+#
+# A Mac cannot build the Windows installer, so CI builds it (and signs it for
+# SmartScreen, see .github/workflows/windows.yml) on the push of this commit.
+# This script waits for that run, downloads the installer and signs it with the
+# updater key, which stays on this Mac: the installer is also the update.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 DESKTOP="$SCRIPT_DIR/.."
@@ -85,7 +90,8 @@ print(release)
 PY
 )
 TAG="v$PYVERSION"
-FILES=(nurb.dmg nurb-intel.dmg nurb-aarch64.app.tar.gz nurb-aarch64.app.tar.gz.sig nurb-x86_64.app.tar.gz nurb-x86_64.app.tar.gz.sig)
+WINDOWS=nurb-windows-x64-setup.exe
+FILES=(nurb.dmg nurb-intel.dmg nurb-aarch64.app.tar.gz nurb-aarch64.app.tar.gz.sig nurb-x86_64.app.tar.gz nurb-x86_64.app.tar.gz.sig "$WINDOWS" "$WINDOWS.sig")
 
 # The tag goes on HEAD and the build reads the working tree, so both must be main.
 git fetch -q origin main
@@ -162,6 +168,10 @@ cat > "$1/latest.json" << JSON
     "darwin-x86_64": {
       "signature": "$(cat "$1/nurb-x86_64.app.tar.gz.sig")",
       "url": "https://github.com/$REPO/releases/download/$TAG/nurb-x86_64.app.tar.gz"
+    },
+    "windows-x86_64": {
+      "signature": "$(cat "$1/$WINDOWS.sig")",
+      "url": "https://github.com/$REPO/releases/download/$TAG/$WINDOWS"
     }
   }
 }
@@ -245,9 +255,17 @@ if [ "$RELEASE_STATE" = draft ]; then
   echo "↻ Resuming the draft $TAG release."
 fi
 
+COMMIT="$(git rev-parse HEAD)"
+# Found now, so a missing Windows build stops the release before the long Mac one.
+WINDOWS_RUN=$(gh run list --repo "$REPO" --workflow windows.yml --commit "$COMMIT" --event push \
+  --json databaseId -q '.[0].databaseId')
+if [ -z "$WINDOWS_RUN" ]; then
+  echo "❌ No Windows build ran for $COMMIT. Push it to main and let the windows workflow run."
+  exit 1
+fi
+
 echo "🔨 Building nurb desktop v$VERSION for Apple silicon and Intel (signed + notarized)..."
 ARTIFACTS="$(mktemp -d)"
-COMMIT="$(git rev-parse HEAD)"
 
 for target in aarch64-apple-darwin x86_64-apple-darwin; do
   arch="${target%%-*}"
@@ -311,6 +329,21 @@ for target in aarch64-apple-darwin x86_64-apple-darwin; do
   cp "$DMG" "$ARTIFACTS/$dmg_name"
 done
 
+echo "🪟 Fetching the Windows installer from its build..."
+if ! gh run watch "$WINDOWS_RUN" --repo "$REPO" --exit-status >/dev/null; then
+  echo "❌ The Windows build failed: https://github.com/$REPO/actions/runs/$WINDOWS_RUN"
+  exit 1
+fi
+gh run download "$WINDOWS_RUN" --repo "$REPO" --name nurb-windows-x64 --dir "$ARTIFACTS/windows"
+INSTALLERS=("$ARTIFACTS/windows/"*"_${VERSION}_x64-setup.exe")
+if [ "${#INSTALLERS[@]}" != 1 ] || [ ! -f "${INSTALLERS[0]}" ]; then
+  echo "❌ The Windows build carries no installer for $VERSION."
+  exit 1
+fi
+mv "${INSTALLERS[0]}" "$ARTIFACTS/$WINDOWS"
+# `signer sign` reads TAURI_SIGNING_PRIVATE_KEY as the key itself, and here it is a path.
+env -u TAURI_SIGNING_PRIVATE_KEY npm run tauri signer sign -- -f "$TAURI_SIGNING_PRIVATE_KEY" "$ARTIFACTS/$WINDOWS"
+
 echo "📡 Writing latest.json..."
 write_feed "$ARTIFACTS"
 
@@ -348,6 +381,7 @@ gh release upload "$TAG" \
   "$ARTIFACTS/nurb.dmg" "$ARTIFACTS/nurb-intel.dmg" \
   "$ARTIFACTS/nurb-aarch64.app.tar.gz" "$ARTIFACTS/nurb-aarch64.app.tar.gz.sig" \
   "$ARTIFACTS/nurb-x86_64.app.tar.gz" "$ARTIFACTS/nurb-x86_64.app.tar.gz.sig" \
+  "$ARTIFACTS/$WINDOWS" "$ARTIFACTS/$WINDOWS.sig" \
   --repo "$REPO" --clobber
 gh release edit "$TAG" --repo "$REPO" --draft=false --latest
 
@@ -357,5 +391,6 @@ upload_feed "$ARTIFACTS"
 echo "✅ Done! Release: https://github.com/$REPO/releases/tag/$TAG"
 echo "   Apple silicon: https://github.com/$REPO/releases/latest/download/nurb.dmg"
 echo "   Intel: https://github.com/$REPO/releases/latest/download/nurb-intel.dmg"
+echo "   Windows: https://github.com/$REPO/releases/latest/download/$WINDOWS"
 echo "   Feed: https://github.com/$REPO/releases/download/desktop-latest/latest.json"
 echo "   Last step: run /changelog to write the site entry for $TAG."

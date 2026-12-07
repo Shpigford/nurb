@@ -28,10 +28,21 @@ def write_executable(path: pathlib.Path, body: str) -> None:
 GH_STUB = """
 echo "$*" >> "$GH_LOG"
 if [ "$1 $2" = "repo view" ]; then echo "$GH_PERMISSION"; exit 0; fi
+# The Windows installer comes from the CI run for the commit. GH_WINDOWS_RUN is
+# that run's id ("" for none) and GH_WINDOWS whether it passed.
+if [ "$1 $2" = "run list" ]; then echo "$GH_WINDOWS_RUN"; exit 0; fi
+if [ "$1 $2" = "run watch" ]; then [ "$GH_WINDOWS" = ok ]; exit; fi
+if [ "$1 $2" = "run download" ]; then
+  while [ "$#" -gt 0 ]; do
+    [ "$1" = --dir ] && { mkdir -p "$2"; printf installer > "$2/nurb_${VERSION}_x64-setup.exe"; exit 0; }
+    shift
+  done
+  exit 1
+fi
 if [ "$1 $2" = "release download" ] && [ "$3" != desktop-latest ]; then
   # The published release's own signatures, for a feed a failed run never moved.
   while [ "$#" -gt 0 ]; do
-    [ "$1" = --dir ] && { printf signature-aarch64 > "$2/nurb-aarch64.app.tar.gz.sig"; printf signature-x86_64 > "$2/nurb-x86_64.app.tar.gz.sig"; exit 0; }
+    [ "$1" = --dir ] && { printf signature-aarch64 > "$2/nurb-aarch64.app.tar.gz.sig"; printf signature-x86_64 > "$2/nurb-x86_64.app.tar.gz.sig"; printf signature-windows > "$2/nurb-windows-x64-setup.exe.sig"; exit 0; }
     shift
   done
   exit 1
@@ -63,7 +74,7 @@ if [ "$1 $2" = "release view" ]; then
   fi
   if [ "$GH_ASSETS" = complete ]; then
     printf '%s\\n' nurb.dmg nurb-intel.dmg nurb-aarch64.app.tar.gz nurb-aarch64.app.tar.gz.sig \\
-      nurb-x86_64.app.tar.gz nurb-x86_64.app.tar.gz.sig
+      nurb-x86_64.app.tar.gz nurb-x86_64.app.tar.gz.sig nurb-windows-x64-setup.exe nurb-windows-x64-setup.exe.sig
   else
     echo nurb.dmg
   fi
@@ -84,6 +95,8 @@ def release_fixture(
     release: str = "missing",
     assets: str | None = None,
     permission: str = "WRITE",
+    windows_run: str = "42",
+    windows: str = "ok",
 ):
     repo = tmp_path / "repo"
     desktop = repo / "desktop"
@@ -112,6 +125,11 @@ def release_fixture(
         f"""
 echo "$*" >> "$NPM_LOG"
 target="${{@: -1}}"
+if [[ "$*" == *"signer sign"* ]]; then
+  [ -z "${{TAURI_SIGNING_PRIVATE_KEY:-}}" ] || {{ echo "signer sign would read the key path as a key" >&2; exit 1; }}
+  printf signature-windows > "$target.sig"
+  exit 0
+fi
 arch="${{target%%-*}}"
 [ "$arch" = aarch64 ] && dmg_arch=aarch64 || dmg_arch=x64
 bundle="src-tauri/target/$target/release/bundle"
@@ -148,6 +166,9 @@ exit 0
         "GH_RELEASE": release,
         "GH_ASSETS": assets or ("complete" if feed else "missing"),
         "GH_PERMISSION": permission,
+        "GH_WINDOWS_RUN": windows_run,
+        "GH_WINDOWS": windows,
+        "VERSION": VERSION,
         "RELEASE_LOCKED": "0",
         "TMPDIR": str(tmp_path),
     }
@@ -189,6 +210,30 @@ def test_first_release_uploads_to_a_draft_then_publishes_and_moves_the_feed(tmp_
     assert arm["url"] == f"https://github.com/Shpigford/nurb/releases/download/{TAG}/nurb-aarch64.app.tar.gz"
     assert arm["signature"] == "signature-aarch64"
     assert uploaded["platforms"]["darwin-x86_64"]["signature"] == "signature-x86_64"
+    windows = uploaded["platforms"]["windows-x86_64"]
+    assert windows["url"] == f"https://github.com/Shpigford/nurb/releases/download/{TAG}/nurb-windows-x64-setup.exe"
+    assert windows["signature"] == "signature-windows"
+    assert "/nurb-windows-x64-setup.exe " in calls[upload] and "/nurb-windows-x64-setup.exe.sig " in calls[upload]
+
+
+def test_a_missing_windows_build_stops_before_the_mac_build(tmp_path):
+    desktop, env, logs = release_fixture(tmp_path, windows_run="")
+
+    result = run(desktop, env)
+
+    assert result.returncode == 1
+    assert "No Windows build ran" in result.stdout
+    assert not logs["npm"].exists()
+
+
+def test_a_failed_windows_build_never_publishes(tmp_path):
+    desktop, env, logs = release_fixture(tmp_path, windows="failed")
+
+    result = run(desktop, env)
+
+    assert result.returncode == 1
+    assert "The Windows build failed" in result.stdout
+    assert not any(c.startswith(f"release create {TAG}") for c in gh_calls(logs))
 
 
 def test_draft_release_is_resumed(tmp_path):
@@ -229,6 +274,7 @@ def test_published_release_the_feed_missed_finishes_the_feed_without_rebuilding(
     assert feed["version"] == VERSION
     assert feed["platforms"]["darwin-aarch64"]["signature"] == "signature-aarch64"
     assert feed["platforms"]["darwin-x86_64"]["url"].endswith(f"/download/{TAG}/nurb-x86_64.app.tar.gz")
+    assert feed["platforms"]["windows-x86_64"]["signature"] == "signature-windows"
 
 
 def test_published_release_without_its_files_is_never_uploaded_twice(tmp_path):
