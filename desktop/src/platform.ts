@@ -28,7 +28,7 @@ export function credentialStore(platform: DesktopPlatform = desktopPlatform): st
 
 export type PlatformCapabilities = {
   os: string;
-  agentSandbox: "seatbelt" | "provider-permissions";
+  agentSandbox: "seatbelt" | "none";
   workerSandbox: "seatbelt" | "none";
 };
 

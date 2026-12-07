@@ -1,0 +1,7 @@
+node_modules/
+out/
+# Everything a video is made from is fetched, built or generated per release: fonts and
+# marks from packages/ui, models from the engine, screens from Paper, music from ElevenLabs.
+# Only the three sound effects every video shares are kept.
+public/*
+!public/sfx/

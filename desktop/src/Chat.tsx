@@ -55,6 +55,7 @@ import {
 import { AttachmentDraft, foldDrafts, restoreDraftText, stashDraft, unstashDraft, type Draft } from "./chatDraft";
 import { useTurn, type TurnMessage, type TurnStatus } from "./turns";
 import { titleCase } from "./parts";
+import { pathName } from "./paths";
 
 type Permission = TurnStatus["permissions"][number];
 
@@ -89,7 +90,9 @@ const SECTION_LABEL: Record<string, string> = {
   fast: "Fast mode",
 };
 
-const basename = (path: string) => path.split("/").pop() ?? path;
+// Paths arrive from the Rust side with the operating system's separator, so on
+// Windows a "/" split would leave the whole path as the attachment's name.
+const basename = (path: string) => pathName(path);
 
 // The button's own label: the selected names, not the model ids, since those
 // are the agent's wire values and mean nothing to someone printing a bracket.
@@ -127,6 +130,7 @@ const FIRST_RUN_PLACEHOLDERS = [
   "a knob to replace the one I snapped off",
   "a bin that fits the drawer, not the other way round",
   "a keychain tag with my dog's name on it",
+  "a cookie cutter from my kid's drawing",
 ];
 
 // A locked-down webview throws on plain access, so an unreadable store counts as
@@ -1189,7 +1193,7 @@ function Chat({
             dropping ? "border-accent bg-accent-wash" : "border-line bg-ground",
           )}
         >
-          <DropHint active={dropping} label="Drop the photo or scan here" />
+          <DropHint active={dropping} label="Drop the photo, scan, STEP file or logo here" />
           {queued.length > 0 && (
             <ol className="flex flex-col gap-1.5 border-b border-line pb-2" aria-label="queued messages">
               {queued.map((entry, at) => (
@@ -1279,7 +1283,7 @@ function Chat({
             <div className="flex min-w-0 items-center gap-0.5">
               <IconButton
                 icon="plus"
-                label="attach photos, scans or files"
+                label="attach photos, scans, logos or files"
                 className="size-6.5"
                 onClick={attach}
               />

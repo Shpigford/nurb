@@ -1,13 +1,15 @@
-//! Blanket approval is macOS-only. Windows keeps provider permission modes
-//! and routes requests through the existing desktop and phone action UI.
-//! On macOS every allow-once request is answered on the user's behalf. Its
-//! guard is the adapter's OS sandbox (sandbox.rs),
-//! which lets the agent read anything and write only inside the project and
+//! Every allow-once request is answered on the user's behalf. On macOS the
+//! guard is the adapter's OS sandbox (sandbox.rs), which lets the agent read anything and write only inside the project and
 //! the app's own directories. A dialog would ask the user to approve what
 //! the kernel already enforces, and a dialog per step teaches the user to
 //! click allow without reading. This module's parser-based predecessor
 //! proved the alternative: approximating bash's lexer misses shapes forever,
 //! and every miss was a dialog.
+//!
+//! Windows has no such sandbox yet and approves the same way, on purpose: a
+//! prompt per step makes the app unusable next to the Mac and gets clicked
+//! through unread anyway. Setup tells the person agents run with their
+//! account's access (ExecutionPermissions.tsx).
 //!
 //! That answer is the adapter's own allow-once option, so nothing is
 //! remembered on the agent side. A request offering no allow-once option
@@ -20,11 +22,6 @@ use agent_client_protocol::schema::v1::{
 };
 
 pub(super) fn auto_allow(request: &RequestPermissionRequest) -> Option<PermissionOptionId> {
-    // Only Seatbelt makes blanket approval safe. On Windows the provider's
-    // permission mode and the existing action dialogs remain in force.
-    if !cfg!(target_os = "macos") {
-        return None;
-    }
     request
         .options
         .iter()
@@ -76,7 +73,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(target_os = "macos")]
     fn every_request_is_allowed_because_the_sandbox_is_the_guard() {
         // Shapes the old parser dialogued on, plus ones it never allowed:
         // all yes now, and the sandbox test in sandbox.rs proves the writes
@@ -107,15 +103,6 @@ mod tests {
         }
     }
 
-    #[test]
-    #[cfg(not(target_os = "macos"))]
-    fn providers_without_seatbelt_keep_action_approval() {
-        let req = request(serde_json::json!({
-            "toolCallId": "write", "kind": "execute",
-            "rawInput": { "command": "delete something outside the project" }
-        }));
-        assert!(auto_allow(&req).is_none());
-    }
 
     #[test]
     fn an_offer_without_allow_once_still_reaches_a_dialog() {

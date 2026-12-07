@@ -20,7 +20,9 @@ anti-aliasing, and the PNG is built here out of zlib and struct. Nothing in this
 a thumbnail should not pay.
 """
 
+import concurrent.futures
 import io
+import os
 import struct
 import zlib
 
@@ -131,6 +133,42 @@ def composite(glb_bytes, tile=TILE, cut=None):
     return encode_png(canvas)
 
 
+def turntable(glb_bytes, frames=36, width=480, height=360, ground=PAPER):
+    """The part turning once about its print axis, as (h, w, 3) RGB frames on `ground`.
+
+    The camera walks round the part at the iso view's height, starting at the iso view,
+    rather than the part turning under it, so every face keeps its tone and the shadow
+    stays put under it. The framing is the part's bounding cylinder rather than each
+    frame's own box, which would breathe in and out as a long part turned.
+    """
+    mesh, _ = _split(glb_bytes)
+    verts = np.asarray(mesh.vertices, dtype=np.float64)
+    lo, hi = verts.min(axis=0), verts.max(axis=0)
+    middle = (lo[:2] + hi[:2]) / 2
+    radius = max(float(np.linalg.norm(verts[:, :2] - middle, axis=1).max()), 1e-9)
+    t = np.linspace(0.0, 2 * np.pi, 64, endpoint=False)
+    ring = np.stack([middle[0] + radius * np.cos(t), middle[1] + radius * np.sin(t)], axis=1)
+    bounds = np.vstack([np.column_stack([ring, np.full(64, z)]) for z in (lo[2], hi[2])])
+    if len(mesh.faces) > MAX_FACES:
+        # Once for the whole turn: coarsened per frame, a big mesh would change its
+        # detail as it turned, and pay for it every frame.
+        mesh, _ = _within_budget(mesh, None, VIEW, width * SUPERSAMPLE, height * SUPERSAMPLE, framed=bounds)
+    start = np.arctan2(VIEW[1], VIEW[0])
+    across, rise = np.linalg.norm(VIEW[:2]), VIEW[2]
+    # Computed once here rather than raced for by every frame.
+    mesh.face_normals, mesh.face_adjacency_edges, mesh.face_adjacency_angles
+
+    def draw(i):
+        a = start + 2 * np.pi * i / frames
+        view = np.array([across * np.cos(a), across * np.sin(a), rise])
+        return _flatten(_frame(mesh, None, None, width, height, view, bounds=bounds), ground)
+
+    # Threads, because nearly all of a frame is numpy on whole images, which lets go of
+    # the GIL: a turn draws in a fraction of the time one frame after another takes.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
+        return list(pool.map(draw, range(frames)))
+
+
 def _check_names(names):
     unknown = [name for name in names if name not in VIEWS]
     if unknown:
@@ -208,7 +246,7 @@ def _camera(verts, view, width, height):
     return project, scale
 
 
-def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW):
+def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=None):
     ss = SUPERSAMPLE
     w, h = width * ss, height * ss
     if _face_count(mesh, ghost) > MAX_FACES:
@@ -220,6 +258,8 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW):
     view = view / np.linalg.norm(view)
     lo, hi = verts.min(axis=0), verts.max(axis=0)
     framed = verts if ghost is None else np.vstack([verts, np.asarray(ghost.vertices, dtype=np.float64)])
+    if bounds is not None:  # a frame of a sequence, framed the same as the rest of it
+        framed = bounds
     center = (framed.min(axis=0) + framed.max(axis=0)) / 2
     project, scale = _camera(framed, view, w, h)
 
@@ -271,7 +311,7 @@ def _face_count(mesh, ghost):
     return len(mesh.faces) + (len(ghost.faces) if ghost is not None else 0)
 
 
-def _within_budget(mesh, ghost, view, w, h):
+def _within_budget(mesh, ghost, view, w, h, framed=None):
     """(mesh, ghost) coarsened until together they fit under MAX_FACES.
 
     A whole machine as one assembly runs to millions of triangles, nearly all of
@@ -285,7 +325,8 @@ def _within_budget(mesh, ghost, view, w, h):
     needs on its own, and the scenery takes whatever budget is left, or is left
     out when it cannot fit.
     """
-    framed = np.asarray(mesh.vertices) if ghost is None else np.vstack([mesh.vertices, ghost.vertices])
+    if framed is None:
+        framed = np.asarray(mesh.vertices) if ghost is None else np.vstack([mesh.vertices, ghost.vertices])
     _, scale = _camera(framed, view, w, h)
     cell = 1.0 / scale
     while len(mesh.faces) > MAX_FACES:

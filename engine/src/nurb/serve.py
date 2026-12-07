@@ -24,7 +24,7 @@ import time
 import urllib.parse
 import uuid
 
-from . import __version__, db, edit, engine_run, fit_tests, labels, materialize, mcp_server, og, plate, sandbox, share, spec, sync, variants
+from . import __version__, db, edit, engine_run, fit_tests, labels, materialize, mcp_server, og, plate, sandbox, share, spec, sync, turntable, variants
 from .platform_support import take_lock
 
 STATE = "serve.json"
@@ -40,6 +40,7 @@ EXPORTS = {
     "stl": "model/stl",
     "step": "application/step",
     "glb": "model/gltf-binary",
+    "gif": "image/gif",
 }
 
 # The layer height a print estimate assumes. Named here rather than in the page, so
@@ -227,14 +228,14 @@ def read_connect(home):
 
 def _write_connect(home, token, port):
     tmp = home / (CONNECT + ".tmp")
-    tmp.write_text(json.dumps({"token": token, "port": port}), encoding="utf-8")
+    tmp.write_text(json.dumps({"token": token, "port": port}), encoding="utf-8", newline="\n")
     os.chmod(tmp, 0o600)  # it carries the token
     os.replace(tmp, home / CONNECT)
 
 
 def _publish(home, payload):
     tmp = home / (STATE + ".tmp")
-    tmp.write_text(json.dumps(payload), encoding="utf-8")
+    tmp.write_text(json.dumps(payload), encoding="utf-8", newline="\n")
     os.chmod(tmp, 0o600)  # it carries the token
     os.replace(tmp, home / STATE)
 
@@ -1463,6 +1464,40 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    async def project_artwork(request):
+        """Keep a logo or drawing with the project as artwork, from a path on this computer.
+
+        Answers with the words for the agent and a picture of the outlines it became,
+        so the agent sees what a part will get. Traced off the database lock.
+        """
+        from . import drawings
+
+        sent = await body_of(request)
+        project_id = request.path_params["project_id"]
+        path = word(sent, "path", "path must be the artwork file to keep")
+        if not path:
+            raise _Refused(400, "path must be the artwork file to keep")
+        file = pathlib.Path(path).expanduser()
+        try:
+            data = await anyio.to_thread.run_sync(file.read_bytes)
+            name, kind, data, drawing = await anyio.to_thread.run_sync(lambda: drawings.read(data, file.name))
+            picture = await anyio.to_thread.run_sync(drawings.picture, drawing)
+        except OSError:
+            raise _Refused(400, f"cannot read {file.name}") from None
+        except (ValueError, drawings.ArtworkError) as exc:
+            raise _Refused(400, str(exc)) from None
+
+        def work(conn):
+            if db.get_project(conn, project_id) is None:
+                raise _Refused(404, "no project")
+            drawings.keep(conn, project_id, name, kind, data)
+            found = drawings.summary(name, drawing)
+            return JSONResponse(
+                {**found, "told": drawings.told(found), "png": base64.b64encode(picture).decode()}, status_code=201
+            )
+
+        return await acted(work)
+
     async def mesh_describe(request):
         """A mesh file attached to a chat, as its size in words and a four-view picture.
 
@@ -2045,7 +2080,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if fmt not in EXPORTS:
                 raise _Refused(400, f"nurb exports {', '.join(EXPORTS)}, not {fmt!r}")
             values = _values(conn, part, sent_values)
-            if fmt == "glb":
+            if fmt in ("glb", "gif"):
                 # The viewer's geometry is already stored; only a different set of
                 # values is worth a rebuild.
                 run = _run_for(conn, part, values)
@@ -2070,7 +2105,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         name, fmt, body, identity, overrides, fit_export = await query(prepare)
         note = None
-        if body is None:
+        if fmt == "gif":
+            body = await anyio.to_thread.run_sync(lambda: turntable.gif(body))
+        elif body is None:
             try:
                 body, _, note = await anyio.to_thread.run_sync(
                     lambda: engine_run.export_geometry(identity, fmt, overrides=overrides)
@@ -2826,6 +2863,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/attachments", endpoint=answering(project_attachment), methods=["POST"]),
         Route("/api/mesh", endpoint=answering(mesh_describe), methods=["POST"]),
         Route("/api/projects/{project_id}/objects", endpoint=answering(project_object), methods=["POST"]),
+        Route("/api/projects/{project_id}/artwork", endpoint=answering(project_artwork), methods=["POST"]),
         Route("/api/projects/{project_id}/printer", endpoint=answering(project_printer), methods=["POST"]),
         Route("/api/projects/{project_id}/plate", endpoint=answering(project_plate)),
         Route("/api/projects/{project_id}/plate", endpoint=answering(project_plate_set), methods=["POST"]),

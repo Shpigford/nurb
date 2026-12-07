@@ -135,7 +135,7 @@ fn terminate_pid(pid: u32) {
 }
 
 /// Called before Tauri initializes. A Job is a lifetime boundary, not a file
-/// or network sandbox. Provider permissions remain enabled on Windows.
+/// or network sandbox.
 pub fn managed_child() -> Option<i32> {
     #[cfg(windows)]
     {

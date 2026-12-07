@@ -739,8 +739,10 @@ pub(crate) async fn prompt(
         // them reads a 3MF on its own.
         if let Some((text, png)) = meshes.get(path) {
             use base64::Engine;
-            let data = base64::engine::general_purpose::STANDARD.encode(png);
-            blocks.push(ContentBlock::Image(ImageContent::new(data, "image/png")));
+            if !png.is_empty() {
+                let data = base64::engine::general_purpose::STANDARD.encode(png);
+                blocks.push(ContentBlock::Image(ImageContent::new(data, "image/png")));
+            }
             blocks.push(ContentBlock::Text(TextContent::new(text.clone())));
         }
     }
@@ -800,15 +802,21 @@ fn attachment_block(path: &std::path::Path) -> Result<ContentBlock, String> {
     )))
 }
 
-/// What the serve reads as a mesh: 3MF by its own reader, the rest through trimesh.
-const MESHES: [&str; 6] = ["3mf", "stl", "obj", "ply", "glb", "off"];
+/// What the serve reads as a mesh: 3MF by its own reader, STEP as the exact model it
+/// is and drawn as triangles, the rest through trimesh.
+const MESHES: [&str; 8] = ["3mf", "stl", "obj", "ply", "glb", "off", "step", "stp"];
 
 pub(crate) fn is_mesh(path: &std::path::Path) -> bool {
     !path.is_dir() && attachment_extension(path).is_some_and(|e| MESHES.contains(&e.as_str()))
 }
 
+pub(crate) fn is_svg(path: &std::path::Path) -> bool {
+    !path.is_dir() && attachment_extension(path).as_deref() == Some("svg")
+}
+
 /// Each attached mesh as the serve describes it, keyed by its path: its
-/// measurements in words and a picture from four sides.
+/// measurements in words and a picture from four sides. An attached SVG rides
+/// along the same way: the words that name it as artwork, and its outlines.
 pub(crate) type Meshes = HashMap<String, (String, Vec<u8>)>;
 
 /// The serve keeps each mesh with the project as it describes it, so a part can
@@ -820,7 +828,10 @@ async fn describe_meshes(
 ) -> Result<Meshes, String> {
     use tauri::Manager;
     let mut meshes = Meshes::new();
-    let wanted: Vec<_> = attachments.iter().filter(|path| is_mesh(Path::new(path))).collect();
+    let wanted: Vec<_> = attachments
+        .iter()
+        .filter(|path| is_mesh(Path::new(path)) || is_svg(Path::new(path)))
+        .collect();
     if wanted.is_empty() {
         return Ok(meshes);
     }
@@ -832,6 +843,15 @@ async fn describe_meshes(
     .map_err(|error| error.to_string())??;
     for path in wanted {
         let name = attachment_name(Path::new(path))?;
+        // An SVG is a logo or a drawing, kept as artwork. One that cannot be
+        // goes as the reason, with no picture, rather than as pages of path data.
+        if is_svg(Path::new(path)) {
+            let kept = mcp::keep_artwork(&serve, project_id, path)
+                .await
+                .unwrap_or_else(|error| (format!("{name} could not be used as artwork: {error}"), Vec::new()));
+            meshes.insert(path.clone(), kept);
+            continue;
+        }
         let (mut text, png) = mcp::describe_mesh(&serve, path, project_id)
             .await
             .map_err(|error| format!("cannot read {name}: {error}"))?;
@@ -905,10 +925,12 @@ fn photo_name(name: &str, mime: &str) -> String {
 /// composer instead of in the transcript as if it had been sent.
 pub(crate) async fn check_attachments(attachments: Vec<String>, claude: bool) -> Result<(), String> {
     if claude {
-        // A mesh is drawn when the turn goes out; here it only has to be small
-        // enough to read in reasonable time.
-        let (meshes, rest): (Vec<_>, Vec<_>) =
-            attachments.into_iter().partition(|path| is_mesh(Path::new(path)));
+        // A mesh is drawn when the turn goes out, and an SVG is drawn as the
+        // artwork it becomes; here each only has to be small enough to read in
+        // reasonable time.
+        let (meshes, rest): (Vec<_>, Vec<_>) = attachments
+            .into_iter()
+            .partition(|path| is_mesh(Path::new(path)) || is_svg(Path::new(path)));
         for path in &meshes {
             let path = Path::new(path);
             check_copy_size(path, &attachment_name(path)?)?;

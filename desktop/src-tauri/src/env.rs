@@ -220,7 +220,7 @@ impl Paths {
     pub fn codex_cli(&self) -> PathBuf {
         if cfg!(windows) {
             let (arch, triple) = if cfg!(target_arch = "aarch64") { ("arm64", "aarch64-pc-windows-msvc") } else { ("x64", "x86_64-pc-windows-msvc") };
-            self.adapters().join(format!("node_modules/@openai/codex-win32-{arch}/vendor/{triple}/codex/codex.exe"))
+            self.adapters().join(format!("node_modules/@openai/codex-win32-{arch}/vendor/{triple}/bin/codex.exe"))
         } else {
             self.adapters().join("node_modules/.bin/codex")
         }

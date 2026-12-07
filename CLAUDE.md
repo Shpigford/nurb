@@ -51,6 +51,7 @@ site/       nurb.app marketing pages
 relay/      the Cloudflare Worker a phone and a computer meet at; its own lockfile and wrangler.jsonc, outside the npm workspace
 ios/        the iPhone and iPad app: SwiftUI, RealityKit, no packages (ios/README.md)
 functions/  nurb.app's Pages Functions: shared-part links at /s/<id>, stored in the R2 bucket bound as SHARES
+video/      the launch video for a release: Remotion scenes cut to music, one scene list per version, outside the npm workspace (`/launch-video`)
 ```
 
 ## Running it
@@ -92,6 +93,7 @@ engine/src/nurb/measurements.py  measured(), and the refusal to guess
 engine/src/nurb/edit.py          the keyword-default rewrite behind Apply
 engine/src/nurb/labels.py        a person's names for spots on a part, snapped to the surface and checked against each build
 engine/src/nurb/text.py          add_text(), lettering in the bundled fonts in engine/src/nurb/fonts/, carried as its own body for colour
+engine/src/nurb/drawings.py      add_artwork() and artwork(), a logo or drawing kept with the project: SVG read, PNG traced
 engine/src/nurb/render.py        headless PNG through the numpy rasterizer in raster.py
 engine/src/nurb/raster.py        GLB in, flat-shaded PNG out: the four views, the composite, and the PNG encoder
 engine/src/nurb/slicing.py       the handoff to an installed slicer, and the two numbers back

@@ -110,10 +110,14 @@ def bundle(conn, part, run, values):
     # the person's own, and a link is public. Modules always travel, so their files do too.
     named = "\n".join(t or "" for t in texts)
     scans = set(re.findall(r"""scanned\(\s*["']([a-z][a-z0-9_]*)["']""", named))
+    drawings = set(re.findall(r"""artwork\([^"']*?["']([a-z][a-z0-9_]*)["']""", named))
     files = [
         row for row in files
         if row["path"].endswith(".py")
-        or (row["path"].startswith("objects/") and row["path"][len("objects/") : -len(".stl")] in scans)
+        # Only the triangles: they are all a part needs to build, and a maker's model
+        # can be bigger than a link may carry. Its fits read from them instead.
+        or row["path"] in {f"objects/{name}.stl" for name in scans}
+        or (row["path"].startswith("artwork/") and row["path"][len("artwork/") :].rsplit(".", 1)[0] in drawings)
         or row["path"] in named
     ]
     return {

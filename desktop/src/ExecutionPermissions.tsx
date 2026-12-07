@@ -17,7 +17,7 @@ export default function ExecutionPermissions() {
     <div className="rounded-[6px] border border-line bg-raised p-3 text-[13px] leading-5 text-ink-soft">
       <p className="font-semibold text-ink">Model permissions</p>
       <p>
-        On {capabilities.os === "windows" ? "Windows" : "this system"}, model code runs with your account's access to files and the network. Build models from sources you trust. AI agents use their own permission prompts.
+        On {capabilities.os === "windows" ? "Windows" : "this system"}, AI agents and model code run with your account's access to files and the network, without asking first. Build models from sources you trust.
       </p>
     </div>
   );

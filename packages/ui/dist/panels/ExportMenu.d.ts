@@ -1,4 +1,4 @@
-export type ExportFormat = "3mf" | "stl" | "step";
+export type ExportFormat = "3mf" | "stl" | "step" | "gif";
 /** What the slicer said about the last export, once it has answered. */
 export interface ExportStatus {
     state: "queued" | "succeeded" | "failed";

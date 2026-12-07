@@ -20,6 +20,11 @@ which are already here, and a scan's own error is several times that resolution.
 A scan comes into a project once, through `store`, and is kept as an STL in mm with
 its units settled and its base on the bed. A part reads it by name with `scanned()`,
 so the file it reads never carries a guess.
+
+A maker's STEP model of a board, a fan or a device is no scan: it is exact. It is kept
+twice, as the STL everything above draws and checks against, and as the STEP itself,
+moved the same way, so `fit` answers a hole or a face from the model's own geometry
+instead of from triangles around it.
 """
 
 import functools
@@ -70,6 +75,11 @@ def path_for(name):
     return f"{FOLDER}/{name}.stl"
 
 
+def exact_path_for(name):
+    """Where an object's exact model is kept, beside its triangles, when it came as STEP."""
+    return path_for(name)[: -len(".stl")] + ".step"
+
+
 def prepare(path, units=None):
     """A mesh file as an object: in mm, thinned to what is worth keeping, base on the bed.
 
@@ -78,9 +88,15 @@ def prepare(path, units=None):
     scan worth saying out loud.
     """
     mesh, unit, source = scan.load(path, units=units)
+    brep = mesh.metadata.get("brep")
     mesh = thinned(mesh, STORED)
     low, high = mesh.bounds
-    mesh.apply_translation([-(low[0] + high[0]) / 2, -(low[1] + high[1]) / 2, -low[2]])
+    offset = [-(low[0] + high[0]) / 2, -(low[1] + high[1]) / 2, -low[2]]
+    mesh.apply_translation(offset)
+    if brep is not None:
+        from build123d import Location
+
+        mesh.metadata["brep"] = brep.moved(Location(tuple(float(v) for v in offset)))
     return mesh, unit, source
 
 
@@ -152,6 +168,13 @@ def keep(conn, project_id, name, mesh):
     from . import db, engine_run
 
     db.set_project_file(conn, project_id, path_for(name), mesh.export(file_type="stl"))
+    # A scan brought in over a STEP of the same name leaves no exact model behind to
+    # answer for triangles it no longer matches.
+    exact = mesh.metadata.get("brep")
+    if exact is not None:
+        db.set_project_file(conn, project_id, exact_path_for(name), step_bytes(exact))
+    else:
+        db.delete_project_file(conn, project_id, exact_path_for(name))
     reads = re.compile(rf"""scanned\(\s*["']{re.escape(name)}["']""")
     readers = [
         row["id"]
@@ -172,12 +195,35 @@ def store(conn, project_id, source, filename=None, units=None, name=None):
     return found
 
 
+def step_bytes(shape):
+    """A shape as the bytes of a STEP file in mm."""
+    import io
+
+    from build123d import export_step
+
+    out = io.BytesIO()
+    export_step(shape, out)
+    return out.getvalue()
+
+
+def _step_from_bytes(data):
+    from build123d import Compound, import_step
+
+    # The reader opens a file by name only.
+    with tempfile.TemporaryDirectory() as scratch:
+        path = pathlib.Path(scratch) / "object.step"
+        path.write_bytes(bytes(data))
+        return Compound(import_step(str(path)).solids())
+
+
 def summary(name, mesh, unit=None, said=None):
     out = {
         "name": name,
         "size_mm": [round(float(v), 1) for v in mesh.extents],
         "triangles": len(mesh.faces),
     }
+    if mesh.metadata.get("brep") is not None:
+        out["exact"] = True
     if unit:
         out["unit"] = unit
         out["unit_guessed"] = said == "guess"
@@ -189,17 +235,21 @@ def listed(conn, project_id):
     from . import db
 
     out = []
-    for row in db.project_files_of(conn, project_id):
+    rows = db.project_files_of(conn, project_id)
+    exact = {row["path"] for row in rows if row["path"].endswith(".step")}
+    for row in rows:
         path = row["path"]
         if path.startswith(f"{FOLDER}/") and path.endswith(".stl"):
             corners, count = _stl_corners(bytes(row["content"]))
-            out.append(
-                {
-                    "name": path[len(FOLDER) + 1 : -4],
-                    "size_mm": [round(float(v), 1) for v in np.ptp(corners, axis=0)] if count else [0.0, 0.0, 0.0],
-                    "triangles": count,
-                }
-            )
+            name = path[len(FOLDER) + 1 : -4]
+            found = {
+                "name": name,
+                "size_mm": [round(float(v), 1) for v in np.ptp(corners, axis=0)] if count else [0.0, 0.0, 0.0],
+                "triangles": count,
+            }
+            if exact_path_for(name) in exact:
+                found["exact"] = True
+            out.append(found)
     return out
 
 
@@ -226,6 +276,8 @@ def told(found):
         f"(x by y by z), sitting on the bed. In a part: "
         f'`{found["name"]} = scanned("{found["name"]}")`.'
     )
+    if found.get("exact"):
+        line += " It came as a STEP model, so measure_object and .fit() read its holes and faces exactly."
     if found.get("unit_guessed"):
         line += f" The file names no unit, so it was read as {scan.LONG[found['unit']]}; if that size is wrong, ask the person."
     return line
@@ -275,7 +327,12 @@ def scanned(name):
             + (f"It has: {', '.join(have)}." if have else "It has none yet: the person brings one in by attaching a scan to the chat.")
         )
     stat = path.stat()
-    return Scan(name, _cached(str(path), stat.st_mtime_ns, stat.st_size))
+    exact = path.with_suffix(".step")
+    return Scan(
+        name,
+        _cached(str(path), stat.st_mtime_ns, stat.st_size),
+        exact=(lambda: _cached_step(str(exact), exact.stat().st_mtime_ns)) if exact.is_file() else None,
+    )
 
 
 @functools.lru_cache(maxsize=8)
@@ -283,6 +340,11 @@ def _cached(path, mtime, size):
     mesh = _mesh_from_bytes(pathlib.Path(path).read_bytes())
     mesh.vertices.flags.writeable = False
     return mesh
+
+
+@functools.lru_cache(maxsize=4)
+def _cached_step(path, mtime):
+    return _step_from_bytes(pathlib.Path(path).read_bytes())
 
 
 def _caller_dir(depth):
@@ -347,7 +409,8 @@ class Fitted:
     `center` is on the surface for flat and on the axis for round. `direction` is the
     surface's outward normal for flat and the axis for round. `inside` says a round
     spot is a hole or a bore rather than a rod or a handle. `rms` is how far the scan's
-    points sit from the fitted shape, in mm, which is how much to trust it.
+    points sit from the fitted shape, in mm, which is how much to trust it. `exact`
+    says it was read off a STEP model's own face, where `rms` is 0 and means it.
     """
 
     kind: str
@@ -357,6 +420,7 @@ class Fitted:
     rms: float
     points: int
     inside: bool = False
+    exact: bool = False
 
     @property
     def diameter(self):
@@ -377,6 +441,11 @@ class Fitted:
     def __str__(self):
         c = ", ".join(f"{v:.1f}" for v in self.center)
         d = ", ".join(f"{v:.2f}" for v in self.direction)
+        if self.exact:
+            if self.kind == "flat":
+                return f"flat, through ({c}) facing ({d}); exact, from the model's own face"
+            what = "a hole" if self.inside else "round"
+            return f"{what}, {self.diameter:.2f} mm across, axis through ({c}) along ({d}); exact, from the model's own face"
         if self.kind == "flat":
             return f"flat, through ({c}) facing ({d}); the scan sits within {self.rms:.2f} mm of it over {self.points} points"
         what = "a hole" if self.inside else "round"
@@ -389,12 +458,15 @@ class Fitted:
 class Scan:
     """A scanned object in a part: its mesh in mm, and the three ways a part reads it."""
 
-    def __init__(self, name, mesh, matrix=None):
+    def __init__(self, name, mesh, matrix=None, exact=None):
         self.name = name
         self.mesh = mesh
         # Where the part put it, from where it was brought in: what a tap on the shown
         # object needs to be read against the stored scan.
         self.matrix = np.eye(4) if matrix is None else matrix
+        # The STEP model as it was brought in, or a function that reads it: loaded only
+        # when a fit asks, because most builds only draw and check against the mesh.
+        self.exact = exact
 
     def __repr__(self):
         x, y, z = self.mesh.extents
@@ -429,14 +501,14 @@ class Scan:
         moved = self.mesh.copy()
         moved.vertices.flags.writeable = True
         moved.apply_transform(matrix)
-        return Scan(self.name, moved, matrix @ self.matrix)
+        return Scan(self.name, moved, matrix @ self.matrix, self.exact)
 
     def shown_at(self, matrix):
         """The scan moved by a 4x4 matrix, as a part placed it."""
         moved = self.mesh.copy()
         moved.vertices.flags.writeable = True
         moved.apply_transform(matrix)
-        return Scan(self.name, moved, matrix)
+        return Scan(self.name, moved, matrix, self.exact)
 
     def _samples(self):
         """Points spread evenly over the surface, each with its outward normal."""
@@ -547,10 +619,17 @@ class Scan:
         starts at a twentieth of the object's size, between 4 and 20 mm, and closes in
         while the spot it sees is more than one simple shape, like a handle running
         into the body.
+
+        An object that came as a STEP model answers from the face nearest `near`
+        when that face is a plane or a cylinder, exactly; any other face is read
+        from the triangles like a scan.
         """
+        exact = self._exact_fit(near, float(radius) if radius else self._reach())
+        if exact is not None:
+            return exact
         if radius:
             return self._fit(near, float(radius))
-        radius = min(20.0, max(4.0, float(self.mesh.extents.max()) / 20))
+        radius = self._reach()
         best = None
         while True:
             try:
@@ -564,6 +643,48 @@ class Scan:
             if found.rms <= CLEAN or radius <= 4.0:
                 return best
             radius = max(4.0, radius / 2)
+
+    def _reach(self):
+        """How far around a point a fit reads by default: a twentieth of the object, 4 to 20 mm."""
+        return min(20.0, max(4.0, float(self.mesh.extents.max()) / 20))
+
+    def _exact_fit(self, near, reach):
+        """A plane or a cylinder read straight off the STEP face nearest `near`, or None.
+
+        A face further than `reach` is not where the tap was, and None lets the mesh
+        read refuse it with the distance, the way it does for a scan."""
+        from build123d import GeomType, Vector
+
+        if self.exact is None:
+            return None
+        if callable(self.exact):
+            self.exact = self.exact()
+        at = np.array([float(v) for v in (near.X, near.Y, near.Z)] if hasattr(near, "X") else [float(v) for v in near])
+        # The model stays where it was brought in; the tap goes back there and the answer comes out again.
+        back = np.linalg.inv(self.matrix)
+        local = Vector(*(back[:3, :3] @ at + back[:3, 3]))
+        face, on = _nearest_face(self.exact, local)
+        if face is None or (on - local).length > reach or face.geom_type not in (GeomType.PLANE, GeomType.CYLINDER):
+            return None
+        rotate, shift = self.matrix[:3, :3], self.matrix[:3, 3]
+
+        def out_point(p):
+            return Vector(*(rotate @ np.array([p.X, p.Y, p.Z]) + shift))
+
+        def out_dir(d):
+            v = rotate @ np.array([d.X, d.Y, d.Z])
+            return Vector(*(v / np.linalg.norm(v)))
+
+        normal = face.normal_at(on)
+        if face.geom_type == GeomType.PLANE:
+            return Fitted("flat", out_point(on), out_dir(normal), None, 0.0, 0, exact=True)
+        axis = face.axis_of_rotation
+        a = axis.position
+        d = axis.direction.normalized()
+        center = a + d * float((on - a).dot(d))
+        # A hole's outward normal points back at its own axis.
+        inside = float(normal.dot(on - center)) < 0
+        return Fitted("round", out_point(center), out_dir(d), float(face.radius), 0.0, 0, inside, exact=True)
 
     def _fit(self, near, radius):
         from build123d import Vector
@@ -616,6 +737,32 @@ class Scan:
         outward = points - (center + np.outer((points - center) @ axis, axis))
         inside = float(np.sum((outward * normals).sum(axis=1) * weights)) < 0
         return Fitted("round", Vector(*center), Vector(*axis), r, rms, len(picked), inside)
+
+
+def _nearest_face(shape, point):
+    """The face of `shape` nearest `point` and the spot on it, testing the closest
+    bounding boxes first: a board model has thousands of faces and only a few are
+    anywhere near a tap."""
+    from build123d import Vector, Vertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+
+    there = Vertex(point.X, point.Y, point.Z).wrapped
+    p = np.array([point.X, point.Y, point.Z])
+    boxed = []
+    for face in shape.faces():
+        box = face.bounding_box()
+        low = np.array([box.min.X, box.min.Y, box.min.Z])
+        high = np.array([box.max.X, box.max.Y, box.max.Z])
+        boxed.append((float(np.linalg.norm(np.maximum(0, np.maximum(low - p, p - high)))), face))
+    boxed.sort(key=lambda pair: pair[0])
+    best, found, on = math.inf, None, None
+    for near, face in boxed:
+        if near > best:
+            break
+        measured = BRepExtrema_DistShapeShape(there, face.wrapped)
+        if measured.IsDone() and measured.NbSolution() and measured.Value() < best:
+            best, found, on = measured.Value(), face, Vector(measured.PointOnShape2(1))
+    return found, on
 
 
 # A read whose shape the scan sits within this many mm of is one simple shape.

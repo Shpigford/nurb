@@ -15,13 +15,14 @@ from typing import Literal  # noqa: F401  -- a choice parameter: style: Literal[
 import build123d as _b3d
 from build123d import *  # noqa: F401,F403  -- geometry vocabulary
 
+from .drawings import add_artwork, artwork  # noqa: E402
 from .assembly import assembly, cut_from, drive, hinge, obstacle, show_with, use  # noqa: E402
 from .checks import concave_edges, is_convex  # noqa: E402
 from .color import FilamentColor, add_color  # noqa: E402
 from .crown import crown  # noqa: E402
 from .gears import center_distance, gear, mesh_angle, pitch_radius, planetary, rack, ring_gear  # noqa: E402
 from .grille import grille  # noqa: E402
-from .holes import counterbore  # noqa: E402
+from .holes import counterbore, hole  # noqa: E402
 from .inplace import print_in_place  # noqa: E402
 from .measurements import fit_steps, measured  # noqa: E402
 from .mesh import import_stl  # noqa: E402  -- must win, see below
@@ -38,6 +39,11 @@ from .text import add_text  # noqa: E402
 # for is missing, which builds different geometry on a different machine. This one
 # only draws with the fonts nurb ships, fits the text to the face, and keeps raised
 # and flush letters as their own body so they show and export in a second color.
+# `add_artwork` and `artwork` are here because "put my logo on this" and "make a
+# cookie cutter from this drawing" start from a picture the person already has. They
+# read the SVG or traced PNG kept with the project by name, so a part never opens a
+# file path, and `add_artwork` places it the way `add_text` places words, so the
+# thinnest lines are judged by the same check.
 # `add_color` is here because a multi-color print puts a filament on a body, and a part
 # that paints a region by hand ends up with one fused solid the slicer cannot split.
 # It keeps each region as its own body, so it shows in its color and exports on its own
@@ -87,6 +93,10 @@ from .text import add_text  # noqa: E402
 # hang off as ragged half-holes or miss the face, where the cut does nothing and says
 # nothing. It keeps whole cells only, defaults its web to the project's min_wall and
 # nozzle, and costs the part one cut however many cells there are.
+# `hole` is here because a screw hole is a table lookup an agent gets wrong by copying:
+# a nut pocket drawn on the across-corners column is narrower than the nut across its
+# flats and the nut never goes in. The ISO numbers live in code, the pockets that float
+# a ceiling get the counterbore's bridge steps, and it never cuts a thread.
 # `reject` is here because a part that knows a configuration cannot work (a hole
 # narrower than the tool it holds) has to be able to say so, and the alternative is a
 # bare ValueError that the viewer can only present as a crash. A refusal through
@@ -123,6 +133,7 @@ __all__ = [
     "stand",
     "counterbore",
     "grille",
+    "hole",
     "assembly",
     "use",
     "cut_from",
@@ -141,6 +152,8 @@ __all__ = [
     "scanned",
     "split_for_bed",
     "add_text",
+    "add_artwork",
+    "artwork",
     "add_color",
     "FilamentColor",
     "Literal",

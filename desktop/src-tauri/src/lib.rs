@@ -31,7 +31,7 @@ pub use process::managed_child;
 fn platform_info() -> serde_json::Value {
     serde_json::json!({
         "os": std::env::consts::OS,
-        "agentSandbox": if cfg!(target_os = "macos") { "seatbelt" } else { "provider-permissions" },
+        "agentSandbox": if cfg!(target_os = "macos") { "seatbelt" } else { "none" },
         "workerSandbox": if cfg!(target_os = "macos") { "seatbelt" } else { "none" },
     })
 }

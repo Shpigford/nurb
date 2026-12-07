@@ -232,6 +232,10 @@ pub(crate) fn user_content(
     for path in attachments {
         // A mesh goes as the picture and measurements the serve made of it.
         if let Some((description, png)) = meshes.get(path) {
+            if png.is_empty() {
+                blocks.push(serde_json::json!({ "type": "text", "text": description }));
+                continue;
+            }
             blocks.push(serde_json::json!({
                 "type": "image",
                 "source": {

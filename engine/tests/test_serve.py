@@ -798,6 +798,7 @@ def test_the_download_the_load_case_and_the_print_estimate(home):
             "stl": (None, "model/stl"),
             "step": (b"ISO-10303-21;", "application/step"),
             "glb": (b"glTF", "model/gltf-binary"),
+            "gif": (b"GIF89a", "image/gif"),
         }
         for fmt, (magic, mime) in expected.items():
             status, headers, body = post(f"{url}/api/parts/{part_id}/export", {"format": fmt})
@@ -1079,6 +1080,10 @@ def test_an_agent_slices_and_exports_what_the_app_does(home, tmp_path):
         failed, text = call_mcp(url, home, "export_part", {**part, "format": "stl", "folder": str(out)})
         assert json.loads(text)["files"][0]["path"] == str(out / "slab 2.stl")  # never over the first
         assert (out / "slab.stl").read_bytes() == (out / "slab 2.stl").read_bytes()
+        failed, text = call_mcp(url, home, "export_part", {**part, "format": "gif", "folder": str(out)})
+        assert not failed, text
+        assert json.loads(text)["files"] == [{"path": str(out / "slab.gif")}]
+        assert (out / "slab.gif").read_bytes()[:6] == b"GIF89a"
 
         failed, text = call_mcp(url, home, "export_plate", {"project_id": project_id, "folder": str(out)})
         assert not failed, text

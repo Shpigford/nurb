@@ -1,6 +1,6 @@
-//! On macOS, Seatbelt enforces the file boundary described below. Windows
-//! keeps each provider's permission mode and explicit action approvals; its
-//! managed-child Job only owns process lifetime and is not an OS sandbox.
+//! On macOS, Seatbelt enforces the file boundary described below. Windows has
+//! no such boundary yet: its managed-child Job only owns process lifetime, and
+//! agents run with the person's own access (see policy.rs).
 //! The macOS sandbox used to be approximated
 //! in policy.rs by a shell-command parser deciding which permission requests
 //! to auto-allow, and it lost by construction: bash's lexer is the spec, any
