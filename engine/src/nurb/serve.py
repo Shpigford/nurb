@@ -2960,9 +2960,9 @@ def next_unbuilt(conn, skip=()):
         " AND NOT EXISTS (SELECT 1 FROM build_runs WHERE build_runs.revision_id = parts.current_revision_id)"
         f" AND parts.current_revision_id NOT IN ({','.join('?' * len(skip))})"
         # Someone else's code waits for the person, unless a sandbox makes asking moot.
-        " AND (projects.needs_approval = 0 OR ?)"
+        " AND (projects.needs_approval = 0 OR NOT ?)"
         " ORDER BY projects.created_at, parts.name LIMIT 1",
-        [*skip, sandbox.capabilities()["filesystem"]],
+        [*skip, engine_run.asks()],
     ).fetchone()
     return (row["id"], row["current_revision_id"]) if row else None
 

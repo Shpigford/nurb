@@ -12,6 +12,7 @@ from nurb import db, engine_run, folder, mcp_server, sandbox, serve, share
 
 SOURCE = "from nurb import *\n\n@part\ndef slab(width=10.0):\n    return Box(width, 10, 2)\n"
 UNCONFINED = {"kind": "process", "filesystem": False, "network": False, "programs": False}
+ASKS = engine_run.asks  # the real one, before conftest silences it
 SEATBELT = {"kind": "seatbelt", "filesystem": True, "network": True, "programs": True}
 
 
@@ -19,6 +20,7 @@ SEATBELT = {"kind": "seatbelt", "filesystem": True, "network": True, "programs":
 def conn(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(sandbox, "capabilities", lambda: UNCONFINED)
+    monkeypatch.setattr(engine_run, "asks", ASKS)
     conn = db.connect(tmp_path / "x.db", check_same_thread=False)
     yield conn
     conn.close()
