@@ -16,7 +16,7 @@ body:
     id: version
     attributes:
       label: nurb version
-      description: Open About nurb from the menu bar, click "Copy debug info", and paste it here.
+      description: In nurb, open Settings, then About, click "Copy debug info", and paste it here.
       placeholder: "0.18.0"
     validations:
       required: true
