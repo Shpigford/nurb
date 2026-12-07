@@ -597,21 +597,21 @@ fn provision_parts(
     stage(channel, "python");
     let mut install = uv(paths)?;
     install.args(["python", "install", PYTHON_VERSION]);
-    run_step(provisioner, channel, install, "the Python download")?;
+    run_step(provisioner, channel, install, "the Python download", None)?;
 
     clear_env(paths, stamp)?;
     let mut venv = uv(paths)?;
     venv.arg("venv")
         .arg(paths.venv())
         .args(["--python", PYTHON_VERSION, "--managed-python"]);
-    run_step(provisioner, channel, venv, "the environment setup")?;
+    run_step(provisioner, channel, venv, "the environment setup", None)?;
 
     stage(channel, "deps");
     let mut sync = uv(paths)?;
     sync.args(["pip", "sync", "--python"])
         .arg(paths.venv_python())
         .arg(&res.lock);
-    run_step(provisioner, channel, sync, "the CAD engine download")?;
+    run_step(provisioner, channel, sync, "the CAD engine download", None)?;
 
     install_nurb(provisioner, paths, res, channel)
 }
@@ -651,7 +651,7 @@ fn install_nurb(
         ])
         .arg(paths.venv_python())
         .arg(&res.wheel);
-    run_step(provisioner, channel, wheel, "the nurb install")?;
+    run_step(provisioner, channel, wheel, "the nurb install", None)?;
 
     stage(channel, "warmup");
     let mut warmup = crate::process::command(paths.venv_python());
@@ -659,7 +659,7 @@ fn install_nurb(
     // project open.
     // `nurb.serve` is what the engine runs, so it is what this proves.
     warmup.args(["-c", "import build123d, nurb.serve"]);
-    run_step(provisioner, channel, warmup, "the CAD engine warmup")?;
+    run_step(provisioner, channel, warmup, "the CAD engine warmup", None)?;
     // Same tradeoff as the npm cache below: ~480 MB that only speeds up a
     // reinstall, on a machine that just proved it can download the wheels.
     let _ = std::fs::remove_dir_all(paths.uv_cache());
@@ -678,12 +678,14 @@ fn provision_chat(
     let tarball = paths.data().join(&tarball_name);
     let mut download = crate::process::command(system_tool("curl"));
     download
-        .args(["-fSL", "--retry", "3", "-o"])
+        // -s drops the progress meter, which redraws with carriage returns and so
+        // reads as one endless line; -S keeps the error a failure message quotes.
+        .args(["-fsSL", "--retry", "3", "-o"])
         .arg(&tarball)
         .arg(format!(
             "https://nodejs.org/dist/{NODE_VERSION}/{tarball_name}"
         ));
-    run_step(provisioner, channel, download, "the chat runtime download")?;
+    run_step(provisioner, channel, download, "the chat runtime download", Some("Downloading the assistant"))?;
     let bytes =
         std::fs::read(&tarball).map_err(|e| format!("could not read {tarball_name}: {e}"))?;
     if format!("{:x}", Sha256::digest(&bytes)) != sha {
@@ -702,7 +704,7 @@ fn provision_chat(
         .arg("-C")
         .arg(paths.node_dir())
         .args(["--strip-components", "1"]);
-    run_step(provisioner, channel, extract, "the chat runtime unpack")?;
+    run_step(provisioner, channel, extract, "the chat runtime unpack", Some("Unpacking the assistant"))?;
     let _ = std::fs::remove_file(&tarball);
 
     if paths.adapters().exists() {
@@ -728,7 +730,7 @@ fn provision_chat(
         .arg("--cache")
         .arg(paths.adapters().join("npm-cache"))
         .current_dir(paths.adapters());
-    run_step(provisioner, channel, install, "the agent install")?;
+    run_step(provisioner, channel, install, "the agent install", Some("Installing the assistant"))?;
     // The npm cache is ~250 MB that only helps a reinstall, and adapter pins
     // change with app updates, not day to day.
     let _ = std::fs::remove_dir_all(paths.adapters().join("npm-cache"));
@@ -747,6 +749,9 @@ fn run_step(
     channel: &Channel<ProvisionEvent>,
     mut command: Command,
     what: &str,
+    // A plain line to show in place of the tool's own output, for tools whose output
+    // is progress meters or package names rather than anything a person reads.
+    say: Option<&str>,
 ) -> Result<(), String> {
     if provisioner.shutting_down.load(Ordering::SeqCst) {
         return Err("app is shutting down".into());
@@ -766,6 +771,10 @@ fn run_step(
     if provisioner.shutting_down.load(Ordering::SeqCst) {
         crate::process::signal_tree(pgid, crate::process::TERM);
     }
+    if let Some(line) = say {
+        let _ = channel.send(ProvisionEvent::Detail { line: line.into() });
+    }
+    let forward = say.is_none();
     let tail = Arc::new(Mutex::new(VecDeque::<String>::new()));
     let readers = [
         child.stdout.take().map(|out| {
@@ -773,6 +782,7 @@ fn run_step(
                 Box::new(out) as Box<dyn std::io::Read + Send>,
                 channel.clone(),
                 tail.clone(),
+                forward,
             )
         }),
         child.stderr.take().map(|err| {
@@ -780,6 +790,7 @@ fn run_step(
                 Box::new(err) as Box<dyn std::io::Read + Send>,
                 channel.clone(),
                 tail.clone(),
+                forward,
             )
         }),
     ];
@@ -826,6 +837,7 @@ fn stream_lines(
     reader: Box<dyn std::io::Read + Send>,
     channel: Channel<ProvisionEvent>,
     tail: Arc<Mutex<VecDeque<String>>>,
+    forward: bool,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         for line in BufReader::new(reader).lines() {
@@ -841,7 +853,9 @@ fn stream_lines(
             }
             tail.push_back(line.clone());
             drop(tail);
-            let _ = channel.send(ProvisionEvent::Detail { line });
+            if forward {
+                let _ = channel.send(ProvisionEvent::Detail { line });
+            }
         }
     })
 }
