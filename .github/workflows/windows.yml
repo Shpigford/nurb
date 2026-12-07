@@ -72,7 +72,7 @@ jobs:
         run: uv sync --locked --dev --python 3.13
       - name: Test native Windows file locks, worker, serving and exports
         working-directory: engine
-        run: uv run --no-sync pytest -q tests/test_platform_support.py tests/test_desktop_portability.py tests/test_serve.py::test_second_serve_prints_first_url tests/test_serve.py::test_a_home_keeps_its_token_and_port_across_serves tests/test_serve.py::test_health_names_the_running_version
+        run: uv run --no-sync pytest -q tests/test_platform_support.py tests/test_desktop_portability.py tests/test_approval.py tests/test_serve.py::test_second_serve_prints_first_url tests/test_serve.py::test_a_home_keeps_its_token_and_port_across_serves tests/test_serve.py::test_health_names_the_running_version
       - name: Stage the locked engine and verified uv sidecar
         run: npm run stage --workspace desktop
       - name: Test the native Rust desktop core
