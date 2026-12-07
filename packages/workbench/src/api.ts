@@ -145,7 +145,7 @@ export interface PrinterCatalogueEntry {
   bed: number[]
 }
 
-/** The slicer this Mac has, which is where weight and print time come from. */
+/** An installed slicer, which is where weight and print time come from. */
 export interface Slicer {
   name: string
   path: string

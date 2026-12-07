@@ -1,6 +1,7 @@
 //! What the computer remembers about its phones: who is paired, and the keys that make
-//! this computer itself. The list is a file; the keys are in the Keychain, because the
-//! chat agents run as the same person and can read that person's files.
+//! this computer itself. The list is a file; release keys use the OS credential
+//! store rather than the library. Windows protects them at rest under the user's
+//! account; it does not provide macOS Keychain's per-application access control.
 
 use std::path::{Path, PathBuf};
 
@@ -84,9 +85,9 @@ pub fn random() -> Result<Key, String> {
 
 /// Where the identity is kept.
 pub enum Vault {
-    /// The login keychain.
+    /// The login Keychain on macOS or Credential Manager on Windows.
     #[cfg_attr(debug_assertions, allow(dead_code))]
-    Keychain(&'static str),
+    System(&'static str),
     /// A debug build's scratch folder. A rebuilt debug app is a new program to the
     /// Keychain, which would stop every run on a permission dialog.
     #[cfg(debug_assertions)]
@@ -99,7 +100,7 @@ impl Vault {
     fn read(&self) -> Result<Option<Vec<u8>>, String> {
         match self {
             #[cfg(target_os = "macos")]
-            Self::Keychain(service) => {
+            Self::System(service) => {
                 const NOT_FOUND: i32 = -25300;
                 match security_framework::passwords::get_generic_password(service, ACCOUNT) {
                     Ok(bytes) => Ok(Some(bytes)),
@@ -107,8 +108,10 @@ impl Vault {
                     Err(error) => Err(format!("The Keychain would not give nurb its key: {error}")),
                 }
             }
-            #[cfg(not(target_os = "macos"))]
-            Self::Keychain(_) => Err("Phones need the macOS Keychain.".into()),
+            #[cfg(windows)]
+            Self::System(service) => crate::credentials::read(service, ACCOUNT),
+            #[cfg(not(any(target_os = "macos", windows)))]
+            Self::System(_) => Err("This platform does not have a supported credential store for phone pairing.".into()),
             #[cfg(debug_assertions)]
             Self::File(path) => Ok(std::fs::read(path).ok()),
         }
@@ -117,10 +120,12 @@ impl Vault {
     fn write(&self, bytes: &[u8]) -> Result<(), String> {
         match self {
             #[cfg(target_os = "macos")]
-            Self::Keychain(service) => security_framework::passwords::set_generic_password(service, ACCOUNT, bytes)
+            Self::System(service) => security_framework::passwords::set_generic_password(service, ACCOUNT, bytes)
                 .map_err(|error| format!("The Keychain would not keep nurb's key: {error}")),
-            #[cfg(not(target_os = "macos"))]
-            Self::Keychain(_) => Err("Phones need the macOS Keychain.".into()),
+            #[cfg(windows)]
+            Self::System(service) => crate::credentials::write(service, ACCOUNT, bytes),
+            #[cfg(not(any(target_os = "macos", windows)))]
+            Self::System(_) => Err("This platform does not have a supported credential store for phone pairing.".into()),
             #[cfg(debug_assertions)]
             Self::File(path) => std::fs::write(path, bytes).map_err(|error| error.to_string()),
         }
@@ -195,10 +200,11 @@ mod tests {
     /// keychain: `cargo test the_keychain -- --ignored`.
     #[test]
     #[ignore]
+    #[cfg(target_os = "macos")]
     fn the_keychain_keeps_the_identity() {
         const SERVICE: &str = "dev.nurb.desktop.test";
         let _ = security_framework::passwords::delete_generic_password(SERVICE, ACCOUNT);
-        let vault = Vault::Keychain(SERVICE);
+        let vault = Vault::System(SERVICE);
         let first = vault.identity().unwrap();
         assert_eq!(first.room(), vault.identity().unwrap().room());
         security_framework::passwords::delete_generic_password(SERVICE, ACCOUNT).unwrap();

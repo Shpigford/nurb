@@ -103,14 +103,44 @@ pub fn alert_ref(id: &str) -> String {
     hex(&Sha256::new().chain_update("nurb-alert-1").chain_update(id).finalize()[..16])
 }
 
-/// The apps that take a part, as people write them, and as macOS opens files with them.
+/// The supported slicers, with stable names for the phone's labels.
 pub const SLICERS: [(&str, &str); 3] = [("BambuStudio", "Bambu Studio"), ("OrcaSlicer", "OrcaSlicer"), ("PrusaSlicer", "PrusaSlicer")];
 
-/// The slicer a part opens in here, out of the engine's answer. One that came off PATH
-/// rather than out of an .app has nothing to open.
-pub fn slicer(printers: &Value) -> Option<(&'static str, &'static str)> {
+/// The engine discovers local applications. The phone never supplies an executable
+/// path. Windows needs the discovered absolute executable, including spaces;
+/// macOS opens a supported app by its bundle name.
+pub fn slicer(printers: &Value) -> Option<(String, &'static str)> {
     let path = printers["opener"]["path"].as_str()?;
-    SLICERS.into_iter().find(|(app, _)| path.split('/').any(|piece| piece.strip_suffix(".app") == Some(app)))
+    if path.contains('\0') { return None; }
+    if path.starts_with('/') && !path.contains('\\') {
+        return SLICERS.into_iter()
+            .find(|(app, _)| path.split('/').any(|piece| piece.strip_suffix(".app") == Some(app)))
+            .map(|(app, label)| (app.to_string(), label));
+    }
+    let drive_path = path.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && path.as_bytes().get(1) == Some(&b':')
+        && matches!(path.as_bytes().get(2), Some(b'\\' | b'/'));
+    if !drive_path { return None; }
+    let normalized = path.replace('\\', "/");
+    if normalized.split('/').any(|piece| piece == ".." || piece == ".") { return None; }
+    let executable = normalized.rsplit('/').next()?.to_ascii_lowercase();
+    let label = match executable.as_str() {
+        "bambu-studio.exe" | "bambustudio.exe" => "Bambu Studio",
+        "orca-slicer.exe" | "orcaslicer.exe" => "OrcaSlicer",
+        "prusa-slicer.exe" | "prusaslicer.exe" => "PrusaSlicer",
+        _ => return None,
+    };
+    Some((path.to_string(), label))
+}
+
+/// Resolve a stable desktop choice only from the engine's installed slicers.
+pub fn named_slicer(printers: &Value, wanted: &str) -> Option<String> {
+    let (_, expected_label) = SLICERS.into_iter().find(|(name, _)| *name == wanted)?;
+    printers["slicers"].as_array()?.iter().find_map(|candidate| {
+        if candidate["name"].as_str() != Some(wanted) { return None; }
+        let (path, label) = slicer(&json!({ "opener": candidate }))?;
+        (label == expected_label).then_some(path)
+    })
 }
 
 /// A message from a phone. `msg` and, for a new part, `chat` are made there, so the same
@@ -430,12 +460,28 @@ mod tests {
     #[test]
     fn only_a_slicer_we_know_is_ever_opened() {
         let at = |path: &str| slicer(&json!({ "opener": { "name": "x", "path": path } }));
-        assert_eq!(at("/Applications/BambuStudio.app/Contents/MacOS/BambuStudio"), Some(("BambuStudio", "Bambu Studio")));
-        assert_eq!(at("/Users/sam/Applications/PrusaSlicer.app"), Some(("PrusaSlicer", "PrusaSlicer")));
-        for other in ["/usr/local/bin/orca-slicer", "/Applications/Calculator.app", ""] {
+        assert_eq!(at("/Applications/BambuStudio.app/Contents/MacOS/BambuStudio"), Some(("BambuStudio".into(), "Bambu Studio")));
+        assert_eq!(at("/Users/sam/Applications/PrusaSlicer.app"), Some(("PrusaSlicer".into(), "PrusaSlicer")));
+        let windows = r"C:\Program Files\Bambu Studio\bambu-studio.exe";
+        assert_eq!(at(windows), Some((windows.into(), "Bambu Studio")));
+        let orca = "D:/Applications/OrcaSlicer/ORCA-SLICER.EXE";
+        assert_eq!(at(orca), Some((orca.into(), "OrcaSlicer")));
+        for other in ["/usr/local/bin/orca-slicer", "/Applications/Calculator.app", "", "orca-slicer.exe", r"C:orca-slicer.exe", r"C:\Apps\..\orca-slicer.exe", r"C:\Windows\cmd.exe", r"C:\Apps\orca-slicer.exe.bat"] {
             assert_eq!(at(other), None, "{other}");
         }
         assert_eq!(slicer(&json!({ "opener": null })), None);
+    }
+
+    #[test]
+    fn a_desktop_slicer_choice_is_resolved_from_installed_applications() {
+        let path = r"C:\Program Files\OrcaSlicer\orca-slicer.exe";
+        let printers = json!({ "slicers": [{ "name": "OrcaSlicer", "path": path }] });
+        assert_eq!(named_slicer(&printers, "OrcaSlicer"), Some(path.into()));
+        assert_eq!(named_slicer(&printers, "BambuStudio"), None);
+        assert_eq!(named_slicer(&printers, path), None);
+        assert_eq!(named_slicer(&json!({ "slicers": [{ "name": "OrcaSlicer", "path": r"C:\Windows\cmd.exe" }] }), "OrcaSlicer"), None);
+        assert_eq!(named_slicer(&json!({ "slicers": [{ "name": "OrcaSlicer", "path": r"C:\Apps\bambu-studio.exe" }] }), "OrcaSlicer"), None);
+        assert_eq!(named_slicer(&json!({ "slicers": [{ "name": "PrusaSlicer", "path": "/Applications/PrusaSlicer.app" }] }), "PrusaSlicer"), Some("PrusaSlicer".into()));
     }
 
     #[test]

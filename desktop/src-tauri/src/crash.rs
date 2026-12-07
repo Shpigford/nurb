@@ -61,13 +61,16 @@ pub fn flush() {
 /// folder carries the account name, so both go before anything is sent.
 fn scrub(mut event: sentry::protocol::Event<'static>) -> Option<sentry::protocol::Event<'static>> {
     event.server_name = None;
-    let home = std::env::var("HOME").ok().filter(|home| home.len() > 1)?;
+    let home = crate::env::home_dir()?.to_string_lossy().into_owned();
+    if home.len() <= 1 { return None; }
     let text = serde_json::to_string(&event).ok()?;
     serde_json::from_str(&scrub_text(&text, &home)).ok()
 }
 
 fn scrub_text(text: &str, home: &str) -> String {
-    text.replace(home, "~")
+    let escaped = serde_json::to_string(home).unwrap_or_default();
+    let escaped = escaped.strip_prefix('"').and_then(|text| text.strip_suffix('"')).unwrap_or(home);
+    text.replace(escaped, "~").replace(home, "~")
 }
 
 /// An engine failure the person did not cause: it exited, stopped answering,
@@ -96,6 +99,7 @@ pub fn engine_error(title: &str, log: &str, probe: Option<&str>) {
 
 /// How much memory macOS considers free, 0 to 100: the level its
 /// memory-pressure killer acts on.
+#[cfg(target_os = "macos")]
 fn memory_free_percent() -> Option<u32> {
     let mut level: u32 = 0;
     let mut size = std::mem::size_of::<u32>();
@@ -110,6 +114,9 @@ fn memory_free_percent() -> Option<u32> {
     } == 0;
     ok.then_some(level)
 }
+
+#[cfg(not(target_os = "macos"))]
+fn memory_free_percent() -> Option<u32> { None }
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -149,6 +156,7 @@ mod tests {
     use super::{memory_free_percent, scrub_text};
 
     #[test]
+    #[cfg(target_os = "macos")]
     fn an_engine_report_can_say_how_much_memory_was_free() {
         let free = memory_free_percent().expect("kern.memorystatus_level");
         assert!(free <= 100, "{free}");
@@ -160,5 +168,15 @@ mod tests {
         let scrubbed = scrub_text(log, "/Users/ada");
         assert!(!scrubbed.contains("ada"));
         assert!(scrubbed.contains("~/Library/nurb/parts/x.py"));
+    }
+
+    #[test]
+    fn windows_home_is_removed_from_plain_and_json_escaped_logs() {
+        let home = r"C:\Users\Ada";
+        let plain = r"File C:\Users\Ada\nurb\parts\box.py";
+        let json = serde_json::json!({"engine_log": plain}).to_string();
+        assert_eq!(scrub_text(plain, home), r"File ~\nurb\parts\box.py");
+        let scrubbed: serde_json::Value = serde_json::from_str(&scrub_text(&json, home)).unwrap();
+        assert_eq!(scrubbed["engine_log"], r"File ~\nurb\parts\box.py");
     }
 }

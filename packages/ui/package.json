@@ -21,7 +21,7 @@
   ],
   "scripts": {
     "build": "vite build",
-    "fonts:fetch": "sh scripts/fetch-satoshi.sh",
+    "fonts:fetch": "node scripts/fetch-satoshi.mjs",
     "prepublishOnly": "npm run build",
     "test": "vitest run",
     "gallery": "vite --config gallery/vite.config.ts",

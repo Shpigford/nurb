@@ -25,6 +25,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 
 # Slicers that share the one CLI grammar this module speaks: `--load-settings`,
 # `--load-filaments`, `--slice`, `--outputdir`, and a bundled tree of vendor profiles
@@ -33,7 +34,13 @@ import subprocess
 SLICERS = ("OrcaSlicer", "BambuStudio")
 COMMANDS = {
     "OrcaSlicer": ("OrcaSlicer", "orcaslicer", "orca-slicer"),
-    "BambuStudio": ("BambuStudio", "bambustudio", "bambu-studio"),
+    "BambuStudio": ("BambuStudio", "bambustudio", "bambu-studio", "bambu-studio.exe"),
+    "PrusaSlicer": ("prusa-slicer", "PrusaSlicer"),
+}
+WINDOWS_INSTALLS = {
+    "OrcaSlicer": (("OrcaSlicer", "orca-slicer.exe"), ("OrcaSlicer", "OrcaSlicer.exe")),
+    "BambuStudio": (("Bambu Studio", "bambu-studio.exe"), ("Bambu Studio", "BambuStudio.exe"), ("BambuStudio", "bambu-studio.exe")),
+    "PrusaSlicer": (("Prusa3D", "PrusaSlicer", "prusa-slicer.exe"), ("PrusaSlicer", "prusa-slicer.exe")),
 }
 FLATPAKS = {
     "OrcaSlicer": "com.orcaslicer.OrcaSlicer",
@@ -102,7 +109,7 @@ def app(search=None, printer=None, nozzle=NOZZLE):
 
     With `printer`, the first installed slicer whose bundle carries that machine,
     because Bambu Studio ships two Prusas and OrcaSlicer ships them all: picking by
-    install order alone would fail a print that the other slicer on the same Mac could
+    install order alone would fail a print that the other slicer on the same computer could
     have sliced. When none carries it, the first one found, so the error it raises
     names the machine rather than claiming no slicer exists.
     """
@@ -116,7 +123,8 @@ def app(search=None, printer=None, nozzle=NOZZLE):
 
 
 def _installed(name):
-    """One slicer's executable: macOS keeps it in a bundle. Linux uses a command, an
+    """One slicer's executable: macOS keeps it in a bundle. Windows installers use
+    Program Files or the user's Programs folder. Linux uses a command, an
     AppImage on PATH, or one of the two official Flatpaks. A Flatpak is returned as its
     command prefix; `run` appends the slicing arguments in exactly the same way it does
     for an executable.
@@ -128,6 +136,8 @@ def _installed(name):
         found = shutil.which(command)
         if found:
             return pathlib.Path(found)
+    if sys.platform == "win32":
+        return next((path for path in _windows_installs(name) if path.is_file()), None)
     # AppImage filenames carry a version, so `which` cannot name one exactly.
     # Looking only on PATH keeps discovery explicit and bounded.
     patterns = (f"{name}*.AppImage", f"{name.replace('Studio', '_Studio')}*.AppImage")
@@ -143,6 +153,25 @@ def _installed(name):
     return None
 
 
+def _windows_installs(name):
+    roots = [pathlib.Path(os.environ[key]) for key in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)") if os.environ.get(key)]
+    if local := os.environ.get("LOCALAPPDATA"):
+        roots.append(pathlib.Path(local) / "Programs")
+    return [root.joinpath(*relative) for root in dict.fromkeys(roots) for relative in WINDOWS_INSTALLS.get(name, ())]
+
+
+def _cli_command(exe):
+    """Keep GUI discovery separate from Windows' console wrapper for captured output."""
+    if isinstance(exe, tuple):
+        return list(exe)
+    path = pathlib.Path(exe)
+    if sys.platform == "win32" and path.suffix.lower() == ".exe":
+        console = path.with_name(f"{path.stem}-console.exe")
+        if console.is_file():
+            path = console
+    return [str(path)]
+
+
 # PrusaSlicer speaks a different CLI and keeps its profiles as INI bundles, so it never
 # slices here. It is still the slicer a Prusa owner has tuned, so a part for a Prusa
 # opens in it. Prusa's own installer puts it inside a folder of its drivers.
@@ -153,7 +182,7 @@ PRUSA = (
 
 
 def installed():
-    """Every slicer app on this Mac, as (name, bundle path), for the settings list."""
+    """Every installed slicer, as (name, bundle or executable), for Settings."""
     found = []
     for name in SLICERS:
         exe = _installed(name)
@@ -162,6 +191,8 @@ def installed():
     prusa = next((b for b in PRUSA if (b / "Contents" / "MacOS" / "PrusaSlicer").is_file()), None)
     if prusa:
         found.append(("PrusaSlicer", prusa))
+    elif exe := _installed("PrusaSlicer"):
+        found.append(("PrusaSlicer", exe))
     return found
 
 
@@ -184,7 +215,7 @@ def prusaslicer():
     """PrusaSlicer's executable, or None."""
     for name, path in installed():
         if name == "PrusaSlicer":
-            return path / "Contents" / "MacOS" / "PrusaSlicer"
+            return path / "Contents" / "MacOS" / "PrusaSlicer" if path.suffix == ".app" else path
     return None
 
 
@@ -200,8 +231,13 @@ PRUSA_KEYS = {
 
 def _prusa_bundle(exe):
     """Prusa's own vendor bundle: one INI holding every printer, print and filament."""
-    bundle = pathlib.Path(exe).parent.parent / "Resources" / "profiles" / "PrusaResearch.ini"
-    return bundle if bundle.is_file() else None
+    path = pathlib.Path(exe)
+    candidates = (
+        path.parent.parent / "Resources" / "profiles" / "PrusaResearch.ini",
+        path.parent / "resources" / "profiles" / "PrusaResearch.ini",
+        path.parent / "resources" / "profiles" / "PrusaResearch" / "PrusaResearch.ini",
+    )
+    return next((bundle for bundle in candidates if bundle.is_file()), None)
 
 
 def _ini(path):
@@ -325,10 +361,11 @@ def prusa_run(model, target, exe, presets, settings=None, timeout=None):
             full.write_text("".join(f"{k} = {v}\n" for k, v in data.items()), encoding="utf-8")
             loads += ["--load", str(full)]
         done = subprocess.run(
-            [str(exe), "--datadir", str(out_dir / "data"), *loads, "--export-gcode", "--output", str(target), str(model)],
+            [*_cli_command(exe), "--datadir", str(out_dir / "data"), *loads, "--export-gcode", "--output", str(target), str(model)],
             capture_output=True,
             text=True,
             timeout=timeout,
+            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
         )
         if done.returncode != 0 or not target.is_file():
             raise Unavailable(f"PrusaSlicer refused this model: {_why(done, out_dir)}")
@@ -401,7 +438,8 @@ def _own_roots(flavor):
     """Where the slicer keeps the presets a person saved, one folder per account."""
     home = pathlib.Path.home()
     config = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
-    return [
+    windows = [pathlib.Path(os.environ["APPDATA"]) / flavor / "user"] if sys.platform == "win32" and os.environ.get("APPDATA") else []
+    return windows + [
         home / "Library" / "Application Support" / flavor / "user",
         config / flavor / "user",
         home / ".var" / "app" / FLATPAKS[flavor] / "config" / flavor / "user",
@@ -458,7 +496,8 @@ def _user_profile_roots(flavor):
     home = pathlib.Path.home()
     config = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
     app_id = FLATPAKS[flavor]
-    return [
+    windows = [pathlib.Path(os.environ["APPDATA"]) / flavor / "system"] if sys.platform == "win32" and os.environ.get("APPDATA") else []
+    return windows + [
         config / flavor / "system",
         home / ".var" / "app" / app_id / "config" / flavor / "system",
     ]
@@ -616,7 +655,7 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
     for stale in ("plate_1.gcode", "result.json"):
         (out_dir / stale).unlink(missing_ok=True)
     try:
-        command = list(exe) if isinstance(exe, tuple) else [str(exe)]
+        command = _cli_command(exe)
         done = subprocess.run(
             [
                 *command,
@@ -629,6 +668,7 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
             capture_output=True,
             text=True,
             timeout=timeout,
+            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
         )
         gcode = out_dir / "plate_1.gcode"
         if done.returncode != 0 or not gcode.is_file():
@@ -704,7 +744,7 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
     shutil.rmtree(out_dir, ignore_errors=True)
     out_dir.mkdir(parents=True)
     try:
-        command = list(exe) if isinstance(exe, tuple) else [str(exe)]
+        command = _cli_command(exe)
         done = subprocess.run(
             [
                 *command,
@@ -718,6 +758,7 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
             capture_output=True,
             text=True,
             timeout=timeout,
+            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
         )
         written = out_dir / "project.3mf"
         if done.returncode != 0 or not written.is_file():

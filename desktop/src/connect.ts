@@ -1,6 +1,8 @@
-// The commands that hand this Mac's local nurb endpoint to a coding assistant.
+// The commands that hand this computer's local endpoint to a coding assistant.
 // Pure string building so the Settings section stays a render and the shapes
 // can be tested without a window.
+
+import { desktopPlatform, type DesktopPlatform } from "./platform.ts";
 
 export type ConnectInfo = { port: number; token: string };
 
@@ -27,13 +29,18 @@ export function cursorLink(url: string, token: string): string {
   return `cursor://anysphere.cursor-deeplink/mcp/install?name=nurb&config=${encodeURIComponent(btoa(cursorConfig(url, token)))}`;
 }
 
-export function connectCommands({ port, token }: ConnectInfo): ConnectCommands {
+export function connectCommands({ port, token }: ConnectInfo, platform: DesktopPlatform = desktopPlatform): ConnectCommands {
   const url = mcpUrl(port);
+  const config = `\n[mcp_servers.nurb]\nurl = ${JSON.stringify(url)}\nhttp_headers = { Authorization = ${JSON.stringify(`Bearer ${token}`)} }\n`;
+  const quotePowerShell = (value: string) => `'${value.replace(/'/g, "''")}'`;
+  const codexWindows = `$nurbConfigDirectory = Join-Path $env:USERPROFILE '.codex'; New-Item -ItemType Directory -Force -Path $nurbConfigDirectory | Out-Null; [IO.File]::AppendAllText((Join-Path $nurbConfigDirectory 'config.toml'), ${quotePowerShell(config)}, [Text.UTF8Encoding]::new($false))`;
   return {
     mcpUrl: url,
-    claudeCode: `claude mcp add --transport http --scope user nurb ${url} --header "Authorization: Bearer ${token}"`,
+    claudeCode: platform === "windows"
+      ? `claude mcp add --transport http --scope user nurb ${url} --header ${quotePowerShell(`Authorization: Bearer ${token}`)}`
+      : `claude mcp add --transport http --scope user nurb ${url} --header "Authorization: Bearer ${token}"`,
     // The Codex CLI has no header flag, so the server goes into its config file.
-    codexCli: `printf '\\n[mcp_servers.nurb]\\nurl = "${url}"\\nhttp_headers = { Authorization = "Bearer ${token}" }\\n' >> ~/.codex/config.toml`,
+    codexCli: platform === "windows" ? codexWindows : `printf '\\n[mcp_servers.nurb]\\nurl = "${url}"\\nhttp_headers = { Authorization = "Bearer ${token}" }\\n' >> ~/.codex/config.toml`,
     cursorConfig: cursorConfig(url, token),
     cursorLink: cursorLink(url, token),
   };

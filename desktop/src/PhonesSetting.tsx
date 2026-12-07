@@ -10,9 +10,9 @@ function seen(phone: Phone): string {
 
 function trouble(state: PhonesState): string | null {
   if (state.link === "replaced") {
-    return "Another Mac is using this Mac's phone connection. That happens when nurb was copied from one Mac to the other. Connect a phone here to use this Mac instead.";
+    return "Another computer is using this computer's phone connection. That happens when nurb was copied between computers. Connect a phone here to use this computer instead.";
   }
-  if (state.link === "waiting") return "Phones can't connect right now. Check this Mac's internet connection. nurb keeps trying.";
+  if (state.link === "waiting") return "Phones can't connect right now. Check this computer's internet connection. nurb keeps trying.";
   return null;
 }
 
@@ -69,7 +69,7 @@ export default function PhonesSetting({ state }: { state: PhonesState }) {
       <div className="flex flex-col gap-1">
         <h2 className="font-display text-[17px] leading-[22px] tracking-tight text-ink">Phones</h2>
         <p className="text-[13.5px] leading-[18px] text-pretty text-muted">
-          Make and see parts on an iPhone or iPad, wherever you are. This Mac does the work, so keep it awake. While a phone is connected here, closing the window leaves nurb running in the menu bar.
+          Make and see parts on an iPhone or iPad, wherever you are. This computer does the work, so keep it awake. While a phone is paired, closing the window leaves nurb running in the system tray or menu bar.
         </p>
       </div>
 

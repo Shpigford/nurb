@@ -12,13 +12,13 @@ import io
 import json
 import math
 import os
-import pathlib
 import re
 import urllib.error
 import urllib.request
 import uuid
 
 from . import db
+from .platform_support import portable_component, relative_file
 from .shared import placed as places
 
 # Overridable so a test, or a local copy of the site, can stand in for nurb.app.
@@ -246,7 +246,7 @@ def land(conn, shared):
     if not isinstance(shared, dict) or shared.get("format") != FORMAT:
         raise ShareError("this link was shared from a newer nurb. Update nurb, then open it again.")
     name, source = shared.get("name"), shared.get("source")
-    if not isinstance(name, str) or not db.PART_NAME.match(name) or not isinstance(source, str):
+    if not isinstance(name, str) or not db.PART_NAME.match(name) or not portable_component(name) or not isinstance(source, str):
         raise ShareError("this shared part is missing its source, so there is nothing to open.")
     if name.endswith("_fit_test"):
         raise ShareError(NOT_SHARED)
@@ -260,6 +260,7 @@ def land(conn, shared):
         if (
             not isinstance(module_name, str)
             or not module_name.isidentifier()
+            or not portable_component(module_name)
             or kind not in ("module", db.PARTS_MODULE_KIND)
             or (kind == db.PARTS_MODULE_KIND and not module_name.startswith("_"))
             or not isinstance(module.get("source"), str)
@@ -271,26 +272,31 @@ def land(conn, shared):
             not isinstance(placed, dict)
             or not isinstance(placed.get("name"), str)
             or not db.PART_NAME.match(placed["name"])
+            or not portable_component(placed["name"])
             or not isinstance(placed.get("source"), str)
         ):
             raise strange
     names += [p["name"] for p in parts]
-    if len(set(names)) != len(names) or name in names:
+    if len({n.casefold() for n in names}) != len(names) or name.casefold() in {n.casefold() for n in names}:
         raise strange
     files = []
     paths = set()
     for entry in shared.get("files") or []:
         if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) or not isinstance(entry.get("content"), str):
             raise strange
-        path = pathlib.PurePosixPath(entry["path"])
-        if path.is_absolute() or not path.parts or ".." in path.parts or path.as_posix() != entry["path"] or path in paths:
+        try:
+            path = relative_file(entry["path"])
+        except ValueError:
+            raise strange from None
+        if path.as_posix().casefold() in {p.as_posix().casefold() for p in paths}:
             raise strange
         # What import_folder models rather than stores: a link carrying one was made by
         # hand, and a planted printer.toml would drive every build unseen.
+        # Shared links must respect those reserved names on case-insensitive filesystems too.
         if (
-            path.as_posix() in ("printer.toml", "measurements.toml")
-            or (len(path.parts) == 1 and path.suffix == ".py" and path.stem.isidentifier())
-            or (len(path.parts) == 2 and path.parts[0] == "parts" and path.suffix in (".py", ".md"))
+            path.as_posix().casefold() in ("printer.toml", "measurements.toml")
+            or (len(path.parts) == 1 and path.suffix.casefold() == ".py" and path.stem.isidentifier())
+            or (len(path.parts) == 2 and path.parts[0].casefold() == "parts" and path.suffix.casefold() in (".py", ".md"))
         ):
             raise strange
         try:
@@ -299,7 +305,8 @@ def land(conn, shared):
             raise strange from None
         paths.add(path)
         files.append((path.as_posix(), content))  # nothing from a stranger is runnable
-    if any(parent in paths for path in paths for parent in path.parents):
+    path_keys = {path.as_posix().casefold() for path in paths}
+    if any(parent.as_posix().casefold() in path_keys for path in paths for parent in path.parents):
         raise strange
     rows = shared.get("measurements") or []
     for row in rows:

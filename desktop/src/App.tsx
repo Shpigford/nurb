@@ -1,3 +1,4 @@
+import { isMac, shortcut } from "./platform";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -507,7 +508,7 @@ function App() {
   }, [projectId, chatVisible]);
 
   const findUpdate = useCallback(async () => {
-    if (!import.meta.env.PROD || found.current) return found.current?.update ?? null;
+    if (!isMac || !import.meta.env.PROD || found.current) return found.current?.update ?? null;
     const next = await check();
     if (next && !found.current) {
       found.current = { update: next, ready: next.download().then(() => true, () => false) };
@@ -517,6 +518,7 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (!isMac) return;
     findUpdate().catch(() => {});
     const timer = setInterval(() => findUpdate().catch(() => {}), 6 * 60 * 60 * 1000);
     return () => clearInterval(timer);
@@ -544,7 +546,7 @@ function App() {
 
   // Asked for by the macOS menu item, which lives in Rust, and by About.
   const checkUpdatesNow = useCallback(async () => {
-    if (!import.meta.env.PROD) return;
+    if (!isMac || !import.meta.env.PROD) return;
     try {
       const next = await findUpdate();
       if (!next) {
@@ -1087,9 +1089,7 @@ function App() {
           header={{
             before: (
               <>
-                {/* The window's own buttons are painted here by macOS. */}
-                <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />
-                <HeaderDivider />
+                {isMac ? <><div className="h-full w-[92px] shrink-0" data-tauri-drag-region /><HeaderDivider /></> : null}
               </>
             ),
             nav: headerTabs,
@@ -1098,7 +1098,7 @@ function App() {
                 <IconButton
                   icon="gear"
                   label={syncStatus?.problems.length ? "Settings, sync needs attention" : "Settings"}
-                  title={syncStatus?.problems.length ? "Sync needs attention (⌘,)" : "Settings (⌘,)"}
+                  title={syncStatus?.problems.length ? `Sync needs attention (${shortcut(",")})` : `Settings (${shortcut(",")})`}
                   onClick={() => setSettingsSection(syncStatus?.problems.length ? "general" : "agents")}
                 />
                 {syncStatus?.problems.length ? (
@@ -1204,7 +1204,7 @@ function App() {
             signingIn={signingIn}
             serve={serveInfo}
             about={about}
-            onCheckUpdates={import.meta.env.PROD ? () => void checkUpdatesNow() : undefined}
+            onCheckUpdates={isMac && import.meta.env.PROD ? () => void checkUpdatesNow() : undefined}
             syncStatus={syncStatus}
             onSyncStatus={setSyncStatus}
             initialSection={settingsSection}

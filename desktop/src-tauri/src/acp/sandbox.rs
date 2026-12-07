@@ -1,5 +1,8 @@
-//! The OS sandbox every agent adapter runs under. Enforcement used to live
-//! in policy.rs as a shell-command parser deciding which permission requests
+//! On macOS, Seatbelt enforces the file boundary described below. Windows has
+//! no such boundary yet: its managed-child Job only owns process lifetime, and
+//! agents run with the person's own access (see policy.rs).
+//! The macOS sandbox used to be approximated
+//! in policy.rs by a shell-command parser deciding which permission requests
 //! to auto-allow, and it lost by construction: bash's lexer is the spec, any
 //! approximation misses shapes, and every miss was a dialog. Now the adapter
 //! process (and so every command the agent runs) is spawned under a Seatbelt
@@ -16,18 +19,26 @@
 
 use std::path::{Path, PathBuf};
 
-/// Wrap an adapter invocation in `sandbox-exec`. sandbox-exec applies the
-/// profile and execs the target in place, so the child pid, process group,
-/// and kill semantics the caller relies on are unchanged.
+/// On macOS, sandbox-exec applies the profile and execs the target in place.
+/// Windows uses the managed child for cancellation and keeps the provider's
+/// permissions. Unix process groups and Windows Jobs own all descendants.
 pub(crate) fn wrap(
     program: String,
     args: Vec<String>,
     project: &Path,
     engine_root: &Path,
 ) -> (String, Vec<String>) {
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (project, engine_root);
+        return crate::process::managed_args(program, args);
+    }
+    #[cfg(target_os = "macos")]
+    {
     let mut wrapped = vec!["-p".into(), profile(project, engine_root), program];
     wrapped.extend(args);
     ("/usr/bin/sandbox-exec".into(), wrapped)
+    }
 }
 
 /// The Seatbelt profile. Later rules win, so: allow everything, deny all
@@ -168,7 +179,7 @@ fn regex_escaped(path: &str) -> String {
     out
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
     use std::process::Command;

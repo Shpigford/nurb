@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "prebuild": "sh ../ui/scripts/fetch-satoshi.sh",
+    "prebuild": "node ../ui/scripts/fetch-satoshi.mjs",
     "build": "vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

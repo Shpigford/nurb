@@ -44,9 +44,9 @@ impl Launcher {
 
     /// A command that runs the serve; callers append `--port` and friends.
     pub fn serve(&self) -> Command {
-        match self {
+        let mut command = match self {
             Self::Checkout { repo } => {
-                let mut command = Command::new("uv");
+                let mut command = crate::process::command("uv");
                 command
                     .args(["run", "--project"])
                     .arg(repo)
@@ -54,11 +54,13 @@ impl Launcher {
                 command
             }
             Self::Provisioned { paths } => {
-                let mut command = Command::new(paths.venv_python());
+                let mut command = crate::process::command(paths.venv_python());
                 command.args(["-m", "nurb.serve"]);
                 command
             }
-        }
+        };
+        command.env("PYTHONUTF8", "1").env("PYTHONUNBUFFERED", "1");
+        command
     }
 
     /// Program and arguments that run an agent's ACP process. Native CLIs
@@ -86,7 +88,7 @@ impl Launcher {
             Self::Checkout { .. } => {
                 let mut args = vec!["-y".into(), pin.into()];
                 args.extend(acp_args);
-                ("npx".into(), args)
+                (if cfg!(windows) { "npx.cmd" } else { "npx" }.into(), args)
             }
             Self::Provisioned { paths } => (
                 paths.node_bin().to_string_lossy().into_owned(),
@@ -105,12 +107,11 @@ impl Launcher {
     pub fn adapter_path(&self) -> Option<String> {
         match self {
             Self::Checkout { .. } => None,
-            Self::Provisioned { paths } => Some(format!(
-                "{}:{}:{}",
-                paths.venv().join("bin").display(),
-                paths.node_dir().join("bin").display(),
-                user_path(),
-            )),
+            Self::Provisioned { paths } => {
+                let mut entries = vec![paths.venv_bin(), paths.node_bin().parent().unwrap().to_path_buf()];
+                entries.extend(std::env::split_paths(user_path()));
+                std::env::join_paths(entries).ok().map(|path| path.to_string_lossy().into_owned())
+            },
         }
     }
 
@@ -131,7 +132,7 @@ impl Launcher {
             return kind.native_bin().is_some();
         }
         match self {
-            Self::Checkout { .. } => Command::new("npx")
+            Self::Checkout { .. } => crate::process::command(if cfg!(windows) { "npx.cmd" } else { "npx" })
                 .arg("--version")
                 .output()
                 .map(|out| out.status.success())
@@ -174,7 +175,11 @@ impl Paths {
     }
 
     pub fn venv_python(&self) -> PathBuf {
-        self.venv().join("bin/python")
+        self.venv_bin().join(if cfg!(windows) { "python.exe" } else { "python" })
+    }
+
+    pub fn venv_bin(&self) -> PathBuf {
+        self.venv().join(if cfg!(windows) { "Scripts" } else { "bin" })
     }
 
     pub fn node_dir(&self) -> PathBuf {
@@ -182,13 +187,13 @@ impl Paths {
     }
 
     pub fn node_bin(&self) -> PathBuf {
-        self.node_dir().join("bin/node")
+        self.node_dir().join(if cfg!(windows) { "node.exe" } else { "bin/node" })
     }
 
     /// npm as shipped inside the Node tarball, invoked through its JS entry
     /// so nothing depends on PATH.
     pub fn npm_cli(&self) -> PathBuf {
-        self.node_dir().join("lib/node_modules/npm/bin/npm-cli.js")
+        self.node_dir().join(if cfg!(windows) { "node_modules/npm/bin/npm-cli.js" } else { "lib/node_modules/npm/bin/npm-cli.js" })
     }
 
     pub fn adapters(&self) -> PathBuf {
@@ -196,9 +201,16 @@ impl Paths {
     }
 
     pub fn adapter_script(&self, kind: AgentKind) -> PathBuf {
-        self.adapters()
-            .join("node_modules/.bin")
-            .join(kind.adapter_bin().expect("adapter-hosted"))
+        if cfg!(windows) {
+            let entry = match kind {
+                AgentKind::Codex => "node_modules/@agentclientprotocol/codex-acp/dist/index.js",
+                AgentKind::Gemini => "node_modules/@google/gemini-cli/bundle/gemini.js",
+                _ => panic!("adapter-hosted"),
+            };
+            self.adapters().join(entry)
+        } else {
+            self.adapters().join("node_modules/.bin").join(kind.adapter_bin().expect("adapter-hosted"))
+        }
     }
 
     /// The Codex CLI npm installs as a dependency of the Codex adapter.
@@ -206,7 +218,12 @@ impl Paths {
     /// login path spawns a bare `codex` off PATH instead, so the app has to
     /// name it. See `CODEX_PATH` in agents.rs.
     pub fn codex_cli(&self) -> PathBuf {
-        self.adapters().join("node_modules/.bin/codex")
+        if cfg!(windows) {
+            let (arch, triple) = if cfg!(target_arch = "aarch64") { ("arm64", "aarch64-pc-windows-msvc") } else { ("x64", "x86_64-pc-windows-msvc") };
+            self.adapters().join(format!("node_modules/@openai/codex-win32-{arch}/vendor/{triple}/bin/codex.exe"))
+        } else {
+            self.adapters().join("node_modules/.bin/codex")
+        }
     }
 
     pub fn stamp(&self) -> PathBuf {
@@ -225,11 +242,16 @@ impl Paths {
 pub fn user_path() -> &'static str {
     static USER_PATH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     USER_PATH.get_or_init(|| {
-        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+        #[cfg(windows)]
+        return std::env::var_os("PATH").unwrap_or_default().to_string_lossy().into_owned();
+        #[cfg(not(windows))]
+        {
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| if cfg!(target_os = "macos") { "/bin/zsh".into() } else { "/bin/sh".into() });
         merge_path(
             shell_path(&shell, std::time::Duration::from_secs(3)).as_deref(),
             std::env::var("PATH").ok().as_deref(),
         )
+        }
     })
 }
 
@@ -238,9 +260,10 @@ const PATH_MARK: &str = "__NURB_PATH__";
 /// `$PATH` as an interactive login shell sees it, or None when the shell
 /// fails or outlasts the timeout. The markers fence the value off from
 /// anything the user's rc files print.
+#[cfg(unix)]
 fn shell_path(shell: &str, timeout: std::time::Duration) -> Option<String> {
     use std::os::unix::process::CommandExt;
-    let child = Command::new(shell)
+    let child = crate::process::command(shell)
         .args([
             "-ilc",
             &format!("printf '{PATH_MARK}%s{PATH_MARK}' \"$PATH\""),
@@ -272,6 +295,7 @@ fn shell_path(shell: &str, timeout: std::time::Duration) -> Option<String> {
 
 /// The shell's PATH first, then the app's own, then the Homebrew prefixes,
 /// with repeats and empty entries dropped.
+#[cfg(unix)]
 fn merge_path(shell: Option<&str>, inherited: Option<&str>) -> String {
     let mut dirs: Vec<&str> = Vec::new();
     let fallback = "/opt/homebrew/bin:/usr/local/bin";
@@ -298,7 +322,7 @@ pub fn uv_sidecar() -> Result<PathBuf, String> {
     } else {
         dir
     };
-    let uv = dir.join("uv");
+    let uv = dir.join(if cfg!(windows) { "uv.exe" } else { "uv" });
     if uv.is_file() {
         Ok(uv)
     } else {
@@ -306,7 +330,7 @@ pub fn uv_sidecar() -> Result<PathBuf, String> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use std::time::{Duration, Instant};
 
@@ -367,5 +391,44 @@ mod tests {
             ),
             "/Users/me/.nvm/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/local/bin"
         );
+    }
+}
+
+
+/// Windows does not normally define HOME for applications opened from Explorer.
+pub fn home_dir() -> Option<PathBuf> {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .filter(|value| !value.is_empty());
+    #[cfg(windows)]
+    let home = home.or_else(|| {
+        let mut drive = std::env::var_os("HOMEDRIVE")?;
+        drive.push(std::env::var_os("HOMEPATH")?);
+        Some(drive)
+    });
+    home.map(PathBuf::from)
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn runtime_paths_use_windows_executables_and_javascript_entries() {
+        let paths = Paths::new(PathBuf::from(r"C:\nurb data"));
+        assert!(paths.venv_python().ends_with(r"env\Scripts\python.exe"));
+        assert!(paths.node_bin().ends_with(r"node\node.exe"));
+        assert!(paths.npm_cli().ends_with(r"node\node_modules\npm\bin\npm-cli.js"));
+        assert!(paths.adapter_script(AgentKind::Gemini).ends_with(r"@google\gemini-cli\bundle\gemini.js"));
+        assert!(paths.adapter_script(AgentKind::Codex).ends_with(r"@agentclientprotocol\codex-acp\dist\index.js"));
+        assert!(paths.codex_cli().ends_with(r"bin\codex.exe"));
+    }
+
+    #[test]
+    fn provisioned_path_preserves_drive_letters_and_spaces() {
+        let launcher = Launcher::Provisioned { paths: Paths::new(PathBuf::from(r"C:\nurb data")) };
+        let joined = launcher.adapter_path().unwrap();
+        let dirs: Vec<_> = std::env::split_paths(&joined).collect();
+        assert_eq!(dirs[0], PathBuf::from(r"C:\nurb data\env\Scripts"));
+        assert_eq!(dirs[1], PathBuf::from(r"C:\nurb data\node"));
     }
 }

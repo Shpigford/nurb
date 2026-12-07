@@ -31,8 +31,9 @@ fn command(launcher: &crate::env::Launcher, kind: AgentKind, prompt: String) -> 
             let mut a = args(&["exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "-c", "model_reasoning_effort=\"low\""]);
             a.push(prompt);
             match launcher.paths() {
-                // The CLI the Codex adapter installed beside itself, run by the
-                // provisioned node rather than whatever `env node` finds.
+                // Windows installs a native executable; Unix uses the npm
+                // script through the provisioned Node runtime.
+                Some(paths) if cfg!(windows) => (paths.codex_cli().to_string_lossy().into_owned(), a),
                 Some(paths) => {
                     let mut with_script = vec![paths.codex_cli().to_string_lossy().into_owned()];
                     with_script.extend(a);
@@ -101,6 +102,23 @@ pub(crate) async fn name_part(app: tauri::AppHandle, agent: String, text: String
 #[cfg(test)]
 mod tests {
     use super::title_from;
+
+    #[test]
+    fn provisioned_codex_naming_uses_the_platform_cli_without_widening_permissions() {
+        let paths = crate::env::Paths::new(std::env::temp_dir().join("nurb naming runtime"));
+        let launcher = crate::env::Launcher::Provisioned { paths: paths.clone() };
+        let (program, args) = super::command(&launcher, crate::agents::AgentKind::Codex, "a hook".into()).unwrap();
+        if cfg!(windows) {
+            assert_eq!(program, paths.codex_cli().to_string_lossy());
+            assert_eq!(args[0], "exec");
+        } else {
+            assert_eq!(program, paths.node_bin().to_string_lossy());
+            assert_eq!(args[0], paths.codex_cli().to_string_lossy());
+            assert_eq!(args[1], "exec");
+        }
+        assert!(args.windows(2).any(|pair| pair == ["-s", "read-only"]));
+        assert_eq!(args.last().unwrap(), "a hook");
+    }
 
     #[test]
     fn only_a_short_answer_is_a_title() {

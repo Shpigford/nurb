@@ -137,7 +137,7 @@ impl AgentKind {
             Self::Antigravity => &[".local/bin"],
             Self::Codex | Self::Gemini => return None,
         };
-        let home = PathBuf::from(std::env::var("HOME").ok()?);
+        let home = crate::env::home_dir()?;
         find_bin(name, &home, install_dirs, Some(crate::env::user_path().into()))
     }
 
@@ -157,6 +157,12 @@ impl AgentKind {
     /// Only the native CLIs have one; the adapter-hosted pair arrive with the
     /// app and are never absent outside a broken dev machine.
     pub fn install_command(self) -> Option<&'static str> {
+        if cfg!(windows) {
+            return match self {
+                Self::Claude => Some("irm https://claude.ai/install.ps1 | iex"),
+                _ => None,
+            };
+        }
         match self {
             Self::Claude => Some("curl -fsSL https://claude.ai/install.sh | bash"),
             Self::Cursor => Some("curl https://cursor.com/install -fsSL | bash"),
@@ -173,14 +179,15 @@ fn find_bin(
     install_dirs: &[&str],
     path: Option<std::ffi::OsString>,
 ) -> Option<PathBuf> {
-    for dir in install_dirs {
-        let default = home.join(dir).join(name);
-        if default.is_file() {
-            return Some(default);
-        }
+    let names: Vec<String> = if cfg!(windows) {
+        [".exe", ".com", ".cmd", ".bat", ""].iter().map(|suffix| format!("{name}{suffix}")).collect()
+    } else { vec![name.to_owned()] };
+    let mut dirs: Vec<PathBuf> = install_dirs.iter().map(|dir| home.join(dir)).collect();
+    if cfg!(windows) {
+        dirs.extend([home.join("AppData/Roaming/npm"), home.join("AppData/Local/Microsoft/WindowsApps")]);
     }
-    std::env::split_paths(&path?)
-        .map(|dir| dir.join(name))
+    if let Some(path) = path { dirs.extend(std::env::split_paths(&path)); }
+    dirs.into_iter().flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .find(|candidate| candidate.is_file())
 }
 
@@ -319,7 +326,7 @@ fn driver_auth_status() -> AuthCheck {
     let Some(bin) = AgentKind::Claude.native_bin() else {
         return AuthCheck::default();
     };
-    let Ok(output) = Command::new(bin)
+    let Ok(output) = crate::process::command(bin)
         .args(["auth", "status", "--json"])
         .env("PATH", crate::env::user_path())
         .output() else {
@@ -502,15 +509,16 @@ fn auth_file(dir: &str) -> PathBuf {
     } else {
         None
     };
-    home.unwrap_or_else(|| PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(dir))
+    home.unwrap_or_else(|| crate::env::home_dir().unwrap_or_default().join(dir))
         .join("auth.json")
 }
 
 const GEMINI_KEYCHAIN_SERVICE: &str = "dev.nurb.desktop.gemini-api-key";
 const GEMINI_KEYCHAIN_ACCOUNT: &str = "gemini";
 
+#[cfg(target_os = "macos")]
 pub(crate) fn gemini_api_key() -> Result<String, String> {
-    let output = Command::new("/usr/bin/security")
+    let output = crate::process::command("/usr/bin/security")
         .args([
             "find-generic-password",
             "-a",
@@ -535,12 +543,13 @@ pub(crate) fn gemini_api_key() -> Result<String, String> {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn save_gemini_api_key(key: &str) -> Result<(), String> {
     let key = security_interactive_argument(key)?;
     let command = format!(
         "add-generic-password -a \"{GEMINI_KEYCHAIN_ACCOUNT}\" -s \"{GEMINI_KEYCHAIN_SERVICE}\" -w {key} -U\n"
     );
-    let mut child = Command::new("/usr/bin/security")
+    let mut child = crate::process::command("/usr/bin/security")
         .arg("-i")
         .stdin(Stdio::piped())
         .spawn()
@@ -560,6 +569,42 @@ fn save_gemini_api_key(key: &str) -> Result<(), String> {
         .ok_or_else(|| "macOS Keychain did not save the Gemini API key".into())
 }
 
+#[cfg(windows)]
+pub(crate) fn gemini_api_key() -> Result<String, String> {
+    let bytes = crate::credentials::read(GEMINI_KEYCHAIN_SERVICE, GEMINI_KEYCHAIN_ACCOUNT)?
+        .ok_or("Gemini API key not found")?;
+    let key = String::from_utf8(bytes).map_err(|_| "the Gemini API key is not valid text")?;
+    let key = key.trim();
+    if key.is_empty() { Err("Gemini API key is empty".into()) } else { Ok(key.to_owned()) }
+}
+
+#[cfg(windows)]
+fn save_gemini_api_key(key: &str) -> Result<(), String> {
+    security_interactive_argument(key)?;
+    crate::credentials::write(GEMINI_KEYCHAIN_SERVICE, GEMINI_KEYCHAIN_ACCOUNT, key.as_bytes())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub(crate) fn gemini_api_key() -> Result<String, String> { Err("No system credential store is supported on this platform".into()) }
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn save_gemini_api_key(_key: &str) -> Result<(), String> { Err("No system credential store is supported on this platform".into()) }
+
+fn remove_gemini_api_key() -> Result<(), String> {
+    #[cfg(windows)]
+    { return crate::credentials::delete(GEMINI_KEYCHAIN_SERVICE, GEMINI_KEYCHAIN_ACCOUNT); }
+    #[cfg(target_os = "macos")]
+    {
+        let output = crate::process::command("/usr/bin/security")
+            .args(["delete-generic-password", "-a", GEMINI_KEYCHAIN_ACCOUNT, "-s", GEMINI_KEYCHAIN_SERVICE])
+            .output().map_err(|error| format!("Could not sign out of Gemini: {error}"))?;
+        return (output.status.success() || gemini_api_key().is_err()).then_some(())
+            .ok_or_else(|| "Could not sign out of Gemini. Try again.".into());
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    { Err("No system credential store is supported on this platform".into()) }
+}
+
 fn security_interactive_argument(value: &str) -> Result<String, String> {
     if value.contains(['\r', '\n']) {
         return Err("Gemini API key contains an invalid line break".into());
@@ -577,7 +622,7 @@ fn cursor_auth_status(kind: AgentKind) -> AuthCheck {
     let Some(bin) = kind.native_bin() else {
         return AuthCheck::default();
     };
-    let Ok(output) = Command::new(bin)
+    let Ok(output) = crate::process::command(bin)
         .arg("status")
         .env("PATH", crate::env::user_path())
         .output() else {
@@ -622,7 +667,7 @@ fn antigravity_auth_status() -> AuthCheck {
     let Some(bin) = AgentKind::Antigravity.native_bin() else {
         return AuthCheck::default();
     };
-    let Ok(output) = Command::new(bin)
+    let Ok(output) = crate::process::command(bin)
         .arg("models")
         .env("PATH", crate::env::user_path())
         .stdin(Stdio::null())
@@ -656,9 +701,7 @@ impl Logins {
 
     pub fn shutdown(&self) {
         for pgid in self.0.lock().unwrap().drain(..) {
-            unsafe {
-                libc::killpg(pgid, libc::SIGTERM);
-            }
+            crate::process::signal_tree(pgid, crate::process::TERM);
         }
     }
 }
@@ -715,8 +758,7 @@ pub async fn agent_login(
     }
     let (pgid_tx, pgid_rx) = std::sync::mpsc::channel::<i32>();
     let done = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-        use std::os::unix::process::CommandExt;
-        let mut command = Command::new(program);
+        let mut command = crate::process::command(program);
         if let Some(path) = adapter_path {
             command.env("PATH", path);
         }
@@ -728,7 +770,6 @@ pub async fn agent_login(
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
-            .process_group(0)
             .spawn()
             .map_err(|e| format!("could not start the sign-in: {e}"))?;
         let pgid = child.id() as i32;
@@ -752,9 +793,7 @@ pub async fn agent_login(
         Ok(joined) => joined.map_err(|e| e.to_string())?,
         Err(_) => {
             if let Ok(pgid) = pgid_rx.try_recv() {
-                unsafe {
-                    libc::killpg(pgid, libc::SIGTERM);
-                }
+                crate::process::signal_tree(pgid, crate::process::TERM);
             }
             Err("The sign-in timed out. Try again.".into())
         }
@@ -782,18 +821,11 @@ fn logout(kind: AgentKind) -> Result<(), String> {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(failed()),
             _ => Ok(()),
         },
-        AgentKind::Gemini => {
-            let output = Command::new("/usr/bin/security")
-                .args(["delete-generic-password", "-a", GEMINI_KEYCHAIN_ACCOUNT, "-s", GEMINI_KEYCHAIN_SERVICE])
-                .output()
-                .map_err(|_| failed())?;
-            // A key that is already gone is the same as one just removed.
-            (output.status.success() || gemini_api_key().is_err()).then_some(()).ok_or_else(failed)
-        }
+        AgentKind::Gemini => remove_gemini_api_key(),
         AgentKind::Claude | AgentKind::Cursor | AgentKind::Grok => {
             let bin = kind.native_bin().ok_or_else(failed)?;
             let args: &[&str] = if kind == AgentKind::Claude { &["auth", "logout"] } else { &["logout"] };
-            let output = Command::new(bin)
+            let output = crate::process::command(bin)
                 .args(args)
                 .env("PATH", crate::env::user_path())
                 .stdin(Stdio::null())
@@ -878,6 +910,7 @@ mod tests {
     /// Homebrew's cask puts claude in /opt/homebrew/bin, outside every
     /// installer spot, so it is found through the PATH the shell reports.
     #[test]
+    #[cfg(unix)]
     fn a_cli_outside_the_installer_spots_is_found_on_the_path() {
         let root = std::env::temp_dir().join(format!("nurb-brew-bin-{}", std::process::id()));
         let (home, brew) = (root.join("home"), root.join("homebrew/bin"));
@@ -889,6 +922,21 @@ mod tests {
             super::find_bin("claude", &home, &[".local/bin", ".claude/local"], Some(path.into())),
             Some(brew.join("claude"))
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn windows_cli_lookup_preserves_path_spaces_and_finds_exe_or_cmd() {
+        let root = std::env::temp_dir().join(format!("nurb cli lookup {}", uuid::Uuid::new_v4()));
+        let home = root.join("home");
+        let bin = root.join("tools with spaces");
+        std::fs::create_dir_all(&bin).unwrap();
+        let path = std::env::join_paths([root.join("empty"), bin.clone()]).unwrap();
+        for name in ["claude.cmd", "claude.exe"] {
+            std::fs::write(bin.join(name), b"").unwrap();
+            assert_eq!(super::find_bin("claude", &home, &[], Some(path.clone())), Some(bin.join(name)));
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -1035,5 +1083,21 @@ mod tests {
     fn mask_api_key_keeps_only_the_tail_and_skips_short_keys() {
         assert_eq!(super::mask_api_key("AIzaSyDummyKeyValue4x9Q"), Some("Key …4x9Q".into()));
         assert_eq!(super::mask_api_key("short"), None);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn windows_adapter_entries_match_the_pinned_packages() {
+        let lock: serde_json::Value = serde_json::from_str(include_str!("../../adapter-runtime/package-lock.json")).unwrap();
+        let paths = crate::env::Paths::new(std::env::temp_dir().join("nurb runtime"));
+        for agent in [AgentKind::Codex, AgentKind::Gemini] {
+            let (package, _) = agent.adapter().unwrap().rsplit_once('@').unwrap();
+            let folder = format!("node_modules/{package}");
+            let script = lock["packages"][&folder]["bin"][agent.adapter_bin().unwrap()].as_str().unwrap();
+            assert_eq!(paths.adapter_script(agent), paths.adapters().join(folder).join(script));
+        }
+        let codex = &lock["packages"]["node_modules/@openai/codex"];
+        assert!(codex["optionalDependencies"]["@openai/codex-win32-x64"].is_string());
+        assert!(lock["packages"]["node_modules/@openai/codex-win32-x64"]["os"].as_array().unwrap().contains(&serde_json::json!("win32")));
     }
 }

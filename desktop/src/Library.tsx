@@ -1,3 +1,4 @@
+import { isMac, shortcut } from "./platform";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -332,9 +333,7 @@ export default function Library({
       dragRegion
       start={
         <>
-          {/* The window's own buttons are painted here by macOS. */}
-          <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />
-          <HeaderDivider />
+          {isMac ? <><div className="h-full w-[92px] shrink-0" data-tauri-drag-region /><HeaderDivider /></> : null}
           <HeaderCell>
             <Lockup />
           </HeaderCell>
@@ -350,14 +349,14 @@ export default function Library({
               ref={searchRef}
               type="search"
               aria-label="Search parts"
-              title="Search parts (⌘F)"
+              title={`Search parts (${shortcut("F")})`}
               placeholder="Search parts"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="mono-label min-w-0 flex-1 bg-transparent text-ink uppercase placeholder:text-faint focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
             />
           </label>
-          <Button variant="outline" size="md" icon="folder" onClick={onImportFolder} disabled={importing} title="Import folder (⌘O)">
+          <Button variant="outline" size="md" icon="folder" onClick={onImportFolder} disabled={importing} title={`Import folder (${shortcut("O")})`}>
             {importing ? "Importing…" : "Import folder"}
           </Button>
           <Button
@@ -365,7 +364,7 @@ export default function Library({
             size="md"
             icon="plus"
             onClick={() => onNewPart(folder?.id)}
-            title="New part (⌘N)"
+            title={`New part (${shortcut("N")})`}
             className="max-w-[260px]"
           >
             <span className="min-w-0 truncate">{folder ? `New part in ${folder.name}` : "New part"}</span>
@@ -537,7 +536,7 @@ export default function Library({
             <IconButton
               icon="gear"
               label={syncProblem ? "Settings, sync needs attention" : "Settings"}
-              title={syncProblem ? "Sync needs attention (⌘,)" : "Settings (⌘,)"}
+              title={syncProblem ? `Sync needs attention (${shortcut(",")})` : `Settings (${shortcut(",")})`}
               onClick={onSettings}
             />
             {syncProblem ? (
@@ -703,7 +702,7 @@ export default function Library({
           onConfirm={() => void remove(confirm)}
           onCancel={() => setConfirm(null)}
         >
-          Its parts go with it. The folder on your Mac stays where it is.
+          Its parts go with it. The folder on your computer stays where it is.
         </ConfirmDialog>
       ) : null}
       {confirm && "part" in confirm ? (

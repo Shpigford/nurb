@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-/** A phone or tablet this Mac lets see its parts. Times are milliseconds. */
+/** A phone or tablet this computer lets see its parts. Times are milliseconds. */
 export type Phone = { id: string; name: string; pairedAt: number; lastSeen: number; connected: boolean };
 
 export type PhonesState = {

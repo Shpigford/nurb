@@ -41,6 +41,7 @@ pub async fn authenticate(
     use tauri::Manager;
     let launcher = app.state::<crate::env::Launcher>();
     let (program, args) = launcher.adapter(kind);
+    let (program, args) = crate::process::managed_args(program, args);
     let mut config = AcpAgentConfig::new(program).args(args);
     if kind == AgentKind::Gemini {
         for name in [
@@ -389,9 +390,7 @@ impl Chats {
     pub fn shutdown(&self) {
         let sessions = std::mem::take(&mut *self.sessions.lock().unwrap());
         for session in sessions.values() {
-            unsafe {
-                libc::killpg(session.pgid, libc::SIGTERM);
-            }
+            crate::process::signal_tree(session.pgid, crate::process::TERM);
         }
     }
 }
@@ -793,7 +792,7 @@ fn attachment_block(path: &std::path::Path) -> Result<ContentBlock, String> {
         let target = if path.is_dir() { path.to_path_buf() } else { readable_copy(path, &name)? };
         return Ok(ContentBlock::ResourceLink(ResourceLink::new(
             name,
-            format!("file://{}", target.display()),
+            tauri::Url::from_file_path(&target).map_err(|_| format!("cannot attach {} as a file URL", target.display()))?.to_string(),
         )));
     };
     use base64::Engine;
@@ -990,6 +989,7 @@ pub(crate) fn attached_image(
     read_attachment(path, name).map(|data| Some((mime, data)))
 }
 
+#[cfg(target_os = "macos")]
 fn converted_to_jpeg(path: &std::path::Path, name: &str) -> Result<Vec<u8>, String> {
     let dir = attachment_dir(name)?;
     let out = dir.join("converted.jpg");
@@ -1011,6 +1011,16 @@ fn converted_to_jpeg(path: &std::path::Path, name: &str) -> Result<Vec<u8>, Stri
     data
 }
 
+#[cfg(windows)]
+fn converted_to_jpeg(path: &Path, name: &str) -> Result<Vec<u8>, String> {
+    crate::images::encoded(path, name, 2576, false)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn converted_to_jpeg(_path: &Path, name: &str) -> Result<Vec<u8>, String> {
+    Err(format!("cannot read {name}: export the photo as JPEG or PNG and attach it again"))
+}
+
 /// A small picture of an attached photo, as a data URL, for the chat to show in
 /// place of its name; None for any other file. Small, because a sent turn keeps
 /// it in the transcript, and the file itself may be gone by the next visit.
@@ -1021,6 +1031,7 @@ pub async fn attachment_thumbnail(path: String) -> Result<Option<String>, String
         .map_err(|e| e.to_string())?
 }
 
+#[cfg(target_os = "macos")]
 fn thumbnail(path: &Path) -> Result<Option<String>, String> {
     // PNG and GIF are often screenshots with transparency, which JPEG fills black.
     let (format, mime, extension) = match attachment_extension(path).as_deref() {
@@ -1053,6 +1064,23 @@ fn thumbnail(path: &Path) -> Result<Option<String>, String> {
         )
     }))
 }
+
+#[cfg(windows)]
+fn thumbnail(path: &Path) -> Result<Option<String>, String> {
+    let transparent = match attachment_extension(path).as_deref() {
+        Some("png" | "gif") => true,
+        Some("jpg" | "jpeg" | "webp" | "heic" | "heif" | "tif" | "tiff" | "bmp" | "avif") => false,
+        _ => return Ok(None),
+    };
+    let name = attachment_name(path)?;
+    let mime = if transparent { "image/png" } else { "image/jpeg" };
+    use base64::Engine;
+    Ok(crate::images::encoded(path, &name, 240, transparent).ok().map(|bytes|
+        format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn thumbnail(_path: &Path) -> Result<Option<String>, String> { Ok(None) }
 
 /// The copy happens before the prompt goes out, where Stop cannot reach it, so a
 /// file too big to copy quickly is refused rather than left to look like a hang.
@@ -1609,7 +1637,7 @@ const FULL_ACCESS: &str = "agent-full-access";
 /// Full access here is still only as wide as the profile the app already
 /// spawned the adapter under.
 fn full_access_mode(kind: AgentKind, modes: Option<&SessionModeState>) -> Option<SessionModeId> {
-    if kind != AgentKind::Codex {
+    if !cfg!(target_os = "macos") || kind != AgentKind::Codex {
         return None;
     }
     modes?
@@ -2241,16 +2269,12 @@ pub(crate) fn session_to_remove(
 /// SIGTERM the adapter's process group and reap the child, escalating to
 /// SIGKILL if it lingers.
 async fn reap(pgid: i32, mut child: async_process::Child) {
-    unsafe {
-        libc::killpg(pgid, libc::SIGTERM);
-    }
+    crate::process::signal_tree(pgid, crate::process::TERM);
     if tokio::time::timeout(Duration::from_secs(5), child.status())
         .await
         .is_err()
     {
-        unsafe {
-            libc::killpg(pgid, libc::SIGKILL);
-        }
+        crate::process::signal_tree(pgid, crate::process::KILL);
         let _ = child.status().await;
     }
 }
@@ -2554,10 +2578,10 @@ mod tests {
         match attachment_block(&spaced).unwrap() {
             ContentBlock::ResourceLink(link) => {
                 assert_eq!(link.name, "My Bracket (v2).3mf");
-                let copy = link.uri.strip_prefix("file://").unwrap();
-                assert_ne!(std::path::Path::new(copy), spaced);
-                assert!(copy.starts_with(&*std::env::temp_dir().to_string_lossy()));
-                assert!(!copy.contains(' '), "{copy}");
+                let copy = tauri::Url::parse(&link.uri).unwrap().to_file_path().unwrap();
+                assert_ne!(copy, spaced);
+                assert!(copy.starts_with(std::env::temp_dir()));
+                assert!(!link.uri.contains(' '), "{}", link.uri);
                 assert_eq!(std::fs::read(copy).unwrap(), b"zip bytes");
             }
             other => panic!("expected a resource link, got {other:?}"),
@@ -2570,6 +2594,7 @@ mod tests {
             .unwrap();
         let png = scratch("tiny.png", &tiny);
         let tiff = png.with_file_name("tiny.tiff");
+        #[cfg(target_os = "macos")]
         assert!(std::process::Command::new("/usr/bin/sips")
             .args(["-s", "format", "tiff"])
             .arg(&png)
@@ -2579,6 +2604,9 @@ mod tests {
             .unwrap()
             .status
             .success());
+        #[cfg(windows)]
+        image::load_from_memory(&tiny).unwrap().save_with_format(&tiff, image::ImageFormat::Tiff).unwrap();
+        #[cfg(any(windows, target_os = "macos"))]
         match attachment_block(&tiff).unwrap() {
             ContentBlock::Image(image) => assert_eq!(image.mime_type, "image/jpeg"),
             other => panic!("expected an image block, got {other:?}"),
@@ -2601,7 +2629,7 @@ mod tests {
         let folder = spaced.parent().unwrap();
         match attachment_block(folder).unwrap() {
             ContentBlock::ResourceLink(link) => {
-                assert_eq!(link.uri, format!("file://{}", folder.display()));
+                assert_eq!(link.uri, tauri::Url::from_file_path(&folder).unwrap().to_string());
             }
             other => panic!("expected a resource link, got {other:?}"),
         }
@@ -2640,7 +2668,7 @@ mod tests {
 
         assert_eq!(
             full_access_mode(AgentKind::Codex, Some(&offered)).map(|id| id.to_string()),
-            Some("agent-full-access".to_string())
+            cfg!(target_os = "macos").then(|| "agent-full-access".to_string())
         );
         assert!(full_access_mode(AgentKind::Codex, Some(&plain)).is_none());
         assert!(full_access_mode(AgentKind::Codex, None).is_none());

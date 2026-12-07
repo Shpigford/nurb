@@ -7,8 +7,9 @@ disk, and with no way out a part can read but has nowhere to send what it read. 
 slicer needs all three, so it runs outside on the finished file: it reads geometry,
 never the part's code.
 
-macOS only, through the same Seatbelt the agents already run under. Elsewhere the
-worker runs as before.
+macOS uses Seatbelt. On other platforms the worker contains crashes and timeouts,
+but does not isolate filesystem, network or process access. `capabilities` reports
+that distinction to the desktop; a process boundary is not an OS sandbox.
 """
 
 import ctypes
@@ -28,6 +29,11 @@ SERVICES = (
 )
 
 
+def capabilities():
+    confined = sys.platform == "darwin"
+    return {"kind": "seatbelt" if confined else "process", "filesystem": confined, "network": confined, "programs": confined}
+
+
 def _quoted(path):
     return '"' + str(path).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -42,7 +48,8 @@ def use_temp(scratch):
     """Point this process's temp files inside `scratch`, before the walls go up."""
     folder = pathlib.Path(scratch) / ".tmp"
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.environ["TMPDIR"] = str(folder)
+    for name in ("TMPDIR", "TEMP", "TMP"):
+        os.environ[name] = str(folder)
     tempfile.tempdir = str(folder)
 
 

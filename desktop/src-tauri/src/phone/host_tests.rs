@@ -97,7 +97,7 @@ impl Desk for FakeDesk {
         self.posts.lock().unwrap().push((format!("export {part}"), values));
         Box::pin(async { Ok(vec![7; CHUNK + 1]) })
     }
-    fn open(&self, name: String, file: Vec<u8>, app: &'static str) -> Later<Result<(), Trouble>> {
+    fn open(&self, name: String, file: Vec<u8>, app: String) -> Later<Result<(), Trouble>> {
         self.posts.lock().unwrap().push((format!("open {name} in {app}"), json!(file.len())));
         Box::pin(async { Ok(()) })
     }
@@ -534,7 +534,7 @@ async fn a_scan_rides_with_a_message_and_reaches_the_agent_as_a_mesh_file() {
     assert_eq!(phone.get(&mut computer, "chat.send", message).await["ok"], json!({}));
     until("the agent was asked", || !agent.asked.lock().unwrap().is_empty()).await;
     let asked = agent.asked.lock().unwrap().clone();
-    assert!(asked[0].1[0].ends_with("/scan.stl"), "{:?}", asked[0].1);
+    assert!(std::path::Path::new(&asked[0].1[0]).ends_with("scan.stl"), "{:?}", asked[0].1);
     assert_eq!(std::fs::read(&asked[0].1[0]).unwrap(), scan);
 }
 

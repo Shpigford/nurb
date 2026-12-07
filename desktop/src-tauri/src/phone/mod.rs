@@ -33,7 +33,7 @@ pub fn start(app: &AppHandle, dir: &Path) {
     #[cfg(debug_assertions)]
     let vault = book::Vault::File(dir.join("phones-key.json"));
     #[cfg(not(debug_assertions))]
-    let vault = book::Vault::Keychain("dev.nurb.desktop.phones");
+    let vault = book::Vault::System("dev.nurb.desktop.phones");
     let desk = Arc::new(AppDesk { app: app.clone(), name: computer_name() });
     let phones = Phones::new(desk, vault, dir);
     app.manage(phones.clone());
@@ -42,21 +42,26 @@ pub fn start(app: &AppHandle, dir: &Path) {
     tauri::async_runtime::spawn(relay::run(phones, url.trim_end_matches('/').to_string()));
 }
 
-/// What the person called this Mac, as the phone will show it.
+/// The computer's name, as the phone will show it.
 fn computer_name() -> String {
     // For pictures of the app, which should not show whose computer it was.
     #[cfg(debug_assertions)]
     if let Ok(name) = std::env::var("NURB_TEST_COMPUTER") {
         return name;
     }
-    std::process::Command::new("/usr/sbin/scutil")
+    #[cfg(target_os = "macos")]
+    let name = std::process::Command::new("/usr/sbin/scutil")
         .args(["--get", "ComputerName"])
         .output()
         .ok()
         .filter(|out| out.status.success())
         .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| "your computer".into())
+        .filter(|name| !name.is_empty());
+    #[cfg(windows)]
+    let name = std::env::var("COMPUTERNAME").ok().filter(|name| !name.trim().is_empty());
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let name = std::env::var("HOSTNAME").ok().filter(|name| !name.trim().is_empty());
+    name.unwrap_or_else(|| "your computer".into())
 }
 
 struct AppDesk {
@@ -124,7 +129,7 @@ impl Desk for AppDesk {
         Box::pin(async move { act(&app, "POST", path, Some(json!({ "format": "3mf", "values": values }))).await })
     }
 
-    fn open(&self, name: String, file: Vec<u8>, with: &'static str) -> Later<Result<(), Trouble>> {
+    fn open(&self, name: String, file: Vec<u8>, with: String) -> Later<Result<(), Trouble>> {
         use tauri_plugin_opener::OpenerExt;
         let app = self.app.clone();
         Box::pin(async move {
@@ -238,6 +243,34 @@ async fn ask(port: u16, method: &str, path: &str, body: Option<Value>) -> std::i
     Ok((status, body))
 }
 
+fn slicer_export(folder: &Path, path: &Path) -> Result<std::path::PathBuf, String> {
+    let folder = folder.canonicalize().map_err(|_| "Downloads is not available.".to_string())?;
+    let path = path.canonicalize().map_err(|_| "The exported file is no longer in Downloads.".to_string())?;
+    if !path.starts_with(folder) || !path.is_file()
+        || !path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("3mf")) {
+        return Err("Only an exported 3MF in Downloads can be opened in a slicer.".into());
+    }
+    Ok(path)
+}
+
+/// The desktop and phone use the same allowlist. The page sends a stable name,
+/// never an executable; the file must still be a 3MF inside Downloads.
+#[tauri::command]
+pub async fn open_in_slicer(app: AppHandle, path: String, slicer: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let folder = app.path().download_dir().map_err(|error| error.to_string())?;
+    let file = slicer_export(&folder, Path::new(&path))?;
+    let serve = serve(&app).await.ok_or("nurb is still starting on your computer.")?;
+    let (status, bytes) = tokio::time::timeout(Duration::from_secs(15), ask(serve.port, "GET", "/api/printers", None))
+        .await.map_err(|_| "The slicer lookup timed out.".to_string())?
+        .map_err(|_| "The local engine did not answer the slicer lookup.".to_string())?;
+    if status != 200 { return Err("The local engine could not find an installed slicer.".into()); }
+    let printers: Value = serde_json::from_slice(&bytes).map_err(|_| "The local engine returned an unreadable slicer list.".to_string())?;
+    let with = ops::named_slicer(&printers, &slicer).ok_or("That slicer is no longer installed. Your exported file is in Downloads.")?;
+    app.opener().open_path(file.to_string_lossy().into_owned(), Some(with))
+        .map_err(|_| "The file is in Downloads, and the slicer would not open it.".to_string())
+}
+
 fn phones(app: &AppHandle) -> Result<Arc<Phones>, String> {
     app.try_state::<Arc<Phones>>().map(|phones| phones.inner().clone()).ok_or("Phones are not available yet.".into())
 }
@@ -286,6 +319,31 @@ pub fn phones_remove(app: AppHandle, id: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_slicer_only_opens_an_existing_export_inside_downloads() {
+        let root = std::env::temp_dir().join(format!("nurb-slicer-{}", uuid::Uuid::new_v4()));
+        let downloads = root.join("Downloads");
+        std::fs::create_dir_all(&downloads).unwrap();
+        let valid = downloads.join("part ü 2.3mf");
+        let other = root.join("outside.3mf");
+        let program = downloads.join("not-a-part.exe");
+        for path in [&valid, &other, &program] { std::fs::write(path, b"test").unwrap(); }
+        assert_eq!(super::slicer_export(&downloads, &valid).unwrap(), valid.canonicalize().unwrap());
+        assert!(super::slicer_export(&downloads, &other).is_err());
+        assert!(super::slicer_export(&downloads, &program).is_err());
+        assert!(super::slicer_export(&downloads, &downloads.join("missing.3mf")).is_err());
+        let directory = downloads.join("directory.3mf");
+        std::fs::create_dir(&directory).unwrap();
+        assert!(super::slicer_export(&downloads, &directory).is_err());
+        #[cfg(unix)]
+        {
+            let linked = downloads.join("link.3mf");
+            std::os::unix::fs::symlink(&other, &linked).unwrap();
+            assert!(super::slicer_export(&downloads, &linked).is_err());
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn a_download_never_lands_on_an_earlier_one() {
         let dir = std::env::temp_dir().join(format!("nurb-download-{}", uuid::Uuid::new_v4()));

@@ -861,9 +861,8 @@ export default function PartView({
     return [...shown, { key: "label-draft", point: draft.point, node: editor }, ...measureAnchor]
   }, [partId, part?.labels, draft, labelsHidden, viewing, measurePoints, onPointAt, setChatHidden])
 
-  // The slicer this part's printer opens in, as the app name macOS opens files with.
-  // It follows the printer, so a Prusa opens in PrusaSlicer when it is here. One that
-  // came off PATH rather than out of an .app has nothing to open, so no row.
+  // Pass a stable slicer name to the desktop. Its native command resolves the
+  // installed executable, including Windows paths with spaces.
   const printerName = project?.printer?.name ?? null
   const [slicer, setSlicer] = useState<{ name: string; app: string } | null>(null)
   useEffect(() => {
@@ -872,7 +871,8 @@ export default function PartView({
     fetchPrinters(printerName)
       .then((workshop) => {
         if (!live) return
-        const app = workshop.opener?.path.match(/([^/]+)\.app(\/|$)/)?.[1]
+        const name = workshop.opener?.name
+        const app = name && ["BambuStudio", "OrcaSlicer", "PrusaSlicer"].includes(name) ? name : null
         setSlicer(workshop.opener && app ? { name: slicerName(workshop.opener.name), app } : null)
       })
       .catch(() => {})
@@ -1591,7 +1591,8 @@ function sharedLine(shared: { name: string; used_by: string[] }[]): string | und
 
 /** A key hint at the end of a menu row. */
 function Shortcut({ keys }: { keys: string }) {
-  return <kbd aria-hidden="true" className="mono-caption text-faint">{keys}</kbd>
+  const label = /Mac/i.test(navigator.platform) ? keys : keys.replace(/⌘/g, "Ctrl+")
+  return <kbd aria-hidden="true" className="mono-caption text-faint">{label}</kbd>
 }
 
 /** Whether these stage tools are shown and nothing covers them. */

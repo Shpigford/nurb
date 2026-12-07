@@ -9,6 +9,7 @@ import pathlib
 import tomllib
 
 from . import db, materialize
+from .platform_support import check_case_collisions, portable_component, relative_file
 
 
 IGNORED_DIRECTORIES = {
@@ -167,12 +168,14 @@ def checkout(conn, project_id, directory):
 
     attachments = db.attachments_of(conn, project_id)
     if attachments:
+        check_case_collisions([row["path"] for row in db.project_files_of(conn, project_id)] + [f"{REFERENCES}/{row['name']}" for row in attachments])
         (root / REFERENCES).mkdir(parents=True, exist_ok=True)
         for row in attachments:
-            name = pathlib.PurePosixPath(row["name"])
-            if name.is_absolute() or not name.parts or ".." in name.parts:
-                raise ValueError(f"not an attachment name: {row['name']!r}")
-            target = root / REFERENCES / name
+            try:
+                name = relative_file(row["name"])
+                target = materialize._project_file_path(root / REFERENCES, name.as_posix())
+            except ValueError:
+                raise ValueError(f"not an attachment name: {row['name']!r}") from None
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(row["bytes"])
 
@@ -181,17 +184,17 @@ def checkout(conn, project_id, directory):
             continue
         name = row["name"]
         if row["kind"] == "part":
-            if not db.PART_NAME.match(name):
+            if not db.PART_NAME.match(name) or not portable_component(name):
                 raise ValueError(f"not a part name: {name!r}")
             (parts / f"{name}.py").write_text(row["source"], encoding="utf-8", newline="\n")
             if row["card_md"]:
                 (parts / f"{name}.md").write_text(row["card_md"], encoding="utf-8", newline="\n")
         elif row["kind"] == "module":
-            if not name.isidentifier():
+            if not name.isidentifier() or not portable_component(name):
                 raise ValueError(f"not a part name: {name!r}")
             (root / f"{name}.py").write_text(row["source"], encoding="utf-8", newline="\n")
         elif row["kind"] == db.PARTS_MODULE_KIND:
-            if not name.isidentifier() or not name.startswith("_"):
+            if not name.isidentifier() or not name.startswith("_") or not portable_component(name):
                 raise ValueError(f"not a parts module name: {name!r}")
             (parts / f"{name}.py").write_text(row["source"], encoding="utf-8", newline="\n")
         else:

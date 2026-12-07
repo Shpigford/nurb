@@ -2,5 +2,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    if let Some(code) = nurb_lib::managed_child() {
+        std::process::exit(code);
+    }
     nurb_lib::run()
 }

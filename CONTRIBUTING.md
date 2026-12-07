@@ -71,7 +71,7 @@ The public API is `engine/src/nurb/__init__.py`: everything exported there is a 
 Prerequisites:
 
 - [uv](https://docs.astral.sh/uv/). It fetches the right Python (3.13+) on its own.
-- For the desktop app only: a Rust toolchain, Node 22+, and Xcode command line tools.
+- For the desktop app only: a Rust toolchain and Node 22+. On macOS, install Xcode command line tools. On Windows x64, install Visual Studio Build Tools with Desktop development with C++ and the Windows SDK, plus WebView2. See [the Windows build guide](desktop/WINDOWS.md).
 
 ```bash
 git clone https://github.com/Shpigford/nurb.git
@@ -109,7 +109,7 @@ The parts in `engine/examples/` are the calibration set, asserted against dimens
 
 The model benchmark (tasks, scorer, and every submitted run) lives in its own repo, [Shpigford/nurb-benchmarks](https://github.com/Shpigford/nurb-benchmarks), with its own suite and CI.
 
-CI runs the pytest suite (`.github/workflows/engine.yml`) and the package and desktop tests (`.github/workflows/ui.yml`) on every push and PR. The engine job builds every part in `engine/examples/`, which exercises the rules against the real library on a machine they were not calibrated on.
+CI runs the pytest suite (`.github/workflows/engine.yml`) and the package and desktop tests (`.github/workflows/ui.yml`) on every push and PR. The engine job builds every part in `engine/examples/`, which exercises the rules against the real library on a machine they were not calibrated on. The Windows workflow (`.github/workflows/windows.yml`) checks native locks, CAD builds and export, desktop Rust tests, isolated Credential Manager storage, and the NSIS installer on Windows x64.
 
 ## The desktop app
 
@@ -120,7 +120,7 @@ npm install
 npm run tauri dev --workspace desktop
 ```
 
-The repo root is an npm workspace holding `desktop/`, `packages/ui` (the React design package) and `packages/workbench` (the part page), so one `npm install` at the root serves both and the only lockfile is the root one. Debug builds run nurb out of the checkout and need no provisioning. Release builds provision everything on first launch into `~/Library/Application Support/dev.nurb.desktop`: a managed CPython and venv with the bundled nurb wheel, a pinned Node, and the agent ACP adapters. `desktop/README.md` has the full provisioning and signing story.
+The repo root is an npm workspace holding `desktop/`, `packages/ui` (the React design package) and `packages/workbench` (the part page), so one `npm install` at the root serves both and the only lockfile is the root one. Debug builds run nurb out of the checkout and need no provisioning. Release builds provision a managed CPython and venv with the bundled nurb wheel, a pinned Node, and the agent ACP adapters into the platform's app data directory. `desktop/README.md` has the provisioning and macOS signing story; `desktop/WINDOWS.md` covers native Windows builds.
 
 The page the server shows at `/` is the built output of `packages/workbench`: `npm run build --workspace packages/workbench` writes it into `engine/src/nurb/workbench/`, which is gitignored and carried in the wheel. So `uv build` and `desktop/scripts/release.sh` both need that build to have run first, and a server with no bundle answers `/` with the npm command to run.
 

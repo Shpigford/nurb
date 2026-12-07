@@ -8,7 +8,7 @@ nurb turns the AI you already pay for into a CAD partner for 3D printing. You de
 
 ## Get it
 
-[**Download the app**](https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg) for Apple silicon ([Intel Macs here](https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg)) , open it, and describe what you want to print. Everything is in that one window: your projects, the conversation, and the live viewer. It sets itself up the first time you open it and updates itself after that. Windows and Linux builds follow.
+[**Download the app**](https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg) for Apple silicon ([Intel Macs here](https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg)), open it, and describe what you want to print. Everything is in that one window: your projects, the conversation, and the live viewer. It sets itself up the first time you open it and updates itself after that. The Windows desktop port is a [source preview with a native build workflow](desktop/WINDOWS.md); full native validation is pending and a Windows release has not been published. Linux desktop builds are not released.
 
 Then say something like:
 
@@ -50,7 +50,7 @@ The chat inside the app runs the agent you already have: Claude Code, Codex, Gem
 
 **Every version kept.** Each save of a part is kept, grouped by the chat message that asked for it. Open **History** to look at an earlier version and restore it. Nothing saved after it is lost, and your AI can do the same when you ask it to go back.
 
-**Share a link.** **Share** makes a public link anyone can open in a browser, no account needed: the part in 3D, its size, and 3MF and STL downloads. **Open in nurb** on a shared link adds a copy to the other person's library at the settings it was shared with. To post a part somewhere else, **Turntable GIF** in the download menu saves a short loop of it turning, in its colors. Parts from other people build in a locked-down space with no internet access and no access to the rest of the Mac.
+**Share a link.** **Share** makes a public link anyone can open in a browser, no account needed: the part in 3D, its size, and 3MF and STL downloads. **Open in nurb** on a shared link adds a copy to the other person's library at the settings it was shared with. To post a part somewhere else, **Turntable GIF** in the download menu saves a short loop of it turning, in its colors. On macOS, model code builds in a locked-down space with no internet access and no access to the rest of the Mac. On Windows, model code runs with your account's access to files and the network, so build models from sources you trust.
 
 **Print problems caught before the printer.** Fifteen printability rules run against the exact solid, not an approximation: overhangs, thin walls, floating islands, warp-prone first layers, parts that tip over. Findings pin themselves to the exact faces they fired on, so a "wall too thin" warning points at the exact spot on the model.
 
@@ -94,7 +94,7 @@ nurb ships 27 printer profiles across Bambu Lab, Prusa, Voron, Creality and Anyc
 
 ## Around the app
 
-Open several parts in tabs and keep working in each while your AI works in another. Queue your next message while your AI is still on the last one. The app follows your Mac's light or dark setting, has keyboard shortcuts for the library and the part (⌘N, ⌘O, ⌘F, L, P), plays a chime when a long job finishes, and updates itself.
+Open several parts in tabs and keep working in each while your AI works in another. Queue your next message while your AI is still on the last one. The app follows your computer's light or dark setting, has keyboard shortcuts for the library and the part (⌘N, ⌘O, ⌘F on macOS; Ctrl+N, Ctrl+O, Ctrl+F on Windows; L and P on both), and plays a chime when a long job finishes. macOS builds update themselves. Windows builds are updated by running a newer installer.
 
 ## Memory between sessions
 

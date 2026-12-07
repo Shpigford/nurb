@@ -98,7 +98,7 @@ impl Drivers {
 
     pub(crate) fn remove(&self, session_id: &str) {
         if let Some(session) = self.sessions.lock().unwrap().remove(session_id) {
-            session.signal(libc::SIGTERM);
+            session.signal(crate::process::TERM);
         }
     }
 
@@ -106,7 +106,7 @@ impl Drivers {
     /// teardown may never run.
     pub fn shutdown(&self) {
         for session in std::mem::take(&mut *self.sessions.lock().unwrap()).values() {
-            session.signal(libc::SIGTERM);
+            session.signal(crate::process::TERM);
         }
     }
 }
@@ -116,9 +116,7 @@ impl Session {
         // A pgid of 0 would be the app's own group.
         let pgid = self.pgid.load(Ordering::SeqCst);
         if pgid > 0 {
-            unsafe {
-                libc::killpg(pgid, signal);
-            }
+            crate::process::signal_tree(pgid, signal);
         }
     }
 
@@ -166,7 +164,7 @@ impl Session {
     /// The session itself survives on disk and the next message resumes it.
     pub(crate) fn cancel(&self) {
         self.stopped.store(true, Ordering::SeqCst);
-        self.signal(libc::SIGINT);
+        self.signal(crate::process::INTERRUPT);
     }
 }
 
@@ -545,8 +543,12 @@ pub(crate) fn spawn(
         project,
         engine_root,
     );
-    tokio::process::Command::new(program)
-        .args(args)
+    let mut command = tokio::process::Command::new(program);
+    #[cfg(unix)]
+    command.process_group(0);
+    #[cfg(windows)]
+    command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    command.args(args)
         // An npm install of claude is a node script, and the agent runs git
         // and friends: neither is on the bare PATH a Finder launch gets.
         .env("PATH", crate::env::user_path())
@@ -554,7 +556,6 @@ pub(crate) fn spawn(
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
-        .process_group(0)
         .spawn()
         .map_err(|e| format!("could not start Claude: {e}"))
 }
@@ -563,7 +564,7 @@ pub(crate) fn spawn(
 /// error string is one the chat column knows how to explain.
 fn ready_binary() -> Result<PathBuf, String> {
     let bin = AgentKind::Claude.native_bin().ok_or("claude_missing")?;
-    let version = std::process::Command::new(&bin)
+    let version = crate::process::command(&bin)
         .arg("--version")
         .env("PATH", crate::env::user_path())
         .output()
@@ -574,7 +575,7 @@ fn ready_binary() -> Result<PathBuf, String> {
     if !is_current(&version) {
         return Err(format!("claude_outdated: {version}"));
     }
-    let signed_in = std::process::Command::new(&bin)
+    let signed_in = crate::process::command(&bin)
         .args(["auth", "status"])
         .env("PATH", crate::env::user_path())
         .output()
@@ -749,7 +750,7 @@ async fn read_stream(
                     let outcome = if is_error && looks_signed_out(&text) {
                         reported = true;
                         channel.send(ChatEvent::SessionError { message: "auth_required".into() });
-                        session.signal(libc::SIGTERM);
+                        session.signal(crate::process::TERM);
                         Err("auth_required".to_string())
                     } else if is_error && !stopped {
                         // A usage limit lands here: the turn failed, so nothing
@@ -803,7 +804,7 @@ async fn start_over(
     fresh: &impl Fn() -> Result<Child, String>,
 ) -> Result<tokio::process::ChildStdout, String> {
     let mut pipe = session.pipe.lock().await;
-    session.signal(libc::SIGTERM);
+    session.signal(crate::process::TERM);
     let _ = child.wait().await;
     let mut next = fresh()?;
     let stdin = next.stdin.take().ok_or("Claude has no input pipe")?;
@@ -913,6 +914,7 @@ mod tests {
         assert_eq!(blocks.as_array().unwrap().last().unwrap()["text"], note);
     }
     use serde_json::Value;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, AtomicI32};
@@ -1102,6 +1104,7 @@ mod tests {
     const GONE: &str = r#"{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":0,"stop_reason":null,"session_id":"sid","errors":["No conversation found with session ID: sid"]}"#;
 
     /// A driver session on a fake CLI, with the events it sends collected.
+    #[cfg(unix)]
     async fn fake_session(
         dir: &Path,
         script: &str,
@@ -1157,6 +1160,7 @@ mod tests {
     /// up. The resume fails, a fresh child takes the same id, and the prompt
     /// that was waiting is the one it answers.
     #[tokio::test]
+    #[cfg(unix)]
     async fn a_resume_of_a_lost_session_starts_fresh_and_answers_the_prompt() {
         let dir = std::env::temp_dir().join(format!("nurb-claude-gone-{}", std::process::id()));
         let script = format!(
@@ -1175,7 +1179,7 @@ mod tests {
         assert_eq!(serde_json::from_str::<Value>(&received).unwrap()["message"]["content"], "taller");
         assert_eq!(notes(&seen), vec![super::RESTORE_FAILED.to_string()]);
         assert!(!seen.lock().unwrap().iter().any(|event| event["type"] == "session_error"), "{seen:?}");
-        session.signal(libc::SIGTERM);
+        session.signal(crate::process::TERM);
         task.await.unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1184,6 +1188,7 @@ mod tests {
     /// status`, so the first sign of it is a failed turn. It has to reach the
     /// column as signed out, or the person gets the raw error and no way on.
     #[tokio::test]
+    #[cfg(unix)]
     async fn a_revoked_token_ends_the_session_as_signed_out() {
         let dir = std::env::temp_dir().join(format!("nurb-claude-revoked-{}", std::process::id()));
         let script = "#!/bin/sh\necho '{\"type\":\"result\",\"is_error\":true,\"result\":\"Failed to authenticate. API Error: 401 OAuth token revoked. Please log in again or contact your administrator.\"}'\ncat > /dev/null\n";
@@ -1207,6 +1212,7 @@ mod tests {
 
     /// A limit fails the turn. Read as done, it would send everything queued behind it.
     #[tokio::test]
+    #[cfg(unix)]
     async fn a_usage_limit_fails_the_turn_in_its_own_words() {
         let dir = std::env::temp_dir().join(format!("nurb-claude-limit-{}", std::process::id()));
         let script = "#!/bin/sh\nread line\necho '{\"type\":\"result\",\"is_error\":true,\"result\":\"You have hit your limit. It resets at 3pm.\"}'\ncat > /dev/null\n";
@@ -1214,7 +1220,7 @@ mod tests {
         let answer = session.prompt(Value::String("taller".into())).await;
         assert_eq!(answer.unwrap_err(), "You have hit your limit. It resets at 3pm.");
         assert!(notes(&seen).is_empty(), "{:?}", notes(&seen));
-        session.signal(libc::SIGTERM);
+        session.signal(crate::process::TERM);
         task.await.unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1222,6 +1228,7 @@ mod tests {
     /// The same words from a child that was not resuming are not a lost
     /// transcript, and starting over there would loop for good.
     #[tokio::test]
+    #[cfg(unix)]
     async fn only_a_resume_starts_over() {
         let dir = std::env::temp_dir().join(format!("nurb-claude-noloop-{}", std::process::id()));
         let script = format!("#!/bin/sh\necho x >> {count}; echo '{GONE}'; exit 1\n", count = dir.join("count").display());
@@ -1237,6 +1244,7 @@ mod tests {
     /// The spawn path end to end against a fake CLI: the sandbox wrapper, the
     /// stdin line, and the recorded stream back out as events.
     #[tokio::test]
+    #[cfg(unix)]
     async fn a_turn_runs_against_a_fake_cli() {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         let dir = std::env::temp_dir().join(format!("nurb-claude-{}", std::process::id()));
@@ -1254,7 +1262,6 @@ mod tests {
         .unwrap();
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let args = spawn_args("http://127.0.0.1:7373", "t", "box", None, None, false, "sid", false);

@@ -24,7 +24,8 @@ import time
 import urllib.parse
 import uuid
 
-from . import __version__, db, edit, engine_run, fit_tests, labels, materialize, mcp_server, og, plate, share, spec, sync, turntable, variants
+from . import __version__, db, edit, engine_run, fit_tests, labels, materialize, mcp_server, og, plate, sandbox, share, spec, sync, turntable, variants
+from .platform_support import take_lock
 
 STATE = "serve.json"
 LOCK = "serve.lock"
@@ -53,10 +54,10 @@ WORKBENCH = pathlib.Path(__file__).parent / "workbench"
 NO_BUNDLE = "the workbench is not built; run: npm install && npm run build --workspace packages/workbench"
 
 
-# The desktop webview's own three origins: tauri://localhost on macOS and Linux,
-# http://tauri.localhost on Windows, and the Vite dev server. Never "*": a page on
+# The desktop webview's origins: tauri://localhost on macOS and Linux, the HTTP(S)
+# tauri.localhost origin on Windows, and the Vite dev server. Never "*": a page on
 # the web must stay unable to read this.
-DESKTOP_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "http://localhost:1420"]
+DESKTOP_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost", "http://localhost:1420"]
 
 # The methods a page may send cross-origin without asking first.
 READ_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -144,15 +145,7 @@ def read_state():
 
 
 def _take_lock(home):
-    import fcntl
-
-    fd = os.open(home / LOCK, os.O_CREAT | os.O_RDWR, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        os.close(fd)
-        return None
-    return fd
+    return take_lock(home / LOCK)
 
 
 def _published_url():
@@ -1123,7 +1116,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
     from mcp.server.transport_security import TransportSecuritySettings
     from starlette import responses
     from starlette.responses import HTMLResponse, PlainTextResponse, Response
-    from starlette.routing import Mount, Route, WebSocketRoute
+    from starlette.routing import Mount, Route, WebSocketRoute, request_response
     from starlette.staticfiles import StaticFiles
     from starlette.websockets import WebSocketDisconnect
 
@@ -2473,6 +2466,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
         when its window gains or loses focus, which is when a person changes computers."""
         return JSONResponse(await anyio.to_thread.run_sync(sync.sync, conn, lock))
 
+    async def sync_push(request):
+        """Flush this computer's snapshot before an owned Windows engine is stopped."""
+        await anyio.to_thread.run_sync(sync.push, conn, lock)
+        return JSONResponse({"ok": True})
+
     async def sync_folder(request):
         """Choose the folder to sync through, or stop syncing with null."""
         sent = await body_of(request)
@@ -2689,7 +2687,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def health(request):
         # The version lets the app recognise a serve left over from an older install.
-        return JSONResponse({"ok": True, "pid": pid, "version": __version__})
+        return JSONResponse({"ok": True, "pid": pid, "version": __version__, "buildIsolation": sandbox.capabilities()})
 
     async def glb(request):
         name = request.path_params["part"]
@@ -2879,6 +2877,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/part-links", endpoint=answering(project_part_link), methods=["POST"]),
         Route("/api/sync", endpoint=answering(sync_read)),
         Route("/api/sync", endpoint=answering(sync_now), methods=["POST"]),
+        Route("/api/sync/push", endpoint=_Bearer(request_response(answering(sync_push)), token), methods=["POST"]),
         Route("/api/sync/folder", endpoint=answering(sync_folder), methods=["POST"]),
         Route("/api/printers", endpoint=answering(printers_read)),
         Route("/api/printers", endpoint=answering(printers_add), methods=["POST"]),

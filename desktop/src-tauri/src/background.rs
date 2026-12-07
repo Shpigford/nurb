@@ -1,6 +1,6 @@
 //! What keeps going with nobody at this computer. A turn keeps it from falling asleep, and
-//! while a phone is paired, closing the window only puts it away: nurb stays in the menu
-//! bar, where the phone can still reach it. With no phone, closing the window quits.
+//! while a phone is paired, closing the window only puts it away: nurb stays in the tray
+//! or menu bar, where the phone can still reach it. With no phone, closing the window quits.
 
 use std::sync::Mutex;
 
@@ -42,7 +42,10 @@ pub fn closing(window: &Window, api: &CloseRequestApi) {
     }
     api.prevent_close();
     // A full-screen window has a space of its own, which hiding it would leave black.
+    #[cfg(target_os = "macos")]
     let hidden = if window.is_fullscreen().unwrap_or(false) { app.hide() } else { window.hide() };
+    #[cfg(not(target_os = "macos"))]
+    let hidden = window.hide();
     if let Err(error) = hidden.and_then(|()| put_up(app)) {
         eprintln!("[background] {error}");
     }
@@ -52,8 +55,10 @@ pub fn show(app: &AppHandle) {
     let shown = app.clone();
     // A menu bar item may only be taken down on the main thread.
     let _ = app.run_on_main_thread(move || {
+        #[cfg(target_os = "macos")]
         let _ = shown.show();
         if let Some(window) = shown.get_webview_window("main") {
+            let _ = window.unminimize();
             let _ = window.show();
             let _ = window.set_focus();
         }
@@ -75,9 +80,13 @@ fn put_up(app: &AppHandle) -> tauri::Result<()> {
             &MenuItem::with_id(app, "tray:quit", "Quit nurb", true, None::<&str>)?,
         ],
     )?;
+    #[cfg(target_os = "macos")]
+    let icon = tauri::include_image!("icons/menu-bar.png");
+    #[cfg(not(target_os = "macos"))]
+    let icon = tauri::include_image!("icons/32x32.png");
     TrayIconBuilder::with_id(TRAY)
-        .icon(tauri::include_image!("icons/menu-bar.png"))
-        .icon_as_template(true)
+        .icon(icon)
+        .icon_as_template(cfg!(target_os = "macos"))
         .tooltip("nurb")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -114,10 +123,55 @@ impl Drop for Awake {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+struct Awake {
+    request: Option<usize>,
+    _reason: Vec<u16>,
+}
+
+#[cfg(windows)]
+impl Awake {
+    fn begin(why: &str, awake: bool) -> Self {
+        use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::System::Power::{PowerCreateRequest, PowerSetRequest, PowerRequestSystemRequired};
+        use windows_sys::Win32::System::Threading::{REASON_CONTEXT, REASON_CONTEXT_0, POWER_REQUEST_CONTEXT_SIMPLE_STRING};
+        if !awake { return Self { request: None, _reason: Vec::new() }; }
+        let mut reason: Vec<u16> = why.encode_utf16().chain(Some(0)).collect();
+        let context = REASON_CONTEXT {
+            Version: 0,
+            Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,
+            Reason: REASON_CONTEXT_0 { SimpleReasonString: reason.as_mut_ptr() },
+        };
+        let request = unsafe {
+            let request = PowerCreateRequest(&context);
+            if request.is_null() || request == INVALID_HANDLE_VALUE { None }
+            else if PowerSetRequest(request, PowerRequestSystemRequired) == 0 {
+                CloseHandle(request);
+                None
+            } else { Some(request as usize) }
+        };
+        Self { request, _reason: reason }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Awake {
+    fn drop(&mut self) {
+        use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows_sys::Win32::System::Power::{PowerClearRequest, PowerRequestSystemRequired};
+        if let Some(request) = self.request {
+            unsafe {
+                PowerClearRequest(request as HANDLE, PowerRequestSystemRequired);
+                CloseHandle(request as HANDLE);
+            }
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 struct Awake;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(windows, target_os = "macos")))]
 impl Awake {
     fn begin(_: &str, _: bool) -> Self {
         Self
