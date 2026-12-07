@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { PartCard, SegmentedControl } from "@nurb/ui"
+import ApproveBuild from "./ApproveBuild"
 import AssembleHint from "./AssembleHint"
 import type { Part } from "./api"
 import { partTree } from "./AssemblyStrip"
@@ -11,11 +12,16 @@ import { verdictOf } from "./verdict"
 // yet is counted as such, never guessed at.
 export default function FolderOverview({
   folder,
+  projectId,
+  needsApproval,
   parts,
   onOpen,
   onAsk,
 }: {
   folder: string
+  projectId?: string
+  /** Someone else's code waiting for a yes before anything builds. */
+  needsApproval?: boolean
   /** Every part in the project, the ones inside assemblies included. */
   parts: Part[]
   onOpen: (name: string) => void
@@ -69,6 +75,7 @@ export default function FolderOverview({
         </p>
       ) : (
         <>
+          {needsApproval && projectId ? <ApproveBuild projectId={projectId} what={`the parts in ${folder}`} /> : null}
           <AssembleHint folder={folder} parts={parts} onAsk={onAsk} />
           <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">
             {cards.map(({ part, parent }) => (

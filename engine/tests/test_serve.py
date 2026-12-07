@@ -293,6 +293,7 @@ def test_the_websocket_announces_builds_and_messages(home):
 
     conn = db.connect()
     project_id, _ = folder.import_folder(conn, NOTCH)
+    db.approve_project(conn, project_id)  # a serve of its own, out of conftest's reach
     part = conn.execute(
         "SELECT id, current_revision_id FROM parts WHERE project_id = ? AND name = 'shelf_basic'",
         (project_id,),

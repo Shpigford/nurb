@@ -970,6 +970,9 @@ def _project(conn, project_id, part=None):
         "name": row["name"],
         "folder": bool(row["folder"]),
         "created_at": row["created_at"],
+        # Someone else's code, waiting for the person to say it may run (Windows has no
+        # sandbox around a build).
+        "needs_approval": engine_run.needs_approval(conn, project_id),
         "printer": _printer(row["printer_toml"]),
         "printers": _printers(),
         # The print plate's settings, so a page showing the plate hears the agent change them.
@@ -1168,6 +1171,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 return await handler(request)
             except (_Refused, plate.PlateError) as refused:
                 return JSONResponse({"error": refused.said}, status_code=refused.status)
+            except engine_run.NeedsApproval as asked:
+                # Not a failure: the page shows the question this answers.
+                return JSONResponse({"error": str(asked), "needs_approval": True}, status_code=409)
 
         return route
 
@@ -1546,6 +1552,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 raise _Refused(404, "no project")
             db.rename_project(conn, project_id, name)
             return next(row for row in _projects(conn) if row["id"] == project_id)
+
+        return await acted(work)
+
+    async def project_approve(request):
+        """The person read who wrote this project's code and said to build it."""
+
+        def work(conn):
+            project_id = request.path_params["project_id"]
+            if db.get_project(conn, project_id) is None:
+                raise _Refused(404, "no project")
+            db.approve_project(conn, project_id)
+            return {"ok": True}
 
         return await acted(work)
 
@@ -2853,6 +2871,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}", endpoint=answering(project_rename), methods=["PATCH"]),
         Route("/api/projects/{project_id}", endpoint=answering(changing_shares(project_delete)), methods=["DELETE"]),
         Route("/api/projects/{project_id}/folder", endpoint=answering(project_folder), methods=["POST"]),
+        Route("/api/projects/{project_id}/approve", endpoint=answering(project_approve), methods=["POST"]),
         Route("/api/parts", endpoint=parts),
         Route("/api/parts/{part_id}/project", endpoint=answering(part_move), methods=["POST"]),
         Route("/api/parts/{part_id}", endpoint=answering(changing_shares(part_delete)), methods=["DELETE"]),
@@ -2940,8 +2959,10 @@ def next_unbuilt(conn, skip=()):
         " WHERE parts.kind = 'part' AND parts.current_revision_id IS NOT NULL"
         " AND NOT EXISTS (SELECT 1 FROM build_runs WHERE build_runs.revision_id = parts.current_revision_id)"
         f" AND parts.current_revision_id NOT IN ({','.join('?' * len(skip))})"
+        # Someone else's code waits for the person, unless a sandbox makes asking moot.
+        " AND (projects.needs_approval = 0 OR NOT ?)"
         " ORDER BY projects.created_at, parts.name LIMIT 1",
-        skip,
+        [*skip, engine_run.asks()],
     ).fetchone()
     return (row["id"], row["current_revision_id"]) if row else None
 

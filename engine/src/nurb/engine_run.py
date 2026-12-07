@@ -10,6 +10,7 @@ import hashlib
 import json
 import multiprocessing
 import pathlib
+import sqlite3
 import sys
 import threading
 import time
@@ -748,7 +749,46 @@ def _taken(lock):
         lock.release()
 
 
+class NeedsApproval(ValueError):
+    """A build of someone else's code that the person has not said yes to yet."""
+
+
+NEEDS_APPROVAL = (
+    "this part came from someone else, and building it runs their code on this computer"
+    " with your access to your files. The person has to choose Build it in the app first."
+)
+
+
+def asks():
+    """Whether someone else's code waits for the person. Only where no sandbox walls in
+    the worker: on macOS the walls are the answer, so nothing asks."""
+    return not sandbox.capabilities()["filesystem"]
+
+
+def needs_approval(conn, project_id):
+    """True while a project that arrived with someone else's code waits for the person
+    to say yes."""
+    if not asks():
+        return False
+    row = conn.execute("SELECT needs_approval FROM projects WHERE id = ?", (project_id,)).fetchone()
+    return bool(row and row[0])
+
+
+def _check_approved(request):
+    # Here because every way of running a part's code (build, export, slice, plate,
+    # picture) passes through this one call.
+    if not request.get("database_path") or not request.get("project_id"):
+        return
+    conn = sqlite3.connect(request["database_path"])
+    try:
+        if needs_approval(conn, request["project_id"]):
+            raise NeedsApproval(NEEDS_APPROVAL)
+    finally:
+        conn.close()
+
+
 def _on_worker(request, timeout):
+    _check_approved(request)
     with store_released(), _WORKER_LOCK:
         return _WORKER.run(request, timeout)
 

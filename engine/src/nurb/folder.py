@@ -51,6 +51,7 @@ def import_folder(conn, directory):
             root.name,
             printer.read_text(encoding="utf-8") if printer.is_file() else None,
             folder=True,
+            needs_approval=True,
         )
         count = _read_into(conn, project_id, root, parts_dir)
     return project_id, count

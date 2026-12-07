@@ -20,6 +20,16 @@ def pytest_collection_modifyitems(config, items):
 
 
 @pytest.fixture(autouse=True)
+def nothing_asks_before_building(monkeypatch):
+    """Off macOS an imported or shared part waits for the person before it builds, and
+    the suite imports and lands parts everywhere. test_approval.py turns the question
+    back on to test it."""
+    from nurb import engine_run
+
+    monkeypatch.setattr(engine_run, "asks", lambda: False)
+
+
+@pytest.fixture(autouse=True)
 def hermetic_global_config(monkeypatch, tmp_path_factory):
     """The developer's real ~/.config/nurb/config.toml must never leak into the
     suite: it names their printer, and every default-context assertion would
