@@ -21,7 +21,7 @@
   .hero .side { display: flex; flex-direction: column; gap: 24px; width: 400px; flex: none; padding-bottom: 4px; }
   .hero .side .lede { font-size: 19px; }
   .hero .cta { display: flex; align-items: center; gap: 16px; }
-  .hero .cta .link { font-size: 15px; color: var(--ink-soft); }
+  .hero .cta .link { font-size: 15px; color: var(--ink-soft); white-space: nowrap; }
   .hero .fine { margin-top: -12px; color: var(--on-stage-muted); }
   .hero .phone-new { font-size: 15px; font-weight: 500; color: var(--accent-ink); }
   .window {
@@ -164,7 +164,7 @@
   .download h2 { color: #fff; }
   .download p { margin-top: 16px; max-width: 480px; font-size: 18px; line-height: 28px; }
   .download .cta { display: flex; align-items: center; gap: 20px; }
-  .download .link { font-size: 15px; text-decoration-color: rgba(255, 255, 255, .6); }
+  .download .link { font-size: 15px; text-decoration-color: rgba(255, 255, 255, .6); white-space: nowrap; }
   .bring { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 40px; padding: 48px; border: 1px solid var(--line); border-radius: 10px; }
   .bring > div { display: flex; flex-direction: column; gap: 16px; }
   .bring h3 { font-size: 28px; line-height: 32px; letter-spacing: -.022em; }
@@ -368,8 +368,9 @@
         <div class="cta">
           <a class="btn" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg"><svg><use href="#i-apple"/></svg>Download for Mac</a>
           <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">Intel Mac?</a>
+      <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Windows (beta)</a>
         </div>
-        <span class="mono-cap fine">Free · Apple silicon and Intel</span>
+        <span class="mono-cap fine">Free · Mac · Windows beta</span>
         <a class="link phone-new" href="#phone">New: nurb for iPhone and iPad</a>
       </div>
     </div>
@@ -716,6 +717,7 @@
     <div class="cta">
       <a class="btn ink" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg"><svg><use href="#i-apple"/></svg>Download for Mac</a>
       <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">Intel Mac?</a>
+      <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Windows (beta)</a>
     </div>
   </div>
   <div class="bring">
