@@ -420,7 +420,7 @@ mod windows_tests {
         assert!(paths.npm_cli().ends_with(r"node\node_modules\npm\bin\npm-cli.js"));
         assert!(paths.adapter_script(AgentKind::Gemini).ends_with(r"@google\gemini-cli\bundle\gemini.js"));
         assert!(paths.adapter_script(AgentKind::Codex).ends_with(r"@agentclientprotocol\codex-acp\dist\index.js"));
-        assert!(paths.codex_cli().ends_with(r"codex\codex.exe"));
+        assert!(paths.codex_cli().ends_with(r"bin\codex.exe"));
     }
 
     #[test]
