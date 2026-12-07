@@ -68,6 +68,8 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "pitch_radius",
         "center_distance",
         "print_in_place",
+        "add_hinge",
+        "living_hinge",
         "load_mesh",
         "Mesh",
     }

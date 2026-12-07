@@ -41,6 +41,7 @@ A build error takes the same path: the traceback is trimmed to the user's own pa
 | `engine/src/nurb/crown.py` | `crown()`, a rounded bead on a rim, on request |
 | `engine/src/nurb/orient.py` | `stand()`, the diagonal print stance with its bed facet |
 | `engine/src/nurb/holes.py` | `hole()` and `counterbore()`, screw holes from the ISO tables |
+| `engine/src/nurb/hinges.py` | `add_hinge()` and `living_hinge()`, hinges between two bodies |
 | `engine/src/nurb/assembly.py` | `assembly`, `use`, `hinge`, `obstacle` |
 | `engine/src/nurb/mesh.py` | `import_stl()`, flat-faced meshes that can become a solid |
 | `engine/src/nurb/scan.py` | measuring a foreign mesh in mm, a phone scan or a download |
