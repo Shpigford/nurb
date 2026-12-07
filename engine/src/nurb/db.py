@@ -244,6 +244,10 @@ MIGRATIONS = [
     # this file has to know about it. A later migration that UPDATEs these tables
     # restamps every row it touches, which makes those rows win the next merge.
     lambda conn: _stamp_tables(conn),
+    # Set on a project that arrived with someone else's code in it, a shared link or an
+    # imported folder, until the person says to build it. Only a build worker with no
+    # sandbox around it asks (see engine_run.needs_approval).
+    lambda conn: _add_needs_approval(conn),
 ]
 
 # The tables a library is made of, parents before children so a merged row finds its
@@ -311,14 +315,7 @@ def _stamp_tables(conn):
             f" DELETE FROM deleted WHERE tbl = '{table}' AND id = NEW.{key};"
             f"{stamp}{_touch(parent, 'NEW')}{count} END"
         )
-        # Only writes to the row's own fields stamp it: a child marking its part as worked
-        # on sets touched_at alone, which must not look like an edit to the part. A later
-        # migration that adds a column recreates this trigger with it (a test checks).
-        fields = [r[1] for r in conn.execute(f"PRAGMA table_info({table})") if r[1] not in ("updated_at", "touched_at")]
-        conn.execute(
-            f"CREATE TRIGGER {table}_updated AFTER UPDATE OF {', '.join(fields)} ON {table} WHEN {local} BEGIN"
-            f"{stamp}{_touch(parent, 'NEW')}{count} END"
-        )
+        _updated_trigger(conn, table)
         # A row whose parent is already gone went with it in a cascade. The parent's
         # note covers it, and a note of its own would outlive an edit that brings the
         # parent back, taking the part's history with it.
@@ -328,6 +325,26 @@ def _stamp_tables(conn):
             f" INSERT OR REPLACE INTO deleted (tbl, id, at) VALUES ('{table}', OLD.{key}, {STAMP});"
             f"{_touch(parent, 'OLD')}{count} END"
         )
+
+def _updated_trigger(conn, table):
+    """Only writes to the row's own fields stamp it: a child marking its part as worked
+    on sets touched_at alone, which must not look like an edit to the part. A later
+    migration that adds a column recreates this trigger with it (a test checks)."""
+    key, parent = SYNCED[table]
+    stamp = f" UPDATE {table} SET updated_at = {STAMP}, touched_at = {STAMP} WHERE {key} = NEW.{key};"
+    fields = [r[1] for r in conn.execute(f"PRAGMA table_info({table})") if r[1] not in ("updated_at", "touched_at")]
+    conn.execute(f"DROP TRIGGER IF EXISTS {table}_updated")
+    conn.execute(
+        f"CREATE TRIGGER {table}_updated AFTER UPDATE OF {', '.join(fields)} ON {table}"
+        f" WHEN NOT EXISTS (SELECT 1 FROM syncing) BEGIN"
+        f"{stamp}{_touch(parent, 'NEW')} UPDATE changes SET n = n + 1; END"
+    )
+
+
+def _add_needs_approval(conn):
+    conn.execute("ALTER TABLE projects ADD COLUMN needs_approval INTEGER NOT NULL DEFAULT 0")
+    _updated_trigger(conn, "projects")
+
 
 # What a run can carry besides its geometry: it is measured from one build, so it
 # hangs off that run and dies with it rather than outliving the shape it describes.
@@ -555,13 +572,15 @@ def measurement_names(source):
 NAME_LIMIT = 100
 
 
-def create_project(conn, name, printer_toml=None, folder=False, project_id=None):
+def create_project(conn, name, printer_toml=None, folder=False, project_id=None, needs_approval=False):
     project_id = project_id or new_id()
     with transaction(conn):
         conn.execute(
             "INSERT INTO projects (id, name, printer_toml, folder, created_at) VALUES (?, ?, ?, ?, ?)",
             (project_id, name, printer_toml, int(folder), now()),
         )
+        if needs_approval:
+            conn.execute("UPDATE projects SET needs_approval = 1 WHERE id = ?", (project_id,))
     changed("project", project_id, project_id)
     return project_id
 
@@ -1223,6 +1242,13 @@ def labels_of(conn, part_id):
     return conn.execute(
         "SELECT * FROM labels WHERE part_id = ? ORDER BY created_at, name", (part_id,)
     ).fetchall()
+
+
+def approve_project(conn, project_id):
+    """The person said to build this project's code, so nothing asks again."""
+    with transaction(conn):
+        conn.execute("UPDATE projects SET needs_approval = 0 WHERE id = ?", (project_id,))
+    changed("project", project_id, project_id)
 
 
 def get_project(conn, project_id):

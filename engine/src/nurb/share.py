@@ -319,7 +319,7 @@ def land(conn, shared):
         ):
             raise ShareError("this shared part carries a measurement nurb cannot read, so it was not opened.")
     with db.transaction(conn):
-        project_id = db.create_project(conn, name)
+        project_id = db.create_project(conn, name, needs_approval=True)
         for path, content in files:
             db.add_project_file(conn, project_id, path, content)
         for module in modules:

@@ -1,0 +1,49 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import PartView from "./PartView"
+import { part, project } from "./fixtures"
+
+vi.mock("@nurb/ui", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@nurb/ui")>()
+  return { ...actual, ViewerIsland: () => <div data-testid="viewer" /> }
+})
+
+const unbuilt = { ...part("bracket", "/glb/b.glb"), id: "part-b", build: null }
+let calls: string[] = []
+
+beforeEach(() => {
+  calls = []
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} })
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    calls.push(`${init?.method ?? "GET"} ${url}`)
+    if (url === "/api/projects/p1/approve") return new Response(JSON.stringify({ ok: true }))
+    return new Response("{}", { status: 404 })
+  })
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+describe("someone else's part", () => {
+  it("asks before the first build, then approves and builds it", async () => {
+    render(<PartView project={{ ...project("p1", "Bracket", [unbuilt]), needs_approval: true }} partName="bracket" />)
+    expect(screen.getByText(/runs code someone else wrote on your computer/)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Build bracket" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Trust and build" }))
+    await waitFor(() => expect(calls).toContain("POST /api/parts/part-b/params"))
+    expect(calls.indexOf("POST /api/projects/p1/approve")).toBeLessThan(calls.indexOf("POST /api/parts/part-b/params"))
+  })
+
+  it("asks on a folder's overview too", () => {
+    const shelf = { ...project("p1", "Shelf", [unbuilt, { ...unbuilt, id: "part-c", name: "clip" }]), folder: true, needs_approval: true }
+    render(<PartView project={shelf} partName={null} onSelectPart={() => {}} />)
+    expect(screen.getByText(/Building the parts in Shelf runs code/)).toBeInTheDocument()
+  })
+
+  it("does not ask about the person's own part", () => {
+    render(<PartView project={project("p1", "Bracket", [unbuilt])} partName="bracket" />)
+    expect(screen.queryByRole("button", { name: "Trust and build" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Build bracket" })).toBeInTheDocument()
+  })
+})

@@ -583,7 +583,8 @@ def test_pre_migration_rows_lose_to_post_migration_edits(tmp_path):
     conn.close()
     raw = sqlite3.connect(tmp_path / "old.db", autocommit=True)
     raw.row_factory = sqlite3.Row
-    for i, sql in enumerate(db.MIGRATIONS[:-1], start=1):
+    stamping = next(i for i, step in enumerate(db.MIGRATIONS) if callable(step) and "_stamp_tables" in step.__code__.co_names)
+    for i, sql in enumerate(db.MIGRATIONS[:stamping], start=1):
         if callable(sql):
             sql(raw)
         else:

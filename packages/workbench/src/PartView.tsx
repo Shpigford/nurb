@@ -36,6 +36,7 @@ import {
   type SharpEdge,
   type ViewerAnchor,
 } from "@nurb/ui"
+import ApproveBuild from "./ApproveBuild"
 import DesignWait from "./DesignWait"
 import {
   absolute,
@@ -1126,6 +1127,8 @@ export default function PartView({
           <StageColumn>
             <FolderOverview
               folder={project.name}
+              projectId={project.id}
+              needsApproval={project.needs_approval}
               parts={parts}
               onOpen={(name) => onSelectPart?.(name)}
               onAsk={ask}
@@ -1218,7 +1221,9 @@ export default function PartView({
                 </p>
               </>
             ) : null}
-            {part && !build && !noDesign && !viewing ? (
+            {part && !build && !noDesign && !viewing && project?.needs_approval ? (
+              <ApproveBuild projectId={project.id} what={part.name} onApproved={() => void sendParams(part.id, {})} />
+            ) : part && !build && !noDesign && !viewing ? (
               <>
                 <Button
                   variant="accent"

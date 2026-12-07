@@ -2304,7 +2304,7 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
         lent_call = isinstance(result, Later)
         if lent_call:
             result = unlocked(result.work) if unlocked else result.work()
-    except (Refused, plate.PlateError) as exc:
+    except (Refused, plate.PlateError, engine_run.NeedsApproval) as exc:
         result = _error(str(exc))
     except Exception as exc:
         result = _error(f"{name} failed: {type(exc).__name__}: {exc}")

@@ -172,6 +172,9 @@ export interface Project {
   created_at: string
   /** False for the invisible container that holds one part and nothing else. */
   folder: boolean
+  /** True while someone else's code waits for the person to say it may run: a shared
+   * link or an imported folder, on a computer with no sandbox around the build. */
+  needs_approval?: boolean
   printer: Printer | null
   /** Every profile the project could name, whether or not it has named one. */
   printers: string[]
@@ -550,6 +553,11 @@ export function createProject(name?: string, folder = false): Promise<{ id: stri
 }
 
 /** Give the part's own container a name, and it becomes a folder others can join. */
+/** The person says this project's code may build. */
+export function approveProject(id: string): Promise<{ ok: true }> {
+  return post(projectUrl(id, "approve"), {})
+}
+
 export function promoteToFolder(id: string, name: string): Promise<ProjectSummary> {
   return post(projectUrl(id, "folder"), { name })
 }
