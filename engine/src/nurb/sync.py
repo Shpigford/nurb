@@ -276,7 +276,11 @@ def sync(conn, lock=None):
 
 
 def push(conn, lock=None):
-    """Write this computer's snapshot, unless nothing changed since the last one."""
+    """Write this computer's snapshot, unless nothing changed since the last one.
+
+    An upgrade is a change even with no new writes: the other computers read the
+    snapshot's schema version, and a stale one reads to them as an older nurb.
+    """
     guard = lock if lock is not None else contextlib.nullcontext()
     with _sync_lock:
         saved = settings()
@@ -288,7 +292,7 @@ def push(conn, lock=None):
         target = root / f"{device}{SUFFIX}"
         with guard:
             writes = conn.execute("SELECT n FROM changes").fetchone()[0]
-            if writes == saved.get("pushed") and target.exists():
+            if writes == saved.get("pushed") and saved.get("schema") == len(db.MIGRATIONS) and target.exists():
                 return
             live = conn.execute("PRAGMA database_list").fetchone()["file"]
         # Written beside the target and renamed over it, so the sync service never picks
@@ -313,7 +317,7 @@ def push(conn, lock=None):
         except BaseException:
             scratch.unlink(missing_ok=True)
             raise
-        saved["pushed"] = writes
+        saved.update(pushed=writes, schema=len(db.MIGRATIONS))
         _save(saved)
 
 
