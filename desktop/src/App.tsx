@@ -32,6 +32,7 @@ import { reconnect, useLive } from "@nurb/workbench/live";
 import { useProject } from "@nurb/workbench/useProject";
 import PartView, { conversationHidden } from "@nurb/workbench/PartView";
 import AddAgent from "./AddAgent";
+import OwnModel from "./OwnModel";
 import Chat, { AGENT_LABEL } from "./Chat";
 import type { TurnActivity } from "./turns";
 import EngineStarting from "./EngineStarting";
@@ -188,6 +189,8 @@ function App() {
   const [showAddAgent, setShowAddAgent] = useState(false);
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const geminiKeyResolver = useRef<((key: string | null) => void) | null>(null);
+  const ownModelResolver = useRef<((saved: boolean) => void) | null>(null);
+  const [showOwnModel, setShowOwnModel] = useState(false);
 
   // One pod for work the window should mention: an export the part page started,
   // a build that landed on a part nobody is looking at.
@@ -639,7 +642,22 @@ function App() {
     geminiKeyResolver.current = null;
   };
 
+  // Your own model has no sign-in: its setup dialog saves the choice itself.
+  const setUpOwnModel = () =>
+    new Promise<boolean>((resolve) => {
+      ownModelResolver.current = resolve;
+      setShowOwnModel(true);
+    });
+
+  const finishOwnModel = (saved: boolean) => {
+    setShowOwnModel(false);
+    ownModelResolver.current?.(saved);
+    ownModelResolver.current = null;
+    refreshAgents().catch(() => {});
+  };
+
   const signInAgent = async (id: string): Promise<boolean> => {
+    if (id === "own") return setUpOwnModel();
     const apiKey = id === "gemini" ? await requestGeminiKey() : null;
     if (id === "gemini" && apiKey === null) return false;
     setSigningIn(id);
@@ -1014,6 +1032,8 @@ function App() {
           refreshAgents().catch(() => {});
         }}
       />
+    ) : showOwnModel ? (
+      <OwnModel onClose={finishOwnModel} />
     ) : null;
 
   // Sheet 28: the downloaded update, offered over the rail footer. The presence
