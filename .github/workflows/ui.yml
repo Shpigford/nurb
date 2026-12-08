@@ -3,6 +3,12 @@ name: ui
 on:
   push:
     branches: [main]
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "packages/**"
+      - "desktop/**"
+      - ".github/workflows/ui.yml"
   pull_request:
     paths:
       - "package.json"
@@ -10,6 +16,10 @@ on:
       - "packages/**"
       - "desktop/**"
       - ".github/workflows/ui.yml"
+
+concurrency:
+  group: ui-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # The npm workspace: the React package and the desktop shell's TypeScript. The
 # Tauri build itself is the release script's job, not CI's.

@@ -3,24 +3,37 @@ name: engine
 on:
   push:
     branches: [main]
+    paths:
+      - "engine/**"
+      - "packages/workbench/**"
+      - ".github/workflows/engine.yml"
   pull_request:
     paths:
       - "engine/**"
       - "packages/workbench/**"
       - ".github/workflows/engine.yml"
 
+# A new push to a pull request makes the run before it worthless.
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   test:
     # Windows runs the whole suite too: it has no build sandbox, and its paths, home
     # folder and processes all differ. Gated tests say why in their skip reason.
     runs-on: ${{ matrix.os }}
-    # The suite is about 28 CPU-minutes on a runner, so it is split six ways by a hash of
-    # each test's id (tests/conftest.py). Public repos run parallel jobs for free.
+    # The suite is about 28 CPU-minutes on a runner, so it is split by a hash of each
+    # test's id (tests/conftest.py). Public repos run parallel jobs for free. Windows
+    # runs it about 1.4x slower, so it gets eight shards to Linux's six.
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-2022]
-        shard: [0, 1, 2, 3, 4, 5]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        exclude:
+          - { os: ubuntu-latest, shard: 6 }
+          - { os: ubuntu-latest, shard: 7 }
     steps:
       - uses: actions/checkout@v4
 
@@ -48,4 +61,4 @@ jobs:
         working-directory: engine
         env:
           PYTHONUTF8: "1"
-          NURB_TEST_SHARD: ${{ matrix.shard }}/6
+          NURB_TEST_SHARD: ${{ matrix.shard }}/${{ matrix.os == 'windows-2022' && 8 || 6 }}

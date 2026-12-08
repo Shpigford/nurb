@@ -64,20 +64,15 @@ jobs:
           workspaces: desktop/src-tauri
           cache-on-failure: true
       - run: npm ci
+      # Typechecks are the same on every OS, and ui.yml runs them.
       - name: Check staging and UI
         shell: pwsh
         run: |
           npm run test:build --workspace desktop
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          npm run typecheck --workspace packages/ui
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run build --workspace packages/ui
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          npm run typecheck --workspace packages/workbench
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run build --workspace packages/workbench
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          npm run typecheck --workspace desktop
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm test --workspace desktop
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

@@ -5,6 +5,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -76,7 +77,12 @@ def test_kernel_releases_the_lock_after_an_owner_crashes(tmp_path):
         process.kill()
         process.wait(timeout=10)
         process.stdout.close()
-    fd = platform_support.take_lock(path)
+    # Windows frees a dead process's byte-range locks shortly after it exits, not at once.
+    for _ in range(50):
+        fd = platform_support.take_lock(path)
+        if fd is not None:
+            break
+        time.sleep(0.1)
     assert fd is not None
     os.close(fd)
 
