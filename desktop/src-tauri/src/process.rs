@@ -8,8 +8,10 @@ use std::process::Command;
 pub const TERM: i32 = 15;
 pub const KILL: i32 = 9;
 pub const INTERRUPT: i32 = 2;
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 const CHILD_FLAG: &str = "--nurb-managed-child";
 
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn helper_executable() -> std::path::PathBuf {
     let exe = std::env::current_exe().unwrap_or_default();
     // Unit tests use libtest's entrypoint, whether Cargo puts them in deps/

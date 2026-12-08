@@ -10,8 +10,10 @@
 //! shares credentials with any terminal install either way, because every
 //! agent reads its own store (~/.claude, ~/.codex, Cursor's, ~/.grok, and Antigravity's Keychain entry).
 
+#[cfg_attr(target_os = "linux", allow(unused_imports))]
 use std::io::Write;
 use std::path::PathBuf;
+#[cfg_attr(target_os = "linux", allow(unused_imports))]
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;

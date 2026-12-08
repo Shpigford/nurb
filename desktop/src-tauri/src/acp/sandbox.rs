@@ -1,6 +1,6 @@
-//! On macOS, Seatbelt enforces the file boundary described below. Windows has
-//! no such boundary yet: its managed-child Job only owns process lifetime, and
-//! agents run with the person's own access (see policy.rs).
+//! On macOS, Seatbelt enforces the file boundary described below. Windows and
+//! Linux have no such boundary yet: agents run with the person's own access, and
+//! a Windows managed-child Job only owns process lifetime (see policy.rs).
 //! The macOS sandbox used to be approximated
 //! in policy.rs by a shell-command parser deciding which permission requests
 //! to auto-allow, and it lost by construction: bash's lexer is the spec, any
@@ -16,6 +16,8 @@
 //! temp and cache trees macOS assigns, and the state directories of the
 //! agents the app ships. If a future change wants a user-typed path or a
 //! setting here, it is the wrong change.
+// The Seatbelt profile is macOS-only; Linux builds none of it.
+#![cfg_attr(target_os = "linux", allow(dead_code))]
 
 use std::path::{Path, PathBuf};
 
