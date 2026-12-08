@@ -352,7 +352,7 @@ mod tests {
         assert_eq!(all["rows"][0]["files"], json!([{ "name": "pasted-image.jpg", "picture": "AAAA" }]));
         assert_eq!(all["rows"][1]["plan"]["sizes"][0], json!({ "name": "Cable width", "mm": 6.0, "source": "You told us", "guess": false }));
         assert_eq!(all["rows"][1]["plan"]["sizes"][1]["source"], "A guess until it is measured");
-        assert_eq!(all["rows"][3]["agent"], "Codex");
+        assert_eq!(all["rows"][3]["agent"], "ChatGPT");
         assert_eq!(all["lost"], json!(["x"]));
         assert!(!all.to_string().contains("secret"));
         assert_eq!(history(&read, 5, &[])["rows"].as_array().unwrap().len(), 1);

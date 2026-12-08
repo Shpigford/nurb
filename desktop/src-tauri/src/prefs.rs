@@ -113,7 +113,7 @@ impl PrefStore {
         let default_agent = fs::read_to_string(dir.join(DEFAULT_AGENT))
             .ok()
             .filter(|agent| crate::agents::AgentKind::parse(agent).is_ok())
-            .unwrap_or_else(|| "claude".into());
+            .unwrap_or_else(|| "codex".into());
         Self {
             file,
             agents: Mutex::new(agents),
@@ -311,14 +311,14 @@ mod tests {
     }
 
     #[test]
-    fn the_default_agent_is_claude_until_the_window_says_otherwise() {
+    fn the_default_agent_is_chatgpt_until_the_window_says_otherwise() {
         let dir = scratch("default-agent");
         let store = PrefStore::load(&dir);
-        assert_eq!(store.default_agent(), "claude");
-        store.set_default_agent("codex");
-        assert_eq!(PrefStore::load(&dir).default_agent(), "codex");
-        std::fs::write(dir.join(super::DEFAULT_AGENT), "nobody").unwrap();
+        assert_eq!(store.default_agent(), "codex");
+        store.set_default_agent("claude");
         assert_eq!(PrefStore::load(&dir).default_agent(), "claude");
+        std::fs::write(dir.join(super::DEFAULT_AGENT), "nobody").unwrap();
+        assert_eq!(PrefStore::load(&dir).default_agent(), "codex");
     }
 
     /// The two agents name the same option differently; the category is what

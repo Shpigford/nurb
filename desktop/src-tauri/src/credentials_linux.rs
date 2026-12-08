@@ -1,7 +1,7 @@
 //! Secrets on Linux: the desktop keyring through `secret-tool`, or a 0600 file
 //! when no Secret Service answers (a headless session, a desktop without one).
-//! The same calls as the Windows credential store, so the Gemini key and the
-//! phone pairing key take one path on both. Adapted from #499.
+//! The same calls as the Windows credential store, so every secret the app
+//! keeps takes one path on both. Adapted from #499.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};

@@ -25,8 +25,7 @@ use crate::env::{uv_sidecar, Launcher, Paths, NODE_VERSION};
 const PYTHON_VERSION: &str = "3.13";
 // Generous, because a slow check costs only time while a failed one throws the
 // whole chat runtime away and reinstalls it on every launch (issue #278).
-// Gemini's `--version` parses a ~100 MB bundle: 0.65 s on an M3 Max, past 2 s
-// on the Intel Mac in that issue. The first exec of a freshly written Codex
+// The first exec of a freshly written Codex
 // binary can stall for seconds while macOS assesses it (Gatekeeper/XProtect).
 // A healthy check returns as soon as the process exits; only a hung one waits.
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
@@ -1383,7 +1382,6 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
 case "$*" in
   "--version") echo "{NODE_VERSION}" ;;
   *"codex-acp --version"*) echo "@agentclientprotocol/codex-acp 2.12.1" ;;
-    *"gemini --version"*) echo "0.66.0" ;;
   *"/codex --version"*)
     [ ! -f "$0.missing-codex" ] || exit 1
     [ ! -f "$0.slow-codex" ] || sleep 3
@@ -1396,7 +1394,7 @@ esac
         )
         .unwrap();
         std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
-        for agent in ["codex-acp", "gemini", "codex"] {
+        for agent in ["codex-acp", "codex"] {
             std::fs::write(paths.adapters().join("node_modules/.bin").join(agent), b"").unwrap();
         }
 

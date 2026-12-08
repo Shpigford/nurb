@@ -42,14 +42,6 @@ fn command(launcher: &crate::env::Launcher, kind: AgentKind, prompt: String) -> 
                 None => ("codex".into(), a),
             }
         }
-        AgentKind::Gemini => {
-            // The adapter is Gemini's own CLI; drop the ACP flag the launcher adds.
-            let (program, mut a) = launcher.adapter(kind);
-            a.retain(|arg| arg != "--acp");
-            a.push("-p".into());
-            a.push(prompt);
-            (program, a)
-        }
         AgentKind::Cursor => {
             let mut a = args(&["-p", "--output-format", "text"]);
             a.push(prompt);
@@ -91,9 +83,6 @@ pub(crate) async fn name_part(app: tauri::AppHandle, agent: String, text: String
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
-    if kind == AgentKind::Gemini {
-        command.env("GEMINI_API_KEY", crate::agents::gemini_api_key().ok()?);
-    }
     let output = tokio::time::timeout(Duration::from_secs(45), command.output()).await.ok()?.ok()?;
     if !output.status.success() {
         return None;

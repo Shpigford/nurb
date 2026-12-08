@@ -1,7 +1,8 @@
 import { useState } from "react"
-import { ConfirmDialog, HardwareList, Icon, Menu, PartCard, SegmentedControl, totalHardware, type HardwareItem } from "@nurb/ui"
+import { HardwareList, Icon, Menu, PartCard, SegmentedControl, totalHardware, type HardwareItem } from "@nurb/ui"
 import ApproveBuild from "./ApproveBuild"
 import AssembleHint from "./AssembleHint"
+import DeletePartDialog from "./DeletePartDialog"
 import { deletePart, renamePart, type Part } from "./api"
 import { partTree } from "./AssemblyStrip"
 import { partCard, priced, printTime, spokenName } from "./cards"
@@ -190,15 +191,7 @@ export default function FolderOverview({
         </>
       )}
       {deleting ? (
-        <ConfirmDialog
-          title={`Delete ${spokenName(deleting)}?`}
-          confirmLabel="Delete"
-          hold
-          onConfirm={() => remove(deleting)}
-          onCancel={() => setDeleting(null)}
-        >
-          Every revision goes with it. There is no undo.
-        </ConfirmDialog>
+        <DeletePartDialog part={deleting} parts={parts} onConfirm={() => remove(deleting)} onCancel={() => setDeleting(null)} />
       ) : null}
     </div>
   )

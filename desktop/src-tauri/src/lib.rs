@@ -550,6 +550,8 @@ pub fn run() {
             phone::phones_remove,
             agents::agent_statuses,
             agents::agent_login,
+            agents::agent_install,
+            agents::agent_login_cancel,
             agents::agent_logout,
             own_model::own_model_setup,
             own_model::own_model_server_models,

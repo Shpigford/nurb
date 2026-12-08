@@ -82,22 +82,14 @@ impl Launcher {
             return (program, args.iter().map(|a| a.to_string()).collect());
         }
         let pin = kind.adapter().expect("adapter-hosted");
-        let acp_args = if kind == AgentKind::Gemini {
-            vec!["--acp".into()]
-        } else {
-            Vec::new()
-        };
         match self {
-            Self::Checkout { .. } => {
-                let mut args = vec!["-y".into(), pin.into()];
-                args.extend(acp_args);
-                (if cfg!(windows) { "npx.cmd" } else { "npx" }.into(), args)
-            }
+            Self::Checkout { .. } => (
+                if cfg!(windows) { "npx.cmd" } else { "npx" }.into(),
+                vec!["-y".into(), pin.into()],
+            ),
             Self::Provisioned { paths } => (
                 paths.node_bin().to_string_lossy().into_owned(),
-                std::iter::once(paths.adapter_script(kind).to_string_lossy().into_owned())
-                    .chain(acp_args)
-                    .collect(),
+                vec![paths.adapter_script(kind).to_string_lossy().into_owned()],
             ),
         }
     }
@@ -210,7 +202,6 @@ impl Paths {
         if cfg!(windows) {
             let entry = match kind {
                 AgentKind::Codex => "node_modules/@agentclientprotocol/codex-acp/dist/index.js",
-                AgentKind::Gemini => "node_modules/@google/gemini-cli/bundle/gemini.js",
                 _ => panic!("adapter-hosted"),
             };
             self.adapters().join(entry)
@@ -446,7 +437,6 @@ mod windows_tests {
         assert!(paths.venv_python().ends_with(r"env\Scripts\python.exe"));
         assert!(paths.node_bin().ends_with(r"node\node.exe"));
         assert!(paths.npm_cli().ends_with(r"node\node_modules\npm\bin\npm-cli.js"));
-        assert!(paths.adapter_script(AgentKind::Gemini).ends_with(r"@google\gemini-cli\bundle\gemini.js"));
         assert!(paths.adapter_script(AgentKind::Codex).ends_with(r"@agentclientprotocol\codex-acp\dist\index.js"));
         assert!(paths.codex_cli().ends_with(r"bin\codex.exe"));
     }

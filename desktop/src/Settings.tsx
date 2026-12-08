@@ -349,7 +349,7 @@ export default function Settings({
                               </div>
                               {agent.loggedIn === false ? (
                                 <LoadingButton
-                                  label={agent.id === "gemini" ? "Add key" : agent.id === "own" ? "Set up" : "Sign in"}
+                                  label={agent.id === "own" ? "Set up" : "Sign in"}
                                   pendingLabel={agent.id === "own" ? "Setting up" : "Signing in"}
                                   successLabel={agent.id === "own" ? "Ready" : "Signed in"}
                                   errorLabel="Try again"
@@ -405,7 +405,7 @@ export default function Settings({
                                   >
                                     {signingOut === agent.id
                                       ? agent.id === "own" ? "Removing" : "Signing out"
-                                      : agent.id === "gemini" || agent.id === "own"
+                                      : agent.id === "own"
                                         ? "Remove"
                                         : "Sign out"}
                                   </button>

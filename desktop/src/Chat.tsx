@@ -45,7 +45,6 @@ import {
 import { joinSpots, splitSpots, spotPlace } from "@nurb/workbench/spot";
 import {
   activity,
-  CLAUDE_SIGN_IN,
   claudeNote,
   describe,
   mentionedParts,
@@ -76,13 +75,15 @@ type ConfigRow = {
 // Mirrors AgentKind::label in src-tauri/src/agents.rs.
 export const AGENT_LABEL: Record<string, string> = {
   claude: "Claude",
-  codex: "Codex",
-  gemini: "Gemini",
+  codex: "ChatGPT",
   antigravity: "Antigravity",
   cursor: "Cursor",
   grok: "Grok",
   own: "Your own model",
 };
+
+// Ideas for an empty part, the kind of thing a printer owner makes first.
+const STARTERS = ["A hook for the shop vac hose", "A tray for my hex keys", "A clip that holds the spool end"];
 
 // The agents name these rows differently (Codex says "Reasoning effort"); the
 // menu says one thing for one idea.
@@ -410,7 +411,9 @@ function Chat({
   const label = AGENT_LABEL[agent] ?? agent;
   const named = agent === "own" ? "your model" : label;
   // Known signed out, not merely unknown: an unknown status stays quiet.
-  const signedOut = agents.find((option) => option.id === agent)?.loggedIn === false;
+  // Not installed counts too: signing in installs it first.
+  const agentStatus = agents.find((option) => option.id === agent);
+  const signedOut = agentStatus ? agentStatus.loggedIn === false : agents.length > 0 && agent !== "own";
   const isClaude = agent === "claude";
   const isOwn = agent === "own";
   // Something went wrong in this window rather than in the turn: a photo that would
@@ -420,7 +423,7 @@ function Chat({
   // stores, so an agent that needs signing in says so here, with a button. Claude's
   // own sign-in happens in a terminal, so its words are a note.
   const trouble = status?.trouble ?? null;
-  const signInNeeded = !isClaude && Boolean(trouble?.includes("auth_required"));
+  const signInNeeded = Boolean(trouble?.includes("auth_required") || trouble?.includes("claude_missing"));
   const troubleNote = !trouble || signInNeeded ? null : (isClaude && claudeNote(trouble)) || trouble;
   // New part asks once: a second message before the part is up is about the same one.
   const newPartSent = useRef(false);
@@ -1325,17 +1328,37 @@ function Chat({
               : `You're chatting with ${subject}. Describe it or ask for changes, and ${named} will model it in the viewer.`}
           </p>
         )}
+        {/* A blank box is the hardest start: an idea fills the composer, and the person adds their sizes before sending. */}
+        {!said && !busy && !restoring && !wholeProject && !signedOut && (
+          <div className="flex flex-col items-start gap-2">
+            <p className="mono-caption text-faint [letter-spacing:0.12em]">Try one</p>
+            {STARTERS.map((line) => (
+              <button
+                key={line}
+                type="button"
+                className="text-chat rounded-[6px] border border-line px-3 py-1.5 text-left text-ink-soft transition-colors hover:border-panel-edge hover:text-ink"
+                onClick={() => {
+                  const box = inputRef.current;
+                  if (!box) return;
+                  box.value = line;
+                  grow();
+                  box.focus();
+                }}
+              >
+                {line}
+              </button>
+            ))}
+          </div>
+        )}
         {/* Nothing said yet and the agent is known to be signed out: ask before the first message bounces. */}
         {!said && !busy && !restoring && !trouble && signedOut && (
           <div className="flex flex-col items-start gap-2 rounded-[6px] bg-raised p-3">
             <p className="text-chat text-muted">
-              {isClaude ? CLAUDE_SIGN_IN : isOwn ? "Choose which model to use to start." : `Sign in to ${label} to start.`}
+              {isOwn ? "Choose which model to use to start." : `Sign in to ${label} to start.`}
             </p>
-            {!isClaude && (
-              <Button variant="accent" disabled={signingIn} onClick={signIn}>
-                {isOwn ? "set up" : signingIn ? "signing in…" : "sign in"}
-              </Button>
-            )}
+            <Button variant="accent" disabled={signingIn} onClick={signIn}>
+              {isOwn ? "set up" : signingIn ? "signing in…" : "sign in"}
+            </Button>
           </div>
         )}
         {flow.map((entry, at) => (

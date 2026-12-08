@@ -3,9 +3,9 @@ import ExecutionPermissions from "./ExecutionPermissions";
 import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { brand, Button, TaskSteps } from "@nurb/ui";
+import { Button, TaskSteps } from "@nurb/ui";
 import { setupReportUrl } from "./setupReport";
-import WindowControls from "./WindowControls";
+import { AIChoices, choiceName, FirstRunPanel } from "./ConnectAI";
 
 type ProvisionEvent =
   | { kind: "stage"; stage: string }
@@ -32,7 +32,15 @@ const STAGES = [
 
 /// First-launch provisioning screen. Mounts once, starts the install, and
 /// hands the window back the moment the environment is healthy.
-export default function Setup({ onDone }: { onDone: () => void }) {
+export default function Setup({
+  onDone,
+  picker,
+}: {
+  onDone: () => void;
+  // On a first install the AI is picked while the engine downloads; its sign-in
+  // starts the moment setup finishes. Absent on a repair or an update.
+  picker?: { picked: string | null; onPick: (id: string) => void };
+}) {
   const [stage, setStage] = useState<string | null>(null);
   const [line, setLine] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -95,23 +103,25 @@ export default function Setup({ onDone }: { onDone: () => void }) {
   const current = Math.max(0, STAGES.findIndex((s) => s.id === stage));
 
   return (
-    <div
-      className="relative isolate flex h-dvh flex-col items-center justify-center overflow-hidden bg-stage"
-      data-tauri-drag-region
-    >
-      <WindowControls corner />
-      <img
-        src={brand.authPlane}
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-1/2 -z-10 h-[900px] w-[1440px] max-w-none -translate-1/2 select-none"
-      />
-      <div className="panel flex w-[440px] flex-col overflow-hidden">
-        <div className="flex h-[30px] shrink-0 items-center border-b border-line-soft px-4">
-          <span className="mono-label chrome text-muted">Setting up</span>
-        </div>
-        <div className="flex flex-col p-7">
-          <img src={brand.markSmall} alt="" aria-hidden="true" className="size-10 shrink-0" />
+    <FirstRunPanel label={picker ? "Getting ready" : "Setting up"}>
+      {picker ? (
+        <>
+          <h1 className="font-display mt-5 text-[22px] leading-7 tracking-[-0.02em] text-ink">Which AI should do the modeling?</h1>
+          <p className="mt-2 text-[14px] leading-[22px] text-ink-soft">
+            nurb uses an AI account you already have. Sign in once and it stays signed in. The CAD engine downloads while you pick.
+          </p>
+          <div className="mt-3"><ExecutionPermissions /></div>
+          <div className="mt-6">
+            <AIChoices picked={picker.picked} onPick={picker.onPick} action={(id) => (id === picker.picked ? "Picked" : "Sign in")} />
+          </div>
+          <p className="mt-3 px-0.5 text-[13px] leading-5 text-muted">
+            {picker.picked
+              ? `${choiceName(picker.picked)}'s sign-in opens as soon as the engine is ready.`
+              : "No AI account? Pick ChatGPT and choose Sign up. It's free."}
+          </p>
+        </>
+      ) : (
+        <>
           <h1 className="font-display mt-5 text-[22px] leading-7 tracking-[-0.02em] text-ink">Setting up your workshop</h1>
           <p className="mt-2 text-[14px] leading-[22px] text-ink-soft">Takes a minute the first time. Your parts stay on this computer.</p>
           <div className="mt-3"><ExecutionPermissions /></div>
@@ -122,38 +132,38 @@ export default function Setup({ onDone }: { onDone: () => void }) {
             current={current}
             failed={Boolean(error)}
           />
-          {error ? (
-            <div className="mt-5 flex flex-col">
-              <div className="flex flex-col rounded-content bg-fail-wash p-3">
-                <div className="btn-label text-fail">Setup did not finish</div>
-                <p className="mt-1.5 text-[13px] leading-5 text-ink-soft">{error}</p>
-              </div>
-              <div className="mt-5 flex items-center gap-2">
-                <Button variant="accent" size="md" className="px-[18px]" onClick={start}>
-                  Try again
-                </Button>
-                <Button variant="outline" size="md" className="px-[18px]" onClick={report}>
-                  Report this
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <div className="mt-5 flex flex-col">
-              <div className="relative h-[3px] shrink-0 overflow-hidden rounded-full bg-line-soft">
-                <div className="animate-slide absolute top-0 left-0 h-[3px] w-24 rounded-full bg-accent" />
-              </div>
-              <p className="mt-3 font-mono text-[10.5px] leading-[14px] font-medium tracking-[0.04em] text-muted">
-                {`${STAGE_COPY[stage ?? ""] ?? "Checking what's installed"}…`}
-              </p>
-              {/* The installer's own output, under the sentence rather than in
-                  place of it, so the hobbyist words are always the ones on top. */}
-              {line ? (
-                <p className="mt-1 truncate font-mono text-[10.5px] leading-[14px] text-faint">{line}</p>
-              ) : null}
-            </div>
-          )}
+        </>
+      )}
+      {error ? (
+        <div className="mt-5 flex flex-col">
+          <div className="flex flex-col rounded-content bg-fail-wash p-3">
+            <div className="btn-label text-fail">Setup did not finish</div>
+            <p className="mt-1.5 text-[13px] leading-5 text-ink-soft">{error}</p>
+          </div>
+          <div className="mt-5 flex items-center gap-2">
+            <Button variant="accent" size="md" className="px-[18px]" onClick={start}>
+              Try again
+            </Button>
+            <Button variant="outline" size="md" className="px-[18px]" onClick={report}>
+              Report this
+            </Button>
+          </div>
         </div>
-      </div>
-    </div>
+      ) : (
+        <div className="mt-5 flex flex-col">
+          <div className="relative h-[3px] shrink-0 overflow-hidden rounded-full bg-line-soft">
+            <div className="animate-slide absolute top-0 left-0 h-[3px] w-24 rounded-full bg-accent" />
+          </div>
+          <p className="mt-3 font-mono text-[10.5px] leading-[14px] font-medium tracking-[0.04em] text-muted">
+            {`${STAGE_COPY[stage ?? ""] ?? "Checking what's installed"}…`}
+          </p>
+          {/* The installer's own output, under the sentence rather than in
+              place of it, so the hobbyist words are always the ones on top. */}
+          {line ? (
+            <p className="mt-1 truncate font-mono text-[10.5px] leading-[14px] text-faint">{line}</p>
+          ) : null}
+        </div>
+      )}
+    </FirstRunPanel>
   );
 }

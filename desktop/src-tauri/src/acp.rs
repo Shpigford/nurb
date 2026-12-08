@@ -36,29 +36,14 @@ pub async fn authenticate(
     app: tauri::AppHandle,
     kind: AgentKind,
     method: &str,
-    api_key: Option<&str>,
 ) -> Result<(), String> {
     use tauri::Manager;
     let launcher = app.state::<crate::env::Launcher>();
     let (program, args) = launcher.adapter(kind);
     let (program, args) = crate::process::managed_args(program, args);
     let mut config = AcpAgentConfig::new(program).args(args);
-    if kind == AgentKind::Gemini {
-        for name in [
-            "BROWSER",
-            "CI",
-            "DEBIAN_FRONTEND",
-            "NO_BROWSER",
-            "SSH_CONNECTION",
-        ] {
-            config = config.env(name, "");
-        }
-    }
     if let Some(path) = launcher.adapter_path() {
         config = config.env("PATH", path);
-    }
-    if let Some(key) = api_key {
-        config = config.env("GEMINI_API_KEY", key);
     }
     let agent = AcpAgent::new(config);
     let (stdin, stdout, stderr, mut child) = agent.spawn_process().map_err(|e| e.to_string())?;
@@ -97,16 +82,11 @@ pub(crate) const PROJECT_CHAT: &str = "//project";
 pub(crate) const FIRST_WORD: &str = " When the part has no design yet, planning it takes minutes and the user sees nothing until you write, so before you plan, send one short sentence saying what you are about to make.";
 
 /// How every hosted agent is spawned for a session: the provisioned PATH,
-/// Gemini's key, and your own model's isolated home and key.
+/// and your own model's isolated home and key.
 fn agent_config(launcher: &crate::env::Launcher, kind: AgentKind, program: String, args: Vec<String>) -> AcpAgentConfig {
     let mut config = AcpAgentConfig::new(program).args(args);
     if let Some(path) = launcher.adapter_path() {
         config = config.env("PATH", path);
-    }
-    if kind == AgentKind::Gemini {
-        if let Ok(key) = crate::agents::gemini_api_key() {
-            config = config.env("GEMINI_API_KEY", key);
-        }
     }
     if kind == AgentKind::Own {
         for (name, value) in crate::own_model::env(launcher) {

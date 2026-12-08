@@ -152,9 +152,9 @@ test("a finished block stays on screen until its row is in the transcript", () =
 });
 
 test("each Claude Code failure says what to do about it", () => {
-  assert.match(String(claudeNote("claude_missing")), /^Install Claude Code first/);
+  assert.equal(claudeNote("claude_missing"), null);
   assert.match(String(claudeNote("claude_outdated: 2.1.100")), /you have 2\.1\.100/);
-  assert.match(String(claudeNote("auth_required")), /claude auth login/);
+  assert.equal(claudeNote("auth_required"), null);
   assert.equal(claudeNote("something else broke"), null);
 });
 

@@ -44,6 +44,7 @@ import {
   applyParams,
   buildWithParams,
   deleteLabel,
+  deletePart,
   deleteVariant,
   exportInstructions,
   exportPart,
@@ -296,13 +297,14 @@ export default function PartView({
   const [hardwareHidden, setHardwareHidden] = useHidden(HARDWARE_HIDDEN_KEY)
   const [highlight, setHighlight] = useState<number | null>(null)
   const [sharpShown, setSharpShown] = useState(false)
-  // A refused rename or label move says why for a few seconds, then gets out of the way.
+  // A refused rename, delete or label move says why for a few seconds, then gets out of the way.
   const [stageError, setStageError] = useState<string | null>(null)
   useEffect(() => {
     if (!stageError) return
     const timer = setTimeout(() => setStageError(null), 5000)
     return () => clearTimeout(timer)
   }, [stageError])
+  const stageFail = (e: unknown) => setStageError(e instanceof Error ? e.message : String(e))
   const [camera, setCamera] = useState<CameraState | null>(null)
 
   const [values, setValues] = useState<Params>({})
@@ -986,7 +988,15 @@ export default function PartView({
                     ? (name) =>
                         renamePart(part.id, name)
                           .then((renamed) => onPartRenamed?.(renamed.was, renamed.name))
-                          .catch((e) => setStageError(e instanceof Error ? e.message : String(e)))
+                          .catch(stageFail)
+                    : undefined
+                }
+                onDelete={
+                  part
+                    ? () =>
+                        deletePart(part.id)
+                          .then(() => showFolderView({ kind: "overview" }))
+                          .catch(stageFail)
                     : undefined
                 }
                 plate={plateNote}
@@ -1013,7 +1023,7 @@ export default function PartView({
                       onRename={(name) =>
                         renamePart(part.id, name)
                           .then((renamed) => onPartRenamed?.(renamed.was, renamed.name))
-                          .catch((e) => setStageError(e instanceof Error ? e.message : String(e)))
+                          .catch(stageFail)
                       }
                     />
                   ) : project && !project.folder ? (

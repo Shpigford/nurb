@@ -31,7 +31,7 @@ Debug builds run the engine from the checkout and use the installed development 
 
 The Windows runtime uses `python.exe` in the venv's `Scripts` directory, a checksum-pinned Windows Node distribution, JavaScript entry points for npm and hosted adapters, and native executables for installed CLIs. Managed engine and agent processes run in a Windows Job Object so cancelling the owning process or exiting the app can stop their descendants. The app keeps the computer awake while making a part; idle pairing does not keep it awake.
 
-Windows Credential Manager stores the phone host identity and Gemini API key under the signed-in account. These entries stay outside the library and sync folder. Other processes running as the same Windows user can access this credential store; it is not an application-specific security boundary.
+Windows Credential Manager stores the phone host identity and your own model's API key under the signed-in account. These entries stay outside the library and sync folder. Other processes running as the same Windows user can access this credential store; it is not an application-specific security boundary.
 
 Slicer discovery checks Program Files and per-user Programs installations of Bambu Studio, OrcaSlicer and PrusaSlicer. The GUI executable is used for opening exports. An installed console companion is used for command-line slicing when available. Custom portable installations can still require manual configuration.
 

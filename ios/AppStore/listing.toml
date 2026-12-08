@@ -17,7 +17,7 @@ promotional_text = "Describe the part you need, or photograph what it has to fit
 description = """
 nurb makes 3D-printable parts from a conversation. This app puts that conversation in your pocket.
 
-You need nurb on a Mac, which is a free download from nurb.app, and a plan with one of the AI tools it works with: Claude, Codex, Gemini, Cursor or Grok. Your Mac does the designing. There is a demo in the app, so you can look around before you connect anything.
+You need nurb on a Mac, which is a free download from nurb.app, and a plan with one of the AI tools it works with: Claude, Codex, Antigravity, Cursor or Grok. Your Mac does the designing. There is a demo in the app, so you can look around before you connect anything.
 
 ASK WHERE YOU ARE
 Type what you need, dictate it, or photograph the thing it has to fit. With LiDAR, scan the object in 3D and the part is shaped around it. You can put the phone away, and it tells you when the part is ready.
@@ -65,7 +65,7 @@ nurb appears in the share sheet for one to three images, and on iOS 26 and later
 [testflight]
 feedback = "hello@nurb.app"
 about = """
-nurb makes 3D-printable parts from a conversation. This app puts that conversation on your iPhone or iPad. Your Mac does the designing, so you need nurb on it, a free download from nurb.app, and a plan with Claude, Codex, Gemini, Cursor or Grok.
+nurb makes 3D-printable parts from a conversation. This app puts that conversation on your iPhone or iPad. Your Mac does the designing, so you need nurb on it, a free download from nurb.app, and a plan with Claude, Codex, Antigravity, Cursor or Grok.
 
 On the Mac, open Settings, Phones, choose Connect a phone, and scan the code here. If there is no Phones in Settings, update nurb first. No Mac nearby? Choose "Try a demo".
 """
