@@ -96,7 +96,6 @@ def test_writes_one_png_per_page(project, tmp_path):
         ({"pictures": [{"part_name": "base", "view": "sideways"}]}, "no view called 'sideways'"),
         ({"pictures": [{"part_name": "base", "values": {"size": -5.0}}]}, "base at {'size': -5.0} did not build"),
         ({"heading": "WWWWWWWWWWWWWWWW", "pictures": [{"part_name": "base"}]}, "too wide for the page"),
-        ({"pictures": [{"part_name": "base", "label": "W" * 30}] * 3}, "wider than its picture"),
     ],
 )
 def test_refuses_a_page_it_cannot_draw(project, tmp_path, page, said):
@@ -105,6 +104,37 @@ def test_refuses_a_page_it_cannot_draw(project, tmp_path, page, said):
     result = mcp_server.dispatch(conn, "export_document", args, BASE)
     assert result.is_error is True and said in result.content[0].text
     assert not list(tmp_path.glob("Kit*"))
+
+
+def test_a_label_wider_than_its_picture_is_fitted_rather_than_refused(project, tmp_path):
+    """A parts page labels each picture with a part's own name, which nobody chose to fit a page."""
+    conn, project_id = project
+    crowded = {"pictures": [{"part_name": "base", "label": "W" * 30}] * 6}
+    args = {"project_id": project_id, "title": "Kit", "pages": [crowded], "folder": str(tmp_path)}
+    result = mcp_server.dispatch(conn, "export_document", args, BASE)
+    assert result.is_error is False, result.content[0].text
+    assert (tmp_path / "Kit.pdf").exists()
+
+
+def test_labels_share_one_size_and_shrink_or_wrap_before_they_are_cut():
+    from PIL import Image, ImageDraw
+
+    from nurb import document
+
+    draw = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+    fits = lambda font, lines, width: all(draw.textlength(line, font=font) <= width for line in lines)
+
+    # The parts page of an eight-part assembly: four pictures across.
+    width = (document.PAGE[0] - 2 * document.MARGIN - 3 * document.GUTTER) // 4
+    names = ["1 x Chore board name strip", "6 x Star coin", ""]
+    font, labels = document._fit_labels(draw, names, width)
+    assert " ".join(labels[0]) == names[0] and labels[1] == [names[1]] and labels[2] == []
+    assert all(fits(font, lines, width) for lines in labels)
+
+    # Six across, with a name that has no space to break at: cut short, but still inside its picture.
+    narrow = (document.PAGE[0] - 2 * document.MARGIN - 5 * document.GUTTER) // 6
+    font, (cut,) = document._fit_labels(draw, ["W" * 30], narrow)
+    assert font.size == 20 and cut[-1].endswith("…") and fits(font, cut, narrow)
 
 
 def test_a_long_document_still_says_where_it_is_and_shows_every_page(project, tmp_path):

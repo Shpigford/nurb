@@ -113,20 +113,48 @@ def page(heading, text, pictures, footer):
     if pictures and area_bottom - area_top < 200:
         raise ValueError(f"the words on the page headed {heading!r} leave no room for its pictures; shorten them")
     columns, rows = _grid(len(pictures))
-    label_font = _bold(30)
-    label_h = 44 if any(label for _, _, label in pictures) else 0
     cell_w = (width - 2 * MARGIN - (columns - 1) * GUTTER) // columns
     cell_h = (area_bottom - area_top - (rows - 1) * GUTTER) // rows
-    for i, (glb, view, label) in enumerate(pictures):
+    font, labels = _fit_labels(draw, [label for _, _, label in pictures], cell_w)
+    step = round(font.size * 1.25)
+    label_h = 8 + max(len(lines) for lines in labels) * step if any(labels) else 0
+    for i, ((glb, view, _), lines) in enumerate(zip(pictures, labels)):
         x = left + (i % columns) * (cell_w + GUTTER)
         y = area_top + (i // columns) * (cell_h + GUTTER)
         picture = raster.frame(glb, view, cell_w, cell_h - label_h)
         canvas.paste(Image.fromarray(raster._flatten(picture)), (x, y))
-        if label and draw.textlength(label, font=label_font) > cell_w:
-            raise ValueError(f"the label {label!r} is wider than its picture; shorten it")
-        if label:
-            draw.text((x + (cell_w - draw.textlength(label, font=label_font)) / 2, y + cell_h - label_h + 4), label, font=label_font, fill=INK)
+        for n, line in enumerate(lines):
+            line_y = y + cell_h - label_h + 4 + n * step
+            draw.text((x + (cell_w - draw.textlength(line, font=font)) / 2, line_y), line, font=font, fill=INK)
     return canvas
+
+
+def _fit_labels(draw, labels, width):
+    """One font for every label on the page, and each label as the lines that fit under
+    a picture `width` wide. A label is often a part's own name, which nobody chose to fit
+    a page: so one line as large as fits, else two, and cut short only when the smallest
+    size still cannot hold it."""
+    for count, sizes in ((1, (30, 27, 24)), (2, (30, 27, 24, 22, 20))):
+        for size in sizes:
+            font = _bold(size)
+            wrapped = [_wrap(draw, label, font, width) if label else [] for label in labels]
+            if all(len(lines) <= count and all(draw.textlength(line, font=font) <= width for line in lines) for lines in wrapped):
+                return font, wrapped
+    cut = []
+    for lines in wrapped:
+        if len(lines) > 2:
+            lines = [lines[0], " ".join(lines[1:])]
+        cut.append([_cut(draw, line, font, width) for line in lines])
+    return font, cut
+
+
+def _cut(draw, text, font, width):
+    """`text`, ended with an ellipsis as early as it takes to fit `width`."""
+    if draw.textlength(text, font=font) <= width:
+        return text
+    while text and draw.textlength(text + "…", font=font) > width:
+        text = text[:-1]
+    return text.rstrip() + "…"
 
 
 def pdf(images):
