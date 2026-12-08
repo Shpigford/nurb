@@ -1,0 +1,55 @@
+name: linux
+
+# Compiles and tests the desktop app's Rust core on Linux, so a change made for
+# macOS or Windows cannot quietly break the Linux build. Nothing is bundled or
+# published here: desktop/scripts/release-linux.sh builds the .deb and AppImage.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "desktop/**"
+      - "package*.json"
+      - ".github/workflows/linux.yml"
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "package*.json"
+      - ".github/workflows/linux.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Tauri Linux prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.1"
+          enable-cache: true
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+          cache-on-failure: true
+      - run: npm ci
+      - name: Stage the locked engine and uv sidecar
+        run: npm run stage --workspace desktop
+      - name: Test the native Rust desktop core
+        working-directory: desktop/src-tauri
+        run: cargo test --locked
