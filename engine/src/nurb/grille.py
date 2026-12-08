@@ -20,23 +20,18 @@ from .registry import reject
 
 SHAPES = ("hex", "round", "slot")
 
-# Two extrusion lines and their overlap: 1.0mm on a 0.4 nozzle, the stock min_wall.
-LINES = 2.5
-
 
 def _default_wall():
-    """The thinnest web this project prints without the min_wall rule objecting: its
-    min_wall, or two and a half nozzle widths on a nozzle big enough to need more."""
+    """The thinnest web this project prints without the min_wall rule objecting, which
+    follows its nozzle."""
     from . import checks
     from .meshpart import ROOT
 
     root = ROOT.get()
     try:
-        min_wall = checks.printer(root).min_wall if root else checks.Context().min_wall
-        nozzle = float(checks.nozzle(root)) if root else 0.4
+        return checks.printer(root).min_wall if root else checks.Context().min_wall
     except Exception:  # a broken printer.toml is the check pass's to report
-        min_wall, nozzle = checks.Context().min_wall, 0.4
-    return max(min_wall, LINES * nozzle)
+        return checks.Context().min_wall
 
 
 def grille(width, height, depth, shape="hex", cell=6.0, wall=None, margin=None, outline="rect"):
@@ -46,8 +41,7 @@ def grille(width, height, depth, shape="hex", cell=6.0, wall=None, margin=None, 
     on z=0 like a Box, so make it a little thicker than the panel it goes through and
     place it with `Pos`/`Rot`. `cell` is a hex's width across its flats, a round hole's
     diameter, or a slot's width. `wall` is the web between cells and defaults to the
-    project's min_wall, or more on a nozzle wider than 0.4, so the web does not read as
-    a thin wall; a card that raises min_wall for its part is not seen here, so pass
+    project's min_wall, which follows its nozzle, so the web does not read as a thin wall; a card that raises min_wall for its part is not seen here, so pass
     that number as `wall`. `margin` is the solid kept between the outermost cells and the region's
     edge, `wall` by default. Cells that would cross it are dropped, never cut partial.
 

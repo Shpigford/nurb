@@ -93,6 +93,21 @@ def test_set_printer_keeps_what_it_was_not_sent(conn):
     assert "material" in message(call(conn, "set_printer", {"project_id": project_id, "material": "wood"}))
 
 
+def test_a_new_nozzle_builds_the_parts_again(conn):
+    from nurb import engine_run
+
+    project_id = db.create_project(conn, "nozzle project")
+    part_id = db.create_part(conn, project_id, "cube", CUBE)
+    while engine_run.take_rebuild():
+        pass
+    call(conn, "set_printer", {"project_id": project_id, "process": "Strong"})
+    assert engine_run.take_rebuild() is None  # a preset judges nothing
+    call(conn, "set_printer", {"project_id": project_id, "nozzle": "0.2"})
+    assert engine_run.take_rebuild() == part_id  # min_wall is the nozzle's now
+    call(conn, "set_printer", {"project_id": project_id, "nozzle": "0.2"})
+    assert engine_run.take_rebuild() is None
+
+
 def test_set_printer_keeps_the_rest_of_an_imported_printer_toml(conn):
     project_id = db.create_project(conn, "imported", 'profile = "prusa_mk4s"\nbed = [200.0, 200.0, 200.0]\n\n[part.lid]\nmin_wall = 1.2\n')
 

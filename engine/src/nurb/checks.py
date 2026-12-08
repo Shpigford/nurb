@@ -116,7 +116,7 @@ class Context:
     forward: tuple | None = None  # which way a wall-mounted part cantilevers, if it does
     projection_limit: float = 2.5  # reach over height, past which height is the fix
     cosmetic_chamfer: float = 1.0  # the size the polish pass uses
-    min_wall: float = 1.0  # what this printer lays down reliably; per part, per card
+    min_wall: float = 1.0  # what this printer lays down reliably: WALL_LINES nozzle widths unless set
     sliver_area: float = 1.0
     warp_area: float = 20000.0  # first-layer mm2 past which contraction peels sharp corners
     warp_radius: float = 8.0  # a plan corner rounded under this is still a peel point
@@ -1592,6 +1592,11 @@ def machine_only(block):
 NOZZLES = ("0.2", "0.25", "0.3", "0.4", "0.5", "0.6", "0.8")
 
 
+# A wall this many nozzle widths wide prints reliably: the 1.0mm a 0.4 nozzle has always
+# been held to, half that on a 0.2, and more on a 0.6 that cannot lay down 1.0 as walls.
+WALL_LINES = 2.5
+
+
 def nozzle(root):
     """The nozzle this project prints with, from printer.toml, or 0.4. It picks the
     slicer's machine preset, never a check setting."""
@@ -1649,6 +1654,8 @@ def printer(root, name=None):
     ctx = Context()
     home = _read_toml(global_file(), str(global_file()))
     block = _read_toml(pathlib.Path(root) / PRINTER_FILE, PRINTER_FILE)
+    # Not nozzle_of: a size the list lacks still prints, and the slicer is what refuses it.
+    ctx.min_wall = round(WALL_LINES * float(block.get("nozzle") or 0.4), 3)
     name = name or block.get("profile") or home.get("profile")
     if name:
         have = profiles()

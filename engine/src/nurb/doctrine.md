@@ -72,7 +72,7 @@ bounding box and still exports, so nothing downstream catches it.
 - **No hole under 2mm across.** Below that the perimeters converge and the bore prints as a smear or closes outright. A locating hole that small is a drill's job: model a 1mm dimple to centre the bit and let steel cut the diameter.
 - **Every vertical bore prints small**, by the same few tenths the fastener table's medium column already absorbs for screws, and the physics does not care that a dowel or a shaft is not a screw. Any bore gets the medium column's slack against its rod's true diameter, and when the diameter genuinely matters, printing is the wrong finisher: model half a millimetre under and drill to size, because a drill holds a tolerance no printer does.
 - **A horizontal hole's crown is a bridge.** Under the printer's span limit no rule minds it, but the crown sags into the bore and prints out of round exactly where a fit would bear. Prefer standing the hole vertical; the orientation rules usually allow it. When the axis cannot move and roundness matters, roof the bore with two 45 degree chords meeting in a point above the crown, a teardrop, which is the counterbore's idea turned sideways: every layer leans on the one before instead of spanning air.
-- **Cut a vent with `grille`, never a loop of holes.** `lid - Pos(0, 0, thickness / 2) * grille(60, 40, thickness + 2, shape="hex")` fills the region with whole cells only, hex, round or slot, drops any cell that would cross the margin instead of cutting it partial, and refuses a region too small for one cell. Its web defaults to the project's min_wall, more on a nozzle wider than 0.4, so it does not read as a thin wall; a card that raises `min_wall` for its part needs the same number passed as `wall`. Every cell lands in one cut however many there are, where a loop of subtractions takes minutes on a lid. Make the vent's size and cell parameters of the part, and keep `depth` past the panel on both sides.
+- **Cut a vent with `grille`, never a loop of holes.** `lid - Pos(0, 0, thickness / 2) * grille(60, 40, thickness + 2, shape="hex")` fills the region with whole cells only, hex, round or slot, drops any cell that would cross the margin instead of cutting it partial, and refuses a region too small for one cell. Its web defaults to the project's min_wall, so it does not read as a thin wall; a card that raises `min_wall` for its part needs the same number passed as `wall`. Every cell lands in one cut however many there are, where a loop of subtractions takes minutes on a lid. Make the vent's size and cell parameters of the part, and keep `depth` past the panel on both sides.
 
 ### Fasteners
 
@@ -369,14 +369,7 @@ Plus two machine-facing pieces:
 - The **AUTO block**, regenerated on every build. Never hand-edit it. It is a cache, not
   a source of truth, and it holds no timestamp so regenerating it on unchanged geometry
   produces no diff.
-- The **accepted baselines**, a TOML fence carrying what this part has already justified:
-  its sliver count, its real minimum wall, its printer settings. The number goes next to
-  the sentence that earns it, because a count on its own is a magic number. Machine facts
-  stay out of it: a bed size belongs to the machine, so it lives in `printer.toml` at the
-  project root, which names a shipped profile (`profile = "bambu_a1_mini"`) and can
-  override any check setting machine-wide. A printer is really a fact about the workshop,
-  not the project, so `~/.config/nurb/config.toml` takes the same schema and covers every
-  project on the machine; `printer.toml` overrides it where they disagree.
+- The **accepted baselines**, a TOML fence carrying what this part has already justified: its sliver count, its real minimum wall, its printer settings. The number goes next to the sentence that earns it, because a count on its own is a magic number. Machine facts stay out of it: a bed size belongs to the machine, so it lives in `printer.toml` at the project root, which names a shipped profile (`profile = "bambu_a1_mini"`) and can override any check setting machine-wide. A printer is really a fact about the workshop, not the project, so `~/.config/nurb/config.toml` takes the same schema and covers every project on the machine; `printer.toml` overrides it where they disagree. `min_wall` follows the project's nozzle unless one of them sets it: 2.5 nozzle widths, so 1.0mm on a 0.4, 0.5mm on a 0.2 and 1.5mm on a 0.6. A detail too fine for a 0.4 is fine on a 0.2 project, and a 0.6 project flags walls a 0.4 would have printed.
 
 ```toml
 [part]
