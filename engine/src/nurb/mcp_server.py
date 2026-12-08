@@ -719,6 +719,9 @@ def choose_printer(conn, project_id, changes):
     chosen.update({k: v or None for k, v in changes.items()})
     printer_toml = _rewrite(project["printer_toml"], chosen)
     db.set_printer(conn, project_id, printer_toml)
+    # min_wall follows the nozzle, so findings judged against the old one clear by building again.
+    if "nozzle" in changes and printer_toml != project["printer_toml"]:
+        engine_run.want_rebuild([row["id"] for row in db.parts_of(conn, project_id) if row["kind"] == "part"], project_id)
     return printer_toml
 
 

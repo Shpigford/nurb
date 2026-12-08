@@ -69,7 +69,7 @@ def test_the_default_wall_follows_the_project(tmp_path):
         ROOT.reset(token)
     centres = [(s.center().X, s.center().Y) for s in cutter.solids()]
     nearest = min(math.dist(a, b) for i, a in enumerate(centres) for b in centres[i + 1 :])
-    assert nearest == pytest.approx(6 + 2.0)  # two and a half 0.8mm lines
+    assert nearest == pytest.approx(6 + 2.0)  # the 0.8 nozzle's min_wall
 
 
 def test_every_cell_cuts_through_the_panel():

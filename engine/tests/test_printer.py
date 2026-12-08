@@ -449,3 +449,16 @@ def test_a_hand_written_multiline_list_survives_every_edit(act, expect):
     assert "# my machines" in text
     assert text.index("printers = ") < text.index("[export]")
     assert workshop.workshop_printers() == expect
+
+
+@pytest.mark.parametrize("nozzle, wall", [(None, 1.0), ("0.2", 0.5), ("0.6", 1.5), ("0.8", 2.0)])
+def test_min_wall_follows_the_nozzle(tmp_path, nozzle, wall):
+    part = project(tmp_path, f'nozzle = "{nozzle}"\n' if nozzle else "")
+    assert printer(tmp_path).min_wall == pytest.approx(wall)
+    assert from_card(part).min_wall == pytest.approx(wall)
+
+
+def test_a_written_min_wall_beats_the_nozzle(tmp_path):
+    part = project(tmp_path, 'nozzle = "0.2"\nmin_wall = 0.8\n', card="```toml\n[part]\nmin_wall = 0.3\n```\n")
+    assert printer(tmp_path).min_wall == 0.8  # the project's
+    assert from_card(part).min_wall == 0.3  # the part's
