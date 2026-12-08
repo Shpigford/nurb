@@ -99,7 +99,7 @@ fn secret_tool(args: &[&str], input: Option<&str>) -> Keyring {
                 let Ok(out) = child.wait_with_output() else { return Keyring::Unavailable };
                 let said = String::from_utf8_lossy(&out.stderr);
                 // No Secret Service on the session bus: the file stands in for it.
-                if said.contains("org.freedesktop.secrets") || said.contains("Cannot autolaunch") || said.contains("DBUS_SESSION_BUS_ADDRESS") {
+                if said.contains("org.freedesktop.secrets") || said.contains("Could not connect") || said.contains("Cannot autolaunch") || said.contains("DBUS_SESSION_BUS_ADDRESS") {
                     return Keyring::Absent;
                 }
                 return match (wrote && status.success(), said.trim().is_empty()) {
