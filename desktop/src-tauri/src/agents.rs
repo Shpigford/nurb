@@ -3,9 +3,8 @@
 //! flow.
 //!
 //! Codex runs through an npm adapter the app provisions, and that adapter
-//! bundles its agent's real CLI (codex-acp carries @openai/codex). Gemini's
-//! official CLI speaks ACP itself and is provisioned beside it, so nothing has
-//! to be on the user's PATH except node/npx. Cursor, Grok and Antigravity ship CLIs that speak ACP natively, and Claude's CLI is driven directly in stream-json (see claude.rs), so the app never installs those four: it finds the binary the
+//! bundles its agent's real CLI (codex-acp carries @openai/codex), so nothing
+//! has to be on the user's PATH except node/npx. Cursor, Grok and Antigravity ship CLIs that speak ACP natively, and Claude's CLI is driven directly in stream-json (see claude.rs), so the app never installs those four: it finds the binary the
 //! vendor's own installer put on the machine. Signing in through the app
 //! shares credentials with any terminal install either way, because every
 //! agent reads its own store (~/.claude, ~/.codex, Cursor's, ~/.grok, and Antigravity's Keychain entry).
@@ -23,11 +22,9 @@ pub enum AgentKind {
     /// The user's own Claude Code CLI, driven directly (see claude.rs).
     Claude,
     Codex,
-    Gemini,
     Cursor,
     Grok,
-    /// Google's Antigravity CLI, `agy`, which signs in with a Google account
-    /// instead of the API key Gemini needs.
+    /// Google's Antigravity CLI, `agy`, which signs in with a Google account.
     Antigravity,
     /// An open model the person picks (on this computer, through OpenRouter,
     /// or on their own server), run by opencode. Neither adapter-hosted nor
@@ -35,10 +32,9 @@ pub enum AgentKind {
     Own,
 }
 
-pub const ALL: [AgentKind; 7] = [
+pub const ALL: [AgentKind; 6] = [
     AgentKind::Claude,
     AgentKind::Codex,
-    AgentKind::Gemini,
     AgentKind::Antigravity,
     AgentKind::Cursor,
     AgentKind::Grok,
@@ -50,7 +46,6 @@ impl AgentKind {
         match id {
             "claude" => Ok(Self::Claude),
             "codex" => Ok(Self::Codex),
-            "gemini" => Ok(Self::Gemini),
             "cursor" => Ok(Self::Cursor),
             "grok" => Ok(Self::Grok),
             "antigravity" => Ok(Self::Antigravity),
@@ -63,7 +58,6 @@ impl AgentKind {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
-            Self::Gemini => "gemini",
             Self::Cursor => "cursor",
             Self::Grok => "grok",
             Self::Antigravity => "antigravity",
@@ -76,8 +70,7 @@ impl AgentKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Claude => "Claude",
-            Self::Codex => "Codex",
-            Self::Gemini => "Gemini",
+            Self::Codex => "ChatGPT",
             Self::Cursor => "Cursor",
             Self::Grok => "Grok",
             Self::Antigravity => "Antigravity",
@@ -90,7 +83,6 @@ impl AgentKind {
         match self {
             Self::Claude => "Anthropic",
             Self::Codex => "OpenAI",
-            Self::Gemini => "Google",
             Self::Cursor => "Cursor",
             Self::Grok => "xAI",
             Self::Antigravity => "Google",
@@ -103,7 +95,6 @@ impl AgentKind {
     pub fn adapter(self) -> Option<&'static str> {
         match self {
             Self::Codex => Some("@agentclientprotocol/codex-acp@2.12.1"),
-            Self::Gemini => Some("@google/gemini-cli@0.66.0"),
             Self::Claude | Self::Cursor | Self::Grok | Self::Antigravity | Self::Own => None,
         }
     }
@@ -113,7 +104,6 @@ impl AgentKind {
     pub fn adapter_bin(self) -> Option<&'static str> {
         match self {
             Self::Codex => Some("codex-acp"),
-            Self::Gemini => Some("gemini"),
             Self::Claude | Self::Cursor | Self::Grok | Self::Antigravity | Self::Own => None,
         }
     }
@@ -131,7 +121,7 @@ impl AgentKind {
             Self::Cursor => Some(("cursor-agent", &["acp"])),
             Self::Grok => Some(("grok", &["agent", "stdio"])),
             Self::Antigravity => Some(("agy", &["acp"])),
-            Self::Codex | Self::Gemini | Self::Own => None,
+            Self::Codex | Self::Own => None,
         }
     }
 
@@ -149,7 +139,7 @@ impl AgentKind {
             Self::Cursor => if cfg!(windows) { &["AppData/Local/cursor-agent"] } else { &[".local/bin"] },
             Self::Grok => &[".grok/bin"],
             Self::Antigravity => if cfg!(windows) { &["AppData/Local/agy/bin"] } else { &[".local/bin"] },
-            Self::Codex | Self::Gemini | Self::Own => return None,
+            Self::Codex | Self::Own => return None,
         };
         let home = crate::env::home_dir()?;
         find_bin(name, &home, install_dirs, Some(crate::env::user_path().into()))
@@ -159,8 +149,7 @@ impl AgentKind {
     pub fn subscription_note(self) -> &'static str {
         match self {
             Self::Claude => "works with a Claude subscription (Pro, from $20/month)",
-            Self::Codex => "works with a ChatGPT subscription (Go, from $8/month)",
-            Self::Gemini => "works with a Gemini API key from Google AI Studio",
+            Self::Codex => "works with any ChatGPT account, free or paid",
             Self::Cursor => "works with a Cursor subscription (Pro, from $20/month)",
             Self::Grok => "works with an xAI subscription (SuperGrok, from $30/month)",
             Self::Antigravity => "works with a Google account, free or with Google AI Pro for more use",
@@ -182,7 +171,7 @@ impl AgentKind {
                 Self::Cursor => Some("irm 'https://cursor.com/install?win32=true' | iex"),
                 Self::Grok => Some("irm https://x.ai/cli/install.ps1 | iex"),
                 Self::Antigravity => Some("irm https://antigravity.google/cli/install.ps1 | iex"),
-                Self::Codex | Self::Gemini | Self::Own => None,
+                Self::Codex | Self::Own => None,
             };
         }
         match self {
@@ -190,7 +179,7 @@ impl AgentKind {
             Self::Cursor => Some("curl https://cursor.com/install -fsSL | bash"),
             Self::Grok => Some("curl -fsSL https://x.ai/cli/install.sh | bash"),
             Self::Antigravity => Some("curl -fsSL https://antigravity.google/cli/install.sh | bash"),
-            Self::Codex | Self::Gemini | Self::Own => None,
+            Self::Codex | Self::Own => None,
         }
     }
 }
@@ -254,7 +243,6 @@ pub async fn agent_statuses(app: tauri::AppHandle) -> Vec<AgentStatus> {
                 match agent {
                     AgentKind::Claude => driver_auth_status(),
                     AgentKind::Codex => codex_auth_status(),
-                    AgentKind::Gemini => gemini_auth_status(),
                     AgentKind::Cursor => cursor_auth_status(agent),
                     AgentKind::Grok => grok_auth_status(),
                     AgentKind::Antigravity => antigravity_auth_status(),
@@ -460,19 +448,6 @@ fn own_model_auth_status(launcher: &crate::env::Launcher) -> AuthCheck {
     }
 }
 
-fn gemini_auth_status() -> AuthCheck {
-    match gemini_api_key() {
-        Ok(key) => AuthCheck {
-            logged_in: Some(true),
-            account: mask_api_key(&key),
-            detail: None,
-        },
-        Err(_) => AuthCheck {
-            logged_in: Some(false),
-            ..Default::default()
-        },
-    }
-}
 
 fn grok_auth_status() -> AuthCheck {
     let path = auth_file(".grok");
@@ -547,24 +522,6 @@ fn auth_file(dir: &str) -> PathBuf {
     };
     home.unwrap_or_else(|| crate::env::home_dir().unwrap_or_default().join(dir))
         .join("auth.json")
-}
-
-const GEMINI_KEYCHAIN_SERVICE: &str = "dev.nurb.desktop.gemini-api-key";
-const GEMINI_KEYCHAIN_ACCOUNT: &str = "gemini";
-
-pub(crate) fn gemini_api_key() -> Result<String, String> {
-    read_secret(GEMINI_KEYCHAIN_SERVICE, GEMINI_KEYCHAIN_ACCOUNT)?
-        .ok_or_else(|| "Gemini API key not found".into())
-}
-
-fn save_gemini_api_key(key: &str) -> Result<(), String> {
-    save_secret(GEMINI_KEYCHAIN_SERVICE, GEMINI_KEYCHAIN_ACCOUNT, key)
-        .map_err(|error| format!("could not save the Gemini API key: {error}"))
-}
-
-fn remove_gemini_api_key() -> Result<(), String> {
-    remove_secret(GEMINI_KEYCHAIN_SERVICE, GEMINI_KEYCHAIN_ACCOUNT)
-        .map_err(|_| "Could not sign out of Gemini. Try again.".into())
 }
 
 /// One secret from the system credential store (the macOS Keychain, Windows
@@ -750,7 +707,6 @@ impl Logins {
 pub async fn agent_login(
     app: tauri::AppHandle,
     agent: String,
-    api_key: Option<String>,
 ) -> Result<(), String> {
     use tauri::Manager;
     let kind = AgentKind::parse(&agent)?;
@@ -759,20 +715,11 @@ pub async fn agent_login(
     if kind == AgentKind::Own {
         return Err("Set up your model in Settings, under Agents.".into());
     }
-    if kind == AgentKind::Claude {
-        return Err("Sign in from a terminal: run claude auth login, then come back.".into());
-    }
-    if kind == AgentKind::Gemini {
-        let key = api_key
-            .filter(|key| !key.trim().is_empty())
-            .ok_or("Enter a Gemini API key from Google AI Studio.")?;
-        crate::acp::authenticate(app, kind, "gemini-api-key", Some(&key)).await?;
-        return save_gemini_api_key(&key);
-    }
+    install_if_missing(kind).await?;
     // agy has no login subcommand; its ACP `authenticate` opens Google's
     // sign-in in the browser and answers once it lands in the Keychain.
     if kind == AgentKind::Antigravity {
-        return crate::acp::authenticate(app, kind, "oauth-personal", None).await;
+        return crate::acp::authenticate(app, kind, "oauth-personal").await;
     }
     let launcher = app.state::<crate::env::Launcher>();
     let (program, mut args) = launcher.adapter(kind);
@@ -791,15 +738,20 @@ pub async fn agent_login(
     match kind {
         AgentKind::Codex => args.push("login".into()),
         // Native CLIs: drop the ACP args the launcher put on, login is its
-        // own subcommand.
+        // own subcommand. Claude's opens the browser and waits for the
+        // callback with no terminal attached.
+        AgentKind::Claude => args = vec!["auth".into(), "login".into()],
         AgentKind::Cursor | AgentKind::Grok => args = vec!["login".into()],
-        AgentKind::Gemini | AgentKind::Claude | AgentKind::Antigravity | AgentKind::Own => unreachable!(),
+        AgentKind::Antigravity | AgentKind::Own => unreachable!(),
     }
     let (pgid_tx, pgid_rx) = std::sync::mpsc::channel::<i32>();
     let done = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
         let mut command = crate::process::command(program);
         if let Some(path) = adapter_path {
             command.env("PATH", path);
+        } else if kind.native_command().is_some() {
+            // A Dock-launched app has a bare PATH; the CLI needs the user's to open the browser.
+            command.env("PATH", crate::env::user_path());
         }
         if let Some(cli) = codex_cli {
             command.env("CODEX_PATH", cli);
@@ -816,9 +768,15 @@ pub async fn agent_login(
         let handle = app.state::<Logins>();
         handle.0.lock().unwrap().push(pgid);
         let status = child.wait();
-        handle.0.lock().unwrap().retain(|p| *p != pgid);
+        let mut live = handle.0.lock().unwrap();
+        // shutdown() drains the list, so a missing pgid means the person cancelled.
+        let cancelled = !live.contains(&pgid);
+        live.retain(|p| *p != pgid);
+        drop(live);
         let status = status.map_err(|e| format!("sign-in failed: {e}"))?;
-        if status.success() {
+        if cancelled && !status.success() {
+            Err("cancelled".into())
+        } else if status.success() {
             Ok(())
         } else {
             // No terminal advice: the audience is hobbyists, and the usual
@@ -836,6 +794,50 @@ pub async fn agent_login(
             }
             Err("The sign-in timed out. Try again.".into())
         }
+    }
+}
+
+/// Stops a sign-in still waiting on the browser, so the person can start over
+/// or pick a different AI.
+#[tauri::command]
+pub fn agent_login_cancel(logins: tauri::State<Logins>) {
+    logins.shutdown();
+}
+
+/// Runs the vendor's own installer for a CLI the app finds but does not ship,
+/// so nobody has to open a terminal. The installer puts the binary where
+/// `native_bin` already looks.
+#[tauri::command]
+pub async fn agent_install(agent: String) -> Result<(), String> {
+    let kind = AgentKind::parse(&agent)?;
+    install_if_missing(kind).await
+}
+
+async fn install_if_missing(kind: AgentKind) -> Result<(), String> {
+    let Some(line) = kind.install_command() else { return Ok(()) };
+    if kind.native_bin().is_some() {
+        return Ok(());
+    }
+    let failed = format!("Could not install {}. Check your internet connection and try again.", kind.label());
+    let done = tauri::async_runtime::spawn_blocking(move || {
+        let mut command = if cfg!(windows) {
+            let mut c = crate::process::command("powershell");
+            c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", line]);
+            c
+        } else {
+            let mut c = crate::process::command("/bin/bash");
+            c.args(["-c", line]);
+            c
+        };
+        command
+            .env("PATH", crate::env::user_path())
+            .stdin(Stdio::null())
+            .output()
+            .map(|out| out.status.success() && kind.native_bin().is_some())
+    });
+    match tokio::time::timeout(Duration::from_secs(300), done).await {
+        Ok(Ok(Ok(true))) => Ok(()),
+        _ => Err(failed),
     }
 }
 
@@ -860,7 +862,6 @@ fn logout(kind: AgentKind) -> Result<(), String> {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(failed()),
             _ => Ok(()),
         },
-        AgentKind::Gemini => remove_gemini_api_key(),
         AgentKind::Own => crate::own_model::remove(),
         AgentKind::Claude | AgentKind::Cursor | AgentKind::Grok => {
             let bin = kind.native_bin().ok_or_else(failed)?;
@@ -1144,7 +1145,7 @@ mod tests {
     fn windows_adapter_entries_match_the_pinned_packages() {
         let lock: serde_json::Value = serde_json::from_str(include_str!("../../adapter-runtime/package-lock.json")).unwrap();
         let paths = crate::env::Paths::new(std::env::temp_dir().join("nurb runtime"));
-        for agent in [AgentKind::Codex, AgentKind::Gemini] {
+        for agent in [AgentKind::Codex] {
             let (package, _) = agent.adapter().unwrap().rsplit_once('@').unwrap();
             let folder = format!("node_modules/{package}");
             let script = lock["packages"][&folder]["bin"][agent.adapter_bin().unwrap()].as_str().unwrap();

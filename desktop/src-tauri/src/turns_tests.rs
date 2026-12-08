@@ -846,7 +846,7 @@ async fn switching_agents_mid_chat_warns_the_user_and_briefs_the_new_agent_once(
     project.send(said("continue the strip", "claude"));
     let first = fake.next().await;
     assert!(first.text.starts_with("continue the strip\n\n"));
-    assert!(first.text.contains("switched to you from Codex"));
+    assert!(first.text.contains("switched to you from ChatGPT"));
     assert!(first.text.contains("Call get_project and read_guide first"));
     first.done.send(Ok("end_turn".into())).unwrap();
     idle(&project).await;
@@ -899,7 +899,7 @@ async fn a_switch_handoff_survives_signing_in_to_the_new_agent() {
 
     project.signed_in();
     let retried = fake.next().await;
-    assert!(retried.text.contains("switched to you from Codex"));
+    assert!(retried.text.contains("switched to you from ChatGPT"));
 }
 
 #[tokio::test]

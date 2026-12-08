@@ -1,5 +1,5 @@
-import { credentialStore, desktopPlatform } from "./platform";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { desktopPlatform } from "./platform";
+import { useEffect, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button, IconButton, PanelStrip } from "@nurb/ui";
 import { AGENT_LABEL } from "./Chat";
@@ -14,8 +14,6 @@ type MissingAgent = {
 type Props = {
   // The supported agents that are not on this computer, each with its vendor's installer.
   missing: MissingAgent[];
-  // Present when the app is waiting on a Gemini key; the key section is shown then.
-  onSubmitGeminiKey?: (key: string) => void;
   onClose: () => void;
 };
 
@@ -40,11 +38,9 @@ function AgentRow({
   );
 }
 
-/// One door for every way of adding an agent: the ones missing from this computer,
-/// with their vendor's install line, and the key Gemini needs before it runs.
-export default function AddAgent({ missing, onSubmitGeminiKey, onClose }: Props) {
+/// The agents missing from this computer, each with its vendor's install line.
+export default function AddAgent({ missing, onClose }: Props) {
   const [shown, setShown] = useState<string | null>(null);
-  const [key, setKey] = useState("");
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -54,23 +50,16 @@ export default function AddAgent({ missing, onSubmitGeminiKey, onClose }: Props)
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    const value = key.trim();
-    if (value && onSubmitGeminiKey) onSubmitGeminiKey(value);
-  };
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/30 p-6"
       onClick={(event) => event.target === event.currentTarget && onClose()}
     >
-      <form
+      <div
         className="panel flex max-h-full w-[520px] flex-col overflow-hidden"
         role="dialog"
         aria-modal="true"
         aria-label="Add an agent"
-        onSubmit={submit}
       >
         <PanelStrip
           label="Add an agent"
@@ -108,36 +97,7 @@ export default function AddAgent({ missing, onSubmitGeminiKey, onClose }: Props)
             </div>
           ))}
 
-          {onSubmitGeminiKey ? (
-            <div className="flex flex-col gap-2.5">
-              <AgentRow name="Gemini" status="Needs an API key" action={null} />
-              <div className="flex flex-col gap-2 px-4">
-                <input
-                  id="gemini-api-key"
-                  aria-label="Gemini API key"
-                  placeholder="Paste your API key"
-                  className="h-8 shrink-0 rounded-[3px] border border-line bg-ground px-3 font-mono text-[11px] text-ink placeholder:text-faint focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-                  type="password"
-                  value={key}
-                  onChange={(event) => setKey(event.target.value)}
-                  autoComplete="off"
-                  autoFocus
-                />
-                <div className="flex items-center justify-between gap-4">
-                  <span className="mono-caption text-muted">Stored in {credentialStore()}</span>
-                  <button
-                    type="button"
-                    className="chrome mono-caption shrink-0 font-medium text-accent-ink transition-colors hover:text-accent"
-                    onClick={() => openUrl("https://aistudio.google.com/apikey").catch(() => {})}
-                  >
-                    Create a key in Google AI Studio
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : null}
-
-          {missing.length === 0 && !onSubmitGeminiKey ? (
+          {missing.length === 0 ? (
             <p className="text-[13.5px] leading-[18px] text-muted">
               Every agent nurb works with is already on this computer.
             </p>
@@ -158,13 +118,8 @@ export default function AddAgent({ missing, onSubmitGeminiKey, onClose }: Props)
           <Button size="md" className="px-3.5" onClick={onClose}>
             Cancel
           </Button>
-          {onSubmitGeminiKey ? (
-            <Button variant="accent" size="md" className="px-3.5" type="submit" disabled={!key.trim()}>
-              Connect
-            </Button>
-          ) : null}
         </div>
-      </form>
+      </div>
     </div>
   );
 }
