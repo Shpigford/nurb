@@ -5,7 +5,7 @@ description: Cut a full nurb release, one version across the engine and the desk
 
 # Releasing nurb
 
-One release ships everything under one version: the signed DMGs, the in-app update feed, and the site changelog. The engine is not published on its own; the app bundles its wheel, so the `vX.Y.Z` GitHub release carries the DMGs, the updater archives and the Windows installer, and the rolling `desktop-latest` prerelease carries the `latest.json` installed apps poll. This skill runs the whole ceremony. The one human act left in it is merging the bump PR, and that merge is the user approving the release.
+One release ships everything under one version: the signed DMGs, the in-app update feed, and the site changelog. The engine is not published on its own; the app bundles its wheel, so the `vX.Y.Z` GitHub release carries the DMGs, the updater archives, the Windows installer and the Linux AppImage and .deb, and the rolling `desktop-latest` prerelease carries the `latest.json` installed apps poll. This skill runs the whole ceremony. The one human act left in it is merging the bump PR, and that merge is the user approving the release.
 
 ## Step 0: Preflight
 
@@ -73,16 +73,18 @@ In Conductor, `CONDUCTOR_ROOT_PATH` selects the repository's main checkout; do n
 
 A fresh worktree has no `desktop/node_modules`, and the script dies immediately with `tauri: command not found`. Run `npm ci` at the repo root first if it is missing.
 
-It can take more than an hour, most of it waiting in Apple's notarization queue, so give a background run the longest timeout available (two hours). If it is killed anyway, rerun it in the same checkout: a build already finished for this version and commit is reused, and a DMG Apple already accepted is stapled rather than submitted again. The work: signed builds for Apple silicon and Intel, notarization, stapling, chain verification, then the `v<engine version>` git tag pushed to origin, a draft `vX.Y.Z` release with `nurb.dmg`, `nurb-intel.dmg`, both updater archives and their signatures, the release published as Latest, and `latest.json` uploaded to `desktop-latest`. The draft keeps the site's download links on the previous release until every file is up. Re-running resumes an unpublished draft; once the release is published or the version is in the feed, it refuses to upload twice, and a missing artifact under a live version is a hard stop rather than an in-place repair. A machine-local lock serializes releases on this Mac, and the feed is rechecked after the build before anything uploads. It needs this Mac; the signing cert and updater key live here by design. The Windows installer is the one file not built here: the `windows` workflow builds and Authenticode-signs it on the push of the merge commit, and the script finds that run before the Mac build, waits for it after, downloads `nurb-windows-x64-setup.exe`, signs it with the updater key and adds `windows-x86_64` to the feed. A failed or missing Windows run stops the release before anything uploads; fix it and rerun.
+It can take more than an hour, most of it waiting in Apple's notarization queue, so give a background run the longest timeout available (two hours). If it is killed anyway, rerun it in the same checkout: a build already finished for this version and commit is reused, and a DMG Apple already accepted is stapled rather than submitted again. The work: signed builds for Apple silicon and Intel, notarization, stapling, chain verification, then the `v<engine version>` git tag pushed to origin, a draft `vX.Y.Z` release with `nurb.dmg`, `nurb-intel.dmg`, both updater archives and their signatures, the release published as Latest, and `latest.json` uploaded to `desktop-latest`. The draft keeps the site's download links on the previous release until every file is up. Re-running resumes an unpublished draft; once the release is published or the version is in the feed, it refuses to upload twice, and a missing artifact under a live version is a hard stop rather than an in-place repair. A machine-local lock serializes releases on this Mac, and the feed is rechecked after the build before anything uploads. It needs this Mac; the signing cert and updater key live here by design. The Windows installer is the one file not built here: the `windows` workflow builds and Authenticode-signs it on the push of the merge commit, and the script finds that run before the Mac build, waits for it after, downloads `nurb-windows-x64-setup.exe`, signs it with the updater key and adds `windows-x86_64` to the feed. A failed or missing Windows run stops the release before anything uploads; fix it and rerun. Linux works the same way: the `linux` workflow builds the AppImage and .deb on Ubuntu 22.04 on the push of the merge commit, and the script downloads both as `nurb-linux-x86_64.AppImage` and `nurb-linux-amd64.deb`, signs the AppImage with the updater key and adds `linux-x86_64` to the feed. The .deb cannot replace itself, so it has no feed entry. A failed or missing Linux run stops the release the same way.
 
 ## Step 4: Verify, then report
 
-Four probes. The three downloads must return a redirect, and the feed must say X.Y.Z:
+Six probes. The five downloads must return a redirect, and the feed must say X.Y.Z:
 
 ```bash
 curl -sI https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg | head -1
 curl -sI https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg | head -1
 curl -sI https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe | head -1
+curl -sI https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage | head -1
+curl -sI https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-amd64.deb | head -1
 curl -sL https://github.com/Shpigford/nurb/releases/download/desktop-latest/latest.json | python3 -c "import json,sys; print(json.load(sys.stdin)['version'])"
 ```
 

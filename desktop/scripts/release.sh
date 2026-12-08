@@ -15,7 +15,8 @@ set -euo pipefail
 # GitHub access comes from `gh auth login`.
 #
 # What lands where: the vX.Y.Z release carries the DMGs, the updater
-# archives and the Windows installer; the rolling prerelease desktop-latest carries only latest.json,
+# archives, the Windows installer and the Linux AppImage and .deb; the rolling
+# prerelease desktop-latest carries only latest.json,
 # which installed apps poll. The updater endpoint pins that rolling tag
 # rather than /releases/latest, so the feed moves only when this script says.
 # The release stays a draft until every file is on it, so the site's
@@ -25,6 +26,9 @@ set -euo pipefail
 # SmartScreen, see .github/workflows/windows.yml) on the push of this commit.
 # This script waits for that run, downloads the installer and signs it with the
 # updater key, which stays on this Mac: the installer is also the update.
+# Linux is the same: .github/workflows/linux.yml builds the AppImage and .deb on
+# Ubuntu 22.04, and the AppImage, signed here, is the Linux update. A .deb cannot
+# replace itself, so it carries no signature.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 DESKTOP="$SCRIPT_DIR/.."
@@ -91,7 +95,9 @@ PY
 )
 TAG="v$PYVERSION"
 WINDOWS=nurb-windows-x64-setup.exe
-FILES=(nurb.dmg nurb-intel.dmg nurb-aarch64.app.tar.gz nurb-aarch64.app.tar.gz.sig nurb-x86_64.app.tar.gz nurb-x86_64.app.tar.gz.sig "$WINDOWS" "$WINDOWS.sig")
+APPIMAGE=nurb-linux-x86_64.AppImage
+DEB=nurb-linux-amd64.deb
+FILES=(nurb.dmg nurb-intel.dmg nurb-aarch64.app.tar.gz nurb-aarch64.app.tar.gz.sig nurb-x86_64.app.tar.gz nurb-x86_64.app.tar.gz.sig "$WINDOWS" "$WINDOWS.sig" "$APPIMAGE" "$APPIMAGE.sig" "$DEB")
 
 # The tag goes on HEAD and the build reads the working tree, so both must be main.
 git fetch -q origin main
@@ -172,6 +178,10 @@ cat > "$1/latest.json" << JSON
     "windows-x86_64": {
       "signature": "$(cat "$1/$WINDOWS.sig")",
       "url": "https://github.com/$REPO/releases/download/$TAG/$WINDOWS"
+    },
+    "linux-x86_64": {
+      "signature": "$(cat "$1/$APPIMAGE.sig")",
+      "url": "https://github.com/$REPO/releases/download/$TAG/$APPIMAGE"
     }
   }
 }
@@ -256,11 +266,17 @@ if [ "$RELEASE_STATE" = draft ]; then
 fi
 
 COMMIT="$(git rev-parse HEAD)"
-# Found now, so a missing Windows build stops the release before the long Mac one.
+# Found now, so a missing Windows or Linux build stops the release before the long Mac one.
 WINDOWS_RUN=$(gh run list --repo "$REPO" --workflow windows.yml --commit "$COMMIT" --event push \
   --json databaseId -q '.[0].databaseId')
 if [ -z "$WINDOWS_RUN" ]; then
   echo "❌ No Windows build ran for $COMMIT. Push it to main and let the windows workflow run."
+  exit 1
+fi
+LINUX_RUN=$(gh run list --repo "$REPO" --workflow linux.yml --commit "$COMMIT" --event push \
+  --json databaseId -q '.[0].databaseId')
+if [ -z "$LINUX_RUN" ]; then
+  echo "❌ No Linux build ran for $COMMIT. Push it to main and let the linux workflow run."
   exit 1
 fi
 
@@ -344,6 +360,22 @@ mv "${INSTALLERS[0]}" "$ARTIFACTS/$WINDOWS"
 # `signer sign` reads TAURI_SIGNING_PRIVATE_KEY as the key itself, and here it is a path.
 env -u TAURI_SIGNING_PRIVATE_KEY npm run tauri signer sign -- -f "$TAURI_SIGNING_PRIVATE_KEY" "$ARTIFACTS/$WINDOWS"
 
+echo "🐧 Fetching the Linux AppImage and .deb from their build..."
+if ! gh run watch "$LINUX_RUN" --repo "$REPO" --exit-status >/dev/null; then
+  echo "❌ The Linux build failed: https://github.com/$REPO/actions/runs/$LINUX_RUN"
+  exit 1
+fi
+gh run download "$LINUX_RUN" --repo "$REPO" --name nurb-linux-x64 --dir "$ARTIFACTS/linux"
+APPIMAGES=("$ARTIFACTS/linux/"*"_${VERSION}_amd64.AppImage")
+DEBS=("$ARTIFACTS/linux/"*"_${VERSION}_amd64.deb")
+if [ ! -f "${APPIMAGES[0]}" ] || [ ! -f "${DEBS[0]}" ]; then
+  echo "❌ The Linux build carries no AppImage or .deb for $VERSION."
+  exit 1
+fi
+mv "${APPIMAGES[0]}" "$ARTIFACTS/$APPIMAGE"
+mv "${DEBS[0]}" "$ARTIFACTS/$DEB"
+env -u TAURI_SIGNING_PRIVATE_KEY npm run tauri signer sign -- -f "$TAURI_SIGNING_PRIVATE_KEY" "$ARTIFACTS/$APPIMAGE"
+
 echo "📡 Writing latest.json..."
 write_feed "$ARTIFACTS"
 
@@ -382,6 +414,7 @@ gh release upload "$TAG" \
   "$ARTIFACTS/nurb-aarch64.app.tar.gz" "$ARTIFACTS/nurb-aarch64.app.tar.gz.sig" \
   "$ARTIFACTS/nurb-x86_64.app.tar.gz" "$ARTIFACTS/nurb-x86_64.app.tar.gz.sig" \
   "$ARTIFACTS/$WINDOWS" "$ARTIFACTS/$WINDOWS.sig" \
+  "$ARTIFACTS/$APPIMAGE" "$ARTIFACTS/$APPIMAGE.sig" "$ARTIFACTS/$DEB" \
   --repo "$REPO" --clobber
 gh release edit "$TAG" --repo "$REPO" --draft=false --latest
 
@@ -392,5 +425,6 @@ echo "✅ Done! Release: https://github.com/$REPO/releases/tag/$TAG"
 echo "   Apple silicon: https://github.com/$REPO/releases/latest/download/nurb.dmg"
 echo "   Intel: https://github.com/$REPO/releases/latest/download/nurb-intel.dmg"
 echo "   Windows: https://github.com/$REPO/releases/latest/download/$WINDOWS"
+echo "   Linux: https://github.com/$REPO/releases/latest/download/$APPIMAGE and $DEB"
 echo "   Feed: https://github.com/$REPO/releases/download/desktop-latest/latest.json"
 echo "   Last step: run /changelog to write the site entry for $TAG."

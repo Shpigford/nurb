@@ -72,7 +72,7 @@ The public API is `engine/src/nurb/__init__.py`: everything exported there is a 
 Prerequisites:
 
 - [uv](https://docs.astral.sh/uv/). It fetches the right Python (3.13+) on its own.
-- For the desktop app only: a Rust toolchain and Node 22+. On macOS, install Xcode command line tools. On Windows x64, install Visual Studio Build Tools with Desktop development with C++ and the Windows SDK, plus WebView2. See [the Windows build guide](desktop/WINDOWS.md).
+- For the desktop app only: a Rust toolchain and Node 22+. On macOS, install Xcode command line tools. On Windows x64, install Visual Studio Build Tools with Desktop development with C++ and the Windows SDK, plus WebView2. See [the Windows build guide](desktop/WINDOWS.md). On Linux, install the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux) (WebKitGTK 4.1 and friends); `sh desktop/scripts/release-linux.sh` builds a .deb and an AppImage locally.
 
 ```bash
 git clone https://github.com/Shpigford/nurb.git
@@ -110,7 +110,7 @@ The parts in `engine/examples/` are the calibration set, asserted against dimens
 
 The model benchmark (tasks, scorer, and every submitted run) lives in its own repo, [Shpigford/nurb-benchmarks](https://github.com/Shpigford/nurb-benchmarks), with its own suite and CI.
 
-CI runs the pytest suite (`.github/workflows/engine.yml`) and the package and desktop tests (`.github/workflows/ui.yml`) on every push and PR. The engine job builds every part in `engine/examples/`, which exercises the rules against the real library on a machine they were not calibrated on. The Windows workflow (`.github/workflows/windows.yml`) checks native locks, CAD builds and export, desktop Rust tests, isolated Credential Manager storage, and the NSIS installer on Windows x64.
+CI runs the pytest suite (`.github/workflows/engine.yml`) and the package and desktop tests (`.github/workflows/ui.yml`) on every push and PR. The engine job builds every part in `engine/examples/`, which exercises the rules against the real library on a machine they were not calibrated on. The Windows workflow (`.github/workflows/windows.yml`) checks native locks, CAD builds and export, desktop Rust tests, isolated Credential Manager storage, and the NSIS installer on Windows x64. The Linux workflow (`.github/workflows/linux.yml`) runs the desktop Rust tests on Ubuntu 22.04 and, on main, builds the AppImage and .deb the release ships.
 
 ## The desktop app
 

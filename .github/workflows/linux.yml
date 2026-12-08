@@ -1,8 +1,9 @@
 name: linux
 
-# Compiles and tests the desktop app's Rust core on Linux, so a change made for
-# macOS or Windows cannot quietly break the Linux build. Nothing is bundled or
-# published here: desktop/scripts/release-linux.sh builds the .deb and AppImage.
+# A pull request compiles and tests the desktop core on Linux. A push to main also
+# builds the AppImage and .deb, which release.sh picks up and signs. Ubuntu 22.04,
+# because a build only runs on systems with its glibc or newer: built on 26.04, it
+# would not start on 24.04.
 on:
   push:
     branches: [main]
@@ -26,12 +27,17 @@ permissions:
 
 concurrency:
   group: linux-${{ github.ref }}
-  cancel-in-progress: true
+  # Never on main: release.sh ships the bundles a main push built.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   linux:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      NURB_REQUIRE_FONTS: "1"
+      # Crash reports, as in the Mac release build. Empty (PRs, forks) sends nothing.
+      NURB_SENTRY_DSN: ${{ secrets.NURB_SENTRY_DSN }}
     steps:
       - uses: actions/checkout@v4
       - name: Install the Tauri Linux prerequisites
@@ -52,8 +58,23 @@ jobs:
           workspaces: desktop/src-tauri
           cache-on-failure: true
       - run: npm ci
+      - name: Build the UI and the workbench page the engine wheel carries
+        run: |
+          npm run build --workspace packages/ui
+          npm run build --workspace packages/workbench
       - name: Stage the locked engine and uv sidecar
         run: npm run stage --workspace desktop
       - name: Test the native Rust desktop core
         working-directory: desktop/src-tauri
         run: cargo test --locked
+      - name: Build the AppImage and .deb
+        if: github.event_name != 'pull_request'
+        run: npm run tauri --workspace desktop -- build --bundles deb,appimage
+      - name: Upload the Linux bundles
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nurb-linux-x64
+          path: |
+            desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+            desktop/src-tauri/target/release/bundle/deb/*.deb

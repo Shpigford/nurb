@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nurb for Linux</title>
+<meta name="description" content="Describe the part you need and watch it take shape. nurb for Linux designs it with the AI you already use, checks that it will print, and hands the file to your slicer.">
+<meta property="og:title" content="nurb for Linux">
+<meta property="og:description" content="Describe the part you need and watch it take shape. nurb for Linux designs it with the AI you already use, checks that it will print, and hands the file to your slicer.">
+<meta property="og:url" content="https://nurb.app/linux">
+<meta property="og:image" content="https://nurb.app/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="vendor/brand/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<style>
+  .hero .row { display: flex; flex-direction: column; gap: 56px; padding-top: 56px; }
+  .hero .copy { display: flex; flex-direction: column; align-items: flex-start; gap: 24px; max-width: 680px; }
+  .hero .lede { max-width: 520px; font-size: 19px; }
+  .hero .get { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; padding-top: 8px; }
+  .hero .get p { max-width: 520px; line-height: 24px; color: var(--on-stage-muted); text-wrap: pretty; }
+  .btn svg.dl { width: 16px; height: 16px; }
+  .btn.sm svg.dl { width: 13px; height: 13px; }
+  /* A real capture of the app on Ubuntu, cut off at the fold like the home page's. */
+  .window {
+    aspect-ratio: 1440 / 936; overflow: hidden;
+    border: 1px solid var(--panel-edge); border-bottom: 0; border-radius: 14px 14px 0 0;
+    box-shadow: 0 24px 64px rgba(24, 42, 74, .15), 0 2px 6px rgba(24, 42, 74, .08);
+    background: var(--stage);
+  }
+  .window img { display: block; width: 100%; height: auto; }
+  .install { display: flex; align-items: center; gap: 96px; padding-top: 112px; padding-bottom: 112px; }
+  .install .copy { display: flex; flex-direction: column; gap: 32px; width: 520px; flex: none; }
+  .install dl > div { padding: 18px 0; border-top: 1px solid var(--line); }
+  .install dt { font-size: 17px; line-height: 26px; font-weight: 600; color: var(--ink); }
+  .install dd { line-height: 25px; color: var(--ink-soft); text-wrap: pretty; }
+  .install dd code { padding: 1px 5px; border-radius: 4px; background: var(--line); font-size: .88em; }
+  .install .shot { flex: 1; min-width: 0; display: flex; justify-content: center; padding: 72px 40px; border-radius: 10px; background: var(--stage); }
+  /* A terminal, so the two commands read the way they are typed. */
+  .term { width: 460px; max-width: 100%; overflow: hidden; border: 1px solid var(--panel-edge); border-radius: 8px; background: #14181f; box-shadow: 0 12px 32px rgba(24, 42, 74, .14); }
+  .term .bar { height: 30px; background: #1f242d; }
+  .term pre { margin: 0; padding: 20px 22px 24px; overflow-x: auto; font-size: 13.5px; line-height: 24px; color: #e7ecf3; }
+  .term pre span { color: #7d8898; }
+  .help { border-top: 1px solid var(--line); }
+  .help .wrap { display: flex; gap: 96px; padding-top: 96px; padding-bottom: 112px; }
+  .help .side { display: flex; flex-direction: column; gap: 20px; width: 400px; flex: none; }
+  .help dl { display: flex; flex-direction: column; gap: 32px; max-width: 760px; }
+  .help dt { font-size: 18px; line-height: 28px; font-weight: 600; color: var(--ink); }
+  .help dd { margin-top: 4px; font-size: 17px; line-height: 26px; color: var(--ink-soft); text-wrap: pretty; }
+  @media (max-width: 1180px) {
+    .install, .help .wrap { gap: 56px; }
+    .install .copy { width: 420px; }
+    .help .side { width: 280px; }
+  }
+  @media (max-width: 900px) {
+    .hero .row { gap: 40px; padding-top: 40px; }
+    .hero .lede { font-size: 17px; }
+    .hero .get { align-items: stretch; }
+    .hero .get .btn { justify-content: center; }
+    /* On a phone the whole window is too small to read; show the part. */
+    .window { position: relative; aspect-ratio: 350 / 260; border-radius: 12px 12px 0 0; }
+    .window img { position: absolute; width: 230%; max-width: none; left: -70%; top: -38%; }
+    .install { flex-direction: column; align-items: stretch; gap: 40px; padding-top: 64px; padding-bottom: 64px; }
+    .install .copy { width: auto; }
+    .install .shot { padding: 32px 16px; }
+    .term pre { padding: 16px 14px 18px; font-size: 11.5px; line-height: 21px; }
+    .help .wrap { flex-direction: column; gap: 32px; padding-top: 56px; padding-bottom: 64px; }
+    .help .side { width: auto; }
+  }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <symbol id="i-download" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.5v9M4.5 7 8 10.5 11.5 7M2 14.5h12"/></symbol>
+</svg>
+
+<div class="hero stage">
+  <header class="site-head">
+    <div class="wrap masthead">
+      <a class="logo" href="/" aria-label="nurb home"><img src="vendor/brand/nurb-lockup.svg" alt="nurb"></a>
+      <button class="menu-btn" aria-label="Menu" aria-expanded="false">
+        <svg class="bars" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 7h16M3 15h16"/></svg>
+        <svg class="x" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 5l12 12M17 5 5 17"/></svg>
+      </button>
+      <nav>
+        <a href="/#how">How it works</a>
+        <a href="/changelog">What's new</a>
+        <a href="https://github.com/Shpigford/nurb">GitHub</a>
+        <a class="btn ink sm" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage"><svg class="dl"><use href="#i-download"/></svg>Download</a>
+      </nav>
+    </div>
+  </header>
+  <div class="wrap row">
+    <div class="copy">
+      <h1>nurb for Linux</h1>
+      <p class="lede">Describe the part you need and watch it take shape. nurb designs it with the AI you already use, checks that it will print, and hands the file to your slicer.</p>
+      <div class="get">
+        <a class="btn" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage"><svg class="dl"><use href="#i-download"/></svg>Download for Linux</a>
+        <p>Free, for 64-bit Ubuntu 22.04 or newer and other Linux systems like it. On Ubuntu or Debian you can get the <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-amd64.deb">.deb</a> instead. It's a beta, so <a class="link" href="https://github.com/Shpigford/nurb/issues/new?template=bug_report.yml&amp;os=Linux">tell us what breaks</a>.</p>
+      </div>
+    </div>
+    <div class="window"><img src="linux-app.jpg" width="1440" height="936" alt="nurb on Ubuntu: a wall hook with one screw hole on the stage, the conversation that made it on the left, and its length, width, reach and lip sliders on the right"></div>
+  </div>
+</div>
+
+<main>
+  <section class="wrap install">
+    <div class="copy">
+      <h2>Installing it</h2>
+      <dl>
+        <div><dt>Let it run</dt><dd>Right-click the file you downloaded, open Properties and turn on Allow executing as program. Or, in a terminal, run <code>chmod +x</code> on it.</dd></div>
+        <div><dt>If it doesn't open</dt><dd>An AppImage needs FUSE 2, which newer Ubuntu leaves out. Install it with <code>sudo apt install libfuse2t64</code> (on Ubuntu 22.04, <code>libfuse2</code>).</dd></div>
+        <div><dt>Open it and say what you need</dt><dd>It sets itself up the first time it opens. Pick the AI you already use, describe a part, and watch it build. After that, the AppImage updates itself.</dd></div>
+        <div><dt>Prefer the .deb?</dt><dd>Install it with <code>sudo apt install ./nurb-linux-amd64.deb</code> and nurb shows up in your apps. It doesn't update itself, so install each new .deb the same way.</dd></div>
+      </dl>
+    </div>
+    <div class="shot" aria-hidden="true">
+      <div class="term"><div class="bar"></div><pre><span>$</span> chmod +x nurb-linux-x86_64.AppImage
+<span>$</span> ./nurb-linux-x86_64.AppImage</pre></div>
+    </div>
+  </section>
+
+  <section class="help" id="help">
+    <div class="wrap">
+      <div class="side">
+        <h2>Help</h2>
+        <p class="lede">It's a beta. If something breaks, write to <a class="link" href="mailto:hello@nurb.app">hello@nurb.app</a>.</p>
+      </div>
+      <dl>
+        <div><dt>What's different from the Mac app?</dt><dd>On a Mac, a part's code builds in a closed-off space with no internet and no access to your files. Linux doesn't have that yet, so a part someone shares with you asks before it builds the first time. Open parts from people you trust.</dd></div>
+        <div><dt>Which AI can I use?</dt><dd>The ones nurb supports that have a Linux version, on your own plan. The app shows which are ready and how to sign in.</dd></div>
+        <div><dt>Will it find my slicer?</dt><dd>Bambu Studio, OrcaSlicer and PrusaSlicer are found when they're installed as a package, an AppImage on your PATH, or a Flatpak, so the print time and the Open in button work like they do on a Mac.</dd></div>
+        <div><dt>What does it cost?</dt><dd>nurb is free. It uses the AI plan you already pay for.</dd></div>
+      </dl>
+    </div>
+  </section>
+</main>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <div class="left"><img src="vendor/brand/nurb-lockup.svg" alt="nurb"><span>© 2026 Ordinary Systems LLC</span></div>
+    <nav>
+      <a href="/changelog">What's new</a>
+      <a href="/ios">iPhone and iPad</a>
+      <a href="/windows">Windows</a>
+      <a href="/linux">Linux</a>
+      <a href="/privacy">Privacy</a>
+      <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      <a href="https://x.com/Shpigford">@shpigford</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+  const hdr = document.querySelector('.site-head');
+  const menuBtn = hdr.querySelector('.menu-btn');
+  menuBtn.addEventListener('click', () =>
+    menuBtn.setAttribute('aria-expanded', hdr.classList.toggle('open')));
+  hdr.querySelector('nav').addEventListener('click', () => {
+    hdr.classList.remove('open');
+    menuBtn.setAttribute('aria-expanded', 'false');
+  });
+</script>
+</body>
+</html>

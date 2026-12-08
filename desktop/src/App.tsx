@@ -1,4 +1,4 @@
-import { desktopPlatform, isMac, shortcut, shortcutAction, updates } from "./platform";
+import { desktopPlatform, isMac, shortcut, shortcutAction, updates, type PlatformCapabilities } from "./platform";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -512,22 +512,29 @@ function App() {
     });
   }, [projectId, chatVisible]);
 
+  // A Linux .deb cannot replace itself, so only the AppImage checks the feed.
+  const [canUpdate, setCanUpdate] = useState(updates && desktopPlatform !== "linux");
+  useEffect(() => {
+    if (desktopPlatform !== "linux") return;
+    invoke<PlatformCapabilities>("platform_info").then((info) => setCanUpdate(info.selfUpdates)).catch(() => {});
+  }, []);
+
   const findUpdate = useCallback(async () => {
-    if (!updates || !import.meta.env.PROD || found.current) return found.current?.update ?? null;
+    if (!canUpdate || !import.meta.env.PROD || found.current) return found.current?.update ?? null;
     const next = await check();
     if (next && !found.current) {
       found.current = { update: next, ready: next.download().then(() => true, () => false) };
       setUpdate(next);
     }
     return next;
-  }, []);
+  }, [canUpdate]);
 
   useEffect(() => {
-    if (!updates) return;
+    if (!canUpdate) return;
     findUpdate().catch(() => {});
     const timer = setInterval(() => findUpdate().catch(() => {}), 6 * 60 * 60 * 1000);
     return () => clearInterval(timer);
-  }, [findUpdate]);
+  }, [canUpdate, findUpdate]);
 
   useEffect(() => {
     if (ready !== true) return;
@@ -551,7 +558,7 @@ function App() {
 
   // Asked for by the macOS menu item, which lives in Rust, and by About.
   const checkUpdatesNow = useCallback(async () => {
-    if (!updates || !import.meta.env.PROD) return;
+    if (!canUpdate || !import.meta.env.PROD) return;
     try {
       const next = await findUpdate();
       if (!next) {
@@ -568,7 +575,7 @@ function App() {
     } catch (e) {
       setError(String(e));
     }
-  }, [findUpdate, installUpdate]);
+  }, [canUpdate, findUpdate, installUpdate]);
 
   useEffect(() => {
     const unlisten = listen("menu:check-updates", () => void checkUpdatesNow());
@@ -1239,7 +1246,7 @@ function App() {
             signingIn={signingIn}
             serve={serveInfo}
             about={about}
-            onCheckUpdates={updates && import.meta.env.PROD ? () => void checkUpdatesNow() : undefined}
+            onCheckUpdates={canUpdate && import.meta.env.PROD ? () => void checkUpdatesNow() : undefined}
             syncStatus={syncStatus}
             onSyncStatus={setSyncStatus}
             initialSection={settingsSection}

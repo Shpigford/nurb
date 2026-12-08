@@ -39,6 +39,9 @@ fn platform_info() -> serde_json::Value {
         "os": std::env::consts::OS,
         "agentSandbox": if cfg!(target_os = "macos") { "seatbelt" } else { "none" },
         "workerSandbox": if cfg!(target_os = "macos") { "seatbelt" } else { "none" },
+        // On Linux only the AppImage can replace itself; a .deb is updated by
+        // downloading the next one.
+        "selfUpdates": !cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some(),
     })
 }
 

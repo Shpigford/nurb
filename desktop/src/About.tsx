@@ -108,6 +108,7 @@ export default function About({
           ) : null}
         </div>
         {desktopPlatform === "windows" ? <p className="text-[13.5px] leading-[18px] text-muted">Windows builds currently use manual installer updates.</p> : null}
+        {desktopPlatform === "linux" && !onCheckUpdates ? <p className="text-[13.5px] leading-[18px] text-muted">This copy does not update itself. Get the newest one from nurb.app/linux.</p> : null}
         <p className="text-[13.5px] leading-[18px] text-muted">
           © 2026 Ordinary Systems LLC. nurb is source-available under FSL-1.1-MIT; each release becomes MIT two years on.
         </p>

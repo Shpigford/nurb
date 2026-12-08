@@ -9,8 +9,9 @@ export function identifyPlatform(value: string): DesktopPlatform {
 
 export const desktopPlatform = identifyPlatform(typeof navigator === "undefined" ? "" : navigator.platform);
 export const isMac = desktopPlatform === "macos";
-/** Where release.sh publishes an update feed entry. Linux builds do not update themselves. */
-export const updates = isMac || desktopPlatform === "windows";
+/** Where release.sh publishes an update feed entry. On Linux only the AppImage
+ * uses it; platform_info says which one is running. */
+export const updates = isMac || desktopPlatform === "windows" || desktopPlatform === "linux";
 
 export function shortcut(key: string, platform: DesktopPlatform = desktopPlatform): string {
   return `${platform === "macos" ? "⌘" : "Ctrl+"}${key}`;
@@ -32,6 +33,7 @@ export type PlatformCapabilities = {
   os: string;
   agentSandbox: "seatbelt" | "none";
   workerSandbox: "seatbelt" | "none";
+  selfUpdates: boolean;
 };
 
 /** Display the containing directory for either platform's installed application. */
