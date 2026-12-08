@@ -13442,7 +13442,16 @@ function fw({
           /* @__PURE__ */ u(Gv, { tone: l, reduced: r }),
           /* @__PURE__ */ y("span", { className: "min-w-0 flex-1", children: [
             /* @__PURE__ */ u("span", { className: "block truncate text-[13px] leading-5 font-medium text-ink", children: e.title }),
-            e.detail ? l === "fail" ? /* @__PURE__ */ u("span", { className: "block text-[12px] leading-4 break-words text-ink-soft select-text", children: e.detail }) : /* @__PURE__ */ u("span", { className: "mono-caption block truncate text-muted", children: e.detail }) : null
+            e.detail ? /* @__PURE__ */ u(
+              "span",
+              {
+                className: V(
+                  "block",
+                  l === "fail" ? "text-[12px] leading-4 break-words text-ink-soft select-text" : "mono-caption truncate text-muted"
+                ),
+                children: e.detail
+              }
+            ) : null
           ] }),
           t && l !== "working" ? /* @__PURE__ */ u(Os, { icon: "xmark", label: "Dismiss activity", onClick: t }) : null
         ]

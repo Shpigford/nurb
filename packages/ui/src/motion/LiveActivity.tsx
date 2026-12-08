@@ -133,11 +133,14 @@ export default function LiveActivity({
               {/* Running work names its subject in a word; a failure says what went wrong in a
                   sentence, so it wraps in full and can be selected to copy. */}
               {activity.detail ? (
-                tone === "fail" ? (
-                  <span className="block text-[12px] leading-4 break-words text-ink-soft select-text">{activity.detail}</span>
-                ) : (
-                  <span className="mono-caption block truncate text-muted">{activity.detail}</span>
-                )
+                <span
+                  className={clsx(
+                    "block",
+                    tone === "fail" ? "text-[12px] leading-4 break-words text-ink-soft select-text" : "mono-caption truncate text-muted"
+                  )}
+                >
+                  {activity.detail}
+                </span>
               ) : null}
             </span>
             {onDismiss && tone !== "working" ? (
