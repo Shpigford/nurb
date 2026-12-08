@@ -15,6 +15,11 @@ vi.mock("@nurb/ui", async (importOriginal) => {
   }
 })
 
+// jsdom has no top layer; the delete confirmation needs showModal to open.
+HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+  this.open = true
+}
+
 const bin = { ...part("bin", "/glb/bin.glb"), id: "part-bin" }
 const lid = { ...part("lid", "/glb/lid.glb"), id: "part-lid" }
 const shelf = project("p1", "Shelf", [bin, lid])
@@ -71,10 +76,6 @@ afterEach(() => {
 
 describe("a folder", () => {
   it("sorts its overview by name, and a card's menu asks before deleting that part", async () => {
-    // jsdom has no top layer; the delete confirmation needs showModal to open.
-    HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
-      this.open = true
-    }
     const built = (p: typeof bin, at: string) => ({ ...p, build: { ...p.build!, finished_at: at } })
     const sorted = project("p1", "Shelf", [built(bin, "2026-01-01"), built(lid, "2026-02-01")])
     render(<PartView project={sorted} partName={null} onSelectPart={() => {}} />)
@@ -151,9 +152,6 @@ describe("a folder", () => {
   })
 
   it("deletes the part on screen from the header's menu, and says which assembly it leaves", async () => {
-    HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
-      this.open = true
-    }
     const drawer = { ...part("drawer", "/glb/d.glb"), id: "part-drawer", uses: ["handle"] }
     const handle = { ...part("handle", "/glb/h.glb"), id: "part-handle", assembly: "drawer" }
     const wall = project("p1", "Wall", [bin, drawer, handle])
