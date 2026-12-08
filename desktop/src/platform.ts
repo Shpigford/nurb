@@ -9,8 +9,9 @@ export function identifyPlatform(value: string): DesktopPlatform {
 
 export const desktopPlatform = identifyPlatform(typeof navigator === "undefined" ? "" : navigator.platform);
 export const isMac = desktopPlatform === "macos";
-/** Where release.sh publishes an update feed entry. */
-export const updates = isMac || desktopPlatform === "windows";
+/** Where release.sh publishes an update feed entry. On Linux only the AppImage
+ * uses it; platform_info says which one is running. */
+export const updates = isMac || desktopPlatform === "windows" || desktopPlatform === "linux";
 
 export function shortcut(key: string, platform: DesktopPlatform = desktopPlatform): string {
   return `${platform === "macos" ? "⌘" : "Ctrl+"}${key}`;
@@ -25,17 +26,19 @@ export function systemVersion(version: string, platform: DesktopPlatform = deskt
 }
 
 export function credentialStore(platform: DesktopPlatform = desktopPlatform): string {
-  return platform === "windows" ? "Windows Credential Manager" : platform === "macos" ? "your Mac's Keychain" : "your system credential store";
+  return platform === "windows" ? "Windows Credential Manager" : platform === "macos" ? "your Mac's Keychain" : platform === "linux" ? "your keyring, or a private file" : "your system credential store";
 }
 
 export type PlatformCapabilities = {
   os: string;
   agentSandbox: "seatbelt" | "none";
   workerSandbox: "seatbelt" | "none";
+  selfUpdates: boolean;
 };
 
 /** Display the containing directory for either platform's installed application. */
 export function applicationFolder(path: string): string {
+  if (/\/flatpak run [^ /]+$/.test(path)) return "Flatpak";
   const parts = path.split(/[\\/]/).filter(Boolean);
   const app = parts.findIndex((part) => part.endsWith(".app"));
   const at = app > 0 ? app - 1 : parts.length - 2;
@@ -44,7 +47,7 @@ export function applicationFolder(path: string): string {
 
 type Keys = { code: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean };
 
-// The shortcuts the macOS menu bar carries. Windows draws no menu, so the window's
+// The shortcuts the macOS menu bar carries. Windows and Linux draw no menu, so the window's
 // keydown answers the same keys. By physical key, so Ctrl+Shift+[ is the same key
 // on any layout.
 const SHORTCUTS: Record<string, string> = {

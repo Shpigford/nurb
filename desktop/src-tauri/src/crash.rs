@@ -70,7 +70,32 @@ fn scrub(mut event: sentry::protocol::Event<'static>) -> Option<sentry::protocol
 fn scrub_text(text: &str, home: &str) -> String {
     let escaped = serde_json::to_string(home).unwrap_or_default();
     let escaped = escaped.strip_prefix('"').and_then(|text| text.strip_suffix('"')).unwrap_or(home);
-    text.replace(escaped, "~").replace(home, "~")
+    let text = text.replace(escaped, "~").replace(home, "~");
+    #[cfg(target_os = "linux")]
+    let text = other_homes(&text);
+    text
+}
+
+/// Any other account folder a path names loses its account name too: another
+/// user's, or the real home when HOME points elsewhere.
+#[cfg(target_os = "linux")]
+fn other_homes(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("/home/") {
+        let len = "/home/".len();
+        out.push_str(&rest[..start + len]);
+        rest = &rest[start + len..];
+        let name_end = rest
+            .find(|c: char| c == '/' || c == '"' || c == '\\' || c == '\'' || c.is_whitespace())
+            .unwrap_or(rest.len());
+        if name_end > 0 {
+            out.push_str("<user>");
+        }
+        rest = &rest[name_end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// An engine failure the person did not cause: it exited, stopped answering,
@@ -115,7 +140,19 @@ fn memory_free_percent() -> Option<u32> {
     ok.then_some(level)
 }
 
-#[cfg(not(target_os = "macos"))]
+/// MemAvailable as a share of MemTotal, the closest Linux has to the same level.
+#[cfg(target_os = "linux")]
+fn memory_free_percent() -> Option<u32> {
+    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let field = |name: &str| -> Option<u64> {
+        let line = info.lines().find(|line| line.starts_with(name))?;
+        line.split_whitespace().nth(1)?.parse().ok()
+    };
+    let (available, total) = (field("MemAvailable:")?, field("MemTotal:")?);
+    (total > 0).then(|| (available * 100 / total) as u32)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn memory_free_percent() -> Option<u32> { None }
 
 #[derive(serde::Serialize)]
@@ -156,9 +193,9 @@ mod tests {
     use super::{memory_free_percent, scrub_text};
 
     #[test]
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     fn an_engine_report_can_say_how_much_memory_was_free() {
-        let free = memory_free_percent().expect("kern.memorystatus_level");
+        let free = memory_free_percent().expect("the OS reports free memory");
         assert!(free <= 100, "{free}");
     }
 
@@ -178,5 +215,17 @@ mod tests {
         assert_eq!(scrub_text(plain, home), r"File ~\nurb\parts\box.py");
         let scrubbed: serde_json::Value = serde_json::from_str(&scrub_text(&json, home)).unwrap();
         assert_eq!(scrubbed["engine_log"], r"File ~\nurb\parts\box.py");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_linux_home_folder_never_leaves_the_machine_either() {
+        let log = r#"{"extra":{"engine_log":"File \"/home/ada/.local/share/dev.nurb.desktop/x.py\", line 3 via /home/bob/.cache"}}"#;
+        let scrubbed = scrub_text(log, "/home/ada");
+        assert!(!scrubbed.contains("ada") && !scrubbed.contains("bob"), "{scrubbed}");
+        assert!(scrubbed.contains("~/.local/share/dev.nurb.desktop/x.py"));
+        assert!(scrubbed.contains("/home/<user>/.cache"));
+        // HOME pointing somewhere else still leaves no account name behind.
+        assert!(!scrub_text(log, "/tmp/other").contains("ada"));
     }
 }

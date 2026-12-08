@@ -10,8 +10,10 @@
 //! shares credentials with any terminal install either way, because every
 //! agent reads its own store (~/.claude, ~/.codex, Cursor's, ~/.grok, and Antigravity's Keychain entry).
 
+#[cfg_attr(target_os = "linux", allow(unused_imports))]
 use std::io::Write;
 use std::path::PathBuf;
+#[cfg_attr(not(windows), allow(unused_imports))]
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -601,7 +603,7 @@ pub(crate) fn remove_secret(service: &str, account: &str) -> Result<(), String> 
         .ok_or_else(|| "macOS Keychain did not remove it".into())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn read_secret(service: &str, account: &str) -> Result<Option<String>, String> {
     let Some(bytes) = crate::credentials::read(service, account)? else { return Ok(None) };
     let value = String::from_utf8(bytes).map_err(|_| "a saved key is not valid text")?;
@@ -609,24 +611,24 @@ pub(crate) fn read_secret(service: &str, account: &str) -> Result<Option<String>
     Ok((!value.is_empty()).then(|| value.to_owned()))
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn save_secret(service: &str, account: &str, value: &str) -> Result<(), String> {
     security_interactive_argument(value)?;
     crate::credentials::write(service, account, value.as_bytes())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn remove_secret(service: &str, account: &str) -> Result<(), String> {
     crate::credentials::delete(service, account)
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub(crate) fn read_secret(_service: &str, _account: &str) -> Result<Option<String>, String> { Err("No system credential store is supported on this platform".into()) }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub(crate) fn save_secret(_service: &str, _account: &str, _value: &str) -> Result<(), String> { Err("No system credential store is supported on this platform".into()) }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub(crate) fn remove_secret(_service: &str, _account: &str) -> Result<(), String> { Err("No system credential store is supported on this platform".into()) }
 
 fn security_interactive_argument(value: &str) -> Result<String, String> {

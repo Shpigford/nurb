@@ -113,9 +113,13 @@ pub fn slicer(printers: &Value) -> Option<(String, &'static str)> {
     let path = printers["opener"]["path"].as_str()?;
     if path.contains('\0') { return None; }
     if path.starts_with('/') && !path.contains('\\') {
-        return SLICERS.into_iter()
+        let bundle = SLICERS.into_iter()
             .find(|(app, _)| path.split('/').any(|piece| piece.strip_suffix(".app") == Some(app)))
             .map(|(app, label)| (app.to_string(), label));
+        if bundle.is_some() || !cfg!(target_os = "linux") { return bundle; }
+        // On Linux: a command, an AppImage or a Flatpak's command line, named by the engine.
+        let name = printers["opener"]["name"].as_str()?;
+        return SLICERS.into_iter().find(|(app, _)| *app == name).map(|(_, label)| (path.to_string(), label));
     }
     let drive_path = path.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
         && path.as_bytes().get(1) == Some(&b':')
@@ -134,6 +138,7 @@ pub fn slicer(printers: &Value) -> Option<(String, &'static str)> {
 }
 
 /// Resolve a stable desktop choice only from the engine's installed slicers.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn named_slicer(printers: &Value, wanted: &str) -> Option<String> {
     let (_, expected_label) = SLICERS.into_iter().find(|(name, _)| *name == wanted)?;
     printers["slicers"].as_array()?.iter().find_map(|candidate| {
@@ -141,6 +146,16 @@ pub fn named_slicer(printers: &Value, wanted: &str) -> Option<String> {
         let (path, label) = slicer(&json!({ "opener": candidate }))?;
         (label == expected_label).then_some(path)
     })
+}
+
+/// On Linux the engine's own entry for a stable slicer name: a command, an
+/// AppImage or a Flatpak's command line, which the page never supplies.
+#[cfg(target_os = "linux")]
+pub fn installed_slicer(printers: &Value, wanted: &str) -> Option<String> {
+    SLICERS.into_iter().find(|(name, _)| *name == wanted)?;
+    printers["slicers"].as_array()?.iter()
+        .find(|candidate| candidate["name"].as_str() == Some(wanted))?["path"]
+        .as_str().filter(|path| path.starts_with('/') && !path.contains('\0')).map(str::to_string)
 }
 
 /// A message from a phone. `msg` and, for a new part, `chat` are made there, so the same
@@ -482,6 +497,26 @@ mod tests {
         assert_eq!(named_slicer(&json!({ "slicers": [{ "name": "OrcaSlicer", "path": r"C:\Windows\cmd.exe" }] }), "OrcaSlicer"), None);
         assert_eq!(named_slicer(&json!({ "slicers": [{ "name": "OrcaSlicer", "path": r"C:\Apps\bambu-studio.exe" }] }), "OrcaSlicer"), None);
         assert_eq!(named_slicer(&json!({ "slicers": [{ "name": "PrusaSlicer", "path": "/Applications/PrusaSlicer.app" }] }), "PrusaSlicer"), Some("PrusaSlicer".into()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_phone_opens_the_linux_slicer_the_engine_named() {
+        let opener = |name: &str, path: &str| json!({ "opener": { "name": name, "path": path } });
+        assert_eq!(slicer(&opener("OrcaSlicer", "/usr/bin/orca-slicer")), Some(("/usr/bin/orca-slicer".into(), "OrcaSlicer")));
+        assert_eq!(slicer(&opener("Other", "/bin/sh")), None);
+        assert_eq!(slicer(&opener("OrcaSlicer", "orca-slicer")), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_linux_slicer_is_only_one_the_engine_found() {
+        let flatpak = "/usr/bin/flatpak run com.prusa3d.PrusaSlicer";
+        let printers = json!({ "slicers": [{ "name": "PrusaSlicer", "path": flatpak }, { "name": "Other", "path": "/bin/sh" }] });
+        assert_eq!(installed_slicer(&printers, "PrusaSlicer"), Some(flatpak.into()));
+        assert_eq!(installed_slicer(&printers, "OrcaSlicer"), None);
+        assert_eq!(installed_slicer(&printers, "Other"), None);
+        assert_eq!(installed_slicer(&printers, flatpak), None);
     }
 
     #[test]

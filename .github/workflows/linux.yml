@@ -1,0 +1,82 @@
+name: linux
+
+# A pull request compiles and tests the desktop core on Linux. A push to main also
+# builds the AppImage and .deb, which release.sh picks up and signs. Ubuntu 22.04,
+# because a build only runs on systems with its glibc or newer: built on 26.04, it
+# would not start on 24.04.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "desktop/**"
+      - "engine/**"
+      - "packages/**"
+      - "package*.json"
+      - ".github/workflows/linux.yml"
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "engine/**"
+      - "packages/**"
+      - "package*.json"
+      - ".github/workflows/linux.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  # Never on main: release.sh ships the bundles a main push built.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      NURB_REQUIRE_FONTS: "1"
+      # Crash reports, as in the Mac release build. Empty (PRs, forks) sends nothing.
+      NURB_SENTRY_DSN: ${{ secrets.NURB_SENTRY_DSN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Tauri Linux prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.1"
+          enable-cache: true
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+          # Its own key: objects cached from a newer Ubuntu link against a newer glibc.
+          key: ubuntu-22.04
+          cache-on-failure: true
+      - run: npm ci
+      - name: Build the UI and the workbench page the engine wheel carries
+        run: |
+          npm run build --workspace packages/ui
+          npm run build --workspace packages/workbench
+      - name: Stage the locked engine and uv sidecar
+        run: npm run stage --workspace desktop
+      - name: Test the native Rust desktop core
+        working-directory: desktop/src-tauri
+        run: cargo test --locked
+      - name: Build the AppImage and .deb
+        if: github.event_name != 'pull_request'
+        run: npm run tauri --workspace desktop -- build --bundles deb,appimage
+      - name: Upload the Linux bundles
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nurb-linux-x64
+          path: |
+            desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+            desktop/src-tauri/target/release/bundle/deb/*.deb

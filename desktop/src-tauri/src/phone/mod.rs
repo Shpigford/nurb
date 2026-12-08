@@ -59,8 +59,9 @@ fn computer_name() -> String {
         .filter(|name| !name.is_empty());
     #[cfg(windows)]
     let name = std::env::var("COMPUTERNAME").ok().filter(|name| !name.trim().is_empty());
+    // GNOME does not export HOSTNAME to apps, so read the file it comes from.
     #[cfg(not(any(target_os = "macos", windows)))]
-    let name = std::env::var("HOSTNAME").ok().filter(|name| !name.trim().is_empty());
+    let name = std::fs::read_to_string("/etc/hostname").ok().map(|name| name.trim().to_string()).filter(|name| !name.is_empty());
     name.unwrap_or_else(|| "your computer".into())
 }
 
@@ -130,6 +131,7 @@ impl Desk for AppDesk {
     }
 
     fn open(&self, name: String, file: Vec<u8>, with: String) -> Later<Result<(), Trouble>> {
+        #[cfg(not(target_os = "linux"))]
         use tauri_plugin_opener::OpenerExt;
         let app = self.app.clone();
         Box::pin(async move {
@@ -141,6 +143,10 @@ impl Desk for AppDesk {
             if let Ok(log) = std::env::var("NURB_TEST_SLICER") {
                 return std::fs::write(log, format!("{with}\n{path}\n")).map_err(|error| trouble("not_saved", &error.to_string()));
             }
+            #[cfg(target_os = "linux")]
+            return crate::linux::open_in_slicer(&with, std::path::Path::new(&path), &folder)
+                .map_err(|_| trouble("not_opened", "The file is in Downloads on your computer, and the slicer would not open it."));
+            #[cfg(not(target_os = "linux"))]
             app.opener().open_path(path, Some(with)).map_err(|_| trouble("not_opened", "The file is in Downloads on your computer, and the slicer would not open it."))
         })
     }
@@ -257,6 +263,7 @@ fn slicer_export(folder: &Path, path: &Path) -> Result<std::path::PathBuf, Strin
 /// never an executable; the file must still be a 3MF inside Downloads.
 #[tauri::command]
 pub async fn open_in_slicer(app: AppHandle, path: String, slicer: String) -> Result<(), String> {
+    #[cfg(not(target_os = "linux"))]
     use tauri_plugin_opener::OpenerExt;
     let folder = app.path().download_dir().map_err(|error| error.to_string())?;
     let file = slicer_export(&folder, Path::new(&path))?;
@@ -266,9 +273,17 @@ pub async fn open_in_slicer(app: AppHandle, path: String, slicer: String) -> Res
         .map_err(|_| "The local engine did not answer the slicer lookup.".to_string())?;
     if status != 200 { return Err("The local engine could not find an installed slicer.".into()); }
     let printers: Value = serde_json::from_slice(&bytes).map_err(|_| "The local engine returned an unreadable slicer list.".to_string())?;
-    let with = ops::named_slicer(&printers, &slicer).ok_or("That slicer is no longer installed. Your exported file is in Downloads.")?;
-    app.opener().open_path(file.to_string_lossy().into_owned(), Some(with))
-        .map_err(|_| "The file is in Downloads, and the slicer would not open it.".to_string())
+    #[cfg(target_os = "linux")]
+    {
+        let command = ops::installed_slicer(&printers, &slicer).ok_or("That slicer is no longer installed. Your exported file is in Downloads.")?;
+        crate::linux::open_in_slicer(&command, &file, &folder.canonicalize().map_err(|error| error.to_string())?)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let with = ops::named_slicer(&printers, &slicer).ok_or("That slicer is no longer installed. Your exported file is in Downloads.")?;
+        app.opener().open_path(file.to_string_lossy().into_owned(), Some(with))
+            .map_err(|_| "The file is in Downloads, and the slicer would not open it.".to_string())
+    }
 }
 
 fn phones(app: &AppHandle) -> Result<Arc<Phones>, String> {

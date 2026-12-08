@@ -1,4 +1,4 @@
-//! Attachment conversion on Windows, where the macOS sips utility is absent.
+//! Attachment conversion on Windows and Linux, where the macOS sips utility is absent.
 
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 use std::io::Cursor;

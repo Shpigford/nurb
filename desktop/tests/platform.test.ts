@@ -34,3 +34,7 @@ test("Windows answers the menu bar's shortcuts from the keyboard", () => {
   assert.equal(key("KeyN", { ctrlKey: false }), null);
   assert.equal(key("KeyN", { altKey: true }), null);
 });
+
+test("a Flatpak slicer is shown as Flatpak", () => {
+  assert.equal(applicationFolder("/usr/bin/flatpak run com.prusa3d.PrusaSlicer"), "Flatpak");
+});
