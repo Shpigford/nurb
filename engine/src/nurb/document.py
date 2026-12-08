@@ -142,7 +142,8 @@ def _fit_labels(draw, labels, width):
                 return font, wrapped
     cut = []
     for lines in wrapped:
-        lines = lines[:1] + [" ".join(lines[1:])] if len(lines) > 1 else lines
+        if len(lines) > 2:
+            lines = [lines[0], " ".join(lines[1:])]
         cut.append([_cut(draw, line, font, width) for line in lines])
     return font, cut
 
