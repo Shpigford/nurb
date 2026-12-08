@@ -1,5 +1,5 @@
-functions: magnet
-covers: magnets that hold a lid shut or snap two parts together: sizes, press-fit or embedded, poles
+functions: magnet, weight
+covers: magnets that hold a lid shut or snap two parts together: sizes, press-fit or embedded, poles, and nuts or weights closed into the print
 
 ## Magnets
 
@@ -9,3 +9,5 @@ covers: magnets that hold a lid shut or snap two parts together: sizes, press-fi
 - `method="embed"`: a closed cavity 0.6mm under the face. The print pauses, the magnet drops in, and the print closes over it, so there is no glue and nothing shows. Pick it for a face that must stay clean, a magnet too small to glue well, or one its mate would pull out of a press fit. It has to face straight up or down, and the part's hardware list says the height to pause at, which the person sets in the slicer.
 
 Magnets that meet must face each other with opposite poles. When two parts share magnets, tell the person to press one part's magnets in first, stick a loose magnet onto each, and close the other part over them, so every pair goes in the right way round. Make the size and method choices on the part, `magnet_size: Literal["6x3", "8x3", "10x2"] = "6x3"` and `magnet_fit: Literal["Press-fit", "Embedded"] = "Press-fit"`, and leave at least 1.2mm of plastic around a pocket.
+
+**Close a nut or a weight into the print when nothing should show or come loose.** `fasten(at, "M5", kind="nut", depth=16, embed=True)` puts the nut's pocket 0.6mm under the face with the screw hole running through, and `weight(at, "25x3")` cuts a closed cavity for a steel slug, a stack of washers or coins, or a ball (a 12mm ball is `"12x12"`), sized like a magnet. Both face straight up or down. Put an embedded nut's cover on the side the screw does not pull toward, so the load bears on the whole part and not on three layers: a rod screwed in from the top wants the nut near the bottom, `at = Pos(0, 0, 0)`. Like an embedded magnet, the hardware list says where to pause, and the 3MF carries the pause itself, so the person only drops the piece in when the printer stops.

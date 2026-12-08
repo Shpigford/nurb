@@ -98,9 +98,15 @@ def tuned(shape, ctx=None, own=None):
     # finding asks for, is laid over it.
     settings = {} if own else dict(TUNED)
     notes = [f'print settings "{own}"'] if own else [f"gyroid {settings['sparse_infill_density']}", f"{settings['wall_loops']} walls"]
+    from .printsettings import VASE, carried
+
+    shapes = shape if isinstance(shape, list) else [shape]
+    # Vase mode is the whole plate's, so it is on only when every part asked for it.
+    if shapes and all(getattr(carried(s), "vase", False) for s in shapes):
+        settings.update(VASE)
+        notes = [*notes[:1 if own else 0], "vase mode"]
     # A plate of parts gets a brim when any one of them needs it: the setting is the
     # plate's, and the part that peels takes the print with it.
-    shapes = shape if isinstance(shape, list) else [shape]
     found = [f for s in shapes for f in checks.run(s, ctx, only=set(BRIM_RULES))]
     if found:
         settings["brim_type"] = "outer_only"
@@ -236,6 +242,8 @@ PRUSA_KEYS = {
     "wall_loops": "perimeters",
     "brim_type": "brim_type",
     "brim_width": "brim_width",
+    "spiral_mode": "spiral_vase",
+    "top_shell_layers": "top_solid_layers",
 }
 
 
@@ -772,7 +780,44 @@ def filaments(machine_path, materials):
     return [profiles_for(machine_path, filament=m.upper())[1] for m in materials]
 
 
-def write_project(model, target, machine_path, process, filament, exe=None, settings=None, plate=PLATE, colors=None, timeout=None):
+# Where each slicer reads a pause from a 3MF, both checked by slicing a written file.
+# PrusaSlicer reads its own from any 3MF. Bambu Studio reads its own only from a project
+# it wrote, so `write_project` adds it to one. Both pause at the start of the layer they
+# name, before printing it; PrusaSlicer takes the first layer at or above the height,
+# while Bambu Studio snaps to the nearest, so it is given the exact layer.
+PRUSA_PAUSES = "Metadata/Prusa_Slicer_custom_gcode_per_print_z.xml"
+BAMBU_PAUSES = "Metadata/custom_gcode_per_layer.xml"
+PAUSE_MESSAGE = "Drop the hardware in"
+
+
+def prusa_pauses(heights):
+    """PrusaSlicer's pauses at `heights`, where embedded hardware closes over."""
+    codes = "".join(
+        f'<code print_z="{h + 0.01:.3f}" type="1" extruder="1" color="" extra="{PAUSE_MESSAGE}" gcode="M601"/>\n'
+        for h in heights
+    )
+    return f'<?xml version="1.0" encoding="utf-8"?>\n<custom_gcodes_per_print_z>\n{codes}<mode value="SingleExtruder"/>\n</custom_gcodes_per_print_z>\n'
+
+
+def first_layer_over(height, layer, first):
+    """The top of the first layer printed over `height`: the one to pause before."""
+    if height < first:
+        return first
+    return round(first + (math.floor((height - first) / layer + 1e-6) + 1) * layer, 3)
+
+
+def bambu_pauses(heights, process):
+    """Bambu Studio's pauses at `heights`, on the layers the flattened `process` prints."""
+    layer = float(process.get("layer_height", "0.2"))
+    first = float(process.get("initial_layer_print_height", layer))
+    tops = sorted({first_layer_over(h, layer, first) for h in heights})
+    codes = "".join(
+        f'<layer top_z="{t:g}" type="1" extruder="1" color="" extra="{PAUSE_MESSAGE}" gcode="M400 U1"/>\n' for t in tops
+    )
+    return f'<?xml version="1.0" encoding="utf-8"?>\n<custom_gcodes_per_layer>\n<plate>\n<plate_info id="1"/>\n{codes}<mode value="SingleExtruder"/>\n</plate>\n</custom_gcodes_per_layer>\n'
+
+
+def write_project(model, target, machine_path, process, filament, exe=None, settings=None, plate=PLATE, colors=None, timeout=None, pauses=None):
     """Rewrite a bare 3MF as a project 3MF that carries its print settings.
 
     A bare 3MF is geometry and a unit; the settings a slicer honors on open live in
@@ -787,6 +832,9 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
 
     `model` and `target` may be the same path: the export lands in a scratch
     directory and only replaces `target` once the slicer has succeeded.
+
+    `pauses` are heights where embedded hardware closes over. The slicer drops a bare
+    file's, so they are written into the project after, for both slicers.
     """
     exe = exe or app()
     target = pathlib.Path(target)
@@ -813,6 +861,13 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
         written = out_dir / "project.3mf"
         if done.returncode != 0 or not written.is_file():
             raise Unavailable(f"the slicer refused this model: {_why(done, out_dir)}")
+        import zipfile
+
+        # The pause file names one plate, so a set the slicer spread over several gets none.
+        if pauses and zipfile.ZipFile(written).read("Metadata/model_settings.config").decode().count("<plate>") <= 1:
+            with zipfile.ZipFile(written, "a", zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr(BAMBU_PAUSES, bambu_pauses(pauses, _flatten(process)))
+                archive.writestr(PRUSA_PAUSES, prusa_pauses(pauses))
         os.replace(written, target)
     except subprocess.TimeoutExpired:
         raise Unavailable(f"the slicer took longer than {timeout:g} seconds") from None

@@ -12,9 +12,13 @@ There are two ways a magnet goes in, and they cut different pockets:
 - embed: a closed cavity just under the face. The print pauses when the cavity is
   open, the magnet drops in, and the print closes over it. Nothing to glue and nothing
   to see, at the price of a thin layer of plastic between the magnet and its mate.
+
+A weight goes in the same way an embedded magnet does, and `fasten(kind="nut", embed=True)`
+closes a nut in too, so the cavity, its pause height and its wall-check filling here serve
+anything a print closes over.
 """
 
-from build123d import Align, Box, Cylinder, Pos
+from build123d import Align, Box, Cylinder, Pos, extrude
 
 from .holes import HARDWARE, LEAD, _bore, _local_up
 
@@ -55,10 +59,10 @@ def normal(size):
     return "x".join(f"{n:g}" for n in numbers)
 
 
-def magnet_name(size):
-    """What a magnet is called in a list, like "6 × 3 mm round magnet"."""
+def magnet_name(size, kind="magnet"):
+    """What a magnet or weight is called in a list, like "6 × 3 mm round magnet"."""
     shape, numbers = parse(size)
-    return f"{' × '.join(f'{n:g}' for n in numbers)} mm {shape} magnet"
+    return f"{' × '.join(f'{n:g}' for n in numbers)} mm {shape} {kind}"
 
 
 def magnet(at, size, method="press", cover=COVER, slack=None):
@@ -93,15 +97,8 @@ def magnet(at, size, method="press", cover=COVER, slack=None):
     up = _local_up(at)
     spec = dict(kind="magnet", size=normal(size), method=method)
     if method == "embed":
-        if abs(up[2]) < 0.99:
-            raise ValueError(
-                "an embedded magnet's pocket has to face straight up or down, so the print can "
-                'pause with it open. Use method="press" for a magnet that goes in sideways.'
-            )
-        if cover <= 0:
-            raise ValueError(f"cover must be positive, got {cover:g}: with none the pocket is open, which is a press fit")
-        spec["cover"], spec["slack"] = float(cover), float(slack)
-        cutter = Pos(0, 0, cover) * _section(shape, numbers, slack, depth)
+        embedded(spec, up, cover, slack, depth, 'Use method="press" for a magnet that goes in sideways.')
+        cutter = cavity(spec)
     else:
         if shape == "round" and abs(up[2]) < 0.3:
             cutter = _bore(numbers[0] + slack, depth, up)
@@ -113,6 +110,62 @@ def magnet(at, size, method="press", cover=COVER, slack=None):
     return at * cutter
 
 
+def weight(at, size, cover=COVER, slack=EMBED_SLACK):
+    """Cut a closed cavity for a weight at `at`, and record the weight that goes in it.
+
+    For a base that must not tip or a part that needs heft: a steel slug, a stack of
+    washers, coins, or a steel ball. `size` is written like a magnet's, "25x3" round (a
+    ball of 12mm is "12x12") or "20x10x5" a block. The print pauses when the cavity is
+    open, the weight drops in, and the print closes over it under `cover` (0.6mm). It has
+    to face straight up or down; the part's hardware list says at what height to pause,
+    and the 3MF carries the pause. Returns the placed cutter to subtract.
+    """
+    from build123d import Location
+
+    if not isinstance(at, Location):
+        at = Pos(*at)
+    shape, numbers = parse(size)
+    spec = dict(kind="weight", size=normal(size), method="embed")
+    embedded(spec, _local_up(at), cover, slack, numbers[-1] + DEPTH_SLACK, "Turn the pocket to face up or down.")
+    placed = HARDWARE.get()
+    if placed is not None:
+        placed.append((spec, at))
+    return at * cavity(spec)
+
+
+def embedded(spec, up, cover, slack, deep, otherwise):
+    """Fill in `spec` for a cavity the print closes over, or say why it cannot be one."""
+    if abs(up[2]) < 0.99:
+        raise ValueError(
+            f"an embedded {spec['kind']}'s pocket has to face straight up or down, so the print can "
+            f"pause with it open. {otherwise}"
+        )
+    if cover <= 0:
+        raise ValueError(f"cover must be positive, got {cover:g}: with none the pocket is open")
+    if slack < 0:
+        raise ValueError(f"slack must be zero or more, got {slack:g}")
+    spec.update(method="embed", cover=float(cover), slack=float(slack), deep=float(deep))
+
+
+def cavity(spec):
+    """An embedded piece's closed cavity, in the frame of its pocket: `cover` under the face."""
+    if spec["kind"] == "nut":
+        from .holes import nut_hexagon
+
+        return Pos(0, 0, spec["cover"]) * extrude(nut_hexagon(spec["size"], spec["slack"]), spec["deep"])
+    return Pos(0, 0, spec["cover"]) * _section(*parse(spec["size"]), spec["slack"], spec["deep"])
+
+
+def _plug(spec):
+    """The cavity as plastic for the wall check, with an embedded nut's screw hole still through it."""
+    if spec["kind"] != "nut":
+        return cavity(spec)
+    from .holes import FASTENERS
+
+    hole = Cylinder(FASTENERS[spec["size"]]["clearance"] / 2, spec["cover"] + spec["deep"], align=_SEATED)
+    return cavity(spec) - hole
+
+
 def _section(shape, numbers, slack, depth):
     if shape == "round":
         return Cylinder((numbers[0] + slack) / 2, depth, align=_SEATED)
@@ -120,7 +173,7 @@ def _section(shape, numbers, slack, depth):
 
 
 def magnet_solid(spec):
-    """The magnet itself, in the frame of its pocket, centred in it along its depth."""
+    """The magnet or weight itself, in the frame of its pocket, centred in it along its depth."""
     shape, numbers = parse(spec["size"])
     thick = numbers[-1]
     start = DEPTH_SLACK / 2 + (spec.get("cover", 0.0) if spec["method"] == "embed" else 0.0)
@@ -129,46 +182,40 @@ def magnet_solid(spec):
 
 
 def filled(shape, placed):
-    """`shape` with its embedded magnets' cavities filled, or None when it has none.
+    """`shape` with its embedded hardware's cavities filled, or None when it has none.
 
-    The cover over an embedded magnet is thin on purpose, so the wall check measures the
-    part as if the magnet were plastic, the way the living hinge's strip is left out."""
-    cavities = [
-        at * Pos(0, 0, spec["cover"]) * _section(*parse(spec["size"]), spec["slack"], parse(spec["size"])[1][-1] + DEPTH_SLACK)
-        for spec, at in placed
-        if spec["kind"] == "magnet" and spec["method"] == "embed"
-    ]
+    The cover over an embedded magnet, nut or weight is thin on purpose, so the wall check
+    measures the part as if the cavity were plastic, the way the living hinge's strip is left out."""
+    cavities = [at * _plug(spec) for spec, at in placed if spec.get("method") == "embed"]
     if not cavities:
         return None
-    for cavity in cavities:
-        shape = shape + cavity
+    for hollow in cavities:
+        shape = shape + hollow
     return shape
 
 
 def embedded_in(piece, spec, at):
-    """True when `piece` holds this embedded magnet's cavity."""
-    if spec["kind"] != "magnet" or spec["method"] != "embed":
+    """True when `piece` holds this embedded piece of hardware's cavity."""
+    if spec.get("method") != "embed":
         return False
-    _, numbers = parse(spec["size"])
-    middle = (at * Pos(0, 0, spec["cover"] + (numbers[-1] + DEPTH_SLACK) / 2)).position
+    middle = (at * Pos(0, 0, spec["cover"] + spec["deep"] / 2)).position
     box = piece.bounding_box()
     return all(lo <= v <= hi for lo, v, hi in zip(box.min, middle, box.max))
 
 
 def pause_height(spec, at, bed):
-    """How high above the bed an embedded magnet's cavity closes: pause the print there.
+    """How high above the bed an embedded piece's cavity closes: pause the print there.
 
     None when the cavity no longer faces straight up or down, because the part was turned
     after the pocket was cut, and no pause drops a magnet into it."""
-    _, numbers = parse(spec["size"])
-    ends = [(at * Pos(0, 0, spec["cover"] + z)).position for z in (0.0, numbers[-1] + DEPTH_SLACK)]
+    ends = [(at * Pos(0, 0, spec["cover"] + z)).position for z in (0.0, spec["deep"])]
     if abs((ends[1] - ends[0]).normalized().Z) < 0.99:
         return None
     return round(max(e.Z for e in ends) - bed, 2)
 
 
 def pause_note(heights, count):
-    """The line under a magnet in a hardware list when some are embedded: where to pause."""
+    """The line under a row in a hardware list when some are embedded: where to pause."""
     if None in heights:
         return "Lies on its side as printed, so it cannot be dropped in mid-print. Turn the part or press it in"
     at = sorted(set(heights))
@@ -176,3 +223,19 @@ def pause_note(heights, count):
     if len(heights) < count:
         return f"Pause the print at {said} mm and drop {len(heights)} in. Press the rest in after"
     return f"Pause the print at {said} mm and drop {'it' if count == 1 else 'them'} in"
+
+
+def pauses(shapes):
+    """The heights above its own bed at which each shape's embedded hardware closes
+    over, for a 3MF to pause at. Every shape prints from the plate, so one list."""
+    from .builder import placed_hardware
+
+    out = set()
+    for shape in shapes:
+        bed = shape.bounding_box().min.Z
+        for spec, at in placed_hardware(shape):
+            # A piece laid out for the plate keeps hardware placed where it was cut, so
+            # one whose cavity is no longer inside it says nothing rather than guess.
+            if embedded_in(shape, spec, at) and (height := pause_height(spec, at, bed)) is not None:
+                out.add(height)
+    return sorted(out)

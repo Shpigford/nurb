@@ -76,6 +76,11 @@ def apply(shape, bed):
             "split_for_bed cannot keep colors or lettering yet, and a cut would print them in "
             "one filament: leave out add_color and add_text on a part that splits, or make it fit the bed"
         )
+    if getattr(shape, "_nurb_print", None) is not None:
+        raise ValueError(
+            "split_for_bed cannot carry print_settings yet, and a cut would drop them: leave out "
+            "print_settings on a part that splits, or make it fit the bed"
+        )
     shown = getattr(shape, "_nurb_shown", None)
     pieces = cut(shape, bed, joint=asked["joint"])
     if len(pieces) < 2:

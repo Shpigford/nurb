@@ -155,6 +155,7 @@ def build(path, overrides=None, draft=False):
     from .measurements import STEPPED
     from .meshpart import ROOT
     from .polish import LOG
+    from .printsettings import PRINT, Print
 
     path = pathlib.Path(path).resolve()
     # A part names a kept mesh by its place in the project, so the project root is
@@ -169,6 +170,7 @@ def build(path, overrides=None, draft=False):
     hardware = HARDWARE.set([])
     snaps = SNAPS.set([])
     grid = USED.set([])
+    printing = PRINT.set(Print())
     try:
         shape, params, ms = _build(path, overrides, draft)
         if LOG.get():
@@ -184,11 +186,21 @@ def build(path, overrides=None, draft=False):
             shape._nurb_snaps = list(SNAPS.get())
         if USED.get() and shape is not None:
             shape._nurb_grid = USED.get()
+        held = PRINT.get()
+        if (held.vase or held.regions) and shape is not None:
+            from .meshpart import Mesh
+
+            if held.regions and isinstance(shape, Mesh):
+                raise ValueError("print_settings regions need a solid part, and this one is a mesh: leave out the region settings, or model it as a solid")
+            # Like the hardware, the regions are in the part's frame and follow its moves.
+            held.frame = shape.location
+            shape._nurb_print = held
         return shape, params, ms
     finally:
         SNAPS.reset(snaps)
         USED.reset(grid)
         HARDWARE.reset(hardware)
+        PRINT.reset(printing)
         LOG.reset(log)
         STEPPED.reset(stepped)
         TEETH.reset(teeth)
@@ -685,6 +697,8 @@ def by_filament(plate):
     from .color import TEXT_COLOR, bodies, slots
     from .text import lettering
 
+    from .printsettings import regions, said
+
     split = [bodies(shape) for shape in plate]
     found = [c for s in split if s for c, _ in s]
     # A part in one color prints on the slicer's own first filament, so it keeps slot 1.
@@ -693,8 +707,13 @@ def by_filament(plate):
     colors = slots(found)
     out = []
     for shape, parts in zip(plate, split):
+        modifiers = []
+        for settings, region in regions(shape):
+            # A modifier part, which write_3mf marks by the settings riding on it.
+            region._nurb_modifier = settings
+            modifiers.append((1, region, said(settings)))
         if parts is None:
-            out.append(shape)
+            out.append([(1, shape, getattr(shape, "label", "") or "part"), *modifiers] if modifiers else shape)
             continue
         entry = []
         lettered = lettering(shape)
@@ -704,7 +723,7 @@ def by_filament(plate):
             name = (getattr(shape, "label", "") or "part") if i == 0 else ("text" if body is letters else f"color {slot}")
             body = copy.copy(body)
             entry.append((slot, body, name))
-        out.append(entry)
+        out.append(entry + modifiers)
     return out, (colors if len(colors) > 1 or (colors and colors[0]) else None)
 
 
@@ -729,7 +748,7 @@ def by_material(plate, materials):
     return out, colors, kinds
 
 
-def write_3mf(shape, target, colors=None):
+def write_3mf(shape, target, colors=None, pauses=None):
     """Write a 3MF from the same tessellation the viewer and the STL already use.
 
     Unlike STL the file names its unit, so a slicer never has to guess the scale.
@@ -746,7 +765,11 @@ def write_3mf(shape, target, colors=None):
     A plate entry that is a list of (slot, body, name) is one object whose bodies print
     on those filaments (see `by_filament`). Bambu Studio and OrcaSlicer use
     `Metadata/model_settings.config` for slot assignments. Base materials carry
-    the chosen colors even when the file has no slicer project settings.
+    the chosen colors even when the file has no slicer project settings. A body carrying
+    `_nurb_modifier` is a modifier part with those settings (see printsettings).
+
+    `pauses` are heights above the bed where embedded hardware closes over; the file
+    carries them for PrusaSlicer, and `slicing.write_project` for Bambu Studio.
     """
     from xml.sax.saxutils import quoteattr
 
@@ -762,8 +785,8 @@ def write_3mf(shape, target, colors=None):
     for entry in entries:
         bodies = entry if isinstance(entry, list) else [(1, entry, getattr(entry, "label", "") or "")]
         name = bodies[0][2]
-        meshes = [(slot, _welded(b), n) for slot, b, n in bodies]
-        meshes = [(slot, m, n) for slot, m, n in meshes if len(m.faces)]
+        meshes = [(slot, _welded(b), n, getattr(b, "_nurb_modifier", None)) for slot, b, n in bodies]
+        meshes = [(slot, m, n, mod) for slot, m, n, mod in meshes if len(m.faces)]
         if meshes:
             plate.append((name, meshes))
     # lib3mf will happily write an empty model, and a downloaded file that opens to an
@@ -788,25 +811,25 @@ def write_3mf(shape, target, colors=None):
     config = []
     for name, meshes in plate:
         objects = []
-        for slot, welded, part_name in meshes:
+        for slot, welded, part_name, modifier in meshes:
             obj = model.AddMeshObject()
             obj.SetGeometry(
                 [lib3mf.Position(Coordinates=(x, y, z)) for x, y, z in welded.vertices.tolist()],
                 [lib3mf.Triangle(Indices=(a, b, c)) for a, b, c in welded.faces.tolist()],
             )
             obj.SetType(lib3mf.ObjectType.Model)
-            if slot in palette:
+            if slot in palette and not modifier:
                 obj.SetObjectLevelProperty(material_id, palette[slot])
             if part_name:
                 obj.SetName(part_name)
-            objects.append((slot, obj))
+            objects.append((slot, obj, modifier))
         if len(objects) == 1 and objects[0][0] == 1:
             model.AddBuildItem(objects[0][1], identity)
             continue
         group = model.AddComponentsObject()
         if name:
             group.SetName(name)
-        for _, obj in objects:
+        for _, obj, _ in objects:
             group.AddComponent(obj, identity)
         model.AddBuildItem(group, identity)
         # The object's own slot is its base body's: Bambu Studio keeps it and drops a
@@ -814,10 +837,12 @@ def write_3mf(shape, target, colors=None):
         config.append(
             f'  <object id="{group.GetResourceID()}">\n    <metadata key="extruder" value="{objects[0][0]}"/>\n'
             + "".join(
-                f'    <part id="{obj.GetResourceID()}" subtype="normal_part">\n'
+                f'    <part id="{obj.GetResourceID()}" subtype="{"modifier_part" if modifier else "normal_part"}">\n'
                 f'      <metadata key="name" value={quoteattr(obj.GetName())}/>\n'
-                f'      <metadata key="extruder" value="{slot}"/>\n    </part>\n'
-                for slot, obj in objects
+                # A modifier with an extruder would recolor what it covers, so it names none.
+                + ("".join(f'      <metadata key="{k}" value="{v}"/>\n' for k, v in modifier.items()) if modifier else f'      <metadata key="extruder" value="{slot}"/>\n')
+                + "    </part>\n"
+                for slot, obj, modifier in objects
             )
             + "  </object>\n"
         )
@@ -827,6 +852,11 @@ def write_3mf(shape, target, colors=None):
             "/Metadata/model_settings.config", "http://schemas.bambulab.com/package/2021/settings"
         )
         attachment.ReadFromBuffer(list(xml.encode()))
+    if pauses:
+        from .slicing import PRUSA_PAUSES, prusa_pauses
+
+        attachment = model.AddAttachment(PRUSA_PAUSES, "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel")
+        attachment.ReadFromBuffer(list(prusa_pauses(pauses).encode()))
     mesher.write(str(target))
 
 

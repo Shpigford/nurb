@@ -202,6 +202,11 @@ def _build_in_process(
             stats["hardware"] = hardware
         if snaps:
             stats["snaps"] = snap_fits.rows(shape, ctx.material)
+        from .printsettings import lines
+
+        asked = lines(shape)
+        if asked:
+            stats["print_settings"] = asked
         if polished:
             stats["polish"] = polished
         if fit_steps:
@@ -361,9 +366,12 @@ def _export_in_process(
     )
     if fmt == "3mf" or for_slice:
         plate_by_filament, colors = builder.by_filament(plate)
-    # One filament slices from the STL. PrusaSlicer is only ever handed one filament, so a
-    # colored part there still gets an estimate, one that leaves out the purge.
-    if for_slice and (fmt == "stl" or len(colors or []) <= 1):
+    # One filament slices from the STL, unless a region asks for more walls, which only a
+    # 3MF carries. PrusaSlicer is only ever handed one filament, so a colored part there
+    # still gets an estimate, one that leaves out the purge.
+    from .printsettings import regions
+
+    if for_slice and (fmt == "stl" or (len(colors or []) <= 1 and not any(regions(p) for p in plate))):
         fmt = "stl"
         if len(plate) > 1:
             # An assembly stays a 3MF of separate uncolored parts: one STL is one mesh,
@@ -379,7 +387,11 @@ def _export_in_process(
     with tempfile.TemporaryDirectory() as scratch:
         target = pathlib.Path(scratch) / f"{part_name}.{fmt}"
         if fmt == "3mf":
-            builder.write_3mf(plate_by_filament, target, colors)
+            from .magnets import pauses
+
+            # The pieces before they were laid out, where their hardware still lines up.
+            heights = [] if for_slice else pauses(getattr(shape, "_nurb_pieces", None) or plate)
+            builder.write_3mf(plate_by_filament, target, colors, heights)
             if for_slice:
                 return {"bytes": target.read_bytes(), "filename": target.name, "colors": colors, "tuned": tuned}
             lettered = lettering(shape)
@@ -398,7 +410,7 @@ def _export_in_process(
                     # One filament and no AMS still makes two colors: pause where the
                     # letters start and load the second one.
                     text_note += f" (with one filament, pause at {lettered.swap_mm:g}mm and swap)"
-            finish, note = _print_finish(root, plate, ctx, colors)
+            finish, note = _print_finish(root, plate, ctx, colors, pauses=heights)
             note = ", ".join(n for n in (laid_out, None if finish else spill, text_note, note) if n)
         elif fmt == "stl":
             builder.write_stl(plate[0] if len(plate) == 1 else Compound(children=plate), target)
@@ -422,12 +434,13 @@ def _export_in_process(
         return {"bytes": target.read_bytes(), "filename": target.name, "note": note, "finish": finish, "colors": None, "tuned": tuned}
 
 
-def _print_finish(root, plate, machine, colors, materials=None):
+def _print_finish(root, plate, machine, colors, materials=None, pauses=()):
     """(finish, note): the print settings to embed in a 3MF of `plate`, or, when the
     project cannot have them, the note saying why the file is bare. `machine.material`
     is what the plate prints in; `materials`, one per filament slot, is a plate whose
-    parts print in different ones."""
+    parts print in different ones. `pauses` are the heights embedded hardware asks for."""
     from . import slicing
+    from .printsettings import carried
 
     kit, why = slicing.kit(root, machine.material)
     if kit and materials:
@@ -441,14 +454,24 @@ def _print_finish(root, plate, machine, colors, materials=None):
         settings, notes = slicing.tuned(plate, machine, own=checks.presets(root)[0])
         if materials:
             notes = [*notes, " and ".join(m.upper() for m in dict.fromkeys(materials)) + " on their own filaments"]
-        return {"kit": kit, "settings": settings, "colors": colors, "notes": notes}, None
+        if pauses:
+            notes = [*notes, _paused(pauses)]
+        return {"kit": kit, "settings": settings, "colors": colors, "notes": notes, "pauses": list(pauses)}, None
     if "printer.toml" in why:
         # The CLI's reason names a file; here the picker is on the page.
         why = "choose a printer to embed tuned settings"
     note = _fallback_note(why, colors)
     if materials:
         note += f", {' and '.join(m.upper() for m in dict.fromkeys(materials))} on their own filaments"
+    if any(getattr(carried(s), "vase", False) for s in plate):
+        note += ", turn on spiral vase in your slicer"
+    if pauses:
+        note += f", {_paused(pauses)}, which only PrusaSlicer reads from this file"
     return None, note
+
+
+def _paused(heights):
+    return f"pauses at {' and '.join(f'{h:g}' for h in heights)} mm for the hardware"
 
 
 def _part_material(root, part_name, machine):
@@ -609,10 +632,14 @@ def _plate_in_process(
     else:
         by_filament, colors = builder.by_filament(chosen)
     plate_machine = replace(machine, material=max(kinds, key=lambda m: checks.SHRINK[m]))
+    from .magnets import pauses
+
+    # A pause is written for the first plate, so a set the slicer spreads over several gets none.
+    heights = [] if plate == "all" else pauses(chosen)
     with tempfile.TemporaryDirectory() as scratch:
         target = pathlib.Path(scratch) / f"{name}.3mf"
-        builder.write_3mf(by_filament, target, colors)
-        finish, note = _print_finish(root, chosen, plate_machine, colors, slot_materials)
+        builder.write_3mf(by_filament, target, colors, heights)
+        finish, note = _print_finish(root, chosen, plate_machine, colors, slot_materials, pauses=heights)
         if plate == "all" and not finish:
             raise ValueError(
                 "Only Bambu Studio or OrcaSlicer, with the project's printer chosen, can arrange "
@@ -1045,6 +1072,7 @@ def _with_settings(data, filename, finish, timeout):
             slicing.write_project(
                 target, target, machine, process, filament, exe,
                 settings=finish["settings"], colors=finish["colors"], timeout=timeout,
+                pauses=finish.get("pauses"),
             )
         except slicing.Unavailable as exc:
             return data, _fallback_note(exc, finish["colors"])

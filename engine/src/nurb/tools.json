@@ -1041,7 +1041,7 @@
  {
   "name": "export_part",
   "title": "Export the part as a file",
-  "description": "Write the part's latest passing build to a 3MF or STL file on the person's computer, the same file the app's download menu gives them, and return its path and the print settings it carries. A 3MF carries the project's printer, filament and the part's colors for the slicer when it can; an STL is geometry only. A GIF is the part turning once on a loop, in its colors, for the person to post where they show their prints. Never overwrites: a second export of the same name gets a number, so if a call times out, look in the folder before exporting again, the way Finder names copies. Export only when the person asks for the file, and tell them where it is.",
+  "description": "Write the part's latest passing build to a 3MF or STL file on the person's computer, the same file the app's download menu gives them, and return its path and the print settings it carries. A 3MF carries the project's printer, filament and the part's colors for the slicer when it can, and what the part asked for with print_settings and the pauses its embedded hardware needs; an STL is geometry only. A GIF is the part turning once on a loop, in its colors, for the person to post where they show their prints. Never overwrites: a second export of the same name gets a number, so if a call times out, look in the folder before exporting again, the way Finder names copies. Export only when the person asks for the file, and tell them where it is.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

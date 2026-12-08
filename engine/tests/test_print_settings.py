@@ -1,0 +1,165 @@
+"""Slicer settings a part carries into its 3MF, and the hardware a print closes over."""
+
+import pathlib
+import zipfile
+
+import pytest
+from build123d import Align, Box, Cylinder, Pos, Rot
+
+from nurb import builder, checks, fasten, print_settings, slicing, weight
+from nurb.holes import HARDWARE, bill
+from nurb.magnets import pauses
+from nurb.printsettings import PRINT, Print, lines, regions
+
+EXAMPLES = pathlib.Path(__file__).parents[1] / "examples" / "printing" / "parts"
+SEATED = (Align.CENTER, Align.CENTER, Align.MIN)
+
+
+def built(name, **overrides):
+    return builder.build(EXAMPLES / f"{name}.py", overrides=overrides or None)[0]
+
+
+def recorded(make):
+    """What a part body records while `make` runs, as (shape, hardware, Print)."""
+    hardware, printing = HARDWARE.set([]), PRINT.set(Print())
+    try:
+        shape = make()
+        return shape, HARDWARE.get(), PRINT.get()
+    finally:
+        HARDWARE.reset(hardware)
+        PRINT.reset(printing)
+
+
+@pytest.mark.parametrize("name", ["weighted_base", "pen_cup"])
+def test_the_examples_build_one_solid_and_report_clean(name):
+    shape = built(name)
+    assert len(shape.solids()) == 1
+    assert checks.run(shape, checks.from_card(EXAMPLES / f"{name}.py")) == []
+
+
+def test_embedded_hardware_lists_where_to_pause():
+    shape = built("weighted_base")
+    rows = {r["kind"]: r for r in bill(builder.placed_hardware(shape), shape.bounding_box().min.Z)}
+    assert rows["weight"]["name"] == "25 × 3 mm round weight" and rows["weight"]["count"] == 3
+    assert rows["weight"]["note"] == "Pause the print at 3.8 mm and drop them in"
+    assert rows["nut"]["note"] == "Pause the print at 5.5 mm and drop it in"
+    assert pauses([shape]) == [3.8, 5.5]
+
+
+def test_an_embedded_nut_is_closed_in_and_a_plain_one_is_not():
+    body = Pos(0, 0, 10) * Box(30, 30, 20)
+    closed, held, _ = recorded(lambda: body - fasten(Pos(0, 0, 0), "M5", kind="nut", depth=20, embed=True))
+    open_, _, _ = recorded(lambda: body - fasten(Pos(0, 0, 0), "M5", kind="nut", depth=20))
+    assert held[0][0]["method"] == "embed"
+    # The plain pocket opens on the bed face; the embedded one leaves a 0.6mm floor round the screw hole.
+    floor = lambda s: sum(f.area for f in s.faces() if f.bounding_box().max.Z < 1e-6)  # noqa: E731
+    assert floor(closed) > floor(open_)
+
+
+def test_a_thin_cover_over_embedded_hardware_is_not_a_finding():
+    body = Pos(0, 0, 10) * Box(40, 40, 20)
+    shape, held, _ = recorded(lambda: body - fasten(Pos(0, 0, 20) * Rot(180, 0, 0), "M3", kind="nut", depth=10, embed=True) - weight(Pos(0, 12, 0), "10x3"))
+    shape._nurb_hardware = builder.Hardware(held)
+    assert {f.rule for f in checks.run(shape)} & {"min_wall", "hole_ceiling"} == set()
+
+
+@pytest.mark.parametrize(
+    "call,said",
+    [
+        (lambda: weight(Pos(0, 0, 5) * Rot(90, 0, 0), "20x5"), "straight up or down"),
+        (lambda: fasten(Pos(0, 0, 0), "M3", kind="insert", embed=True), "closes a nut"),
+        (lambda: fasten(Pos(0, 0, 0), "M5", kind="nut", depth=4, embed=True), "cannot hold"),
+        (lambda: weight(Pos(0, 0, 0), "big"), "no magnet size"),
+    ],
+)
+def test_hardware_that_cannot_be_closed_in_says_why(call, said):
+    with pytest.raises(ValueError, match=said):
+        call()
+
+
+def test_a_region_becomes_a_modifier_part_clipped_to_the_part(tmp_path):
+    shape = built("weighted_base")
+    (settings, region), = regions(shape)
+    assert settings == {"wall_loops": "6", "sparse_infill_density": "50%"}
+    assert region.volume < Cylinder(9, 16, align=SEATED).volume  # the nut and the chamfer cut it
+    assert lines(shape) == ["6 walls, 50% infill in one region"]
+    entries, colors = builder.by_filament([shape])
+    builder.write_3mf(entries, tmp_path / "base.3mf", colors, pauses([shape]))
+    archive = zipfile.ZipFile(tmp_path / "base.3mf")
+    config = archive.read("Metadata/model_settings.config").decode()
+    assert 'subtype="modifier_part"' in config and '<metadata key="wall_loops" value="6"/>' in config
+    # A modifier naming a filament would recolor what it covers.
+    modifier = config.split('subtype="modifier_part"')[1]
+    assert "extruder" not in modifier
+    assert 'print_z="3.810"' in archive.read(slicing.PRUSA_PAUSES).decode()
+
+
+def test_a_part_without_settings_writes_a_plain_3mf(tmp_path):
+    builder.write_3mf([Box(10, 10, 10)], tmp_path / "plain.3mf")
+    names = zipfile.ZipFile(tmp_path / "plain.3mf").namelist()
+    assert "Metadata/model_settings.config" not in names and slicing.PRUSA_PAUSES not in names
+
+
+@pytest.mark.parametrize(
+    "kwargs,said",
+    [
+        ({}, "needs walls"),
+        ({"walls": 2.5}, "count"),
+        ({"infill": 120}, "percent"),
+        ({"vase": True, "walls": 2}, "one wall"),
+        ({"region": (0, 0, 0), "walls": 4}, "is a solid"),
+    ],
+)
+def test_print_settings_refuses_what_a_slicer_cannot_do(kwargs, said):
+    with pytest.raises(ValueError, match=said):
+        print_settings(**kwargs)
+
+
+def test_vase_mode_rides_the_settings_only_when_every_part_asks():
+    cup, box = built("pen_cup"), Box(10, 10, 10)
+    settings, notes = slicing.tuned([cup])
+    assert settings["spiral_mode"] == "1" and settings["wall_loops"] == "1" and notes == ["vase mode"]
+    assert slicing.tuned([cup], own="Mine")[1] == ['print settings "Mine"', "vase mode"]
+    assert "spiral_mode" not in slicing.tuned([cup, box])[0]
+
+
+def test_a_vase_part_with_a_hole_through_it_is_a_finding():
+    tube, _, held = recorded(lambda: (print_settings(vase=True), Cylinder(20, 40, align=SEATED) - Cylinder(15, 40, align=SEATED))[1])
+    tube._nurb_print = held
+    assert [f.rule for f in checks.run(tube)] == ["vase"]
+
+
+@pytest.mark.parametrize("height,top", [(10.0, 10.2), (10.1, 10.2), (9.9, 10.0), (0.1, 0.2)])
+def test_bambu_pauses_before_the_first_layer_over_the_cavity(height, top):
+    assert slicing.first_layer_over(height, 0.2, 0.2) == top
+
+
+def test_bambu_pause_file_names_exact_layers():
+    xml = slicing.bambu_pauses([3.8, 5.5], {"layer_height": "0.2", "initial_layer_print_height": "0.2"})
+    assert 'top_z="4"' in xml and 'top_z="5.6"' in xml and 'type="1"' in xml
+
+
+def test_a_split_part_refuses_print_settings():
+    from nurb import pieces
+
+    shape = Box(400, 20, 10)
+    shape._nurb_split = {"pins": False}
+    shape._nurb_print = Print(vase=True)
+    with pytest.raises(ValueError, match="cannot carry print_settings"):
+        pieces.apply(shape, (256.0, 256.0, 256.0))
+
+
+def test_a_region_lands_where_it_was_placed_on_a_body_that_was_moved(tmp_path):
+    part = tmp_path / "lifted.py"
+    part.write_text(
+        "from nurb import *\n\n@part\ndef lifted():\n"
+        "    print_settings(Pos(0, 0, 15) * Box(10, 10, 10), walls=5)\n"
+        "    return Pos(0, 0, 10) * Box(20, 20, 20)\n"
+    )
+    shape = builder.build(part)[0]
+    (settings, region), = regions(shape)
+    assert region.bounding_box().min.Z == pytest.approx(10) and region.bounding_box().max.Z == pytest.approx(20)
+    # Laid out on a plate, it follows the part.
+    moved = Pos(50, 0, -10) * shape
+    (_, region), = regions(moved)
+    assert region.bounding_box().min.X == pytest.approx(45) and region.bounding_box().min.Z == pytest.approx(0)

@@ -394,6 +394,7 @@ export default function PartView({
   const build = part?.build ?? null
   const hardware = build?.stats?.hardware ?? []
   const snaps = build?.stats?.snaps ?? []
+  const printSettings = build?.stats?.print_settings ?? []
   const savedHardware = project?.hardware ?? null
   const runId = build?.id ?? null
 
@@ -1546,7 +1547,13 @@ export default function PartView({
               <div hidden={!!viewing} className={viewing ? undefined : "contents"}>
               <RailDisclosure
                 label="SLICE"
-                summary={(project?.printers ?? []).length === 0 ? "NO PRINTER" : undefined}
+                summary={
+                  (project?.printers ?? []).length === 0
+                    ? "NO PRINTER"
+                    : printSettings.length > 0
+                      ? `${printSettings.length} ${printSettings.length === 1 ? "SETTING" : "SETTINGS"}`
+                      : undefined
+                }
                 open={sliceOpen}
                 onToggle={() => {
                   touched.current.slice = true
@@ -1554,6 +1561,17 @@ export default function PartView({
                 }}
               >
                 <div className="px-4 py-2">
+                  {printSettings.length > 0 ? (
+                    // What the part asked for with print_settings, which the 3MF carries to the slicer.
+                    <div className="mb-2 flex flex-col gap-0.5">
+                      <span className="mono-caption text-muted">This part's slicer settings</span>
+                      {printSettings.map((line) => (
+                        <span key={line} className="text-[13px] leading-[18px] text-ink-soft">
+                          {line}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
                   {part && projectId ? (
                     <Slice
                       key={`slice-${part.id}`}

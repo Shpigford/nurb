@@ -34,10 +34,11 @@ from .hinges import add_hinge, living_hinge  # noqa: E402
 from .snaps import snap_arm, snap_ring  # noqa: E402
 from .inplace import print_in_place  # noqa: E402
 from .joints import dovetail, puzzle, sliding_lid  # noqa: E402
-from .magnets import magnet  # noqa: E402
+from .magnets import magnet, weight  # noqa: E402
 from .orings import oring_groove  # noqa: E402
 from .measurements import fit_steps, measured  # noqa: E402
 from .mounts import french_cleat, keyhole, strip_pad, strip_recess, wall_screw_hole  # noqa: E402
+from .printsettings import print_settings  # noqa: E402
 from .mesh import import_stl  # noqa: E402  -- must win, see below
 from .meshpart import Mesh, load_mesh  # noqa: E402
 from .objects import scanned  # noqa: E402
@@ -194,6 +195,8 @@ __all__ = [
     "pin",
     "gridfinity_bin",
     "gridfinity_baseplate",
+    "weight",
+    "print_settings",
     "assembly",
     "use",
     "cut_from",
