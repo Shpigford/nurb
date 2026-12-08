@@ -69,6 +69,9 @@ impl Launcher {
     /// than through the .bin shebang, which would resolve whatever node `env`
     /// finds on PATH.
     pub fn adapter(&self, kind: AgentKind) -> (String, Vec<String>) {
+        if kind == AgentKind::Own {
+            return (crate::own_model::bin(self).to_string_lossy().into_owned(), vec!["acp".into()]);
+        }
         if let Some((name, args)) = kind.native_command() {
             let program = kind
                 .native_bin()
@@ -128,6 +131,9 @@ impl Launcher {
 
     /// Whether this agent's ACP process can be spawned at all.
     pub fn adapter_available(&self, kind: AgentKind) -> bool {
+        if kind == AgentKind::Own {
+            return crate::own_model::bin(self).is_file();
+        }
         if kind.native_command().is_some() {
             return kind.native_bin().is_some();
         }

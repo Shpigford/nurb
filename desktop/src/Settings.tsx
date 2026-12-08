@@ -343,9 +343,9 @@ export default function Settings({
                               </div>
                               {agent.loggedIn === false ? (
                                 <LoadingButton
-                                  label={agent.id === "gemini" ? "Add key" : "Sign in"}
-                                  pendingLabel="Signing in"
-                                  successLabel="Signed in"
+                                  label={agent.id === "gemini" ? "Add key" : agent.id === "own" ? "Set up" : "Sign in"}
+                                  pendingLabel={agent.id === "own" ? "Setting up" : "Signing in"}
+                                  successLabel={agent.id === "own" ? "Ready" : "Signed in"}
                                   errorLabel="Try again"
                                   disabled={signingIn !== null && signingIn !== agent.id}
                                   onAction={async () => {
@@ -365,10 +365,21 @@ export default function Settings({
                                 />
                               ) : agent.loggedIn ? (
                                 <span className="flex shrink-0 items-center gap-4">
-                                  <span className="btn-label flex items-center gap-1.5 text-pass">
-                                    <Icon name="check" />
-                                    Signed in
-                                  </span>
+                                  {agent.id === "own" ? (
+                                    <button
+                                      type="button"
+                                      disabled={signingIn !== null}
+                                      onClick={() => onSignIn("own").catch(() => {})}
+                                      className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-accent-ink uppercase transition-colors hover:text-accent disabled:opacity-50"
+                                    >
+                                      Change
+                                    </button>
+                                  ) : (
+                                    <span className="btn-label flex items-center gap-1.5 text-pass">
+                                      <Icon name="check" />
+                                      Signed in
+                                    </span>
+                                  )}
                                   {/* Signing out is how a different account gets in. */}
                                   <button
                                     type="button"
@@ -387,9 +398,9 @@ export default function Settings({
                                     className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-faint uppercase transition-colors hover:text-fail disabled:opacity-50"
                                   >
                                     {signingOut === agent.id
-                                      ? "Signing out"
-                                      : agent.id === "gemini"
-                                        ? "Remove key"
+                                      ? agent.id === "own" ? "Removing" : "Signing out"
+                                      : agent.id === "gemini" || agent.id === "own"
+                                        ? "Remove"
                                         : "Sign out"}
                                   </button>
                                 </span>

@@ -56,6 +56,8 @@ fn command(launcher: &crate::env::Launcher, kind: AgentKind, prompt: String) -> 
             (native()?, a)
         }
         AgentKind::Grok | AgentKind::Antigravity => (native()?, vec!["-p".into(), prompt]),
+        // A local model is often still loading; the agent names the part itself.
+        AgentKind::Own => return None,
     })
 }
 

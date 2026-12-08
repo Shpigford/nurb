@@ -29,15 +29,20 @@ pub enum AgentKind {
     /// Google's Antigravity CLI, `agy`, which signs in with a Google account
     /// instead of the API key Gemini needs.
     Antigravity,
+    /// An open model the person picks (on this computer, through OpenRouter,
+    /// or on their own server), run by opencode. Neither adapter-hosted nor
+    /// found: the app downloads it on first setup (see own_model.rs).
+    Own,
 }
 
-pub const ALL: [AgentKind; 6] = [
+pub const ALL: [AgentKind; 7] = [
     AgentKind::Claude,
     AgentKind::Codex,
     AgentKind::Gemini,
     AgentKind::Antigravity,
     AgentKind::Cursor,
     AgentKind::Grok,
+    AgentKind::Own,
 ];
 
 impl AgentKind {
@@ -49,6 +54,7 @@ impl AgentKind {
             "cursor" => Ok(Self::Cursor),
             "grok" => Ok(Self::Grok),
             "antigravity" => Ok(Self::Antigravity),
+            "own" => Ok(Self::Own),
             other => Err(format!("unknown agent: {other}")),
         }
     }
@@ -61,6 +67,7 @@ impl AgentKind {
             Self::Cursor => "cursor",
             Self::Grok => "grok",
             Self::Antigravity => "antigravity",
+            Self::Own => "own",
         }
     }
 
@@ -74,6 +81,7 @@ impl AgentKind {
             Self::Cursor => "Cursor",
             Self::Grok => "Grok",
             Self::Antigravity => "Antigravity",
+            Self::Own => "Your own model",
         }
     }
 
@@ -86,6 +94,7 @@ impl AgentKind {
             Self::Cursor => "Cursor",
             Self::Grok => "xAI",
             Self::Antigravity => "Google",
+            Self::Own => "the model you chose",
         }
     }
 
@@ -95,7 +104,7 @@ impl AgentKind {
         match self {
             Self::Codex => Some("@agentclientprotocol/codex-acp@2.12.1"),
             Self::Gemini => Some("@google/gemini-cli@0.66.0"),
-            Self::Claude | Self::Cursor | Self::Grok | Self::Antigravity => None,
+            Self::Claude | Self::Cursor | Self::Grok | Self::Antigravity | Self::Own => None,
         }
     }
 
@@ -105,7 +114,7 @@ impl AgentKind {
         match self {
             Self::Codex => Some("codex-acp"),
             Self::Gemini => Some("gemini"),
-            Self::Claude | Self::Cursor | Self::Grok | Self::Antigravity => None,
+            Self::Claude | Self::Cursor | Self::Grok | Self::Antigravity | Self::Own => None,
         }
     }
 
@@ -122,7 +131,7 @@ impl AgentKind {
             Self::Cursor => Some(("cursor-agent", &["acp"])),
             Self::Grok => Some(("grok", &["agent", "stdio"])),
             Self::Antigravity => Some(("agy", &["acp"])),
-            Self::Codex | Self::Gemini => None,
+            Self::Codex | Self::Gemini | Self::Own => None,
         }
     }
 
@@ -137,7 +146,7 @@ impl AgentKind {
             Self::Cursor => &[".local/bin"],
             Self::Grok => &[".grok/bin"],
             Self::Antigravity => &[".local/bin"],
-            Self::Codex | Self::Gemini => return None,
+            Self::Codex | Self::Gemini | Self::Own => return None,
         };
         let home = crate::env::home_dir()?;
         find_bin(name, &home, install_dirs, Some(crate::env::user_path().into()))
@@ -152,6 +161,7 @@ impl AgentKind {
             Self::Cursor => "works with a Cursor subscription (Pro, from $20/month)",
             Self::Grok => "works with an xAI subscription (SuperGrok, from $30/month)",
             Self::Antigravity => "works with a Google account, free or with Google AI Pro for more use",
+            Self::Own => "works with an open model on this computer, through OpenRouter, or on your own server",
         }
     }
 
@@ -170,7 +180,7 @@ impl AgentKind {
             Self::Cursor => Some("curl https://cursor.com/install -fsSL | bash"),
             Self::Grok => Some("curl -fsSL https://x.ai/cli/install.sh | bash"),
             Self::Antigravity => Some("curl -fsSL https://antigravity.google/cli/install.sh | bash"),
-            Self::Codex | Self::Gemini => None,
+            Self::Codex | Self::Gemini | Self::Own => None,
         }
     }
 }
@@ -228,7 +238,8 @@ pub async fn agent_statuses(app: tauri::AppHandle) -> Vec<AgentStatus> {
     let checks = ALL.map(|agent| {
         let launcher = launcher.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            let installed = launcher.adapter_available(agent);
+            // Your own model is always offered: setting it up is what downloads it.
+            let installed = agent == AgentKind::Own || launcher.adapter_available(agent);
             let auth = if installed {
                 match agent {
                     AgentKind::Claude => driver_auth_status(),
@@ -237,6 +248,7 @@ pub async fn agent_statuses(app: tauri::AppHandle) -> Vec<AgentStatus> {
                     AgentKind::Cursor => cursor_auth_status(agent),
                     AgentKind::Grok => grok_auth_status(),
                     AgentKind::Antigravity => antigravity_auth_status(),
+                    AgentKind::Own => own_model_auth_status(&launcher),
                 }
             } else {
                 AuthCheck::default()
@@ -426,6 +438,18 @@ fn parse_codex_auth_file(bytes: &[u8]) -> AuthCheck {
     }
 }
 
+/// Set up means a saved model and the downloaded runner to drive it.
+fn own_model_auth_status(launcher: &crate::env::Launcher) -> AuthCheck {
+    match crate::own_model::load() {
+        Some(choice) if crate::own_model::bin(launcher).is_file() => AuthCheck {
+            logged_in: Some(true),
+            account: Some(choice.model.clone()),
+            detail: Some(choice.place()),
+        },
+        _ => AuthCheck { logged_in: Some(false), ..Default::default() },
+    }
+}
+
 fn gemini_auth_status() -> AuthCheck {
     match gemini_api_key() {
         Ok(key) => AuthCheck {
@@ -518,98 +542,98 @@ fn auth_file(dir: &str) -> PathBuf {
 const GEMINI_KEYCHAIN_SERVICE: &str = "dev.nurb.desktop.gemini-api-key";
 const GEMINI_KEYCHAIN_ACCOUNT: &str = "gemini";
 
-#[cfg(target_os = "macos")]
 pub(crate) fn gemini_api_key() -> Result<String, String> {
+    read_secret(GEMINI_KEYCHAIN_SERVICE, GEMINI_KEYCHAIN_ACCOUNT)?
+        .ok_or_else(|| "Gemini API key not found".into())
+}
+
+fn save_gemini_api_key(key: &str) -> Result<(), String> {
+    save_secret(GEMINI_KEYCHAIN_SERVICE, GEMINI_KEYCHAIN_ACCOUNT, key)
+        .map_err(|error| format!("could not save the Gemini API key: {error}"))
+}
+
+fn remove_gemini_api_key() -> Result<(), String> {
+    remove_secret(GEMINI_KEYCHAIN_SERVICE, GEMINI_KEYCHAIN_ACCOUNT)
+        .map_err(|_| "Could not sign out of Gemini. Try again.".into())
+}
+
+/// One secret from the system credential store (the macOS Keychain, Windows
+/// Credential Manager). None when there is no entry, or it is empty.
+#[cfg(target_os = "macos")]
+pub(crate) fn read_secret(service: &str, account: &str) -> Result<Option<String>, String> {
     let output = crate::process::command("/usr/bin/security")
-        .args([
-            "find-generic-password",
-            "-a",
-            GEMINI_KEYCHAIN_ACCOUNT,
-            "-s",
-            GEMINI_KEYCHAIN_SERVICE,
-            "-w",
-        ])
+        .args(["find-generic-password", "-a", account, "-s", service, "-w"])
         .output()
-        .map_err(|error| format!("could not read the Gemini API key: {error}"))?;
+        .map_err(|error| format!("could not read the Keychain: {error}"))?;
     if !output.status.success() {
-        return Err("Gemini API key not found".into());
+        return Ok(None);
     }
-    let key = String::from_utf8(output.stdout)
-        .map_err(|_| "the Gemini API key is not valid text".to_string())?
-        .trim()
-        .to_string();
-    if key.is_empty() {
-        Err("Gemini API key is empty".into())
-    } else {
-        Ok(key)
-    }
+    let value = String::from_utf8(output.stdout).map_err(|_| "a saved key is not valid text".to_string())?;
+    let value = value.trim();
+    Ok((!value.is_empty()).then(|| value.to_owned()))
 }
 
 #[cfg(target_os = "macos")]
-fn save_gemini_api_key(key: &str) -> Result<(), String> {
-    let key = security_interactive_argument(key)?;
-    let command = format!(
-        "add-generic-password -a \"{GEMINI_KEYCHAIN_ACCOUNT}\" -s \"{GEMINI_KEYCHAIN_SERVICE}\" -w {key} -U\n"
-    );
+pub(crate) fn save_secret(service: &str, account: &str, value: &str) -> Result<(), String> {
+    let value = security_interactive_argument(value)?;
+    let command = format!("add-generic-password -a \"{account}\" -s \"{service}\" -w {value} -U\n");
     let mut child = crate::process::command("/usr/bin/security")
         .arg("-i")
         .stdin(Stdio::piped())
         .spawn()
-        .map_err(|error| format!("could not save the Gemini API key: {error}"))?;
+        .map_err(|error| error.to_string())?;
     let write_result = child
         .stdin
         .take()
         .ok_or_else(|| "could not open macOS Keychain input".to_string())?
         .write_all(command.as_bytes());
-    let status = child
-        .wait()
-        .map_err(|error| format!("could not save the Gemini API key: {error}"))?;
-    write_result.map_err(|error| format!("could not save the Gemini API key: {error}"))?;
-    status
-        .success()
+    let status = child.wait().map_err(|error| error.to_string())?;
+    write_result.map_err(|error| error.to_string())?;
+    status.success().then_some(()).ok_or_else(|| "macOS Keychain did not save it".into())
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn remove_secret(service: &str, account: &str) -> Result<(), String> {
+    let output = crate::process::command("/usr/bin/security")
+        .args(["delete-generic-password", "-a", account, "-s", service])
+        .output()
+        .map_err(|error| error.to_string())?;
+    (output.status.success() || matches!(read_secret(service, account), Ok(None)))
         .then_some(())
-        .ok_or_else(|| "macOS Keychain did not save the Gemini API key".into())
+        .ok_or_else(|| "macOS Keychain did not remove it".into())
 }
 
 #[cfg(any(windows, target_os = "linux"))]
-pub(crate) fn gemini_api_key() -> Result<String, String> {
-    let bytes = crate::credentials::read(GEMINI_KEYCHAIN_SERVICE, GEMINI_KEYCHAIN_ACCOUNT)?
-        .ok_or("Gemini API key not found")?;
-    let key = String::from_utf8(bytes).map_err(|_| "the Gemini API key is not valid text")?;
-    let key = key.trim();
-    if key.is_empty() { Err("Gemini API key is empty".into()) } else { Ok(key.to_owned()) }
+pub(crate) fn read_secret(service: &str, account: &str) -> Result<Option<String>, String> {
+    let Some(bytes) = crate::credentials::read(service, account)? else { return Ok(None) };
+    let value = String::from_utf8(bytes).map_err(|_| "a saved key is not valid text")?;
+    let value = value.trim();
+    Ok((!value.is_empty()).then(|| value.to_owned()))
 }
 
 #[cfg(any(windows, target_os = "linux"))]
-fn save_gemini_api_key(key: &str) -> Result<(), String> {
-    security_interactive_argument(key)?;
-    crate::credentials::write(GEMINI_KEYCHAIN_SERVICE, GEMINI_KEYCHAIN_ACCOUNT, key.as_bytes())
+pub(crate) fn save_secret(service: &str, account: &str, value: &str) -> Result<(), String> {
+    security_interactive_argument(value)?;
+    crate::credentials::write(service, account, value.as_bytes())
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn remove_secret(service: &str, account: &str) -> Result<(), String> {
+    crate::credentials::delete(service, account)
 }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-pub(crate) fn gemini_api_key() -> Result<String, String> { Err("No system credential store is supported on this platform".into()) }
+pub(crate) fn read_secret(_service: &str, _account: &str) -> Result<Option<String>, String> { Err("No system credential store is supported on this platform".into()) }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-fn save_gemini_api_key(_key: &str) -> Result<(), String> { Err("No system credential store is supported on this platform".into()) }
+pub(crate) fn save_secret(_service: &str, _account: &str, _value: &str) -> Result<(), String> { Err("No system credential store is supported on this platform".into()) }
 
-fn remove_gemini_api_key() -> Result<(), String> {
-    #[cfg(any(windows, target_os = "linux"))]
-    { return crate::credentials::delete(GEMINI_KEYCHAIN_SERVICE, GEMINI_KEYCHAIN_ACCOUNT); }
-    #[cfg(target_os = "macos")]
-    {
-        let output = crate::process::command("/usr/bin/security")
-            .args(["delete-generic-password", "-a", GEMINI_KEYCHAIN_ACCOUNT, "-s", GEMINI_KEYCHAIN_SERVICE])
-            .output().map_err(|error| format!("Could not sign out of Gemini: {error}"))?;
-        return (output.status.success() || gemini_api_key().is_err()).then_some(())
-            .ok_or_else(|| "Could not sign out of Gemini. Try again.".into());
-    }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    { Err("No system credential store is supported on this platform".into()) }
-}
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+pub(crate) fn remove_secret(_service: &str, _account: &str) -> Result<(), String> { Err("No system credential store is supported on this platform".into()) }
 
 fn security_interactive_argument(value: &str) -> Result<String, String> {
     if value.contains(['\r', '\n']) {
-        return Err("Gemini API key contains an invalid line break".into());
+        return Err("The key contains a line break. Paste it again on one line.".into());
     }
     Ok(format!(
         "\"{}\"",
@@ -722,6 +746,9 @@ pub async fn agent_login(
     let kind = AgentKind::parse(&agent)?;
     // The driver never touches credentials: the CLI owns its own sign-in, and
     // it is already installed on this Mac.
+    if kind == AgentKind::Own {
+        return Err("Set up your model in Settings, under Agents.".into());
+    }
     if kind == AgentKind::Claude {
         return Err("Sign in from a terminal: run claude auth login, then come back.".into());
     }
@@ -756,7 +783,7 @@ pub async fn agent_login(
         // Native CLIs: drop the ACP args the launcher put on, login is its
         // own subcommand.
         AgentKind::Cursor | AgentKind::Grok => args = vec!["login".into()],
-        AgentKind::Gemini | AgentKind::Claude | AgentKind::Antigravity => unreachable!(),
+        AgentKind::Gemini | AgentKind::Claude | AgentKind::Antigravity | AgentKind::Own => unreachable!(),
     }
     let (pgid_tx, pgid_rx) = std::sync::mpsc::channel::<i32>();
     let done = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
@@ -824,6 +851,7 @@ fn logout(kind: AgentKind) -> Result<(), String> {
             _ => Ok(()),
         },
         AgentKind::Gemini => remove_gemini_api_key(),
+        AgentKind::Own => crate::own_model::remove(),
         AgentKind::Claude | AgentKind::Cursor | AgentKind::Grok => {
             let bin = kind.native_bin().ok_or_else(failed)?;
             let args: &[&str] = if kind == AgentKind::Claude { &["auth", "logout"] } else { &["logout"] };
@@ -865,7 +893,7 @@ mod tests {
     /// the app provisions, or a native CLI the app only finds.
     #[test]
     fn each_agent_is_adapter_hosted_or_native() {
-        for agent in super::ALL {
+        for agent in super::ALL.into_iter().filter(|agent| *agent != AgentKind::Own) {
             assert_eq!(agent.adapter().is_some(), agent.native_command().is_none());
             assert_eq!(agent.adapter().is_some(), agent.adapter_bin().is_some());
         }

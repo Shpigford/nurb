@@ -81,6 +81,7 @@ export const AGENT_LABEL: Record<string, string> = {
   antigravity: "Antigravity",
   cursor: "Cursor",
   grok: "Grok",
+  own: "Your own model",
 };
 
 // The agents name these rows differently (Codex says "Reasoning effort"); the
@@ -405,10 +406,13 @@ function Chat({
   const busy = phase !== "idle" && !restoring;
   const permissions = status?.permissions ?? [];
   const queued = status?.queue ?? [];
+  // In a sentence, "Your own model will model it" reads badly; "your model" does not.
   const label = AGENT_LABEL[agent] ?? agent;
+  const named = agent === "own" ? "your model" : label;
   // Known signed out, not merely unknown: an unknown status stays quiet.
   const signedOut = agents.find((option) => option.id === agent)?.loggedIn === false;
   const isClaude = agent === "claude";
+  const isOwn = agent === "own";
   // Something went wrong in this window rather than in the turn: a photo that would
   // not save, a sign-in that failed. The next send clears it.
   const [note, setNote] = useState<string | null>(null);
@@ -945,14 +949,15 @@ function Chat({
           trailing:
             option.loggedIn === false ? (
               <span className="rounded-[2px] border border-line px-1 py-px font-mono text-[9px] leading-3 font-medium tracking-[0.1em] text-faint uppercase">
-                sign in
+                {option.id === "own" ? "set up" : "sign in"}
               </span>
             ) : undefined,
           onSelect: () => setFocus(option.id === agent ? null : option.id),
         }))
       : []),
-    ...shownRows.flatMap((row) =>
-      row.options.map((option) => {
+    ...shownRows.flatMap((row) => [
+      // Your own model lists every model its runner knows; the setup dialog is where it changes.
+      ...(looking === "own" && row.category === "model" ? row.options.filter((option) => option.value === row.value) : row.options).map((option) => {
         // A word fits beside the name; Codex's sentences go on hover.
         const short = option.description && option.description.length <= 16;
         return {
@@ -967,7 +972,10 @@ function Chat({
           onSelect: () => pickFor(row.category, option.value),
         };
       }),
-    ),
+      ...(looking === "own" && row.category === "model"
+        ? [{ section: SECTION_LABEL.model, label: "Change model…", onSelect: () => void onSignIn("own").catch(() => {}) }]
+        : []),
+    ]),
     ...(focus && focusState === "loading"
       ? [
           {
@@ -1004,7 +1012,7 @@ function Chat({
       ? said
         ? `${lookingLabel} starts a fresh conversation`
         : `Switches to ${lookingLabel} when this closes`
-      : shownRows.length > 0
+      : shownRows.length > 0 && looking !== "own"
         ? "Bigger models use up your plan"
         : undefined;
 
@@ -1313,19 +1321,19 @@ function Chat({
         {!said && !busy && (
           <p className="text-chat text-muted">
             {wholeProject
-              ? `This conversation covers every part in ${subject}. Ask ${label} for a new part, or for a change they should all share.`
-              : `You're chatting with ${subject}. Describe it or ask for changes, and ${label} will model it in the viewer.`}
+              ? `This conversation covers every part in ${subject}. Ask ${named} for a new part, or for a change they should all share.`
+              : `You're chatting with ${subject}. Describe it or ask for changes, and ${named} will model it in the viewer.`}
           </p>
         )}
         {/* Nothing said yet and the agent is known to be signed out: ask before the first message bounces. */}
         {!said && !busy && !restoring && !trouble && signedOut && (
           <div className="flex flex-col items-start gap-2 rounded-[6px] bg-raised p-3">
             <p className="text-chat text-muted">
-              {isClaude ? CLAUDE_SIGN_IN : `Sign in to ${label} to start.`}
+              {isClaude ? CLAUDE_SIGN_IN : isOwn ? "Choose which model to use to start." : `Sign in to ${label} to start.`}
             </p>
             {!isClaude && (
               <Button variant="accent" disabled={signingIn} onClick={signIn}>
-                {signingIn ? "signing in…" : "sign in"}
+                {isOwn ? "set up" : signingIn ? "signing in…" : "sign in"}
               </Button>
             )}
           </div>
@@ -1344,7 +1352,7 @@ function Chat({
         )}
         {(restoring || phase === "starting") && (
           <p className="mono-caption text-muted">
-            {restoring ? "restoring conversation…" : `starting ${label}…`}
+            {restoring ? "restoring conversation…" : `starting ${named}…`}
           </p>
         )}
         {/* A first build can run ten minutes or more; a silent transcript
@@ -1362,9 +1370,9 @@ function Chat({
         {[troubleNote, note].map((text) => text && <p key={text} className="text-chat text-muted">{text}</p>)}
         {signInNeeded && (
           <div className="flex flex-col items-start gap-2 rounded-[6px] bg-raised p-3">
-            <p className="text-chat text-muted">{label} isn't signed in on this computer.</p>
+            <p className="text-chat text-muted">{isOwn ? "Your own model isn't set up on this computer." : `${label} isn't signed in on this computer.`}</p>
             <Button variant="accent" disabled={signingIn} onClick={signIn}>
-              {signingIn ? "signing in…" : "sign in"}
+              {isOwn ? "set up" : signingIn ? "signing in…" : "sign in"}
             </Button>
           </div>
         )}
@@ -1383,7 +1391,7 @@ function Chat({
             if (permission) answerPermission(permission, optionId);
           }}
         />
-        <SizeCard asks={sizes} onAnswer={answerSize} onPhoto={photoOfSize} wait={busy ? `You can answer when ${label} is done.` : null} />
+        <SizeCard asks={sizes} onAnswer={answerSize} onPhoto={photoOfSize} wait={busy ? `You can answer when ${named} is done.` : null} />
         {/* The pill rides the end of the transcript, so a reply that lands while
             the user is reading further up is an offer rather than a jump. */}
         <div className="sticky bottom-2 z-10 h-0">
