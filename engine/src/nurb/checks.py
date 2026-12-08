@@ -249,6 +249,18 @@ def _run(shape, ctx=None, only=None, stop=None):
             found = [f for f in found if f.rule != "min_wall"] + min_wall(shape - shape._nurb_living_hinge, ctx)
         if not only or "living_hinge" in only:
             found.extend(living(shape, ctx))
+    if getattr(shape, "_nurb_hardware", None) is not None and (not only or "min_wall" in only):
+        from .builder import placed_hardware
+        from .magnets import filled
+
+        # The cover over an embedded magnet is thin on purpose, like a living hinge's strip.
+        # Measured on what the walls were measured on above: no lettering, no hinge strip.
+        hinge = getattr(shape, "_nurb_living_hinge", None)
+        placed = placed_hardware(shape)
+        solid = filled(blank if hinge is None else blank - hinge, placed)
+        if solid is not None:
+            # The probes start on the surface too, so the cavity's own faces go as well.
+            found = [f for f in found if f.rule != "min_wall"] + min_wall(solid, ctx, probe_shape=filled(cosmetic, placed))
     return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
 
 

@@ -80,10 +80,10 @@ export interface ToolStep {
     output?: string;
 }
 export type BuildStatus = "running" | "passed" | "failed" | "error";
-/** A screw, heat-set insert or nut, as fasten() records it and Settings saves it. */
+/** A screw, heat-set insert, nut or magnet, as fasten() and magnet() record it and Settings saves it. */
 export interface HardwareItem {
-    kind: "screw" | "insert" | "nut";
-    /** The thread, like "M4". */
+    kind: "screw" | "insert" | "nut" | "magnet";
+    /** The thread, like "M4", or a magnet's size as sold, like "6x3" or "10x5x2". */
     size: string;
     /** mm: under the head for a socket head, overall for a flat head, and an insert's own. */
     length?: number;
@@ -94,6 +94,8 @@ export interface HardwareItem {
     head?: "socket" | "flat";
     /** Built from the numbers by the engine, so it reads the same everywhere. */
     name: string;
+    /** What to do while printing, like where to pause for an embedded magnet. One part's build only. */
+    note?: string;
     /** How many; a saved piece of hardware has none. */
     count: number;
 }

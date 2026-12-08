@@ -1,7 +1,7 @@
 import type { HardwareItem } from "../types"
 
 // The same metal the viewer draws, so a row and the piece on screen read as one thing.
-const METAL = { insert: "#B5893B", screw: "#5A5E66", nut: "#5A5E66" } as const
+const METAL = { insert: "#B5893B", screw: "#5A5E66", nut: "#5A5E66", magnet: "#5A5E66" } as const
 
 /** True when the person saved this piece of hardware in Settings. */
 export function onHand(item: HardwareItem, saved: HardwareItem[]): boolean {
@@ -9,7 +9,7 @@ export function onHand(item: HardwareItem, saved: HardwareItem[]): boolean {
     (s) =>
       s.kind === item.kind &&
       s.size === item.size &&
-      (item.kind === "nut" || s.length === item.length) &&
+      (item.kind === "nut" || item.kind === "magnet" || s.length === item.length) &&
       (item.kind !== "screw" || s.head === item.head)
   )
 }
@@ -22,7 +22,7 @@ export interface HardwareListProps {
   onManage?: () => void
 }
 
-// What to buy for this part: one row per distinct screw, insert or nut, with how many.
+// What to buy for this part: one row per distinct screw, insert, nut or magnet, with how many.
 export default function HardwareList({ items, saved, onManage }: HardwareListProps) {
   return (
     <div className="flex flex-col">
@@ -36,6 +36,7 @@ export default function HardwareList({ items, saved, onManage }: HardwareListPro
               </span>
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="text-[13px] leading-[18px] text-ink-soft">{item.name}</span>
+                {item.note ? <span className="text-[12px] leading-4 text-muted">{item.note}</span> : null}
                 {missing ? <span className="mono-caption text-warn">Not in your hardware</span> : null}
               </span>
               <span className="w-8 shrink-0 text-right font-mono text-[11px] leading-[18px] text-ink">×{item.count}</span>
@@ -62,8 +63,9 @@ export function totalHardware(lists: (HardwareItem[] | undefined)[]): HardwareIt
   for (const list of lists)
     for (const item of list ?? []) {
       const row = rows.get(item.name)
-      rows.set(item.name, row ? { ...row, count: row.count + item.count } : { ...item })
+      // A pause height belongs to one part's print, so a project's total drops it.
+      rows.set(item.name, row ? { ...row, count: row.count + item.count } : { ...item, note: undefined })
     }
-  const order = { screw: 0, insert: 1, nut: 2 }
+  const order = { screw: 0, insert: 1, nut: 2, magnet: 3 }
   return [...rows.values()].sort((a, b) => order[a.kind] - order[b.kind] || a.name.localeCompare(b.name))
 }

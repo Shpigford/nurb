@@ -59,7 +59,7 @@ export interface ViewerIslandProps {
     anchors?: ViewerAnchor[];
     /** False hides the scenery: what a part is shown with and an assembly's obstacles. Default true. */
     scenery?: boolean;
-    /** False hides the screws, inserts and nuts the part placed. Default true. */
+    /** False hides the screws, inserts, nuts and magnets the part placed. Default true. */
     hardware?: boolean;
     /** A view to restore, taken when it can still see the part; compared by value, so a parent may re-send it freely. */
     camera?: CameraState | null;

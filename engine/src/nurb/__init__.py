@@ -27,6 +27,7 @@ from .grille import grille  # noqa: E402
 from .holes import counterbore, fasten, hole  # noqa: E402
 from .hinges import add_hinge, living_hinge  # noqa: E402
 from .inplace import print_in_place  # noqa: E402
+from .magnets import magnet  # noqa: E402
 from .measurements import fit_steps, measured  # noqa: E402
 from .mesh import import_stl  # noqa: E402  -- must win, see below
 from .meshpart import Mesh, load_mesh  # noqa: E402
@@ -144,6 +145,7 @@ __all__ = [
     "grille",
     "hole",
     "fasten",
+    "magnet",
     "assembly",
     "use",
     "cut_from",

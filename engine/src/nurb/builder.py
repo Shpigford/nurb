@@ -217,7 +217,7 @@ def placed_hardware(shape):
 
 
 def hardware_nodes(shape, tolerance, up):
-    """The hardware as GLB nodes, brass for inserts and steel for the rest."""
+    """The hardware as GLB nodes, brass for inserts and steel for the rest, magnets too."""
     from .holes import hardware_solid
 
     nodes = {}

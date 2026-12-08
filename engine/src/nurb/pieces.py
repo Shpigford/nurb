@@ -74,7 +74,16 @@ def apply(shape, bed):
         from .builder import Hardware, placed_hardware
 
         # Where it stands now, since the pieces' compound does not carry the part's move.
-        out._nurb_hardware = Hardware(placed_hardware(shape), placed=True)
+        placed = placed_hardware(shape)
+        out._nurb_hardware = Hardware(placed, placed=True)
+        from .magnets import embedded_in
+
+        # Each piece prints on its own, so it carries the embedded magnets it holds: its
+        # wall check fills their cavities and its own bed sets their pause height.
+        for piece in pieces:
+            held = [(spec, at) for spec, at in placed if embedded_in(piece, spec, at)]
+            if held:
+                piece._nurb_hardware = Hardware(held, placed=True)
     return out
 
 
