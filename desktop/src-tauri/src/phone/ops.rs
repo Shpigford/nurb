@@ -112,18 +112,14 @@ pub const SLICERS: [(&str, &str); 3] = [("BambuStudio", "Bambu Studio"), ("OrcaS
 pub fn slicer(printers: &Value) -> Option<(String, &'static str)> {
     let path = printers["opener"]["path"].as_str()?;
     if path.contains('\0') { return None; }
-    // A command, an AppImage or a Flatpak's command line, named by the engine.
-    #[cfg(target_os = "linux")]
-    {
-        let name = printers["opener"]["name"].as_str()?;
-        let (_, label) = SLICERS.into_iter().find(|(app, _)| *app == name)?;
-        return path.starts_with('/').then(|| (path.to_string(), label));
-    }
-    #[cfg(not(target_os = "linux"))]
     if path.starts_with('/') && !path.contains('\\') {
-        return SLICERS.into_iter()
+        let bundle = SLICERS.into_iter()
             .find(|(app, _)| path.split('/').any(|piece| piece.strip_suffix(".app") == Some(app)))
             .map(|(app, label)| (app.to_string(), label));
+        if bundle.is_some() || !cfg!(target_os = "linux") { return bundle; }
+        // On Linux: a command, an AppImage or a Flatpak's command line, named by the engine.
+        let name = printers["opener"]["name"].as_str()?;
+        return SLICERS.into_iter().find(|(app, _)| *app == name).map(|(_, label)| (path.to_string(), label));
     }
     let drive_path = path.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
         && path.as_bytes().get(1) == Some(&b':')
@@ -501,6 +497,15 @@ mod tests {
         assert_eq!(named_slicer(&json!({ "slicers": [{ "name": "OrcaSlicer", "path": r"C:\Windows\cmd.exe" }] }), "OrcaSlicer"), None);
         assert_eq!(named_slicer(&json!({ "slicers": [{ "name": "OrcaSlicer", "path": r"C:\Apps\bambu-studio.exe" }] }), "OrcaSlicer"), None);
         assert_eq!(named_slicer(&json!({ "slicers": [{ "name": "PrusaSlicer", "path": "/Applications/PrusaSlicer.app" }] }), "PrusaSlicer"), Some("PrusaSlicer".into()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_phone_opens_the_linux_slicer_the_engine_named() {
+        let opener = |name: &str, path: &str| json!({ "opener": { "name": name, "path": path } });
+        assert_eq!(slicer(&opener("OrcaSlicer", "/usr/bin/orca-slicer")), Some(("/usr/bin/orca-slicer".into(), "OrcaSlicer")));
+        assert_eq!(slicer(&opener("Other", "/bin/sh")), None);
+        assert_eq!(slicer(&opener("OrcaSlicer", "orca-slicer")), None);
     }
 
     #[cfg(target_os = "linux")]
