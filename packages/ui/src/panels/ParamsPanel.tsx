@@ -57,6 +57,8 @@ export interface ParamsPanelProps {
   note?: string | null
   /** Asks the agent for colors. Given only where there is a chat to ask in. */
   onSuggestColors?: (hasColors: boolean) => void
+  /** Writes a request in the chat to offer the joint between a split part's pieces as a choice. */
+  onChooseJoint?: () => void
   /** The part's saved variants. The picker shows only with onSaveVariant. */
   variants?: Variant[]
   onSaveVariant?: (name: string) => Promise<void>
@@ -648,6 +650,14 @@ function ColorRow({
 // Live parameter controls. Every change hands the host the whole value map, so
 // the host owns the rebuild; Apply hands it only the values that moved, which
 // is what gets written into the part's keyword defaults.
+// How a split part's pieces line up, after "prints in N pieces".
+const JOINED = {
+  pins: "joined with filament pins",
+  dovetail: "joined with dovetails",
+  puzzle: "joined with puzzle tabs",
+  glue: "glued flat",
+} as const
+
 export default function ParamsPanel({
   params,
   measurements,
@@ -661,6 +671,7 @@ export default function ParamsPanel({
   error,
   note,
   onSuggestColors,
+  onChooseJoint,
   variants = [],
   onSaveVariant,
   onDeleteVariant,
@@ -819,8 +830,21 @@ export default function ParamsPanel({
           <span className="mono-caption text-muted">
             {stats.size_mm.map((n) => Math.round(n * 10) / 10).join(" × ")} mm
             {stats.pieces && stats.pieces > 1 ? ` · prints in ${stats.pieces} pieces` : null}
+            {stats.pieces && stats.pieces > 1 && stats.joint ? `, ${JOINED[stats.joint]}` : null}
             {building ? " · rebuilding" : null}
           </span>
+          {stats.pieces && stats.pieces > 1 && onChooseJoint && !params.some((p) => p.name === "joint") ? (
+            // A part that already offers the joint has its picker above; this is for one that does not.
+            <button
+              type="button"
+              title="Writes the request in the chat for you to send"
+              onClick={onChooseJoint}
+              className="mono-label mt-1 flex h-7 items-center justify-center gap-1.5 rounded-control border border-line text-ink-soft transition-colors hover:border-accent hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+            >
+              <Icon name="chat" />
+              Choose how the pieces join
+            </button>
+          ) : null}
           {stats.meshes?.length ? (
             // A part cut from an attached file is triangles, not a solid: say which
             // files, so the missing chamfers and STEP export have a visible reason.

@@ -23,6 +23,8 @@ export interface ParamsPanelProps {
     note?: string | null;
     /** Asks the agent for colors. Given only where there is a chat to ask in. */
     onSuggestColors?: (hasColors: boolean) => void;
+    /** Writes a request in the chat to offer the joint between a split part's pieces as a choice. */
+    onChooseJoint?: () => void;
     /** The part's saved variants. The picker shows only with onSaveVariant. */
     variants?: Variant[];
     onSaveVariant?: (name: string) => Promise<void>;
@@ -45,4 +47,4 @@ export declare const FILAMENTS: {
     name: string;
     hex: string;
 }[];
-export default function ParamsPanel({ params, measurements, nozzle, values, onChange, onApply, building, applying, stats, error, note, onSuggestColors, variants, onSaveVariant, onDeleteVariant, }: ParamsPanelProps): import("react").JSX.Element | null;
+export default function ParamsPanel({ params, measurements, nozzle, values, onChange, onApply, building, applying, stats, error, note, onSuggestColors, onChooseJoint, variants, onSaveVariant, onDeleteVariant, }: ParamsPanelProps): import("react").JSX.Element | null;

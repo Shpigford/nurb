@@ -161,6 +161,9 @@ function buildSeconds(build: PartBuild | null): number | null {
 // only text could have a color of its own.
 const SUGGEST_COLORS =
   "Suggest colors for a multi-color print of this part. First re-read the nurb guide's rule on color, then split the part into regions that each print in their own filament, give each a color I can change, and tell me how many filaments it needs."
+// What "Choose how the pieces join" puts in the chat, for a part cut to fit the bed.
+const CHOOSE_JOINT =
+  "Let me choose how this part's pieces join, beside the sliders: filament pins, dovetails or puzzle tabs. First re-read the nurb guide's section on parts bigger than the bed."
 const SUGGEST_OTHER_COLORS = "Suggest three other color schemes for this part, set the one you like best, and list the others."
 
 // The footer's g/hr readouts and the SLICE row are the same two numbers, so the
@@ -1459,6 +1462,14 @@ export default function PartView({
                     (failure: Error) => setNote(failure.message)
                   )
                 }}
+                onChooseJoint={
+                  onPointAt
+                    ? () => {
+                        setChatHidden(false)
+                        onPointAt(CHOOSE_JOINT)
+                      }
+                    : undefined
+                }
                 onSuggestColors={
                   onPointAt
                     ? (hasColors) => {

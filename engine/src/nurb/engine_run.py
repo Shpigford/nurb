@@ -185,6 +185,7 @@ def _build_in_process(
         split = getattr(shape, "_nurb_pieces", None)
         if split:
             stats["pieces"] = len(split)
+            stats["joint"] = getattr(shape, "_nurb_joint", "pins")
         from .holes import bill
 
         # An assembly's pieces print on their own, so only a part's own build knows its bed.
