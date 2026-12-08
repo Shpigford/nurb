@@ -626,8 +626,7 @@ fn provision_parts(
     stage(channel, "python");
     let mut install = uv(paths)?;
     install.args(["python", "install", PYTHON_VERSION]);
-    // uv links python3.x into ~/.local/bin on Linux, which is the person's own PATH.
-    #[cfg(target_os = "linux")]
+    // uv would also link python3.x into ~/.local/bin, the person's own PATH.
     install.arg("--no-bin");
     run_step(provisioner, channel, install, "the Python download", None)?;
 

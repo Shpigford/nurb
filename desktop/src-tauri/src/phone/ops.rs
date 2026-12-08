@@ -112,6 +112,14 @@ pub const SLICERS: [(&str, &str); 3] = [("BambuStudio", "Bambu Studio"), ("OrcaS
 pub fn slicer(printers: &Value) -> Option<(String, &'static str)> {
     let path = printers["opener"]["path"].as_str()?;
     if path.contains('\0') { return None; }
+    // A command, an AppImage or a Flatpak's command line, named by the engine.
+    #[cfg(target_os = "linux")]
+    {
+        let name = printers["opener"]["name"].as_str()?;
+        let (_, label) = SLICERS.into_iter().find(|(app, _)| *app == name)?;
+        return path.starts_with('/').then(|| (path.to_string(), label));
+    }
+    #[cfg(not(target_os = "linux"))]
     if path.starts_with('/') && !path.contains('\\') {
         return SLICERS.into_iter()
             .find(|(app, _)| path.split('/').any(|piece| piece.strip_suffix(".app") == Some(app)))

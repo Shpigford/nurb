@@ -131,6 +131,7 @@ impl Desk for AppDesk {
     }
 
     fn open(&self, name: String, file: Vec<u8>, with: String) -> Later<Result<(), Trouble>> {
+        #[cfg(not(target_os = "linux"))]
         use tauri_plugin_opener::OpenerExt;
         let app = self.app.clone();
         Box::pin(async move {
@@ -142,6 +143,10 @@ impl Desk for AppDesk {
             if let Ok(log) = std::env::var("NURB_TEST_SLICER") {
                 return std::fs::write(log, format!("{with}\n{path}\n")).map_err(|error| trouble("not_saved", &error.to_string()));
             }
+            #[cfg(target_os = "linux")]
+            return crate::linux::open_in_slicer(&with, std::path::Path::new(&path), &folder)
+                .map_err(|_| trouble("not_opened", "The file is in Downloads on your computer, and the slicer would not open it."));
+            #[cfg(not(target_os = "linux"))]
             app.opener().open_path(path, Some(with)).map_err(|_| trouble("not_opened", "The file is in Downloads on your computer, and the slicer would not open it."))
         })
     }

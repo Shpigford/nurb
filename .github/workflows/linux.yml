@@ -8,11 +8,15 @@ on:
     branches: [main]
     paths:
       - "desktop/**"
+      - "engine/**"
+      - "packages/**"
       - "package*.json"
       - ".github/workflows/linux.yml"
   pull_request:
     paths:
       - "desktop/**"
+      - "engine/**"
+      - "packages/**"
       - "package*.json"
       - ".github/workflows/linux.yml"
   workflow_dispatch:

@@ -8,10 +8,27 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+/// What the keyring said. `Absent` means there is no Secret Service to ask at all,
+/// and only then does the key live in a file. A keyring that is locked or slow is
+/// `Unavailable`, which is an error: answering "no key" there would make a phone
+/// pairing key anew and cut off every paired phone.
+enum Keyring {
+    Found(String),
+    Missing,
+    Done,
+    Unavailable,
+    Absent,
+}
+
+const LOCKED: &str = "The keyring did not answer. Unlock it (log in to the desktop) and try again.";
+
 pub(crate) fn read(service: &str, account: &str) -> Result<Option<Vec<u8>>, String> {
-    if let Some(text) = secret_tool(&["lookup", "service", service, "account", account], None) {
-        return Ok(Some(text.into_bytes()));
+    match secret_tool(&["lookup", "service", service, "account", account], None) {
+        Keyring::Found(text) => return Ok(Some(text.into_bytes())),
+        Keyring::Unavailable => return Err(LOCKED.into()),
+        Keyring::Missing | Keyring::Done | Keyring::Absent => {}
     }
+    // A key saved where no Secret Service ran, then or now.
     match std::fs::read(file(service, account)?) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -22,18 +39,21 @@ pub(crate) fn read(service: &str, account: &str) -> Result<Option<Vec<u8>>, Stri
 pub(crate) fn write(service: &str, account: &str, bytes: &[u8]) -> Result<(), String> {
     let text = std::str::from_utf8(bytes).map_err(|_| "the key is not valid text".to_string())?;
     let label = format!("--label=nurb {service}");
-    if secret_tool(&["store", &label, "service", service, "account", account], Some(text)).is_some() {
-        // A key saved earlier without a keyring must not shadow this one.
-        let _ = std::fs::remove_file(file(service, account)?);
-        return Ok(());
+    match secret_tool(&["store", &label, "service", service, "account", account], Some(text)) {
+        Keyring::Absent => write_private(&file(service, account)?, bytes).map_err(|error| format!("could not save the key: {error}")),
+        Keyring::Done | Keyring::Found(_) => {
+            // A key saved earlier without a keyring must not shadow this one.
+            let _ = std::fs::remove_file(file(service, account)?);
+            Ok(())
+        }
+        Keyring::Missing | Keyring::Unavailable => Err(LOCKED.into()),
     }
-    // A keyring that is only locked would answer with its old key once unlocked.
-    let _ = secret_tool(&["clear", "service", service, "account", account], None);
-    write_private(&file(service, account)?, bytes).map_err(|error| format!("could not save the key: {error}"))
 }
 
 pub(crate) fn delete(service: &str, account: &str) -> Result<(), String> {
-    let _ = secret_tool(&["clear", "service", service, "account", account], None);
+    if let Keyring::Unavailable = secret_tool(&["clear", "service", service, "account", account], None) {
+        return Err(LOCKED.into());
+    }
     match std::fs::remove_file(file(service, account)?) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
         _ => Ok(()),
@@ -57,14 +77,18 @@ fn file(service: &str, account: &str) -> Result<PathBuf, String> {
 
 /// A locked keyring can leave `secret-tool` waiting on an unlock prompt, and the
 /// agent list asks on every window focus, so it gets five seconds.
-fn secret_tool(args: &[&str], input: Option<&str>) -> Option<String> {
-    let mut child = Command::new("secret-tool")
+fn secret_tool(args: &[&str], input: Option<&str>) -> Keyring {
+    let spawned = Command::new("secret-tool")
         .args(args)
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::piped())
+        .spawn();
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Keyring::Absent,
+        Err(_) => return Keyring::Unavailable,
+    };
     let wrote = match (input, child.stdin.take()) {
         (Some(text), Some(mut stdin)) => stdin.write_all(text.as_bytes()).is_ok(),
         _ => true,
@@ -72,17 +96,27 @@ fn secret_tool(args: &[&str], input: Option<&str>) -> Option<String> {
     for _ in 0..100 {
         match child.try_wait() {
             Ok(Some(status)) => {
-                let out = child.wait_with_output().ok()?;
-                let found = wrote && status.success() && (input.is_some() || !out.stdout.is_empty());
-                return found.then(|| String::from_utf8_lossy(&out.stdout).into_owned());
+                let Ok(out) = child.wait_with_output() else { return Keyring::Unavailable };
+                let said = String::from_utf8_lossy(&out.stderr);
+                // No Secret Service on the session bus: the file stands in for it.
+                if said.contains("org.freedesktop.secrets") || said.contains("Cannot autolaunch") || said.contains("DBUS_SESSION_BUS_ADDRESS") {
+                    return Keyring::Absent;
+                }
+                return match (wrote && status.success(), said.trim().is_empty()) {
+                    (true, _) if input.is_none() && !out.stdout.is_empty() => Keyring::Found(String::from_utf8_lossy(&out.stdout).into_owned()),
+                    (true, _) => Keyring::Done,
+                    // lookup exits 1 with nothing on stderr when nothing is stored.
+                    (false, true) => Keyring::Missing,
+                    (false, false) => Keyring::Unavailable,
+                };
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(50)),
-            Err(_) => return None,
+            Err(_) => return Keyring::Unavailable,
         }
     }
     let _ = child.kill();
     let _ = child.wait();
-    None
+    Keyring::Unavailable
 }
 
 /// Written beside the old file and renamed over it, so a failed write keeps the
