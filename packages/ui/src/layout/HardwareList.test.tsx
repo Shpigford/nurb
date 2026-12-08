@@ -28,6 +28,13 @@ describe("HardwareList", () => {
     expect(screen.queryByText("Not in your hardware")).toBeNull()
   })
 
+  it("knows a saved bumper by its size alone", () => {
+    const bumper: HardwareItem = { kind: "bumper", size: "12.7x3.6", name: "12.7 × 3.6 mm rubber bumper", count: 4 }
+    render(<HardwareList items={[bumper]} saved={[{ ...bumper, count: 0 }]} />)
+    expect(screen.getByText(bumper.name)).toBeTruthy()
+    expect(screen.queryByText("Not in your hardware")).toBeNull()
+  })
+
   it("leads to where the saved hardware is kept", async () => {
     const onManage = vi.fn()
     render(<HardwareList items={[screw]} saved={[]} onManage={onManage} />)

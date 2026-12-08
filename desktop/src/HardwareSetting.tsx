@@ -72,13 +72,15 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
 
   // A magnet is named by its size as sold: 6x3 round, 10x5x2 block.
   const magnetSize = (shape === "round" ? [across, thick] : [across, wide, thick]).map((n) => n.trim() || "?").join("x");
+  // A bumper is named by its size as sold, diameter by height: 12.7x3.6.
+  const bumperSize = [across, thick].map((n) => n.trim() || "?").join("x");
 
   const add = () =>
     act(
       () =>
         saveHardware({
           kind,
-          size: kind === "magnet" ? magnetSize : size,
+          size: kind === "magnet" ? magnetSize : kind === "bumper" ? bumperSize : size,
           ...(kind === "screw" || kind === "insert" ? { length: Number(length) || undefined } : {}),
           ...(kind === "insert" ? { od: Number(od) || undefined, hole: Number(hole) || undefined } : {}),
           ...(kind === "screw" ? { head } : {}),
@@ -98,6 +100,8 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
   const preview =
     kind === "magnet"
       ? `${magnetSize.split("x").join(" × ")} mm ${shape} magnet`
+      : kind === "bumper"
+      ? `${bumperSize.split("x").join(" × ")} mm rubber bumper`
       : kind === "nut"
       ? `${size} hex nut`
       : kind === "screw"
@@ -130,7 +134,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
         ))}
         {items && items.length === 0 ? (
           <p className="text-[13.5px] leading-[18px] text-muted">
-            Nothing saved yet. Add the inserts and magnets you own and parts can be designed around them.
+            Nothing saved yet. Add the inserts, magnets and bumpers you own and parts can be designed around them.
           </p>
         ) : null}
       </div>
@@ -149,6 +153,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
               { value: "screw", label: "Screw" },
               { value: "nut", label: "Nut" },
               { value: "magnet", label: "Magnet" },
+              { value: "bumper", label: "Bumper" },
             ]}
             value={kind}
             onValueChange={(next) => setKind(next as Kind)}
@@ -171,6 +176,15 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
                   </Field>
                 ) : null}
                 <Field label="Thick mm">
+                  <input className={field} inputMode="decimal" value={thick} onChange={(e) => setThick(e.target.value)} />
+                </Field>
+              </>
+            ) : kind === "bumper" ? (
+              <>
+                <Field label="Across mm">
+                  <input className={field} inputMode="decimal" value={across} onChange={(e) => setAcross(e.target.value)} />
+                </Field>
+                <Field label="Height mm">
                   <input className={field} inputMode="decimal" value={thick} onChange={(e) => setThick(e.target.value)} />
                 </Field>
               </>
@@ -232,6 +246,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
             Saves as {preview}.
             {kind === "insert" ? " Most bags list thread, length and width. Leave the hole empty and nurb uses 0.4 mm under the width." : ""}
             {kind === "magnet" ? " The bag lists it like 6x3 for round or 10x5x2 for a block." : ""}
+            {kind === "bumper" ? " The bag lists diameter and height, like 12.7 × 3.6 mm for a 3M SJ5312." : ""}
           </p>
         </form>
       ) : (
