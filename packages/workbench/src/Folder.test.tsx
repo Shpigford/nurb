@@ -70,6 +70,24 @@ afterEach(() => {
 })
 
 describe("a folder", () => {
+  it("sorts its overview by name, and a card's menu asks before deleting that part", async () => {
+    // jsdom has no top layer; the delete confirmation needs showModal to open.
+    HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+      this.open = true
+    }
+    const built = (p: typeof bin, at: string) => ({ ...p, build: { ...p.build!, finished_at: at } })
+    const sorted = project("p1", "Shelf", [built(bin, "2026-01-01"), built(lid, "2026-02-01")])
+    render(<PartView project={sorted} partName={null} onSelectPart={() => {}} />)
+    const order = () => screen.getAllByRole("button", { name: /^Open / }).map((b) => b.getAttribute("aria-label"))
+    expect(order()).toEqual(["Open Lid", "Open Bin"])
+    fireEvent.click(screen.getByRole("button", { name: "Sort parts" }))
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Name" }))
+    expect(order()).toEqual(["Open Bin", "Open Lid"])
+    fireEvent.click(screen.getByRole("button", { name: "More for Lid" }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete part" }))
+    expect(screen.getByRole("dialog", { name: "Delete Lid?" })).toBeInTheDocument()
+  })
+
   it("opens on its overview, and a card opens that part", () => {
     const onSelectPart = vi.fn()
     render(<PartView project={shelf} partName={null} onSelectPart={onSelectPart} />)

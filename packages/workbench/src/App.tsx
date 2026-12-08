@@ -77,7 +77,7 @@ export default function App() {
       opening={Boolean(projectId) && !project}
       partName={partName}
       onSelectPart={setPartName}
-      onPartRenamed={(_, name) => setPartName(name)}
+      onPartRenamed={(was, name) => setPartName((open) => (open === was ? name : open))}
       header={{
         start: (
           <HeaderStack

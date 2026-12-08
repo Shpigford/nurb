@@ -1,11 +1,38 @@
 import { useState } from "react"
-import { PartCard, SegmentedControl } from "@nurb/ui"
+import { ConfirmDialog, Icon, Menu, PartCard, SegmentedControl } from "@nurb/ui"
 import ApproveBuild from "./ApproveBuild"
 import AssembleHint from "./AssembleHint"
-import type { Part } from "./api"
+import { deletePart, renamePart, type Part } from "./api"
 import { partTree } from "./AssemblyStrip"
 import { partCard, priced, printTime, spokenName } from "./cards"
 import { verdictOf } from "./verdict"
+
+// The library's sort, under the library's key, so a project reads the same in both places.
+type Sort = "built" | "name"
+const SORTS: Record<Sort, string> = { built: "Last built", name: "Name" }
+const SORT_KEY = "nurb.librarySort"
+
+function readSort(): Sort {
+  try {
+    if (localStorage.getItem(SORT_KEY) === "name") return "name"
+  } catch {
+    // Storage can be off; the default is the right answer then.
+  }
+  return "built"
+}
+
+// As the library sorts: drafts first, then the newest build or the name on the card.
+function sortParts(parts: Part[], sort: Sort): Part[] {
+  const draft = (p: Part) => p.source === null
+  const built = (p: Part) => p.build?.finished_at ?? ""
+  return [...parts].sort((a, b) =>
+    draft(a) !== draft(b)
+      ? Number(draft(b)) - Number(draft(a))
+      : sort === "built" && built(a) !== built(b)
+        ? built(b).localeCompare(built(a))
+        : spokenName(a).localeCompare(spokenName(b)),
+  )
+}
 
 // A folder's home: every part at a glance, and what printing all of them takes.
 // The numbers are only the ones the parts have: a part the slicer has not priced
@@ -17,6 +44,7 @@ export default function FolderOverview({
   parts,
   onOpen,
   onAsk,
+  onRenamed,
 }: {
   folder: string
   projectId?: string
@@ -26,6 +54,7 @@ export default function FolderOverview({
   parts: Part[]
   onOpen: (name: string) => void
   onAsk?: (text: string) => void
+  onRenamed?: (was: string, name: string) => void
 }) {
   // The top level is what gets made: an assembly prints as its parts, so the totals
   // count it once and never its parts again.
@@ -33,8 +62,36 @@ export default function FolderOverview({
   const nested = parts.length > top.length
   const [view, setView] = useState<"top" | "all">("top")
   const all = nested && view === "all"
+  const [sort, setSort] = useState<Sort>(readSort)
+  const chooseSort = (next: Sort) => {
+    setSort(next)
+    try {
+      localStorage.setItem(SORT_KEY, next)
+    } catch {
+      // Remembered for this session only.
+    }
+  }
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<Part | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
+  const fail = (e: unknown) => setFailure(e instanceof Error ? e.message : String(e))
+  // The project redraws from its live event, so nothing here is updated by hand.
+  const endRename = (part: Part, name: string | null) => {
+    setRenaming(null)
+    if (!name) return
+    setFailure(null)
+    renamePart(part.id, name)
+      .then((renamed) => onRenamed?.(renamed.was, renamed.name))
+      .catch(fail)
+  }
+  const remove = (part: Part) => {
+    setDeleting(null)
+    setFailure(null)
+    deletePart(part.id).catch(fail)
+  }
   // In outline order, so an assembly's parts follow it and each card says whose it is.
-  const cards = all ? partTree(parts) : top.map((part) => ({ part, parent: null }))
+  const sorted = sortParts(parts, sort)
+  const cards = all ? partTree(sorted) : sorted.filter((p) => !p.assembly).map((part) => ({ part, parent: null }))
   const prices = top.map(priced)
   const seconds = prices.reduce((sum, p) => sum + (p?.seconds ?? 0), 0)
   const grams = prices.reduce((sum, p) => sum + (p?.grams ?? 0), 0)
@@ -54,7 +111,8 @@ export default function FolderOverview({
           <SegmentedControl
             label="Which parts to show"
             options={[
-              { value: "top", label: `Top level · ${top.length}` },
+              // The cards an assembly stands for are its pieces; this hides them.
+              { value: "top", label: `Without assembly pieces · ${top.length}` },
               { value: "all", label: `All parts · ${parts.length}` },
             ]}
             value={view}
@@ -68,7 +126,32 @@ export default function FolderOverview({
             {needs} {needs === 1 ? "part needs" : "parts need"} a look
           </span>
         ) : null}
+        {parts.length > 1 ? (
+          <span className="ml-auto">
+            <Menu
+              portal
+              label="Sort parts"
+              triggerClassName="h-6 rounded-control px-1.5"
+              trigger={() => (
+                <span className="mono-caption flex items-center gap-1 text-on-stage-muted transition-colors hover:text-ink">
+                  Sort · {SORTS[sort]}
+                  <Icon name="chevron-down" />
+                </span>
+              )}
+              items={(Object.keys(SORTS) as Sort[]).map((key) => ({
+                label: SORTS[key],
+                checked: key === sort,
+                onSelect: () => chooseSort(key),
+              }))}
+            />
+          </span>
+        ) : null}
       </div>
+      {failure ? (
+        <p className="mono-caption text-fail" role="alert">
+          {failure}
+        </p>
+      ) : null}
       {parts.length === 0 ? (
         <p className="mono-caption pt-8 text-center text-on-stage-muted">
           Nothing in {folder} yet. Ask for a part in the conversation and it appears here.
@@ -86,12 +169,29 @@ export default function FolderOverview({
                   // An assembly at the top stands for everything inside it, nested ones included.
                   pieces: part.assembly ? 0 : parts.filter((p) => p.assembly === part.name).length,
                 })}
+                menu={[
+                  { label: "Rename", onSelect: () => setRenaming(part.id) },
+                  { label: "Delete part", tone: "danger", separated: true, onSelect: () => setDeleting(part) },
+                ]}
+                renaming={renaming === part.id}
+                onRename={(name) => endRename(part, name)}
                 onOpen={() => onOpen(part.name)}
               />
             ))}
           </div>
         </>
       )}
+      {deleting ? (
+        <ConfirmDialog
+          title={`Delete ${spokenName(deleting)}?`}
+          confirmLabel="Delete"
+          hold
+          onConfirm={() => remove(deleting)}
+          onCancel={() => setDeleting(null)}
+        >
+          Every revision goes with it. There is no undo.
+        </ConfirmDialog>
+      ) : null}
     </div>
   )
 }
