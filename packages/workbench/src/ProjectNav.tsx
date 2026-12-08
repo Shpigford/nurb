@@ -50,8 +50,16 @@ export default function ProjectNav({
   const [deleting, setDeleting] = useState(false)
   const current = view.kind === "part" ? parts.find((p) => p.name === view.name) : undefined
   const plateNote = plate ? <span className={plate.warn ? "text-warn" : undefined}>{plate.text}</span> : undefined
+  // Clicking the name opens the menu, so what can be done to the part on screen is in
+  // it too, above the places to go. The field opens once the menu has closed, or the
+  // menu's going would blur it shut.
+  const actions: MenuItem[] = [
+    ...(current && onRename ? [{ label: "Rename part…", onSelect: () => setTimeout(() => setRenaming(true)) }] : []),
+    ...(current && onDelete ? [{ label: "Delete part…", tone: "danger" as const, onSelect: () => setDeleting(true) }] : []),
+  ]
   const items: MenuItem[] = [
-    { label: "Overview", icon: "folder", checked: view.kind === "overview", onSelect: () => onView({ kind: "overview" }) },
+    ...actions,
+    { label: "Overview", icon: "folder", separated: actions.length > 0, checked: view.kind === "overview", onSelect: () => onView({ kind: "overview" }) },
     { label: "Print plate", icon: "box", checked: view.kind === "plate", trailing: plateNote, onSelect: () => onView({ kind: "plate" }) },
     ...(onNewPart ? [{ label: "New part", icon: "plus" as const, separated: true, checked: view.kind === "new", onSelect: onNewPart }] : []),
     ...partTree(parts).map(({ part, depth }, i) => ({
@@ -64,15 +72,6 @@ export default function ProjectNav({
     })),
     ...(onSettings ? [{ label: "Project settings", separated: true, onSelect: onSettings }] : []),
   ]
-  // Clicking the name opens the menu, so what can be done to the part on screen is in
-  // it too, above the places to go. The field opens once the menu has closed, or the
-  // menu's going would blur it shut.
-  const actions: MenuItem[] = [
-    ...(current && onRename ? [{ label: "Rename part…", onSelect: () => setTimeout(() => setRenaming(true)) }] : []),
-    ...(current && onDelete ? [{ label: "Delete part…", tone: "danger" as const, onSelect: () => setDeleting(true) }] : []),
-  ]
-  if (actions.length) items[0] = { ...items[0], separated: true }
-  items.unshift(...actions)
   const here = view.kind === "overview"
   return (
     <>
