@@ -1,5 +1,5 @@
 import { HardwareItem } from '../types';
-/** True when the person saved this piece of hardware in Settings. */
+/** True when the person saved this piece of hardware in Settings. A board is never saved there, so it is never marked. */
 export declare function onHand(item: HardwareItem, saved: HardwareItem[]): boolean;
 export interface HardwareListProps {
     items: HardwareItem[];

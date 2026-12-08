@@ -894,7 +894,8 @@
      "type": "string",
      "enum": [
       "socket",
-      "flat"
+      "flat",
+      "tapping"
      ],
      "description": "A screw's head. socket when not said."
     },

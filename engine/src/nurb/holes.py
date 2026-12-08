@@ -97,6 +97,11 @@ DEPTH_SLACK = 0.2
 
 KINDS = ("clearance", "counterbore", "countersink", "nut", "insert")
 
+# A self-tapping screw cuts its own thread in a hole a little under its size. Printed
+# plastic is softer than the moulded plastic the screw makers' tables are for, and a
+# printed hole comes out small, so these are a starting point rather than a standard.
+PILOT_HOLES = {"M2": 1.7, "M2.5": 2.2, "M3": 2.6, "M4": 3.5, "M5": 4.4, "M6": 5.3, "M8": 7.1}
+
 
 def hole(size, depth, kind="clearance", insert_dia=None):
     """A screw hole cut to the ISO tables: clearance, counterbore, countersink, nut or insert.
@@ -114,6 +119,8 @@ def hole(size, depth, kind="clearance", insert_dia=None):
       same bridge steps as a counterbore and the clearance hole above.
     - "insert": a blind pocket for a heat-set insert, `depth` deep. Insert holes differ
       by maker, so pass the one on the bag as `insert_dia`.
+    - "self-tap": a pilot hole a self-tapping screw cuts its own thread in. Good for a
+      circuit board that comes off rarely; an insert holds up to being undone often.
 
     It never cuts a thread: a printed thread under M5 strips, and a nut or an insert is
     the answer.
@@ -128,8 +135,8 @@ def hole(size, depth, kind="clearance", insert_dia=None):
             "hole() never models a thread: a printed thread under M5 strips the first time it is "
             'torqued. Use kind="nut" for a nut pocket or kind="insert" for a heat-set insert.'
         )
-    if kind not in KINDS:
-        raise ValueError(f"hole() has no kind {kind!r}. Pick one of: {', '.join(KINDS)}.")
+    if kind not in (*KINDS, "self-tap"):
+        raise ValueError(f"hole() has no kind {kind!r}. Pick one of: {', '.join(KINDS)}, self-tap.")
     if depth <= 0:
         raise ValueError(f"hole() needs a positive depth, got {depth:g}")
     if insert_dia is not None and kind != "insert":
@@ -138,6 +145,8 @@ def hole(size, depth, kind="clearance", insert_dia=None):
     shaft_dia = t["clearance"]
     if kind == "clearance":
         return Pos(0, 0, -LEAD) * Cylinder(shaft_dia / 2, depth + LEAD, align=_SEATED)
+    if kind == "self-tap":
+        return Pos(0, 0, -LEAD) * Cylinder(PILOT_HOLES[key] / 2, depth + LEAD, align=_SEATED)
     if kind == "insert":
         dia = INSERT_HOLES[key] if insert_dia is None else insert_dia
         if dia <= 0:
@@ -234,11 +243,7 @@ def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, ins
     if kind not in screws and screw is not None:
         raise ValueError(f'screw= is the screw in a screw hole; kind="{kind}" holds {"an insert" if kind == "insert" else "a nut"}, not a screw')
     if kind == "insert":
-        from .workshop import saved_insert
-
-        # The insert the person saved for this thread outranks the common size.
-        saved = saved_insert(key) if insert_dia is None and insert_length is None else None
-        stock = saved or {"length": INSERTS[key]["length"], "od": INSERTS[key]["od"], "hole": INSERT_HOLES[key]}
+        stock = insert_stock(key) if insert_dia is None and insert_length is None else insert_stock(key, saved=False)
         length = float(insert_length if insert_length is not None else stock["length"])
         dia = float(insert_dia if insert_dia is not None else stock["hole"])
         od = max(stock["od"], dia + 0.4)
@@ -265,6 +270,14 @@ def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, ins
     if placed is not None:
         placed.append((spec, at))
     return at * cutter
+
+
+def insert_stock(key, saved=True):
+    """The insert for a thread: the one the person saved in Settings, else a common one."""
+    from .workshop import saved_insert
+
+    mine = saved_insert(key) if saved else None
+    return mine or {"length": INSERTS[key]["length"], "od": INSERTS[key]["od"], "hole": INSERT_HOLES[key]}
 
 
 def _local_up(at):
@@ -302,6 +315,10 @@ def hardware_solid(spec):
         from .ties import tie_solid
 
         return tie_solid(spec)
+    if spec["kind"] == "board":
+        from .boards import board_solid
+
+        return board_solid(spec)
     t = FASTENERS[spec["size"]]
     nominal = float(spec["size"][1:])
     if spec["kind"] == "insert":
@@ -344,11 +361,15 @@ def hardware_name(spec):
         from .ties import tie_name
 
         return tie_name(size)
+    if spec["kind"] == "board":
+        from .boards import BOARDS
+
+        return BOARDS[size]["name"]
     if spec["kind"] == "insert":
         return f"{size} × {spec['length']:g} mm heat-set insert"
     if spec["kind"] == "nut":
         return f"{size} hex nut"
-    head = "flat-head" if spec["head"] == "flat" else "socket-head"
+    head = {"flat": "flat-head", "socket": "socket-head", "tapping": "self-tapping"}[spec["head"]]
     return f"{size} × {spec['length']:g} mm {head} screw"
 
 
@@ -370,7 +391,7 @@ def bill(placed, bed=None):
             pauses.setdefault(key, []).append(pause_height(spec, at, bed(spec, at) if callable(bed) else bed))
     for key, heights in pauses.items():
         rows[key]["note"] = pause_note(heights, rows[key]["count"])
-    order = {"screw": 0, "insert": 1, "nut": 2, "magnet": 3, "bumper": 4, "zip_tie": 5}
+    order = {"board": -1, "screw": 0, "insert": 1, "nut": 2, "magnet": 3, "bumper": 4, "zip_tie": 5}
     return sorted(rows.values(), key=lambda r: (order[r["kind"]], r["name"]))
 
 
