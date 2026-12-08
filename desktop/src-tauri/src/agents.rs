@@ -13,7 +13,7 @@
 #[cfg_attr(target_os = "linux", allow(unused_imports))]
 use std::io::Write;
 use std::path::PathBuf;
-#[cfg_attr(target_os = "linux", allow(unused_imports))]
+#[cfg_attr(not(windows), allow(unused_imports))]
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
