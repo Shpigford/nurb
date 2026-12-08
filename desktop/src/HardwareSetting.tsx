@@ -43,6 +43,8 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
   const [thick, setThick] = useState("");
   const [tie, setTie] = useState("3.6");
   const [ring, setRing] = useState("");
+  const [number, setNumber] = useState("");
+  const [dia, setDia] = useState("");
 
   const take = (list: HardwareItem[]) => {
     setItems(list);
@@ -83,8 +85,8 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
       () =>
         saveHardware({
           kind,
-          size: kind === "magnet" ? magnetSize : kind === "bumper" ? bumperSize : kind === "zip_tie" ? tie : kind === "oring" ? ring : size,
-          ...(kind === "screw" || kind === "insert" ? { length: Number(length) || undefined } : {}),
+          size: kind === "magnet" ? magnetSize : kind === "bumper" ? bumperSize : kind === "zip_tie" ? tie : kind === "oring" ? ring : kind === "bearing" ? number.trim() : kind === "pin" ? dia.trim() : size,
+          ...(kind === "screw" || kind === "insert" || kind === "pin" ? { length: Number(length) || undefined } : {}),
           ...(kind === "insert" ? { od: Number(od) || undefined, hole: Number(hole) || undefined } : {}),
           ...(kind === "screw" ? { head } : {}),
         }),
@@ -97,6 +99,8 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
         setWide("");
         setThick("");
         setRing("");
+        setNumber("");
+        setDia("");
       },
     );
 
@@ -110,6 +114,10 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
       ? `${magnetSize.split("x").join(" × ")} mm ${shape} magnet`
       : kind === "bumper"
       ? `${bumperSize.split("x").join(" × ")} mm rubber bumper`
+      : kind === "bearing"
+      ? `${number.trim().toUpperCase().replace(/-?(2RS|ZZ|RS)$/, "") || "?"} bearing`
+      : kind === "pin"
+      ? `${dia || "?"} × ${length || "?"} mm steel pin`
       : kind === "nut"
       ? `${size} hex nut`
       : kind === "screw"
@@ -142,7 +150,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
         ))}
         {items && items.length === 0 ? (
           <p className="text-[13.5px] leading-[18px] text-muted">
-            Nothing saved yet. Add the inserts, magnets, bumpers and zip ties you own and parts can be designed around them.
+            Nothing saved yet. Add the inserts, magnets, bumpers, zip ties and bearings you own and parts can be designed around them.
           </p>
         ) : null}
       </div>
@@ -164,6 +172,8 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
               { value: "bumper", label: "Bumper" },
               { value: "zip_tie", label: "Zip tie" },
               { value: "oring", label: "O-ring" },
+              { value: "bearing", label: "Bearing" },
+              { value: "pin", label: "Pin" },
             ]}
             value={kind}
             onValueChange={(next) => setKind(next as Kind)}
@@ -210,6 +220,14 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
                   <input className={field} inputMode="decimal" value={thick} onChange={(e) => setThick(e.target.value)} />
                 </Field>
               </>
+            ) : kind === "bearing" ? (
+              <Field label="Number" width="w-28">
+                <input className={field} value={number} placeholder="608" onChange={(e) => setNumber(e.target.value)} />
+              </Field>
+            ) : kind === "pin" ? (
+              <Field label="Across mm">
+                <input className={field} inputMode="decimal" value={dia} onChange={(e) => setDia(e.target.value)} />
+              </Field>
             ) : (
               <Field label="Thread" width="w-20">
                 <select className={field} value={size} onChange={(e) => setSize(e.target.value)}>
@@ -219,7 +237,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
                 </select>
               </Field>
             )}
-            {kind === "screw" || kind === "insert" ? (
+            {kind === "screw" || kind === "insert" || kind === "pin" ? (
               <Field label="Length mm">
                 <input className={field} inputMode="decimal" value={length} onChange={(e) => setLength(e.target.value)} />
               </Field>
@@ -272,6 +290,8 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
             {kind === "magnet" ? " The bag lists it like 6x3 for round or 10x5x2 for a block." : ""}
             {kind === "bumper" ? " The bag lists diameter and height, like 12.7 × 3.6 mm for a 3M SJ5312." : ""}
             {kind === "oring" ? " Write an AS568 number like AS568-030, or a metric ring as inside diameter by thickness, like 20x2." : ""}
+            {kind === "bearing" ? " The number on the box, like 608 or LM8UU. Shields and seals like 2RS or ZZ don't matter." : ""}
+            {kind === "pin" ? " A dowel pin or a length of smooth rod." : ""}
           </p>
         </form>
       ) : (

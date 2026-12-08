@@ -100,7 +100,7 @@ def set_default_printer(key):
 # Its own file because an older engine reads every top-level key of config.toml as a
 # check setting and would refuse to build. Each entry is numbers only; its name is
 # built from them, so the list stays tidy however it was typed in.
-HARDWARE_KINDS = ("screw", "insert", "nut", "magnet", "bumper", "zip_tie", "oring")
+HARDWARE_KINDS = ("screw", "insert", "nut", "magnet", "bumper", "zip_tie", "oring", "bearing", "pin")
 
 
 def _hardware_file():
@@ -149,6 +149,19 @@ def _clean(raw):
 
         # An O-ring is its size alone, an AS568 dash number or "20x2" inside by cord.
         return {"kind": kind, "size": ring(raw.get("size", ""))}
+    if kind == "bearing":
+        from .bearings import bearing_size
+
+        return {"kind": kind, "size": bearing_size(raw.get("size", ""))}
+    if kind == "pin":
+        # A steel pin or rod is its diameter and length; the name says dowel pin or rod.
+        try:
+            dia, length = float(str(raw.get("size", "")).lower().replace("mm", "")), float(raw.get("length"))
+        except (TypeError, ValueError):
+            raise ValueError("a pin needs its diameter and length in mm, like 3 and 20") from None
+        if not 1 <= dia <= 30 or not 0 < length < 2000:
+            raise ValueError(f"no steel pin {dia:g} across and {length:g} long. Give its diameter and length in mm")
+        return {"kind": kind, "size": f"{dia:g}", "length": round(length, 2)}
     size = str(raw.get("size", "")).strip().upper()
     if size not in FASTENERS:
         raise ValueError(f"no thread {raw.get('size')!r}. Use one of {', '.join(FASTENERS)}, written like \"M3\"")

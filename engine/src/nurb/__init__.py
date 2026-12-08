@@ -18,6 +18,7 @@ _b3d = _import_build123d()
 from build123d import *  # noqa: F401,F403  -- geometry vocabulary
 
 from .drawings import add_artwork, artwork  # noqa: E402
+from .bearings import bearing, pin  # noqa: E402
 from .assembly import assembly, cut_from, drive, hinge, obstacle, show_with, use  # noqa: E402
 from .boards import board_size, mount_board, port_cutout  # noqa: E402
 from .checks import concave_edges, is_convex  # noqa: E402
@@ -182,6 +183,8 @@ __all__ = [
     "strip_recess",
     "strip_pad",
     "oring_groove",
+    "bearing",
+    "pin",
     "assembly",
     "use",
     "cut_from",

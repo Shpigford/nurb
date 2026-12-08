@@ -17,7 +17,7 @@
  {
   "name": "get_project",
   "title": "Read a project",
-  "description": "Read a project: its pinned spec, measurements with provenance, meshes attached in chat and kept (a part opens one with load_mesh), the printer, material and nozzle it prints with, the screws, inserts, nuts, magnets, rubber bumpers, zip ties and O-rings the person saved in Settings (kept for the whole computer), and parts with current source and last build summary. A build the app or slice_part has priced carries print: the print time in seconds and in words, the filament in grams, and the settings it was sliced with. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
+  "description": "Read a project: its pinned spec, measurements with provenance, meshes attached in chat and kept (a part opens one with load_mesh), the printer, material and nozzle it prints with, the hardware the person saved in Settings, screws to bearings (kept for the whole computer), and parts with current source and last build summary. A build the app or slice_part has priced carries print: the print time in seconds and in words, the filament in grams, and the settings it was sliced with. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -853,8 +853,8 @@
  },
  {
   "name": "save_hardware",
-  "title": "Save a screw, insert, nut, magnet, bumper, zip tie or O-ring the person owns",
-  "description": "Save one piece of hardware the person has in their drawer, for every project on this computer: get_project lists what is saved, fasten(kind=\"insert\") sizes its pocket by the saved insert for that thread, magnet() and rubber_feet() should be given a saved magnet's or bumper's size, oring_groove() uses a saved O-ring that fits before any other, and each part's hardware list marks anything not saved. Send the numbers off the bag, never a guess; the name is built from them. Saving one with the same name replaces it. Save it when the person tells you what they have, rather than recording it as a project measurement. The person edits the list in Settings, Hardware.",
+  "title": "Save a screw, insert, nut, magnet, bumper, zip tie, O-ring, bearing or steel pin the person owns",
+  "description": "Save one piece of hardware the person has in their drawer, for every project on this computer: get_project lists what is saved, fasten(kind=\"insert\") sizes its pocket by the saved insert for that thread, magnet(), rubber_feet(), bearing() and pin() should be given a saved size, oring_groove() uses a saved O-ring that fits before any other, and each part's hardware list marks anything not saved. Send the numbers off the bag, never a guess; the name is built from them. Saving one with the same name replaces it. Save it when the person tells you what they have, rather than recording it as a project measurement. The person edits the list in Settings, Hardware.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -877,16 +877,18 @@
       "magnet",
       "bumper",
       "zip_tie",
-      "oring"
+      "oring",
+      "bearing",
+      "pin"
      ]
     },
     "size": {
      "type": "string",
-     "description": "The thread, like \"M3\". A magnet's size as sold: \"6x3\" for a round magnet 6mm across and 3mm thick, \"10x5x2\" for a block 10 long, 5 wide and 2 thick. A magnet takes nothing else. A rubber bumper's diameter by height: \"12.7x3.6\", and nothing else. A zip tie's width as sold: \"2.5\", \"3.6\", \"4.8\" or \"7.6\", and nothing else. An O-ring's size: an AS568 dash number like \"AS568-030\", or a metric ring as inside diameter by cross-section, \"20x2\", and nothing else."
+     "description": "The thread, like \"M3\". A magnet's size as sold: \"6x3\" for a round magnet 6mm across and 3mm thick, \"10x5x2\" for a block 10 long, 5 wide and 2 thick. A magnet takes nothing else. A rubber bumper's diameter by height: \"12.7x3.6\", and nothing else. A zip tie's width as sold: \"2.5\", \"3.6\", \"4.8\" or \"7.6\", and nothing else. An O-ring's size: an AS568 dash number like \"AS568-030\", or a metric ring as inside diameter by cross-section, \"20x2\", and nothing else. A bearing's number off the box, like \"608\" or \"LM8UU\", and nothing else. A steel pin or rod's diameter in mm, like \"3\", with its length."
     },
     "length": {
      "type": "number",
-     "description": "mm. A screw's as sold: under the head for a socket head, overall for a flat head. An insert's own length. Not for a nut."
+     "description": "mm. A screw's as sold: under the head for a socket head, overall for a flat head. An insert's own length. A steel pin or rod's length. Not for a nut."
     },
     "od": {
      "type": "number",
