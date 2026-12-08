@@ -66,6 +66,8 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "oring_groove",
         "bearing",
         "pin",
+        "gridfinity_bin",
+        "gridfinity_baseplate",
         "assembly",
         "use",
         "cut_from",

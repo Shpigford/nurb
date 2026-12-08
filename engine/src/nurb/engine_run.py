@@ -175,6 +175,8 @@ def _build_in_process(
         pose = getattr(shape, "_nurb_pose", None)
         if pose is not None:
             stats["pose"] = pose
+        if getattr(shape, "_nurb_grid", None):
+            stats["gridfinity"] = True
         from .objects import placed
 
         shown = placed(shape)

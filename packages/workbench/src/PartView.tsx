@@ -1175,6 +1175,7 @@ export default function PartView({
           <ViewerIsland
             key={part?.id}
             glbUrl={absolute(glbUrl)}
+            gridfinity={!!shownBuild?.stats?.gridfinity}
             // A finding picked in the checks panel still shows its marker while the rest are hidden.
             findings={!markersHidden ? findings : highlight != null && findings[highlight] ? [findings[highlight]] : []}
             highlight={markersHidden && highlight != null ? 0 : highlight}
