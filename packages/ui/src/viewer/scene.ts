@@ -63,9 +63,11 @@ export const palette = {
   // An edge polish left sharp: the one cool color on the stage, so it reads against the
   // red part, the amber and red findings, and both stage grounds.
   sharp: 0x4da3ff,
-  // Hardware is metal, pre-darkened like the rest: brass inserts and dark steel screws.
+  // Hardware is metal, pre-darkened like the rest: brass inserts and dark steel screws,
+  // and an O-ring's black rubber.
   brass: 0x9a6f22,
   steel: 0x3f444c,
+  rubber: 0x1c1d21,
 } as const
 
 export type Palette = typeof palette
@@ -209,7 +211,7 @@ const COLOR_NODE = /^color-([0-9a-f]{6})-/
 const PIECE_NODE = /^piece-\d+-1$/
 
 // The inserts and screws fasten() placed (builder.to_glb): drawn, never printed.
-const HARDWARE_NODE = /^hardware-(brass|steel)$/
+const HARDWARE_NODE = /^hardware-(brass|steel|rubber)$/
 
 /** True for a node that is drawn but never printed: scenery, and the part's hardware. */
 export const isHardware = (name: string) => HARDWARE_NODE.test(name)
@@ -264,9 +266,9 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
     mesh.name = paint
     if (at !== undefined) mesh.userData.piece = { part: piece, index: Number(at) }
     if (isHardware(mesh.name)) {
-      const metal = mesh.name === "hardware-brass" ? pal.brass : pal.steel
+      const metal = mesh.name === "hardware-brass" ? pal.brass : mesh.name === "hardware-rubber" ? pal.rubber : pal.steel
       material.color.setHex(metal)
-      material.roughness = 0.45
+      material.roughness = mesh.name === "hardware-rubber" ? 0.8 : 0.45
       mesh.add(
         new LineSegments(
           new EdgesGeometry(geometry, EDGE_ANGLE),

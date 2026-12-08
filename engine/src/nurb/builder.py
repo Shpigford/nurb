@@ -217,13 +217,13 @@ def placed_hardware(shape):
 
 
 def hardware_nodes(shape, tolerance, up):
-    """The hardware as GLB nodes, brass for inserts and steel for the rest, magnets too.
+    """The hardware as GLB nodes, brass for inserts, rubber for O-rings and steel for the rest, magnets too.
     A circuit board is scenery the part is made for, so it is drawn as `context`."""
     from .holes import hardware_solid
 
     nodes = {}
     for spec, at in placed_hardware(shape):
-        metal = "context" if spec["kind"] == "board" else "hardware-brass" if spec["kind"] == "insert" else "hardware-steel"
+        metal = {"board": "context", "insert": "hardware-brass", "oring": "hardware-rubber"}.get(spec["kind"], "hardware-steel")
         nodes.setdefault(metal, []).append(to_mesh(at * hardware_solid(spec), tolerance, up))
     return nodes
 
@@ -447,8 +447,8 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
     The scene rides on the compound the same way checks.run reads it: an attribute,
     not an import, so this file stays ignorant of how assemblies work. The node
     names are the contract with every reader: `part`, `text`, and `color-<rrggbb>-<i>`
-    for a body in its own color, `context` for scenery, and `hardware-brass` and
-    `hardware-steel` for the inserts and screws fasten() placed, which are never printed. An assembly's piece adds
+    for a body in its own color, `context` for scenery, and `hardware-brass`,
+    `hardware-steel` and `hardware-rubber` for the inserts, screws and O-rings placed, which are never printed. An assembly's piece adds
     `@<part>@<i>` to its nodes, the part it is and its place in the scene, which is
     what lets the viewer open a piece when it is clicked and pull the pieces apart.
     A piece no use() placed has no part, and stays a piece without one.

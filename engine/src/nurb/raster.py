@@ -652,8 +652,9 @@ def _paint_of(node):
     return np.array([OWN, OWN, OWN])
 
 
-# What fasten() placed is metal, never the part's plastic: brass inserts, dark steel.
-HARDWARE_PAINT = {"hardware-brass": (181, 137, 59), "hardware-steel": (88, 92, 100)}
+# What fasten() placed is metal, never the part's plastic: brass inserts, dark steel, and
+# an O-ring's black rubber.
+HARDWARE_PAINT = {"hardware-brass": (181, 137, 59), "hardware-steel": (88, 92, 100), "hardware-rubber": (40, 40, 44)}
 
 
 def _colors(normals, paint=None):

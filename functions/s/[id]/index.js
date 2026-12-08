@@ -262,7 +262,7 @@ function page(id, meta, sharedAt, origin) {
       // way the workbench does so the bright key does not clip it to white.
       const chosen = /^color-([0-9a-f]{6})-/.exec(name);
       // The screws and inserts the part placed are metal: brass inserts, dark steel.
-      const metal = name === "hardware-brass" ? 0x9a6f22 : name === "hardware-steel" ? 0x3f444c : null;
+      const metal = name === "hardware-brass" ? 0x9a6f22 : name === "hardware-steel" ? 0x3f444c : name === "hardware-rubber" ? 0x1c1d21 : null;
       node.material = new THREE.MeshStandardMaterial({
         color: metal !== null ? metal : context ? 0x78818d : name === "text" ? 0xd9dde4 : 0xff5230,
         metalness: 0, roughness: metal !== null ? 0.45 : 0.85, transparent: context, opacity: context ? 0.3 : 1,

@@ -91,6 +91,7 @@ enum PartModel {
         // The screws and inserts, in the desktop viewer's metals.
         if name == "hardware-brass" { return (UIColor(hex: 0x9a6f22), .clear, whole) }
         if name == "hardware-steel" { return (UIColor(hex: 0x3f444c), .clear, whole) }
+        if name == "hardware-rubber" { return (UIColor(hex: 0x1c1d21), .clear, whole) }
         if name.hasPrefix("color-"), let hex = UInt32(name.dropFirst(6).prefix(6), radix: 16) {
             // Dimmed, so the lit faces land near the swatch the person picked.
             return (UIColor(hex: hex), UIColor(hex: hex).mixed(with: .black, 0.5), whole * 0.4)

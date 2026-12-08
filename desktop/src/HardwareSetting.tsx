@@ -42,6 +42,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
   const [wide, setWide] = useState("");
   const [thick, setThick] = useState("");
   const [tie, setTie] = useState("3.6");
+  const [ring, setRing] = useState("");
 
   const take = (list: HardwareItem[]) => {
     setItems(list);
@@ -82,7 +83,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
       () =>
         saveHardware({
           kind,
-          size: kind === "magnet" ? magnetSize : kind === "bumper" ? bumperSize : kind === "zip_tie" ? tie : size,
+          size: kind === "magnet" ? magnetSize : kind === "bumper" ? bumperSize : kind === "zip_tie" ? tie : kind === "oring" ? ring : size,
           ...(kind === "screw" || kind === "insert" ? { length: Number(length) || undefined } : {}),
           ...(kind === "insert" ? { od: Number(od) || undefined, hole: Number(hole) || undefined } : {}),
           ...(kind === "screw" ? { head } : {}),
@@ -95,6 +96,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
         setAcross("");
         setWide("");
         setThick("");
+        setRing("");
       },
     );
 
@@ -102,6 +104,8 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
   const preview =
     kind === "zip_tie"
       ? `${tie} mm zip tie`
+      : kind === "oring"
+      ? `${ring.trim() || "?"} O-ring`
       : kind === "magnet"
       ? `${magnetSize.split("x").join(" × ")} mm ${shape} magnet`
       : kind === "bumper"
@@ -159,6 +163,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
               { value: "magnet", label: "Magnet" },
               { value: "bumper", label: "Bumper" },
               { value: "zip_tie", label: "Zip tie" },
+              { value: "oring", label: "O-ring" },
             ]}
             value={kind}
             onValueChange={(next) => setKind(next as Kind)}
@@ -171,6 +176,10 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
                     <option key={w}>{w}</option>
                   ))}
                 </select>
+              </Field>
+            ) : kind === "oring" ? (
+              <Field label="Size" width="w-32">
+                <input className={field} value={ring} placeholder="AS568-030" onChange={(e) => setRing(e.target.value)} />
               </Field>
             ) : kind === "magnet" ? (
               <>
@@ -262,6 +271,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
             {kind === "zip_tie" ? " The bag lists width by length, like 3.6 × 150. Only the width changes a part." : ""}
             {kind === "magnet" ? " The bag lists it like 6x3 for round or 10x5x2 for a block." : ""}
             {kind === "bumper" ? " The bag lists diameter and height, like 12.7 × 3.6 mm for a 3M SJ5312." : ""}
+            {kind === "oring" ? " Write an AS568 number like AS568-030, or a metric ring as inside diameter by thickness, like 20x2." : ""}
           </p>
         </form>
       ) : (
