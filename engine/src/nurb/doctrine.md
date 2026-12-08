@@ -106,6 +106,12 @@ Magnets that meet must face each other with opposite poles. When two parts share
 
 It refuses a foot that hangs off the bottom face or leaves under 1mm of floor over it, and feet the part's center of mass is outside of, so on a round or odd footprint pass `at` yourself. Make the choice the person's, `feet: Literal["Stick-on bumpers", "Printed TPU", "None"] = "Stick-on bumpers"`.
 
+**Tie a cable down with `zip_tie_slot` or `zip_tie_anchor`, and hold one with `cable_clip`.** A zip tie's size is its width as sold: 2.5mm for small ties, 3.6 for the common ones, 4.8 for thicker bundles, 7.6 for heavy duty. Default to 3.6 and make it a choice on the part, `tie: Literal["2.5", "3.6", "4.8"] = "3.6"`. Each feature counts one tie in the part's hardware list.
+
+- `body - zip_tie_slot(at, depth, width=3.6, cable=8)` cuts a pair of through-slots either side of a cable running along the slot's y, so one tie goes down, under and up again. Leave out `cable` for a single slot a tie loops through around an edge or a rib. `at` works as in `fasten`. Slots through a flat plate print as they are, and through a wall the ceiling is short enough to bridge. Keep half the tie's width of plastic around a slot, 1.5mm at least, or pulling the tie tight tears it out; the zip_tie_wall check says where.
+- `body + zip_tie_anchor(at, width=3.6)` adds a bridge on a face that a tie threads under, along the anchor's x. Use it where there is no room under the face for a slot. It prints on a face that points up, or on a side wall with its x pointing up, because its ends slope at 45 degrees. Never on a face that points down.
+- `cable_clip(cable, base="screw")` is a whole part: a ring that snaps over a cable `cable` mm across, its opening three quarters of that. It is built lying on its side, which is how it prints, so the ring flexes along its layers and does not split. `base="screw"` adds a tab with a clearance hole and counts the screw; `base="adhesive"` is a wider pad for double-sided foam tape. Suggest a screw where the surface takes one and tape on furniture the person does not want to drill.
+
 | Thread | Clearance hole, close | medium | Cap head dia | Cap head height | Flat head dia | Nut across flats | across corners | Nut thickness |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | M2 | 2.2 | 2.4 | 3.8 | 2.0 | 3.8 | 4.0 | 4.4 | 1.6 |

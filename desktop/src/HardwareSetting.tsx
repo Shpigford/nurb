@@ -5,6 +5,7 @@ import { fetchHardware, removeHardware, saveHardware } from "@nurb/workbench/api
 type Kind = HardwareItem["kind"];
 
 const SIZES = ["M2", "M2.5", "M3", "M4", "M5", "M6", "M8"];
+const TIE_WIDTHS = ["2.5", "3.6", "4.8", "7.6"];
 
 // The second line of a row: the numbers a name leaves out.
 function detail(item: HardwareItem): string {
@@ -40,6 +41,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
   const [across, setAcross] = useState("");
   const [wide, setWide] = useState("");
   const [thick, setThick] = useState("");
+  const [tie, setTie] = useState("3.6");
 
   const take = (list: HardwareItem[]) => {
     setItems(list);
@@ -80,7 +82,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
       () =>
         saveHardware({
           kind,
-          size: kind === "magnet" ? magnetSize : kind === "bumper" ? bumperSize : size,
+          size: kind === "magnet" ? magnetSize : kind === "bumper" ? bumperSize : kind === "zip_tie" ? tie : size,
           ...(kind === "screw" || kind === "insert" ? { length: Number(length) || undefined } : {}),
           ...(kind === "insert" ? { od: Number(od) || undefined, hole: Number(hole) || undefined } : {}),
           ...(kind === "screw" ? { head } : {}),
@@ -98,7 +100,9 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
 
   const odNumber = Number(od);
   const preview =
-    kind === "magnet"
+    kind === "zip_tie"
+      ? `${tie} mm zip tie`
+      : kind === "magnet"
       ? `${magnetSize.split("x").join(" × ")} mm ${shape} magnet`
       : kind === "bumper"
       ? `${bumperSize.split("x").join(" × ")} mm rubber bumper`
@@ -134,7 +138,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
         ))}
         {items && items.length === 0 ? (
           <p className="text-[13.5px] leading-[18px] text-muted">
-            Nothing saved yet. Add the inserts, magnets and bumpers you own and parts can be designed around them.
+            Nothing saved yet. Add the inserts, magnets, bumpers and zip ties you own and parts can be designed around them.
           </p>
         ) : null}
       </div>
@@ -154,12 +158,21 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
               { value: "nut", label: "Nut" },
               { value: "magnet", label: "Magnet" },
               { value: "bumper", label: "Bumper" },
+              { value: "zip_tie", label: "Zip tie" },
             ]}
             value={kind}
             onValueChange={(next) => setKind(next as Kind)}
           />
           <div className="flex flex-wrap items-end gap-2">
-            {kind === "magnet" ? (
+            {kind === "zip_tie" ? (
+              <Field label="Width mm" width="w-24">
+                <select className={field} value={tie} onChange={(e) => setTie(e.target.value)}>
+                  {TIE_WIDTHS.map((w) => (
+                    <option key={w}>{w}</option>
+                  ))}
+                </select>
+              </Field>
+            ) : kind === "magnet" ? (
               <>
                 <Field label="Shape" width="w-24">
                   <select className={field} value={shape} onChange={(e) => setShape(e.target.value as "round" | "block")}>
@@ -245,6 +258,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
           <p className="text-[13px] leading-[18px] text-muted">
             Saves as {preview}.
             {kind === "insert" ? " Most bags list thread, length and width. Leave the hole empty and nurb uses 0.4 mm under the width." : ""}
+            {kind === "zip_tie" ? " The bag lists width by length, like 3.6 × 150. Only the width changes a part." : ""}
             {kind === "magnet" ? " The bag lists it like 6x3 for round or 10x5x2 for a block." : ""}
             {kind === "bumper" ? " The bag lists diameter and height, like 12.7 × 3.6 mm for a 3M SJ5312." : ""}
           </p>

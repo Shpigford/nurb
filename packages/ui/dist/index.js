@@ -12625,10 +12625,10 @@ function Av({
 function H2({ children: e, className: t }) {
   return /* @__PURE__ */ u(Av, { className: V("items-center justify-center", t), children: e });
 }
-const Cv = { insert: "#B5893B", screw: "#5A5E66", nut: "#5A5E66", magnet: "#5A5E66", bumper: "#5A5E66" };
+const Cv = { insert: "#B5893B", screw: "#5A5E66", nut: "#5A5E66", magnet: "#5A5E66", bumper: "#5A5E66", zip_tie: "#5A5E66" };
 function Pv(e, t) {
   return t.some(
-    (n) => n.kind === e.kind && n.size === e.size && (e.kind === "nut" || e.kind === "magnet" || e.kind === "bumper" || n.length === e.length) && (e.kind !== "screw" || n.head === e.head)
+    (n) => n.kind === e.kind && n.size === e.size && (e.kind === "nut" || e.kind === "magnet" || e.kind === "bumper" || e.kind === "zip_tie" || n.length === e.length) && (e.kind !== "screw" || n.head === e.head)
   );
 }
 function G2({ items: e, saved: t, onManage: n }) {
@@ -12666,7 +12666,7 @@ function q2(e) {
       const o = t.get(r.name);
       t.set(r.name, o ? { ...o, count: o.count + r.count } : { ...r, note: void 0 });
     }
-  const n = { screw: 0, insert: 1, nut: 2, magnet: 3, bumper: 4 };
+  const n = { screw: 0, insert: 1, nut: 2, magnet: 3, bumper: 4, zip_tie: 5 };
   return [...t.values()].sort((i, r) => n[i.kind] - n[r.kind] || i.name.localeCompare(r.name));
 }
 function K2({ start: e, cells: t, end: n, children: i, dragRegion: r }) {
