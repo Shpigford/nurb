@@ -1330,7 +1330,11 @@ impl Host for AppHost {
     }
 
     fn saved(&self, project: &str) -> Option<(String, String)> {
-        self.0.state::<crate::sessions::SessionStore>().saved_chat(project, PROJECT_CHAT)
+        // A chat with an agent the app no longer offers (Gemini) starts over on the default.
+        self.0
+            .state::<crate::sessions::SessionStore>()
+            .saved_chat(project, PROJECT_CHAT)
+            .filter(|(_, agent)| crate::agents::AgentKind::parse(agent).is_ok())
     }
 
     fn select(&self, project: &str, session: Option<String>) {

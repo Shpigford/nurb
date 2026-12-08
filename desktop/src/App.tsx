@@ -32,6 +32,7 @@ import { reconnect, useLive } from "@nurb/workbench/live";
 import { useProject } from "@nurb/workbench/useProject";
 import PartView, { conversationHidden } from "@nurb/workbench/PartView";
 import AddAgent from "./AddAgent";
+import ConnectAI, { needsConnect } from "./ConnectAI";
 import OwnModel from "./OwnModel";
 import Chat, { AGENT_LABEL } from "./Chat";
 import type { TurnActivity } from "./turns";
@@ -163,7 +164,7 @@ function App() {
   const [error, setError] = useState<string | null>(null);
 
   const [defaultAgent, setDefaultAgent] = useState(
-    () => localStorage.getItem("nurb-default-agent") ?? "claude",
+    () => localStorage.getItem("nurb-default-agent") ?? "codex",
   );
 
   // The app itself needs to know, for a first message that comes from a phone.
@@ -187,8 +188,6 @@ function App() {
   const [composerSeed, setComposerSeed] = useState<{ projectId: string; text: string } | null>(null);
   const [chatHidden, setChatHidden] = useState(conversationHidden);
   const [showAddAgent, setShowAddAgent] = useState(false);
-  const [showGeminiKey, setShowGeminiKey] = useState(false);
-  const geminiKeyResolver = useRef<((key: string | null) => void) | null>(null);
   const ownModelResolver = useRef<((saved: boolean) => void) | null>(null);
   const [showOwnModel, setShowOwnModel] = useState(false);
 
@@ -632,21 +631,26 @@ function App() {
     return () => window.removeEventListener("focus", onFocus);
   }, [ready, refreshAgents]);
 
+  // First run: the AI picked during setup, and whether the picker has finished.
+  const [picked, setPicked] = useState<string | null>(null);
+  const [connected, setConnected] = useState(false);
+  const [setupStatuses, setSetupStatuses] = useState<AgentStatus[] | null>(null);
+  useEffect(() => {
+    if (ready === false) invoke<AgentStatus[]>("agent_statuses").then(setSetupStatuses).catch(() => {});
+  }, [ready]);
+
+  // Nobody chose a default yet: use an AI that is already signed in rather than
+  // greeting a Claude user with ChatGPT's sign-in.
+  useEffect(() => {
+    if (localStorage.getItem("nurb-default-agent")) return;
+    if (agentStatuses.find((status) => status.id === defaultAgent)?.loggedIn) return;
+    const signedIn = agentStatuses.find((status) => status.loggedIn);
+    if (signedIn) setDefaultAgent(signedIn.id);
+  }, [agentStatuses, defaultAgent]);
+
   const chooseAgent = (id: string) => {
     setDefaultAgent(id);
     localStorage.setItem("nurb-default-agent", id);
-  };
-
-  const requestGeminiKey = () =>
-    new Promise<string | null>((resolve) => {
-      geminiKeyResolver.current = resolve;
-      setShowGeminiKey(true);
-    });
-
-  const finishGeminiKey = (key: string | null) => {
-    setShowGeminiKey(false);
-    geminiKeyResolver.current?.(key);
-    geminiKeyResolver.current = null;
   };
 
   // Your own model has no sign-in: its setup dialog saves the choice itself.
@@ -665,16 +669,14 @@ function App() {
 
   const signInAgent = async (id: string): Promise<boolean> => {
     if (id === "own") return setUpOwnModel();
-    const apiKey = id === "gemini" ? await requestGeminiKey() : null;
-    if (id === "gemini" && apiKey === null) return false;
     setSigningIn(id);
     setError(null);
     try {
-      await invoke("agent_login", { agent: id, apiKey });
+      await invoke("agent_login", { agent: id });
       await refreshAgents();
       return true;
     } catch (e) {
-      setError(String(e));
+      if (e !== "cancelled") setError(String(e));
       throw e;
     } finally {
       setSigningIn(null);
@@ -971,7 +973,9 @@ function App() {
 
   // Three screens stand in front of the app, and each one hands over rather than
   // cutting: the window dissolves from setup, to the engine starting, to the app.
-  const gate = ready === false ? "setup" : !served ? "engine" : "app";
+  const connecting =
+    ready === true && !connected && (agentStatusState === "ready" ? needsConnect(agentStatuses) : picked !== null);
+  const gate = ready === false ? "setup" : connecting ? "connect" : !served ? "engine" : "app";
 
   // Each shortcut goes where its button would: a new part lands in the open
   // folder, the same one the library's button names.
@@ -1026,16 +1030,12 @@ function App() {
       loggedIn: status.loggedIn,
     }));
 
-  // The one overlay in the app. It doubles as the Gemini key prompt, because
-  // that key is the last step of adding Gemini.
   const addAgent =
-    showAddAgent || showGeminiKey ? (
+    showAddAgent ? (
       <AddAgent
         missing={agentStatuses.filter((status) => !status.installed)}
-        onSubmitGeminiKey={showGeminiKey ? finishGeminiKey : undefined}
         onClose={() => {
           setShowAddAgent(false);
-          if (showGeminiKey) finishGeminiKey(null);
           refreshAgents().catch(() => {});
         }}
       />
@@ -1303,7 +1303,21 @@ function App() {
         transition={{ duration: reduced ? 0 : duration.arrive, ease: OUT }}
       >
         {gate === "setup" ? (
-          <Setup onDone={() => setReady(true)} />
+          <Setup
+            onDone={() => setReady(true)}
+            picker={setupStatuses && needsConnect(setupStatuses) ? { picked, onPick: setPicked } : undefined}
+          />
+        ) : gate === "connect" ? (
+          <ConnectAI
+            statuses={agentStatuses}
+            pending={picked}
+            onSignIn={signInAgent}
+            onRefresh={refreshAgents}
+            onConnected={(id) => {
+              if (id) chooseAgent(id);
+              setConnected(true);
+            }}
+          />
         ) : gate === "engine" ? (
           <EngineStarting error={serveError} log={serveLog} onRetry={() => void startServe()} />
         ) : (
