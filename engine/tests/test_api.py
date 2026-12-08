@@ -90,6 +90,8 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "thread",
         "thread_pitch",
         "thread_depth",
+        "snap_arm",
+        "snap_ring",
         "load_mesh",
         "Mesh",
     }

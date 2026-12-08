@@ -150,6 +150,7 @@ def build(path, overrides=None, draft=False):
     """
     from .gears import TEETH, Teeth
     from .holes import HARDWARE
+    from .snaps import SNAPS
     from .measurements import STEPPED
     from .meshpart import ROOT
     from .polish import LOG
@@ -165,6 +166,7 @@ def build(path, overrides=None, draft=False):
     stepped = STEPPED.set({})
     teeth = TEETH.set(set())
     hardware = HARDWARE.set([])
+    snaps = SNAPS.set([])
     try:
         shape, params, ms = _build(path, overrides, draft)
         if LOG.get():
@@ -175,8 +177,12 @@ def build(path, overrides=None, draft=False):
             # fasten() worked in the part's own frame, so a move the part made of its
             # finished body afterwards counts as a move, like one an assembly makes.
             shape._nurb_hardware = Hardware(HARDWARE.get())
+        if SNAPS.get() and shape is not None:
+            # Like the hardware, in the part's own frame: a later move of the whole part counts.
+            shape._nurb_snaps = list(SNAPS.get())
         return shape, params, ms
     finally:
+        SNAPS.reset(snaps)
         HARDWARE.reset(hardware)
         LOG.reset(log)
         STEPPED.reset(stepped)
