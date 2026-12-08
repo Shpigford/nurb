@@ -142,6 +142,26 @@ def test_default_state_permissions_are_private(monkeypatch, tmp_path):
         conn.close()
 
 
+def test_scratch_file_removed_mid_walk_is_not_an_error(monkeypatch, tmp_path):
+    # A build deletes its .work files while another request walks scratch to fix
+    # their modes, so a file can vanish between the listing and its chmod.
+    monkeypatch.delenv("NURB_HOME", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    work = tmp_path / "config" / "nurb" / "scratch" / "abc" / ".work"
+    work.mkdir(parents=True)
+    doomed = work / "render.png"
+    doomed.write_bytes(b"png")
+    real_chmod = pathlib.Path.chmod
+
+    def chmod(self, mode, **kwargs):
+        if self == doomed:
+            self.unlink()
+        return real_chmod(self, mode, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "chmod", chmod)
+    assert db.home() == tmp_path / "config" / "nurb"
+
+
 def test_explicit_home_keeps_shared_permissions(monkeypatch, tmp_path):
     root = tmp_path / "shared"
     root.mkdir(mode=0o770)

@@ -372,18 +372,27 @@ def _harden_existing_state(root):
     """
     for candidate in root.glob("nurb.db*"):
         if candidate.is_file() and not candidate.is_symlink():
-            candidate.chmod(0o600)
+            _chmod_if_present(candidate, 0o600)
     for name in ("serve.json", "serve.json.tmp", "serve.lock", "serve.log"):
         candidate = root / name
         if candidate.is_file() and not candidate.is_symlink():
-            candidate.chmod(0o600)
+            _chmod_if_present(candidate, 0o600)
     scratch = root / "scratch"
     if scratch.is_dir() and not scratch.is_symlink():
         scratch.chmod(0o700)
         for candidate in scratch.rglob("*"):
             if candidate.is_symlink():
                 continue
-            candidate.chmod(0o700 if candidate.is_dir() else 0o600)
+            _chmod_if_present(candidate, 0o700 if candidate.is_dir() else 0o600)
+
+
+def _chmod_if_present(candidate, mode):
+    # Builds delete their scratch files and the serve renames its .tmp while this
+    # runs, so a file listed a moment ago can be gone; nothing is left to harden.
+    try:
+        candidate.chmod(mode)
+    except FileNotFoundError:
+        pass
 
 
 def path():
