@@ -1,5 +1,6 @@
 """Computers syncing through one folder: both cases of every merge rule."""
 
+import contextlib
 import os
 import sqlite3
 import threading
@@ -408,6 +409,26 @@ def test_another_nurb_version_waits_for_an_update(pair, ahead):
         else f"{name} runs an older nurb. Update nurb there, or remove {snapshot.name} from the sync folder."
     ]
     assert count(laptop.conn, "projects") == 0
+
+
+def test_an_upgrade_rewrites_the_snapshot_with_nothing_new_to_say(pair):
+    studio, laptop, folder = pair
+    db.create_project(studio.conn, "Shelf", folder=True)
+    studio.sync()
+    # As the last version left it: its snapshot and its note of what it pushed.
+    snapshot = next(folder.glob("*.nurblib"))
+    # Closed, not just committed: on Windows an open handle stops the rewrite's rename.
+    with contextlib.closing(sqlite3.connect(snapshot, autocommit=True)) as raw:
+        raw.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 1}")
+    with studio:
+        saved = sync.settings()
+        saved["pushed"] = saved["pushed"][0]
+        sync._save(saved)
+
+    assert studio.sync()["problems"] == []
+
+    assert laptop.sync()["problems"] == []
+    assert count(laptop.conn, "projects") == 1
 
 
 def test_parts_started_on_two_computers_in_one_project_both_arrive(pair):
