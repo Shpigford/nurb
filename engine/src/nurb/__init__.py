@@ -42,6 +42,7 @@ from .pieces import split_for_bed  # noqa: E402
 from .polish import chamfer, polish  # noqa: E402  -- must win, see below
 from .registry import part, reject  # noqa: E402  -- must win over any build123d name
 from .text import add_text  # noqa: E402
+from .threads import thread, thread_depth, thread_pitch  # noqa: E402
 from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 
 # `add_text` is here because text on a part is the most common thing people print with
@@ -83,6 +84,12 @@ from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 # bodies and an axis, so one function covers a lid, a door, a stand and a case.
 # `living_hinge` is here because its strip only lasts in PP or TPU, and the part it
 # returns is tagged so the checks can say so in any other material.
+# `thread` is here because a printed thread copied from the ISO table fails on the
+# printer: its 60 degree flanks sag, its crests smear, and a ridge trimmed to length
+# feathers into a sliver on the first turn, all of which build clean. It draws the
+# printable form, and the outside and the inside from one call, so the pair always
+# matches. `thread_pitch` and `thread_depth` are here so a part can size what sits around a
+# thread, a jar's bore inside its neck, from the same numbers.
 # `polish` is here because the doctrine prescribes the algorithm and every project
 # would otherwise write it: chamfer is all or nothing, so one edge that cannot land
 # takes the pass down and the set gets narrowed by hand until it builds.
@@ -186,6 +193,9 @@ __all__ = [
     "print_in_place",
     "add_hinge",
     "living_hinge",
+    "thread",
+    "thread_pitch",
+    "thread_depth",
     "obstacle",
     "show_with",
     "scanned",

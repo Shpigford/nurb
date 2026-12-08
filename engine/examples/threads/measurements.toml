@@ -1,0 +1,5 @@
+[thread_clearance]
+value = 0.4
+unit = "mm"
+how = "where a printed thread starts: the moving fit's 0.3, plus a little for the length of the helix, not printed yet"
+provisional = true

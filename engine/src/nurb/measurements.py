@@ -134,13 +134,14 @@ STEPPED = contextvars.ContextVar("nurb_fit_steps", default=None)
 FLOOR = 0.1
 
 
-def fit_steps(name, by=0.1, count=5):
+def fit_steps(name, by=0.1, count=5, floor=FLOOR):
     """The clearances a stepped fit test prints, around the measured starting value.
 
     A fit test that prints one clearance answers yes or no, and a miss costs another
     print. Printing the mating feature at a few clearances side by side names the value
     in one print. These are those clearances: `count` values `by` apart with the
-    measured one among them, lifted so none is under 0.1. Label each step with its
+    measured one among them, lifted so none is under `floor` (0.1, or the least the
+    feature accepts, like a thread's 0.3). Label each step with its
     value (`add_text(tab, f"{c:g}")`) so the person can say which one fit.
 
     The values are recorded on the build, so the app asks "Which one fit?" with exactly
@@ -153,7 +154,7 @@ def fit_steps(name, by=0.1, count=5):
         raise MeasurementError(f"fit_steps: by must be from 0.01 to 1 mm, not {by!r}")
     start = measured(name, start=_caller_dir(2))
     values = [start + (i - count // 2) * by for i in range(count)]
-    lift = max(0.0, FLOOR - values[0])
+    lift = max(0.0, floor - values[0])
     values = [round(v + lift, 3) for v in values]
     seen = STEPPED.get()
     if seen is not None:
