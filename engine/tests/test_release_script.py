@@ -44,7 +44,8 @@ if [ "$1 $2" = "run download" ]; then
     if [ "$1" = --dir ]; then
       mkdir -p "$2"
       if [ "$GH_DOWNLOAD_NAME" = nurb-linux-x64 ]; then
-        printf appimage > "$2/nurb_${VERSION}_amd64.AppImage"; printf deb > "$2/nurb_${VERSION}_amd64.deb"
+        mkdir -p "$2/appimage" "$2/deb"
+        printf appimage > "$2/appimage/nurb_${VERSION}_amd64.AppImage"; printf deb > "$2/deb/nurb_${VERSION}_amd64.deb"
       else
         printf installer > "$2/nurb_${VERSION}_x64-setup.exe"
       fi

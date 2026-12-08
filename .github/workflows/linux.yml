@@ -70,10 +70,10 @@ jobs:
         working-directory: desktop/src-tauri
         run: cargo test --locked
       - name: Build the AppImage and .deb
-        if: true # TEMP: build bundles on this PR to check them
+        if: github.event_name != 'pull_request'
         run: npm run tauri --workspace desktop -- build --bundles deb,appimage
       - name: Upload the Linux bundles
-        if: true # TEMP: build bundles on this PR to check them
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: nurb-linux-x64

@@ -366,8 +366,9 @@ if ! gh run watch "$LINUX_RUN" --repo "$REPO" --exit-status >/dev/null; then
   exit 1
 fi
 gh run download "$LINUX_RUN" --repo "$REPO" --name nurb-linux-x64 --dir "$ARTIFACTS/linux"
-APPIMAGES=("$ARTIFACTS/linux/"*"_${VERSION}_amd64.AppImage")
-DEBS=("$ARTIFACTS/linux/"*"_${VERSION}_amd64.deb")
+# The artifact keeps Tauri's bundle folders: appimage/ and deb/.
+APPIMAGES=("$ARTIFACTS/linux/appimage/"*"_${VERSION}_amd64.AppImage")
+DEBS=("$ARTIFACTS/linux/deb/"*"_${VERSION}_amd64.deb")
 if [ ! -f "${APPIMAGES[0]}" ] || [ ! -f "${DEBS[0]}" ]; then
   echo "❌ The Linux build carries no AppImage or .deb for $VERSION."
   exit 1
