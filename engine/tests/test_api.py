@@ -46,6 +46,8 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "stand",
         "counterbore",
         "grille",
+        "knurl",
+        "grip_pattern",
         "hole",
         "fasten",
         "magnet",

@@ -245,7 +245,10 @@ def _build(path, overrides, draft):
     from .measurements import STEPPED
 
     started = time.perf_counter()
+    from .grip import DRAFT
+
     token = text.DRAWN.set([])
+    drafting = DRAFT.set(draft)
     try:
         shape = fn(**call)
         # Letters put on pieces that were joined afterwards are still letters: found
@@ -261,6 +264,7 @@ def _build(path, overrides, draft):
         raise
     finally:
         text.DRAWN.reset(token)
+        DRAFT.reset(drafting)
     steps = STEPPED.get()
     elapsed = (time.perf_counter() - started) * 1000
     if shape is None:
