@@ -340,10 +340,14 @@ def _export_in_process(
     )
     if fmt == "3mf" or for_slice:
         plate_by_filament, colors = builder.by_filament(plate)
-    # One filament slices from the STL. PrusaSlicer is only ever handed the STL, so a
+    # One filament slices from the STL. PrusaSlicer is only ever handed one filament, so a
     # colored part there still gets an estimate, one that leaves out the purge.
-    if for_slice and len(colors or []) <= 1:
+    if for_slice and (fmt == "stl" or len(colors or []) <= 1):
         fmt = "stl"
+        if len(plate) > 1:
+            # An assembly stays a 3MF of separate uncolored parts: one STL is one mesh,
+            # which the slicer cannot spread across plates when the parts outgrow one.
+            fmt, plate_by_filament, colors = "3mf", plate, None
     # The estimate slices with what the 3MF download embeds, so the number on the
     # print time row is the number the file prints in.
     tuned = None

@@ -405,15 +405,16 @@ def assembly(fn):
                     f"hinge({h.name!r}) was declared but the hinged solid was not "
                     f"returned. Return what hinge() returned, not what went in."
                 )
-        printed = {
-            n
-            for s in solids
-            if id(s) not in rec.obstacles
-            for n in getattr(s, "_nurb_instances", ())
-        }
+        # Once per returned solid, not once per use(): one use() placed three times is
+        # three shelves to print.
         scene = Scene(
             uses=tuple(sorted(rec.uses)),
-            instances=tuple(i for n, i in enumerate(rec.instances) if n in printed),
+            instances=tuple(
+                rec.instances[n]
+                for s in solids
+                if id(s) not in rec.obstacles
+                for n in getattr(s, "_nurb_instances", ())
+            ),
         )
         if rec.drive is not None:
             scene.drive = _declare_drive(fn, kwargs, draft, rec.drive, len(solids))

@@ -674,6 +674,10 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
     The slicer names its own output after the plate, so it gets a scratch directory and
     the gcode is moved to the name the rest of build/ uses. A part is `thing.stl` and
     `thing.gcode`, not `thing.stl` and `gcode/thing/plate_1.gcode`.
+
+    `--arrange` because an assembly's parts can outgrow one plate, and unarranged the
+    slicer refuses the whole set. Arranged, it fills as many plates as it needs and the
+    prediction is their sum; the gcode kept is the first plate's.
     """
     exe = exe or app()
     target = pathlib.Path(target)
@@ -682,8 +686,8 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
     # A failed attempt must not leave yesterday's printable file looking current.
     target.unlink(missing_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
-    for stale in ("plate_1.gcode", "result.json"):
-        (out_dir / stale).unlink(missing_ok=True)
+    for stale in (*out_dir.glob("plate_*.gcode"), out_dir / "result.json"):
+        stale.unlink(missing_ok=True)
     try:
         command = _cli_command(exe, out_dir, model)
         done = subprocess.run(
@@ -691,6 +695,7 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
                 *command,
                 "--curr-bed-type", plate,
                 *_preset_args(out_dir, machine_path, process, filament, settings, colors),
+                "--arrange", "1",
                 "--slice", "0",
                 "--outputdir", str(out_dir),
                 str(model),
@@ -897,21 +902,28 @@ def _predicted(out_dir):
     resolved, and a wrong gram figure is worse than none because only one of them gets
     checked, so a zero falls through to the arithmetic: length, diameter and density are
     three separate header keys, and a cylinder of filament is the whole calculation.
+
+    An assembly can fill several plates, and the print is all of them, so each plate is
+    read the same way and the totals add up. One plate that cannot be read makes that
+    total None rather than a sum that quietly leaves it out.
     """
-    seconds = None
+    gcodes = sorted(out_dir.glob("plate_*.gcode"), key=lambda g: int(g.stem.split("_")[1]))
     plates = _readable(out_dir / "result.json").get("sliced_plates") or []
-    if plates and isinstance(plates[0], dict):
-        predicted = plates[0].get("total_predication")
-        seconds = float(predicted) if predicted else None
-    head = ""
-    gcode = out_dir / "plate_1.gcode"
-    if gcode.is_file():
+    said = [p.get("total_predication") if isinstance(p, dict) else None for p in plates]
+    if len(said) != len(gcodes):
+        said = [None] * len(gcodes)
+    seconds, grams = [], []
+    for gcode, told in zip(gcodes, said):
         with gcode.open("r", encoding="utf-8", errors="replace") as fh:
             head = fh.read(4096) + _tail(gcode)
-    if seconds is None:
-        said = TIME.search(head)
-        seconds = _clock(said[1]) if said else None
-    return seconds, _grams(head)
+        clock = TIME.search(head)
+        seconds.append(float(told) if told else _clock(clock[1]) if clock else None)
+        grams.append(_grams(head))
+    return _total(seconds), _total(grams)
+
+
+def _total(readings):
+    return sum(readings) if readings and None not in readings else None
 
 
 def _grams(head):

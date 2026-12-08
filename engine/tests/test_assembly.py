@@ -277,6 +277,23 @@ def test_an_assembly_prints_only_the_parts_it_returns(project):
     assert [s.label for s in builder.print_set(shape)] == ["hook"]
 
 
+def test_one_use_placed_three_times_prints_three_times(project):
+    # A shelf built once and placed in three bays is three shelves to print.
+    write(project, "plate", PLATE)
+    rack = write(
+        project,
+        "rack",
+        "from nurb import *\n\n@assembly\ndef rack(gap=1.0):\n"
+        "    shelf = use(\"plate\")\n"
+        "    return [Pos(0, 0, z) * shelf for z in (0, 20, 40)]\n",
+    )
+    shape, _, _ = builder.build(rack)
+    plate = builder.print_set(shape)
+    assert [s.label for s in plate] == ["plate"] * 3
+    xs = sorted(round(s.bounding_box().min.X, 3) for s in plate)
+    assert len(set(xs)) == 3  # laid apart, not stacked on one spot
+
+
 def test_a_part_prints_as_itself(project):
     shape, _, _ = builder.build(write(project, "plate", PLATE))
     assert builder.print_set(shape) == [shape]
