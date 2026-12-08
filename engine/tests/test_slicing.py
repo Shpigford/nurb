@@ -342,6 +342,16 @@ def test_a_number_that_is_not_there_stays_none(tmp_path):
     assert slicing._predicted(tmp_path) == (None, None)
 
 
+def test_a_set_on_several_plates_is_their_sum(tmp_path):
+    # An assembly the slicer arranged onto two plates prints both of them.
+    (tmp_path / "plate_1.gcode").write_text("; total estimated time: 1h\n; total filament weight [g] : 100\n")
+    (tmp_path / "plate_2.gcode").write_text("; total estimated time: 30m\n; total filament weight [g] : 50\n")
+    assert slicing._predicted(tmp_path) == (5400, 150)
+    # One plate that says nothing makes that total unknown, not a smaller number.
+    (tmp_path / "plate_2.gcode").write_text("; total estimated time: 30m\n")
+    assert slicing._predicted(tmp_path) == (5400, None)
+
+
 @pytest.mark.parametrize(
     "seconds,said", [(None, "unknown"), (0, "unknown"), (90, "1m"), (1668, "27m"), (3852, "1h 04m")]
 )
