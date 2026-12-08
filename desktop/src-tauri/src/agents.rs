@@ -143,9 +143,12 @@ impl AgentKind {
         // Claude's own installer writes one of two spots depending on its age.
         let install_dirs: &[&str] = match self {
             Self::Claude => &[".local/bin", ".claude/local"],
-            Self::Cursor => &[".local/bin"],
+            // On Windows the PATH is the one the app started with, and
+            // Antigravity's installer does not add itself to PATH at all, so
+            // look where each installer puts the binary.
+            Self::Cursor => if cfg!(windows) { &["AppData/Local/cursor-agent"] } else { &[".local/bin"] },
             Self::Grok => &[".grok/bin"],
-            Self::Antigravity => &[".local/bin"],
+            Self::Antigravity => if cfg!(windows) { &["AppData/Local/agy/bin"] } else { &[".local/bin"] },
             Self::Codex | Self::Gemini | Self::Own => return None,
         };
         let home = crate::env::home_dir()?;
@@ -169,10 +172,17 @@ impl AgentKind {
     /// Only the native CLIs have one; the adapter-hosted pair arrive with the
     /// app and are never absent outside a broken dev machine.
     pub fn install_command(self) -> Option<&'static str> {
-        if cfg!(windows) {
+        self.install_command_for(cfg!(windows))
+    }
+
+    fn install_command_for(self, windows: bool) -> Option<&'static str> {
+        if windows {
             return match self {
                 Self::Claude => Some("irm https://claude.ai/install.ps1 | iex"),
-                _ => None,
+                Self::Cursor => Some("irm 'https://cursor.com/install?win32=true' | iex"),
+                Self::Grok => Some("irm https://x.ai/cli/install.ps1 | iex"),
+                Self::Antigravity => Some("irm https://antigravity.google/cli/install.ps1 | iex"),
+                Self::Codex | Self::Gemini | Self::Own => None,
             };
         }
         match self {
@@ -896,6 +906,20 @@ mod tests {
         for agent in super::ALL.into_iter().filter(|agent| *agent != AgentKind::Own) {
             assert_eq!(agent.adapter().is_some(), agent.native_command().is_none());
             assert_eq!(agent.adapter().is_some(), agent.adapter_bin().is_some());
+        }
+    }
+
+    /// A native CLI the app only finds is one the user installs, so the Add
+    /// an agent dialog needs its installer on every platform, or the row has
+    /// nothing to click (issue #569: Cursor and Antigravity on Windows).
+    #[test]
+    fn every_native_agent_has_an_installer_on_each_platform() {
+        for agent in super::ALL.into_iter().filter(|agent| agent.native_command().is_some()) {
+            for windows in [false, true] {
+                let command = agent.install_command_for(windows);
+                assert!(command.is_some(), "{} has no installer (windows: {windows})", agent.id());
+                assert_eq!(command.unwrap().contains("| iex"), windows);
+            }
         }
     }
 
