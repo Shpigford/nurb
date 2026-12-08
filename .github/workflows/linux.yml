@@ -56,6 +56,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop/src-tauri
+          # Its own key: objects cached from a newer Ubuntu link against a newer glibc.
+          key: ubuntu-22.04
           cache-on-failure: true
       - run: npm ci
       - name: Build the UI and the workbench page the engine wheel carries
