@@ -1,5 +1,6 @@
 """Computers syncing through one folder: both cases of every merge rule."""
 
+import contextlib
 import os
 import sqlite3
 import threading
@@ -416,14 +417,15 @@ def test_an_upgrade_rewrites_the_snapshot_with_nothing_new_to_say(pair):
     studio.sync()
     # As the last version left it: its snapshot and its note of what it pushed.
     snapshot = next(folder.glob("*.nurblib"))
-    with sqlite3.connect(snapshot) as raw:
+    # Closed, not just committed: on Windows an open handle stops the rewrite's rename.
+    with contextlib.closing(sqlite3.connect(snapshot, autocommit=True)) as raw:
         raw.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 1}")
     with studio:
         saved = sync.settings()
         saved["pushed"] = saved["pushed"][0]
         sync._save(saved)
 
-    studio.sync()
+    assert studio.sync()["problems"] == []
 
     assert laptop.sync()["problems"] == []
     assert count(laptop.conn, "projects") == 1
