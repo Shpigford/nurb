@@ -41,6 +41,8 @@ fn node_release(os: &str, arch: &str) -> Result<(&'static str, &'static str), St
     match (os, arch) {
         ("macos", "aarch64") => Ok(("darwin-arm64.tar.xz", "3f1cf157479c1480352083105e13faf9d008ede98e7e157746b6df940d197b94")),
         ("macos", "x86_64") => Ok(("darwin-x64.tar.xz", "d35e95230f46f6f0751df497c56622c6735e05d5e1fb1630996a005b9d328fe4")),
+        ("linux", "aarch64") => Ok(("linux-arm64.tar.xz", "01443c1e1a29e531ccad5a46fefa6df490d2189c49f7955904aecdbb0fe86fdc")),
+        ("linux", "x86_64") => Ok(("linux-x64.tar.xz", "14b342e71204f811bde6153be8e04b62aef63c236fef92b55f9c83154b409647")),
         ("windows", "x86_64") => Ok(("win-x64.zip", "57f71ab3652e797d84acddc79c81cc9ff1c6ddb2a1974cdb83f00fee9bff4c73")),
         ("windows", "aarch64") => Ok(("win-arm64.zip", "8502f4a50b458d4cc38ed8f2001556c2cd239d464920f74017926ccb1e1c157f")),
         _ => Err(format!("unsupported chat runtime: {os} {arch}")),
@@ -53,6 +55,9 @@ fn system_tool(name: &str) -> PathBuf {
         // been changed by a terminal or another development tool.
         PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
             .join("System32").join(format!("{name}.exe"))
+    } else if cfg!(target_os = "linux") {
+        // Not every distribution keeps these in /usr/bin, so PATH finds them.
+        PathBuf::from(name)
     } else {
         PathBuf::from("/usr/bin").join(name)
     }
@@ -466,20 +471,25 @@ pub fn about_info(app: tauri::AppHandle) -> Result<AboutInfo, String> {
     let occt_version = std::fs::read_to_string(dir.join("requirements.lock"))
         .ok()
         .and_then(|lock| occt_version(&lock));
-    let mut version_command = if cfg!(windows) {
-        let mut command = crate::process::command(system_tool("cmd"));
-        command.args(["/D", "/C", "ver"]);
-        command
-    } else {
-        let mut command = crate::process::command("sw_vers");
-        command.arg("-productVersion");
-        command
+    #[cfg(target_os = "linux")]
+    let os_version = linux_os_version();
+    #[cfg(not(target_os = "linux"))]
+    let os_version = {
+        let mut version_command = if cfg!(windows) {
+            let mut command = crate::process::command(system_tool("cmd"));
+            command.args(["/D", "/C", "ver"]);
+            command
+        } else {
+            let mut command = crate::process::command("sw_vers");
+            command.arg("-productVersion");
+            command
+        };
+        version_command.output().ok()
+            .filter(|out| out.status.success())
+            .and_then(|out| String::from_utf8(out.stdout).ok())
+            .map(|v| v.trim().to_string())
+            .unwrap_or_else(|| std::env::consts::OS.into())
     };
-    let os_version = version_command.output().ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .map(|v| v.trim().to_string())
-        .unwrap_or_else(|| std::env::consts::OS.into());
     Ok(AboutInfo {
         app_version,
         nurb_version,
@@ -487,6 +497,22 @@ pub fn about_info(app: tauri::AppHandle) -> Result<AboutInfo, String> {
         os_version,
         arch: std::env::consts::ARCH.into(),
     })
+}
+
+/// The distribution's own name for itself ("Arch Linux", "Ubuntu 24.04.1 LTS")
+/// and the kernel, which is what a Linux bug report needs.
+#[cfg(target_os = "linux")]
+fn linux_os_version() -> String {
+    let release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+    let name = release
+        .lines()
+        .find_map(|line| line.strip_prefix("PRETTY_NAME="))
+        .map(|name| name.trim_matches('"').to_string())
+        .unwrap_or_else(|| "Linux".into());
+    match std::fs::read_to_string("/proc/sys/kernel/osrelease") {
+        Ok(kernel) => format!("{name}, kernel {}", kernel.trim()),
+        Err(_) => name,
+    }
 }
 
 #[tauri::command]
@@ -600,6 +626,9 @@ fn provision_parts(
     stage(channel, "python");
     let mut install = uv(paths)?;
     install.args(["python", "install", PYTHON_VERSION]);
+    // uv links python3.x into ~/.local/bin on Linux, which is the person's own PATH.
+    #[cfg(target_os = "linux")]
+    install.arg("--no-bin");
     run_step(provisioner, channel, install, "the Python download", None)?;
 
     clear_env(paths, stamp)?;

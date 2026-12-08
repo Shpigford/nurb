@@ -569,7 +569,7 @@ fn save_gemini_api_key(key: &str) -> Result<(), String> {
         .ok_or_else(|| "macOS Keychain did not save the Gemini API key".into())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn gemini_api_key() -> Result<String, String> {
     let bytes = crate::credentials::read(GEMINI_KEYCHAIN_SERVICE, GEMINI_KEYCHAIN_ACCOUNT)?
         .ok_or("Gemini API key not found")?;
@@ -578,20 +578,20 @@ pub(crate) fn gemini_api_key() -> Result<String, String> {
     if key.is_empty() { Err("Gemini API key is empty".into()) } else { Ok(key.to_owned()) }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn save_gemini_api_key(key: &str) -> Result<(), String> {
     security_interactive_argument(key)?;
     crate::credentials::write(GEMINI_KEYCHAIN_SERVICE, GEMINI_KEYCHAIN_ACCOUNT, key.as_bytes())
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub(crate) fn gemini_api_key() -> Result<String, String> { Err("No system credential store is supported on this platform".into()) }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn save_gemini_api_key(_key: &str) -> Result<(), String> { Err("No system credential store is supported on this platform".into()) }
 
 fn remove_gemini_api_key() -> Result<(), String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     { return crate::credentials::delete(GEMINI_KEYCHAIN_SERVICE, GEMINI_KEYCHAIN_ACCOUNT); }
     #[cfg(target_os = "macos")]
     {
@@ -601,7 +601,7 @@ fn remove_gemini_api_key() -> Result<(), String> {
         return (output.status.success() || gemini_api_key().is_err()).then_some(())
             .ok_or_else(|| "Could not sign out of Gemini. Try again.".into());
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     { Err("No system credential store is supported on this platform".into()) }
 }
 

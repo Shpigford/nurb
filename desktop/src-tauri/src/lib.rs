@@ -5,11 +5,16 @@ mod claude;
 mod crash;
 #[cfg(windows)]
 mod credentials;
+#[cfg(target_os = "linux")]
+#[path = "credentials_linux.rs"]
+mod credentials;
 mod env;
 #[cfg(any(windows, test))]
 mod engine_shutdown;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod images;
+#[cfg(target_os = "linux")]
+mod linux;
 mod naming;
 mod phone;
 mod prefs;
@@ -275,7 +280,7 @@ fn test_hook(app: AppHandle) {
 /// The app's keyboard shortcuts live here too, as menu items, so the menu bar is
 /// where a person finds them. Each one is forwarded to the webview, which owns
 /// the screens, as `menu:<action>`.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn install_menu(app: &AppHandle) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID};
     let menu = Menu::default(app)?;
@@ -409,10 +414,13 @@ fn show_snap_layouts() {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Before any thread starts, so no reader races the removal.
+    #[cfg(target_os = "linux")]
+    linux::forget_appimage_interpreters();
     let builder = tauri::Builder::default();
-    // Windows hands a custom URL to a new process. Forward it to the window
+    // Windows and Linux hand a custom URL to a new process. Forward it to the window
     // that already owns the library, including when it is hidden in the tray.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     let builder = builder
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| background::show(app)))
         .plugin(tauri_plugin_deep_link::init());
@@ -473,13 +481,16 @@ pub fn run() {
             let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
             app.manage(background::Background::default());
             phone::start(app.handle(), &dir);
-            // Windows draws its own title bar with no menu bar in it; the window's
-            // keydown answers the shortcuts the menu carries elsewhere.
-            #[cfg(not(windows))]
+            // Windows draws its own title bar with no menu bar in it, and on Linux a GTK
+            // menu bar is a pale strip over the dark app; the window's keydown answers
+            // the shortcuts the macOS menu carries.
+            #[cfg(target_os = "macos")]
             install_menu(app.handle())?;
-            #[cfg(windows)]
+            #[cfg(not(target_os = "macos"))]
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
+                #[cfg(target_os = "linux")]
+                linux::register_links(app.handle());
                 let handle = app.handle().clone();
                 app.deep_link().on_open_url(move |event| {
                     opened_links(&handle, event.urls().iter().map(ToString::to_string).collect());

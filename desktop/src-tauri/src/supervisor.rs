@@ -530,10 +530,36 @@ fn stale_orphan(info: &ServeInfo, version: &str) -> bool {
     let reported = reported
         .as_ref()
         .and_then(|health| health.get("version")?.as_str());
-    reported != Some(version) && parent_pid(info.pid) == Some(1)
+    reported != Some(version) && orphaned(info.pid)
 }
 
-#[cfg(unix)]
+#[cfg(not(target_os = "linux"))]
+fn orphaned(pid: u32) -> bool {
+    parent_pid(pid) == Some(1)
+}
+
+/// Linux reparents an orphan to the nearest subreaper, which on a desktop is
+/// usually the user's `systemd --user` rather than pid 1.
+#[cfg(target_os = "linux")]
+fn orphaned(pid: u32) -> bool {
+    match parent_pid(pid) {
+        Some(1) => true,
+        Some(parent) => std::fs::read_to_string(format!("/proc/{parent}/comm"))
+            .is_ok_and(|comm| comm.trim() == "systemd"),
+        None => false,
+    }
+}
+
+/// The fourth field of /proc/<pid>/stat, read after the parenthesised command
+/// name, which may itself hold spaces or parentheses.
+#[cfg(target_os = "linux")]
+fn parent_pid(pid: u32) -> Option<u32> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (_, rest) = stat.rsplit_once(')')?;
+    rest.split_whitespace().nth(1)?.parse().ok()
+}
+
+#[cfg(target_os = "macos")]
 fn parent_pid(pid: u32) -> Option<u32> {
     let out = crate::process::command("/bin/ps")
         .args(["-o", "ppid=", "-p", &pid.to_string()])

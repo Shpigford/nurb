@@ -85,7 +85,7 @@ pub fn random() -> Result<Key, String> {
 
 /// Where the identity is kept.
 pub enum Vault {
-    /// The login Keychain on macOS or Credential Manager on Windows.
+    /// The login Keychain on macOS, Credential Manager on Windows, the keyring on Linux.
     #[cfg_attr(debug_assertions, allow(dead_code))]
     System(&'static str),
     /// A debug build's scratch folder. A rebuilt debug app is a new program to the
@@ -108,9 +108,9 @@ impl Vault {
                     Err(error) => Err(format!("The Keychain would not give nurb its key: {error}")),
                 }
             }
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             Self::System(service) => crate::credentials::read(service, ACCOUNT),
-            #[cfg(not(any(target_os = "macos", windows)))]
+            #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
             Self::System(_) => Err("This platform does not have a supported credential store for phone pairing.".into()),
             #[cfg(debug_assertions)]
             Self::File(path) => Ok(std::fs::read(path).ok()),
@@ -122,9 +122,9 @@ impl Vault {
             #[cfg(target_os = "macos")]
             Self::System(service) => security_framework::passwords::set_generic_password(service, ACCOUNT, bytes)
                 .map_err(|error| format!("The Keychain would not keep nurb's key: {error}")),
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             Self::System(service) => crate::credentials::write(service, ACCOUNT, bytes),
-            #[cfg(not(any(target_os = "macos", windows)))]
+            #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
             Self::System(_) => Err("This platform does not have a supported credential store for phone pairing.".into()),
             #[cfg(debug_assertions)]
             Self::File(path) => std::fs::write(path, bytes).map_err(|error| error.to_string()),

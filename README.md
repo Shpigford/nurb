@@ -10,7 +10,7 @@ nurb turns the AI you already pay for into a CAD partner for 3D printing. You de
 
 [**Download for Mac**](https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg) on Apple silicon ([Intel Macs here](https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg)), or [**download for Windows**](https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe) on 64-bit Windows 10 and 11. Open it and describe what you want to print. Everything is in that one window: your projects, the conversation, and the live viewer. It sets itself up the first time you open it and updates itself after that.
 
-Windows is in beta. Because nurb is new there, Windows may say it protected your PC the first time you run the installer: click **More info**, check that the publisher is Josh Pigford, then **Run anyway**. [nurb.app/windows](https://nurb.app/windows) has the rest, including what differs from the Mac. There is no Linux app.
+Windows is in beta. Because nurb is new there, Windows may say it protected your PC the first time you run the installer: click **More info**, check that the publisher is Josh Pigford, then **Run anyway**. [nurb.app/windows](https://nurb.app/windows) has the rest, including what differs from the Mac. Linux is a first pass you build yourself: on Ubuntu 24.04 or newer, with Rust, Node 22 or newer, uv and the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux), `sh desktop/scripts/release-linux.sh` writes a .deb and an AppImage to `desktop/dist-linux/`. They do not update themselves, and, as on Windows, agents and parts run with your account's access.
 
 Then say something like:
 

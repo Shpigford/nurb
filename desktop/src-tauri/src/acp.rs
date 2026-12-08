@@ -1011,12 +1011,12 @@ fn converted_to_jpeg(path: &std::path::Path, name: &str) -> Result<Vec<u8>, Stri
     data
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn converted_to_jpeg(path: &Path, name: &str) -> Result<Vec<u8>, String> {
     crate::images::encoded(path, name, 2576, false)
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn converted_to_jpeg(_path: &Path, name: &str) -> Result<Vec<u8>, String> {
     Err(format!("cannot read {name}: export the photo as JPEG or PNG and attach it again"))
 }
@@ -1065,7 +1065,7 @@ fn thumbnail(path: &Path) -> Result<Option<String>, String> {
     }))
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn thumbnail(path: &Path) -> Result<Option<String>, String> {
     let transparent = match attachment_extension(path).as_deref() {
         Some("png" | "gif") => true,
@@ -1079,7 +1079,7 @@ fn thumbnail(path: &Path) -> Result<Option<String>, String> {
         format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))))
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn thumbnail(_path: &Path) -> Result<Option<String>, String> { Ok(None) }
 
 /// The copy happens before the prompt goes out, where Stop cannot reach it, so a
@@ -2305,8 +2305,9 @@ fn drain_stderr(kind: AgentKind, stderr: async_process::ChildStderr) {
 fn friendly(kind: AgentKind, error: agent_client_protocol::Error) -> String {
     if error.code == ErrorCode::AuthRequired || error.message.contains("Failed to authenticate") {
         format!(
-            "auth_required: {} is not signed in on this Mac",
-            kind.label()
+            "auth_required: {} is not signed in on this {}",
+            kind.label(),
+            if cfg!(target_os = "macos") { "Mac" } else { "computer" }
         )
     } else {
         format!("{} error: {}", kind.label(), error.message)

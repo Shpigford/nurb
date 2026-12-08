@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "title": "nurb",
+        "backgroundColor": "#e5f0fb",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1200,
+        "minHeight": 640
+      }
+    ]
+  },
+  "plugins": {
+    "updater": { "pubkey": "", "endpoints": [] },
+    "deep-link": { "desktop": { "schemes": ["nurb"] } }
+  },
+  "bundle": {
+    "targets": ["deb", "appimage"],
+    "createUpdaterArtifacts": false,
+    "linux": {
+      "deb": {
+        "depends": ["curl", "xz-utils"],
+        "recommends": ["libsecret-tools"],
+        "desktopTemplate": "linux/nurb.desktop"
+      }
+    }
+  }
+}

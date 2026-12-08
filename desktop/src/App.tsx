@@ -581,9 +581,9 @@ function App() {
     const unlisten = ["new-part", "import-folder", "find", "library", "settings", "close-tab", "next-tab", "previous-tab"].map((action) =>
       listen(`menu:${action}`, () => shortcuts.current[action]?.()),
     );
-    // Windows has no menu bar to carry the keys, so the window listens for them.
+    // Windows and Linux have no menu bar to carry the keys, so the window listens for them.
     const onKey = (e: KeyboardEvent) => {
-      const action = desktopPlatform === "windows" ? shortcutAction(e) : null;
+      const action = desktopPlatform !== "macos" ? shortcutAction(e) : null;
       if (!action) return;
       e.preventDefault();
       if (action === "close-window") void getCurrentWindow().close();
