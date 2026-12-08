@@ -290,7 +290,7 @@ export default function Library({
   };
 
   const projectMenu = (summary: ProjectSummary): MenuItem[] => [
-    { label: "Open project", onSelect: () => onOpenPart(summary.id, null) },
+    { label: "Open with chat", onSelect: () => onOpenPart(summary.id, null) },
     { label: "New part in this project", separated: true, onSelect: () => onNewPart(summary.id) },
     { label: "Project settings", onSelect: () => onOpenProject(summary.id, summary.name) },
     { label: "Rename", onSelect: () => startRename(summary) },
@@ -601,8 +601,13 @@ export default function Library({
               <div className="flex shrink-0 items-center gap-3 pr-4 pb-1">
                 <h1 className="min-w-0 truncate text-[20px] leading-7 font-semibold tracking-[-0.01em] text-ink">{selected.name}</h1>
                 <span className="flex-1" />
-                <Button size="md" icon="folder" onClick={() => onOpenPart(selected.id, null)}>
-                  Open project
+                <Button
+                  size="md"
+                  icon="folder"
+                  onClick={() => onOpenPart(selected.id, null)}
+                  title="Its conversation, its parts and the print plate, in one tab"
+                >
+                  Open with chat
                 </Button>
               </div>
             ) : null}

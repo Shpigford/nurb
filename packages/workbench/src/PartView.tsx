@@ -1132,6 +1132,7 @@ export default function PartView({
               parts={parts}
               onOpen={(name) => onSelectPart?.(name)}
               onAsk={ask}
+              onRenamed={onPartRenamed}
             />
           </StageColumn>
         )
