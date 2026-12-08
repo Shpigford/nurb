@@ -420,7 +420,7 @@ def test_an_upgrade_rewrites_the_snapshot_with_nothing_new_to_say(pair):
         raw.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 1}")
     with studio:
         saved = sync.settings()
-        del saved["schema"]
+        saved["pushed"] = saved["pushed"][0]
         sync._save(saved)
 
     studio.sync()

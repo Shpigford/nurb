@@ -49,8 +49,8 @@ NATURAL_KEYS = {
 }
 
 # Per home: what the last sync found in each other computer's snapshot, by file name,
-# and when. Memory is enough for those; the last shared write count lives in sync.json
-# so a quiet launch does not rewrite and re-upload an unchanged library.
+# and when. Memory is enough for those; what was last pushed lives in sync.json so a
+# quiet launch does not rewrite and re-upload an unchanged library.
 _states = {}
 # Serializes sync work without holding the serve's main database lock during folder I/O.
 _sync_lock = threading.RLock()
@@ -290,9 +290,10 @@ def push(conn, lock=None):
         device = saved["device"]
         root = pathlib.Path(folder)
         target = root / f"{device}{SUFFIX}"
+        schema = len(db.MIGRATIONS)
         with guard:
             writes = conn.execute("SELECT n FROM changes").fetchone()[0]
-            if writes == saved.get("pushed") and saved.get("schema") == len(db.MIGRATIONS) and target.exists():
+            if saved.get("pushed") == [writes, schema] and target.exists():
                 return
             live = conn.execute("PRAGMA database_list").fetchone()["file"]
         # Written beside the target and renamed over it, so the sync service never picks
@@ -312,12 +313,12 @@ def push(conn, lock=None):
                 out.execute("INSERT INTO main.snapshot VALUES (?, ?, ?)", (device, computer_name(), db.now()))
                 out.execute("COMMIT")
                 out.execute("DETACH live")
-                out.execute(f"PRAGMA user_version = {len(db.MIGRATIONS)}")
+                out.execute(f"PRAGMA user_version = {schema}")
             os.replace(scratch, target)
         except BaseException:
             scratch.unlink(missing_ok=True)
             raise
-        saved.update(pushed=writes, schema=len(db.MIGRATIONS))
+        saved["pushed"] = [writes, schema]
         _save(saved)
 
 
