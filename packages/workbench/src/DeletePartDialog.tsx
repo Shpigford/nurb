@@ -21,7 +21,7 @@ export default function DeletePartDialog({
   return (
     <ConfirmDialog title={`Delete ${spokenName(part)}?`} confirmLabel="Delete" hold onConfirm={onConfirm} onCancel={onCancel}>
       Every revision goes with it. There is no undo.
-      {assembly ? ` ${spokenName(assembly)} places this part, so it stops building until it no longer does.` : null}
+      {assembly ? ` ${spokenName(assembly)} uses this part and will stop building without it.` : null}
     </ConfirmDialog>
   )
 }

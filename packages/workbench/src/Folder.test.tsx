@@ -159,7 +159,7 @@ describe("a folder", () => {
     fireEvent.click(screen.getByRole("button", { name: "Everything in Wall" }))
     fireEvent.click(await screen.findByRole("menuitemradio", { name: "Delete part…" }))
     const dialog = screen.getByRole("dialog", { name: "Delete Handle?" })
-    expect(dialog).toHaveTextContent("Drawer places this part, so it stops building until it no longer does.")
+    expect(dialog).toHaveTextContent("Drawer uses this part and will stop building without it.")
   })
 
   it("offers no Delete where nothing is on screen to delete", async () => {
