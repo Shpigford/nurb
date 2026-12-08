@@ -26,7 +26,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, db, edit, engine_run, fit_tests, labels, objects, plate, raster, spec as spec_module, variants
+from . import __version__, db, edit, engine_run, fit_tests, labels, objects, plate, raster, spec as spec_module, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -784,6 +784,27 @@ def set_printer(conn, args, base_url):
     return _ok({"printer": _printer_summary(printer_toml)})
 
 
+def save_hardware(conn, args, base_url):
+    from .holes import hardware_name
+
+    project = _project(conn, args["project_id"])
+    item = {k: args[k] for k in ("kind", "size", "length", "od", "hole", "head") if k in args}
+    try:
+        saved = workshop.save_hardware(item)
+    except (ValueError, TypeError) as exc:
+        raise Refused(str(exc)) from None
+    name = hardware_name(workshop._clean(item))
+    _record(conn, project["id"], "save_hardware", args.get("note"), f"saved {name} to your hardware", {})
+    db.changed("workshop", "workshop", None)
+    engine_run.rebuild_fastened(conn)
+    return _ok({"hardware": [_saved(h) for h in saved]})
+
+
+def _saved(item):
+    """A saved piece of hardware as get_project lists it: the name and the numbers."""
+    return {k: v for k, v in item.items() if k != "count"}
+
+
 def _set_part_material(conn, project, args):
     name = args["part_name"]
     if {"profile", "nozzle", "process", "filament"} & set(args):
@@ -1120,6 +1141,8 @@ def get_project(conn, args, base_url):
         # First, so a new part starts from the family's system instead of rediscovering it.
         "system": _system_summary(conn, project["id"], rows),
         "printer": _printer_summary(project["printer_toml"]),
+        # Kept for the whole computer, not this project: what fasten() and the lists use.
+        "hardware": [_saved(h) for h in workshop.saved_hardware()],
         "spec": pinned,
         "measurements": [_measurement(row) for row in db.measurements_of(conn, project["id"])],
         # Files attached in chat and kept, which a part opens with load_mesh("meshes/...").
@@ -2258,6 +2281,7 @@ HANDLERS = {
     "save_variant": save_variant,
     "delete_variant": delete_variant,
     "set_printer": set_printer,
+    "save_hardware": save_hardware,
 }
 
 

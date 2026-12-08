@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { ConfirmDialog, Icon, Menu, PartCard, SegmentedControl } from "@nurb/ui"
+import { ConfirmDialog, HardwareList, Icon, Menu, PartCard, SegmentedControl, totalHardware, type HardwareItem } from "@nurb/ui"
 import ApproveBuild from "./ApproveBuild"
 import AssembleHint from "./AssembleHint"
 import { deletePart, renamePart, type Part } from "./api"
@@ -45,6 +45,8 @@ export default function FolderOverview({
   onOpen,
   onAsk,
   onRenamed,
+  saved,
+  onManageHardware,
 }: {
   folder: string
   projectId?: string
@@ -55,6 +57,9 @@ export default function FolderOverview({
   onOpen: (name: string) => void
   onAsk?: (text: string) => void
   onRenamed?: (was: string, name: string) => void
+  /** The hardware saved in Settings, so the list marks what the person has none of. */
+  saved?: HardwareItem[] | null
+  onManageHardware?: () => void
 }) {
   // The top level is what gets made: an assembly prints as its parts, so the totals
   // count it once and never its parts again.
@@ -96,6 +101,8 @@ export default function FolderOverview({
   const seconds = prices.reduce((sum, p) => sum + (p?.seconds ?? 0), 0)
   const grams = prices.reduce((sum, p) => sum + (p?.grams ?? 0), 0)
   const unpriced = prices.filter((p) => p === null).length
+  // Counted like the print time: an assembly's list already covers every copy it places.
+  const hardware = totalHardware(top.map((p) => p.build?.stats?.hardware))
   const needs = cards.filter(({ part }) => ["warn", "fail"].includes(verdictOf(part.build))).length
   const summary = [
     nested ? null : `${parts.length} ${parts.length === 1 ? "part" : "parts"}`,
@@ -179,6 +186,7 @@ export default function FolderOverview({
               />
             ))}
           </div>
+          {hardware.length > 0 ? <ProjectHardware items={hardware} saved={saved ?? null} onManage={onManageHardware} /> : null}
         </>
       )}
       {deleting ? (
@@ -193,5 +201,18 @@ export default function FolderOverview({
         </ConfirmDialog>
       ) : null}
     </div>
+  )
+}
+
+/** What to buy to put one of each part together. */
+function ProjectHardware({ items, saved, onManage }: { items: HardwareItem[]; saved: HardwareItem[] | null; onManage?: () => void }) {
+  const count = items.reduce((n, item) => n + item.count, 0)
+  return (
+    <section className="flex max-w-[420px] flex-col rounded-[6px] border border-line bg-surface">
+      <h3 className="mono-caption flex h-8 items-center gap-2 px-4 text-ink">
+        Hardware <span className="text-muted">{count} {count === 1 ? "piece" : "pieces"} for one of each</span>
+      </h3>
+      <HardwareList items={items} saved={saved} onManage={onManage} />
+    </section>
   )
 }

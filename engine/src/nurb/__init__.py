@@ -24,7 +24,7 @@ from .color import FilamentColor, add_color  # noqa: E402
 from .crown import crown  # noqa: E402
 from .gears import center_distance, gear, mesh_angle, pitch_radius, planetary, rack, ring_gear  # noqa: E402
 from .grille import grille  # noqa: E402
-from .holes import counterbore, hole  # noqa: E402
+from .holes import counterbore, fasten, hole  # noqa: E402
 from .hinges import add_hinge, living_hinge  # noqa: E402
 from .inplace import print_in_place  # noqa: E402
 from .measurements import fit_steps, measured  # noqa: E402
@@ -143,6 +143,7 @@ __all__ = [
     "counterbore",
     "grille",
     "hole",
+    "fasten",
     "assembly",
     "use",
     "cut_from",

@@ -34,6 +34,8 @@ import {
   sharpEdgeMark,
   glowMesh,
   glowOutline,
+  isHardware,
+  notPrinted,
   lightPiece,
   measureMark,
   palette,
@@ -108,6 +110,8 @@ export interface ViewerIslandProps {
   anchors?: ViewerAnchor[]
   /** False hides the scenery: what a part is shown with and an assembly's obstacles. Default true. */
   scenery?: boolean
+  /** False hides the screws, inserts and nuts the part placed. Default true. */
+  hardware?: boolean
   /** A view to restore, taken when it can still see the part; compared by value, so a parent may re-send it freely. */
   camera?: CameraState | null
   /** The user's orbits, debounced 250 ms after the last one. The component's own framing never reports. */
@@ -274,6 +278,8 @@ interface Holder {
   glows: Mesh[]
   /** How far the pieces are pulled apart right now, so plating can put them back first. */
   explode: number
+  /** What the View menu says about hardware; it also hides while the pieces are pulled apart. */
+  hardware: boolean
   /** The part whose pieces are lit under the pointer. */
   lit: string | null
   /** How many pieces the model on screen has; none means there is nothing to light. */
@@ -387,6 +393,7 @@ function pullApart(h: Holder, amount: number, up?: Vec3): void {
   h.explode = h.part && h.pieces ? amount : 0
   if (h.part) explodePieces(h.part, h.explode, up)
   h.marks.visible = h.explode === 0
+  showHardware(h)
   keepInView(h)
 }
 
@@ -545,7 +552,7 @@ function attachWriters(h: Holder) {
   if (!h.part) return
   h.part.updateMatrixWorld(true)
   for (const child of h.part.children) {
-    if (!(child as Mesh).isMesh || child.name === "context" || child.name === "target") continue
+    if (!(child as Mesh).isMesh || notPrinted(child.name) || child.name === "target") continue
     for (const writer of stencilWriters(child as Mesh, h.plane)) {
       writer.visible = h.cutting
       h.scene.add(writer)
@@ -659,6 +666,12 @@ function showScenery(group: Group | null, shown: boolean) {
   for (const child of group?.children ?? []) if (child.name === "context") child.visible = shown
 }
 
+// A screw stays where its hole was, so it hides while the pieces are pulled apart.
+function showHardware(h: Holder) {
+  const shown = h.hardware && h.explode === 0
+  for (const child of h.part?.children ?? []) if (isHardware(child.name)) child.visible = shown
+}
+
 export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   const { glbUrl, targetUrl, targetOffset, findings, highlight, sharpEdges, measure, bed, up, section, camera, settleKey, purge, explode, className } = props
   const [gridfinity, setGridfinity] = useState(false)
@@ -713,6 +726,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       writers: [],
       glows: [],
       explode: 0,
+      hardware: true,
       lit: null,
       pieces: 0,
       eased: { shift: new Vector3(), added: 0 },
@@ -788,7 +802,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       if (moving) h.render()
     }
     h.place = () => {
-      const mesh = h.part?.children.find((o) => (o as Mesh).isMesh && o.name !== "context")
+      const mesh = h.part?.children.find((o) => (o as Mesh).isMesh && !notPrinted(o.name))
       for (const [i, anchor] of (latest.current.anchors ?? []).entries()) {
         const el = anchorEls.current[i]
         if (!el) continue
@@ -935,6 +949,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         if (previous && h.ghost) previous.remove(h.ghost)
         if (h.ghost) part.add(h.ghost)
         showScenery(part, latest.current.scenery ?? true)
+        h.hardware = latest.current.hardware ?? true
         h.root.add(part)
         h.part = part
         light(h, null)
@@ -1035,6 +1050,14 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     showScenery(h.part, props.scenery ?? true)
     h.render()
   }, [props.scenery])
+
+  useEffect(() => {
+    const h = holderRef.current
+    if (!h) return
+    h.hardware = props.hardware ?? true
+    showHardware(h)
+    h.render()
+  }, [props.hardware])
 
   useEffect(() => {
     const h = holderRef.current
@@ -1191,7 +1214,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           // hit point is in the part's coordinates in mm.
           const meshes = (h.part?.children ?? []).filter((o) => (o as Mesh).isMesh)
           const visible = (i: { point: Vector3 }) => !h.cutting || h.plane.distanceToPoint(i.point) >= 0
-          const onPart = ray.intersectObjects(meshes.filter((o) => o.name !== "context"), false).find(visible)
+          const onPart = ray.intersectObjects(meshes.filter((o) => !notPrinted(o.name)), false).find(visible)
           const spot = onPart ?? ray.intersectObjects(meshes.filter((o) => o.name === "context" && o.visible), false).find(visible)
           if (spot?.face) {
             const at = spot.object.worldToLocal(spot.point.clone())

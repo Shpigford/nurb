@@ -93,3 +93,105 @@ def set_default_printer(key):
             f"{key!r} is not in the workshop. Add it first, then make it the default."
         )
     return _write(keys, key)
+
+
+# The hardware in the person's drawer, kept in hardware.toml beside config.toml as one
+# line of inline tables, `hardware = [{kind = "insert", size = "M4", length = 6, od = 6, hole = 5.6}]`.
+# Its own file because an older engine reads every top-level key of config.toml as a
+# check setting and would refuse to build. Each entry is numbers only; its name is
+# built from them, so the list stays tidy however it was typed in.
+HARDWARE_KINDS = ("screw", "insert", "nut")
+
+
+def _hardware_file():
+    return _config().parent / "hardware.toml"
+
+
+def saved_hardware():
+    """The saved hardware, each with its generated name, as Settings and the agent see it."""
+    from .holes import hardware_name
+
+    out = []
+    file = _hardware_file()
+    for raw in checks._read_toml(file, str(file)).get("hardware") or []:
+        try:
+            item = _clean(raw)
+        except (ValueError, TypeError, AttributeError):
+            continue  # a hand-edited line that no longer reads is skipped, not fatal
+        out.append({**item, "name": hardware_name(item), "count": 0})
+    return out
+
+
+def _clean(raw):
+    """One entry checked and reduced to the numbers that matter for its kind."""
+    from .holes import FASTENERS
+
+    kind = str(raw.get("kind", "")).strip().lower()
+    if kind not in HARDWARE_KINDS:
+        raise ValueError(f"kind must be one of {', '.join(HARDWARE_KINDS)}, not {raw.get('kind')!r}")
+    size = str(raw.get("size", "")).strip().upper()
+    if size not in FASTENERS:
+        raise ValueError(f"no thread {raw.get('size')!r}. Use one of {', '.join(FASTENERS)}, written like \"M3\"")
+    item = {"kind": kind, "size": size}
+    if kind == "nut":
+        return item
+
+    def mm(key, label):
+        value = raw.get(key)
+        if value is None or value == "":
+            raise ValueError(f"{'an' if kind == 'insert' else 'a'} {kind} needs its {label} in mm")
+        value = float(value)
+        if not 0 < value < 500:
+            raise ValueError(f"{label} must be a length in mm, got {value:g}")
+        return round(value, 2)
+
+    item["length"] = mm("length", "length")
+    if kind == "screw":
+        head = str(raw.get("head") or "socket").strip().lower()
+        if head not in ("socket", "flat"):
+            raise ValueError(f'head must be "socket" or "flat", not {head!r}')
+        item["head"] = head
+        return item
+    item["od"] = mm("od", "width")
+    hole = raw.get("hole")
+    # The bag gives the outside diameter; the hole is a common 0.4 under it unless it says.
+    item["hole"] = round(float(hole), 2) if hole not in (None, "") else round(item["od"] - 0.4, 2)
+    if not 0 < item["hole"] < item["od"]:
+        raise ValueError("an insert's hole must be smaller than its width")
+    return item
+
+
+def _write_hardware(items):
+    def toml(item):
+        fields = ", ".join(f'{k} = "{v}"' if isinstance(v, str) else f"{k} = {v:g}" for k, v in item.items())
+        return "{" + fields + "}"
+
+    line = "hardware = [" + ", ".join(toml(i) for i in items) + "]" if items else None
+    checks.write_top_line(_hardware_file(), "hardware", line)
+    return saved_hardware()
+
+
+def save_hardware(raw):
+    """Add one piece of hardware, or replace the saved one with the same name."""
+    from .holes import hardware_name
+
+    item = _clean(raw)
+    name = hardware_name(item)
+    kept = [{k: v for k, v in h.items() if k not in ("name", "count")} for h in saved_hardware() if h["name"] != name]
+    return _write_hardware([*kept, item])
+
+
+def remove_hardware(name):
+    """Take one piece out of the drawer by its name."""
+    have = saved_hardware()
+    if not any(h["name"] == name for h in have):
+        raise ValueError(f"{name!r} is not in your saved hardware")
+    return _write_hardware([{k: v for k, v in h.items() if k not in ("name", "count")} for h in have if h["name"] != name])
+
+
+def saved_insert(size):
+    """The first saved insert for a thread, or None: fasten() sizes its pocket by it."""
+    try:
+        return next((h for h in saved_hardware() if h["kind"] == "insert" and h["size"] == size), None)
+    except Exception:  # an unreadable config, or one a sandbox keeps out of reach
+        return None

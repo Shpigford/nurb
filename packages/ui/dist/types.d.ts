@@ -80,6 +80,23 @@ export interface ToolStep {
     output?: string;
 }
 export type BuildStatus = "running" | "passed" | "failed" | "error";
+/** A screw, heat-set insert or nut, as fasten() records it and Settings saves it. */
+export interface HardwareItem {
+    kind: "screw" | "insert" | "nut";
+    /** The thread, like "M4". */
+    size: string;
+    /** mm: under the head for a socket head, overall for a flat head, and an insert's own. */
+    length?: number;
+    /** An insert's outside diameter, mm. */
+    od?: number;
+    /** An insert's hole, mm, when the person gave one. */
+    hole?: number;
+    head?: "socket" | "flat";
+    /** Built from the numbers by the engine, so it reads the same everywhere. */
+    name: string;
+    /** How many; a saved piece of hardware has none. */
+    count: number;
+}
 export interface BuildStats {
     size_mm?: [number, number, number];
     volume_mm3?: number;

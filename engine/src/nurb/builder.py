@@ -149,6 +149,7 @@ def build(path, overrides=None, draft=False):
     this list is derived, never declared.
     """
     from .gears import TEETH, Teeth
+    from .holes import HARDWARE
     from .measurements import STEPPED
     from .meshpart import ROOT
     from .polish import LOG
@@ -163,18 +164,67 @@ def build(path, overrides=None, draft=False):
     # Open before the module runs, so a `fit_steps` call at the top of the file counts too.
     stepped = STEPPED.set({})
     teeth = TEETH.set(set())
+    hardware = HARDWARE.set([])
     try:
         shape, params, ms = _build(path, overrides, draft)
         if LOG.get():
             shape._nurb_polish = LOG.get()
         if TEETH.get():
             shape._nurb_teeth = Teeth(TEETH.get())
+        if HARDWARE.get() and shape is not None:
+            # fasten() worked in the part's own frame, so a move the part made of its
+            # finished body afterwards counts as a move, like one an assembly makes.
+            shape._nurb_hardware = Hardware(HARDWARE.get())
         return shape, params, ms
     finally:
+        HARDWARE.reset(hardware)
         LOG.reset(log)
         STEPPED.reset(stepped)
         TEETH.reset(teeth)
         ROOT.reset(token)
+
+
+class Hardware:
+    """What fasten() placed in a part, in the frame the part was built in.
+
+    It rides on the shape as an attribute, which survives Pos() and rotate() but not
+    the move itself, so `placed_hardware` applies the shape's location to it. A record
+    that is already `placed` stands where it is: a split part's pieces carry the move.
+    """
+
+    def __init__(self, items, placed=False):
+        self.items = list(items)
+        self.placed = placed
+
+
+def placed_hardware(shape):
+    """(spec, Location) for each piece of hardware on `shape`, where the shape is now.
+
+    An assembly's own fasten() calls, if any, and whatever each placed part carries."""
+    out = []
+    held = getattr(shape, "_nurb_hardware", None)
+    if held is not None:
+        if held.placed:
+            out.extend(held.items)
+        else:
+            out.extend((spec, shape.location * at) for spec, at in held.items)
+    scene = getattr(shape, "_nurb_scene", None)
+    if scene is not None:
+        # A nested assembly's pieces stay in its own frame; placing it moved only it.
+        for solid in [h.solid for h in scene.hinges] + scene.statics:
+            out.extend((spec, shape.location * at) for spec, at in placed_hardware(solid))
+    return out
+
+
+def hardware_nodes(shape, tolerance, up):
+    """The hardware as GLB nodes, brass for inserts and steel for the rest."""
+    from .holes import hardware_solid
+
+    nodes = {}
+    for spec, at in placed_hardware(shape):
+        metal = "hardware-brass" if spec["kind"] == "insert" else "hardware-steel"
+        nodes.setdefault(metal, []).append(to_mesh(at * hardware_solid(spec), tolerance, up))
+    return nodes
 
 
 def _build(path, overrides, draft):
@@ -392,7 +442,8 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
     The scene rides on the compound the same way checks.run reads it: an attribute,
     not an import, so this file stays ignorant of how assemblies work. The node
     names are the contract with every reader: `part`, `text`, and `color-<rrggbb>-<i>`
-    for a body in its own color, `context` for scenery. An assembly's piece adds
+    for a body in its own color, `context` for scenery, and `hardware-brass` and
+    `hardware-steel` for the inserts and screws fasten() placed, which are never printed. An assembly's piece adds
     `@<part>@<i>` to its nodes, the part it is and its place in the scene, which is
     what lets the viewer open a piece when it is clicked and pull the pieces apart.
     A piece no use() placed has no part, and stays a piece without one.
@@ -405,13 +456,15 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
         shown = getattr(shape, "_nurb_shown", None)
         if shown:
             nodes["context"] = [_scenery(s, tolerance, up) for s in shown]
+        nodes.update(hardware_nodes(shape, tolerance, up))
         return _nodes_glb(nodes)
     if scene is None:
         from .color import bodies
 
         split = bodies(shape)
         shown = getattr(shape, "_nurb_shown", None)
-        if split is None and not shown:
+        metal = hardware_nodes(shape, tolerance, up)
+        if split is None and not shown and not metal:
             return trimesh.Scene([to_mesh(shape, tolerance, up)]).export(file_type="glb")
         # Each filament is its own node, so the viewer paints it. The meshes together
         # are the part: the base with its pockets, and what fills or stands on them.
@@ -423,6 +476,8 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
             # What show_with() put beside the part is scenery, the same node an obstacle uses.
             context = trimesh.util.concatenate([_scenery(s, tolerance, up) for s in shown])
             out.add_geometry(context, node_name="context", geom_name="context")
+        for name, meshes in metal.items():
+            out.add_geometry(trimesh.util.concatenate(meshes), node_name=name, geom_name=name)
         return out.export(file_type="glb")
     from .color import placed_bodies
 
@@ -440,6 +495,7 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
             nodes.setdefault(key, []).append(to_mesh(body, tolerance, up))
     if scene.obstacles:
         nodes["context"] = [to_mesh(s, tolerance, up) for s in scene.obstacles]
+    nodes.update(hardware_nodes(shape, tolerance, up))
     return _nodes_glb(nodes)
 
 

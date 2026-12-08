@@ -28,6 +28,7 @@ import {
 } from "@nurb/ui";
 import {
   addPrinter,
+  fetchHardware,
   fetchPrinters,
   removePrinter,
   setDefaultPrinter,
@@ -42,6 +43,7 @@ import About from "./About";
 import PhonesSetting from "./PhonesSetting";
 import { onPhones, readPhones, type PhonesState } from "./phones";
 import SyncSetting from "./SyncSetting";
+import HardwareSetting from "./HardwareSetting";
 import { AGENT_LABEL } from "./Chat";
 
 type SettingsAgent = {
@@ -52,12 +54,13 @@ type SettingsAgent = {
   detail: string | null;
 };
 
-export type SettingsSection = "agents" | "printers" | "phones" | "connect" | "general" | "about";
+export type SettingsSection = "agents" | "printers" | "hardware" | "phones" | "connect" | "general" | "about";
 
 // The nav at the left, in the order a new user meets them.
 const SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: "agents", label: "Agents" },
   { id: "printers", label: "Printers" },
+  { id: "hardware", label: "Hardware" },
   { id: "phones", label: "Phones" },
   { id: "connect", label: "Connect" },
   { id: "general", label: "General" },
@@ -137,6 +140,7 @@ export default function Settings({
   const [addingPrinter, setAddingPrinter] = useState(false);
   const [printerBusy, setPrinterBusy] = useState(false);
   const [printerError, setPrinterError] = useState<string | null>(null);
+  const [hardwareCount, setHardwareCount] = useState<number | null>(null);
   // Null until the shell has read its list, which leaves the section out of the nav.
   const [phones, setPhones] = useState<PhonesState | null>(null);
   // One object so the rows read from a single non-null value.
@@ -146,11 +150,13 @@ export default function Settings({
   const counts: Partial<Record<SettingsSection, string>> = {
     agents: agentStatusState === "ready" ? `${signedIn}/${agents.length}` : undefined,
     printers: workshop ? String(workshop.printers.length) : undefined,
+    hardware: hardwareCount === null ? undefined : String(hardwareCount),
     phones: phones?.phones.length ? String(phones.phones.length) : undefined,
   };
 
   useEffect(() => {
     let live = true;
+    fetchHardware().then((said) => live && setHardwareCount(said.hardware.length), () => {});
     fetchPrinters()
       .then((said) => live && setWorkshop(said))
       .catch((e) => live && setPrinterError(e instanceof Error ? e.message : String(e)));
@@ -427,6 +433,16 @@ export default function Settings({
                       {signInError}
                     </p>
                   )}
+                </section>
+              ) : null}
+
+              {section === "hardware" ? (
+                <section className="flex flex-col gap-3.5 px-7 py-5.5">
+                  <SectionHead
+                    title="Hardware"
+                    note="The screws, inserts and nuts you own. New insert pockets use your inserts' sizes, and a part's list marks anything you don't have."
+                  />
+                  <HardwareSetting onCount={setHardwareCount} />
                 </section>
               ) : null}
 

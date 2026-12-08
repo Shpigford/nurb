@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import pytest
@@ -2090,6 +2091,25 @@ def test_the_part_is_the_unit(home):
         with pytest.raises(urllib.error.HTTPError) as nopart:
             delete(f"{url}/api/parts/{alone_part}")
         assert nopart.value.code == 404
+
+
+def test_the_workshop_holds_the_hardware(home):
+    """Hardware is saved once for the computer, named from its numbers, and every
+    project's payload carries it so a part's list can mark what is missing."""
+    project_id, _ = a_slab()
+    with serving(home, free_port()) as url:
+        assert json.loads(get(f"{url}/api/hardware")[2]) == {"hardware": []}
+        (saved,) = json.loads(post(f"{url}/api/hardware", {"kind": "insert", "size": "m3", "length": 4, "od": 5})[2])["hardware"]
+        assert saved["name"] == "M3 × 4 mm heat-set insert" and saved["hole"] == 4.6
+        with pytest.raises(urllib.error.HTTPError) as wrong:
+            post(f"{url}/api/hardware", {"kind": "bolt", "size": "M3"})
+        assert wrong.value.code == 400
+        assert [h["name"] for h in json.loads(get(f"{url}/api/projects/{project_id}")[2])["hardware"]] == [saved["name"]]
+        gone = json.loads(delete(f"{url}/api/hardware/{urllib.parse.quote(saved['name'])}")[2])
+        assert gone == {"hardware": []}
+        with pytest.raises(urllib.error.HTTPError) as again:
+            delete(f"{url}/api/hardware/{urllib.parse.quote(saved['name'])}")
+        assert again.value.code == 404
 
 
 def test_the_workshop_holds_the_printers_and_names_the_default(home):

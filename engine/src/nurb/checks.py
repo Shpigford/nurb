@@ -51,6 +51,8 @@ LABELS = {
     # Covers both of the sweep's findings: a pose where the motion stops, and a pass
     # with less than the moving gap to spare.
     "motion": "jams or rubs",
+    "screw_fit": "screw length",
+    "insert_wall": "insert wall",
 }
 
 
@@ -129,9 +131,9 @@ class Context:
 RULES = {}
 
 # Judged across several solids rather than per part, so they are not in RULES: how an
-# assembly moves, how a print-in-place set holds apart, and what the material makes of a
-# living hinge. Each still has a label.
-ACROSS = ("motion", "in_place", "living_hinge")
+# assembly moves, how a print-in-place set holds apart, what the material makes of a
+# living hinge, and the screws and inserts `fasten` placed. Each still has a label.
+ACROSS = ("motion", "in_place", "living_hinge", "screw_fit", "insert_wall")
 
 
 def rule(name):
@@ -173,8 +175,14 @@ def _run(shape, ctx=None, only=None, stop=None):
     if scene is not None:
         from .assembly import sweep
 
+        found = sweep(scene, stop)
+        if not only or "screw_fit" in only:
+            from .builder import placed_hardware
+            from .holes import screw_findings
+
+            found = [*found, *screw_findings(placed_hardware(shape))]
         # Sorted like every other part's findings: a jam reads before a pass that rubs.
-        return sorted(sweep(scene, stop), key=lambda f: (f.severity != FAIL, f.rule))
+        return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
     ctx = ctx or Context()
     teeth = getattr(shape, "_nurb_teeth", None)
     if teeth:
@@ -226,6 +234,11 @@ def _run(shape, ctx=None, only=None, stop=None):
     apart = [f for f in found if f.rule == "solids"]
     if apart:
         return apart
+    if getattr(shape, "_nurb_hardware", None) is not None and (not only or "insert_wall" in only):
+        from .builder import placed_hardware
+        from .holes import insert_findings
+
+        found.extend(insert_findings(shape, placed_hardware(shape)))
     if getattr(shape, "_nurb_living_hinge", None) is not None:
         from .hinges import findings as living
 

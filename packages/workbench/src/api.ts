@@ -1,4 +1,4 @@
-import type { ExportFormat, Finding, Message, Param, Params, Spec, Variant } from "@nurb/ui"
+import type { ExportFormat, Finding, HardwareItem, Message, Param, Params, Spec, Variant } from "@nurb/ui"
 
 export interface ProjectSummary {
   id: string
@@ -35,7 +35,7 @@ export interface PartBuild {
   finished_at: string | null
   error: string | null
   findings: Finding[]
-  stats: { bbox?: [number, number, number]; volume?: number; ms?: number; [key: string]: unknown }
+  stats: { bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; [key: string]: unknown }
   glb_url: string | null
   render_url: string | null
   // One view on a transparent ground, for a library card.
@@ -178,6 +178,8 @@ export interface Project {
   printer: Printer | null
   /** Every profile the project could name, whether or not it has named one. */
   printers: string[]
+  /** The screws and inserts the person saved in Settings, kept for the whole computer. */
+  hardware?: HardwareItem[]
   spec: Spec | null
   measurements: ProjectMeasurement[]
   /** How many of each plate row go on the print plate, by row key, and whether it is split. */
@@ -507,6 +509,22 @@ export async function removePrinter(profile: string): Promise<Workshop> {
   const res = await fetch(base + url, { method: "DELETE" })
   if (!res.ok) throw await refusal(res, "That printer did not come off the list.")
   return (await res.json()) as Workshop
+}
+
+/** The screws, inserts and nuts saved for this computer, each named by the engine. */
+export function fetchHardware(): Promise<{ hardware: HardwareItem[] }> {
+  return get("/api/hardware")
+}
+
+/** Save one piece of hardware; the numbers are checked and the name built by the engine. */
+export function saveHardware(item: Partial<HardwareItem>): Promise<{ hardware: HardwareItem[] }> {
+  return post("/api/hardware", item)
+}
+
+export async function removeHardware(name: string): Promise<{ hardware: HardwareItem[] }> {
+  const res = await fetch(base + `/api/hardware/${encodeURIComponent(name)}`, { method: "DELETE" })
+  if (!res.ok) throw await refusal(res, "That did not come off the list.")
+  return (await res.json()) as { hardware: HardwareItem[] }
 }
 
 /** Sync with the person's other computers through a folder they already sync. */

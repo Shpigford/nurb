@@ -32,7 +32,7 @@ struct Solid: Sendable {
             }
             return Piece(
                 name: body.name, positions: body.positions, normals: body.normals, plain: plain, tinted: tinted,
-                outline: body.name == "context" ? [] : Self.bars(body.creases(), width: width))
+                outline: body.name == "context" || body.name.hasPrefix("hardware-") ? [] : Self.bars(body.creases(), width: width))
         }
     }
 
@@ -88,6 +88,9 @@ enum PartModel {
         let whole = SIMD3<Float>.one
         if name == "text" { return (UIColor(hex: 0xd9dde4), UIColor(hex: 0x8b95a6), whole) }
         if name == "context" { return (UIColor(hex: 0x78818d, alpha: 0.3), .clear, whole) }
+        // The screws and inserts, in the desktop viewer's metals.
+        if name == "hardware-brass" { return (UIColor(hex: 0x9a6f22), .clear, whole) }
+        if name == "hardware-steel" { return (UIColor(hex: 0x3f444c), .clear, whole) }
         if name.hasPrefix("color-"), let hex = UInt32(name.dropFirst(6).prefix(6), radix: 16) {
             // Dimmed, so the lit faces land near the swatch the person picked.
             return (UIColor(hex: hex), UIColor(hex: hex).mixed(with: .black, 0.5), whole * 0.4)

@@ -45,6 +45,8 @@ export { default as EmptyShelf } from './EmptyShelf';
 export { default as EmptyProject } from './EmptyProject';
 export { relativeTime, formatBbox, initials } from './format';
 export { default as Stage, StageColumn, StageEmpty } from './layout/Stage';
+export { default as HardwareList, totalHardware } from './layout/HardwareList';
+export type { HardwareListProps } from './layout/HardwareList';
 export type { StageProps } from './layout/Stage';
 export { default as FloatingHeader, HeaderCell, HeaderDivider, HeaderIcons, HeaderStack } from './layout/FloatingHeader';
 export type { FloatingHeaderProps } from './layout/FloatingHeader';

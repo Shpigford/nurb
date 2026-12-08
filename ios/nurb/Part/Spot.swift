@@ -59,7 +59,7 @@ extension Solid {
     func hit(_ ray: Ray) -> (point: SIMD3<Float>, normal: SIMD3<Float>)? {
         var nearest = Float.infinity
         var normal = SIMD3<Float>.zero
-        for piece in pieces where piece.name != "context" {
+        for piece in pieces where piece.name != "context" && !piece.name.hasPrefix("hardware-") {
             for indices in [piece.plain, piece.tinted] {
                 for t in stride(from: 0, to: indices.count, by: 3) {
                     let a = piece.positions[Int(indices[t])]

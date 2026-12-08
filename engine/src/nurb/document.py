@@ -208,10 +208,11 @@ def _scene(shown, lifted=(), lift=0.0):
     return scene.export(file_type="glb")
 
 
-def assembly_pages(glb_bytes, title, named, view="iso"):
+def assembly_pages(glb_bytes, title, named, view="iso", hardware=()):
     """Flat-pack instructions for an assembly, from its build alone: a page of every
     part and how many, a page per step with the new part lifted over its place, and
-    the finished thing. `named` turns a part's name into what the page calls it."""
+    the finished thing. `named` turns a part's name into what the page calls it, and
+    `hardware` is the build's counted screws and inserts, listed on the first page."""
     steps = assembly_steps(glb_bytes)
     everything = [copy for _, copies in steps for copy in copies]
     bounds = np.array([m.bounds for copy in everything for _, m in copy])
@@ -221,7 +222,11 @@ def assembly_pages(glb_bytes, title, named, view="iso"):
     def label(piece, count):
         return f"{count} x {named(piece) if piece else 'Piece'}"
 
-    plan = [("Parts", "Everything you need. Print these first.", [(_scene([copies[0]]), view, label(piece, len(copies))) for piece, copies in steps])]
+    need = "Everything you need. Print these first."
+    if hardware:
+        # The page fonts have no multiplication sign, so the names take a plain x here.
+        need += " You also need: " + ", ".join(f"{row['name'].replace('×', 'x')} ({row['count']})" for row in hardware) + "."
+    plan = [("Parts", need, [(_scene([copies[0]]), view, label(piece, len(copies))) for piece, copies in steps])]
     done = []
     for n, (piece, copies) in enumerate(steps, 1):
         name = named(piece) if piece else "piece"
