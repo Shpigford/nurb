@@ -107,7 +107,7 @@ export default function LiveActivity({
         ? `${activity.title} started.`
         : tone === "done"
           ? `${activity.title} finished.`
-          : `${activity.title} failed.`
+          : `${activity.title} failed.${activity.detail ? ` ${activity.detail}` : ""}`
     )
   }, [activity, tone])
 
@@ -122,12 +122,26 @@ export default function LiveActivity({
             exit={reduced ? { opacity: 0, transition: INSTANT } : { opacity: 0, y: -8, scale: 0.97 }}
             transition={reduced ? INSTANT : { duration: duration.settle, ease: OUT }}
             style={{ transformOrigin: "50% 0%" }}
-            className="pointer-events-auto flex max-w-[320px] items-center gap-2 rounded-[12px] border border-line bg-ground px-3 py-2 shadow-[var(--shadow-panel)]"
+            className={clsx(
+              "pointer-events-auto flex items-center gap-2 rounded-[12px] border border-line bg-ground px-3 py-2 shadow-[var(--shadow-panel)]",
+              tone === "fail" ? "max-w-[440px]" : "max-w-[320px]"
+            )}
           >
             <ToneGlyph tone={tone} reduced={reduced} />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13px] leading-5 font-medium text-ink">{activity.title}</span>
-              {activity.detail ? <span className="mono-caption block truncate text-muted">{activity.detail}</span> : null}
+              {/* Running work names its subject in a word; a failure says what went wrong in a
+                  sentence, so it wraps in full and can be selected to copy. */}
+              {activity.detail ? (
+                <span
+                  className={clsx(
+                    "block",
+                    tone === "fail" ? "text-[12px] leading-4 break-words text-ink-soft select-text" : "mono-caption truncate text-muted"
+                  )}
+                >
+                  {activity.detail}
+                </span>
+              ) : null}
             </span>
             {onDismiss && tone !== "working" ? (
               <IconButton icon="xmark" label="Dismiss activity" onClick={onDismiss} />

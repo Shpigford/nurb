@@ -13423,7 +13423,7 @@ function fw({
     if (!e) return;
     const c = `${e.id}:${l}`;
     a.current.has(c) || (a.current.add(c), s(
-      l === "working" ? `${e.title} started.` : l === "done" ? `${e.title} finished.` : `${e.title} failed.`
+      l === "working" ? `${e.title} started.` : l === "done" ? `${e.title} finished.` : `${e.title} failed.${e.detail ? ` ${e.detail}` : ""}`
     ));
   }, [e, l]), /* @__PURE__ */ y("div", { role: "region", "aria-label": n, className: V("pointer-events-none flex justify-center", i), children: [
     /* @__PURE__ */ u(ge, { initial: !1, mode: "wait", children: e ? /* @__PURE__ */ y(
@@ -13434,12 +13434,24 @@ function fw({
         exit: r ? { opacity: 0, transition: Lr } : { opacity: 0, y: -8, scale: 0.97 },
         transition: r ? Lr : { duration: H.settle, ease: Wv },
         style: { transformOrigin: "50% 0%" },
-        className: "pointer-events-auto flex max-w-[320px] items-center gap-2 rounded-[12px] border border-line bg-ground px-3 py-2 shadow-[var(--shadow-panel)]",
+        className: V(
+          "pointer-events-auto flex items-center gap-2 rounded-[12px] border border-line bg-ground px-3 py-2 shadow-[var(--shadow-panel)]",
+          l === "fail" ? "max-w-[440px]" : "max-w-[320px]"
+        ),
         children: [
           /* @__PURE__ */ u(Gv, { tone: l, reduced: r }),
           /* @__PURE__ */ y("span", { className: "min-w-0 flex-1", children: [
             /* @__PURE__ */ u("span", { className: "block truncate text-[13px] leading-5 font-medium text-ink", children: e.title }),
-            e.detail ? /* @__PURE__ */ u("span", { className: "mono-caption block truncate text-muted", children: e.detail }) : null
+            e.detail ? /* @__PURE__ */ u(
+              "span",
+              {
+                className: V(
+                  "block",
+                  l === "fail" ? "text-[12px] leading-4 break-words text-ink-soft select-text" : "mono-caption truncate text-muted"
+                ),
+                children: e.detail
+              }
+            ) : null
           ] }),
           t && l !== "working" ? /* @__PURE__ */ u(Os, { icon: "xmark", label: "Dismiss activity", onClick: t }) : null
         ]
