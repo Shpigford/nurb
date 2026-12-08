@@ -8,6 +8,7 @@ import {
   DecrementWrapStencilOp,
   DirectionalLight,
   DoubleSide,
+  GreaterDepth,
   EdgesGeometry,
   FrontSide,
   Group,
@@ -62,6 +63,9 @@ export const palette = {
   // An edge polish left sharp: the one cool color on the stage, so it reads against the
   // red part, the amber and red findings, and both stage grounds.
   sharp: 0x4da3ff,
+  // Hardware is metal, pre-darkened like the rest: brass inserts and dark steel screws.
+  brass: 0x9a6f22,
+  steel: 0x3f444c,
 } as const
 
 export type Palette = typeof palette
@@ -204,6 +208,13 @@ const COLOR_NODE = /^color-([0-9a-f]{6})-/
 // A piece of a part cut to fit the bed is `piece-<i>-<tint>`, tint 0 or 1 by checkerboard.
 const PIECE_NODE = /^piece-\d+-1$/
 
+// The inserts and screws fasten() placed (builder.to_glb): drawn, never printed.
+const HARDWARE_NODE = /^hardware-(brass|steel)$/
+
+/** True for a node that is drawn but never printed: scenery, and the part's hardware. */
+export const isHardware = (name: string) => HARDWARE_NODE.test(name)
+export const notPrinted = (name: string) => name === "context" || isHardware(name)
+
 /** The color a node's name carries, or null for the part's own and the text's. */
 export function chosenColor(name: string): number | null {
   const found = COLOR_NODE.exec(name)
@@ -252,7 +263,25 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
     const [paint, piece, at] = (src.name || src.parent?.name || "").split("@")
     mesh.name = paint
     if (at !== undefined) mesh.userData.piece = { part: piece, index: Number(at) }
-    if (mesh.name === "context") {
+    if (isHardware(mesh.name)) {
+      const metal = mesh.name === "hardware-brass" ? pal.brass : pal.steel
+      material.color.setHex(metal)
+      material.roughness = 0.45
+      mesh.add(
+        new LineSegments(
+          new EdgesGeometry(geometry, EDGE_ANGLE),
+          new LineBasicMaterial({ color: edgeOf(metal), transparent: true, opacity: EDGE_OPACITY, clippingPlanes: [plane] })
+        )
+      )
+      // Most hardware sits inside the part. This second pass draws only where the part
+      // hides it, faintly, so a screw reads as a screw through the plastic around it.
+      const through = new Mesh(
+        geometry,
+        new MeshBasicMaterial({ color: metal, transparent: true, opacity: 0.35, depthFunc: GreaterDepth, depthWrite: false, clippingPlanes: [plane] })
+      )
+      through.renderOrder = 2
+      mesh.add(through)
+    } else if (mesh.name === "context") {
       // Obstacles are scenery: the machine a part mounts to, the wall behind it. Grey-blue,
       // never the accent, because only the part being made is the part.
       material.color.setHex(pal.context)
@@ -390,7 +419,7 @@ export function lightPiece(group: Object3D, part: string | null): void {
   }
 }
 
-const printed = (group: Group) => group.children.filter((c) => (c as Mesh).isMesh && c.name !== "context" && c.name !== "target")
+const printed = (group: Group) => group.children.filter((c) => (c as Mesh).isMesh && !notPrinted(c.name) && c.name !== "target")
 
 /**
  * A part sits on the plate, centered, the way a slicer plates it. Where its own origin

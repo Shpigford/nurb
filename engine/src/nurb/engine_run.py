@@ -176,6 +176,11 @@ def _build_in_process(
         split = getattr(shape, "_nurb_pieces", None)
         if split:
             stats["pieces"] = len(split)
+        from .holes import bill
+
+        hardware = bill(builder.placed_hardware(shape))
+        if hardware:
+            stats["hardware"] = hardware
         if polished:
             stats["polish"] = polished
         if fit_steps:
@@ -807,6 +812,17 @@ def want_rebuild(part_ids, project_id):
                 _REBUILD.append(part_id)
     if part_ids:
         db.changed("part", part_ids[0], project_id)
+
+
+def rebuild_fastened(conn):
+    """Queue every part that has placed hardware, after the saved hardware changed: its
+    pockets were cut for the old sizes, and a result that outlived them is worse than none."""
+    rows = conn.execute(
+        "SELECT DISTINCT p.id, p.project_id FROM parts p JOIN part_revisions r ON r.part_id = p.id"
+        " JOIN build_runs b ON b.revision_id = r.id WHERE b.stats LIKE '%\"hardware\"%'"
+    ).fetchall()
+    for project_id in {row["project_id"] for row in rows}:
+        want_rebuild([row["id"] for row in rows if row["project_id"] == project_id], project_id)
 
 
 def take_rebuild():

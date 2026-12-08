@@ -1,0 +1,69 @@
+import type { HardwareItem } from "../types"
+
+// The same metal the viewer draws, so a row and the piece on screen read as one thing.
+const METAL = { insert: "#B5893B", screw: "#5A5E66", nut: "#5A5E66" } as const
+
+/** True when the person saved this piece of hardware in Settings. */
+export function onHand(item: HardwareItem, saved: HardwareItem[]): boolean {
+  return saved.some(
+    (s) =>
+      s.kind === item.kind &&
+      s.size === item.size &&
+      (item.kind === "nut" || s.length === item.length) &&
+      (item.kind !== "screw" || s.head === item.head)
+  )
+}
+
+export interface HardwareListProps {
+  items: HardwareItem[]
+  /** The person's saved hardware. Null or empty marks nothing: they have not said what they own. */
+  saved?: HardwareItem[] | null
+  /** Opens where the saved hardware is kept. The served page has none. */
+  onManage?: () => void
+}
+
+// What to buy for this part: one row per distinct screw, insert or nut, with how many.
+export default function HardwareList({ items, saved, onManage }: HardwareListProps) {
+  return (
+    <div className="flex flex-col">
+      <ul className="flex flex-col">
+        {items.map((item) => {
+          const missing = !!saved?.length && !onHand(item, saved)
+          return (
+            <li key={item.name} className="flex items-start gap-2 border-t border-line-soft px-4 py-2">
+              <span className="flex w-4 shrink-0 pt-[5px]" aria-hidden>
+                <span className="size-2 rounded-full" style={{ backgroundColor: METAL[item.kind] }} />
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="text-[13px] leading-[18px] text-ink-soft">{item.name}</span>
+                {missing ? <span className="mono-caption text-warn">Not in your hardware</span> : null}
+              </span>
+              <span className="w-8 shrink-0 text-right font-mono text-[11px] leading-[18px] text-ink">×{item.count}</span>
+            </li>
+          )
+        })}
+      </ul>
+      {onManage ? (
+        <button
+          type="button"
+          className="chrome mono-caption border-t border-line-soft px-4 py-2 text-left text-accent-ink transition-colors hover:text-accent"
+          onClick={onManage}
+        >
+          {saved?.length ? "Edit your hardware" : "Add the hardware you own"}
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+/** Rows from several builds added together, for a project's whole list. */
+export function totalHardware(lists: (HardwareItem[] | undefined)[]): HardwareItem[] {
+  const rows = new Map<string, HardwareItem>()
+  for (const list of lists)
+    for (const item of list ?? []) {
+      const row = rows.get(item.name)
+      rows.set(item.name, row ? { ...row, count: row.count + item.count } : { ...item })
+    }
+  const order = { screw: 0, insert: 1, nut: 2 }
+  return [...rows.values()].sort((a, b) => order[a.kind] - order[b.kind] || a.name.localeCompare(b.name))
+}

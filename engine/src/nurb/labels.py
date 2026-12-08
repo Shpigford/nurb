@@ -26,8 +26,10 @@ def _triangles(run):
     if found is None:
         import trimesh
 
-        mesh = trimesh.load(io.BytesIO(run["glb"]), file_type="glb", force="mesh")
-        found = _LOADED[run["id"]] = np.asarray(mesh.triangles)
+        scene = trimesh.load(io.BytesIO(run["glb"]), file_type="glb", force="scene")
+        # A name belongs on the printed part, never on a screw head the viewer draws.
+        scene.delete_geometry([name for name in scene.geometry if name.startswith("hardware-")])
+        found = _LOADED[run["id"]] = np.asarray(scene.to_mesh().triangles)
         while len(_LOADED) > 32:
             _LOADED.popitem(last=False)
     return found

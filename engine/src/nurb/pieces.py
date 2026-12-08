@@ -70,6 +70,11 @@ def apply(shape, bed):
     out._nurb_pieces = pieces
     if shown:
         out._nurb_shown = shown
+    if getattr(shape, "_nurb_hardware", None) is not None:
+        from .builder import Hardware, placed_hardware
+
+        # Where it stands now, since the pieces' compound does not carry the part's move.
+        out._nurb_hardware = Hardware(placed_hardware(shape), placed=True)
     return out
 
 

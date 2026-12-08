@@ -16,6 +16,7 @@ vi.mock("@nurb/ui", async (importOriginal) => {
       findings,
       highlight,
       scenery,
+      hardware,
       section,
       measure,
     }: {
@@ -24,12 +25,14 @@ vi.mock("@nurb/ui", async (importOriginal) => {
       findings?: Finding[]
       highlight?: number | null
       scenery?: boolean
+      hardware?: boolean
       section?: Section | null
       measure?: MeasurePoints | null
     }) => (
       <div
         data-testid="viewer"
         data-scenery={String(scenery)}
+        data-hardware={String(hardware)}
         data-anchors={anchors?.length ?? 0}
         data-findings={findings?.length ?? 0}
         data-highlight={highlight ?? ""}
@@ -129,6 +132,15 @@ describe("the View menu", () => {
     expect(viewer()).toHaveAttribute("data-scenery", "false")
     toggle("Stand-in objects")
     expect(viewer()).toHaveAttribute("data-scenery", "true")
+  })
+
+  it("hides the screws and inserts a part placed", () => {
+    render(<PartView project={bracket} partName="bracket" />)
+    expect(viewer()).toHaveAttribute("data-hardware", "true")
+    toggle("Hardware")
+    expect(viewer()).toHaveAttribute("data-hardware", "false")
+    toggle("Hardware")
+    expect(viewer()).toHaveAttribute("data-hardware", "true")
   })
 
   it("shows labels again when the person starts labelling a spot", () => {

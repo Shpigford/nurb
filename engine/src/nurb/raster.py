@@ -647,7 +647,13 @@ def _paint_of(node):
     if node.startswith("color-"):
         hex_ = node.split("-")[1]
         return np.array([int(hex_[i : i + 2], 16) for i in (0, 2, 4)])
+    if node in HARDWARE_PAINT:
+        return np.array(HARDWARE_PAINT[node])
     return np.array([OWN, OWN, OWN])
+
+
+# What fasten() placed is metal, never the part's plastic: brass inserts, dark steel.
+HARDWARE_PAINT = {"hardware-brass": (181, 137, 59), "hardware-steel": (88, 92, 100)}
 
 
 def _colors(normals, paint=None):

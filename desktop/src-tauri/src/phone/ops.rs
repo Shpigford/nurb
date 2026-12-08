@@ -280,6 +280,11 @@ pub fn part(read: &Value, id: &str) -> Result<Value, Trouble> {
             })
         })
         .collect();
+    // What to buy, counted by the engine and named there, so the phone says it the same way.
+    said["hardware"] = found["build"]["stats"]["hardware"]
+        .as_array()
+        .map(|rows| rows.iter().map(|row| json!({ "kind": row["kind"], "name": row["name"], "count": row["count"] })).collect())
+        .unwrap_or_else(|| json!([]));
     Ok(said)
 }
 
@@ -406,7 +411,7 @@ mod tests {
         json!({ "parts": [
             { "id": "p1", "name": "rail_bracket", "title": null, "project_id": "a1", "project_name": "Shelf", "folder": true,
               "assembly": null, "source": "secret source", "revision": 3,
-              "build": { "status": "ok", "finished_at": "2026-12-02T10:00:00", "stats": { "bbox": [10.0, 20.0, 3.5] },
+              "build": { "status": "ok", "finished_at": "2026-12-02T10:00:00", "stats": { "bbox": [10.0, 20.0, 3.5], "hardware": [{ "kind": "insert", "size": "M3", "length": 4.0, "od": 5.0, "name": "M3 × 4 mm heat-set insert", "count": 4 }] },
                          "findings": [{ "rule": "sliver", "label": "Thin strip", "severity": "warn", "message": "A strip is thin.", "face": [1, 2] }],
                          "glb_url": "/glb/a1/rail_bracket.glb?run=r9" } },
             { "id": "p2", "name": "hook", "title": "Coat hook", "project_id": "b2", "project_name": "hook", "folder": false,
@@ -436,6 +441,8 @@ mod tests {
     fn a_part_carries_its_checks_without_their_geometry() {
         let said = part(&read(), "p1").unwrap();
         assert_eq!(said["findings"], json!([{ "severity": "warn", "label": "Thin strip", "message": "A strip is thin." }]));
+        assert_eq!(said["hardware"], json!([{ "kind": "insert", "name": "M3 × 4 mm heat-set insert", "count": 4 }]));
+        assert_eq!(part(&read(), "p3").unwrap()["hardware"], json!([]));
         assert_eq!(part(&read(), "nope").unwrap_err().code, "gone");
     }
 

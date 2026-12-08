@@ -76,6 +76,7 @@ h1 { font: 600 34px/38px var(--sans); letter-spacing: -.032em; text-wrap: balanc
 .can i { width: 28px; height: 28px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: #ffede8; }
 .can li b { display: block; font-weight: 600; font-size: 15px; line-height: 20px; }
 .can li span { display: block; font-size: 14px; line-height: 20px; color: var(--muted); }
+.need li div { display: flex; justify-content: space-between; gap: 14px; width: 100%; }
 .actions { margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding: 20px 24px 24px; border-top: 1px solid var(--line-soft); }
 .actions .btn.accent { height: 48px; font-size: 12px; line-height: 16px; }
 .actions .row { display: flex; gap: 10px; }
@@ -149,6 +150,8 @@ function page(id, meta, sharedAt, origin) {
   const description = "A 3D-printable part made with nurb. Print it as is, or open it in nurb and adjust it to fit.";
   // A build's bounding box is x, y, z: across, front to back, and up off the bed.
   const size = Array.isArray(meta.size_mm) && meta.size_mm.length === 3 ? meta.size_mm.map((n) => Math.round(n)) : null;
+  // What to buy besides filament, named and counted by the engine.
+  const hardware = Array.isArray(meta.hardware) ? meta.hardware.filter((h) => h && typeof h.name === "string") : [];
   const when = sharedAt ? new Date(sharedAt).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }).toUpperCase() : "";
   return `${head(title, description, `${origin}${files}/og.png`, url)}
 <body><div class="page share">${BAR}
@@ -176,6 +179,10 @@ function page(id, meta, sharedAt, origin) {
       <div><span class="cap">WIDE</span><b>${size[0]}<small> mm</small></b></div>
       <div><span class="cap">DEEP</span><b>${size[1]}<small> mm</small></b></div>
       <div><span class="cap">TALL</span><b>${size[2]}<small> mm</small></b></div>
+    </div>` : ""}
+    ${hardware.length ? `<div class="can need">
+      <span class="cap">YOU ALSO NEED</span>
+      <ul>${hardware.map((h) => `<li><div><b>${esc(h.name)}</b><span>× ${Number(h.count) || 1}</span></div></li>`).join("")}</ul>
     </div>` : ""}
     <div class="can">
       <span class="cap">IN NURB YOU CAN</span>
@@ -248,21 +255,30 @@ function page(id, meta, sharedAt, origin) {
       if (!node.geometry.attributes.normal) node.geometry.computeVertexNormals();
       // An assembly's piece names its part after the paint: text@sign@2.
       const name = (node.name || (node.parent && node.parent.name) || "").split("@")[0];
+      node.userData.printed = name !== "context" && !name.startsWith("hardware-");
       const context = name === "context";
       // A body in a color the part chose is a color-<rrggbb>-<i> node, toned down the
       // way the workbench does so the bright key does not clip it to white.
       const chosen = /^color-([0-9a-f]{6})-/.exec(name);
+      // The screws and inserts the part placed are metal: brass inserts, dark steel.
+      const metal = name === "hardware-brass" ? 0x9a6f22 : name === "hardware-steel" ? 0x3f444c : null;
       node.material = new THREE.MeshStandardMaterial({
-        color: context ? 0x78818d : name === "text" ? 0xd9dde4 : 0xff5230,
-        metalness: 0, roughness: 0.85, transparent: context, opacity: context ? 0.3 : 1,
+        color: metal !== null ? metal : context ? 0x78818d : name === "text" ? 0xd9dde4 : 0xff5230,
+        metalness: 0, roughness: metal !== null ? 0.45 : 0.85, transparent: context, opacity: context ? 0.3 : 1,
         polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
       });
       if (chosen) node.material.color.setHex(parseInt(chosen[1], 16)).multiplyScalar(0.4);
       if (!context) node.add(new THREE.LineSegments(new THREE.EdgesGeometry(node.geometry, 25),
-        new THREE.LineBasicMaterial({ color: chosen ? 0x000000 : 0xa32409, transparent: true, opacity: chosen ? 0.25 : 0.35 })));
+        new THREE.LineBasicMaterial({ color: chosen || metal !== null ? 0x000000 : 0xa32409, transparent: true, opacity: chosen ? 0.25 : 0.35 })));
     });
     // Plated the way a slicer plates it: centred, standing on z = 0.
-    const raw = new THREE.Box3().setFromObject(gltf.scene);
+    // Stood on the printed part, not on a screw head proud of its face.
+    const raw = new THREE.Box3();
+    gltf.scene.updateMatrixWorld(true);
+    gltf.scene.traverse((node) => {
+      if (node.isMesh && node.userData.printed) raw.expandByObject(node);
+    });
+    if (raw.isEmpty()) raw.setFromObject(gltf.scene);
     const at = raw.getCenter(new THREE.Vector3());
     gltf.scene.position.set(-at.x, -at.y, -raw.min.z);
     scene.add(gltf.scene);

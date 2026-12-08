@@ -16,6 +16,7 @@ import {
   ParamRail,
   ParamsPanel,
   RailDisclosure,
+  HardwareList,
   SegmentedControl,
   Stage,
   StageBuilding,
@@ -85,6 +86,9 @@ const FIRST_BUILD_KEY = "nurb-first-build"
 const CONVERSATION_HIDDEN_KEY = "nurb.conversation-hidden"
 const LABELS_HIDDEN_KEY = "nurb.labels-hidden"
 
+/** How many screws, inserts and nuts a list adds up to. */
+const hardwareCount = (items: { count: number }[]) => items.reduce((n, item) => n + item.count, 0)
+
 /** The scanned objects a build showed beside the part, by name, in words. */
 function scannedNames(stats: unknown): string[] {
   const objects = (stats as { objects?: { name?: unknown }[] } | undefined)?.objects
@@ -92,6 +96,7 @@ function scannedNames(stats: unknown): string[] {
 }
 const MARKERS_HIDDEN_KEY = "nurb.markers-hidden"
 const SCENERY_HIDDEN_KEY = "nurb.scenery-hidden"
+const HARDWARE_HIDDEN_KEY = "nurb.hardware-hidden"
 
 function readHidden(key: string): boolean {
   try {
@@ -209,6 +214,7 @@ export default function PartView({
   topInset,
   dragRegion,
   onManagePrinters,
+  onManageHardware,
   onSaveFile,
   onPointAt,
   onOpenInSlicer,
@@ -256,6 +262,8 @@ export default function PartView({
   dragRegion?: boolean
   /** Opens the app's Settings screen, where the bench is managed. The served page has none. */
   onManagePrinters?: () => void
+  /** Opens Settings at the saved hardware. */
+  onManageHardware?: () => void
   /** Puts a downloaded file somewhere and says where. The desktop writes it to
    * Downloads and shows it in Finder; without one the browser downloads it. */
   onSaveFile?: (filename: string, blob: Blob) => Promise<string | void>
@@ -285,6 +293,7 @@ export default function PartView({
   const [labelsHidden, setLabelsHidden] = useHidden(LABELS_HIDDEN_KEY)
   const [markersHidden, setMarkersHidden] = useHidden(MARKERS_HIDDEN_KEY)
   const [sceneryHidden, setSceneryHidden] = useHidden(SCENERY_HIDDEN_KEY)
+  const [hardwareHidden, setHardwareHidden] = useHidden(HARDWARE_HIDDEN_KEY)
   const [highlight, setHighlight] = useState<number | null>(null)
   const [sharpShown, setSharpShown] = useState(false)
   // A refused rename or label move says why for a few seconds, then gets out of the way.
@@ -307,6 +316,7 @@ export default function PartView({
 
   const [checksOpen, setChecksOpen] = useState(false)
   const [sliceOpen, setSliceOpen] = useState(false)
+  const [hardwareOpen, setHardwareOpen] = useState(false)
   // Once the user has opened or closed a row themselves, the part's own answer stops
   // overruling them.
   const touched = useRef({ checks: false, slice: false })
@@ -375,6 +385,8 @@ export default function PartView({
         ? { text: "Nothing on it", warn: false }
         : { text: `${plateLaid.plates} ${plateLaid.plates === 1 ? "plate" : "plates"}`, warn: false }
   const build = part?.build ?? null
+  const hardware = build?.stats?.hardware ?? []
+  const savedHardware = project?.hardware ?? null
   const runId = build?.id ?? null
 
   // An earlier revision on stage in place of the current one. It is read-only: the
@@ -1133,6 +1145,8 @@ export default function PartView({
               onOpen={(name) => onSelectPart?.(name)}
               onAsk={ask}
               onRenamed={onPartRenamed}
+              saved={project.hardware ?? null}
+              onManageHardware={onManageHardware}
             />
           </StageColumn>
         )
@@ -1165,6 +1179,7 @@ export default function PartView({
             section={shownSection}
             anchors={anchors}
             scenery={!sceneryHidden}
+            hardware={!hardwareHidden}
             bed={bedOf(project)}
             camera={camera}
             settleKey={settleKey}
@@ -1321,6 +1336,7 @@ export default function PartView({
                 { label: "Spot labels", checkbox: true, checked: !labelsHidden, keepOpen: true, onSelect: () => setLabelsHidden((v) => !v) },
                 { label: "Check markers", checkbox: true, checked: !markersHidden, keepOpen: true, onSelect: () => setMarkersHidden((v) => !v) },
                 { label: "Stand-in objects", checkbox: true, checked: !sceneryHidden, keepOpen: true, onSelect: () => setSceneryHidden((v) => !v) },
+                { label: "Hardware", checkbox: true, checked: !hardwareHidden, keepOpen: true, onSelect: () => setHardwareHidden((v) => !v) },
                 { label: "Section cut", checkbox: true, checked: section !== null, trailing: <Shortcut keys="S" />, onSelect: toggleSection },
               ]}
             />
@@ -1477,6 +1493,17 @@ export default function PartView({
                   />
                 ) : null}
               </RailDisclosure>
+
+              {hardware.length > 0 ? (
+                <RailDisclosure
+                  label="HARDWARE"
+                  summary={`${hardwareCount(hardware)} ${hardwareCount(hardware) === 1 ? "PIECE" : "PIECES"}`}
+                  open={hardwareOpen}
+                  onToggle={() => setHardwareOpen((v) => !v)}
+                >
+                  <HardwareList items={hardware} saved={savedHardware} onManage={onManageHardware} />
+                </RailDisclosure>
+              ) : null}
 
               {/* Hidden, not unmounted: the row prices the current run when it mounts,
                * and coming back from an old revision is not a reason to slice again. */}

@@ -92,8 +92,17 @@ struct Finding: Codable, Hashable, Sendable {
     let message: String
 }
 
+/// A screw, insert or nut the part needs, named and counted by the engine.
+struct HardwareRow: Codable, Hashable, Sendable {
+    let kind: String
+    let name: String
+    let count: Int
+}
+
 struct PartDetail: Codable, Sendable {
     let findings: [Finding]
+    /// Nil from a computer older than the hardware list.
+    let hardware: [HardwareRow]?
     /// The slicer this part opens in on the computer. Nil when there is none.
     let slicer: String?
 }

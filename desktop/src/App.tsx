@@ -1120,6 +1120,7 @@ function App() {
           onPointAt={(text) => projectId && setComposerSeed({ projectId, text })}
           onPartRenamed={(was, name) => projectId && partRenamed(projectId, was, name)}
           onManagePrinters={() => setSettingsSection("printers")}
+          onManageHardware={() => setSettingsSection("hardware")}
           onSaveFile={saveToDownloads}
           onOpenInSlicer={openInSlicer}
           onCopyText={writeText}

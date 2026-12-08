@@ -24,7 +24,7 @@ import time
 import urllib.parse
 import uuid
 
-from . import __version__, db, edit, engine_run, fit_tests, labels, materialize, mcp_server, og, plate, sandbox, share, spec, sync, turntable, variants
+from . import __version__, db, edit, engine_run, fit_tests, labels, materialize, mcp_server, og, plate, sandbox, share, spec, sync, turntable, variants, workshop
 from .platform_support import take_lock
 
 STATE = "serve.json"
@@ -980,6 +980,8 @@ def _project(conn, project_id, part=None):
         "needs_approval": engine_run.needs_approval(conn, project_id),
         "printer": _printer(row["printer_toml"]),
         "printers": _printers(),
+        # The hardware saved in Settings, so a part's list marks what the person lacks.
+        "hardware": workshop.saved_hardware(),
         # The print plate's settings, so a page showing the plate hears the agent change them.
         "plate": db.plate_of(conn, project_id),
         "spec": spec.current(conn, project_id),
@@ -2165,13 +2167,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 raise _Refused(409, _said(run, part["name"]))
             rows = conn.execute("SELECT name, title FROM parts WHERE project_id = ?", (part["project_id"],))
             names = {row["name"]: row["title"] or row["name"].replace("_", " ").capitalize() for row in rows}
-            return names.get(part["name"], part["name"]), run["glb"], names
+            hardware = json.loads(run["stats"] or "{}").get("hardware") or []
+            return names.get(part["name"], part["name"]), run["glb"], names, hardware
 
-        title, glb, names = await query(prepare)
+        title, glb, names, hardware = await query(prepare)
         from . import document, raster  # trimesh and the page fonts, only when asked
 
         def draw():
-            pages = document.assembly_pages(glb, title, lambda name: names.get(name, name.replace("_", " ").capitalize()))
+            pages = document.assembly_pages(glb, title, lambda name: names.get(name, name.replace("_", " ").capitalize()), hardware=hardware)
             return document.pdf(pages)
 
         try:
@@ -2562,6 +2565,38 @@ def _routes(conn, lock, server, token, pid, lent=None):
         db.changed("workshop", "workshop", None)
         return JSONResponse(_workshop())
 
+    async def hardware_read(request):
+        """The screws, inserts and nuts saved for this computer."""
+        return JSONResponse({"hardware": workshop.saved_hardware()})
+
+    async def hardware_add(request):
+        """Save one piece of hardware, or replace the saved one with the same name."""
+        sent = await body_of(request)
+
+        def work(conn):
+            try:
+                saved = workshop.save_hardware(sent if isinstance(sent, dict) else {})
+            except (ValueError, TypeError) as exc:
+                raise _Refused(400, str(exc)) from None
+            db.changed("workshop", "workshop", None)
+            engine_run.rebuild_fastened(conn)
+            return {"hardware": saved}
+
+        return await acted(work)
+
+    async def hardware_remove(request):
+        """Take one piece of hardware out, by its name."""
+        def work(conn):
+            try:
+                saved = workshop.remove_hardware(request.path_params["name"])
+            except ValueError as exc:
+                raise _Refused(404, str(exc)) from None
+            db.changed("workshop", "workshop", None)
+            engine_run.rebuild_fastened(conn)
+            return {"hardware": saved}
+
+        return await acted(work)
+
     async def project_printer(request):
         """Name the machine this project prints on, or clear it for the workshop's."""
         sent = await body_of(request)
@@ -2907,6 +2942,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/printers", endpoint=answering(printers_add), methods=["POST"]),
         Route("/api/printers/default", endpoint=answering(printers_default), methods=["POST"]),
         Route("/api/printers/{profile}", endpoint=answering(printers_remove), methods=["DELETE"]),
+        Route("/api/hardware", endpoint=answering(hardware_read)),
+        Route("/api/hardware", endpoint=answering(hardware_add), methods=["POST"]),
+        Route("/api/hardware/{name}", endpoint=answering(hardware_remove), methods=["DELETE"]),
         Route("/api/projects/{project_id}/checkout", endpoint=answering(project_checkout), methods=["POST"]),
         Route("/api/projects/{project_id}/parts/{part_name}/source", endpoint=answering(part_source), methods=["POST"]),
         Route("/api/parts/{part_id}/labels", endpoint=answering(part_label), methods=["POST"]),

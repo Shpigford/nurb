@@ -17,6 +17,8 @@ and the screw never notices: the steps sit above the head's seat and every openi
 clears the shaft.
 """
 
+import contextvars
+
 from build123d import Align, Box, Circle, Cone, Cylinder, Pos, RegularPolygon, extrude
 
 # How far the cutter reaches past its own mouth, so a caller seating the mouth flush
@@ -166,3 +168,279 @@ def hole(size, depth, kind="clearance", insert_dia=None):
         )
     hexagon = RegularPolygon((t["nut_flats"] + NUT_SLACK) / 2, 6, major_radius=False, rotation=30)
     return _stepped(hexagon, shaft_dia, pocket_depth, depth, 1.0)
+
+
+# A heat-set insert's length and outside diameter, a common short style per thread.
+# Like INSERT_HOLES, a starting point: the person's own bag outranks it.
+INSERTS = {
+    "M2": dict(length=4.0, od=3.6),
+    "M2.5": dict(length=5.7, od=4.2),
+    "M3": dict(length=5.7, od=4.6),
+    "M4": dict(length=8.1, od=6.2),
+    "M5": dict(length=9.5, od=7.0),
+    "M6": dict(length=12.7, od=8.6),
+    "M8": dict(length=12.7, od=10.6),
+}
+
+# Hex key across flats for a socket head, ISO 4762, so a drawn screw reads as one.
+_SOCKET_KEY = {"M2": 1.5, "M2.5": 2.0, "M3": 2.5, "M4": 3.0, "M5": 4.0, "M6": 5.0, "M8": 6.0}
+
+# The hardware fasten() placed during the build running now: (spec, Location) pairs.
+# builder.build opens it, so a nested part build in an assembly keeps its own.
+HARDWARE = contextvars.ContextVar("nurb_hardware", default=None)
+
+
+def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, insert_length=None):
+    """Cut a hole for a fastener at `at`, and record the hardware that goes in it.
+
+    `at` is where the hole's mouth sits and which way it goes in, like
+    `Pos(x, y, top) * Rot(180, 0, 0)`; a bare point means straight up from below.
+    Returns the placed cutter to subtract. The hardware is drawn in the viewer and
+    counted in the part's hardware list, so the person knows what to buy.
+
+    - "insert": a heat-set insert pocket, the insert's length plus 1mm deep unless
+      `depth` says. It is sized by the insert saved in Settings for that thread, else a
+      common one; pass `insert_dia` (the hole) and `insert_length` to override both.
+    - "clearance", "counterbore", "countersink": the screw's side. `depth` is the
+      hole's reach and `screw` is the screw's length, under the head for a socket head
+      and overall for a flat head, as it is sold.
+    - "nut": a nut pocket and the clearance hole past it, `depth` deep.
+
+    A hole that runs sideways gets a 45 degree roof so it prints without support.
+
+    Place it in the frame of the part being returned. The hardware follows a move of
+    the whole part, in the part or in an assembly, but not one made of a piece before
+    it is joined, and not a mirror(): mirror the part's source instead.
+    """
+    from build123d import Location
+
+    if not isinstance(at, Location):
+        at = Pos(*at)
+    key = str(size).strip().upper()
+    if key not in FASTENERS:
+        raise ValueError(
+            f"fasten() has no size {size!r}. It knows {', '.join(FASTENERS)}, written like \"M3\"."
+        )
+    screws = ("clearance", "counterbore", "countersink")
+    if kind not in KINDS:
+        raise ValueError(f"fasten() has no kind {kind!r}. Pick one of: {', '.join(KINDS)}.")
+    if kind != "insert" and (insert_dia is not None or insert_length is not None):
+        raise ValueError('insert_dia and insert_length only size kind="insert"')
+    if kind in screws and (screw is None or screw <= 0):
+        raise ValueError(
+            f'fasten(kind="{kind}") needs screw=<length in mm>: the screw that goes in, '
+            "measured under the head for a socket head and overall for a flat head"
+        )
+    if kind not in screws and screw is not None:
+        raise ValueError(f'screw= is the screw in a screw hole; kind="{kind}" holds {"an insert" if kind == "insert" else "a nut"}, not a screw')
+    if kind == "insert":
+        from .workshop import saved_insert
+
+        # The insert the person saved for this thread outranks the common size.
+        saved = saved_insert(key) if insert_dia is None and insert_length is None else None
+        stock = saved or {"length": INSERTS[key]["length"], "od": INSERTS[key]["od"], "hole": INSERT_HOLES[key]}
+        length = float(insert_length if insert_length is not None else stock["length"])
+        dia = float(insert_dia if insert_dia is not None else stock["hole"])
+        od = max(stock["od"], dia + 0.4)
+        depth = length + 1.0 if depth is None else depth
+        if depth < length:
+            raise ValueError(f"depth {depth:g} is shorter than the {length:g}mm insert it holds")
+        spec = dict(kind="insert", size=key, length=round(length, 2), od=round(od, 2), depth=float(depth))
+    elif depth is None:
+        raise ValueError(f'fasten(kind="{kind}") needs depth=<mm>, how far the hole reaches from its mouth')
+    elif kind == "nut":
+        spec = dict(kind="nut", size=key)
+    else:
+        spec = dict(kind="screw", size=key, length=float(screw), head="flat" if kind == "countersink" else "socket", seat=kind)
+
+    up = _local_up(at)
+    sideways = abs(up[2]) < 0.3 and kind in ("insert", "clearance")
+    if kind == "insert":
+        cutter = _bore(dia, depth, up) if sideways else hole(key, depth, "insert", insert_dia=dia)
+    elif kind == "clearance" and sideways:
+        cutter = _bore(FASTENERS[key]["clearance"], depth, up)
+    else:
+        cutter = hole(key, depth, kind)
+    placed = HARDWARE.get()
+    if placed is not None:
+        placed.append((spec, at))
+    return at * cutter
+
+
+def _local_up(at):
+    """World +z, the way the print grows, seen in the hole's own frame."""
+    inv = at.inverse()
+    v = (inv * Pos(0, 0, 1)).position - (inv * Pos(0, 0, 0)).position
+    return (v.X, v.Y, v.Z)
+
+
+def _bore(dia, depth, up):
+    """A round hole along +z with a 45 degree roof pointing at `up`: a teardrop."""
+    import math
+
+    from build123d import Polygon
+
+    r = dia / 2
+    a = math.atan2(up[1], up[0])
+    tip = (r * math.sqrt(2) * math.cos(a), r * math.sqrt(2) * math.sin(a))
+    side = [(r * math.cos(a + s), r * math.sin(a + s)) for s in (-math.pi / 4, math.pi / 4)]
+    profile = Circle(r) + Polygon((0, 0), side[0], tip, side[1], align=None)
+    return Pos(0, 0, -LEAD) * extrude(profile, depth + LEAD)
+
+
+def hardware_solid(spec):
+    """The hardware itself as a solid, in the frame of the hole it sits in."""
+    t = FASTENERS[spec["size"]]
+    nominal = float(spec["size"][1:])
+    if spec["kind"] == "insert":
+        length, od = spec["length"], spec["od"]
+        return Cylinder(od / 2, length, align=_SEATED) - Cylinder(nominal * 0.42, length, align=_SEATED)
+    if spec["kind"] == "nut":
+        hexagon = RegularPolygon(t["nut_flats"] / 2, 6, major_radius=False, rotation=30)
+        return extrude(hexagon, t["nut_height"]) - Cylinder(nominal * 0.42, t["nut_height"], align=_SEATED)
+    length = spec["length"]
+    if spec["head"] == "flat":
+        head = t["flat_head_dia"]
+        cone = (head - nominal) / 2
+        body = Cone(head / 2, nominal / 2, cone, align=_SEATED) + Pos(0, 0, cone) * Cylinder(
+            nominal / 2, max(length - cone, 0.1), align=_SEATED
+        )
+        top = 0.0
+    else:
+        h = t["head_height"]
+        # A screw in a plain hole stands on the surface; one in a counterbore sits in it.
+        top = -h if spec.get("seat") == "clearance" else 0.0
+        body = Pos(0, 0, top) * Cylinder(t["head_dia"] / 2, h, align=_SEATED) + Pos(0, 0, top + h) * Cylinder(
+            nominal / 2, length, align=_SEATED
+        )
+    socket = RegularPolygon(_SOCKET_KEY[spec["size"]] / 2, 6, major_radius=False)
+    return body - Pos(0, 0, top - LEAD) * extrude(socket, LEAD + nominal * 0.5)
+
+
+def hardware_name(spec):
+    """What the hardware is called in a list, built from its numbers so names never drift."""
+    size = spec["size"]
+    if spec["kind"] == "insert":
+        return f"{size} × {spec['length']:g} mm heat-set insert"
+    if spec["kind"] == "nut":
+        return f"{size} hex nut"
+    head = "flat-head" if spec["head"] == "flat" else "socket-head"
+    return f"{size} × {spec['length']:g} mm {head} screw"
+
+
+def bill(placed):
+    """Hardware placed in a build, counted: one row per distinct piece, most first."""
+    rows = {}
+    for spec, _ in placed:
+        item = {k: spec[k] for k in ("kind", "size", "length", "od", "head") if k in spec}
+        key = tuple(sorted(item.items()))
+        row = rows.setdefault(key, {**item, "name": hardware_name(item), "count": 0})
+        row["count"] += 1
+    order = {"screw": 0, "insert": 1, "nut": 2}
+    return sorted(rows.values(), key=lambda r: (order[r["kind"]], r["name"]))
+
+
+# Screw lengths a hardware shop stocks, for the length a finding suggests instead.
+STOCK_LENGTHS = (4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 25, 30, 35, 40, 45, 50, 60)
+
+
+def _axis(at):
+    """(point, direction) of a hole's mouth and the way it goes in, in world space."""
+    mouth = (at * Pos(0, 0, 0)).position
+    return mouth, (at * Pos(0, 0, 1)).position - mouth
+
+
+def _tip(spec):
+    """How far along its hole a screw's tip reaches from the mouth."""
+    if spec["head"] == "socket" and spec.get("seat") == "counterbore":
+        return FASTENERS[spec["size"]]["head_height"] + spec["length"]
+    return spec["length"]
+
+
+def screw_findings(placed):
+    """Each screw that threads into an insert: does it reach, and does it stop short of
+    the bottom of the pocket? Read from where fasten() put them, so no geometry is cut."""
+    from .checks import WARN, Finding
+
+    inserts = [(spec, *_axis(at)) for spec, at in placed if spec["kind"] == "insert"]
+    found = []
+    for spec, at in placed:
+        if spec["kind"] != "screw":
+            continue
+        start, way = _axis(at)
+        tip = start + way * _tip(spec)
+        for insert, mouth, into in inserts:
+            if insert["size"] != spec["size"] or way.dot(into) < 0.99:
+                continue
+            reach = (tip - mouth).dot(into)
+            off = (tip - mouth) - into * reach
+            if off.length > 0.3 or reach < -1.0:
+                continue
+            name, length, depth = hardware_name(spec), insert["length"], insert["depth"]
+            if reach > depth - 0.05:
+                fits = [n for n in STOCK_LENGTHS if spec["length"] - (reach - (depth - 0.5)) >= n and reach - (spec["length"] - n) >= length / 2]
+                better = f" An {spec['size']} × {fits[-1]} mm screw fits." if fits else " Make the pocket deeper or the screw shorter."
+                found.append(Finding(
+                    "screw_fit", WARN,
+                    f"{name} reaches {reach:.1f}mm into an insert pocket {depth:g}mm deep: it bottoms out before it clamps.{better}",
+                    value=round(reach - depth, 2), where=tuple(round(v, 2) for v in tip),
+                ))
+            elif reach < length / 2:
+                fits = [n for n in STOCK_LENGTHS if reach + (n - spec["length"]) >= length * 0.8 and reach + (n - spec["length"]) <= depth - 0.5]
+                better = f" An {spec['size']} × {fits[0]} mm screw reaches." if fits else ""
+                found.append(Finding(
+                    "screw_fit", WARN,
+                    f"{name} reaches only {max(reach, 0):.1f}mm into a {length:g}mm insert, too few threads to hold.{better}",
+                    value=round(reach, 2), where=tuple(round(v, 2) for v in tip),
+                ))
+            break
+    return _once(found, "screws")
+
+
+def _once(found, noun):
+    """One finding per distinct message: four screws that all bottom out are one fix."""
+    from dataclasses import replace
+
+    seen = {}
+    for finding in found:
+        seen.setdefault(finding.message, []).append(finding)
+    return [
+        same[0] if len(same) == 1 else replace(same[0], message=f"{same[0].message} {len(same)} {noun} have the same problem.")
+        for same in seen.values()
+    ]
+
+
+def insert_wall(size):
+    """The plastic an insert wants around it, mm: its thread's radius, never under 1.5."""
+    return max(1.5, float(size[1:]) / 2)
+
+
+def insert_findings(shape, placed):
+    """Each insert with less plastic around it than insert_wall(), which bulges or
+    splits as the hot insert is pressed in."""
+    from .checks import WARN, Finding
+
+    found = []
+    for spec, at in placed:
+        if spec["kind"] != "insert":
+            continue
+        r, wall, length = spec["od"] / 2, insert_wall(spec["size"]), spec["length"]
+        # Below a rim chamfer, which only eases the insert in, and outside the roof a
+        # sideways pocket carries, which fasten() cut on purpose.
+        lead = min(1.5, length / 3)
+        inner = r * 2**0.5 if abs(_local_up(at)[2]) < 0.3 else r
+        ring = at * Pos(0, 0, lead) * (
+            Cylinder(inner + wall, length - lead, align=_SEATED) - Cylinder(inner, length - lead, align=_SEATED)
+        )
+        try:
+            missing = (ring - shape).volume / ring.volume
+        except Exception:  # a kernel refusal on one ring must not hide the rest of the checks
+            continue
+        if missing > 0.02:
+            mouth, _ = _axis(at)
+            found.append(Finding(
+                "insert_wall", WARN,
+                f"Less than {wall:g}mm of plastic around the {spec['size']} insert here: it can bulge or split as it is pressed in. Give it a boss at least {2 * (r + wall):.1f}mm across.",
+                value=round(missing, 3), where=tuple(round(v, 2) for v in mouth),
+            ))
+    return _once(found, "inserts")

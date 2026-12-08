@@ -17,7 +17,7 @@
  {
   "name": "get_project",
   "title": "Read a project",
-  "description": "Read a project: its pinned spec, measurements with provenance, meshes attached in chat and kept (a part opens one with load_mesh), the printer, material and nozzle it prints with, and parts with current source and last build summary. A build the app or slice_part has priced carries print: the print time in seconds and in words, the filament in grams, and the settings it was sliced with. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
+  "description": "Read a project: its pinned spec, measurements with provenance, meshes attached in chat and kept (a part opens one with load_mesh), the printer, material and nozzle it prints with, the screws, inserts and nuts the person saved in Settings (kept for the whole computer), and parts with current source and last build summary. A build the app or slice_part has priced carries print: the print time in seconds and in words, the filament in grams, and the settings it was sliced with. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -834,6 +834,66 @@
     "filament": {
      "type": "string",
      "description": "The exact name of a filament preset the person saved in their slicer. An empty string goes back to the slicer's stock preset for the material."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "save_hardware",
+  "title": "Save a screw, insert or nut the person owns",
+  "description": "Save one piece of hardware the person has in their drawer, for every project on this computer: get_project lists what is saved, fasten(kind=\"insert\") sizes its pocket by the saved insert for that thread, and each part's hardware list marks anything not saved. Send the numbers off the bag, never a guess; the name is built from them. Saving one with the same name replaces it. Save it when the person tells you what they have, rather than recording it as a project measurement. The person edits the list in Settings, Hardware.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "kind",
+    "size"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project; the save shows in its conversation."
+    },
+    "kind": {
+     "type": "string",
+     "enum": [
+      "screw",
+      "insert",
+      "nut"
+     ]
+    },
+    "size": {
+     "type": "string",
+     "description": "The thread, like \"M3\"."
+    },
+    "length": {
+     "type": "number",
+     "description": "mm. A screw's as sold: under the head for a socket head, overall for a flat head. An insert's own length. Not for a nut."
+    },
+    "od": {
+     "type": "number",
+     "description": "An insert's outside diameter in mm, the second number on most bags (M4x6x6 is 6 long and 6 across)."
+    },
+    "hole": {
+     "type": "number",
+     "description": "An insert's hole in mm, when the bag gives one; 0.4 under the outside diameter otherwise."
+    },
+    "head": {
+     "type": "string",
+     "enum": [
+      "socket",
+      "flat"
+     ],
+     "description": "A screw's head. socket when not said."
     },
     "note": {
      "type": "string",
