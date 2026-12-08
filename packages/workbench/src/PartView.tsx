@@ -44,6 +44,7 @@ import {
   applyParams,
   buildWithParams,
   deleteLabel,
+  deletePart,
   deleteVariant,
   exportInstructions,
   exportPart,
@@ -986,6 +987,14 @@ export default function PartView({
                     ? (name) =>
                         renamePart(part.id, name)
                           .then((renamed) => onPartRenamed?.(renamed.was, renamed.name))
+                          .catch((e) => setStageError(e instanceof Error ? e.message : String(e)))
+                    : undefined
+                }
+                onDelete={
+                  part
+                    ? () =>
+                        deletePart(part.id)
+                          .then(() => showFolderView({ kind: "overview" }))
                           .catch((e) => setStageError(e instanceof Error ? e.message : String(e)))
                     : undefined
                 }

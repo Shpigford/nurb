@@ -150,6 +150,27 @@ describe("a folder", () => {
     expect(onRename).toHaveBeenCalledWith("Tray")
   })
 
+  it("deletes the part on screen from the header's menu, and says which assembly it leaves", async () => {
+    HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+      this.open = true
+    }
+    const drawer = { ...part("drawer", "/glb/d.glb"), id: "part-drawer", uses: ["handle"] }
+    const handle = { ...part("handle", "/glb/h.glb"), id: "part-handle", assembly: "drawer" }
+    const wall = project("p1", "Wall", [bin, drawer, handle])
+    render(<PartView project={wall} partName="handle" onSelectPart={() => {}} />)
+    fireEvent.click(screen.getByRole("button", { name: "Everything in Wall" }))
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Delete part…" }))
+    const dialog = screen.getByRole("dialog", { name: "Delete Handle?" })
+    expect(dialog).toHaveTextContent("Drawer places this part, so it stops building until it no longer does.")
+  })
+
+  it("offers no Delete where nothing is on screen to delete", async () => {
+    render(<ProjectNav project="Shelf" parts={shelf.parts} view={{ kind: "overview" }} onView={() => {}} onDelete={() => {}} />)
+    fireEvent.click(screen.getByRole("button", { name: "Everything in Shelf" }))
+    await screen.findByRole("menuitemradio", { name: "Overview" })
+    expect(screen.queryByRole("menuitemradio", { name: "Delete part…" })).toBeNull()
+  })
+
   it("names the project in the header, and the name goes back to it", () => {
     const onSelectPart = vi.fn()
     render(<PartView project={shelf} partName="bin" onSelectPart={onSelectPart} />)

@@ -3,6 +3,7 @@ import { HeaderCell, HeaderStack, Icon, Menu, type MenuItem } from "@nurb/ui"
 import type { Part } from "./api"
 import { partTree } from "./AssemblyStrip"
 import { spokenName } from "./cards"
+import DeletePartDialog from "./DeletePartDialog"
 import NameField from "./NameField"
 
 /** What a project's tab shows: the whole project, its print plate, or one of its parts. */
@@ -18,6 +19,7 @@ export default function ProjectNav({
   view,
   onView,
   onRename,
+  onDelete,
   plate,
   onNewPart,
   onSettings,
@@ -32,6 +34,8 @@ export default function ProjectNav({
   onView: (view: FolderView) => void
   /** Renames the part on screen, from the menu's Rename part. */
   onRename?: (name: string) => void
+  /** Deletes the part on screen, once the menu's Delete part has been confirmed. */
+  onDelete?: () => void
   /** What the print plate last came to, once laid out: "3 plates", or that it does not fit. */
   plate?: { text: string; warn: boolean } | null
   onNewPart?: () => void
@@ -43,6 +47,7 @@ export default function ProjectNav({
   showProject?: boolean
 }) {
   const [renaming, setRenaming] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const current = view.kind === "part" ? parts.find((p) => p.name === view.name) : undefined
   const plateNote = plate ? <span className={plate.warn ? "text-warn" : undefined}>{plate.text}</span> : undefined
   const items: MenuItem[] = [
@@ -59,9 +64,15 @@ export default function ProjectNav({
     })),
     ...(onSettings ? [{ label: "Project settings", separated: true, onSelect: onSettings }] : []),
   ]
-  // Clicking the name opens the menu, so renaming the part is one of its choices.
-  // The field opens once the menu has closed, or the menu's going would blur it shut.
-  if (current && onRename) items.unshift({ label: "Rename part…", onSelect: () => setTimeout(() => setRenaming(true)) })
+  // Clicking the name opens the menu, so what can be done to the part on screen is in
+  // it too, above the places to go. The field opens once the menu has closed, or the
+  // menu's going would blur it shut.
+  const actions: MenuItem[] = [
+    ...(current && onRename ? [{ label: "Rename part…", onSelect: () => setTimeout(() => setRenaming(true)) }] : []),
+    ...(current && onDelete ? [{ label: "Delete part…", tone: "danger" as const, onSelect: () => setDeleting(true) }] : []),
+  ]
+  if (actions.length) items[0] = { ...items[0], separated: true }
+  items.unshift(...actions)
   const here = view.kind === "overview"
   return (
     <>
@@ -129,6 +140,17 @@ export default function ProjectNav({
           />
         </HeaderCell>
       )}
+      {deleting && current ? (
+        <DeletePartDialog
+          part={current}
+          parts={parts}
+          onConfirm={() => {
+            setDeleting(false)
+            onDelete?.()
+          }}
+          onCancel={() => setDeleting(false)}
+        />
+      ) : null}
     </>
   )
 }
