@@ -122,4 +122,16 @@ mod tests {
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "nothing staged is left beside it");
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    // Touches the real keyring, so it runs only when asked: cargo test -- --ignored
+    #[test]
+    #[ignore]
+    fn linux_credentials_round_trip_and_delete() {
+        let (service, account) = ("dev.nurb.desktop.test", "round trip");
+        super::write(service, account, b"first").unwrap();
+        super::write(service, account, b"second").unwrap();
+        assert_eq!(super::read(service, account).unwrap().as_deref(), Some(&b"second"[..]));
+        super::delete(service, account).unwrap();
+        assert_eq!(super::read(service, account).unwrap(), None);
+    }
 }
