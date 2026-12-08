@@ -49,6 +49,14 @@ describe("HardwareList", () => {
     expect(totalHardware([[screw, board]])[0].kind).toBe("board")
   })
 
+  it("never marks a wall screw or a strip missing, which Settings cannot save, and says how to hang it", () => {
+    const wall: HardwareItem = { kind: "wall_screw", size: "#8", name: "#8 (4 mm) wall screw", count: 2, note: "Screw them into the wall 67 mm apart and leave the heads 2.5 mm out of the wall" }
+    const strip: HardwareItem = { kind: "strip", size: "medium", name: "Medium adhesive strip (Command size)", count: 2 }
+    render(<HardwareList items={[wall, strip]} saved={[{ ...insert, count: 0 }]} />)
+    expect(screen.getByText(wall.note!)).toBeTruthy()
+    expect(screen.queryByText("Not in your hardware")).toBeNull()
+  })
+
   it("leads to where the saved hardware is kept", async () => {
     const onManage = vi.fn()
     render(<HardwareList items={[screw]} saved={[]} onManage={onManage} />)

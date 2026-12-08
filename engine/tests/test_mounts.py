@@ -1,0 +1,141 @@
+"""Wall mounts: keyholes, wall screw holes, French cleats and adhesive strips, with their rules."""
+
+import pathlib
+
+from build123d import Align, Box, Pos, Rot, Vector
+import pytest
+
+from nurb import builder, french_cleat, keyhole, strip_pad, strip_recess, wall_screw_hole
+from nurb.builder import Hardware
+from nurb.checks import run
+from nurb.holes import HARDWARE, bill
+
+PARTS = pathlib.Path(__file__).parents[1] / "examples" / "wall" / "parts"
+
+
+def plate(thickness=8.0):
+    return Box(80, 80, thickness, align=(Align.CENTER, Align.CENTER, Align.MIN))
+
+
+def recorded(make):
+    """The shape `make` returns, carrying the hardware it recorded, the way a build does."""
+    token = HARDWARE.set([])
+    try:
+        shape = make()
+        shape._nurb_hardware = Hardware(HARDWARE.get())
+    finally:
+        HARDWARE.reset(token)
+    return shape
+
+
+def test_a_keyhole_takes_the_head_in_its_entry_and_holds_it_behind_a_lip():
+    part = plate() - keyhole(Pos(0, 0, 0), "#8")
+    assert not part.is_inside(Vector(0, 0, 1))  # the entry, 9.2 across
+    assert not part.is_inside(Vector(0, 9, 1))  # the slot up to where the screw rests
+    assert part.is_inside(Vector(3.5, 9, 1))  # the lip either side of the slot
+    assert not part.is_inside(Vector(3.5, 9, 3))  # the channel the head slides in, behind the lip
+    assert part.is_inside(Vector(0, 9, 7.5))  # and plastic in front of it
+    assert len(part.solids()) == 1
+
+
+def test_a_keyhole_that_thins_only_at_its_top_end_is_found():
+    # Full thickness over the entry, a step down over the top of the channel.
+    stepped = recorded(lambda: plate() - Pos(0, 12, 6.5) * Box(80, 40, 2, align=(Align.CENTER, Align.MIN, Align.MIN)) - keyhole(Pos(0, 0, 0)))
+    assert [f.rule for f in run(stepped, only=["keyhole"])] == ["keyhole"]
+
+
+def test_a_keyhole_in_too_thin_a_part_is_found_and_a_thick_enough_one_is_not():
+    thin = recorded(lambda: plate(6.0) - keyhole(Pos(0, 0, 0)))
+    (found,) = [f for f in run(thin) if f.rule == "keyhole"]
+    assert "7.2mm" in found.message
+    assert not [f for f in run(recorded(lambda: plate(7.5) - keyhole(Pos(0, 0, 0)))) if f.rule == "keyhole"]
+
+
+def test_keyholes_list_their_screws_and_say_how_far_apart():
+    token = HARDWARE.set([])
+    try:
+        plate() - keyhole(Pos(-25, 0, 0), "4mm") - keyhole(Pos(25, 0, 0), "#8")
+        (row,) = bill(HARDWARE.get())
+    finally:
+        HARDWARE.reset(token)
+    assert row["name"] == "#8 (4 mm) wall screw" and row["count"] == 2
+    assert row["note"] == "Screw them into the wall 50 mm apart and leave the heads 2.5 mm out of the wall"
+
+
+def test_a_wall_screw_hole_is_countersunk_flush_and_runs_through():
+    tab = Box(20, 20, 5, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    tab -= wall_screw_hole(Pos(0, 0, 5) * Rot(180, 0, 0), "#8", depth=5)
+    assert not tab.is_inside(Vector(4.0, 0, 4.9))  # the cone's mouth, 8.6 across
+    assert tab.is_inside(Vector(4.2, 0, 1))
+    assert not tab.is_inside(Vector(0, 0, 0.5))
+
+
+def test_the_two_halves_of_a_cleat_wedge_together_on_their_bevels():
+    wall, hung = french_cleat(120, "wall"), french_cleat(120, "part")
+    # The part side dropped onto the wall side meets it face to face and goes no further.
+    assert (Pos(0, 0, 16) * hung & wall).volume == pytest.approx(0, abs=1e-6)
+    assert (Pos(0, 0, 15.5) * hung & wall).volume > 100
+    # The wall side's high edge is away from the wall; the part side's low edge is at it.
+    assert wall.is_inside(Vector(0, 7.5, 23)) and not wall.is_inside(Vector(0, 0.5, 23))
+    assert hung.is_inside(Vector(0, 0.5, 1)) and not hung.is_inside(Vector(0, 7.5, 1))
+
+
+def test_the_wall_side_of_a_cleat_records_its_screws():
+    token = HARDWARE.set([])
+    try:
+        french_cleat(120, "wall", screws=3)
+        french_cleat(120, "part")
+        (row,) = bill(HARDWARE.get())
+    finally:
+        HARDWARE.reset(token)
+    assert (row["kind"], row["count"], row.get("note")) == ("wall_screw", 3, None)
+
+
+def test_a_strip_recess_is_shallow_and_leaves_the_tab_free():
+    part = plate() - strip_recess(Pos(0, -40, 0), "medium")
+    assert not part.is_inside(Vector(0, -15, 0.3)) and part.is_inside(Vector(0, -15, 0.7))
+    assert part.is_inside(Vector(0, 17, 0.3))  # 56mm of sticky strip, the tab below the edge
+    with pytest.raises(ValueError, match="never touches the wall"):
+        strip_recess(Pos(0, 0, 0), depth=2.0)
+
+
+def test_a_strip_whose_tab_is_under_the_part_is_found_and_one_at_the_edge_is_not():
+    edge = recorded(lambda: plate() - strip_recess(Pos(0, -40, 0)) + strip_pad(Pos(25, -40, 0), "small"))
+    assert not [f for f in run(edge) if f.rule == "strip_tab"]
+    inside = recorded(lambda: plate() - strip_recess(Pos(0, -20, 0)))
+    assert [f.rule for f in run(inside, only=["strip_tab"])] == ["strip_tab"]
+
+
+def test_strips_are_named_by_size_or_as_measured():
+    token = HARDWARE.set([])
+    try:
+        strip_pad(Pos(0, 0, 0), "large")
+        strip_recess(Pos(0, 0, 0), "18 x 60")
+        rows = bill(HARDWARE.get())
+    finally:
+        HARDWARE.reset(token)
+    assert [r["name"] for r in rows] == ["60 × 18 mm adhesive strip", "Large adhesive strip (Command size)"]
+
+
+def test_sizes_are_refused_with_what_to_write():
+    with pytest.raises(ValueError, match='"#8"'):
+        keyhole((0, 0, 0), "M4")
+    with pytest.raises(ValueError, match='"medium"'):
+        strip_pad((0, 0, 0), "huge")
+    with pytest.raises(ValueError, match='"part" or "wall"'):
+        french_cleat(100, "floor")
+    with pytest.raises(ValueError, match="room for 3 screws"):
+        french_cleat(100, "wall", screws=3)
+
+
+@pytest.mark.parametrize("mount", ["Keyholes", "Adhesive strips", "French cleat"])
+def test_the_wall_plate_prints_clean_on_every_mount(mount):
+    shape, _, _ = builder.build(PARTS / "wall_plate.py", overrides={"mount": mount})
+    assert shape.bounding_box().min.Z == pytest.approx(0, abs=1e-6)
+    assert [str(f) for f in run(shape)] == []
+
+
+def test_the_wall_cleat_prints_clean_and_lists_its_screws():
+    shape, _, _ = builder.build(PARTS / "wall_cleat.py")
+    assert [str(f) for f in run(shape)] == []
+    assert [r["name"] for r in bill(builder.placed_hardware(shape))] == ["#8 (4 mm) wall screw"]
