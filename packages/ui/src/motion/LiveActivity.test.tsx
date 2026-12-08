@@ -25,6 +25,13 @@ describe("LiveActivity", () => {
     expect(gone).toBe(1)
   })
 
+  it("shows a failure's whole message and reads it out", () => {
+    const message = "the label '1 x Chore board name strip' is wider than its picture; shorten it"
+    render(<LiveActivity activity={{ ...working, title: "Drawing assembly instructions", detail: message, tone: "fail" }} />)
+    expect(screen.getByText(message).className).not.toContain("truncate")
+    expect(screen.getByRole("status").textContent).toBe(`Drawing assembly instructions failed. ${message}`)
+  })
+
   it("is gone, not hidden, on a null activity", () => {
     render(<LiveActivity activity={null} />)
     expect(screen.queryByText("Building shelf")).toBeNull()
