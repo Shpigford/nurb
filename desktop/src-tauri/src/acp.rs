@@ -96,6 +96,26 @@ pub(crate) const PROJECT_CHAT: &str = "//project";
 /// the turn are the only sign of life the person gets before the first build.
 pub(crate) const FIRST_WORD: &str = " When the part has no design yet, planning it takes minutes and the user sees nothing until you write, so before you plan, send one short sentence saying what you are about to make.";
 
+/// How every hosted agent is spawned for a session: the provisioned PATH,
+/// Gemini's key, and your own model's isolated home and key.
+fn agent_config(launcher: &crate::env::Launcher, kind: AgentKind, program: String, args: Vec<String>) -> AcpAgentConfig {
+    let mut config = AcpAgentConfig::new(program).args(args);
+    if let Some(path) = launcher.adapter_path() {
+        config = config.env("PATH", path);
+    }
+    if kind == AgentKind::Gemini {
+        if let Ok(key) = crate::agents::gemini_api_key() {
+            config = config.env("GEMINI_API_KEY", key);
+        }
+    }
+    if kind == AgentKind::Own {
+        for (name, value) in crate::own_model::env(launcher) {
+            config = config.env(name, value);
+        }
+    }
+    config
+}
+
 /// The project id an agent working directory belongs to; the app hands agents
 /// <appdata>/projects/<id> as their cwd, so the last segment is the id.
 pub(crate) fn project_key(project: &Path) -> String {
@@ -247,15 +267,7 @@ async fn probe_tools(
     std::fs::create_dir_all(&cwd).ok()?;
     let (program, args) = launcher.adapter(kind);
     let (program, args) = sandbox::wrap(program, args, &cwd, &launcher.engine_root());
-    let mut config = AcpAgentConfig::new(program).args(args);
-    if let Some(path) = launcher.adapter_path() {
-        config = config.env("PATH", path);
-    }
-    if kind == AgentKind::Gemini {
-        if let Ok(key) = crate::agents::gemini_api_key() {
-            config = config.env("GEMINI_API_KEY", key);
-        }
-    }
+    let config = agent_config(&launcher, kind, program, args);
     let (stdin, stdout, stderr, child) = AcpAgent::new(config).spawn_process().ok()?;
     let pgid = child.id() as i32;
     drain_stderr(kind, stderr);
@@ -544,15 +556,7 @@ async fn agent_sessions(
 > {
     let (program, args) = launcher.adapter(kind);
     let (program, args) = sandbox::wrap(program, args, &project, &launcher.engine_root());
-    let mut config = AcpAgentConfig::new(program).args(args);
-    if let Some(path) = launcher.adapter_path() {
-        config = config.env("PATH", path);
-    }
-    if kind == AgentKind::Gemini {
-        if let Ok(key) = crate::agents::gemini_api_key() {
-            config = config.env("GEMINI_API_KEY", key);
-        }
-    }
+    let config = agent_config(&launcher, kind, program, args);
     let agent = AcpAgent::new(config);
     let (stdin, stdout, stderr, child) = agent
         .spawn_process()
@@ -1935,15 +1939,7 @@ async fn run_chat(
     };
     let (program, args) = launcher.adapter(kind);
     let (program, args) = sandbox::wrap(program, args, &cwd, &launcher.engine_root());
-    let mut config = AcpAgentConfig::new(program).args(args);
-    if let Some(path) = launcher.adapter_path() {
-        config = config.env("PATH", path);
-    }
-    if kind == AgentKind::Gemini {
-        if let Ok(key) = crate::agents::gemini_api_key() {
-            config = config.env("GEMINI_API_KEY", key);
-        }
-    }
+    let config = agent_config(&launcher, kind, program, args);
     let agent = AcpAgent::new(config);
     let (stdin, stdout, stderr, child) = match agent.spawn_process() {
         Ok(spawned) => spawned,

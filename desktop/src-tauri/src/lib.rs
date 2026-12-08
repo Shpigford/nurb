@@ -11,6 +11,7 @@ mod engine_shutdown;
 #[cfg(windows)]
 mod images;
 mod naming;
+mod own_model;
 mod phone;
 mod prefs;
 mod process;
@@ -536,6 +537,9 @@ pub fn run() {
             agents::agent_statuses,
             agents::agent_login,
             agents::agent_logout,
+            own_model::own_model_setup,
+            own_model::own_model_server_models,
+            own_model::own_model_save,
             provision::provision_status,
             provision::parts_import_ok,
             provision::provision,

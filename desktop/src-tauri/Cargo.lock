@@ -3046,6 +3046,7 @@ dependencies = [
  "objc2",
  "objc2-foundation",
  "qrcode",
+ "reqwest",
  "rustls",
  "security-framework",
  "sentry",

@@ -34,6 +34,8 @@ tokio = { version = "1", features = ["rt", "process", "io-util", "sync", "macros
 async-process = "2"
 futures-lite = "2"
 sha2 = "0.10"
+# Already built for the updater; the own-model setup asks local model servers and OpenRouter what they run.
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
 tauri-plugin-clipboard-manager = "2"
 # The page saves exports through the dialog and fs plugins.
 tauri-plugin-fs = "2"
