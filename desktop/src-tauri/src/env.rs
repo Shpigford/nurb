@@ -326,21 +326,18 @@ fn fallback_path() -> String {
 
 /// The bundled uv sidecar: Tauri strips the target-triple suffix and places
 /// it next to the app executable (Contents/MacOS in a bundle, target/debug
-/// during dev; tests run one level down in deps/).
+/// during dev).
 pub fn uv_sidecar() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| format!("no current exe: {e}"))?;
-    let dir = exe.parent().ok_or("current exe has no parent")?;
-    let dir = if dir.ends_with("deps") {
-        dir.parent().unwrap()
-    } else {
-        dir
-    };
-    let uv = dir.join(if cfg!(windows) { "uv.exe" } else { "uv" });
-    if uv.is_file() {
-        Ok(uv)
-    } else {
-        Err(format!("bundled uv missing at {}", uv.display()))
-    }
+    let name = if cfg!(windows) { "uv.exe" } else { "uv" };
+    // Next to the app. A test runs from target/debug/deps, or, since Cargo 1.100,
+    // target/debug/build/nurb/<hash>/out, a few folders below the copy.
+    exe.ancestors()
+        .skip(1)
+        .take(if cfg!(test) { 5 } else { 1 })
+        .map(|dir| dir.join(name))
+        .find(|uv| uv.is_file())
+        .ok_or_else(|| format!("bundled uv missing beside {}", exe.display()))
 }
 
 #[cfg(all(test, unix))]
