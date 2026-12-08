@@ -86,7 +86,7 @@ const FIRST_BUILD_KEY = "nurb-first-build"
 const CONVERSATION_HIDDEN_KEY = "nurb.conversation-hidden"
 const LABELS_HIDDEN_KEY = "nurb.labels-hidden"
 
-/** How many screws, inserts and nuts a list adds up to. */
+/** How many screws, inserts, nuts and magnets a list adds up to. */
 const hardwareCount = (items: { count: number }[]) => items.reduce((n, item) => n + item.count, 0)
 
 /** The scanned objects a build showed beside the part, by name, in words. */

@@ -12625,10 +12625,10 @@ function Av({
 function H2({ children: e, className: t }) {
   return /* @__PURE__ */ u(Av, { className: V("items-center justify-center", t), children: e });
 }
-const Cv = { insert: "#B5893B", screw: "#5A5E66", nut: "#5A5E66" };
+const Cv = { insert: "#B5893B", screw: "#5A5E66", nut: "#5A5E66", magnet: "#5A5E66" };
 function Pv(e, t) {
   return t.some(
-    (n) => n.kind === e.kind && n.size === e.size && (e.kind === "nut" || n.length === e.length) && (e.kind !== "screw" || n.head === e.head)
+    (n) => n.kind === e.kind && n.size === e.size && (e.kind === "nut" || e.kind === "magnet" || n.length === e.length) && (e.kind !== "screw" || n.head === e.head)
   );
 }
 function G2({ items: e, saved: t, onManage: n }) {
@@ -12639,6 +12639,7 @@ function G2({ items: e, saved: t, onManage: n }) {
         /* @__PURE__ */ u("span", { className: "flex w-4 shrink-0 pt-[5px]", "aria-hidden": !0, children: /* @__PURE__ */ u("span", { className: "size-2 rounded-full", style: { backgroundColor: Cv[i.kind] } }) }),
         /* @__PURE__ */ y("span", { className: "flex min-w-0 flex-1 flex-col gap-0.5", children: [
           /* @__PURE__ */ u("span", { className: "text-[13px] leading-[18px] text-ink-soft", children: i.name }),
+          i.note ? /* @__PURE__ */ u("span", { className: "text-[12px] leading-4 text-muted", children: i.note }) : null,
           r ? /* @__PURE__ */ u("span", { className: "mono-caption text-warn", children: "Not in your hardware" }) : null
         ] }),
         /* @__PURE__ */ y("span", { className: "w-8 shrink-0 text-right font-mono text-[11px] leading-[18px] text-ink", children: [
@@ -12663,9 +12664,9 @@ function q2(e) {
   for (const i of e)
     for (const r of i ?? []) {
       const o = t.get(r.name);
-      t.set(r.name, o ? { ...o, count: o.count + r.count } : { ...r });
+      t.set(r.name, o ? { ...o, count: o.count + r.count } : { ...r, note: void 0 });
     }
-  const n = { screw: 0, insert: 1, nut: 2 };
+  const n = { screw: 0, insert: 1, nut: 2, magnet: 3 };
   return [...t.values()].sort((i, r) => n[i.kind] - n[r.kind] || i.name.localeCompare(r.name));
 }
 function K2({ start: e, cells: t, end: n, children: i, dragRegion: r }) {

@@ -178,7 +178,7 @@ export interface Project {
   printer: Printer | null
   /** Every profile the project could name, whether or not it has named one. */
   printers: string[]
-  /** The screws and inserts the person saved in Settings, kept for the whole computer. */
+  /** The hardware the person saved in Settings, kept for the whole computer. */
   hardware?: HardwareItem[]
   spec: Spec | null
   measurements: ProjectMeasurement[]
@@ -511,7 +511,7 @@ export async function removePrinter(profile: string): Promise<Workshop> {
   return (await res.json()) as Workshop
 }
 
-/** The screws, inserts and nuts saved for this computer, each named by the engine. */
+/** The screws, inserts, nuts and magnets saved for this computer, each named by the engine. */
 export function fetchHardware(): Promise<{ hardware: HardwareItem[] }> {
   return get("/api/hardware")
 }

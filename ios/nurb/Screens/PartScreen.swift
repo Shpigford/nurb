@@ -590,9 +590,14 @@ private struct Checks: View {
                     Text("Hardware").font(Theme.text(14, .footnote).weight(.semibold)).foregroundStyle(Theme.muted).padding(.bottom, 4)
                     ForEach(hardware, id: \.self) { item in
                         row(line: true) {
-                            HStack(spacing: 12) {
-                                Circle().fill(Color(UIColor(hex: item.kind == "insert" ? 0x9a6f22 : 0x3f444c))).frame(width: 8, height: 8)
-                                Text(item.name).font(Theme.text(16, .callout)).foregroundStyle(Theme.ink)
+                            HStack(alignment: .top, spacing: 12) {
+                                Circle().fill(Color(UIColor(hex: item.kind == "insert" ? 0x9a6f22 : 0x3f444c))).frame(width: 8, height: 8).padding(.top, 7)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.name).font(Theme.text(16, .callout)).foregroundStyle(Theme.ink)
+                                    if let note = item.note {
+                                        Text(note).font(Theme.text(14, .footnote)).foregroundStyle(Theme.muted)
+                                    }
+                                }
                                 Spacer()
                                 Text("× \(item.count)").font(Theme.text(16, .callout)).monospacedDigit().foregroundStyle(Theme.inkSoft)
                             }

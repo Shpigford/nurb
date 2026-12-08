@@ -290,6 +290,10 @@ def _bore(dia, depth, up):
 
 def hardware_solid(spec):
     """The hardware itself as a solid, in the frame of the hole it sits in."""
+    if spec["kind"] == "magnet":
+        from .magnets import magnet_solid
+
+        return magnet_solid(spec)
     t = FASTENERS[spec["size"]]
     nominal = float(spec["size"][1:])
     if spec["kind"] == "insert":
@@ -320,6 +324,10 @@ def hardware_solid(spec):
 def hardware_name(spec):
     """What the hardware is called in a list, built from its numbers so names never drift."""
     size = spec["size"]
+    if spec["kind"] == "magnet":
+        from .magnets import magnet_name
+
+        return magnet_name(size)
     if spec["kind"] == "insert":
         return f"{size} × {spec['length']:g} mm heat-set insert"
     if spec["kind"] == "nut":
@@ -328,15 +336,25 @@ def hardware_name(spec):
     return f"{size} × {spec['length']:g} mm {head} screw"
 
 
-def bill(placed):
-    """Hardware placed in a build, counted: one row per distinct piece, most first."""
-    rows = {}
-    for spec, _ in placed:
+def bill(placed, bed=None):
+    """Hardware placed in a build, counted: one row per distinct piece, most first.
+
+    `bed` is the height the part stands on when it prints as built, or a function of
+    (spec, at) giving it per magnet. Given one, a row for magnets embedded mid-print
+    carries a `note` with the heights to pause at."""
+    from .magnets import pause_height, pause_note
+
+    rows, pauses = {}, {}
+    for spec, at in placed:
         item = {k: spec[k] for k in ("kind", "size", "length", "od", "head") if k in spec}
         key = tuple(sorted(item.items()))
         row = rows.setdefault(key, {**item, "name": hardware_name(item), "count": 0})
         row["count"] += 1
-    order = {"screw": 0, "insert": 1, "nut": 2}
+        if bed is not None and spec.get("method") == "embed":
+            pauses.setdefault(key, []).append(pause_height(spec, at, bed(spec, at) if callable(bed) else bed))
+    for key, heights in pauses.items():
+        rows[key]["note"] = pause_note(heights, rows[key]["count"])
+    order = {"screw": 0, "insert": 1, "nut": 2, "magnet": 3}
     return sorted(rows.values(), key=lambda r: (order[r["kind"]], r["name"]))
 
 

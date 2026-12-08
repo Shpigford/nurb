@@ -178,7 +178,16 @@ def _build_in_process(
             stats["pieces"] = len(split)
         from .holes import bill
 
-        hardware = bill(builder.placed_hardware(shape))
+        # An assembly's pieces print on their own, so only a part's own build knows its bed.
+        placed = builder.placed_hardware(shape)
+        bed = None if not placed or getattr(shape, "_nurb_scene", None) is not None else shape.bounding_box().min.Z
+        if bed is not None and split:
+            from .magnets import embedded_in
+
+            # A piece cut for the bed prints from its own bottom, not the whole part's.
+            whole = bed
+            bed = lambda spec, at: next((p.bounding_box().min.Z for p in split if embedded_in(p, spec, at)), whole)  # noqa: E731
+        hardware = bill(placed, bed)
         if hardware:
             stats["hardware"] = hardware
         if polished:

@@ -440,7 +440,7 @@ export default function Settings({
                 <section className="flex flex-col gap-3.5 px-7 py-5.5">
                   <SectionHead
                     title="Hardware"
-                    note="The screws, inserts and nuts you own. New insert pockets use your inserts' sizes, and a part's list marks anything you don't have."
+                    note="The screws, inserts, nuts and magnets you own. New insert pockets use your inserts' sizes, and a part's list marks anything you don't have."
                   />
                   <HardwareSetting onCount={setHardwareCount} />
                 </section>

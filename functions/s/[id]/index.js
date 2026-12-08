@@ -76,6 +76,7 @@ h1 { font: 600 34px/38px var(--sans); letter-spacing: -.032em; text-wrap: balanc
 .can i { width: 28px; height: 28px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: #ffede8; }
 .can li b { display: block; font-weight: 600; font-size: 15px; line-height: 20px; }
 .can li span { display: block; font-size: 14px; line-height: 20px; color: var(--muted); }
+.need li { flex-direction: column; gap: 2px; }
 .need li div { display: flex; justify-content: space-between; gap: 14px; width: 100%; }
 .actions { margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding: 20px 24px 24px; border-top: 1px solid var(--line-soft); }
 .actions .btn.accent { height: 48px; font-size: 12px; line-height: 16px; }
@@ -182,7 +183,7 @@ function page(id, meta, sharedAt, origin) {
     </div>` : ""}
     ${hardware.length ? `<div class="can need">
       <span class="cap">YOU ALSO NEED</span>
-      <ul>${hardware.map((h) => `<li><div><b>${esc(h.name)}</b><span>× ${Number(h.count) || 1}</span></div></li>`).join("")}</ul>
+      <ul>${hardware.map((h) => `<li><div><b>${esc(h.name)}</b><span>× ${Number(h.count) || 1}</span></div>${typeof h.note === "string" ? `<span>${esc(h.note)}</span>` : ""}</li>`).join("")}</ul>
     </div>` : ""}
     <div class="can">
       <span class="cap">IN NURB YOU CAN</span>

@@ -8,6 +8,7 @@ afterEach(cleanup)
 
 const screw: HardwareItem = { kind: "screw", size: "M3", length: 10, head: "flat", name: "M3 × 10 mm flat-head screw", count: 4 }
 const insert: HardwareItem = { kind: "insert", size: "M3", length: 4, od: 5, name: "M3 × 4 mm heat-set insert", count: 5 }
+const magnet: HardwareItem = { kind: "magnet", size: "6x3", name: "6 × 3 mm round magnet", count: 2, note: "Pause the print at 9.4 mm and drop them in" }
 
 describe("HardwareList", () => {
   it("marks nothing until the person has said what they own", () => {
@@ -19,6 +20,12 @@ describe("HardwareList", () => {
     render(<HardwareList items={[screw, insert]} saved={[{ ...insert, count: 0 }]} />)
     expect(screen.getAllByText("Not in your hardware")).toHaveLength(1)
     expect(screen.getByText("M3 × 10 mm flat-head screw").parentElement?.textContent).toContain("Not in your hardware")
+  })
+
+  it("says where to pause for an embedded magnet, and knows a saved one by its size", () => {
+    render(<HardwareList items={[magnet]} saved={[{ kind: "magnet", size: "6x3", name: magnet.name, count: 0 }]} />)
+    expect(screen.getByText(magnet.note!)).toBeTruthy()
+    expect(screen.queryByText("Not in your hardware")).toBeNull()
   })
 
   it("leads to where the saved hardware is kept", async () => {
@@ -35,5 +42,9 @@ describe("totalHardware", () => {
       [screw.name, 4],
       [insert.name, 10],
     ])
+  })
+
+  it("drops a pause height, which belongs to one part's print", () => {
+    expect(totalHardware([[magnet], [magnet]])).toEqual([{ ...magnet, count: 4, note: undefined }])
   })
 })

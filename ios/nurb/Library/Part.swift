@@ -92,11 +92,13 @@ struct Finding: Codable, Hashable, Sendable {
     let message: String
 }
 
-/// A screw, insert or nut the part needs, named and counted by the engine.
+/// A screw, insert, nut or magnet the part needs, named and counted by the engine.
 struct HardwareRow: Codable, Hashable, Sendable {
     let kind: String
     let name: String
     let count: Int
+    /// What to do while printing, like where to pause for an embedded magnet.
+    let note: String?
 }
 
 struct PartDetail: Codable, Sendable {

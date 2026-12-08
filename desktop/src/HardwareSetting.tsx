@@ -36,6 +36,10 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
   const [od, setOd] = useState("");
   const [hole, setHole] = useState("");
   const [head, setHead] = useState<"socket" | "flat">("socket");
+  const [shape, setShape] = useState<"round" | "block">("round");
+  const [across, setAcross] = useState("");
+  const [wide, setWide] = useState("");
+  const [thick, setThick] = useState("");
 
   const take = (list: HardwareItem[]) => {
     setItems(list);
@@ -66,13 +70,16 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
     }
   };
 
+  // A magnet is named by its size as sold: 6x3 round, 10x5x2 block.
+  const magnetSize = (shape === "round" ? [across, thick] : [across, wide, thick]).map((n) => n.trim() || "?").join("x");
+
   const add = () =>
     act(
       () =>
         saveHardware({
           kind,
-          size,
-          ...(kind !== "nut" ? { length: Number(length) || undefined } : {}),
+          size: kind === "magnet" ? magnetSize : size,
+          ...(kind === "screw" || kind === "insert" ? { length: Number(length) || undefined } : {}),
           ...(kind === "insert" ? { od: Number(od) || undefined, hole: Number(hole) || undefined } : {}),
           ...(kind === "screw" ? { head } : {}),
         }),
@@ -81,12 +88,17 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
         setLength("");
         setOd("");
         setHole("");
+        setAcross("");
+        setWide("");
+        setThick("");
       },
     );
 
   const odNumber = Number(od);
   const preview =
-    kind === "nut"
+    kind === "magnet"
+      ? `${magnetSize.split("x").join(" × ")} mm ${shape} magnet`
+      : kind === "nut"
       ? `${size} hex nut`
       : kind === "screw"
         ? `${size} × ${length || "?"} mm ${head === "flat" ? "flat-head" : "socket-head"} screw`
@@ -118,7 +130,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
         ))}
         {items && items.length === 0 ? (
           <p className="text-[13.5px] leading-[18px] text-muted">
-            Nothing saved yet. Add the inserts you own and parts can be designed around them.
+            Nothing saved yet. Add the inserts and magnets you own and parts can be designed around them.
           </p>
         ) : null}
       </div>
@@ -136,19 +148,42 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
               { value: "insert", label: "Insert" },
               { value: "screw", label: "Screw" },
               { value: "nut", label: "Nut" },
+              { value: "magnet", label: "Magnet" },
             ]}
             value={kind}
             onValueChange={(next) => setKind(next as Kind)}
           />
           <div className="flex flex-wrap items-end gap-2">
-            <Field label="Thread" width="w-20">
-              <select className={field} value={size} onChange={(e) => setSize(e.target.value)}>
-                {SIZES.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </Field>
-            {kind !== "nut" ? (
+            {kind === "magnet" ? (
+              <>
+                <Field label="Shape" width="w-24">
+                  <select className={field} value={shape} onChange={(e) => setShape(e.target.value as "round" | "block")}>
+                    <option value="round">Round</option>
+                    <option value="block">Block</option>
+                  </select>
+                </Field>
+                <Field label={shape === "round" ? "Across mm" : "Length mm"}>
+                  <input className={field} inputMode="decimal" value={across} onChange={(e) => setAcross(e.target.value)} />
+                </Field>
+                {shape === "block" ? (
+                  <Field label="Width mm">
+                    <input className={field} inputMode="decimal" value={wide} onChange={(e) => setWide(e.target.value)} />
+                  </Field>
+                ) : null}
+                <Field label="Thick mm">
+                  <input className={field} inputMode="decimal" value={thick} onChange={(e) => setThick(e.target.value)} />
+                </Field>
+              </>
+            ) : (
+              <Field label="Thread" width="w-20">
+                <select className={field} value={size} onChange={(e) => setSize(e.target.value)}>
+                  {SIZES.map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {kind === "screw" || kind === "insert" ? (
               <Field label="Length mm">
                 <input className={field} inputMode="decimal" value={length} onChange={(e) => setLength(e.target.value)} />
               </Field>
@@ -196,6 +231,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
           <p className="text-[13px] leading-[18px] text-muted">
             Saves as {preview}.
             {kind === "insert" ? " Most bags list thread, length and width. Leave the hole empty and nurb uses 0.4 mm under the width." : ""}
+            {kind === "magnet" ? " The bag lists it like 6x3 for round or 10x5x2 for a block." : ""}
           </p>
         </form>
       ) : (
