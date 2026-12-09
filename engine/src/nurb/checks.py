@@ -2009,6 +2009,10 @@ def _probes(face, grid=2):
     out = []
     for spot in spots:
         try:
+            # The centre of a ring, or a grid point inside its hole, is not on the face:
+            # a probe from there measures whatever lies across the hole.
+            if not face.is_inside(spot):
+                continue
             out.append((spot, face.normal_at(spot)))
         except Exception:
             continue
