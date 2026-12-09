@@ -827,3 +827,136 @@ def test_a_linux_prusaslicer_on_path_is_found_with_its_shared_profiles(tmp_path,
     assert slicing.prusaslicer() == exe
     (name, printer), _, _ = slicing.prusa_presets(exe, "Original Prusa MK4S 0.4 nozzle")
     assert name == "Original Prusa MK4S 0.4 nozzle" and printer["printer_model"] == "MK4S"
+
+
+# --- OrcaSlicer 2.5's packed profiles -------------------------------------------
+
+
+def _pack(path, vendor_name, presets, version=2):
+    """A `<vendor>.opc` in OrcaSlicer's own layout (PresetCacheFormat.cpp), from
+    {kind: [(name, {key: (type, value)}, inherits, includes)]}."""
+    import struct
+    import zlib
+
+    def s(text):
+        raw = text.encode()
+        return struct.pack("<Q", len(raw)) + raw
+
+    def ss(items):
+        return struct.pack("<Q", len(items)) + b"".join(s(i) for i in items)
+
+    keys, types = [], []
+    for entries in presets.values():
+        for _, config, _, _ in entries:
+            for key, (kind, _) in config.items():
+                if key not in keys:
+                    keys.append(key)
+                    types.append(kind)
+    enums = ["", "gyroid"]
+    body = struct.pack("<I", version) + s(vendor_name) + s("2.8.0.16")
+    body += ss(keys) + struct.pack(f"<Q{len(types)}H", len(types), *types) + ss(enums)
+    model = s("A1M") + s("Bambu Lab A1 mini") + s("") + b"\x00" + s("") + ss(["0.4"]) + ss([]) + ss([]) + s("") * 9
+    body += struct.pack("<Q", 1) + s(vendor_name) + s(vendor_name) * 2 + s("2.8.0") + s("") * 2
+    body += struct.pack("<Q", 1) + model + ss([]) + ss([])
+    for kind in ("process", "filament", "machine"):
+        entries = presets.get(kind, [])
+        body += struct.pack("<I", len(entries))
+        for name, config, inherits, includes in entries:
+            body += s(name) + s(f"{kind}/{name}.json") + struct.pack("<I", len(config))
+            for key, (type_, value) in config.items():
+                body += struct.pack("<H", keys.index(key))
+                if type_ == 3:  # string
+                    body += s(value)
+                elif type_ == 1:  # float
+                    body += struct.pack("<d", value)
+                elif type_ == 1 + 0x4000:  # floats
+                    body += struct.pack(f"<Q{len(value)}d", len(value), *value)
+                elif type_ == 3 + 0x4000:  # strings
+                    body += ss(value)
+                elif type_ == 6 + 0x4000:  # points
+                    body += struct.pack("<Q", len(value)) + b"".join(struct.pack("<dd", *xy) for xy in value)
+                elif type_ == 9:  # enum, by its name's index
+                    body += struct.pack("<IH", 1, enums.index(value))
+            instantiation = "false" if "template" in name or name.startswith("fdm") else "true"
+            body += s(inherits) + ss(includes) + s("") + s(instantiation) + s("") + s("") + ss([])
+    body += struct.pack("<Q", 0)
+    header = b"ZCRO" + struct.pack("<IQI", version, len(body), zlib.crc32(body))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(header + body)
+
+
+A1M = "Bambu Lab A1 mini 0.4 nozzle"
+PACK = {
+    "machine": [
+        ("fdm_common", {"printable_height": (1, 250.0), "machine_start_gcode": (3, "G28")}, "", []),
+        (f"{A1M} template machine_start_gcode", {"machine_start_gcode": (3, "G28 ; A1 mini")}, "", []),
+        (
+            A1M,
+            {"printable_area": (6 + 0x4000, [(0, 0), (180, 0), (180, 180), (0, 180)]), "printable_height": (1, 180.0)},
+            "fdm_common",
+            [f"{A1M} template machine_start_gcode"],
+        ),
+    ],
+    "process": [
+        (
+            "0.20mm Standard @BBL A1M",
+            {"compatible_printers": (3 + 0x4000, [A1M]), "layer_height": (1, 0.2), "sparse_infill_pattern": (9, "gyroid")},
+            "",
+            [],
+        ),
+    ],
+    "filament": [
+        ("Bambu PLA Basic @BBL A1M", {"compatible_printers": (3 + 0x4000, [A1M]), "nozzle_temperature": (1 + 0x4000, [220.0])}, "", []),
+    ],
+}
+
+
+def test_orcaslicer_25_packed_profiles_are_read_as_the_json_they_replaced(tmp_path, monkeypatch):
+    # Issue #597: OrcaSlicer 2.5 keeps each vendor as one .opc, in the app and in the
+    # cache it writes after first launch alike, and the machine was "out of 0".
+    home(monkeypatch, tmp_path / "home")
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "nurb"))
+    system = pathlib.Path(os.environ["XDG_CONFIG_HOME"]) / "OrcaSlicer" / "system"
+    _pack(system / "BBL.opc", "BBL", PACK)
+    exe = tmp_path / "squashfs-root" / "OrcaSlicer"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("#!/bin/sh\n")
+    exe.chmod(0o755)
+
+    bundle = slicing.vendors(exe)
+    machine_path = slicing.machine(bundle, "Bambu Lab A1 mini")
+    process, filament = slicing.profiles_for(machine_path)
+    assert (process.stem, filament.stem) == ("0.20mm Standard @BBL A1M", "Bambu PLA Basic @BBL A1M")
+
+    full = slicing._flatten(machine_path)
+    # The parent, then the include over it, then the preset's own settings on top.
+    assert full["machine_start_gcode"] == "G28 ; A1 mini"
+    assert full["printable_height"] == "180"
+    assert full["printable_area"] == ["0x0", "180x0", "180x180", "0x180"]
+    assert full["name"] == A1M and full["instantiation"] == "true"
+    assert "include" not in full and "inherits" not in full
+    assert slicing._flatten(process)["sparse_infill_pattern"] == "gyroid"
+    assert slicing._flatten(filament)["nozzle_temperature"] == ["220"]
+    assert slicing.vendors(exe) == bundle  # unpacked once, then reused
+
+
+def test_a_folder_with_no_machines_is_passed_over_for_one_with_them(tmp_path, monkeypatch):
+    home(monkeypatch, tmp_path / "home")
+    exe = tmp_path / "squashfs-root" / "OrcaSlicer"
+    (exe.parent / "resources" / "profiles").mkdir(parents=True)  # covers and STLs only
+    exe.write_text("#!/bin/sh\n")
+    system = pathlib.Path(os.environ["XDG_CONFIG_HOME"]) / "OrcaSlicer" / "system"
+    (system / "BBL" / "machine").mkdir(parents=True)
+    (system / "BBL" / "machine" / f"{A1M}.json").write_text(json.dumps({"name": A1M}))
+    assert slicing.vendors(exe) == system
+
+
+def test_a_pack_in_a_format_this_nurb_does_not_read_is_left_out(tmp_path, monkeypatch):
+    from nurb import opc
+
+    _pack(tmp_path / "profiles" / "BBL.opc", "BBL", PACK, version=3)
+    with pytest.raises(opc.Unreadable):
+        opc.read(tmp_path / "profiles" / "BBL.opc")
+    tree = opc.unpacked(tmp_path / "profiles", tmp_path / "into")
+    with pytest.raises(slicing.Unavailable, match="out of 0 machines"):
+        slicing.machine(tree, "Bambu Lab A1 mini")

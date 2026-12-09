@@ -42,3 +42,13 @@ def hermetic_global_config(monkeypatch, tmp_path_factory):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("xdg")))
     # Same for the v2 database: NURB_HOME would point the suite at the developer's own.
     monkeypatch.delenv("NURB_HOME", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_installed_slicers(monkeypatch, tmp_path_factory):
+    """The slicers in the developer's /Applications must not answer for the ones a
+    test lays out: a real PrusaSlicer or Bambu Studio turns up in every discovery
+    assertion on a Mac that has one."""
+    from nurb import slicing
+
+    monkeypatch.setattr(slicing, "APPLICATIONS", tmp_path_factory.mktemp("Applications"))
