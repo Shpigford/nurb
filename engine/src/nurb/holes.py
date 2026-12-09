@@ -319,6 +319,10 @@ def hardware_solid(spec):
         from .boards import board_solid
 
         return board_solid(spec)
+    if spec["kind"] in ("wall_screw", "strip"):
+        from .mounts import mount_solid
+
+        return mount_solid(spec)
     t = FASTENERS[spec["size"]]
     nominal = float(spec["size"][1:])
     if spec["kind"] == "insert":
@@ -365,6 +369,10 @@ def hardware_name(spec):
         from .boards import BOARDS
 
         return BOARDS[size]["name"]
+    if spec["kind"] in ("wall_screw", "strip"):
+        from .mounts import mount_name
+
+        return mount_name(spec)
     if spec["kind"] == "insert":
         return f"{size} × {spec['length']:g} mm heat-set insert"
     if spec["kind"] == "nut":
@@ -391,7 +399,14 @@ def bill(placed, bed=None):
             pauses.setdefault(key, []).append(pause_height(spec, at, bed(spec, at) if callable(bed) else bed))
     for key, heights in pauses.items():
         rows[key]["note"] = pause_note(heights, rows[key]["count"])
-    order = {"board": -1, "screw": 0, "insert": 1, "nut": 2, "magnet": 3, "bumper": 4, "zip_tie": 5}
+    from .mounts import mount_note
+
+    for key, row in rows.items():
+        if row["kind"] == "wall_screw":
+            note = mount_note([(spec, at) for spec, at in placed if spec["kind"] == "wall_screw" and spec["size"] == row["size"]])
+            if note:
+                row["note"] = note
+    order = {"board": -1, "screw": 0, "insert": 1, "nut": 2, "magnet": 3, "bumper": 4, "zip_tie": 5, "wall_screw": 6, "strip": 7}
     return sorted(rows.values(), key=lambda r: (order[r["kind"]], r["name"]))
 
 

@@ -46,24 +46,12 @@ bounding box and still exports, so nothing downstream catches it.
 
 ## Printability
 
-- **Minimum wall 2 to 3mm**, except where fit geometry says otherwise. Fit-critical
-  dimensions are already tuned; do not round them for tidiness.
-- **Print support-free. No floating features.** Parts print bottom down, building up in
-  +z, so every functional feature is grounded. A vertical extrusion or a vertical
-  through hole is self-supporting. A shelf, loop, or band floated partway up with a gap
-  underneath is not.
-- **A counterbore prints mouth toward the bed, and that floats its ceiling.** The shelf the screw head bears on is laid flat over the open pocket, and the smaller hole's first rim is a circle drawn on air; the `hole_ceiling` finding is this exact case, and it appears on any hole rising out of a bridged roof, not just screw pockets. Never answer it with supports inside a pocket nobody can clean: cut the hole with `counterbore(hole_dia, head_dia, head_depth, depth)`, which steps the transition through two sacrificial bridge layers, a slot bridged chord-to-chord across the pocket and the same slot turned ninety degrees across the first, so each layer spans only what the one before it laid and the whole stack prints support-free. A screw head or a nut gets it through `hole(size, depth, kind="counterbore")` or `kind="nut"`, which carry the steps; reach for `counterbore` itself for any other wider recess on the bed side of a hole.
-- **Corbel rule.** Grounded does not mean a column to the bed. Support-free means no
-  layer overhanging past 45 degrees. Where material would run to the plate only to
-  satisfy printing, carry the feature on a 45 degree underside instead: a short vertical
-  tip of 4 to 6mm below the floor at the front face, then a 45 degree plane falling back
-  into the body. Every layer then overhangs by at most half a bead and bonds to the wall
-  behind it.
-- **Corbels are always exactly 45 degrees**, the same as every other facet. Never
-  steepen one or match it to a ratio. Let the landing point fall where 45 degrees puts
-  it. Mismatched facet angles are a veto: every facet on the part, cosmetic or
-  structural or corbel, has to read as one system.
-- **A large first layer peels its corners as it cools.** Every layer shrinks as it cools and pulls toward the middle of the part, and the pull lands hardest on a sharp plan corner, farthest from the middle and holding on at a point. Past about 20,000mm2 of first layer the accumulated pull beats corner adhesion, and `warp_risk` names the corners that will lift. The fixes are in the outline, which is what makes this a CAD problem where elephant's foot is not: round the vertical corners at 8mm or more, so the peel front is a curve instead of a point, and give a big plate a ribbed floor rather than a solid slab, which is stiffer per gram and halves what contracts. A 1mm polish chamfer is not relief here; it moves the point half a millimetre. The brim and the clean bed are the slicer's share, and they treat the symptom the outline caused. Material multiplies the pull: the threshold is calibrated on PLA, and naming what the machine prints in with `set_printer` (`material: "abs"`, or with `part_name` for one part of a mixed set) tightens it fivefold, because ABS contracts 1 to 2% as it cools where PLA holds under half a percent. PETG judges as PLA, ASA as ABS, and PC and PP tighter still. At the far end the rule stops being about corners: a bed-covering part in ABS, ASA or PC is the wrong material, and the fix is PETG or PLA, not a wider brim.
+- **Minimum wall 2 to 3mm**, except where fit geometry says otherwise. Fit-critical dimensions are already tuned; do not round them for tidiness.
+- **Print support-free. No floating features.** Parts print bottom down, building up in +z, so every functional feature is grounded. A vertical extrusion or a vertical through hole is self-supporting. A shelf, loop, or band floated partway up with a gap underneath is not.
+- **A counterbore prints mouth toward the bed, and that floats its ceiling**: the smaller hole's first rim is drawn on air. The `hole_ceiling` finding is this case, on any hole rising out of a bridged roof. Never answer it with supports inside a pocket: `counterbore(hole_dia, head_dia, head_depth, depth)` steps the transition through two sacrificial bridge layers, a slot across the pocket and the same slot turned ninety degrees, so each layer spans only what the one before laid. `hole(size, depth, kind="counterbore")` and `kind="nut"` carry the steps; use `counterbore` itself for any other wider recess on the bed side of a hole.
+- **Corbel rule.** Grounded does not mean a column to the bed. Support-free means no layer overhanging past 45 degrees. Where material would run to the plate only to satisfy printing, carry the feature on a 45 degree underside instead: a short vertical tip of 4 to 6mm below the floor at the front face, then a 45 degree plane falling back into the body. Every layer then overhangs by at most half a bead and bonds to the wall behind it.
+- **Corbels are always exactly 45 degrees**, the same as every other facet. Never steepen one or match it to a ratio. Let the landing point fall where 45 degrees puts it. Mismatched facet angles are a veto: every facet on the part, cosmetic or structural or corbel, has to read as one system.
+- **A large first layer peels its corners as it cools.** Each layer shrinks toward the middle, and the pull lands hardest on a sharp plan corner. Past about 20,000mm2 of first layer it beats adhesion, and `warp_risk` names the corners that will lift. The fixes are in the outline: round the vertical corners at 8mm or more, so the peel front is a curve, and give a big plate a ribbed floor rather than a solid slab, stiffer per gram with half as much to contract. A 1mm polish chamfer is not relief. The brim and a clean bed are the slicer's share, and treat only the symptom. Material multiplies the pull: the threshold is calibrated on PLA, and naming what the machine prints in with `set_printer` (`material: "abs"`, or with `part_name` for one part of a mixed set) tightens it fivefold, because ABS contracts 1 to 2% as it cools where PLA holds under half a percent. PETG judges as PLA, ASA as ABS, and PC and PP tighter still. At the far end the rule stops being about corners: a bed-covering part in ABS, ASA or PC is the wrong material, and the fix is PETG or PLA, not a wider brim.
 - **Elephant's foot is a slicer setting**, not a CAD problem. Do not model around it.
 - **A pin under 5mm across is perimeters with nothing inside.** There is no room between the walls for infill, so a thin printed pin is a tube, loaded in bending at the weakest weld it has, its base. Under 3mm the nozzle is re-melting each ring as it lays the next, and the pin may not survive its own printing. `pin` fires on a free-standing vertical cylinder taller than twice its diameter; a stub or a locating nub has nothing to lever with and stays silent. The fixes, in order: thicken it past 5mm, give its base a structural chamfer sized like any other loaded junction, or model the hole instead and press in a metal pin, the same trade the fastener rules already make, because off-the-shelf steel beats printed plastic everywhere they compete.
 
@@ -88,7 +76,7 @@ bounding box and still exports, so nothing downstream catches it.
 
 Declare the size as a choice the person can change, `screw: Literal["M3", "M4"] = "M3"`, and the viewer shows it as a picker.
 
-**Cut a fastener with `fasten`, not `hole`, whenever real hardware goes in it.** `body - fasten(at, "M4", "insert")` cuts the same holes and also records what goes in them: the viewer draws the screw or insert in metal, and the part gets a hardware list that says what to buy. `at` is the mouth and which way the hole goes in, `Pos(x, y, top) * Rot(180, 0, 0)` for a top face, and the hole may run any direction: one that runs sideways gets a 45 degree roof so it prints without support, so never hand-roll a teardrop for a fastener. The kinds are `hole`'s. `"insert"` is the insert's length plus 1mm deep and takes the bag's numbers as `insert_dia` (the hole) and `insert_length`; `"clearance"`, `"counterbore"` and `"countersink"` need `depth` and `screw`, the screw's length as it is sold, under the head for a socket head and overall for a flat head; `"nut"` needs `depth`. Record each piece of hardware on the part it sits in, the insert on the part that holds it and the screw on the part its head bears on, so a project's list counts each once. `hole` stays for a hole with nothing in it.
+**Cut a fastener with `fasten`, not `hole`, whenever real hardware goes in it.** `body - fasten(at, "M4", "insert")` cuts the same holes and also records what goes in them: the viewer draws the screw or insert in metal, and the part gets a hardware list that says what to buy. `at` is the mouth and which way the hole goes in, any direction: a sideways hole gets a 45 degree roof, so never hand-roll a teardrop for a fastener. The kinds are `hole`'s. `"insert"` is the insert's length plus 1mm deep and takes the bag's numbers as `insert_dia` (the hole) and `insert_length`; `"clearance"`, `"counterbore"` and `"countersink"` need `depth` and `screw`, the screw's length as it is sold, under the head for a socket head and overall for a flat head; `"nut"` needs `depth`. Record each piece of hardware on the part it sits in, the insert on the part that holds it and the screw on the part its head bears on, so a project's list counts each once. `hole` stays for a hole with nothing in it.
 
 **Mount a circuit board with `mount_board(body, "pi4", at=(0, 0, floor_top))`**: posts with inserts or `kind="self-tap"` pilots, ports cut through nearby walls. Offer the board by full name as a `Literal`. For a board it does not know, add the maker's STEP as an object and `fasten` posts to its holes.
 
@@ -164,16 +152,10 @@ Parts print the way they are modelled, +z up, and for most parts that is the end
 
 Work out where the weight sits and what it does at the mount before drawing anything.
 
-- **Shear**, a straight down load close to the wall, is handled well and rarely needs
-  reinforcement.
-- **Bending moment**, a load projecting forward, is the dominant failure mode. Load
-  times distance levers the top of the part off its mount and concentrates stress at
-  the inside corner where the platform meets the body.
-- **Lateral load and torsion** are answered by a second mount point, not by thickening.
-  A single-mount part carrying an off-center load twists.
-- **FDM is anisotropic.** Layer bonds are the weak direction and a cantilever moment
-  peels them apart. Spread load into the body with gussets rather than adding section
-  thickness.
+- **Shear**, a straight down load close to the wall, is handled well and rarely needs reinforcement.
+- **Bending moment**, a load projecting forward, is the dominant failure mode. Load times distance levers the top of the part off its mount and concentrates stress at the inside corner where the platform meets the body.
+- **Lateral load and torsion** are answered by a second mount point, not by thickening. A single-mount part carrying an off-center load twists.
+- **FDM is anisotropic.** Layer bonds are the weak direction and a cantilever moment peels them apart. Spread load into the body with gussets rather than adding section thickness.
 
 **Projection-to-height ratio** decides the reinforcement. A loaded shelf pries at the
 wall as a force couple, and those forces scale with projection divided by the height of
@@ -192,21 +174,20 @@ this ratio for any part whose card names which way it reaches.
 
 ### Reinforcement, in order of preference
 
-1. **Gussets**, triangular webs joining the platform top to the body front. The most
-   effective cantilever fix, because they turn bending into compression along the
-   diagonal. Depth about half the projection, height as tall as the body allows while
-   staying low. **Outer ends only, never mid-surface**: a mid-surface gusset obstructs
-   the usable area.
+1. **Gussets**, triangular webs joining the platform top to the body front. The most effective cantilever fix, because they turn bending into compression along the diagonal. Depth about half the projection, height as tall as the body allows while staying low. **Outer ends only, never mid-surface**: a mid-surface gusset obstructs the usable area.
 2. **Inside-corner relief**, 3mm, at every load-bearing junction. Cheap, always worth it.
 3. **Ribs** under a large platform to stop plate flex, 2 to 3mm wide, front to back.
-4. **Another mount point.** When in doubt, add one. The wall interface is stronger than
-   the printed part.
+4. **Another mount point.** When in doubt, add one. The wall interface is stronger than the printed part.
 
 **Gussets are truncated quadrilaterals, never sharp triangles.** End the outer tip with
 a short vertical face of about 6mm, drawn in the profile. Do not chamfer thin-web edges
 afterwards: slope chamfers leave runout slivers and tip chamfers make compound-angle
 artifacts where they meet the platform. **Shape problems on a thin web get fixed in the
 profile, not with a dress-up feature.**
+
+### Hanging it on a wall
+
+Offer `mount: Literal["Keyholes", "Adhesive strips", "French cleat"]`, keyholes by default, strips when the person cannot drill, a cleat for heavy loads. Model the part back down on the bed, +y up the wall. Two keyholes, level; `at` is the entry and the slot runs up +y. A strip's `at` is its tab end, on the bottom edge so the tab pulls down. Return the wall half of a cleat as `Rot(90, 0, 0) * french_cleat(length, "wall")` and join nothing after the turn.
 
 ### Features that flex
 
@@ -267,47 +248,16 @@ Beyond these, proportion is taste, and taste is a slider: expose the parameter a
 The polish pass runs last, after structure is finished.
 
 1. **Chamfers are the default on exposed edges**, 1mm, never below 0.8mm. A consistent faceted look that prints reliably beats a fillet default. The one sanctioned round-edge treatment is `crown`, for the top rim of a closed perimeter wall, and it is **asked for, never assumed**: reach for it when the user wants a rounded rim, or when a mating part genuinely requires one, and chamfer the rim like any other edge otherwise. It exists because filleting a variable-height roofline directly dies in OCCT's corner capping, not because rims want beads.
-2. **No chamfers lying in the back face or the bottom face.** The back sits against the
-   wall and the bottom is the bed-contact face. Chamfering an edge that lies in either
-   buys nothing, and where a bottom chamfer meets another one it makes sliver facets and
-   notch points that are very hard to print.
-   **An edge that merely ends there is fine**, and this is the distinction to get right,
-   because reading the rule as "nothing touching the bed" throws away the vertical corner
-   chamfers, which are the most-handled edges on the part. A vertical corner's chamfer
-   stands square to the plate and the first layer keeps its full width. A *sloped* edge
-   arriving at the plate is the case that is not fine: its chamfer lands tilted and lays
-   a knife edge into the first layer. That is exactly what `bed_bevel` measures, and it
-   tells a corbel from a chamfer by reach, since a chamfer's reach is its size.
-3. **Never touch fit-critical mating geometry**: channels, dovetails, sockets, anything
-   that has to slide onto something else. Lead-in chamfers at a mating mouth sound
-   helpful and are not. They make tiny compound facets that print badly on someone
-   else's machine.
-4. **Never polish a concave edge.** A cosmetic chamfer on an inside corner adds a thin
-   wedge instead of taking a corner off: it prints as a feather edge and collects stress
-   where the part is already weakest. A concave junction that needs relieving gets a
-   deliberate 3mm structural chamfer, sized for the load, before the polish pass runs.
-   `is_convex` and `concave_edges` are in the vocabulary a part file gets, because this
-   is the one polish mistake that is invisible in code: the selector reads as an
-   ordinary exposed-edge query and the part builds, exports and prints without
-   complaint. It shipped in this library once.
-5. **Select chamfer edges by filtering, never blanket-chamfer.** Mating edges, back-face
-   edges, bottom-face edges and concave edges all have to be excluded.
-   **Filter for what must not be touched, then let the kernel refuse the rest.** A
-   chamfer call is all or nothing, so one edge that cannot land takes the whole pass
-   down, and the tempting response is to keep narrowing the set by hand until it builds.
-   That is how a part ends up with three chamfered edges out of ninety. Narrow the set
-   for reasons you can name, then chamfer greedily: try the set, and where it fails,
-   bisect and keep the halves that build. Refuse any batch that makes a face smaller
-   than the corner triangle three chamfers leave, about `0.866 * size ** 2`, since
-   anything smaller is chamfers colliding. Chamfer the original solid with the whole
-   accepted set each time, never the result of the last attempt: an edge belongs to the
-   shape it was selected from, and applying batches in sequence quietly re-chamfers the
-   first body and returns it.
+2. **No chamfers lying in the back face or the bottom face.** The back sits against the wall and the bottom is the bed-contact face. Chamfering an edge that lies in either buys nothing, and where a bottom chamfer meets another one it makes sliver facets and notch points that are very hard to print.
+   **An edge that merely ends there is fine**, and this is the distinction to get right, because reading the rule as "nothing touching the bed" throws away the vertical corner chamfers, which are the most-handled edges on the part. A vertical corner's chamfer stands square to the plate and the first layer keeps its full width. A *sloped* edge arriving at the plate is the case that is not fine: its chamfer lands tilted and lays a knife edge into the first layer. That is exactly what `bed_bevel` measures, and it tells a corbel from a chamfer by reach, since a chamfer's reach is its size.
+3. **Never touch fit-critical mating geometry**: channels, dovetails, sockets, anything that has to slide onto something else. Lead-in chamfers at a mating mouth sound helpful and are not. They make tiny compound facets that print badly on someone else's machine.
+4. **Never polish a concave edge.** A cosmetic chamfer on an inside corner adds a thin wedge instead of taking a corner off: it prints as a feather edge and collects stress where the part is already weakest. A concave junction that needs relieving gets a deliberate 3mm structural chamfer, sized for the load, before the polish pass runs. `is_convex` and `concave_edges` are in the vocabulary a part file gets, because this is the one polish mistake that is invisible in code: the selector reads as an ordinary exposed-edge query and the part builds, exports and prints without complaint. It shipped in this library once.
+5. **Select chamfer edges by filtering, never blanket-chamfer.** Mating edges, back-face edges, bottom-face edges and concave edges all have to be excluded.
+   **Filter for what must not be touched, then let the kernel refuse the rest.** A chamfer call is all or nothing, so one edge that cannot land takes the whole pass down, and the tempting response is to keep narrowing the set by hand until it builds. That is how a part ends up with three chamfered edges out of ninety. Narrow the set for reasons you can name, then chamfer greedily: try the set, and where it fails, bisect and keep the halves that build. Refuse any batch that makes a face smaller than the corner triangle three chamfers leave, about `0.866 * size ** 2`, since anything smaller is chamfers colliding. Chamfer the original solid with the whole accepted set each time, never the result of the last attempt: an edge belongs to the shape it was selected from, and applying batches in sequence quietly re-chamfers the first body and returns it.
 6. **Text goes on with `add_text`, never with `Text` directly.** A part that has words on it (a name tag, a bin label, a filament swatch, a part number) takes the words as a parameter, `text="PLA Silk"`, so the person changes them by typing in the panel. `add_text(body, text, face, style=..., font=...)` draws only with the fonts nurb ships, because build123d's `Text` quietly falls back to a system font and the part then builds differently on another machine. It fits the text to the face unless you pass `size`, handles a stray piece like the dot on an "i" itself, and keeps raised and flush letters as their own body, which the viewer shows in a second color and the 3MF puts on a second filament. Call it last, after the polish pass: a move, or a cut into the letters, after it and the letters lose their color. Labelling pieces and then joining them, like the steps of a fit test, keeps the letters. Raised is the default and the right choice for small text, since a thin recess closes up; flush is for two-color prints where the face must stay flat; engraved is for one color. Cut-through text uses `font="Stencil"`, or the middles of O and A fall out. For letters in a color of their own, pass `color=text_color` and declare `text_color: FilamentColor = "#ffffff"`. Offer the style and font as choices on the part: `style: Literal["raised", "engraved", "flush"] = "raised"`. Keep all three styles in that choice even when the text sits on the face that prints against the bed: dropping one hides it from the person, who then never learns it exists. Raised text on the bed face fails the `text` check, which tells them to pick another style or ask for the part to be turned over; when they ask, turn it so the text faces up for raised and keep the face-down print for the other two. Text 0.6mm proud is three 0.2mm layers, which is where a one-filament printer pauses for the color swap. A logo or a drawing goes on the same way: `add_artwork(body, "logo")` takes the same face, size, depth, style, rotation and color, and the same `text` check warns when its thinnest lines are too thin at that size. It reads artwork kept with the project by name, which `get_project` lists: an SVG attached in the chat is kept already and the turn names it; for a PNG or JPG of a logo or a drawing, call `import_artwork` with its name from `find_photos`, and look at the traced outline it returns. For a part that is the drawing's own shape, a cookie cutter, a stamp or a keychain, `artwork("cat", size=80)` is the outline as faces, `size` mm on its longer side, to extrude, offset or cut like any sketch. Make the size a parameter, so the person sets it in the panel.
 7. **Color goes on with `add_color`, one region at a time.** A multi-color printer puts a filament on a body, never on a face, so a region in its own color is a solid: an inlay cut level into a face (a screen, a dial), or a feature that stands on the part (knobs, trim). `add_color(part, screen_color, screen)` cuts `screen` out of the part where they overlap, adds it where it stands outside, and keeps it as its own body, which the viewer shows in that color and the 3MF puts on its own filament; `add_color(part, body_color)` with no region colors everything no region claims. Declare each adjustable color as `screen_color: FilamentColor = "#1a1a1a"` so the panel shows it as swatches, and regions in the same color share one filament. Call it after the polish pass and before `add_text`, in one chain at the end of the part. An assembly shows every part it places in that part's own colors, so color the parts, not the assembly. Choose regions a person would name, and make an inlay at least 0.6mm deep, three layers, or the color shows through thin. Every extra color costs purge and time on the printer, so suggest the fewest that make the design read: two or three, and four only when the person asks. When asked to suggest colors, use what the part looks like (a retro TV reads as a cream body, dark screen, warm knobs) and name the filaments the scheme needs.
 8. **What the part holds is shown with `show_with`, never modelled into it.** A phone on a stand, a tool in its holder, a bottle in a cage: model the object as a plain solid where it sits and return `show_with(part, phone)`. The viewer draws it see-through beside the part, the person can hide it from the View menu, and it is never printed, checked or exported. Never give it a color with `add_color` or fuse it to the part: then it prints, it lands in the 3MF, and the checks judge it as part of the print (a phone that only touches the stand fails as a second piece). It needs no `show_phone` parameter, because hiding it is the View menu's job. Call it last, after `add_text`.
-9. **Consistency is the polish.** One chamfer size across a family is what makes it read
-   as a designed system rather than a pile of prints.
+9. **Consistency is the polish.** One chamfer size across a family is what makes it read as a designed system rather than a pile of prints.
 
 **Sliver check after every polish pass.** Faces under 1mm² are a polish bug unless
 justified. The only ones the doctrine allows outright are the corner triangles where
@@ -319,52 +269,23 @@ count it has earned on its card, so a new one is a regression and a known one is
 
 Specific to OCCT, and measured on real parts rather than reasoned about.
 
-- **Two chamfered convex edges need more than `2 * chamfer_size` of face between them.**
-  Closer and OCCT raises `BRep_API: command not done`, which build123d surfaces as
-  "Failed creating a chamfer, try a smaller length value(s)". At 1mm the shelf fails
-  with 1.66mm between the edges and builds with 2.16mm; at 0.5mm it builds with 1.16mm.
-  The threshold tracks the chamfer exactly. This is the single most common way a part
-  stops building, so `chamfer` says this much at the point of failure rather than
-  leaving the kernel's advice to stand: taking "try a smaller length" at its word is how
-  a part ends up with a 0.4mm chamfer that lands and then prints as a defect.
-- **One chamfered edge needs more than `chamfer_size` of face**, which is the same rule
-  with one chamfer instead of two and is easy to miss because it looks like plenty of
-  room. It bites wherever a polished edge sits beside something that is never polished:
-  a concave junction, a structural chamfer's toe, a pocket wall. Measured on three
-  different parts, all at the same threshold: 1.08mm builds and 1.00mm fails at a 1mm
-  chamfer.
-- **A batch chamfer failure is not a bad edge.** Every edge in a failing set chamfers
-  fine on its own, so testing them one at a time reports that nothing is wrong. Bisect
-  the set pairwise instead. "Try a smaller length" would never have found the rule above.
+- **Two chamfered convex edges need more than `2 * chamfer_size` of face between them.** Closer and OCCT raises `BRep_API: command not done`, which build123d surfaces as "Failed creating a chamfer, try a smaller length value(s)". At 1mm the shelf fails with 1.66mm between the edges and builds with 2.16mm; at 0.5mm it builds with 1.16mm. The threshold tracks the chamfer exactly. This is the single most common way a part stops building, so `chamfer` says this much at the point of failure rather than leaving the kernel's advice to stand: taking "try a smaller length" at its word is how a part ends up with a 0.4mm chamfer that lands and then prints as a defect.
+- **One chamfered edge needs more than `chamfer_size` of face**, which is the same rule with one chamfer instead of two and is easy to miss because it looks like plenty of room. It bites wherever a polished edge sits beside something that is never polished: a concave junction, a structural chamfer's toe, a pocket wall. Measured on three different parts, all at the same threshold: 1.08mm builds and 1.00mm fails at a 1mm chamfer.
+- **A batch chamfer failure is not a bad edge.** Every edge in a failing set chamfers fine on its own, so testing them one at a time reports that nothing is wrong. Bisect the set pairwise instead. "Try a smaller length" would never have found the rule above.
 - **`polish` already did that bisecting, and the build says what it dropped.** `stats.polish` is the count asked for and the count that landed, and the inspect report lists the midpoint of every edge left sharp, longest first. Read those before bisecting anything by hand: the sharp edges are the ones short of room, and the rule above says how much room they need.
-- **The second way a chamfer dies, where bisecting does not help**, is an edge whose end
-  lands on a vertex with four faces around it and only three edges between them. Two of
-  those faces touch at a point without sharing an edge, and OCCT has no cap for that
-  corner. The edge fails on its own, on a clean body, at every length down to 0.05mm, so
-  nothing about the failure looks like a clearance problem. The fix is to chamfer in two
-  passes so that the first one gives those two faces a real edge to meet along, then
-  reselect from the result. Found on the parts bin, where the front drop and the side
-  taper land at the same height by design.
+- **The second way a chamfer dies, where bisecting does not help**, is an edge whose end lands on a vertex with four faces around it and only three edges between them. Two of those faces touch at a point without sharing an edge, and OCCT has no cap for that corner. The edge fails on its own, on a clean body, at every length down to 0.05mm, so nothing about the failure looks like a clearance problem. The fix is to chamfer in two passes so that the first one gives those two faces a real edge to meet along, then reselect from the result. Found on the parts bin, where the front drop and the side taper land at the same height by design.
 - **The third way a chamfer dies is the kernel itself dying.** A polish on a body assembled from several unions can take OCCT down with a segmentation fault instead of an error (issue #247, inside `Geom2dAdaptor_Curve::D0`), and no Python code can catch that. The build runs in its own worker process, so the engine survives it and the run comes back saying the engine stopped, but the fix is in the part: polish the simple solids before uniting them, or take those edges out of the set. The tell is a `--draft` build that succeeds while the full build dies.
-- **Prefer `new_edges` over geometric selectors.** Each chamfer changes topology, so a
-  selector resolved against pristine geometry drifts once an earlier chamfer runs.
-  `new_edges(before, combined=after)` returns exactly the edges an operation created. It
-  is the algebra-mode equivalent of a builder's `Select.LAST`, and algebra mode is what a
-  part file uses, so `part.edges() - last` is not available. It is what makes a part
-  survive flexing its counts.
+- **Prefer `new_edges` over geometric selectors.** Each chamfer changes topology, so a selector resolved against pristine geometry drifts once an earlier chamfer runs. `new_edges(before, combined=after)` returns exactly the edges an operation created. It is the algebra-mode equivalent of a builder's `Select.LAST`, and algebra mode is what a part file uses, so `part.edges() - last` is not available. It is what makes a part survive flexing its counts.
 - **A loft through three or more sections wanders unless `ruled=True`.** With two sections the flag changes nothing, measured to the same volume, so a plain taper is fine either way. At three, the smooth default fits one spline through all of them and the wall between sections is nowhere the numbers say: lofting a 20mm square through a 10mm waist, the wall halfway there reads 12.5mm across where the straight line says 15. Every wall thickness and overhang worked out from the section dimensions drifts by that much, silently, between the stations. `ruled=True` puts the wall exactly on the straight line between sections, which is why the gridfinity shelf builds as one five-section ruled loft. Mismatched sections are not the hazard they look like: a square lofts to a hexagon or to its own 45 degree twin without complaint, so there is no vertex-matching rule, only the spline one.
 - **A ruled loft between polygons polishes like a prism; a smooth loft to a curve does not.** The rim where a square meets a circle refuses a 1mm chamfer and accepts 0.5, and taking the kernel's "smaller length" advice there walks straight under the 0.8mm floor. When a lofted part is going to be polished, prefer ruled polygonal sections; a rim that has to be round anyway is `crown`'s case, not a shrinking chamfer's.
 - **Loft does not police its sections.** Two sections landing nearly in one plane, the shape a `Pos` typo makes, return a fraction-of-a-mm3 sliver solid instead of raising. It builds, exports and passes the one-solid check, so the bounding box and the render are what catch it. A loft whose result looks wrong by eye is wrong at a section, not at the surface.
 - **A subtraction that misses is a legal no-op.** Cut a solid that sits entirely outside the body, the way a hand-spaced pattern of holes does once its spacing walks it off the face (a vent is `grille`'s job, which lays out whole cells inside the region every build), and OCCT returns the untouched body without complaint. The build is green, the code ran, and nothing was removed, so a cut is never confirmed by the fact that it built. Confirm the material left: the volume dropped by roughly what the cutter should have taken, the openings show in the build's inspect, or a section render shows them. A pattern of cuts also fails partly, some landing and some missing, which averages into a volume that looks plausible, so count the openings rather than trusting the total.
 - **Two faces on one surface fuse into a face the mesher cannot close.** A thread whose runout cone has the same apex and slope as the shaft's tip cone, or two cylinders on one axis at one radius, unite into a single face with a slit through it. The solid is valid and every B-rep rule passes, but the STL and 3MF carry edges shared by three triangles, and the slicer's repair prints them as stray bits. The `mesh` rule catches it. The fix is to make the surfaces differ, a different slope or a radius 0.1mm off, never to retry the boolean.
-- **A Fusion workaround is sometimes a real constraint wearing a disguise.** The gusset
-  drop that existed only to escape `ASM_BL_NO_MATE` turned out to be the same "a chamfer
-  needs room to land" constraint at a different number. Deleting it would have been
-  wrong; restating it as a rule was right.
+- **A Fusion workaround is sometimes a real constraint wearing a disguise.** The gusset drop that existed only to escape `ASM_BL_NO_MATE` turned out to be the same "a chamfer needs room to land" constraint at a different number. Deleting it would have been wrong; restating it as a rule was right.
 
 ## Starting from a mesh
 
-A mesh attached in chat is kept with the project under `meshes/`, and `get_project` lists what is kept. There are four ways to use one, and the request picks between them, not the file. When the part is made for the thing in the file, a holder, a mount, a case or a clamp around something the person owns, the file is the object and never the part: the turn names it as an object too, so read it with `scanned("name")` and build around it (see Designing around a scanned object). When the person wants a downloaded part changed as it is (cut a pocket, graft one part into another, trim a flange, scale it), open it with `load_mesh("meshes/holster.stl")`: it stays triangles, combines with `+`, `-` and `&` against another mesh or any solid, and moves with `Pos(...) * mesh` and `Rot(...) * mesh`. It has no size limit and rebuilds in well under a second at a hundred thousand triangles. When the file is small and flat-faced and the part needs chamfers or face selectors, `import_stl` makes it a real solid and refuses with the reason when it cannot. When its own sizes should be parameters, measure it and model it; nothing recovers a parameter from triangles.
+A mesh attached in chat is kept with the project under `meshes/`, and `get_project` lists what is kept. There are four ways to use one, and the request picks between them, not the file. When the part is made for the thing in the file, a holder, mount, case or clamp, the file is the object and never the part: read it with `scanned("name")` and build around it (see Designing around a scanned object). When a downloaded part should be changed as it is (cut a pocket, graft, trim, scale), open it with `load_mesh("meshes/holster.stl")`: it stays triangles, combines with `+`, `-` and `&` against a mesh or solid, moves with `Pos` and `Rot`, and rebuilds in under a second at a hundred thousand triangles. When the file is small and flat-faced and the part needs chamfers or face selectors, `import_stl` makes it a real solid and refuses with the reason when it cannot. When its own sizes should be parameters, measure it and model it; nothing recovers a parameter from triangles.
 
 A mesh part is a part like any other: keyword defaults are its parameters, and they are where things sit and how big the cuts are (`pocket_width`, `holster_x`, `sink`), never the mesh's own dimensions. A mesh keeps the coordinates its file was drawn in, so read where it sits before placing anything against it: the attachment text gives its span on each axis, and the inspect report of a build gives the result's. A solid starts a mesh expression as `Mesh(Box(...))`, because build123d's operators raise on a mesh to their right.
 
@@ -387,16 +308,12 @@ Four sections, and one of them does work nothing else does:
 
 - `## What it is`
 - `## Design notes`, why the key dimensions are what they are
-- `## Don't`, **required**, what was tried and rejected. Geometry records what is; only
-  this records what is deliberately absent. Without it an agent helpfully re-adds the
-  lead-in chamfer that was retired on purpose.
+- `## Don't`, **required**, what was tried and rejected. Geometry records what is; only this records what is deliberately absent. Without it an agent helpfully re-adds the lead-in chamfer that was retired on purpose.
 - `## Changelog`, dated
 
 Plus two machine-facing pieces:
 
-- The **AUTO block**, regenerated on every build. Never hand-edit it. It is a cache, not
-  a source of truth, and it holds no timestamp so regenerating it on unchanged geometry
-  produces no diff.
+- The **AUTO block**, regenerated on every build. Never hand-edit it. It is a cache, not a source of truth, and it holds no timestamp so regenerating it on unchanged geometry produces no diff.
 - The **accepted baselines**, a TOML fence carrying what this part has already justified: its sliver count, its real minimum wall, its printer settings. The number goes next to the sentence that earns it, because a count on its own is a magic number. Machine facts stay out of it: a bed size belongs to the machine, so it lives in `printer.toml` at the project root, which names a shipped profile (`profile = "bambu_a1_mini"`) and can override any check setting machine-wide. A printer is really a fact about the workshop, not the project, so `~/.config/nurb/config.toml` takes the same schema and covers every project on the machine; `printer.toml` overrides it where they disagree. `min_wall` follows the project's nozzle unless one of them sets it: 2.5 nozzle widths, so 1.0mm on a 0.4, 0.5mm on a 0.2 and 1.5mm on a 0.6. A detail too fine for a 0.4 is fine on a 0.2 project, and a 0.6 project flags walls a 0.4 would have printed.
 
 ```toml
@@ -454,7 +371,7 @@ moment to ask rather than to pick something plausible.
 
 **A fit against a real object is a guess until it is printed.** The object's number can be exact, a published spec or a caliper reading, and the fit is still not: a printer lays a bore a few tenths under its modelled size, by an amount that depends on the machine, the material and the speed. So the clearance a fit is modelled with is its own measurement, read through `measured()`, recorded `provisional = true` with `how` naming where it started ("snug, fit table, not printed yet"), never folded into the object's number.
 
-**Never make a fit test unless the person asks for one, and never bring one up.** The app offers a fit test itself, as a button above the download, when a sliced print runs past an hour and the part has a fit nobody has printed: a provisional measurement, or a scanned object it is shaped around. So do not build one, suggest one, or list one under Needs you. When the person asks (the button writes "Make a fit test for this part before I print it" into the chat), make a second part in the same project named after the first with `_fit_test` on the end (`phone_stand_fit_test`), carrying only the mating surface, a thin ring or strip, a fraction of the part's filament. It reads the same measurements through `measured()`, which is how the app links the two, and the fit test asks the person Did it fit, with It fits, Too loose and Too tight, or Which one fit when it steps a clearance (below). One fit test covers every untested fit it can reach, so put a puck ring and a pocket corner on one plate rather than testing one fit at a time. After the person prints it and says it fits, the app clears the provisional flag on the measurements that went into it. For a loose or tight fit, correct the measurement, rebuild the fit test, and ask again.
+**Never make a fit test unless the person asks for one, and never bring one up.** The app offers one itself, a button above the download, when a print runs past an hour and has an untested fit: a provisional measurement or a scanned object. So do not build, suggest or list one under Needs you. When the person asks (the button writes "Make a fit test for this part before I print it" into the chat), make a second part in the same project named after the first with `_fit_test` on the end (`phone_stand_fit_test`), carrying only the mating surface, a thin ring or strip. It reads the same measurements through `measured()`, which is how the app links the two, and asks Did it fit, with It fits, Too loose and Too tight, or Which one fit when it steps a clearance (below). One fit test covers every untested fit it can reach, so put a puck ring and a pocket corner on one plate rather than testing one fit at a time. When the person says it fits, the app clears the provisional flag on its measurements. For a loose or tight fit, correct the measurement, rebuild the fit test, and ask again.
 
 **Step a clearance instead of guessing it twice.** When the fit test covers a provisional clearance, print the mating feature once for each value of `fit_steps("slot_fit")`, side by side on one strip so they print as one piece, and label each one with its value: `add_text(tab, f"{c:g}")`. It returns five values 0.1 apart around the measured start, never under 0.1, and records them on the build, so the app asks Which one fit? with exactly those numbers, writes the chosen one as the measurement and clears the provisional flag, so do not ask in the chat which step fit and do not record it yourself. One fit test steps one measurement; read the object's own sizes with `measured()` as usual. Keep the single test for a fit that is not a gap you can widen, like a snap's catch. If every step was too loose or too tight, move the start past the end that missed and rebuild.
 
@@ -544,7 +461,7 @@ collision at a pose that was actually clear. The sweep refuses any intersection 
 is not a subset of its inputs and names the solid to fix, but the fix is to model the
 obstacle as something with honest volume in the first place.
 
-**Tangent is not a jam, and it is not clearance either.** A jam is intersection volume, so two faces that kiss at zero volume never stop the sweep, the closed door resting on its stop included. In plastic a zero-clearance pass is already a bind, so the sweep also measures the distance between the moving part and everything it passes, and holds it to the fits table: 0.3mm is the least a moving pair carries through its whole travel, and 0.5mm is what never binds. A pass that comes closer than 0.3mm somewhere along the travel and opens up again on both sides is a `motion` warning naming the stretch where the gap is lost, the closest pose, the gap measured on the exact faces and the spot: it will rub or catch once printed, so widen the gap there or move what it passes. The whole travel is read, so the warning is the same wherever the slider sits. A pair that is near at every pose is the joint itself and is not judged by the motion (a knuckle on its own hinge line, teeth in mesh), and neither is a stretch that runs into either end of the travel, which is the stop: the door resting on it, or the approach to a jam the sweep already reports.
+**Tangent is not a jam, and it is not clearance either.** A jam is intersection volume, so two faces that kiss at zero volume never stop the sweep, the closed door resting on its stop included. In plastic a zero-clearance pass is already a bind, so the sweep also measures the distance between the moving part and everything it passes, and holds it to the fits table: 0.3mm is the least a moving pair carries through its whole travel, and 0.5mm is what never binds. A pass closer than 0.3mm that opens up again on both sides is a `motion` warning naming the stretch, the closest pose, the gap and the spot: it will rub or catch, so widen the gap there or move what it passes. The whole travel is read, so the warning is the same wherever the slider sits. A pair that is near at every pose is the joint itself and is not judged by the motion (a knuckle on its own hinge line, teeth in mesh), and neither is a stretch that runs into either end of the travel, which is the stop: the door resting on it, or the approach to a jam the sweep already reports.
 
 **The stop the sweep finds can be the detent the design wants.** The door that
 motivated all of this rests open at 240 degrees against the back of its own mount,
@@ -613,14 +530,8 @@ When the person asks for the file, `export_part` writes the part as a 3MF or STL
 Before presenting a part:
 
 1. **Flex the driving parameters up as well as down**, for example 4 to 6 to 2 to 4, by building with the default changed and then putting it back. Growth is what catches a frozen selector; shrinking alone passes a broken part.
-2. **Check fit-critical faces by coordinate** after any polish or resize. The build's inspect
-   lists them, with each finding resolved to the face it fired on. Which faces are
-   fit-critical is still yours to know, which is why this is not something a build
-   can run for you.
+2. **Check fit-critical faces by coordinate** after any polish or resize. The build's inspect lists them, with each finding resolved to the face it fired on. Which faces are fit-critical is still yours to know, which is why this is not something a build can run for you.
 3. **Confirm the solid count**, which is almost always one.
-4. **Read the findings.** Zero findings is the bar, and a finding fired at a part that
-   prints fine is a bug in the rule, not something to accept quietly.
-5. **Predict a baseline before you look at it.** Working out what the sliver count
-   should be from the polish exclusions turns the number into a test of the rule instead
-   of something to write down.
+4. **Read the findings.** Zero findings is the bar, and a finding fired at a part that prints fine is a bug in the rule, not something to accept quietly.
+5. **Predict a baseline before you look at it.** Working out what the sliver count should be from the polish exclusions turns the number into a test of the rule instead of something to write down.
 6. **Look at it.** Every passing build returns the part from four angles, and `look` returns them again; the build's inspect resolves each finding to the face it fired on, in coordinates. A part can pass every numeric check and still be visibly wrong.

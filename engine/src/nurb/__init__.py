@@ -32,6 +32,7 @@ from .hinges import add_hinge, living_hinge  # noqa: E402
 from .inplace import print_in_place  # noqa: E402
 from .magnets import magnet  # noqa: E402
 from .measurements import fit_steps, measured  # noqa: E402
+from .mounts import french_cleat, keyhole, strip_pad, strip_recess, wall_screw_hole  # noqa: E402
 from .mesh import import_stl  # noqa: E402  -- must win, see below
 from .meshpart import Mesh, load_mesh  # noqa: E402
 from .objects import scanned  # noqa: E402
@@ -163,6 +164,11 @@ __all__ = [
     "mount_board",
     "port_cutout",
     "board_size",
+    "keyhole",
+    "wall_screw_hole",
+    "french_cleat",
+    "strip_recess",
+    "strip_pad",
     "assembly",
     "use",
     "cut_from",
