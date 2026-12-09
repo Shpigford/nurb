@@ -123,9 +123,10 @@ export interface Printer {
   /** The person's own slicer presets, by name; null is nurb's standard pick. */
   process: string | null
   filament: string | null
-  /** The presets they saved that fit this machine and nozzle, empty when none. */
-  processes: string[]
-  filaments: string[]
+  /** The presets they saved that fit this machine and nozzle, empty when none. An
+   * engine before 1.21 sends neither, and the app can be talking to one it adopted. */
+  processes?: string[]
+  filaments?: string[]
 }
 
 /** A machine on the bench. The workshop list, not the project's one choice. */
