@@ -65,6 +65,12 @@ class Mesh:
 
     def _with(self, other, operation):
         other = other if isinstance(other, Mesh) else Mesh(other)
+        # Manifold refuses an empty operand, and a draft build's grip_pattern is one.
+        sources = _merged(self.sources, other.sources)
+        if not len(self.trimesh.faces) or not len(other.trimesh.faces):
+            if operation == "intersection" or (operation == "difference" and not len(self.trimesh.faces)):
+                return Mesh(trimesh.Trimesh(), sources)
+            return Mesh(self.trimesh if len(self.trimesh.faces) else other.trimesh, sources)
         result = trimesh.boolean.boolean_manifold([self.trimesh, other.trimesh], operation)
         return Mesh(result, _merged(self.sources, other.sources))
 

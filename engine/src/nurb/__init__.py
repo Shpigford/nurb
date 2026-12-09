@@ -24,6 +24,7 @@ from .color import FilamentColor, add_color  # noqa: E402
 from .crown import crown  # noqa: E402
 from .gears import center_distance, gear, mesh_angle, pitch_radius, planetary, rack, ring_gear  # noqa: E402
 from .grille import grille  # noqa: E402
+from .grip import grip_pattern, knurl  # noqa: E402
 from .holes import counterbore, fasten, hole  # noqa: E402
 from .hinges import add_hinge, living_hinge  # noqa: E402
 from .inplace import print_in_place  # noqa: E402
@@ -103,6 +104,10 @@ from .text import add_text  # noqa: E402
 # hang off as ragged half-holes or miss the face, where the cut does nothing and says
 # nothing. It keeps whole cells only, defaults its web to the project's min_wall and
 # nozzle, and costs the part one cut however many cells there are.
+# `knurl` and `grip_pattern` are here because a grip texture is thousands of facets,
+# and drawn as a solid it costs seconds to fuse and the check pass over an hour to read.
+# They hand back a Mesh, refuse a pitch the nozzle cannot print, and are skipped in a
+# draft build the way the polish pass is.
 # `hole` is here because a screw hole is a table lookup an agent gets wrong by copying:
 # a nut pocket drawn on the across-corners column is narrower than the nut across its
 # flats and the nut never goes in. The ISO numbers live in code, the pockets that float
@@ -143,6 +148,8 @@ __all__ = [
     "stand",
     "counterbore",
     "grille",
+    "knurl",
+    "grip_pattern",
     "hole",
     "fasten",
     "magnet",
