@@ -19,6 +19,9 @@ export const readPhones = () => invoke<PhonesState | null>("phones_state");
 export const offerCode = () => invoke<void>("phones_offer");
 export const withdrawCode = () => invoke<void>("phones_withdraw");
 export const removePhone = (id: string) => invoke<void>("phones_remove", { id });
+/** Null where this computer can't open nurb at login. */
+export const readLoginItem = () => invoke<boolean | null>("login_item");
+export const setLoginItem = (on: boolean) => invoke<void>("set_login_item", { on });
 export const onPhones = (heard: (state: PhonesState) => void) => listen<PhonesState>("phones", (event) => heard(event.payload));
 
 /** "4:32" for the time a code has left, and never below zero. */

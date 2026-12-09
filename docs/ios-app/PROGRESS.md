@@ -92,6 +92,8 @@ Paper, the nurb product design file, page "45 · iPhone and iPad, making a part"
 - Consent is kept on the phone for each agent, and each message names the agent it was written for. The computer refuses a mismatch when the message arrives, and the runner checks again when its turn comes.
 - The default agent stays a choice in the window, which tells Rust.
 - The menu bar item is there only while the window is closed.
+- While a phone is paired, ⌘Q puts nurb away like closing the window. The Dock, a logout and the menu bar item's Quit still quit.
+- Pairing the first phone turns on opening nurb at login (macOS `SMAppService`), and Settings > Phones has the switch. Windows and Linux have no switch yet.
 - The composer is on the library and under a part. A project's own page has none yet: ask for another part in the conversation of one of its parts.
 
 #### Not checked

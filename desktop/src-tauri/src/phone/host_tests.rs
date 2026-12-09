@@ -16,6 +16,7 @@ struct FakeDesk {
     posts: Arc<Mutex<Vec<(String, Value)>>>,
     turns: Turns,
     agent: Arc<Agent>,
+    firsts: Mutex<usize>,
 }
 
 /// An agent that writes down what it is asked, and finishes when the test says so.
@@ -114,6 +115,9 @@ impl Desk for FakeDesk {
         Box::pin(std::future::pending())
     }
     fn show(&self, _: State) {}
+    fn first_phone(&self) {
+        *self.firsts.lock().unwrap() += 1;
+    }
 }
 
 struct Computer {
@@ -142,6 +146,7 @@ impl Computer {
                 ("/glb/a/hook.glb?run=r1".to_string(), shape),
             ])),
             asked: Mutex::default(),
+            firsts: Mutex::default(),
         });
         let phones = Phones::new(desk.clone(), Vault::File(dir.join("key.json")), &dir);
         let (tx, answers) = mpsc::unbounded_channel();
@@ -245,6 +250,7 @@ fn a_code_pairs_one_phone_and_then_the_relay_keeps_letting_it_in() {
     let state = computer.phones.state();
     assert_eq!((state.phones[0].name.as_str(), state.joined.as_deref()), ("Sam's iPhone", Some("Sam's iPhone")));
     assert!(state.code.is_none());
+    assert_eq!(*computer.desk.firsts.lock().unwrap(), 1);
 
     // The same code again, from another phone, does not even get an answer.
     assert!(!TestPhone::new(2).greet(&mut computer, 0));
@@ -257,6 +263,8 @@ fn a_code_pairs_one_phone_and_then_the_relay_keeps_letting_it_in() {
     assert_eq!(b.hear(&out[0])["err"]["code"], "code_used");
     assert_eq!(out[1], Put::Drop(4));
     assert_eq!(computer.phones.state().phones.len(), 2);
+    // Only the first phone turns on opening at login.
+    assert_eq!(*computer.desk.firsts.lock().unwrap(), 1);
 }
 
 #[test]

@@ -15,6 +15,7 @@ mod engine_shutdown;
 mod images;
 #[cfg(target_os = "linux")]
 mod linux;
+mod login;
 mod naming;
 mod own_model;
 mod phone;
@@ -312,6 +313,19 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
             ],
             1,
         )?;
+        // ⌘Q while a phone is paired puts nurb away like closing the window does, since
+        // quitting is how most people leave a Mac app and the phone would lose it. The Dock,
+        // a logout and the menu bar item still quit.
+        #[cfg(target_os = "macos")]
+        for (at, entry) in appmenu.items()?.into_iter().enumerate() {
+            if let MenuItemKind::Predefined(quit) = &entry {
+                if quit.text().is_ok_and(|t| t.starts_with("Quit")) {
+                    let text = quit.text()?;
+                    appmenu.remove(quit)?;
+                    appmenu.insert(&item("app:quit", &text, "CmdOrCtrl+Q")?, at)?;
+                }
+            }
+        }
         #[cfg(not(target_os = "macos"))]
         appmenu.append_items(&[
             &PredefinedMenuItem::separator(app)?,
@@ -378,6 +392,15 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
         let url = match id {
             "app:check-updates" => {
                 let _ = app.emit("menu:check-updates", ());
+                return;
+            }
+            "app:quit" => {
+                match app.get_webview_window("main") {
+                    Some(window) if phone::paired(app) => {
+                        let _ = window.close();
+                    }
+                    _ => app.exit(0),
+                }
                 return;
             }
             "app:close-window" => {
@@ -548,6 +571,8 @@ pub fn run() {
             phone::phones_offer,
             phone::phones_withdraw,
             phone::phones_remove,
+            login::login_item,
+            login::set_login_item,
             agents::agent_statuses,
             agents::agent_login,
             agents::agent_install,

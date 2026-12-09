@@ -44,6 +44,8 @@ pub trait Desk: Send + Sync {
     /// Says when the library changed, until dropped.
     fn watch(&self, changed: mpsc::Sender<()>) -> Later<()>;
     fn show(&self, state: State);
+    /// The first phone was paired.
+    fn first_phone(&self) {}
 }
 
 /// How long a code works. The relay keeps the same time.
@@ -536,7 +538,7 @@ impl Phones {
     fn pair(&self, key: &Key, proof: &str, name: &str, at: u64) -> Result<(String, Value), Trouble> {
         let used = || trouble("code_used", "That code no longer works. Make a new one on your computer.");
         let id = uuid::Uuid::new_v4().simple().to_string();
-        {
+        let first = {
             let mut inner = self.inner();
             let right = inner.offer.as_ref().is_some_and(|offer| {
                 offer.expires > at && same(&unb64(proof).unwrap_or_default(), &label("nurb-pair-1", &offer.secret))
@@ -556,6 +558,10 @@ impl Phones {
                 return Err(Trouble { code: "not_saved", message: error });
             }
             inner.joined = Some(tidy(name));
+            inner.book.phones.len() == 1
+        };
+        if first {
+            self.desk.first_phone();
         }
         self.relist();
         Ok((id, json!({ "name": self.desk.name() })))
