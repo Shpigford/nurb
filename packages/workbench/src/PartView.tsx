@@ -41,6 +41,7 @@ import {
 } from "@nurb/ui"
 import ApproveBuild, { APPROVAL_CAPTION } from "./ApproveBuild"
 import DesignWait from "./DesignWait"
+import Starters from "./Starters"
 import {
   addArtwork,
   artworkPicture,
@@ -242,6 +243,7 @@ export default function PartView({
   onOpenInSlicer,
   onCopyText,
   onOpenLink,
+  onStartFrom,
 }: {
   project: Project | null
   /** A project is chosen and its read has not landed, which a running build can hold up. */
@@ -261,6 +263,8 @@ export default function PartView({
   onOpenProject?: () => void
   /** Starts another part in this part's folder. The switcher offers it when the host can. */
   onNewPart?: () => void
+  /** Opens a starter as this project's new part. The empty stage offers the starters when the host can. */
+  onStartFrom?: (name: string) => Promise<void>
   /** Puts a part that is in no folder into one. Shown where the folder cell would be. */
   onAddToProject?: () => void
   /** What the host adds to the floating header: the project picker, its own icons.
@@ -457,6 +461,19 @@ export default function PartView({
   const failedBuild = !viewing && build?.status === "error"
   // Described and not written yet: the person's words are all there is.
   const noDesign = part != null && part.source == null
+  // An empty stage the person can fill without the chat, from a finished part.
+  // A starter being opened has a part before it has a build, and the stage keeps its
+  // card saying so rather than offering to build what is already building.
+  const [startingFrom, setStartingFrom] = useState(false)
+  const offerStarters = (startingFrom || drafting || (!inFolder && !part && !opening)) && !viewing && Boolean(onStartFrom)
+  const pickStarter = async (name: string) => {
+    setStartingFrom(true)
+    try {
+      await onStartFrom?.(name)
+    } finally {
+      setStartingFrom(false)
+    }
+  }
 
   const hasFindings = findings.length > 0
 
@@ -1304,11 +1321,16 @@ export default function PartView({
         ) : (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4">
             <EmptyProject
+              compact={offerStarters}
               title={
                 viewing
                   ? viewing.status === "error"
                     ? `${rev(viewing.revision)} did not build`
                     : `${rev(viewing.revision)} was never built`
+                  : offerStarters
+                  ? drafting
+                    ? "New part"
+                    : "No part yet"
                   : noDesign
                   ? "No design yet"
                   : drafting
@@ -1326,6 +1348,8 @@ export default function PartView({
                   ? viewing.error
                     ? `${lastLine(viewing.error)} Restore it to try again, or go back.`
                     : "Nothing was built from it, so there is no shape to show. Restore it to build it."
+                  : offerStarters
+                  ? "Describe it in the chat and it appears here."
                   : noDesign || drafting
                   ? "Describe the part in the chat and it appears here."
                   : !part
@@ -1339,6 +1363,7 @@ export default function PartView({
                     : "Build it once and it appears here. Dragging a parameter rebuilds it from then on."
               }
             />
+            {offerStarters ? <Starters onPick={pickStarter} /> : null}
             {/* Only where there is a composer to attach to: the app's, not the served page. */}
             {(noDesign || drafting || (!part && !opening)) && !viewing && onPointAt ? (
               <>
@@ -1350,9 +1375,9 @@ export default function PartView({
                 </p>
               </>
             ) : null}
-            {part && !build && !noDesign && !viewing && project?.needs_approval ? (
+            {part && !build && !noDesign && !viewing && !offerStarters && project?.needs_approval ? (
               <ApproveBuild bare projectId={project.id} what={part.name} onApproved={() => void sendParams(part.id, {})} />
-            ) : part && !build && !noDesign && !viewing ? (
+            ) : part && !build && !noDesign && !viewing && !offerStarters ? (
               <>
                 <Button
                   variant="accent"

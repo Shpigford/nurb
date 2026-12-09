@@ -650,6 +650,18 @@ export function setPartMaterial(partId: string, material: string | null): Promis
   return post(`/api/parts/${encodeURIComponent(partId)}/material`, { material })
 }
 
+/** A finished part New part offers to start from, with a picture of it. */
+export type Starter = { name: string; title: string; picture_url: string }
+
+export function fetchStarters(): Promise<{ starters: Starter[] }> {
+  return get("/api/starters")
+}
+
+/** Write a starter into a project as a new part, built. Answers with the part's name. */
+export function startFrom(projectId: string, name: string): Promise<{ part: string }> {
+  return post(projectUrl(projectId, "starters"), { name })
+}
+
 /** A folder is a project the person named; without one the project holds a single part. */
 export function createProject(name?: string, folder = false): Promise<{ id: string; name: string }> {
   return post("/api/projects", name === undefined ? { folder } : { name, folder })

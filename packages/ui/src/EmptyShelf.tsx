@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import Button from "./Button"
 import type { IconName } from "./Icon"
 import { brand, maskOf } from "./brand"
@@ -8,6 +9,7 @@ export default function EmptyShelf({
   firstRun = false,
   primary,
   secondary,
+  children,
 }: {
   caption?: string
   /** The library has never held a part. Said once, and never again after the first one. */
@@ -15,10 +17,12 @@ export default function EmptyShelf({
   primary?: { label: string; onClick: () => void; icon?: IconName }
   /** The quieter way in, under the primary: importing a folder you already have. */
   secondary?: { label: string; icon?: IconName; onClick: () => void; disabled?: boolean }
+  /** Ways in that show what can go on it, under the buttons. They stand in for the ghost bracket. */
+  children?: ReactNode
 }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-7 pb-16">
-      <span aria-hidden="true" style={maskOf(brand.ghostBracket)} className="h-[300px] w-[231px] bg-panel-edge" />
+      {children ? null : <span aria-hidden="true" style={maskOf(brand.ghostBracket)} className="h-[300px] w-[231px] bg-panel-edge" />}
       <div className="flex flex-col items-center gap-2">
         <h2 className="font-display text-[20px] leading-[26px] tracking-[-0.022em] text-balance text-ink">
           Empty shelf. What’s rattling around your bench?
@@ -44,6 +48,7 @@ export default function EmptyShelf({
           ) : null}
         </div>
       ) : null}
+      {children}
     </div>
   )
 }

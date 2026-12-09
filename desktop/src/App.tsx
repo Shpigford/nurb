@@ -22,6 +22,7 @@ import {
   peekSharedPart,
   promoteToFolder,
   renamePart,
+  startFrom,
   syncNow,
   type LibraryPart,
   type ProjectSummary,
@@ -716,6 +717,18 @@ function App() {
     }
   }, [loadProjects, openPart]);
 
+  // A starter becomes the project's part, built, and the workspace opens on it. From the
+  // library, with no project open, it gets a new one of its own the way New part does.
+  const startFromStarter = useCallback(
+    async (name: string, into?: string) => {
+      const id = into ?? (await createProject(undefined, false)).id;
+      const { part } = await startFrom(id, name);
+      await loadProjects();
+      openPart(id, part);
+    },
+    [loadProjects, openPart],
+  );
+
   // The agent's first write names a draft. Nothing in the shell asked for that
   // rename, so the conversation and the selection follow it here. A rename the
   // person makes keeps the draft without source and is handled where it is made.
@@ -1109,6 +1122,7 @@ function App() {
           newPart={newPartIn === projectId}
           onOpenProject={project && projectId ? () => setProjectPanel({ id: projectId, name: project.name }) : undefined}
           onNewPart={project?.folder ? () => void newPart(project.id) : undefined}
+          onStartFrom={projectId ? (name) => startFromStarter(name, projectId) : undefined}
           onAddToProject={
             project && !project.folder && project.parts[0]
               ? () => {
@@ -1205,6 +1219,7 @@ function App() {
           onSelectAll={() => setShowAll(true)}
           onOpenPart={openPart}
           onNewPart={(folderId) => void newPart(folderId)}
+          onStartFrom={startFromStarter}
           onCreateProject={createFolder}
           onAddToProject={(part) => {
             setMoveError(null);

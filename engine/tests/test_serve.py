@@ -2128,10 +2128,14 @@ def test_the_fonts_are_listed_with_their_kind_and_file(home):
         assert missing.value.code == 404
 
 
-def test_a_font_parameter_reaches_the_page_as_a_font_choice(home):
+def test_a_font_parameter_reaches_the_page_as_a_font_choice(home, tmp_path):
     """The panel draws a Font parameter as a font picker, so the part's params have to
     carry the flag that says it is one, not only its 43 names."""
-    tags = pathlib.Path(__file__).parents[1] / "examples" / "tags"
+    from nurb import starters
+
+    tags = tmp_path / "tags"
+    (tags / "parts").mkdir(parents=True)
+    (tags / "parts" / "name_tag.py").write_text(starters.source("name_tag"), encoding="utf-8")
     with serving(home, free_port()) as url:
         project_id = json.loads(post(f"{url}/api/import", {"path": str(tags)})[2])["id"]
         # Linux and Windows have no sandbox, so an imported folder waits to be approved.

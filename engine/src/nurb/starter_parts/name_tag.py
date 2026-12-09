@@ -1,4 +1,4 @@
-"""A keychain tag with a name on it."""
+"""A name keychain: a flat tag with a ring hole and a name across it."""
 
 from nurb import *
 
@@ -17,7 +17,7 @@ def name_tag(
     """A flat tag with a hole for the key ring and a name across the rest.
 
     text: the name on the tag
-    style: raised letters stand up, engraved ones are cut in, flush ones are filled level in a second colour
+    style: raised letters stand up, engraved ones are cut in, flush ones are filled level in a second color
     font: the lettering
     length: tag length, ring end included
     width: tag width

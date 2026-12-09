@@ -2331,6 +2331,54 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(forget)
 
+    async def starters_list(request):
+        """The finished parts New part offers to start from."""
+        from . import starters
+
+        return JSONResponse({"starters": [{**s, "picture_url": f"/starters/{s['name']}.png"} for s in starters.listed()]})
+
+    async def starter_picture(request):
+        from . import starters
+
+        try:
+            png = starters.picture(request.path_params["name"], dark=request.query_params.get("theme") == "dark")
+        except KeyError:
+            return PlainTextResponse("no starter", status_code=404)
+        return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+
+    async def project_starter(request):
+        """A starter written into a project as a new part, built the way the agent's first write is."""
+        from . import starters
+
+        sent = await body_of(request)
+        name = word(sent, "name", "name must be one of the starters")
+        if name not in starters.STARTERS:
+            raise _Refused(400, f"there is no starter called {name!r}")
+
+        def work(conn):
+            project_id = request.path_params["project_id"]
+            if db.get_project(conn, project_id) is None:
+                raise _Refused(404, "no project")
+            taken = {row["name"] for row in db.parts_of(conn, project_id)}
+            part_name = name
+            n = 2
+            while part_name in taken:
+                part_name, n = f"{name}_{n}", n + 1
+            # The person chose it, so it is written the way the agent's first write is
+            # (a draft waiting for words becomes this part) without a line in the agent's name.
+            draft = db.draft_of(conn, project_id)
+            if draft is not None:
+                db.adopt_draft(conn, draft["id"], part_name, starters.source(name))
+                part_id = draft["id"]
+            else:
+                part_id = db.create_part(conn, project_id, part_name, starters.source(name))
+            conn.execute("UPDATE parts SET title = ? WHERE id = ?", (starters.STARTERS[name], part_id))
+            db.changed("part", part_id, project_id)
+            engine_run.run_build(conn, part_id)
+            return {"part": part_name}
+
+        return await acted(work)
+
     async def share_peek(request):
         """The part behind a link, to show before the person decides to open it."""
         sent = await body_of(request)
@@ -3035,6 +3083,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/slice", endpoint=answering(part_slice), methods=["POST"]),
         Route("/api/parts/{part_id}/share", endpoint=answering(changing_shares(part_share)), methods=["POST"]),
         Route("/api/parts/{part_id}/share", endpoint=answering(changing_shares(part_unshare)), methods=["DELETE"]),
+        Route("/api/starters", endpoint=starters_list),
+        Route("/starters/{name}.png", endpoint=starter_picture),
+        Route("/api/projects/{project_id}/starters", endpoint=answering(project_starter), methods=["POST"]),
         Route("/api/shares/peek", endpoint=answering(share_peek), methods=["POST"]),
         Route("/api/shares/open", endpoint=answering(share_open), methods=["POST"]),
         Route("/glb/{project_id}/{part}.glb", endpoint=glb),

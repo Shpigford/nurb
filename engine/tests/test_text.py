@@ -12,7 +12,7 @@ from nurb import builder, checks, edit
 from nurb.registry import part
 from nurb.text import FONTS, KINDS, add_text, font_file, lettering
 
-TAG = pathlib.Path(__file__).parents[1] / "examples" / "tags" / "parts" / "name_tag.py"
+TAG = pathlib.Path(__file__).parents[1] / "src" / "nurb" / "starter_parts" / "name_tag.py"
 
 
 def plate():
