@@ -2134,6 +2134,8 @@ def test_a_font_parameter_reaches_the_page_as_a_font_choice(home):
     tags = pathlib.Path(__file__).parents[1] / "examples" / "tags"
     with serving(home, free_port()) as url:
         project_id = json.loads(post(f"{url}/api/import", {"path": str(tags)})[2])["id"]
+        # Linux and Windows have no sandbox, so an imported folder waits to be approved.
+        post(f"{url}/api/projects/{project_id}/approve", {})
         (part,) = json.loads(get(f"{url}/api/projects/{project_id}")[2])["parts"]
         post(f"{url}/api/parts/{part['id']}/params", {"values": {}})
         (part,) = json.loads(get(f"{url}/api/projects/{project_id}")[2])["parts"]
