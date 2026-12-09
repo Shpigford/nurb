@@ -406,6 +406,23 @@ describe("print time", () => {
     await waitFor(() => expect(sent("/api/parts/part-lid/slice")).toHaveLength(1))
   })
 
+  it("draws the print row for a serve too old to send saved presets", async () => {
+    // An engine before 1.21 sends a printer without the preset lists (NURB-DESKTOP-F).
+    const { processes: _p, filaments: _f, ...old } = printer("prusa_mk4", [250, 210, 220])
+    state = {
+      ...withPart({
+        build: { ...base.build!, slice: { kind: "slice", profile: "prusa_mk4", grams: 42, seconds: 4320 } },
+      }),
+      printer: old,
+      printers: ["prusa_mk4"],
+    }
+    install({ "GET /api/printers": () => BENCH })
+    render(<App />)
+
+    expect(await screen.findByRole("combobox", { name: "Material" })).toBeInTheDocument()
+    expect(screen.queryByRole("combobox", { name: "Print preset" })).toBeNull()
+  })
+
   it("stays open after a choice clears the stored price", async () => {
     state = {
       ...withPart({

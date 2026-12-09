@@ -181,7 +181,7 @@ export default function Slice({
     if (key === pricedFor.current) return
     pricedFor.current = key
     if (runId) void ask()
-  }, [choice?.name, choice?.material, choice?.nozzle, choice?.process, choice?.filament, choice?.processes.length, choice?.filaments.length])
+  }, [choice?.name, choice?.material, choice?.nozzle, choice?.process, choice?.filament, choice?.processes?.length, choice?.filaments?.length])
 
   // A bench with a printer on it has already answered the only question the slice
   // needs, so the row carries the number rather than a button that fetches it.
@@ -387,7 +387,7 @@ export default function Slice({
             </select>
           </label>
           {/* Only someone who saved presets in their slicer has anything to pick here. */}
-          {made.processes.length || made.process ? (
+          {made.processes?.length || made.process ? (
             <label className="flex items-center justify-between gap-2">
               <span className="mono-label shrink-0 text-muted">Print preset</span>
               <select
@@ -397,7 +397,7 @@ export default function Slice({
                 className={`${selectClass} min-w-0 truncate`}
               >
                 <option value="">Standard</option>
-                {[...new Set([...(made.process ? [made.process] : []), ...made.processes])].map((name) => (
+                {[...new Set([...(made.process ? [made.process] : []), ...(made.processes ?? [])])].map((name) => (
                   <option key={name} value={name}>
                     {name}
                   </option>
@@ -405,7 +405,7 @@ export default function Slice({
               </select>
             </label>
           ) : null}
-          {made.filaments.length || made.filament ? (
+          {made.filaments?.length || made.filament ? (
             <label className="flex items-center justify-between gap-2">
               <span className="mono-label shrink-0 text-muted">Filament preset</span>
               <select
@@ -415,7 +415,7 @@ export default function Slice({
                 className={`${selectClass} min-w-0 truncate`}
               >
                 <option value="">Standard</option>
-                {[...new Set([...(made.filament ? [made.filament] : []), ...made.filaments])].map((name) => (
+                {[...new Set([...(made.filament ? [made.filament] : []), ...(made.filaments ?? [])])].map((name) => (
                   <option key={name} value={name}>
                     {name}
                   </option>
