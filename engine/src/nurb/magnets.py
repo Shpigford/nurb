@@ -234,8 +234,8 @@ def pauses(shapes):
     for shape in shapes:
         bed = shape.bounding_box().min.Z
         for spec, at in placed_hardware(shape):
-            # A piece laid out for the plate keeps hardware placed where it was cut, so
-            # one whose cavity is no longer inside it says nothing rather than guess.
+            # A whole split part lists every piece's hardware, so each shape pauses only
+            # for the cavities it holds.
             if embedded_in(shape, spec, at) and (height := pause_height(spec, at, bed)) is not None:
                 out.add(height)
     return sorted(out)
