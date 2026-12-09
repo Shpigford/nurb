@@ -72,6 +72,7 @@ import PlateView, { type PlateCount } from "./PlateView"
 import AssemblyHint, { redrawnSiblings } from "./AssemblyHint"
 import Slice from "./Slice"
 import FitTest from "./FitTest"
+import SnapList from "./SnapList"
 import { isFitTest } from "./fits"
 import { measureReadout, measureText, spotText } from "./spot"
 import { verdictOf } from "./verdict"
@@ -319,6 +320,7 @@ export default function PartView({
   const [checksOpen, setChecksOpen] = useState(false)
   const [sliceOpen, setSliceOpen] = useState(false)
   const [hardwareOpen, setHardwareOpen] = useState(false)
+  const [snapsOpen, setSnapsOpen] = useState(false)
   // Once the user has opened or closed a row themselves, the part's own answer stops
   // overruling them.
   const touched = useRef({ checks: false, slice: false })
@@ -388,6 +390,7 @@ export default function PartView({
         : { text: `${plateLaid.plates} ${plateLaid.plates === 1 ? "plate" : "plates"}`, warn: false }
   const build = part?.build ?? null
   const hardware = build?.stats?.hardware ?? []
+  const snaps = build?.stats?.snaps ?? []
   const savedHardware = project?.hardware ?? null
   const runId = build?.id ?? null
 
@@ -1512,6 +1515,17 @@ export default function PartView({
                   onToggle={() => setHardwareOpen((v) => !v)}
                 >
                   <HardwareList items={hardware} saved={savedHardware} onManage={onManageHardware} />
+                </RailDisclosure>
+              ) : null}
+
+              {snaps.length > 0 ? (
+                <RailDisclosure
+                  label="SNAPS"
+                  summary={`${snaps.length} · ${snaps[0].material}`}
+                  open={snapsOpen}
+                  onToggle={() => setSnapsOpen((v) => !v)}
+                >
+                  <SnapList snaps={snaps} />
                 </RailDisclosure>
               ) : null}
 

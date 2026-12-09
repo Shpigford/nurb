@@ -35,7 +35,7 @@ export interface PartBuild {
   finished_at: string | null
   error: string | null
   findings: Finding[]
-  stats: { bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; [key: string]: unknown }
+  stats: { bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; [key: string]: unknown }
   glb_url: string | null
   render_url: string | null
   // One view on a transparent ground, for a library card.
@@ -509,6 +509,21 @@ export async function removePrinter(profile: string): Promise<Workshop> {
   const res = await fetch(base + url, { method: "DELETE" })
   if (!res.ok) throw await refusal(res, "That printer did not come off the list.")
   return (await res.json()) as Workshop
+}
+
+/** A snap fit the part carries, judged in the material it prints in: `strain` against `limit`. */
+export interface SnapRow {
+  kind: "arm" | "ring"
+  /** An arm's length or a ring's diameter, mm. */
+  size: number
+  depth: number
+  strain: number
+  limit: number
+  material: string
+  /** True when the material has no published limit and PLA's stands in. */
+  stand_in: boolean
+  often: boolean
+  release: boolean
 }
 
 /** The hardware saved for this computer, each named by the engine. */

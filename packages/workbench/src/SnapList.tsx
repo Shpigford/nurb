@@ -1,0 +1,77 @@
+import clsx from "clsx"
+import type { SnapRow } from "./api"
+
+/** How far a snap's strain is past its limit: the checks fail one past what the
+ * plastic takes once, and warn about one past the 60% a catch that opens often may use. */
+export function snapState(snap: SnapRow): "pass" | "warn" | "fail" {
+  if (snap.strain <= snap.limit) return "pass"
+  const once = snap.often ? snap.limit / 0.6 : snap.limit
+  return snap.strain <= once ? "warn" : "fail"
+}
+
+const TONE = { pass: "bg-pass", warn: "bg-warn", fail: "bg-fail" } as const
+
+/** Identical snaps as one row with a count, like a pair of arms on a buckle. */
+function grouped(snaps: SnapRow[]): [SnapRow, number][] {
+  const rows = new Map<string, [SnapRow, number]>()
+  for (const snap of snaps) {
+    const key = JSON.stringify(snap)
+    const row = rows.get(key)
+    rows.set(key, row ? [snap, row[1] + 1] : [snap, 1])
+  }
+  return [...rows.values()]
+}
+
+function title(snap: SnapRow, count: number): string {
+  const what = snap.kind === "arm" ? "snap arm" : "snap ring"
+  const size = snap.kind === "arm" ? `${snap.size} mm long` : `${snap.size} mm across`
+  return count > 1 ? `${count} ${what}s, ${size}` : `${what[0].toUpperCase()}${what.slice(1)}, ${size}`
+}
+
+// Each snap the part carries, with how far it bends against how far its plastic stretches.
+export default function SnapList({ snaps }: { snaps: SnapRow[] }) {
+  const material = snaps[0]?.material ?? "PLA"
+  return (
+    <div className="flex flex-col">
+      <p className="px-4 py-2 text-[12px] leading-4 text-muted">
+        Percent of how far {material} stretches without cracking.
+        {snaps.some((s) => s.stand_in) ? ` ${material} has no published limit, so this uses PLA's.` : ""}
+      </p>
+      <ul className="flex flex-col">
+        {grouped(snaps).map(([snap, count], i) => {
+          const state = snapState(snap)
+          const share = Math.round((snap.strain / snap.limit) * 100)
+          return (
+            <li key={i} className="flex flex-col gap-1.5 border-t border-line-soft px-4 pt-2 pb-2.5">
+              <span className="flex items-start gap-2">
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-[13px] leading-[18px] text-ink-soft">{title(snap, count)}</span>
+                  <span className="text-[12px] leading-4 text-muted">
+                    {snap.depth} mm {snap.kind === "arm" ? "hook" : "bead"} · {snap.often ? "opens often" : "opens rarely"} ·{" "}
+                    {snap.release ? "pulls apart" : "holds until pressed"}
+                  </span>
+                  {state !== "pass" ? (
+                    <span className={clsx("mono-caption pt-0.5", state === "fail" ? "text-fail" : "text-warn")}>
+                      Stretches past what {snap.material} takes
+                    </span>
+                  ) : null}
+                </span>
+                <span
+                  className={clsx(
+                    "w-10 shrink-0 text-right font-mono text-[11px] leading-[18px]",
+                    state === "pass" ? "text-ink" : state === "fail" ? "text-fail" : "text-warn"
+                  )}
+                >
+                  {share}%
+                </span>
+              </span>
+              <span className="flex h-[3px] rounded-full bg-line-soft" aria-hidden>
+                <span className={clsx("h-[3px] rounded-full", TONE[state])} style={{ width: `${Math.min(share, 100)}%` }} />
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
