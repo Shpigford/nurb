@@ -2,7 +2,7 @@
 
 ## Status: 1.0.0 is on the App Store
 
-Version 1.0.0 (build 202612041555, tag `ios-v1.0.0`) was approved and released in December 2026: https://apps.apple.com/app/id6842592369. Version 1.1.0 added scanning an object in 3D and is on the App Store. Version 1.2.0 adds starting a part from a shared photo or Visual Intelligence, the folding iPhone layout and a scan crash fix, and went to App Review in December 2026. The next version goes through `/release-ios`.
+Version 1.0.0 (build 202612041555, tag `ios-v1.0.0`) was approved and released in December 2026: https://apps.apple.com/app/id6842592369. Version 1.1.0 added scanning an object in 3D and is on the App Store. Version 1.2.0 adds starting a part from a shared photo or Visual Intelligence, the folding iPhone layout and a scan crash fix, and is on the App Store. Version 1.3.0 adds the hardware list and slicer settings to a part's checks, and hardware drawn in metal, and went to App Review in December 2026. The next version goes through `/release-ios`.
 
 ### Phase 1: Turns that outlive the window
 **Status:** Completed (#444)

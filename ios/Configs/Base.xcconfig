@@ -19,7 +19,7 @@ NURB_BUNDLE_ID = app.nurb.ios
 // The folder the app and its share extension both reach.
 NURB_APP_GROUP = group.$(NURB_BUNDLE_ID)
 
-MARKETING_VERSION = 1.2.0
+MARKETING_VERSION = 1.3.0
 CURRENT_PROJECT_VERSION = 1
 
 // xcconfig reads // as a comment, so the empty $() keeps it out of the URL.

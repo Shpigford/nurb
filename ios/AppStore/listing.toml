@@ -39,11 +39,9 @@ Your Mac has to be awake with nurb open. While it isn't, you can still look at y
 
 # What's new, from the second version on. Apple takes none for the first.
 whats_new = """
-Start a part from a photo. Share up to three pictures to nurb from Photos or any app, or on iOS 26 and later use Visual Intelligence and tap Make a part for this. The pictures go into a new part's message, so you can say what you want before you send it.
+See what to buy. A part's checks now list the screws, inserts, nuts, magnets and other hardware it needs, with a count for each and the height to pause the print for anything sealed inside. A part that asks the slicer for something, like vase mode, lists that too. Needs nurb 1.29 or later on your computer.
 
-On a folding iPhone, the conversation and the part each get their own side of the fold.
-
-Closing the scan screen while a scan is building no longer crashes the app.
+Hardware shows on the part in metal, the way it does on your computer.
 """
 
 review_notes = """
