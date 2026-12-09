@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button, ConfirmDialog, cue, Icon, relativeTime } from "@nurb/ui";
-import { offerCode, removePhone, squaresPath, timeLeft, withdrawCode, type Phone, type PhonesState } from "./phones";
+import { offerCode, readLoginItem, removePhone, setLoginItem, squaresPath, timeLeft, withdrawCode, type Phone, type PhonesState } from "./phones";
 
 function seen(phone: Phone): string {
   return phone.connected ? "Connected now" : `Last seen ${relativeTime(new Date(phone.lastSeen).toISOString())}`;
@@ -34,7 +34,21 @@ export default function PhonesSetting({ state }: { state: PhonesState }) {
   const [removing, setRemoving] = useState<Phone | null>(null);
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(Date.now);
+  const [atLogin, setAtLogin] = useState<boolean | null>(null);
   const { code, phones, joined } = state;
+
+  // Pairing the first phone turns it on, so read it again when that happens.
+  useEffect(() => {
+    readLoginItem().then(setAtLogin, () => setAtLogin(null));
+  }, [phones.length > 0]);
+
+  const toggleAtLogin = (on: boolean) => {
+    setAtLogin(on);
+    setLoginItem(on).catch((e) => {
+      setAtLogin(!on);
+      setError(String(e));
+    });
+  };
 
   useEffect(() => {
     if (!code) return;
@@ -69,7 +83,7 @@ export default function PhonesSetting({ state }: { state: PhonesState }) {
       <div className="flex flex-col gap-1">
         <h2 className="font-display text-[17px] leading-[22px] tracking-tight text-ink">Phones</h2>
         <p className="text-[13.5px] leading-[18px] text-pretty text-muted">
-          Make and see parts on an iPhone or iPad, wherever you are. This computer does the work, so keep it awake. While a phone is paired, closing the window leaves nurb running in the system tray or menu bar.
+          Make and see parts on an iPhone or iPad, wherever you are. This computer does the work, so keep it awake. While a phone is paired, closing or quitting nurb leaves it running in the system tray or menu bar. Quit it for good from there.
         </p>
       </div>
 
@@ -92,6 +106,29 @@ export default function PhonesSetting({ state }: { state: PhonesState }) {
             </li>
           ))}
         </ul>
+      ) : null}
+
+      {phones.length && atLogin !== null ? (
+        <div className="flex items-center justify-between gap-6 border-t border-line-soft pt-3.5">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="font-mono text-[11px] text-ink">Open at login</span>
+            <span className="text-[13.5px] leading-[18px] text-pretty text-muted">
+              Opens nurb when you log in to this computer, so your phone can still reach it after a restart.
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={atLogin}
+            aria-label="Open nurb at login"
+            onClick={() => toggleAtLogin(!atLogin)}
+            className={`flex h-[18px] w-8 shrink-0 items-center rounded-full px-0.5 transition-colors ${
+              atLogin ? "justify-end bg-accent" : "justify-start bg-line"
+            }`}
+          >
+            <span className="size-3.5 shrink-0 rounded-full bg-white" />
+          </button>
+        </div>
       ) : null}
 
       {code ? (

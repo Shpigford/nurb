@@ -185,6 +185,10 @@ impl Desk for AppDesk {
         })
     }
 
+    fn first_phone(&self) {
+        crate::login::first_phone();
+    }
+
     fn show(&self, state: State) {
         let _ = self.app.emit("phones", state);
         // A phone that came or went changes what closing the window does.
