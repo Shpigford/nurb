@@ -152,6 +152,7 @@ def build(path, overrides=None, draft=False):
     from .gridfinity import USED
     from .holes import HARDWARE
     from .snaps import SNAPS
+    from .springs import SPRINGS
     from .measurements import STEPPED
     from .meshpart import ROOT
     from .polish import LOG
@@ -169,6 +170,7 @@ def build(path, overrides=None, draft=False):
     teeth = TEETH.set(set())
     hardware = HARDWARE.set([])
     snaps = SNAPS.set([])
+    springs = SPRINGS.set([])
     grid = USED.set([])
     printing = PRINT.set(Print())
     try:
@@ -184,6 +186,8 @@ def build(path, overrides=None, draft=False):
         if SNAPS.get() and shape is not None:
             # Like the hardware, in the part's own frame: a later move of the whole part counts.
             shape._nurb_snaps = list(SNAPS.get())
+        if SPRINGS.get() and shape is not None:
+            shape._nurb_springs = list(SPRINGS.get())
         if USED.get() and shape is not None:
             shape._nurb_grid = USED.get()
         held = PRINT.get()
@@ -198,6 +202,7 @@ def build(path, overrides=None, draft=False):
         return shape, params, ms
     finally:
         SNAPS.reset(snaps)
+        SPRINGS.reset(springs)
         USED.reset(grid)
         HARDWARE.reset(hardware)
         PRINT.reset(printing)

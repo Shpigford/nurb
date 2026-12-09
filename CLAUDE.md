@@ -79,6 +79,7 @@ engine/src/nurb/sandbox.py       the macOS walls around the build worker: no net
 engine/src/nurb/checks.py        printability rules, convexity, Finding/Context, variants
 engine/src/nurb/compare.py       deviation from a target mesh, the ghost's numbers
 engine/src/nurb/polish.py        the bisecting polish pass, and chamfer with real errors
+engine/src/nurb/springs.py       serpentine, leaf, spiral and centering springs, laid out from their travel and judged by strain
 engine/src/nurb/orient.py        stand(), the diagonal print stance with its bed facet
 engine/src/nurb/probe.py         what the inspect tool measures, in the rules' own units
 engine/src/nurb/api.py           the vocabulary, derived from __all__ so it cannot drift

@@ -35,7 +35,7 @@ export interface PartBuild {
   finished_at: string | null
   error: string | null
   findings: Finding[]
-  stats: { bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; print_settings?: string[]; gridfinity?: boolean; [key: string]: unknown }
+  stats: { bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; print_settings?: string[]; gridfinity?: boolean; [key: string]: unknown }
   glb_url: string | null
   render_url: string | null
   // One view on a transparent ground, for a library card.
@@ -524,6 +524,23 @@ export interface SnapRow {
   stand_in: boolean
   often: boolean
   release: boolean
+}
+
+/** A spring the part carries, judged in the material it prints in: `strain` at full travel against `limit`. */
+export interface SpringRow {
+  kind: "serpentine" | "leaf" | "spiral" | "centering"
+  /** A serpentine's or a leaf's length, or a spiral's or a centering ring's bore, mm. */
+  size: number
+  /** How far it moves, mm, or for a spiral how far it turns, degrees. */
+  travel: number
+  /** Folds, coils or arms. */
+  count: number
+  strain: number
+  limit: number
+  material: string
+  /** True when the material has no published limit and PLA's stands in. */
+  stand_in: boolean
+  often: boolean
 }
 
 /** The hardware saved for this computer, each named by the engine. */

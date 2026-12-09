@@ -73,6 +73,7 @@ import AssemblyHint, { redrawnSiblings } from "./AssemblyHint"
 import Slice from "./Slice"
 import FitTest from "./FitTest"
 import SnapList from "./SnapList"
+import SpringList from "./SpringList"
 import { isFitTest } from "./fits"
 import { measureReadout, measureText, spotText } from "./spot"
 import { verdictOf } from "./verdict"
@@ -324,6 +325,7 @@ export default function PartView({
   const [sliceOpen, setSliceOpen] = useState(false)
   const [hardwareOpen, setHardwareOpen] = useState(false)
   const [snapsOpen, setSnapsOpen] = useState(false)
+  const [springsOpen, setSpringsOpen] = useState(false)
   // Once the user has opened or closed a row themselves, the part's own answer stops
   // overruling them.
   const touched = useRef({ checks: false, slice: false })
@@ -394,6 +396,7 @@ export default function PartView({
   const build = part?.build ?? null
   const hardware = build?.stats?.hardware ?? []
   const snaps = build?.stats?.snaps ?? []
+  const springs = build?.stats?.springs ?? []
   const printSettings = build?.stats?.print_settings ?? []
   const savedHardware = project?.hardware ?? null
   const runId = build?.id ?? null
@@ -1539,6 +1542,17 @@ export default function PartView({
                   onToggle={() => setSnapsOpen((v) => !v)}
                 >
                   <SnapList snaps={snaps} />
+                </RailDisclosure>
+              ) : null}
+
+              {springs.length > 0 ? (
+                <RailDisclosure
+                  label="SPRINGS"
+                  summary={`${springs.length} · ${springs[0].material}`}
+                  open={springsOpen}
+                  onToggle={() => setSpringsOpen((v) => !v)}
+                >
+                  <SpringList springs={springs} />
                 </RailDisclosure>
               ) : null}
 

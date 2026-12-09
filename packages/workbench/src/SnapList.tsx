@@ -3,7 +3,7 @@ import type { SnapRow } from "./api"
 
 /** How far a snap's strain is past its limit: the checks fail one past what the
  * plastic takes once, and warn about one past the 60% a catch that opens often may use. */
-export function snapState(snap: SnapRow): "pass" | "warn" | "fail" {
+export function snapState(snap: Pick<SnapRow, "strain" | "limit" | "often">): "pass" | "warn" | "fail" {
   if (snap.strain <= snap.limit) return "pass"
   const once = snap.often ? snap.limit / 0.6 : snap.limit
   return snap.strain <= once ? "warn" : "fail"

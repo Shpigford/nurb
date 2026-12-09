@@ -152,9 +152,11 @@ def _build_in_process(
         log = getattr(shape, "_nurb_polish", None)
         teeth = getattr(shape, "_nurb_teeth", None)
         from . import snaps as snap_fits
+        from . import springs as flat_springs
 
         # Placed before the cut, so a move the part made of itself survives the new compound.
         snaps = snap_fits.placed_snaps(shape)
+        springs = flat_springs.placed_springs(shape)
         shape = pieces.apply(shape, ctx.bed)
         if log:
             shape._nurb_polish = log
@@ -163,6 +165,8 @@ def _build_in_process(
         if snaps:
             # Relative to whatever frame came back: the same part, or a cut compound at rest.
             shape._nurb_snaps = [(spec, shape.location.inverse() * at) for spec, at in snaps]
+        if springs:
+            shape._nurb_springs = [(spec, shape.location.inverse() * at) for spec, at in springs]
         glb = builder.to_glb(shape, tolerance, up=ctx.up)
         stats = {
             **builder.stats(shape),
@@ -202,6 +206,8 @@ def _build_in_process(
             stats["hardware"] = hardware
         if snaps:
             stats["snaps"] = snap_fits.rows(shape, ctx.material)
+        if springs:
+            stats["springs"] = flat_springs.rows(shape, ctx.material)
         from .printsettings import lines
 
         asked = lines(shape)
