@@ -15,7 +15,7 @@ pub fn open_in_slicer(command: &str, file: &Path, downloads: &Path) -> Result<()
     if argv.len() == 3 {
         argv.insert(2, format!("--filesystem={}:ro", downloads.display()));
     }
-    std::process::Command::new(&argv[0])
+    crate::process::command(&argv[0])
         .args(&argv[1..])
         .arg(file)
         .stdin(std::process::Stdio::null())

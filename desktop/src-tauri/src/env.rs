@@ -246,10 +246,19 @@ pub fn user_path() -> &'static str {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| if cfg!(target_os = "macos") { "/bin/zsh".into() } else { "/bin/sh".into() });
         merge_path(
             shell_path(&shell, std::time::Duration::from_secs(3)).as_deref(),
-            std::env::var("PATH").ok().as_deref(),
+            inherited_path().as_deref(),
         )
         }
     })
+}
+
+/// The app's PATH without the AppImage's own directories, which AppRun puts first.
+#[cfg(not(windows))]
+fn inherited_path() -> Option<String> {
+    match crate::process::outside_appimage().iter().find(|(name, _)| name == "PATH") {
+        Some((_, path)) => path.clone(),
+        None => std::env::var("PATH").ok(),
+    }
 }
 
 const PATH_MARK: &str = "__NURB_PATH__";
