@@ -960,3 +960,20 @@ def test_a_pack_in_a_format_this_nurb_does_not_read_is_left_out(tmp_path, monkey
     tree = opc.unpacked(tmp_path / "profiles", tmp_path / "into")
     with pytest.raises(slicing.Unavailable, match="out of 0 machines"):
         slicing.machine(tree, "Bambu Lab A1 mini")
+
+
+def test_threads_unpacking_the_same_packs_do_not_trip_over_each_other(tmp_path):
+    # NURB-DESKTOP-G and -H: the serve is one process, so two requests on its threads
+    # shared one `<stamp>.<pid>.tmp` and removed or recreated each other's folder.
+    import concurrent.futures
+
+    from nurb import opc
+
+    _pack(tmp_path / "profiles" / "BBL.opc", "BBL", PACK)
+    for attempt in range(20):
+        into = tmp_path / f"into{attempt}"
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            trees = list(pool.map(lambda _: opc.unpacked(tmp_path / "profiles", into), range(8)))
+        assert len(set(trees)) == 1
+        assert slicing.machine(trees[0], "Bambu Lab A1 mini").stem == A1M
+        assert [p.name for p in into.iterdir()] == [trees[0].name]  # no .tmp left behind

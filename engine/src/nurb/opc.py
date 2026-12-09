@@ -14,10 +14,10 @@ filament and machine presets, each as its own settings plus what it inherits.
 import hashlib
 import json
 import math
-import os
 import pathlib
 import shutil
 import struct
+import tempfile
 import zlib
 
 MAGIC = b"ZCRO"
@@ -209,9 +209,10 @@ def unpacked(root, into):
     tree = pathlib.Path(into) / stamp
     if tree.is_dir():
         return tree
-    building = tree.with_name(f"{stamp}.{os.getpid()}.tmp")
-    shutil.rmtree(building, ignore_errors=True)
-    building.mkdir(parents=True)
+    # A folder of its own per call: the serve unpacks on several threads of one process,
+    # so a name built from the pid alone was shared and torn down mid-write.
+    tree.parent.mkdir(parents=True, exist_ok=True)
+    building = pathlib.Path(tempfile.mkdtemp(dir=tree.parent, prefix=f"{stamp}.", suffix=".tmp"))
     for vendor in loose:
         for kind in KINDS:
             if (root / vendor.stem / kind).is_dir():
