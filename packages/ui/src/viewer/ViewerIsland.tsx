@@ -77,6 +77,19 @@ export interface ViewerAnchor {
   node: ReactNode
 }
 
+/**
+ * Page content pinned to an edge of the part's box: the edge along `axis` nearest the
+ * camera, or for the up axis the one furthest right, so it follows an orbit without the
+ * camera ever moving for it. Its element carries `data-dx`, `data-dy` and `data-px-mm`:
+ * the screen direction that makes this size grow and how many pixels one mm of it is,
+ * so content can be dragged along the edge it measures.
+ */
+export interface ViewerSize {
+  key: string
+  axis: "x" | "y" | "z"
+  node: ReactNode
+}
+
 export interface ViewerIslandProps {
   /** The part's GLB. Changing it swaps the geometry and keeps the camera. null clears the part. */
   glbUrl: string | null
@@ -110,6 +123,8 @@ export interface ViewerIslandProps {
   section?: Section | null
   /** Drawn over the canvas, each with its top-left corner on its point. */
   anchors?: ViewerAnchor[]
+  /** Drawn on the edges of the part's box, one per axis. */
+  sizes?: ViewerSize[]
   /** False hides the scenery: what a part is shown with and an assembly's obstacles. Default true. */
   scenery?: boolean
   /** False hides the hardware the part placed. Default true. */
@@ -311,6 +326,8 @@ interface Holder {
   render: () => void
   /** Moves each anchor's element to where its point lands on screen. */
   place: () => void
+  /** The printed meshes' box in the part's own mm, where the size tags stand. */
+  localBox: Box3 | null
 }
 
 const sameCamera = (a: CameraState | null | undefined, b: CameraState | null | undefined) => {
@@ -674,6 +691,91 @@ function showHardware(h: Holder) {
   for (const child of h.part?.children ?? []) if (isHardware(child.name)) child.visible = shown
 }
 
+/** The printed meshes' box in their own coordinates, which are the part's mm. */
+function localBox(part: Group): Box3 | null {
+  const box = new Box3()
+  for (const child of part.children) {
+    if (!(child as Mesh).isMesh || notPrinted(child.name) || child.name === "target") continue
+    const geometry = (child as Mesh).geometry
+    if (!geometry.boundingBox) geometry.computeBoundingBox()
+    if (geometry.boundingBox) box.union(geometry.boundingBox)
+  }
+  return box.isEmpty() ? null : box
+}
+
+/** Room between a size tag and the edge it measures, in px. */
+const SIZE_GAP = 10
+
+/**
+ * Where a size tag stands on screen, and which way a drag grows it. Of the four edges of
+ * the box along `axis`, a flat size takes the bottom edge nearest the camera and the up
+ * axis takes the one furthest right on screen, so the tags sit around the silhouette
+ * rather than across the part. The drag direction points right (or up, on an edge seen
+ * end-on to vertical), which is the way a number grows everywhere else.
+ */
+export function sizeSpot(
+  mesh: Object3D,
+  box: Box3,
+  axis: "x" | "y" | "z",
+  camera: PerspectiveCamera,
+  w: number,
+  ht: number
+): { edge: [number, number]; out: [number, number]; dir: [number, number]; pxPerMm: number } | null {
+  const i = { x: 0, y: 1, z: 2 }[axis]
+  const others = [0, 1, 2].filter((j) => j !== i)
+  const lo = box.min.toArray()
+  const hi = box.max.toArray()
+  const screen = (p: number[]) => {
+    const v = mesh.localToWorld(new Vector3(p[0], p[1], p[2])).project(camera)
+    return { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * ht, z: v.z, world: mesh.localToWorld(new Vector3(p[0], p[1], p[2])) }
+  }
+  const center = screen([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2])
+  let best: { a: ReturnType<typeof screen>; b: ReturnType<typeof screen>; mid: ReturnType<typeof screen>; score: number } | null = null
+  for (const u of [lo, hi]) {
+    for (const v of [lo, hi]) {
+      const end = (t: number[]) => {
+        const p = [0, 0, 0]
+        p[i] = t[i]
+        p[others[0]] = u[others[0]]
+        p[others[1]] = v[others[1]]
+        return p
+      }
+      const a = screen(end(lo))
+      const b = screen(end(hi))
+      const mid = screen(end(lo.map((l, k) => (l + hi[k]) / 2)))
+      if (mid.z > 1) continue
+      // The up axis wants the rightmost edge; a flat one the bottom edge nearest the camera.
+      // For a flat axis `v` is the z of the edge, so only the bottom edges compete.
+      const score = axis === "z" ? mid.x : v === lo ? -mid.world.distanceTo(camera.position) : -Infinity
+      if (!best || score > best.score) best = { a, b, mid, score }
+    }
+  }
+  if (!best) return null
+  const extent = hi[i] - lo[i]
+  let dx = best.b.x - best.a.x
+  let dy = best.b.y - best.a.y
+  const length = Math.hypot(dx, dy)
+  if (!extent || length < 1) return null
+  dx /= length
+  dy /= length
+  if (dx < -0.2 || (Math.abs(dx) <= 0.2 && dy > 0)) {
+    dx = -dx
+    dy = -dy
+  }
+  // The way off the edge, away from the middle of the part, so the tag never sits on it.
+  let ox = best.mid.x - center.x
+  let oy = best.mid.y - center.y
+  const away = Math.hypot(ox, oy) || 1
+  ox /= away
+  oy /= away
+  return {
+    edge: [best.mid.x, best.mid.y],
+    out: [ox, oy],
+    dir: [dx, dy],
+    pxPerMm: length / extent,
+  }
+}
+
 export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   const { glbUrl, targetUrl, targetOffset, findings, highlight, sharpEdges, measure, bed, up, section, camera, settleKey, purge, explode, className } = props
   const [asked, setAsked] = useState(false)
@@ -686,9 +788,11 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   latest.current = props
   const purged = useRef(false)
   const anchorEls = useRef<(HTMLDivElement | null)[]>([])
+  const sizeEls = useRef<(HTMLDivElement | null)[]>([])
   const tagRef = useRef<HTMLDivElement>(null)
   const anchors = props.anchors ?? []
-  const anchorKey = anchors.map((a) => `${a.key}@${a.point.join(",")}`).join("|")
+  const sizes = props.sizes ?? []
+  const anchorKey = [...anchors.map((a) => `${a.key}@${a.point.join(",")}`), ...sizes.map((s) => `${s.key}@${s.axis}`)].join("|")
 
   useEffect(() => {
     holderRef.current?.render()
@@ -752,6 +856,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       camTimer: null,
       render: () => {},
       place: () => {},
+      localBox: null,
     }
     holderRef.current = h
     ;(container as HTMLDivElement & { __nurbViewer?: Holder }).__nurbViewer = h
@@ -823,6 +928,25 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         el.toggleAttribute("data-flip", flip)
         el.style.visibility = "visible"
         el.style.transform = `translate(${x}px, ${((1 - at.y) / 2) * h.lastH}px)${flip ? " translateX(-100%)" : ""}`
+      }
+      for (const [i, size] of (latest.current.sizes ?? []).entries()) {
+        const el = sizeEls.current[i]
+        if (!el) continue
+        const spot = mesh && h.localBox && !h.explode ? sizeSpot(mesh, h.localBox, size.axis, view, h.lastW, h.lastH) : null
+        if (!spot) {
+          el.style.visibility = "hidden"
+          continue
+        }
+        el.style.visibility = "visible"
+        el.dataset.dx = String(spot.dir[0])
+        el.dataset.dy = String(spot.dir[1])
+        el.dataset.pxMm = String(spot.pxPerMm)
+        // Far enough along `out` that the tag's nearest side clears the edge by SIZE_GAP.
+        const [ox, oy] = spot.out
+        const hw = el.offsetWidth / 2
+        const hh = el.offsetHeight / 2
+        const reach = SIZE_GAP + Math.min(ox ? hw / Math.abs(ox) : Infinity, oy ? hh / Math.abs(oy) : Infinity)
+        el.style.transform = `translate(${spot.edge[0] + ox * reach - hw}px, ${spot.edge[1] + oy * reach - hh}px)`
       }
     }
     h.render = () => {
@@ -915,6 +1039,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       if (h.ghost) h.part.remove(h.ghost)
       disposeGroup(h.part)
       h.part = null
+      h.localBox = null
     }
     if (!glbUrl) {
       drop()
@@ -955,6 +1080,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         h.hardware = latest.current.hardware ?? true
         h.root.add(part)
         h.part = part
+        h.localBox = localBox(part)
         light(h, null)
         h.pieces = pieceCount(part)
         settle(h, latest.current.camera)
@@ -1257,6 +1383,22 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           onPointerUp={(e) => e.stopPropagation()}
         >
           {anchor.node}
+        </div>
+      ))}
+      {sizes.map((size, i) => (
+        <div
+          key={size.key}
+          ref={(el) => {
+            sizeEls.current[i] = el
+          }}
+          className="pointer-events-none absolute top-0 left-0 z-10 *:pointer-events-auto"
+          style={{ visibility: "hidden" }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerUp={(e) => e.stopPropagation()}
+          // The tags sit on the silhouette, right where people zoom, so the wheel goes on to the camera.
+          onWheel={(e) => containerRef.current?.querySelector("canvas")?.dispatchEvent(new WheelEvent("wheel", e.nativeEvent))}
+        >
+          {size.node}
         </div>
       ))}
       <div

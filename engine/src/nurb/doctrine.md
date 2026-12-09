@@ -32,6 +32,8 @@ default gets a slider that steps by one, a `float` default one that moves contin
 `.0` is doing work. Nothing else has to be declared, and there is no annotation to keep
 in sync, because the type is already there in the signature.
 
+**Let the outer sizes be the parameters when they can be.** A float named as a size (`width`, `depth`, `height`, `length`, `thickness`, `diameter`) whose value is the part's whole extent along an axis gets a handle on that edge of the part in the viewer, so the person can drag or type the size where they see it. `width=80.0` for an 80 mm wide box earns one; `inner_width=76.0` with two walls added does not. Measure the outside when the person thinks of the part by its outside.
+
 `draft` is optional and injected by the runtime, never passed by a caller. When it is
 true, skip the polish pass. It is worth about 20% on a real part, not the 18x a cube
 suggests.

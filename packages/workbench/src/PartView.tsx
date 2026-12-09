@@ -37,6 +37,7 @@ import {
   type SharpEdge,
   type ShippedFont,
   type ViewerAnchor,
+  type ViewerSize,
 } from "@nurb/ui"
 import ApproveBuild, { APPROVAL_CAPTION } from "./ApproveBuild"
 import DesignWait from "./DesignWait"
@@ -68,6 +69,8 @@ import { ShareMenu } from "./Share"
 import { activity } from "./activity"
 import { loadCamera, saveCamera } from "./camera"
 import { LabelEditor, LabelTag } from "./Labels"
+import { SizeTag } from "./SizeTag"
+import { sizeHandles } from "./sizeHandles"
 import AssemblyStrip, { assemblyOf, partTree } from "./AssemblyStrip"
 import FolderOverview from "./FolderOverview"
 import NameField from "./NameField"
@@ -104,6 +107,7 @@ function scannedNames(stats: unknown): string[] {
 const MARKERS_HIDDEN_KEY = "nurb.markers-hidden"
 const SCENERY_HIDDEN_KEY = "nurb.scenery-hidden"
 const HARDWARE_HIDDEN_KEY = "nurb.hardware-hidden"
+const SIZES_HIDDEN_KEY = "nurb.sizes-hidden"
 
 function readHidden(key: string): boolean {
   try {
@@ -304,6 +308,7 @@ export default function PartView({
   const [markersHidden, setMarkersHidden] = useHidden(MARKERS_HIDDEN_KEY)
   const [sceneryHidden, setSceneryHidden] = useHidden(SCENERY_HIDDEN_KEY)
   const [hardwareHidden, setHardwareHidden] = useHidden(HARDWARE_HIDDEN_KEY)
+  const [sizesHidden, setSizesHidden] = useHidden(SIZES_HIDDEN_KEY)
   const [highlight, setHighlight] = useState<number | null>(null)
   const [sharpShown, setSharpShown] = useState(false)
   // A refused rename, delete or label move says why for a few seconds, then gets out of the way.
@@ -982,6 +987,37 @@ export default function PartView({
     [project?.id, project?.artwork]
   )
 
+  // Matched against the run on screen, at the values it was built at, so a drag still
+  // rebuilding keeps its handle. Off for an old revision, while a click marks a spot,
+  // and for a part whose sizes are not its own to change.
+  // A run with no box (failed, or still going) keeps the last good model on screen, so
+  // its handles stay too: a drag that breaks the build must still be able to drag back.
+  const lastGood = useRef<{ part: string; box: [number, number, number]; values: Params } | null>(null)
+  const runBox = build?.stats?.bbox as [number, number, number] | undefined
+  if (part && runBox) lastGood.current = { part: part.id, box: runBox, values: part.overrides ?? {} }
+  const matched = lastGood.current?.part === part?.id ? lastGood.current : null
+  const handles = useMemo(
+    () => sizeHandles(part?.params ?? [], matched?.values ?? {}, matched?.box, locked),
+    [part?.params, JSON.stringify(matched?.values), matched?.box?.join(","), locked]
+  )
+  const sizes = useMemo<ViewerSize[]>(
+    () =>
+      sizesHidden || viewing || picking
+        ? []
+        : handles.map(({ param, axis }) => ({
+            key: `size:${param.name}`,
+            axis,
+            node: (
+              <SizeTag
+                param={param}
+                value={(values[param.name] ?? param.default) as number}
+                onValue={(v) => onParamsChange({ ...values, [param.name]: v })}
+              />
+            ),
+          })),
+    [handles, sizesHidden, viewing, picking, values, onParamsChange]
+  )
+
   const counts = useMemo(() => {
     const fail = findings.filter((f) => f.severity === "fail").length
     return { fail, warn: findings.length - fail }
@@ -1220,6 +1256,7 @@ export default function PartView({
             explode={picking || viewing ? 0 : apart}
             section={shownSection}
             anchors={anchors}
+            sizes={sizes}
             scenery={!sceneryHidden}
             hardware={!hardwareHidden}
             bed={bedOf(project)}
@@ -1378,6 +1415,7 @@ export default function PartView({
                 { label: "Spot labels", checkbox: true, checked: !labelsHidden, keepOpen: true, onSelect: () => setLabelsHidden((v) => !v) },
                 { label: "Check markers", checkbox: true, checked: !markersHidden, keepOpen: true, onSelect: () => setMarkersHidden((v) => !v) },
                 { label: "Stand-in objects", checkbox: true, checked: !sceneryHidden, keepOpen: true, onSelect: () => setSceneryHidden((v) => !v) },
+                { label: "Size handles", checkbox: true, checked: !sizesHidden, keepOpen: true, onSelect: () => setSizesHidden((v) => !v) },
                 { label: "Hardware", checkbox: true, checked: !hardwareHidden, keepOpen: true, onSelect: () => setHardwareHidden((v) => !v) },
                 { label: "Section cut", checkbox: true, checked: section !== null, trailing: <Shortcut keys="S" />, onSelect: toggleSection },
               ]}

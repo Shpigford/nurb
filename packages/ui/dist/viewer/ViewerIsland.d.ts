@@ -1,5 +1,5 @@
 import { JSX, ReactNode } from 'react';
-import { Object3D } from 'three';
+import { Box3, PerspectiveCamera, Object3D } from 'three';
 import { Finding, SharpEdge } from '../types';
 export type Vec3 = [number, number, number];
 /** A point-to-point ruler in the part's own mm: one point while aiming, two once placed. */
@@ -20,6 +20,18 @@ export interface ViewerAnchor {
     key: string;
     /** In the part's own mm, the same space `onPick` reports. */
     point: Vec3;
+    node: ReactNode;
+}
+/**
+ * Page content pinned to an edge of the part's box: the edge along `axis` nearest the
+ * camera, or for the up axis the one furthest right, so it follows an orbit without the
+ * camera ever moving for it. Its element carries `data-dx`, `data-dy` and `data-px-mm`:
+ * the screen direction that makes this size grow and how many pixels one mm of it is,
+ * so content can be dragged along the edge it measures.
+ */
+export interface ViewerSize {
+    key: string;
+    axis: "x" | "y" | "z";
     node: ReactNode;
 }
 export interface ViewerIslandProps {
@@ -59,6 +71,8 @@ export interface ViewerIslandProps {
     section?: Section | null;
     /** Drawn over the canvas, each with its top-left corner on its point. */
     anchors?: ViewerAnchor[];
+    /** Drawn on the edges of the part's box, one per axis. */
+    sizes?: ViewerSize[];
     /** False hides the scenery: what a part is shown with and an assembly's obstacles. Default true. */
     scenery?: boolean;
     /** False hides the hardware the part placed. Default true. */
@@ -91,5 +105,18 @@ export interface CrossfadeOptions {
  * survivor without calling onDone.
  */
 export declare function crossfadeGroups(from: Object3D | null, to: Object3D | null, opts: CrossfadeOptions): () => void;
+/**
+ * Where a size tag stands on screen, and which way a drag grows it. Of the four edges of
+ * the box along `axis`, a flat size takes the bottom edge nearest the camera and the up
+ * axis takes the one furthest right on screen, so the tags sit around the silhouette
+ * rather than across the part. The drag direction points right (or up, on an edge seen
+ * end-on to vertical), which is the way a number grows everywhere else.
+ */
+export declare function sizeSpot(mesh: Object3D, box: Box3, axis: "x" | "y" | "z", camera: PerspectiveCamera, w: number, ht: number): {
+    edge: [number, number];
+    out: [number, number];
+    dir: [number, number];
+    pxPerMm: number;
+} | null;
 export declare function ViewerIsland(props: ViewerIslandProps): JSX.Element;
 export default ViewerIsland;
