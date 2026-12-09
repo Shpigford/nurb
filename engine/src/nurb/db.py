@@ -386,13 +386,21 @@ def _harden_existing_state(root):
             _chmod_if_present(candidate, 0o700 if candidate.is_dir() else 0o600)
 
 
+_WINDOWS = os.name == "nt"
+
+
 def _chmod_if_present(candidate, mode):
     # Builds delete their scratch files and the serve renames its .tmp while this
     # runs, so a file listed a moment ago can be gone; nothing is left to harden.
+    # Windows answers "Access is denied" for a file whose delete is still pending,
+    # and its chmod only flips the read-only bit, so there is nothing to lose there.
     try:
         candidate.chmod(mode)
     except FileNotFoundError:
         pass
+    except PermissionError:
+        if not _WINDOWS:
+            raise
 
 
 def path():

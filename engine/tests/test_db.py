@@ -162,6 +162,30 @@ def test_scratch_file_removed_mid_walk_is_not_an_error(monkeypatch, tmp_path):
     assert db.home() == tmp_path / "config" / "nurb"
 
 
+def test_scratch_file_being_deleted_on_windows_is_not_an_error(monkeypatch, tmp_path):
+    # On Windows a file another thread is deleting answers chmod with "Access is
+    # denied" until the delete finishes (Sentry NURB-DESKTOP-E).
+    monkeypatch.delenv("NURB_HOME", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    meshes = tmp_path / "config" / "nurb" / "scratch" / "abc" / "meshes"
+    meshes.mkdir(parents=True)
+    doomed = meshes / "part.stl"
+    doomed.write_bytes(b"stl")
+    real_chmod = pathlib.Path.chmod
+
+    def chmod(self, mode, **kwargs):
+        if self == doomed:
+            raise PermissionError(13, "Access is denied", str(self))
+        return real_chmod(self, mode, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "chmod", chmod)
+    monkeypatch.setattr(db, "_WINDOWS", True)
+    assert db.home() == tmp_path / "config" / "nurb"
+    monkeypatch.setattr(db, "_WINDOWS", False)
+    with pytest.raises(PermissionError):
+        db.home()
+
+
 def test_explicit_home_keeps_shared_permissions(monkeypatch, tmp_path):
     root = tmp_path / "shared"
     root.mkdir(mode=0o770)
