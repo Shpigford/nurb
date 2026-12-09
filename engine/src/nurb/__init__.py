@@ -10,7 +10,7 @@ A part file needs one import:
 """
 
 import importlib.metadata as _metadata
-from typing import Literal  # noqa: F401  -- a choice parameter: style: Literal["a", "b"] = "a"
+from typing import Annotated, Literal  # noqa: F401  -- a choice parameter: style: Literal["a", "b"] = "a"
 
 from .platform_support import import_build123d as _import_build123d
 
@@ -46,7 +46,7 @@ from .objects import scanned  # noqa: E402
 from .orient import stand  # noqa: E402
 from .pieces import split_for_bed  # noqa: E402
 from .polish import chamfer, polish  # noqa: E402  -- must win, see below
-from .registry import part, reject  # noqa: E402  -- must win over any build123d name
+from .registry import Group, Main, part, reject  # noqa: E402  -- must win over any build123d name
 from .text import Font, add_text  # noqa: E402
 from .threads import thread, thread_depth, thread_pitch  # noqa: E402
 from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
@@ -68,6 +68,9 @@ from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 # `Literal` is here because a parameter with named options (a font, a style) is
 # declared as `style: Literal["raised", "flush"] = "raised"`, and the viewer shows it
 # as a picker. The keyword default is still the one declaration.
+# `Annotated`, `Group` and `Main` are here because a part with fifteen parameters is a
+# wall of sliders. `width: Annotated[float, Group("Size")] = 40.0` puts one under a
+# heading and `Annotated[str, Main]` puts one first, on the same keyword default.
 # `scanned` is here because a holder, a mount or a cover is made for a real thing, and
 # a scan of it is the one source of its shape that is not a guess. It reads the object
 # by name from the project, already in mm and on the bed, and offers the outline, the
@@ -239,6 +242,9 @@ __all__ = [
     "FilamentColor",
     "Font",
     "Literal",
+    "Annotated",
+    "Group",
+    "Main",
     "load_mesh",
     "Mesh",
 ]

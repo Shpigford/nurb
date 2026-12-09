@@ -96,7 +96,8 @@ FONTS = {
 }
 
 # A parameter annotated `font: Font = "Standard"` is a picker over every font above.
-Font = Annotated[str, "nurb font"]
+FONT_TAG = "nurb font"
+Font = Annotated[str, FONT_TAG]
 
 STYLES = ("raised", "engraved", "flush")
 

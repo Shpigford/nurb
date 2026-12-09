@@ -88,6 +88,37 @@ describe("ParamsPanel", () => {
     expect(onChange).toHaveBeenCalledWith({ draft: false })
   })
 
+  it("leads with the main parameters and folds each group, opening one on a click", async () => {
+    const grouped: Param[] = [
+      { name: "text", kind: "str", default: "NURB", main: true },
+      { name: "width", kind: "float", default: 40, group: "Size" },
+      { name: "height", kind: "float", default: 20, group: "Size" },
+      { name: "hole", kind: "float", default: 4 },
+    ]
+    render(<ParamsPanel params={grouped} values={{ height: 25 }} onChange={vi.fn()} onApply={vi.fn()} />)
+    expect(screen.getByRole("textbox", { name: "text" })).toBeInTheDocument()
+    const size = screen.getByRole("button", { name: /Size/ })
+    expect(size).toHaveAttribute("aria-expanded", "false")
+    // A folded group that holds a change says so.
+    expect(size.textContent).toContain("has changes")
+    expect(screen.queryByRole("slider", { name: "width" })).toBeNull()
+    expect(screen.getByRole("button", { name: /More/ })).toHaveAttribute("aria-expanded", "false")
+    await userEvent.click(size)
+    expect(size).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("slider", { name: "width" })).toBeInTheDocument()
+    expect(screen.queryByRole("slider", { name: "hole" })).toBeNull()
+  })
+
+  it("opens every group when nothing is main", () => {
+    const grouped: Param[] = [
+      { name: "width", kind: "float", default: 40, group: "Size" },
+      { name: "hole", kind: "float", default: 4 },
+    ]
+    render(<ParamsPanel params={grouped} values={{}} onChange={vi.fn()} onApply={vi.fn()} />)
+    expect(screen.getByRole("slider", { name: "width" })).toBeInTheDocument()
+    expect(screen.getByRole("slider", { name: "hole" })).toBeInTheDocument()
+  })
+
   it("gives every adjustable param a control and pins the rest", () => {
     render(<ParamsPanel params={params} values={{}} onChange={vi.fn()} onApply={vi.fn()} />)
     expect(screen.getByLabelText("width value")).toHaveValue("40")

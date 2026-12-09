@@ -46,7 +46,7 @@ import sys
 from dataclasses import dataclass, field
 
 from .inplace import MOVING
-from .registry import PartDef, declared, param_docs, parameter_controls
+from .registry import PartDef, declared, param_docs, parameter_controls, parameter_layout
 
 # Findings come from checks.py's vocabulary so an assembly's report reads exactly like
 # a part's: same severities, same line format, same sorting.
@@ -431,6 +431,7 @@ def assembly(fn):
         return comp
 
     choices, colors, fonts = parameter_controls(fn, params)
+    groups, main = parameter_layout(fn, params)
     wrapped._nurb = PartDef(
         fn=wrapped,
         name=fn.__name__,
@@ -440,6 +441,8 @@ def assembly(fn):
         choices=choices,
         colors=colors,
         fonts=fonts,
+        groups=groups,
+        main=main,
     )
     return wrapped
 

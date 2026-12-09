@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { adjustable, decimals, detentsFor, dirtyValues, rangeFor, sliderRange, tidy } from "./paramsState"
+import { adjustable, decimals, detentsFor, dirtyValues, paramLayout, rangeFor, sliderRange, tidy } from "./paramsState"
 import type { Param } from "../types"
 
 const width: Param = { name: "width", kind: "float", default: 40.0 }
@@ -152,5 +152,23 @@ describe("detentsFor", () => {
     const out = detentsFor(wall, [{ value_mm: 3.7 }, { value_mm: 1.1 }])
     const values = out.map((d) => d.value)
     expect([...values].sort((a, b) => a - b)).toEqual(values)
+  })
+})
+
+describe("paramLayout", () => {
+  const f = (name: string, extra: Partial<Param> = {}): Param => ({ name, kind: "float", default: 1, ...extra })
+
+  it("leaves an untagged part exactly as it was", () => {
+    const rows = [f("a"), f("b")]
+    expect(paramLayout(rows)).toEqual({ lead: rows, folds: [] })
+  })
+
+  it("leads with main, groups in signature order, and the rest under More", () => {
+    const got = paramLayout([f("w", { group: "Size" }), f("t", { main: true, group: "Text" }), f("x"), f("h", { group: "Size" })])
+    expect(got.lead.map((p) => p.name)).toEqual(["t"])
+    expect(got.folds.map((g) => [g.name, g.params.map((p) => p.name)])).toEqual([
+      ["Size", ["w", "h"]],
+      ["More", ["x"]],
+    ])
   })
 })
