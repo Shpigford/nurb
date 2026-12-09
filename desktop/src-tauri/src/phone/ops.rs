@@ -295,6 +295,11 @@ pub fn part(read: &Value, id: &str) -> Result<Value, Trouble> {
                 .collect()
         })
         .unwrap_or_else(|| json!([]));
+    // What the part asks of the slicer, one line each, already in the engine's words.
+    said["print_settings"] = found["build"]["stats"]["print_settings"]
+        .as_array()
+        .map(|lines| lines.iter().filter(|line| line.is_string()).cloned().collect())
+        .unwrap_or_else(|| json!([]));
     Ok(said)
 }
 
@@ -421,7 +426,7 @@ mod tests {
         json!({ "parts": [
             { "id": "p1", "name": "rail_bracket", "title": null, "project_id": "a1", "project_name": "Shelf", "folder": true,
               "assembly": null, "source": "secret source", "revision": 3,
-              "build": { "status": "ok", "finished_at": "2026-12-02T10:00:00", "stats": { "bbox": [10.0, 20.0, 3.5], "hardware": [{ "kind": "insert", "size": "M3", "length": 4.0, "od": 5.0, "name": "M3 × 4 mm heat-set insert", "count": 4 }, { "kind": "magnet", "size": "6x3", "name": "6 × 3 mm round magnet", "count": 2, "note": "Pause the print at 9.4 mm and drop them in" }] },
+              "build": { "status": "ok", "finished_at": "2026-12-02T10:00:00", "stats": { "bbox": [10.0, 20.0, 3.5], "hardware": [{ "kind": "insert", "size": "M3", "length": 4.0, "od": 5.0, "name": "M3 × 4 mm heat-set insert", "count": 4 }, { "kind": "magnet", "size": "6x3", "name": "6 × 3 mm round magnet", "count": 2, "note": "Pause the print at 9.4 mm and drop them in" }], "print_settings": ["Vase mode: one spiraling wall, no top, no infill"] },
                          "findings": [{ "rule": "sliver", "label": "Thin strip", "severity": "warn", "message": "A strip is thin.", "face": [1, 2] }],
                          "glb_url": "/glb/a1/rail_bracket.glb?run=r9" } },
             { "id": "p2", "name": "hook", "title": "Coat hook", "project_id": "b2", "project_name": "hook", "folder": false,
@@ -458,7 +463,9 @@ mod tests {
                 { "kind": "magnet", "name": "6 × 3 mm round magnet", "count": 2, "note": "Pause the print at 9.4 mm and drop them in" }
             ])
         );
+        assert_eq!(said["print_settings"], json!(["Vase mode: one spiraling wall, no top, no infill"]));
         assert_eq!(part(&read(), "p3").unwrap()["hardware"], json!([]));
+        assert_eq!(part(&read(), "p3").unwrap()["print_settings"], json!([]));
         assert_eq!(part(&read(), "nope").unwrap_err().code, "gone");
     }
 

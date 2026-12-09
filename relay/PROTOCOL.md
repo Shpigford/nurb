@@ -95,7 +95,7 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 | `pair` | `proof`, `name` | `name` of the computer. Uses up the code |
 | `hello` | `proto`, `min`, `app`, `epoch`, `after` | `proto`, `min`, `app`, `name`, `epoch`, `seq`, `reset`, `ops`, `agent`, `working`, and in `alerts` the kinds of app an alert can reach |
 | `library.list` | none | `parts`, each with `id`, `name`, `slug`, `project`, `assembly`, `state`, `verdict`, `checks`, `size_mm`, `built_at`, `revision`, the blobs `glb`, `picture`, `picture_dark`, and `link` with the `url` of its public page and whether that is `current`, or null |
-| `part.get` | `part` | the same fields, `findings` with `severity`, `label`, `message`, `hardware` with `kind`, `name`, `count` and, for an embedded magnet, a `note` saying where to pause the print, for the hardware to buy, and `slicer`, the app it opens in on the computer, or null |
+| `part.get` | `part` | the same fields, `findings` with `severity`, `label`, `message`, `hardware` with `kind`, `name`, `count` and, for an embedded magnet, a `note` saying where to pause the print, for the hardware to buy, `print_settings`, the lines saying what the part asks of the slicer, and `slicer`, the app it opens in on the computer, or null |
 | `part.open` | `part` | `app`. Saves the 3MF to Downloads on the computer and opens it in that slicer |
 | `part.file` | `part` | `blob` and `name`, the same 3MF, to read with `blob.get` soon after |
 | `part.link` | `part` | `url`. Puts the part at its public page on nurb.app, which it gets if it has none |

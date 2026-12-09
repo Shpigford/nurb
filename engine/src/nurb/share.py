@@ -127,6 +127,7 @@ def bundle(conn, part, run, values):
         "params": params,
         "size_mm": stats.get("bbox"),
         "hardware": [{k: row[k] for k in ("name", "count", "note") if k in row} for row in stats.get("hardware") or []],
+        "print_settings": [line for line in stats.get("print_settings") or [] if isinstance(line, str)],
         "checks": {
             "fail": sum(1 for f in findings if f.get("severity") == "fail"),
             "warn": sum(1 for f in findings if f.get("severity") == "warn"),

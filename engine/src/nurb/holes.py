@@ -175,7 +175,7 @@ def hole(size, depth, kind="clearance", insert_dia=None):
             f"depth {depth:g} leaves no hole above the {key} nut: the nut takes "
             f"{pocket_depth:g} and the two bridge steps take 2"
         )
-    hexagon = RegularPolygon((t["nut_flats"] + NUT_SLACK) / 2, 6, major_radius=False, rotation=30)
+    hexagon = nut_hexagon(key, NUT_SLACK)
     return _stepped(hexagon, shaft_dia, pocket_depth, depth, 1.0)
 
 
@@ -199,7 +199,7 @@ _SOCKET_KEY = {"M2": 1.5, "M2.5": 2.0, "M3": 2.5, "M4": 3.0, "M5": 4.0, "M6": 5.
 HARDWARE = contextvars.ContextVar("nurb_hardware", default=None)
 
 
-def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, insert_length=None):
+def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, insert_length=None, embed=False):
     """Cut a hole for a fastener at `at`, and record the hardware that goes in it.
 
     `at` is where the hole's mouth sits and which way it goes in, like
@@ -213,7 +213,10 @@ def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, ins
     - "clearance", "counterbore", "countersink": the screw's side. `depth` is the
       hole's reach and `screw` is the screw's length, under the head for a socket head
       and overall for a flat head, as it is sold.
-    - "nut": a nut pocket and the clearance hole past it, `depth` deep.
+    - "nut": a nut pocket and the clearance hole past it, `depth` deep. With `embed=True`
+      the nut is closed in instead: its pocket sits 0.6mm under the face, the print
+      pauses to drop it in and closes over it, and the screw comes in through the hole
+      in that cover. It has to face straight up or down; the 3MF carries the pause.
 
     A hole that runs sideways gets a 45 degree roof so it prints without support.
 
@@ -235,6 +238,8 @@ def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, ins
         raise ValueError(f"fasten() has no kind {kind!r}. Pick one of: {', '.join(KINDS)}.")
     if kind != "insert" and (insert_dia is not None or insert_length is not None):
         raise ValueError('insert_dia and insert_length only size kind="insert"')
+    if embed and kind != "nut":
+        raise ValueError('embed=True closes a nut into the print; for a magnet or a weight use magnet(method="embed") or weight()')
     if kind in screws and (screw is None or screw <= 0):
         raise ValueError(
             f'fasten(kind="{kind}") needs screw=<length in mm>: the screw that goes in, '
@@ -264,6 +269,15 @@ def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, ins
         cutter = _bore(dia, depth, up) if sideways else hole(key, depth, "insert", insert_dia=dia)
     elif kind == "clearance" and sideways:
         cutter = _bore(FASTENERS[key]["clearance"], depth, up)
+    elif embed:
+        from .magnets import COVER, EMBED_SLACK, cavity, embedded
+
+        pocket = FASTENERS[key]["nut_height"] + DEPTH_SLACK
+        if depth < COVER + pocket:
+            raise ValueError(f"depth {depth:g} cannot hold an embedded {key} nut: it needs {COVER + pocket:g}mm, cover and nut")
+        embedded(spec, up, COVER, EMBED_SLACK, pocket, 'Leave out embed=True for a nut that slides in from the face.')
+        clearance = FASTENERS[key]["clearance"]
+        cutter = Pos(0, 0, -LEAD) * Cylinder(clearance / 2, depth + LEAD, align=_SEATED) + cavity(spec)
     else:
         cutter = hole(key, depth, kind)
     placed = HARDWARE.get()
@@ -301,9 +315,14 @@ def _bore(dia, depth, up):
     return Pos(0, 0, -LEAD) * extrude(profile, depth + LEAD)
 
 
+def nut_hexagon(size, slack):
+    """A nut's outline, sized on its flats plus `slack` so the nut goes in."""
+    return RegularPolygon((FASTENERS[size]["nut_flats"] + slack) / 2, 6, major_radius=False, rotation=30)
+
+
 def hardware_solid(spec):
     """The hardware itself as a solid, in the frame of the hole it sits in."""
-    if spec["kind"] == "magnet":
+    if spec["kind"] in ("magnet", "weight"):
         from .magnets import magnet_solid
 
         return magnet_solid(spec)
@@ -338,7 +357,9 @@ def hardware_solid(spec):
         return Cylinder(od / 2, length, align=_SEATED) - Cylinder(nominal * 0.42, length, align=_SEATED)
     if spec["kind"] == "nut":
         hexagon = RegularPolygon(t["nut_flats"] / 2, 6, major_radius=False, rotation=30)
-        return extrude(hexagon, t["nut_height"]) - Cylinder(nominal * 0.42, t["nut_height"], align=_SEATED)
+        nut = extrude(hexagon, t["nut_height"]) - Cylinder(nominal * 0.42, t["nut_height"], align=_SEATED)
+        # An embedded nut sits in its closed pocket, under the cover.
+        return Pos(0, 0, spec["cover"] + DEPTH_SLACK / 2) * nut if spec.get("method") == "embed" else nut
     length = spec["length"]
     if spec["head"] == "flat":
         head = t["flat_head_dia"]
@@ -361,10 +382,10 @@ def hardware_solid(spec):
 def hardware_name(spec):
     """What the hardware is called in a list, built from its numbers so names never drift."""
     size = spec["size"]
-    if spec["kind"] == "magnet":
+    if spec["kind"] in ("magnet", "weight"):
         from .magnets import magnet_name
 
-        return magnet_name(size)
+        return magnet_name(size, spec["kind"])
     if spec["kind"] == "bumper":
         from .feet import bumper_name
 
@@ -426,7 +447,7 @@ def bill(placed, bed=None):
             note = mount_note([(spec, at) for spec, at in placed if spec["kind"] == "wall_screw" and spec["size"] == row["size"]])
             if note:
                 row["note"] = note
-    order = {"board": -1, "screw": 0, "insert": 1, "nut": 2, "magnet": 3, "bumper": 4, "zip_tie": 5, "oring": 6, "bearing": 7, "pin": 8, "wall_screw": 9, "strip": 10}
+    order = {"board": -1, "screw": 0, "insert": 1, "nut": 2, "magnet": 3, "weight": 4, "bumper": 5, "zip_tie": 6, "oring": 7, "bearing": 8, "pin": 9, "wall_screw": 10, "strip": 11}
     return sorted(rows.values(), key=lambda r: (order[r["kind"]], r["name"]))
 
 

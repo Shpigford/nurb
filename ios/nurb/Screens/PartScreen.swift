@@ -16,6 +16,7 @@ struct PartScreen: View {
     @State private var problem: String?
     @State private var findings: [Finding] = []
     @State private var hardware: [HardwareRow] = []
+    @State private var printSettings: [String] = []
     @State private var orbit = Orbit()
     @State private var placed = false
     @State private var text = ""
@@ -267,7 +268,7 @@ struct PartScreen: View {
             VStack(spacing: 0) {
                 Theme.line.frame(height: 1)
                 if checking, let part {
-                    ScrollView { Checks(part: part, findings: findings, hardware: hardware) }
+                    ScrollView { Checks(part: part, findings: findings, hardware: hardware, printSettings: printSettings) }
                 } else if let conversation {
                     TalkView(
                         conversation: conversation, part: part, edit: edit, again: again,
@@ -500,9 +501,10 @@ struct PartScreen: View {
     private func check() async {
         guard let part else { return }
         if part.checks == 0 { findings = [] }
-        if part.state != .built { hardware = [] }
+        if part.state != .built { (hardware, printSettings) = ([], []) }
         guard part.state == .built || part.checks > 0, let detail = try? await state.detail(of: part), !Task.isCancelled else { return }
         (findings, hardware, slicer) = (detail.findings, detail.hardware ?? [], state.ops.contains("part.open") ? detail.slicer : nil)
+        printSettings = detail.printSettings ?? []
     }
 }
 
@@ -546,6 +548,7 @@ private struct Checks: View {
     let part: Part
     let findings: [Finding]
     let hardware: [HardwareRow]
+    var printSettings: [String] = []
     @Environment(AppState.self) private var state
 
     var body: some View {
@@ -606,6 +609,17 @@ private struct Checks: View {
                     }
                 }
                 .accessibilityIdentifier("hardware")
+            }
+            if !printSettings.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Slicer settings").font(Theme.text(14, .footnote).weight(.semibold)).foregroundStyle(Theme.muted).padding(.bottom, 4)
+                    ForEach(printSettings, id: \.self) { line in
+                        row(line: true) {
+                            Text(line).font(Theme.text(16, .callout)).foregroundStyle(Theme.ink)
+                        }
+                    }
+                }
+                .accessibilityIdentifier("print-settings")
             }
             if let built = part.built {
                 TimelineView(.everyMinute) { _ in

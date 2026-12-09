@@ -65,6 +65,13 @@ describe("HardwareList", () => {
     expect(screen.queryByText("Not in your hardware")).toBeNull()
   })
 
+  it("never marks a weight as missing, since any heavy thing that fits will do", () => {
+    const weight = { kind: "weight" as const, size: "25x3", name: "25 × 3 mm round weight", count: 3, note: "Pause the print at 3.8 mm and drop them in" }
+    render(<HardwareList items={[weight]} saved={[{ kind: "nut", size: "M3", name: "M3 hex nut", count: 0 }]} />)
+    expect(screen.getByText(weight.note)).toBeTruthy()
+    expect(screen.queryByText("Not in your hardware")).toBeNull()
+  })
+
   it("leads to where the saved hardware is kept", async () => {
     const onManage = vi.fn()
     render(<HardwareList items={[screw]} saved={[]} onManage={onManage} />)

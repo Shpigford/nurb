@@ -96,9 +96,21 @@ def apply(shape, bed):
         # Each piece prints on its own, so it carries the embedded magnets it holds: its
         # wall check fills their cavities and its own bed sets their pause height.
         for piece in pieces:
-            held = [(spec, at) for spec, at in placed if embedded_in(piece, spec, at)]
+            held = [(spec, piece.location.inverse() * at) for spec, at in placed if embedded_in(piece, spec, at)]
             if held:
-                piece._nurb_hardware = Hardware(held, placed=True)
+                # In the piece's own frame, so the hardware follows it onto a plate.
+                piece._nurb_hardware = Hardware(held)
+    printing = getattr(shape, "_nurb_print", None)
+    if printing is not None:
+        from .printsettings import Print
+
+        # Each piece prints on its own, so it carries the vase mode and the regions, which
+        # stand where the part does now and get clipped to each piece in turn.
+        moved = shape.location if printing.frame is None else shape.location * printing.frame.inverse()
+        regions = [(settings, None if region is None else moved * region) for settings, region in printing.regions]
+        out._nurb_print = printing
+        for piece in pieces:
+            piece._nurb_print = Print(vase=printing.vase, regions=regions, frame=piece.location)
     return out
 
 

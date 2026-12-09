@@ -68,6 +68,8 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "pin",
         "gridfinity_bin",
         "gridfinity_baseplate",
+        "weight",
+        "print_settings",
         "assembly",
         "use",
         "cut_from",

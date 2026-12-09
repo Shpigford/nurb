@@ -153,6 +153,7 @@ function page(id, meta, sharedAt, origin) {
   const size = Array.isArray(meta.size_mm) && meta.size_mm.length === 3 ? meta.size_mm.map((n) => Math.round(n)) : null;
   // What to buy besides filament, named and counted by the engine.
   const hardware = Array.isArray(meta.hardware) ? meta.hardware.filter((h) => h && typeof h.name === "string") : [];
+  const settings = Array.isArray(meta.print_settings) ? meta.print_settings.filter((line) => typeof line === "string") : [];
   const when = sharedAt ? new Date(sharedAt).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }).toUpperCase() : "";
   return `${head(title, description, `${origin}${files}/og.png`, url)}
 <body><div class="page share">${BAR}
@@ -184,6 +185,10 @@ function page(id, meta, sharedAt, origin) {
     ${hardware.length ? `<div class="can need">
       <span class="cap">YOU ALSO NEED</span>
       <ul>${hardware.map((h) => `<li><div><b>${esc(h.name)}</b><span>× ${Number(h.count) || 1}</span></div>${typeof h.note === "string" ? `<span>${esc(h.note)}</span>` : ""}</li>`).join("")}</ul>
+    </div>` : ""}
+    ${settings.length ? `<div class="can need">
+      <span class="cap">SLICER SETTINGS</span>
+      <ul>${settings.map((line) => `<li><div><b>${esc(line)}</b></div></li>`).join("")}</ul>
     </div>` : ""}
     <div class="can">
       <span class="cap">IN NURB YOU CAN</span>
