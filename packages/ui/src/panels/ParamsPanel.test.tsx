@@ -413,6 +413,27 @@ describe("ParamsPanel", () => {
     expect(onSuggest).toHaveBeenCalledWith(true)
   })
 
+  it("shows artwork as tiles, swaps it, and adds a file in place", async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    const onAdd = vi.fn().mockResolvedValueOnce("mark").mockRejectedValueOnce(new Error("this picture has no drawing in it"))
+    const kept = [
+      { name: "ring", picture: "/ring.png" },
+      { name: "mark", picture: "/mark.png" },
+    ]
+    const logo: Param[] = [{ name: "logo", kind: "artwork", default: "ring" }]
+    render(<ParamsPanel params={logo} values={{}} onChange={onChange} onApply={vi.fn()} artwork={{ kept, onAdd }} />)
+    expect(screen.getByRole("radio", { name: "ring" })).toHaveAttribute("aria-checked", "true")
+    await user.click(screen.getByRole("radio", { name: "mark" }))
+    expect(onChange).toHaveBeenCalledWith({ logo: "mark" })
+    const input = screen.getByLabelText("logo, add a logo or drawing")
+    await user.upload(input, new File(["<svg/>"], "mark.svg", { type: "image/svg+xml" }))
+    await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1))
+    expect(onChange).toHaveBeenLastCalledWith({ logo: "mark" })
+    await user.upload(input, new File(["x"], "photo.png", { type: "image/png" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent("photo.png was not added: this picture has no drawing in it")
+  })
+
   it("offers colors on a one-color part only where there is a chat to ask", () => {
     const { rerender } = render(<ParamsPanel params={params} values={{}} onChange={vi.fn()} onApply={vi.fn()} />)
     expect(screen.queryByText("Colors")).toBeNull()

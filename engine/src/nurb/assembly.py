@@ -430,7 +430,7 @@ def assembly(fn):
         comp._nurb_scene = scene
         return comp
 
-    choices, colors, fonts = parameter_controls(fn, params)
+    choices, colors, fonts, artworks = parameter_controls(fn, params)
     groups, main = parameter_layout(fn, params)
     wrapped._nurb = PartDef(
         fn=wrapped,
@@ -443,6 +443,7 @@ def assembly(fn):
         fonts=fonts,
         groups=groups,
         main=main,
+        artworks=artworks,
     )
     return wrapped
 

@@ -23,6 +23,7 @@ import io
 import pathlib
 import re
 from dataclasses import dataclass
+from typing import Annotated
 
 import numpy as np
 
@@ -48,6 +49,19 @@ MEASURE = 800
 LOST = 0.02
 # Shapes lighter than this, 0 black to 1 white, are the paper.
 PAPER = 0.9
+
+
+# A parameter that names a piece of the project's artwork: `logo: Artwork = "logo"`. The
+# panel shows it as the drawing itself, with the others to pick from and a way to add one.
+ARTWORK_TAG = "nurb artwork"
+Artwork = Annotated[str, ARTWORK_TAG]
+
+
+def names_read(text):
+    """The artwork a part's source reads by name: in a call, or as an `Artwork` default."""
+    return set(re.findall(r"""artwork\([^"']*?["']([a-z][a-z0-9_]*)["']""", text or "")) | set(
+        re.findall(r"""Artwork\s*=\s*["']([a-z][a-z0-9_]*)["']""", text or "")
+    )
 
 
 class ArtworkError(LookupError):
@@ -330,14 +344,29 @@ def keep(conn, project_id, name, kind, data):
     with db.transaction(conn):
         conn.execute("DELETE FROM project_files WHERE project_id = ? AND path = ?", (project_id, path_for(name, other)))
     db.set_project_file(conn, project_id, path_for(name, kind), data)
-    reads = re.compile(rf"""artwork\([^"']*["']{re.escape(name)}["']""")
     readers = [
         row["id"]
         for row in db.parts_of(conn, project_id)
-        if row["kind"] == "part" and row["source"] and reads.search(row["source"])
+        if row["kind"] == "part" and name in names_read(row["source"])
     ]
     engine_run.want_rebuild(readers, project_id)
     db.changed("project", project_id, project_id)
+
+
+def free_name(conn, project_id, name, data):
+    """`name`, or the next `name_2`, `name_3` when another drawing has it. A file added
+    from the panel is a new tile; replacing one that other parts use is the agent's call.
+    The same file added again keeps the name it already has."""
+    from . import db
+
+    kept = {row["path"]: bytes(row["content"]) for row in db.project_files_of(conn, project_id)}
+    candidate, n = name, 1
+    while any(f"{FOLDER}/{candidate}.{k}" in kept for k in ("svg", "png")):
+        if data in (kept.get(f"{FOLDER}/{candidate}.svg"), kept.get(f"{FOLDER}/{candidate}.png")):
+            return candidate
+        n += 1
+        candidate = f"{name}_{n}"
+    return candidate
 
 
 def store(conn, project_id, data, filename, name=None):

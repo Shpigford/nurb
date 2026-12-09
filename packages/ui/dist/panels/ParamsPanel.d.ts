@@ -21,6 +21,8 @@ export interface ParamsPanelProps {
     error?: string | null;
     /** What Apply said, once it landed. */
     note?: string | null;
+    /** The project's logos and drawings, for an artwork parameter's tiles, and the way to add one. */
+    artwork?: ArtworkSource;
     /** Asks the agent for colors. Given only where there is a chat to ask in. */
     onSuggestColors?: (hasColors: boolean) => void;
     /** Writes a request in the chat to offer the joint between a split part's pieces as a choice. */
@@ -31,6 +33,15 @@ export interface ParamsPanelProps {
     onDeleteVariant?: (name: string) => void;
     /** The fonts a part can name, from GET /api/fonts. A font choice draws each one in its face. */
     fonts?: ShippedFont[];
+}
+export interface ArtworkSource {
+    /** Each kept drawing by name, with the URL of its outlines as a part gets them. */
+    kept: {
+        name: string;
+        picture: string;
+    }[];
+    /** Keeps a file with the project and answers the name it was kept under. */
+    onAdd: (file: File) => Promise<string>;
 }
 /** "holster.stl and truck_insert.stl", the names the person attached them under. */
 export declare function meshNames(paths: string[]): string;
@@ -49,4 +60,4 @@ export declare const FILAMENTS: {
     name: string;
     hex: string;
 }[];
-export default function ParamsPanel({ params, measurements, nozzle, values, onChange, onApply, building, applying, stats, error, note, onSuggestColors, onChooseJoint, variants, onSaveVariant, onDeleteVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;
+export default function ParamsPanel({ params, measurements, nozzle, values, onChange, onApply, building, applying, stats, error, note, artwork, onSuggestColors, onChooseJoint, variants, onSaveVariant, onDeleteVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;

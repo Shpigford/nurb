@@ -69,6 +69,8 @@ export interface ParamsPanelProps {
   error?: string | null
   /** What Apply said, once it landed. */
   note?: string | null
+  /** The project's logos and drawings, for an artwork parameter's tiles, and the way to add one. */
+  artwork?: ArtworkSource
   /** Asks the agent for colors. Given only where there is a chat to ask in. */
   onSuggestColors?: (hasColors: boolean) => void
   /** Writes a request in the chat to offer the joint between a split part's pieces as a choice. */
@@ -79,6 +81,13 @@ export interface ParamsPanelProps {
   onDeleteVariant?: (name: string) => void
   /** The fonts a part can name, from GET /api/fonts. A font choice draws each one in its face. */
   fonts?: ShippedFont[]
+}
+
+export interface ArtworkSource {
+  /** Each kept drawing by name, with the URL of its outlines as a part gets them. */
+  kept: { name: string; picture: string }[]
+  /** Keeps a file with the project and answers the name it was kept under. */
+  onAdd: (file: File) => Promise<string>
 }
 
 function formatValue(value: number, int: boolean, step: number): string {
@@ -726,6 +735,123 @@ function ColorRow({
   )
 }
 
+// A logo or drawing the part reads by name. A tile for each one kept with the project,
+// the same way a color shows its filaments, and a last tile that adds a file.
+function ArtworkRow({
+  id,
+  param,
+  value,
+  dirty,
+  source,
+  onValue,
+}: {
+  id: string
+  param: Param
+  value: string
+  dirty: boolean
+  source?: ArtworkSource
+  onValue: (value: string) => void
+}) {
+  const [adding, setAdding] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const kept = source?.kept ?? []
+  // Tracing a photo takes seconds. What it answers goes to the values on screen then,
+  // not the ones from when the file was picked, and nowhere once the row is gone.
+  const latest = useRef(onValue)
+  latest.current = onValue
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  const add = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ""
+    if (!file || !source) return
+    setAdding(true)
+    setProblem(null)
+    try {
+      const name = await source.onAdd(file)
+      if (mounted.current) latest.current(name)
+    } catch (failure) {
+      if (mounted.current) setProblem(`${file.name} was not added: ${failure instanceof Error ? failure.message : String(failure)}`)
+    } finally {
+      if (mounted.current) setAdding(false)
+    }
+  }
+  const tile =
+    "flex size-12 shrink-0 items-center justify-center rounded-control border transition-shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+  return (
+    <div className="flex flex-col gap-1.5 px-4">
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span
+            id={`${id}-label`}
+            title={param.description}
+            className={clsx("mono-caption min-w-0 truncate", dirty ? "font-medium text-ink" : "text-muted")}
+          >
+            {label(param.name)}
+          </span>
+          {dirty ? <ResetDot param={param} onReset={() => onValue(param.default as string)} /> : null}
+        </div>
+        <span className={clsx("mono-value min-w-0 truncate", dirty ? "text-accent-ink" : "text-ink")}>{label(value)}</span>
+      </div>
+      <div role="radiogroup" aria-labelledby={`${id}-label`} className="flex flex-wrap items-center gap-2">
+        {kept.map((art) => (
+          <button
+            key={art.name}
+            type="button"
+            role="radio"
+            aria-checked={art.name === value}
+            aria-label={label(art.name)}
+            title={label(art.name)}
+            onClick={() => {
+              setProblem(null)
+              onValue(art.name)
+            }}
+            className={clsx(
+              tile,
+              // The outlines are black on white paper in either theme, like a printout.
+              "border-line bg-white p-1.5",
+              art.name === value && "ring-2 ring-ink ring-offset-2 ring-offset-ground"
+            )}
+          >
+            <img src={art.picture} alt="" className="size-full object-contain" draggable={false} />
+          </button>
+        ))}
+        {source ? (
+          <label
+            title="Add a logo or drawing: an SVG, PNG or JPG"
+            className={clsx(
+              tile,
+              "cursor-pointer border-dashed border-panel-edge text-muted hover:border-accent hover:text-ink focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent",
+              adding && "animate-pulse cursor-progress"
+            )}
+          >
+            <Icon name="plus" />
+            <input
+              id={id}
+              type="file"
+              accept=".svg,.png,.jpg,.jpeg,image/svg+xml,image/png,image/jpeg"
+              disabled={adding}
+              onChange={(e) => void add(e)}
+              aria-label={`${label(param.name)}, add a logo or drawing`}
+              className="sr-only"
+            />
+          </label>
+        ) : null}
+      </div>
+      {problem ? (
+        <p role="alert" className="text-xs leading-4 text-fail">
+          {problem}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
 // Live parameter controls. Every change hands the host the whole value map, so
 // the host owns the rebuild; Apply hands it only the values that moved, which
 // is what gets written into the part's keyword defaults.
@@ -749,6 +875,7 @@ export default function ParamsPanel({
   stats,
   error,
   note,
+  artwork,
   onSuggestColors,
   onChooseJoint,
   variants = [],
@@ -764,7 +891,11 @@ export default function ParamsPanel({
   const numbers = lead.filter((p) => p.kind === "int" || p.kind === "float")
   // Text first, then the choices that shape it: on a part with words on it, the words
   // are the value people change most.
-  const settable = [...lead.filter((p) => p.kind === "str"), ...lead.filter((p) => p.kind === "choice")]
+  const settable = [
+    ...lead.filter((p) => p.kind === "artwork"),
+    ...lead.filter((p) => p.kind === "str"),
+    ...lead.filter((p) => p.kind === "choice"),
+  ]
   const colors = lead.filter((p) => p.kind === "color")
   // Folded while something leads; with nothing leading, closed groups would be an empty panel.
   const [opened, setOpened] = useState<Record<string, boolean>>({})
@@ -801,6 +932,8 @@ export default function ParamsPanel({
       )
     if (param.kind === "choice")
       return <ChoiceRow key={param.name} {...common} value={String(current)} onValue={(v) => setValue(param.name, v)} fonts={fonts} sample={sample} />
+    if (param.kind === "artwork")
+      return <ArtworkRow key={param.name} {...common} value={String(current)} source={artwork} onValue={(v) => setValue(param.name, v)} />
     const Row = param.kind === "str" ? TextRow : ColorRow
     return <Row key={param.name} {...common} value={String(current)} onValue={(v) => setValue(param.name, v)} />
   }
@@ -868,6 +1001,7 @@ export default function ParamsPanel({
                   dirty: param.name in dirty,
                   onValue: (v: string) => setValue(param.name, v),
                 }
+                if (param.kind === "artwork") return <ArtworkRow key={param.name} {...shared} source={artwork} />
                 return param.kind === "str" ? (
                   <TextRow key={param.name} {...shared} />
                 ) : (
