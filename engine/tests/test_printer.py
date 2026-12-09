@@ -291,6 +291,25 @@ def test_the_p2s_profile_matches_the_vendor_and_slicer():
     }
 
 
+def test_every_machine_in_bambu_studio_has_a_profile():
+    """Bambu Studio's resources/profiles/BBL/machine, December 2026. Beds are that
+    bundle's single-material printable area and height."""
+    have = profiles()
+    beds = {
+        "bambu_x1": [256.0, 256.0, 256.0],
+        "bambu_x1e": [256.0, 256.0, 256.0],
+        "bambu_p3c": [256.0, 256.0, 260.0],
+        "bambu_a2l": [330.0, 320.0, 325.0],
+        "bambu_h2d_pro": [350.0, 320.0, 325.0],
+        "bambu_h3c": [330.0, 320.0, 325.0],
+    }
+    for key, bed in beds.items():
+        assert have[key]["bed"] == bed, key
+        assert have[key]["slicer"] == have[key]["label"], key
+    slicers = {p["slicer"] for p in have.values() if p["brand"] == "Bambu Lab"}
+    assert len(slicers) == 16
+
+
 def test_the_k2_plus_profile_matches_the_vendor_and_slicer():
     """The only Creality on the list was the Ender-3 V3, so a K2 Plus owner had no
     profile to name and no way to add one: profiles ship inside the package, and

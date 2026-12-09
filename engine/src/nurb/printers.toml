@@ -17,6 +17,18 @@ slicer = "Bambu Lab X1 Carbon"
 label = "Bambu Lab X1 Carbon"
 brand = "Bambu Lab"
 
+[bambu_x1e]
+bed = [256.0, 256.0, 256.0]
+slicer = "Bambu Lab X1E"
+label = "Bambu Lab X1E"
+brand = "Bambu Lab"
+
+[bambu_x1]
+bed = [256.0, 256.0, 256.0]
+slicer = "Bambu Lab X1"
+label = "Bambu Lab X1"
+brand = "Bambu Lab"
+
 # Dual-nozzle like the H2 series: these are the single-material figures from
 # Bambu Studio's machine profile (printable_area 256x256, printable_height 261).
 # The auxiliary nozzle loses about 21mm of X and 5mm of Z.
@@ -38,6 +50,12 @@ slicer = "Bambu Lab P2S"
 label = "Bambu Lab P2S"
 brand = "Bambu Lab"
 
+[bambu_p3c]
+bed = [256.0, 256.0, 260.0]
+slicer = "Bambu Lab P3C"
+label = "Bambu Lab P3C"
+brand = "Bambu Lab"
+
 [bambu_p1p]
 bed = [256.0, 256.0, 256.0]
 slicer = "Bambu Lab P1P"
@@ -54,6 +72,12 @@ brand = "Bambu Lab"
 bed = [180.0, 180.0, 180.0]
 slicer = "Bambu Lab A1 mini"
 label = "Bambu Lab A1 mini"
+brand = "Bambu Lab"
+
+[bambu_a2l]
+bed = [330.0, 320.0, 325.0]
+slicer = "Bambu Lab A2L"
+label = "Bambu Lab A2L"
 brand = "Bambu Lab"
 
 # The H2 series carries a caveat no single number holds: a dual-nozzle job loses X,
@@ -73,10 +97,23 @@ slicer = "Bambu Lab H2D"
 label = "Bambu Lab H2D"
 brand = "Bambu Lab"
 
+[bambu_h2d_pro]
+bed = [350.0, 320.0, 325.0]
+slicer = "Bambu Lab H2D Pro"
+label = "Bambu Lab H2D Pro"
+brand = "Bambu Lab"
+
 [bambu_h2s]
 bed = [340.0, 320.0, 340.0]
 slicer = "Bambu Lab H2S"
 label = "Bambu Lab H2S"
+brand = "Bambu Lab"
+
+# Single nozzle, so the whole bed is usable: the H2C's volume without the dual-nozzle caveat.
+[bambu_h3c]
+bed = [330.0, 320.0, 325.0]
+slicer = "Bambu Lab H3C"
+label = "Bambu Lab H3C"
 brand = "Bambu Lab"
 
 # Machines that share a build volume share one entry, which slices with the newest
