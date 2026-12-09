@@ -466,6 +466,17 @@ it("shows the gridfinity grid and its label for the length of the event", async 
   expect(view.container.textContent).not.toContain("GRID 42.0 MM")
 })
 
+it("keeps the gridfinity grid while a gridfinity part is shown", async () => {
+  const view = render(<ViewerIsland glbUrl="/a.glb" bed={[256, 256]} gridfinity />)
+  await settle()
+  expect((viewer(view.container) as Holder & { pitch: number }).pitch).toBe(42)
+  expect(view.container.textContent).toContain("GRID 42.0 MM")
+  view.rerender(<ViewerIsland glbUrl="/b.glb" bed={[256, 256]} />)
+  await settle()
+  expect((viewer(view.container) as Holder & { pitch: number }).pitch).toBe(10)
+  expect(view.container.textContent).not.toContain("GRID 42.0 MM")
+})
+
 it("nudges the azimuth a notch on a new settleKey and leaves the camera there", async () => {
   const view = render(<ViewerIsland glbUrl="/a.glb" settleKey={1} />)
   await settle()

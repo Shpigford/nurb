@@ -311,6 +311,29 @@ def _run(shape, ctx=None, only=None, stop=None):
         if solid is not None:
             # The probes start on the surface too, so the cavity's own faces go as well.
             found = [f for f in found if f.rule != "min_wall"] + min_wall(solid, ctx, probe_shape=filled(cosmetic, placed))
+    zones = getattr(shape, "_nurb_grid", None)
+    if zones:
+        from .gridfinity import inside, without
+
+        # A gridfinity foot, lip and socket are the published profile, 45 degree bands on
+        # the bed and knife edges included, and changing them breaks the fit with every
+        # bin and baseplate already printed. So the rules judge the rest of the part.
+        found = [f for f in found if f.rule != "bed_bevel" or not inside(f.where, zones)]
+        if any(f.rule == "sliver" for f in found):
+            spec = sum(1 for f in cosmetic.faces() if f.area < ctx.sliver_area and inside(f.center(), zones))
+            accepted = {**ctx.accepted, "sliver": ctx.accepted.get("sliver", 0) + spec}
+            found = [f for f in found if f.rule != "sliver"] + sliver(cosmetic, replace(ctx, accepted=accepted))
+        thin = next((f for f in found if f.rule == "min_wall"), None)
+        if thin is not None and thin.where is not None and inside(thin.where, zones):
+            # With magnet cavities filled, as above, so their thin cover stays quiet too.
+            solid = None
+            if getattr(shape, "_nurb_hardware", None) is not None:
+                from .builder import placed_hardware
+                from .magnets import filled
+
+                solid = filled(blank, placed_hardware(shape))
+            rest = without(blank if solid is None else solid, zones)
+            found = [f for f in found if f.rule != "min_wall"] + (min_wall(rest, ctx) if rest is not None else [])
     return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
 
 

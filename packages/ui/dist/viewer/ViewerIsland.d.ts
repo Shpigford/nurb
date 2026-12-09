@@ -25,6 +25,8 @@ export interface ViewerAnchor {
 export interface ViewerIslandProps {
     /** The part's GLB. Changing it swaps the geometry and keeps the camera. null clears the part. */
     glbUrl: string | null;
+    /** A gridfinity part: the plate keeps the 42mm grid and its label for as long as it is shown. */
+    gridfinity?: boolean;
     /** A reference mesh drawn as a translucent ghost, offset by `targetOffset`. */
     targetUrl?: string | null;
     targetOffset?: Vec3;

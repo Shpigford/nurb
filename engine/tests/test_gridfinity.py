@@ -1,0 +1,111 @@
+"""Gridfinity: the spec sizes, a bin seated in a baseplate, the magnets, and checks that leave the spec alone."""
+
+import pathlib
+
+import pytest
+from build123d import Align, Box, Pos
+
+from nurb import builder, checks, gridfinity_baseplate, gridfinity_bin
+from nurb.registry import Rejected
+
+PARTS = pathlib.Path(__file__).parents[1] / "examples" / "gridfinity" / "parts"
+SPEC_RULES = ["bed_bevel", "sliver", "min_wall"]
+
+
+def built(name, **overrides):
+    shape, _, _ = builder.build(PARTS / f"{name}.py", overrides=overrides or None)
+    return shape
+
+
+def size(shape):
+    s = shape.bounding_box().size
+    return round(s.X, 2), round(s.Y, 2), round(s.Z, 2)
+
+
+def test_a_bin_is_the_published_size():
+    # 41.5 per cell less the half millimetre between neighbours, 7mm units, a 3.8mm lip.
+    assert size(gridfinity_bin(2, 1, 3)) == (83.5, 41.5, 24.8)
+    assert size(gridfinity_bin(1, 1, 6, lip=False)) == (41.5, 41.5, 42.0)
+    foot = (gridfinity_bin(1, 1, 3) & Box(50, 50, 0.02, align=(Align.CENTER, Align.CENTER, Align.MIN))).bounding_box().size
+    assert round(foot.X, 1) == 35.6  # 41.5 less the foot's 2.95 inset on each side
+
+
+def test_a_baseplate_is_the_published_size():
+    assert size(gridfinity_baseplate(3, 2)) == (126.0, 84.0, 5.0)
+    assert size(gridfinity_baseplate(1, 1, magnets="press")) == (42.0, 42.0, 8.6)
+
+
+@pytest.mark.parametrize("magnets", [None, "press"])
+def test_a_bin_seats_in_a_baseplate_on_its_bands(magnets):
+    # One cell: across a seam the bin's bridge grazes the tip of the knife ridge between
+    # sockets by 0.25mm, in the reference implementation too, and no printer makes that tip.
+    plate = gridfinity_baseplate(1, 1, magnets=magnets)
+    floor = plate.bounding_box().max.Z - 5.0
+    # The bin's upper band and the socket's are the same surface, so it rests line to line:
+    # lifted 0.02mm it touches nothing.
+    seated = Pos(0, 0, floor + 0.02) * gridfinity_bin(1, 1, 3)
+    common = seated & plate
+    assert (common.volume if common else 0.0) < 1e-3
+    # A tenth lower and the bands collide: the fit is the spec's, not loose.
+    lower = Pos(0, 0, floor - 0.1) * gridfinity_bin(1, 1, 3)
+    assert (lower & plate).volume > 1.0
+
+
+def test_a_bin_stacks_on_another_bins_lip():
+    below = gridfinity_bin(1, 1, 3)
+    above = Pos(0, 0, 21.0) * gridfinity_bin(1, 1, 3)
+    common = below & above
+    assert (common.volume if common else 0.0) < 1e-3
+
+
+@pytest.mark.parametrize("name", ["bin", "baseplate"])
+@pytest.mark.parametrize("magnets", ["None", "Press-fit", "Embedded"])
+def test_the_examples_build_with_magnets_in_the_hardware_list(name, magnets):
+    shape = built(name, magnets=magnets)
+    assert shape.is_valid and len(shape.solids()) == 1
+    assert shape._nurb_grid
+    placed = builder.placed_hardware(shape)
+    cells = 2 if name == "bin" else 6
+    assert len(placed) == (0 if magnets == "None" else 4 * cells)
+    assert all(spec["size"] == "6x2" for spec, _ in placed)
+
+
+@pytest.mark.parametrize("name,overrides", [("bin", {}), ("bin", {"magnets": "Embedded", "lip": False}), ("baseplate", {}), ("baseplate", {"magnets": "Embedded"})])
+def test_the_spec_geometry_checks_clean(name, overrides):
+    found = [f for f in checks.run(built(name, **overrides), only=SPEC_RULES)]
+    assert found == []
+
+
+def test_a_thin_wall_outside_the_spec_still_warns():
+    # A 0.5mm divider standing on the bin's floor is the person's own, and too thin.
+    path = PARTS.parent / "thin.py"
+    path.write_text(
+        "from nurb import *\n\n@part\ndef thin():\n"
+        "    return gridfinity_bin(1, 1, 4, lip=False) + Pos(0, 0, 7) * Box(30, 0.5, 15, align=(Align.CENTER, Align.CENTER, Align.MIN))\n"
+    )
+    try:
+        shape, _, _ = builder.build(path)
+    finally:
+        path.unlink()
+    walls = [f for f in checks.run(shape, only=["min_wall"])]
+    assert walls and walls[0].value < 0.6
+
+
+@pytest.mark.parametrize(
+    "call,param",
+    [
+        (lambda: gridfinity_bin(1.5, 1), "grid_x"),
+        (lambda: gridfinity_bin(1, 0), "grid_y"),
+        (lambda: gridfinity_bin(1, 1, 1), "height_units"),
+        (lambda: gridfinity_baseplate(2, 0.5), "grid_y"),
+    ],
+)
+def test_sizes_off_the_grid_are_refused(call, param):
+    with pytest.raises(Rejected) as caught:
+        call()
+    assert caught.value.param == param
+
+
+def test_an_unknown_magnet_method_is_refused():
+    with pytest.raises(ValueError, match="press"):
+        gridfinity_bin(1, 1, magnets="glue")

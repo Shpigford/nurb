@@ -149,6 +149,7 @@ def build(path, overrides=None, draft=False):
     this list is derived, never declared.
     """
     from .gears import TEETH, Teeth
+    from .gridfinity import USED
     from .holes import HARDWARE
     from .snaps import SNAPS
     from .measurements import STEPPED
@@ -167,6 +168,7 @@ def build(path, overrides=None, draft=False):
     teeth = TEETH.set(set())
     hardware = HARDWARE.set([])
     snaps = SNAPS.set([])
+    grid = USED.set([])
     try:
         shape, params, ms = _build(path, overrides, draft)
         if LOG.get():
@@ -180,9 +182,12 @@ def build(path, overrides=None, draft=False):
         if SNAPS.get() and shape is not None:
             # Like the hardware, in the part's own frame: a later move of the whole part counts.
             shape._nurb_snaps = list(SNAPS.get())
+        if USED.get() and shape is not None:
+            shape._nurb_grid = USED.get()
         return shape, params, ms
     finally:
         SNAPS.reset(snaps)
+        USED.reset(grid)
         HARDWARE.reset(hardware)
         LOG.reset(log)
         STEPPED.reset(stepped)
