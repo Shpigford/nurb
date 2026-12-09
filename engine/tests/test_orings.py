@@ -155,7 +155,7 @@ def test_the_guide_prints_the_same_table():
 
     from nurb.orings import GLANDS
 
-    text = files("nurb").joinpath("topics").joinpath("o-rings.md").read_text()
+    text = files("nurb").joinpath("topics").joinpath("o-rings.md").read_text(encoding="utf-8")
     for cord, rows in GLANDS.items():
         (fd, fw), (rd, rw) = rows["face"], rows["radial"]
         face, radial = (f"{round((cord - depth) / cord * 100)}%" for depth in (fd, rd))
