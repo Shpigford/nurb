@@ -35,7 +35,7 @@ export interface PartBuild {
   finished_at: string | null
   error: string | null
   findings: Finding[]
-  stats: { bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; print_settings?: string[]; gridfinity?: boolean; [key: string]: unknown }
+  stats: { bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; print_settings?: string[]; gridfinity?: boolean; [key: string]: unknown }
   glb_url: string | null
   render_url: string | null
   // One view on a transparent ground, for a library card.
@@ -559,6 +559,24 @@ export interface SnapRow {
   stand_in: boolean
   often: boolean
   release: boolean
+}
+
+/** One pegboard call on the part: the board, and on the face it hangs by, where each connector is and could be. */
+export interface PegboardRow {
+  /** "SKÅDIS", "openGrid" or "Multiboard". */
+  board: string
+  /** SKÅDIS hooks stand out of the face; Multiconnect slots are cut into it. */
+  kind: "hook" | "slot"
+  /** Across and up the board between holes, mm. */
+  pitch: [number, number]
+  /** Which way the face points, in the part's axes ("-Y", "up", "sloped"). */
+  facing: string
+  /** The face's extent in its own frame: low across, low up, high across, high up, mm. */
+  face: [number, number, number, number]
+  /** Where a connector went, across and up the face from its middle, mm: the middle of a SKÅDIS slot, the round end of a Multiconnect slot. */
+  active: [number, number][]
+  /** Every place the face had room for one, used or not. */
+  available: [number, number][]
 }
 
 /** A spring the part carries, judged in the material it prints in: `strain` at full travel against `limit`. */

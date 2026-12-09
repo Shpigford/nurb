@@ -1,0 +1,94 @@
+import type { PegboardRow } from "./api"
+
+// The map's width inside the rail's 16px gutters, and the tallest it may grow.
+const WIDE = 220
+const TALL = 110
+// Multiconnect's slot is 20.3 across its pocket; a SKÅDIS slot is 5 by 15.
+const SLOT_ROUND = 10.15
+
+const mm = (v: number) => String(Math.round(v * 10) / 10)
+
+function title(row: PegboardRow): string {
+  const used = row.active.length
+  const room = row.available.length
+  return row.kind === "hook"
+    ? `${row.board} hooks, ${used} of ${room} holes`
+    : `Multiconnect slots, ${used} of ${room} places`
+}
+
+function detail(row: PegboardRow): string {
+  const face = row.facing === "up" || row.facing === "down" ? `the face pointing ${row.facing}` : row.facing === "sloped" ? "a sloped face" : `the ${row.facing} face`
+  return row.kind === "hook"
+    ? `On ${face} · holes ${mm(row.pitch[0])} mm across, ${mm(row.pitch[1])} mm up`
+    : `On ${face} · ${mm(row.pitch[0])} mm apart for ${row.board}`
+}
+
+/** The face as it meets the board, with a mark at every place a connector fits: filled where one went. */
+function Lattice({ row }: { row: PegboardRow }) {
+  const [faceLowU, faceLowV, faceHighU, faceHighV] = row.face
+  // A SKÅDIS slot reaches past the face, above the hook that hangs in it.
+  const pad = row.kind === "hook" ? 7.5 : 0
+  const [lowU, lowV, highU, highV] = [faceLowU, faceLowV - pad, faceHighU, faceHighV + pad]
+  const spanU = Math.max(highU - lowU, 1)
+  const spanV = Math.max(highV - lowV, 1)
+  const scale = Math.min(WIDE / spanU, TALL / spanV)
+  const w = spanU * scale
+  const h = spanV * scale
+  const x = (u: number) => (u - lowU) * scale
+  const y = (v: number) => (highV - v) * scale
+  const used = new Set(row.active.map(([u, v]) => `${u},${v}`))
+  return (
+    <svg
+      role="img"
+      aria-label={`${row.active.length} of ${row.available.length} places used`}
+      width={w + 2}
+      height={h + 2}
+      viewBox={`-1 -1 ${w + 2} ${h + 2}`}
+      className="self-center"
+    >
+      <rect x={0} y={y(faceHighV)} width={w} height={(faceHighV - faceLowV) * scale} rx={3} fill="none" stroke="var(--color-line)" strokeDasharray="3 3" />
+      {row.available.map(([u, v]) => {
+        const on = used.has(`${u},${v}`)
+        const paint = on ? { fill: "var(--color-accent)" } : { fill: "none", stroke: "var(--color-faint)", strokeWidth: 1.4 }
+        if (row.kind === "hook") {
+          const sw = 5 * scale
+          const sh = 15 * scale
+          return <rect key={`${u},${v}`} data-used={on || undefined} x={x(u) - sw / 2} y={y(v) - sh / 2} width={sw} height={sh} rx={sw / 2} {...paint} />
+        }
+        // A Multiconnect slot: its round end, and the channel running out of the bottom edge.
+        const r = SLOT_ROUND * scale
+        return <rect key={`${u},${v}`} data-used={on || undefined} x={x(u) - r} y={y(v) - r} width={2 * r} height={y(faceLowV) - y(v) + r} rx={r} {...paint} />
+      })}
+    </svg>
+  )
+}
+
+// Each board the part hangs on: which connectors it has, and where else on that face one would fit.
+export default function PegboardList({ boards }: { boards: PegboardRow[] }) {
+  return (
+    <div className="flex flex-col">
+      {boards.map((row, i) => (
+        <div key={i} className="flex flex-col gap-2.5 border-t border-line-soft px-4 pt-2 pb-3 first:border-t-0">
+          <span className="flex flex-col gap-0.5">
+            <span className="text-[13px] leading-[18px] text-ink-soft">{title(row)}</span>
+            <span className="text-[12px] leading-4 text-muted">{detail(row)}</span>
+          </span>
+          <Lattice row={row} />
+          <span className="flex items-center gap-3.5 text-[12px] leading-4 text-muted">
+            <span className="flex items-center gap-1.5">
+              <span className="h-3 w-1.5 rounded-full bg-accent" />
+              {row.kind === "hook" ? "Hook" : "Slot"}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-3 w-1.5 rounded-full border-[1.4px] border-faint" />
+              Room for one
+            </span>
+          </span>
+        </div>
+      ))}
+      <p className="border-t border-line-soft px-4 py-2 text-[12px] leading-4 text-muted">
+        The back as it meets the board. Ask in the chat to move a connector to a free place.
+      </p>
+    </div>
+  )
+}

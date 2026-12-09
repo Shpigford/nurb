@@ -157,6 +157,9 @@ def _build_in_process(
         # Placed before the cut, so a move the part made of itself survives the new compound.
         snaps = snap_fits.placed_snaps(shape)
         springs = flat_springs.placed_springs(shape)
+        from . import pegboards as boards
+
+        pegboards = boards.placed(shape)
         shape = pieces.apply(shape, ctx.bed)
         if log:
             shape._nurb_polish = log
@@ -167,6 +170,8 @@ def _build_in_process(
             shape._nurb_snaps = [(spec, shape.location.inverse() * at) for spec, at in snaps]
         if springs:
             shape._nurb_springs = [(spec, shape.location.inverse() * at) for spec, at in springs]
+        if pegboards:
+            shape._nurb_pegboards = [{**spec, "at": shape.location.inverse() * at} for spec, at in pegboards]
         glb = builder.to_glb(shape, tolerance, up=ctx.up)
         stats = {
             **builder.stats(shape),
@@ -208,6 +213,8 @@ def _build_in_process(
             stats["snaps"] = snap_fits.rows(shape, ctx.material)
         if springs:
             stats["springs"] = flat_springs.rows(shape, ctx.material)
+        if pegboards:
+            stats["pegboard"] = boards.rows(shape)
         from .printsettings import lines
 
         asked = lines(shape)

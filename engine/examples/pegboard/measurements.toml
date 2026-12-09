@@ -1,0 +1,5 @@
+[skadis_thickness]
+value = 5.0
+unit = "mm"
+how = "the usual SKÅDIS board, not measured: published measurements run from 3 to 5.85"
+provisional = true
