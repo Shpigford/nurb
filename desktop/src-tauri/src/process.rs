@@ -44,9 +44,48 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
         use std::os::unix::process::CommandExt;
         let mut command = Command::new(program);
         command.process_group(0);
+        for (name, value) in outside_appimage() {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
         command
     }
 }
+
+/// An AppImage's AppRun points the library, interpreter and GTK paths into the
+/// mounted image for the app itself. A system tool that inherits them loads the
+/// image's older libraries and crashes on a newer distribution (#602), so every
+/// child gets each variable back without the image's entries, or unset when
+/// nothing else is left. The app's own process keeps them: WebKitGTK's helper
+/// processes load from the image. Empty outside an AppImage.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn outside_appimage() -> &'static [(String, Option<String>)] {
+    static RESTORED: std::sync::OnceLock<Vec<(String, Option<String>)>> = std::sync::OnceLock::new();
+    RESTORED.get_or_init(|| match std::env::var("APPDIR") {
+        Ok(appdir) if cfg!(target_os = "linux") && std::env::var_os("APPIMAGE").is_some() => {
+            restored(&appdir, std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))))
+        }
+        _ => Vec::new(),
+    })
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+fn restored(appdir: &str, vars: impl Iterator<Item = (String, String)>) -> Vec<(String, Option<String>)> {
+    let appdir = appdir.trim_end_matches('/');
+    if appdir.is_empty() {
+        return Vec::new();
+    }
+    let inside = |entry: &str| entry == appdir || entry.starts_with(&format!("{appdir}/"));
+    vars.filter(|(name, value)| name != "APPDIR" && value.split(':').any(inside))
+        .map(|(name, value)| {
+            let kept: Vec<&str> = value.split(':').filter(|e| !e.is_empty() && !inside(e)).collect();
+            (name, (!kept.is_empty()).then(|| kept.join(":")))
+        })
+        .collect()
+}
+
 
 /// ACP owns its command construction, so hand it the same helper as argv.
 pub fn managed_args(program: String, args: Vec<String>) -> (String, Vec<String>) {
@@ -63,7 +102,23 @@ pub fn managed_args(program: String, args: Vec<String>) -> (String, Vec<String>)
     }
     #[cfg(unix)]
     {
-        (program, args)
+        // ACP spawns the child itself and can only add variables, so env(1)
+        // strips the AppImage's. PATH is left out: the caller sets its own.
+        let restored: Vec<String> = outside_appimage()
+            .iter()
+            .filter(|(name, _)| name != "PATH")
+            .flat_map(|(name, value)| match value {
+                Some(value) => vec![format!("{name}={value}")],
+                None => vec!["-u".to_owned(), name.clone()],
+            })
+            .collect();
+        if restored.is_empty() {
+            return (program, args);
+        }
+        let mut wrapped = restored;
+        wrapped.push(program);
+        wrapped.extend(args);
+        ("/usr/bin/env".to_owned(), wrapped)
     }
 }
 
@@ -235,4 +290,31 @@ fn windows_child(
         .stdout(std::process::Stdio::inherit())
         .stderr(std::process::Stdio::inherit())
         .status()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_child_gets_the_environment_from_before_the_appimage() {
+        let vars = [
+            ("APPDIR", "/tmp/.mount_nurbX"),
+            ("LD_LIBRARY_PATH", "/tmp/.mount_nurbX/usr/lib/:/tmp/.mount_nurbX/usr/lib/x86_64-linux-gnu/:"),
+            ("PATH", "/tmp/.mount_nurbX/usr/bin/:/usr/local/bin:/usr/bin"),
+            ("GDK_PIXBUF_MODULE_FILE", "/tmp/.mount_nurbX/usr/lib/gdk-pixbuf/loaders.cache"),
+            ("XDG_DATA_DIRS", "/tmp/.mount_nurbX/usr/share/:/usr/local/share:/usr/share"),
+            ("HOME", "/home/ada"),
+            ("OTHER", "/tmp/.mount_nurbXY/usr/lib"),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()));
+        let mut restored = super::restored("/tmp/.mount_nurbX/", vars.into_iter());
+        restored.sort();
+        let expected = [
+            ("GDK_PIXBUF_MODULE_FILE", None),
+            ("LD_LIBRARY_PATH", None),
+            ("PATH", Some("/usr/local/bin:/usr/bin")),
+            ("XDG_DATA_DIRS", Some("/usr/local/share:/usr/share")),
+        ]
+        .map(|(k, v)| (k.to_string(), v.map(str::to_string)));
+        assert_eq!(restored, expected);
+    }
 }
