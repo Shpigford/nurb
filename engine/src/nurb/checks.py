@@ -499,11 +499,12 @@ def text(shape, ctx):
     """Letters too small to print.
 
     A letter fails at its narrowest stroke, which is a fixed fraction of the font size,
-    so the size is the whole answer: the stroke has to be at least what this printer
-    lays down reliably, `min_wall`, or the slicer drops it or prints it as one line
-    that does not hold. The fix is a size, so the finding says which.
+    so the size is the whole answer: the stroke has to be two nozzle widths, or the
+    slicer drops it or prints it as one line that does not hold. The fix is a size, so
+    the finding says which, and names the font, since a script's hairlines need far
+    larger letters than a block face's.
     """
-    from .text import STROKE, lettering
+    from .text import FONTS, lettering
 
     lettered = lettering(shape)
     if lettered is None:
@@ -524,14 +525,17 @@ def text(shape, ctx):
                 "Pick Flush or Engraved, or ask for the part to be turned over so the text faces up",
             )
         )
-    if lettered.stroke >= ctx.min_wall:
+    # A font's stroke is its narrowest, a crossbar or a script's hairline, which holds at
+    # TEXT_LINES nozzle widths where a wall needs WALL_LINES. Artwork keeps the wall's.
+    floor = ctx.min_wall * TEXT_LINES / WALL_LINES if lettered.font in FONTS else ctx.min_wall
+    if lettered.stroke >= floor:
         return found
 
-    need = ctx.min_wall * lettered.smallest / lettered.stroke
-    if lettered.font in STROKE:
+    need = floor * lettered.smallest / lettered.stroke
+    if lettered.font in FONTS:
         plain = (
-            f"the letters are too small to print cleanly. Make them at least {need:.1f}mm, "
-            "or shorten the text so it has room to grow"
+            f"the {lettered.font} letters are too small to print cleanly. Make them at least {need:.1f}mm, "
+            "shorten the text so it has room to grow, or pick a font with thicker strokes"
         )
     else:
         plain = f"the artwork's thinnest lines are too thin to print cleanly. Make it at least {need:.0f}mm across"
@@ -540,7 +544,7 @@ def text(shape, ctx):
             "text",
             WARN,
             f"{lettered.font} at {lettered.smallest:.1f}mm draws {lettered.stroke:.2f}mm strokes, under the "
-            f"{ctx.min_wall:.2f}mm this printer lays down reliably; size {need:.1f}mm or more",
+            f"{floor:.2f}mm this printer lays down reliably; size {need:.1f}mm or more",
             plain=plain,
             value=round(lettered.smallest, 2),
         )
@@ -1714,6 +1718,9 @@ NOZZLES = ("0.2", "0.25", "0.3", "0.4", "0.5", "0.6", "0.8")
 # A wall this many nozzle widths wide prints reliably: the 1.0mm a 0.4 nozzle has always
 # been held to, half that on a 0.2, and more on a 0.6 that cannot lay down 1.0 as walls.
 WALL_LINES = 2.5
+# A letter's narrowest stroke, a crossbar or a hairline, holds at a little under two
+# lines, which puts Standard at 7.2mm, where measuring its stem put it at 7.3mm.
+TEXT_LINES = 1.8
 
 
 def nozzle(root):

@@ -7,7 +7,7 @@ from nurb import *
 def name_tag(
     text="Biscuit",
     style: Literal["raised", "engraved", "flush"] = "raised",
-    font: Literal["Standard", "Heavy", "Stencil"] = "Standard",
+    font: Font = "Standard",
     length=60.0,
     width=20.0,
     thickness=3.0,

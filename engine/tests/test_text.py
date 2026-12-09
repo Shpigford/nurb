@@ -10,7 +10,7 @@ from build123d import Axis, Box, Edge, Pos, Rectangle, Rot, Text
 
 from nurb import builder, checks, edit
 from nurb.registry import part
-from nurb.text import FONTS, STROKE, add_text, font_file, lettering
+from nurb.text import FONTS, KINDS, add_text, font_file, lettering
 
 TAG = pathlib.Path(__file__).parents[1] / "examples" / "tags" / "parts" / "name_tag.py"
 
@@ -19,14 +19,73 @@ def plate():
     return Box(93, 34, 2)
 
 
+def narrowest(path, share=0.05, em=200):
+    """The stroke width all but the thinnest `share` of the ink is at least, per em.
+
+    A disc of diameter d fits anywhere in a stroke d wide or wider, so the ink no disc
+    of radius r can reach (what an opening by that disc takes away) is the ink in strokes
+    under 2r. The answer is the r where that reaches `share` of A-Z, a-z and 0-9. Taking
+    5% rather than the very thinnest lets a pointed tip or a sharp corner go, and keeps
+    a script's hairlines, which run the length of every letter.
+    """
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+    from scipy import ndimage
+
+    chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    font = ImageFont.truetype(str(path), em)
+    cell = int(em * 1.6)
+    image = Image.new("L", (cell * 8, cell * 8), 0)
+    draw = ImageDraw.Draw(image)
+    for i, c in enumerate(chars):
+        draw.text(((i % 8) * cell + em // 4, (i // 8) * cell + em // 4), c, font=font, fill=255)
+    ink = np.asarray(image) > 127
+    depth = ndimage.distance_transform_edt(ink)
+
+    def kept(r):
+        return np.count_nonzero((ndimage.distance_transform_edt(depth < r) < r) & ink)
+
+    # A disc a pixel across reaches all but the antialiased rim; that is the whole.
+    whole = kept(1.0)
+    lo, hi = 1.0, em / 2
+    for _ in range(12):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if 1 - kept(mid) / whole < share else (lo, mid)
+    return 2 * lo / em
+
+
 @pytest.mark.parametrize("font", list(FONTS))
 def test_stroke_table_is_what_each_font_draws(font):
     """The text rule's sizes come from this table, so it is measured, not remembered."""
-    drawn = Text("l", 100, font=font, font_path=str(font_file(font)))
-    box = drawn.bounding_box()
-    across = Edge.make_line((box.min.X - 5, box.center().Y, 0), (box.max.X + 5, box.center().Y, 0))
-    width = sum(e.length for e in drawn.faces()[0].intersect(across).edges())
-    assert width / 100 == pytest.approx(STROKE[font], abs=0.002)
+    assert narrowest(font_file(font)) == pytest.approx(FONTS[font].stroke, abs=0.004)
+
+
+@pytest.mark.parametrize("font", list(FONTS))
+def test_every_font_ships_with_its_license_and_a_kind(font):
+    face = FONTS[font]
+    assert face.kind in KINDS
+    license = font_file(font).with_name(face.file.split("-")[0] + "-OFL.txt")
+    assert "SIL OPEN FONT LICENSE" in license.read_text(encoding="utf-8").upper()
+
+
+def test_the_guide_names_every_font():
+    """The topic is how an agent learns which font fits a request."""
+    topic = (pathlib.Path(__file__).parents[1] / "src" / "nurb" / "topics" / "text-and-artwork.md").read_text()
+    assert [f for f in FONTS if f not in topic] == []
+
+
+# Pairs that touch in one font or another: kerned diagonals, round letters set tight,
+# and a script's joins, which touch on every letter.
+SAMPLE = "AVAWAY Tya LT VY SS ee rn fifl Biscuit 2026"
+
+
+@pytest.mark.parametrize("font", list(FONTS))
+def test_every_font_builds_touching_letters_as_one_closed_solid(font):
+    """Each font was swept over every pair of letters and of digits before it shipped;
+    this is the sample that keeps a change to the merge from breaking one quietly."""
+    shape = add_text(Box(600, 30, 3), SAMPLE, font=font, size=10)
+    assert shape.is_valid and len(shape.solids()) == 1
+    assert builder._welded(shape).is_watertight
 
 
 def test_a_font_nurb_does_not_ship_is_refused_not_swapped_for_arial():
@@ -37,6 +96,13 @@ def test_a_font_nurb_does_not_ship_is_refused_not_swapped_for_arial():
 def test_a_character_the_font_cannot_draw_is_refused():
     with pytest.raises(ValueError, match="Standard has no ✓ to draw"):
         add_text(plate(), "ok ✓")
+
+
+def test_a_japanese_name_is_pointed_at_the_font_that_draws_it():
+    with pytest.raises(ValueError, match="M PLUS 1p has them"):
+        add_text(plate(), "さくら")
+    shape = add_text(plate(), "さくら 東京", font="M PLUS 1p")
+    assert shape.is_valid and len(shape.solids()) == 1 and builder._welded(shape).is_watertight
 
 
 @pytest.mark.parametrize("style", ["raised", "engraved", "flush"])
@@ -87,7 +153,8 @@ def test_the_checks_judge_the_part_without_its_text_and_the_text_on_its_own():
     assert checks.run(add_text(plate(), "PLA Silk")) == []
     small = checks.run(add_text(plate(), "PLA Silk", size=4.0))
     assert [f.rule for f in small] == ["text"]
-    assert "size 7.3mm or more" in small[0].message
+    assert "size 7.2mm or more" in small[0].message
+    assert small[0].plain.startswith("the Standard letters are too small")
 
 
 def test_raised_text_on_the_bed_face_fails_and_flush_there_does_not():
@@ -146,6 +213,7 @@ def test_a_literal_annotation_is_a_choice_and_a_plain_string_is_text():
         return Box(1, 1, 1)
 
     rows = {r["name"]: r for r in builder.describe(tag._nurb, tag._nurb.params)}
+    assert "font" not in rows["style"]
     assert rows["text"]["kind"] == "str"
     assert rows["style"] == {**rows["style"], "kind": "choice", "options": ["raised", "flush"]}
     # A default outside its own options would be a picker with nothing picked.
@@ -158,7 +226,11 @@ def test_a_literal_annotation_is_a_choice_and_a_plain_string_is_text():
     [
         ({}, []),
         ({"style": "flush", "text": "PLA Silk"}, []),
-        ({"style": "engraved", "font": "Stencil"}, []),
+        # Stardos Stencil's hairline serifs need bigger letters than a 20mm tag has room
+        # for; Saira's even strokes print at that size.
+        ({"style": "engraved", "font": "Stencil"}, ["text"]),
+        ({"font": "Saira Stencil One"}, []),
+        ({"font": "Pacifico"}, []),
         ({"text": ""}, []),
         # A long name on a 60mm tag fits at 6mm, under what prints cleanly: the panel says so.
         ({"style": "flush", "text": "Sir Reginald"}, ["text"]),
@@ -169,6 +241,19 @@ def test_the_name_tag_example_builds_in_every_style(overrides, said):
     assert len(shape.solids()) == 1 and shape.is_valid
     assert [f.rule for f in checks.run(shape)] == said
     assert [p["kind"] for p in params][:3] == ["str", "choice", "choice"]
+
+
+def test_a_font_parameter_is_a_picker_over_every_font():
+    from nurb import Font
+
+    @part
+    def tag(font: Font = "Pacifico", other: Font = "Arial"):
+        return Box(1, 1, 1)
+
+    rows = {r["name"]: r for r in builder.describe(tag._nurb, tag._nurb.params)}
+    assert rows["font"]["kind"] == "choice" and rows["font"]["options"] == list(FONTS) and rows["font"]["font"]
+    # A default nurb does not ship stays a typed string, like any choice that lies.
+    assert rows["other"]["kind"] == "str"
 
 
 def test_typing_a_name_and_saving_it_rewrites_the_source():

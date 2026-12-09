@@ -2565,6 +2565,26 @@ def _routes(conn, lock, server, token, pid, lent=None):
         db.changed("workshop", "workshop", None)
         return JSONResponse(_workshop())
 
+    async def fonts_read(request):
+        """Every font add_text draws with, by kind, for a picker that previews them."""
+        from urllib.parse import quote
+
+        from .text import FONTS
+
+        return JSONResponse({"fonts": [
+            {"name": name, "kind": face.kind, "stroke": face.stroke, "url": f"/api/fonts/{quote(name)}/file"}
+            for name, face in FONTS.items()
+        ]})
+
+    async def font_file(request):
+        """A font's file, so the page can draw a name in it before anything is built."""
+        from .text import FONTS, font_file
+
+        name = request.path_params["name"]
+        if name not in FONTS:
+            return JSONResponse({"error": f"no font named {name!r}"}, status_code=404)
+        return Response(font_file(name).read_bytes(), media_type="font/ttf", headers={"Cache-Control": "max-age=86400"})
+
     async def hardware_read(request):
         """The screws, inserts, nuts, magnets and O-rings saved for this computer."""
         return JSONResponse({"hardware": workshop.saved_hardware()})
@@ -2942,6 +2962,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/printers", endpoint=answering(printers_add), methods=["POST"]),
         Route("/api/printers/default", endpoint=answering(printers_default), methods=["POST"]),
         Route("/api/printers/{profile}", endpoint=answering(printers_remove), methods=["DELETE"]),
+        Route("/api/fonts", endpoint=answering(fonts_read)),
+        Route("/api/fonts/{name}/file", endpoint=font_file),
         Route("/api/hardware", endpoint=answering(hardware_read)),
         Route("/api/hardware", endpoint=answering(hardware_add), methods=["POST"]),
         Route("/api/hardware/{name}", endpoint=answering(hardware_remove), methods=["DELETE"]),

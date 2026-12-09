@@ -36,7 +36,7 @@ in sync, because the type is already there in the signature.
 true, skip the polish pass. It is worth about 20% on a real part, not the 18x a cube
 suggests.
 
-**A parameter with named options is a choice.** Annotate it with `Literal` and the viewer shows a picker instead of a locked value: `font: Literal["Standard", "Heavy", "Stencil"] = "Standard"`. A string with no annotation is text the person types, in a box.
+**A parameter with named options is a choice.** Annotate it with `Literal` and the viewer shows a picker instead of a locked value: `style: Literal["raised", "engraved", "flush"] = "raised"`. A font is `font: Font = "Standard"`, a picker over every font nurb ships. A string with no annotation is text the person types, in a box.
 
 Return one solid. A function that returns two loose bodies still reports a plausible
 bounding box and still exports, so nothing downstream catches it.

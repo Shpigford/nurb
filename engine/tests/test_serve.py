@@ -2112,6 +2112,22 @@ def test_the_workshop_holds_the_hardware(home):
         assert again.value.code == 404
 
 
+def test_the_fonts_are_listed_with_their_kind_and_file(home):
+    """A font picker previews each font in the page before anything is built."""
+    from nurb.text import FONTS
+
+    with serving(home, free_port()) as url:
+        fonts = json.loads(get(f"{url}/api/fonts")[2])["fonts"]
+        assert [f["name"] for f in fonts] == list(FONTS)
+        script = next(f for f in fonts if f["name"] == "Style Script")
+        assert script["kind"] == "script" and script["stroke"] == FONTS["Style Script"].stroke
+        status, headers, body = get(url + script["url"])
+        assert headers["Content-Type"] == "font/ttf" and body[:4] == b"\x00\x01\x00\x00"
+        with pytest.raises(urllib.error.HTTPError) as missing:
+            get(f"{url}/api/fonts/Arial/file")
+        assert missing.value.code == 404
+
+
 def test_the_workshop_holds_the_printers_and_names_the_default(home):
     """A printer is a fact about the workshop, so it is added once and every project
     with no printer.toml of its own prints on it."""

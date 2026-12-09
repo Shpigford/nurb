@@ -17,6 +17,7 @@ class PartDef:
     docs: dict
     choices: dict = field(default_factory=dict)
     colors: set = field(default_factory=set)
+    fonts: set = field(default_factory=set)
 
 
 def declared(fn):
@@ -37,24 +38,32 @@ def declared(fn):
 
 
 def parameter_controls(fn, params):
-    """Choice options and color controls declared by the signature.
+    """Choice options, color controls and font pickers declared by the signature.
 
     The annotation sits on the same keyword default, so a font or a style picker is
     still one declaration: `style: Literal["raised", "flush"] = "raised"`. A default
     outside its own options would show a picker with nothing selected, so that one
     stays an ordinary parameter rather than a choice that lies. A hex string needs
-    the color annotation, since the same string can also be the words on a label.
+    the color annotation, since the same string can also be the words on a label. A
+    `Font` parameter is a choice over every font nurb ships, so a part never lists them.
     """
+    from .text import FONTS, Font
+
     try:
         hints = typing.get_type_hints(fn, include_extras=True)
     except Exception:  # an annotation naming something the file never imported
         hints = getattr(fn, "__annotations__", {})
     choices = {}
     colors = set()
+    fonts = set()
     for name, default in params.items():
         hint = hints.get(name)
         if hint is FilamentColor and isinstance(default, str) and HEX.fullmatch(default):
             colors.add(name)
+            continue
+        if hint is Font and default in FONTS:
+            choices[name] = list(FONTS)
+            fonts.add(name)
             continue
         if typing.get_origin(hint) is typing.Annotated:
             hint = typing.get_args(hint)[0]
@@ -62,7 +71,7 @@ def parameter_controls(fn, params):
             options = list(typing.get_args(hint))
             if options and all(isinstance(o, str) for o in options) and default in options:
                 choices[name] = options
-    return choices, colors
+    return choices, colors, fonts
 
 
 def param_docs(fn, params):
@@ -122,7 +131,7 @@ def part(fn):
     live rebuild stays fast.
     """
     params, accepts_draft = declared(fn)
-    choices, colors = parameter_controls(fn, params)
+    choices, colors, fonts = parameter_controls(fn, params)
     fn._nurb = PartDef(
         fn=fn,
         name=fn.__name__,
@@ -131,5 +140,6 @@ def part(fn):
         docs=param_docs(fn, params),
         choices=choices,
         colors=colors,
+        fonts=fonts,
     )
     return fn

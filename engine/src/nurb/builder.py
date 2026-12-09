@@ -135,6 +135,8 @@ def describe(defn, values):
         if name in defn.choices:
             row["kind"] = "choice"
             row["options"] = defn.choices[name]
+            if name in defn.fonts:
+                row["font"] = True
         elif name in defn.colors:
             row["kind"] = "color"
         rows.append(row)
