@@ -1,4 +1,4 @@
-import type { ExportFormat, Finding, HardwareItem, Message, Param, Params, ShippedFont, Spec, Variant } from "@nurb/ui"
+import type { ExportFormat, Finding, HardwareItem, Message, Param, Params, FontChoice, Spec, Variant } from "@nurb/ui"
 
 export interface ProjectSummary {
   id: string
@@ -495,15 +495,15 @@ export function slicePart(partId: string): Promise<SliceResult> {
   return post(partUrl(partId, "slice"), {})
 }
 
-let shipped: Promise<ShippedFont[]> | null = null
+let shipped: Promise<FontChoice[]> | null = null
 
 /**
- * The fonts a part can name, asked once, since only an engine upgrade changes them. A
- * failure answers no fonts, so a font choice falls back to its plain list, and asks
- * again next time.
+ * The fonts a part can name, asked once a page: the shipped ones change only with an
+ * engine upgrade, and a font installed meanwhile shows on the next open. A failure
+ * answers no fonts, so a font choice falls back to its plain list, and asks again next time.
  */
-export function fetchFonts(): Promise<ShippedFont[]> {
-  shipped ??= get<{ fonts: ShippedFont[] }>("/api/fonts").then(
+export function fetchFonts(): Promise<FontChoice[]> {
+  shipped ??= get<{ fonts: FontChoice[] }>("/api/fonts").then(
     (said) => said.fonts,
     () => {
       shipped = null
@@ -511,7 +511,7 @@ export function fetchFonts(): Promise<ShippedFont[]> {
     }
   )
   // Made reachable on each ask, since a restarted engine can come back on another port.
-  return shipped.then((fonts) => fonts.map((font) => ({ ...font, url: absolute(font.url) })))
+  return shipped.then((fonts) => fonts.map((font) => (font.url ? { ...font, url: absolute(font.url) } : font)))
 }
 
 /** The outlines a part gets from a kept logo or drawing, as a picture. */

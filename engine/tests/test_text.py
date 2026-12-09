@@ -88,11 +88,6 @@ def test_every_font_builds_touching_letters_as_one_closed_solid(font):
     assert builder._welded(shape).is_watertight
 
 
-def test_a_font_nurb_does_not_ship_is_refused_not_swapped_for_arial():
-    with pytest.raises(ValueError, match="no font named 'Arial'. nurb ships 'Standard'"):
-        add_text(plate(), "hi", font="Arial")
-
-
 def test_a_character_the_font_cannot_draw_is_refused():
     with pytest.raises(ValueError, match="Standard has no ✓ to draw"):
         add_text(plate(), "ok ✓")
@@ -252,8 +247,8 @@ def test_a_font_parameter_is_a_picker_over_every_font():
 
     rows = {r["name"]: r for r in builder.describe(tag._nurb, tag._nurb.params)}
     assert rows["font"]["kind"] == "choice" and rows["font"]["options"] == list(FONTS) and rows["font"]["font"]
-    # A default nurb does not ship stays a typed string, like any choice that lies.
-    assert rows["other"]["kind"] == "str"
+    # A default nurb does not ship can be a font installed on this computer, so it is a picker too.
+    assert rows["other"]["kind"] == "choice" and rows["other"]["font"]
 
 
 def test_typing_a_name_and_saving_it_rewrites_the_source():

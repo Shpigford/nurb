@@ -2118,7 +2118,9 @@ def test_the_fonts_are_listed_with_their_kind_and_file(home):
 
     with serving(home, free_port()) as url:
         fonts = json.loads(get(f"{url}/api/fonts")[2])["fonts"]
-        assert [f["name"] for f in fonts] == list(FONTS)
+        # The shipped fonts first, then whatever this computer has installed.
+        assert [f["name"] for f in fonts[: len(FONTS)]] == list(FONTS)
+        assert all(f["kind"] == "installed" and "url" not in f for f in fonts[len(FONTS) :])
         script = next(f for f in fonts if f["name"] == "Style Script")
         assert script["kind"] == "script" and script["stroke"] == FONTS["Style Script"].stroke
         status, headers, body = get(url + script["url"])

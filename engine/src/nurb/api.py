@@ -85,7 +85,7 @@ SAID = {
     ),
     "Font": (
         "Font",
-        'Annotate a font parameter, `font: Font = "Standard"`, to show a picker of every font `add_text` draws with.',
+        'Annotate a font parameter, `font: Font = "Standard"`, to show a picker of every font `add_text` draws with: the ones nurb ships and the ones installed on this computer.',
     ),
     "Artwork": (
         "Artwork",

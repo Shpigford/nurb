@@ -35,7 +35,7 @@ import {
   type PinnedParam,
   type Section,
   type SharpEdge,
-  type ShippedFont,
+  type FontChoice,
   type ViewerAnchor,
   type ViewerSize,
 } from "@nurb/ui"
@@ -379,7 +379,7 @@ export default function PartView({
     (inFolder ? null : parts.find((p) => !p.assembly) ?? parts[0] ?? null)
   shownId.current = part?.id ?? null
   // Asked only once a part has a choice, since only a choice can be a font picker.
-  const [fonts, setFonts] = useState<ShippedFont[]>([])
+  const [fonts, setFonts] = useState<FontChoice[]>([])
   const hasChoice = Boolean(part?.params?.some((p) => p.kind === "choice"))
   useEffect(() => {
     if (hasChoice) void fetchFonts().then(setFonts)

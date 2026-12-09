@@ -1,10 +1,10 @@
-"""Text on a part: words a person types, drawn in a font nurb ships.
+"""Text on a part: words a person types, drawn in a font nurb ships or one installed here.
 
-A system font builds different geometry on different machines, which is why the
-doctrine kept text off parts. A font file shipped in the package does not: OCCT reads
-its outlines with hinting off, so the same file and kernel give the same faces anywhere.
-So `add_text` only ever draws with the fonts in `fonts/`, and refuses a name it does
-not ship rather than letting build123d fall back to Arial without a word.
+A font file shipped in the package builds the same faces anywhere: OCCT reads its
+outlines with hinting off, so the same file and kernel give the same geometry. A font
+installed on this computer is drawn from its own file too (see installed_fonts.py), and
+on a computer without it the text is drawn in Standard and the `text` check says so,
+rather than letting build123d fall back to Arial without a word.
 
 Raised and flush text keep the letters as their own body, so the viewer can show them
 in a second color and the 3MF can hand them to a second filament. The part itself is
@@ -134,7 +134,9 @@ class Lettering:
     checks and wall probe origins. `structure` also keeps engraving cuts, so structural
     checks see the material left behind without treating added glyphs as walls.
     `stroke` is the narrowest stroke on the part, `smallest` the size of the text or
-    artwork that draws it, and `font` its name, so the check names the right one. `swap_mm` is the height above the bed
+    artwork that draws it, and `font` its name, so the check names the right one;
+    `typed` says that name is a font rather than artwork or a QR code. `missing` is a
+    font the part asked for that this computer does not have, drawn in Standard instead. `swap_mm` is the height above the bed
     where every letter starts, when there is one: raised text on the part's top face,
     printed as modelled. That is where a printer with one filament pauses for a swap.
     """
@@ -146,6 +148,8 @@ class Lettering:
     smallest: float
     stroke: float
     font: str
+    typed: bool = False
+    missing: str | None = None
     swap_mm: float | None = None
     # "#rrggbb", or None for nurb's light text color.
     color: str | None = None
@@ -170,24 +174,43 @@ def font_file(font):
     return FONTS_DIR / FONTS[font].file
 
 
+def typeface(font):
+    """(file, stroke, missing) for a font name: shipped, installed here, or neither.
+
+    A name this computer does not have draws in Standard, with the name kept as
+    `missing` for the `text` check, so a part made where the font is installed still
+    builds everywhere else.
+    """
+    if font in FONTS:
+        return font_file(font), FONTS[font].stroke, None
+    from . import installed_fonts
+
+    if font not in installed_fonts.installed():
+        return font_file("Standard"), FONTS["Standard"].stroke, font
+    judged = installed_fonts.judged(font)
+    if "error" in judged:
+        raise ValueError(f"{font} can't be used: {judged['error']}. Pick another font.")
+    return installed_fonts.prepared(font), judged["stroke"], None
+
+
 @functools.cache
-def _characters(font):
+def _characters(path):
     from fontTools.ttLib import TTFont
 
-    return frozenset(TTFont(font_file(font)).getBestCmap())
+    return frozenset(TTFont(path).getBestCmap())
 
 
-def _check_characters(text, font):
+def _check_characters(text, font, path):
     """Refuse a character the font cannot draw.
 
     OCCT draws a missing Latin glyph as an empty box and may borrow a missing CJK one
     from whatever system font it finds, which is the machine-dependent geometry this
     whole module exists to avoid. Better to say so than to print a box.
     """
-    have = _characters(font)
+    have = _characters(path)
     missing = sorted({c for c in text if c not in "\n" and ord(c) not in have})
     if missing:
-        wider = [f for f in FONTS if f != font and all(ord(c) in _characters(f) for c in missing)]
+        wider = [f for f in FONTS if f != font and all(ord(c) in _characters(font_file(f)) for c in missing)]
         hint = f" {wider[0]} has them." if wider else " None of nurb's fonts do."
         raise ValueError(f"{font} has no {' '.join(missing)} to draw.{hint}")
 
@@ -239,8 +262,11 @@ def _outlines(sketch, size):
     from manifold3d import CrossSection, FillRule, JoinType, OpType
 
     tolerance = size * FLATNESS
+    # Filled nonzero, the way a font is: an outline that crosses back over itself, like
+    # the "e" of a variable font cut to one weight, stays solid where even-odd punched a
+    # hole through the crossing.
     shapes = [
-        CrossSection([_ring(w, tolerance) for w in [f.outer_wire(), *f.inner_wires()]], FillRule.EvenOdd)
+        CrossSection([_ring(w, tolerance) for w in [f.outer_wire(), *f.inner_wires()]], FillRule.NonZero)
         for f in sketch.faces()
     ]
     shapes = [s for s in shapes if not s.is_empty()]
@@ -349,8 +375,10 @@ def add_text(body, text, face=None, *, size=None, depth=0.6, style="raised", fon
     font: a name from FONTS: "Standard" (default), a plain Arial-style sans; "Heavy",
         whose thick strokes print best small; scripts like "Pacifico", rounded faces
         like "Fredoka", and the rest by kind. A stencil font is the one for text cut all
-        the way through, because its "O" and "A" keep their middles. Declare a `Font`
-        parameter to offer them all as a picker.
+        the way through, because its "O" and "A" keep their middles. Or the family name
+        of a font installed on this computer, like "Futura", which draws in Standard
+        wherever it is not installed. Declare a `Font` parameter to offer them all as a
+        picker.
     rotation: degrees, counter-clockwise as you look at the face.
     color: "#rrggbb" for raised and flush letters. Declare a `FilamentColor` parameter
         to make it adjustable. Leave it out for light letters.
@@ -366,10 +394,12 @@ def add_text(body, text, face=None, *, size=None, depth=0.6, style="raised", fon
         raise ValueError(f"style is one of {', '.join(STYLES)}, not {style!r}")
     if depth <= 0:
         raise ValueError(f"depth must be more than 0mm, not {depth}")
-    path = font_file(font)
     if not text.strip():
         return body
-    _check_characters(text, font)
+    path, ratio, missing = typeface(font)
+    if missing:
+        font = "Standard"
+    _check_characters(text, font, path)
 
     def drawn(at):
         return Text(text, at, font=font, font_path=str(path), rotation=rotation)
@@ -379,11 +409,11 @@ def add_text(body, text, face=None, *, size=None, depth=0.6, style="raised", fon
 
     return place(
         body, flat, face, size=size, depth=depth, style=style, margin=margin, color=color,
-        name=font, ratio=FONTS[font].stroke, probe=drawn,
+        name=font, ratio=ratio, probe=drawn, typed=True, missing=missing,
     )
 
 
-def place(body, sketch_at, face=None, *, size, depth, style, margin, color, name, ratio, probe=None):
+def place(body, sketch_at, face=None, *, size, depth, style, margin, color, name, ratio, probe=None, typed=False, missing=None):
     """Raise, engrave or inlay a flat drawing on a face of `body`: the core of `add_text`.
 
     `sketch_at(size)` draws it at a size, flat on XY, anywhere. `ratio` is its
@@ -458,7 +488,9 @@ def place(body, sketch_at, face=None, *, size, depth, style, margin, color, name
         swap = swap if swap is not None and before.swap_mm == swap else None
     stroke, smallest = ratio * size, size
     if before and before.stroke <= stroke:
-        stroke, smallest, name = before.stroke, before.smallest, before.font
+        stroke, smallest, name, typed = before.stroke, before.smallest, before.font, before.typed
+    if before and missing is None:
+        missing = before.missing
     whole._nurb_text = Lettering(
         blank=before.blank if before else body,
         structure=structure,
@@ -467,6 +499,8 @@ def place(body, sketch_at, face=None, *, size, depth, style, margin, color, name
         smallest=smallest,
         stroke=stroke,
         font=name,
+        typed=typed,
+        missing=missing,
         swap_mm=swap,
         owner=whole.wrapped,
         location=whole.location,
@@ -536,6 +570,8 @@ def recovered(shape):
         smallest=thinnest.smallest,
         stroke=thinnest.stroke,
         font=thinnest.font,
+        typed=thinnest.typed,
+        missing=next((r.missing for _, _, r in inside if r.missing), None),
         color=inside[0][2].color,
         owner=shape.wrapped,
         location=shape.location,

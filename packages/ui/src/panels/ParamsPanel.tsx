@@ -17,7 +17,7 @@ import LoadingButton from "../motion/LoadingButton"
 import { duration, ease } from "../motion/tokens"
 import { DetentMarks, useSliderDetents } from "../motion/useSliderDetents"
 import { cue } from "../sound"
-import type { BuildStats, Param, Params, ShippedFont, Variant } from "../types"
+import type { BuildStats, Param, Params, FontChoice, Variant } from "../types"
 import FontPicker from "./FontPicker"
 import VariantPicker from "./VariantPicker"
 import {
@@ -80,7 +80,7 @@ export interface ParamsPanelProps {
   onSaveVariant?: (name: string) => Promise<void>
   onDeleteVariant?: (name: string) => void
   /** The fonts a part can name, from GET /api/fonts. A font choice draws each one in its face. */
-  fonts?: ShippedFont[]
+  fonts?: FontChoice[]
 }
 
 export interface ArtworkSource {
@@ -584,7 +584,7 @@ function ChoiceRow({
   value: string
   dirty: boolean
   onValue: (value: string) => void
-  fonts?: ShippedFont[]
+  fonts?: FontChoice[]
   sample?: string
 }) {
   const options = param.options ?? []

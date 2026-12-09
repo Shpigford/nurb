@@ -162,6 +162,10 @@ def typed_values(params, values, part_name):
             raise ValueError(f"{part_name} has no parameter named {name}")
         if kind == "choice":
             options = rows[name].get("options") or []
+            # A font can also be one installed on this computer, which the options never list.
+            if rows[name].get("font") and isinstance(value, str) and 0 < len(value) <= TEXT_MAX:
+                typed[name] = value
+                continue
             if value not in options:
                 raise ValueError(f"{name} is one of {', '.join(options)}, not {value!r}")
             typed[name] = value
