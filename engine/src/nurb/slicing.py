@@ -27,6 +27,10 @@ import shutil
 import subprocess
 import sys
 
+# Where macOS apps live. The suite points it at an empty folder, so a slicer installed on
+# the Mac running the tests never stands in for the one a test laid out.
+APPLICATIONS = pathlib.Path("/Applications")
+
 # Slicers that share the one CLI grammar this module speaks: `--load-settings`,
 # `--load-filaments`, `--slice`, `--outputdir`, and a bundled tree of vendor profiles
 # under Resources/profiles. They are a fork and its parent, which is why one adapter
@@ -130,7 +134,7 @@ def _installed(name):
     command prefix; `run` appends the slicing arguments in exactly the same way it does
     for an executable.
     """
-    bundle = pathlib.Path(f"/Applications/{name}.app/Contents/MacOS/{name}")
+    bundle = APPLICATIONS / f"{name}.app" / "Contents" / "MacOS" / name
     if sys.platform == "darwin" and bundle.is_file():
         return bundle
     for command in COMMANDS.get(name, (name, name.lower())):
@@ -181,10 +185,7 @@ def _cli_command(exe, *paths):
 # PrusaSlicer speaks a different CLI and keeps its profiles as INI bundles, so it never
 # slices here. It is still the slicer a Prusa owner has tuned, so a part for a Prusa
 # opens in it. Prusa's own installer puts it inside a folder of its drivers.
-PRUSA = (
-    pathlib.Path("/Applications/PrusaSlicer.app"),
-    pathlib.Path("/Applications/Original Prusa Drivers/PrusaSlicer.app"),
-)
+PRUSA = ("PrusaSlicer.app", "Original Prusa Drivers/PrusaSlicer.app")
 
 
 def installed():
@@ -194,7 +195,8 @@ def installed():
         exe = _installed(name)
         if exe is not None:
             found.append((name, exe))
-    prusa = next((b for b in PRUSA if (b / "Contents" / "MacOS" / "PrusaSlicer").is_file()), None)
+    bundles = [APPLICATIONS / b for b in PRUSA] if sys.platform == "darwin" else []
+    prusa = next((b for b in bundles if (b / "Contents" / "MacOS" / "PrusaSlicer").is_file()), None)
     if prusa:
         found.append(("PrusaSlicer", prusa))
     elif exe := _installed("PrusaSlicer"):
@@ -436,7 +438,20 @@ def vendors(exe):
                 files / name / "resources" / "profiles",
                 files / name / "system",
             ]
-    return next((root for root in candidates if root.is_dir()), None)
+    found = [root for root in candidates if root.is_dir()]
+    # OrcaSlicer 2.5 caches only the vendors a person installed, as packs, so a folder
+    # that holds no machine at all is passed over for one that does.
+    root = next((r for r in found if any(r.glob("*/machine/*.json")) or any(r.glob("*.opc"))), found[0] if found else None)
+    return _tree(root) if root else None
+
+
+def _tree(root):
+    """A profile folder as JSON, OrcaSlicer 2.5's packed vendors unpacked into scratch."""
+    if not any(root.glob("*.opc")):
+        return root
+    from . import db, opc
+
+    return opc.unpacked(root, db.home() / "scratch" / "slicer-profiles")
 
 
 def label(exe):
@@ -807,7 +822,7 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
 
 
 def _flatten(path, seen=None):
-    """One complete preset: inherited values, then its split-out template fields."""
+    """One complete preset: inherited values, what it includes, then its own."""
     path = pathlib.Path(path)
     seen = set() if seen is None else seen
     if path in seen:
@@ -821,15 +836,25 @@ def _flatten(path, seen=None):
         if parent_path is None:
             raise Unavailable(f"{path.name} inherits missing profile {parent!r}")
         full = _flatten(parent_path, seen)
-    full.update(data)
-    # Bambu keeps large G-code fields in sibling fragments named after the preset.
-    # They are part of the full profile the CLI requires, but their own bookkeeping
-    # must not turn the selected leaf back into an uninstantiable template.
-    # Matched by the glob itself: a vendor folder holds thousands of presets.
-    for template in sorted(path.parent.glob(f"{glob.escape(path.stem)} template *.json")):
-        patch = _read_profile(template)
-        for key in ("name", "inherits", "instantiation", "from", "type"):
-            patch.pop(key, None)
+    # OrcaSlicer 2.5 names the presets it layers between the parent and this one's own
+    # settings. Bambu instead leaves the same G-code fragments beside the preset, named
+    # after it, matched by the glob itself because a vendor folder holds thousands.
+    includes = data.pop("include", None)
+    if includes is not None:
+        fragments = []
+        for name in [includes] if isinstance(includes, str) else includes:
+            fragment = _parent_profile(path, name)
+            if fragment is None:
+                raise Unavailable(f"{path.name} includes missing profile {name!r}")
+            fragments.append(_flatten(fragment, set(seen)))
+        fragments.append(data)
+    else:
+        fragments = [data] + [_read_profile(t) for t in sorted(path.parent.glob(f"{glob.escape(path.stem)} template *.json"))]
+    for patch in fragments:
+        if patch is not data:
+            # A fragment's own bookkeeping must not turn the leaf into a template.
+            for key in ("name", "inherits", "instantiation", "from", "type"):
+                patch.pop(key, None)
         full.update(patch)
     return full
 
@@ -854,7 +879,8 @@ def _parent_profile(path, name):
     kind = path.parent.name
     # Each vendor's own folder first: a system preset is nearly always there, and the
     # walk below reads every file in the tree, thousands of them.
-    for root in (profiles, profiles.parent / "system") if profiles.name == "user" else (profiles,):
+    system = _tree(profiles.parent / "system") if profiles.name == "user" and (profiles.parent / "system").is_dir() else None
+    for root in (profiles, system) if system else (profiles,):
         near = [v / kind / f"{name}.json" for v in sorted(root.glob("*")) if (v / kind / f"{name}.json").is_file()]
         if len(near) == 1:
             return near[0]
@@ -866,7 +892,7 @@ def _parent_profile(path, name):
     if not matches and profiles.name == "user":
         # A preset the person saved inherits from the slicer's own copy of its system
         # profiles, which sits beside their folder.
-        matches = sorted(p for p in (profiles.parent / "system").glob(f"*/{kind}/**/*.json") if p.stem == name)
+        matches = sorted(p for p in system.glob(f"*/{kind}/**/*.json") if p.stem == name) if system else []
     return matches[0] if len(matches) == 1 else None
 
 
