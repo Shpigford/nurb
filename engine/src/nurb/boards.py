@@ -150,21 +150,21 @@ def _board(name):
 
 
 def board_size(board):
-    """(length, width, height) of a board in mm: its outline, and from its underside to the
-    top of its tallest part or port opening, whichever is higher. Size the inside of a
-    case from it."""
+    """A board's (length, width, height) in mm.
+
+    The height runs from its underside to its tallest part or port opening. Size the inside
+    of a case from it."""
     _, b = _board(board)
     openings = [high + (PORTS[kind] * 2)[1] / 2 for _, kind, _, _, high in b["ports"]]
     return (*b["size"], round(b["thick"] + max([b["top"], *openings]), 2))
 
 
 def port_cutout(kind, at, depth=10.0, size=None):
-    """An opening for a connector through a wall.
+    """A connector's opening through a wall.
 
     `at` is the centre of the opening on the wall's outside face and which way it goes in,
     like fasten(): `Pos(x, y, z) * Rot(0, 90, 0) * Rot(0, 0, 90)` for a wall facing -x, the last
-    turn laying the opening's width flat. The opening's width
-    lies along the cutter's own x. `kind` is one of PORTS, sized for a common cable's plug;
+    turn laying the opening's width flat. The opening's width lies along the cutter's own x. `kind` is one of PORTS, sized for a common cable's plug;
     pass `size=(width, height)` to fit the plug in hand. A round one sideways gets a 45
     degree roof so it prints without support. Returns the placed cutter to subtract."""
     if not isinstance(at, Location):
@@ -208,8 +208,9 @@ def _ports(b, frame, reach, only):
 
 
 def mount_board(body, board, at=(0, 0, 0), standoff=6.0, kind="insert", ports=True, reach=10.0):
-    """`body` with a circuit board mounted in it: posts, the holes in them, and the
-    openings for its ports. Returns the new body.
+    """`body` with a circuit board on posts and its ports cut.
+
+    Returns the new body.
 
     `board` is one of BOARDS ("pi4", "pi5", "zero2w", "pico", "uno", "nano",
     "esp32-devkitc"), or its name, like "Raspberry Pi 4 Model B". `at` is the floor under the board's centre, the top of the
