@@ -129,8 +129,8 @@ def _section(title, rows):
 
 
 def report():
-    """The vocabulary. A name a topic documents shows as a pointer to that topic, whose
-    read carries the signature, so the helper cannot be called without its rules."""
+    """The vocabulary. A name a topic documents is listed under that topic, whose read
+    carries its signature, so the helper cannot be called without its rules."""
     from . import guide
 
     claimed = guide.claimed()
@@ -138,12 +138,15 @@ def report():
     lines = ["  from nurb import *  gives a part file all of build123d, plus:", ""]
     for name, (sig, summary) in zip(own_names(), own):
         if name in claimed:
-            first = " or ".join(f'read_guide(topic="{slug}")' for slug in claimed[name])
-            lines.append(f"  {name}  ->  {first} first")
-        else:
-            lines.append(f"  {sig}")
+            continue
+        lines.append(f"  {sig}")
         if summary:
             lines.append(f"    {summary}")
+    if claimed:
+        lines += ["", "  And these, each documented in a topic. Read it first:", ""]
+        for slug, (functions, _, _) in guide.topics().items():
+            if functions:
+                lines.append(f'  read_guide(topic="{slug}"): {", ".join(functions)}')
     if shadowed:
         lines += _section(
             "  And it replaces these build123d names with its own. Read the summary:", shadowed
