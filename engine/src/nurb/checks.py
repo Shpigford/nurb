@@ -58,6 +58,7 @@ LABELS = {
     "board": "board fit",
     "keyhole": "keyhole shows",
     "strip_tab": "strip tab",
+    "oring": "o-ring seal",
 }
 
 
@@ -137,8 +138,8 @@ RULES = {}
 
 # Judged across several solids rather than per part, so they are not in RULES: how an
 # assembly moves, how a print-in-place set holds apart, what the material makes of a
-# living hinge, the screws and inserts `fasten` placed, the zip-tie slots, a mounted board, keyholes and strips. Each still has a label.
-ACROSS = ("motion", "in_place", "living_hinge", "screw_fit", "insert_wall", "zip_tie_wall", "board", "keyhole", "strip_tab")
+# living hinge, the screws and inserts `fasten` placed, the zip-tie slots, a mounted board, keyholes and strips, and how an O-ring groove prints. Each still has a label.
+ACROSS = ("motion", "in_place", "living_hinge", "screw_fit", "insert_wall", "zip_tie_wall", "board", "keyhole", "strip_tab", "oring")
 
 
 def rule(name):
@@ -259,6 +260,11 @@ def _run(shape, ctx=None, only=None, stop=None):
         from .mounts import findings as mounts
 
         found.extend(f for f in mounts(shape, placed_hardware(shape)) if not only or f.rule in only)
+    if getattr(shape, "_nurb_hardware", None) is not None and (not only or "oring" in only):
+        from .builder import placed_hardware
+        from .orings import findings as seals
+
+        found.extend(seals(placed_hardware(shape)))
     if getattr(shape, "_nurb_living_hinge", None) is not None:
         from .hinges import findings as living
 

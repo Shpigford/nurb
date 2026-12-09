@@ -63,6 +63,7 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "french_cleat",
         "strip_recess",
         "strip_pad",
+        "oring_groove",
         "assembly",
         "use",
         "cut_from",

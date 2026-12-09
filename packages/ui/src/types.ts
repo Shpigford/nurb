@@ -84,10 +84,10 @@ export interface ToolStep {
 
 export type BuildStatus = "running" | "passed" | "failed" | "error"
 
-/** A screw, heat-set insert, nut, magnet, rubber bumper, zip tie or circuit board, as fasten(), magnet(), rubber_feet(), the zip-tie helpers and mount_board() record it and Settings saves it, or the wall screw or adhesive strip a part hangs on. */
+/** A screw, heat-set insert, nut, magnet, rubber bumper, zip tie, O-ring or circuit board, as fasten(), magnet(), rubber_feet(), the zip-tie helpers, oring_groove() and mount_board() record it and Settings saves it, or the wall screw or adhesive strip a part hangs on. */
 export interface HardwareItem {
-  kind: "screw" | "insert" | "nut" | "magnet" | "bumper" | "zip_tie" | "board" | "wall_screw" | "strip"
-  /** The thread, like "M4", a magnet's or bumper's size as sold, like "6x3", "10x5x2" or "12.7x3.6", a zip tie's width, like "3.6", a board's key, like "pi4", a wall screw's gauge, like "#8", or a strip's, like "medium". */
+  kind: "screw" | "insert" | "nut" | "magnet" | "bumper" | "zip_tie" | "oring" | "board" | "wall_screw" | "strip"
+  /** The thread, like "M4", a magnet's or bumper's size as sold, like "6x3", "10x5x2" or "12.7x3.6", a zip tie's width, like "3.6", an O-ring's, like "AS568-030" or "20x2", a board's key, like "pi4", a wall screw's gauge, like "#8", or a strip's, like "medium". */
   size: string
   /** mm: under the head for a socket head, overall for a flat head, and an insert's own. */
   length?: number

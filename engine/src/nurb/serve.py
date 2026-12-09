@@ -2566,7 +2566,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return JSONResponse(_workshop())
 
     async def hardware_read(request):
-        """The screws, inserts, nuts and magnets saved for this computer."""
+        """The screws, inserts, nuts, magnets and O-rings saved for this computer."""
         return JSONResponse({"hardware": workshop.saved_hardware()})
 
     async def hardware_add(request):
