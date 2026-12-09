@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from "vitest"
 import { render, screen, cleanup } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import HardwareList, { totalHardware } from "./HardwareList"
+import HardwareList, { onHand, totalHardware } from "./HardwareList"
 import type { HardwareItem } from "../types"
 
 afterEach(cleanup)
@@ -20,6 +20,14 @@ describe("HardwareList", () => {
     render(<HardwareList items={[screw, insert]} saved={[{ ...insert, count: 0 }]} />)
     expect(screen.getAllByText("Not in your hardware")).toHaveLength(1)
     expect(screen.getByText("M3 × 10 mm flat-head screw").parentElement?.textContent).toContain("Not in your hardware")
+  })
+
+  it("knows a saved bearing by its number and a saved pin by its length", () => {
+    const bearing: HardwareItem = { kind: "bearing", size: "608", name: "608 ball bearing (8 × 22 × 7 mm)", count: 2 }
+    const pin: HardwareItem = { kind: "pin", size: "3", length: 20, name: "3 × 20 mm dowel pin", count: 1 }
+    expect(onHand(bearing, [{ ...bearing, count: 0 }])).toBe(true)
+    expect(onHand(pin, [{ ...pin, length: 30, count: 0 }])).toBe(false)
+    expect(totalHardware([[pin], [bearing]]).map((r) => r.kind)).toEqual(["bearing", "pin"])
   })
 
   it("says where to pause for an embedded magnet, and knows a saved one by its size", () => {

@@ -61,6 +61,7 @@ LABELS = {
     "oring": "o-ring seal",
     "snap_strain": "snap strain",
     "snap_layers": "snap on layers",
+    "bearing_wall": "bearing wall",
 }
 
 
@@ -140,7 +141,7 @@ RULES = {}
 
 # Judged across several solids rather than per part, so they are not in RULES: how an
 # assembly moves, how a print-in-place set holds apart, what the material makes of a
-# living hinge, the screws and inserts `fasten` placed, the zip-tie slots, a mounted board, keyholes and strips, how an O-ring groove prints, and the snaps. Each still has a label.
+# living hinge, the screws and inserts `fasten` placed, the zip-tie slots, a mounted board, keyholes and strips, how an O-ring groove prints, the snaps, and bearing pockets. Each still has a label.
 ACROSS = (
     "motion",
     "in_place",
@@ -154,6 +155,7 @@ ACROSS = (
     "oring",
     "snap_strain",
     "snap_layers",
+    "bearing_wall",
 )
 
 
@@ -282,6 +284,11 @@ def _run(shape, ctx=None, only=None, stop=None):
 
         found.extend(seals(placed_hardware(shape)))
     found.extend(_snaps(shape, ctx, only))
+    if getattr(shape, "_nurb_hardware", None) is not None and (not only or "bearing_wall" in only):
+        from .bearings import wall_findings
+        from .builder import placed_hardware
+
+        found.extend(wall_findings(shape, placed_hardware(shape)))
     if getattr(shape, "_nurb_living_hinge", None) is not None:
         from .hinges import findings as living
 
@@ -1462,7 +1469,7 @@ def pin(shape, ctx):
                 "pin",
                 severity,
                 f"a {dia:.1f}mm pin standing {height:.0f}mm, {because}. Thicken it "
-                f"past 5mm, or model the hole and press in a metal pin",
+                f"past 5mm, or cut its hole with pin(at, {max(2, round(dia)):g}, length) and press in a steel dowel pin",
                 plain=f"a printed peg only {dia:.1f}mm across. It prints as a thin "
                 "tube and snaps off at the base",
                 value=round(dia, 1),

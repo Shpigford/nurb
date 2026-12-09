@@ -2,10 +2,10 @@ import type { HardwareItem } from "../types"
 
 // The same metal the viewer draws, so a row and the piece on screen read as one thing. An
 // O-ring's black rubber would vanish on the dark theme, so its dot is drawn as a ring.
-const METAL = { insert: "#B5893B", screw: "#5A5E66", nut: "#5A5E66", magnet: "#5A5E66", bumper: "#5A5E66", zip_tie: "#5A5E66", oring: "#5A5E66", board: "#78818D", wall_screw: "#5A5E66", strip: "#5A5E66" } as const
+const METAL = { insert: "#B5893B", screw: "#5A5E66", nut: "#5A5E66", magnet: "#5A5E66", bumper: "#5A5E66", zip_tie: "#5A5E66", oring: "#5A5E66", board: "#78818D", wall_screw: "#5A5E66", strip: "#5A5E66", bearing: "#5A5E66", pin: "#5A5E66" } as const
 
 // What Settings can save. A board, a wall screw or a strip is never marked missing.
-const SAVED_KINDS = new Set<HardwareItem["kind"]>(["screw", "insert", "nut", "magnet", "bumper", "zip_tie"])
+const SAVED_KINDS = new Set<HardwareItem["kind"]>(["screw", "insert", "nut", "magnet", "bumper", "zip_tie", "oring", "bearing", "pin"])
 
 /** True when the person saved this piece of hardware in Settings. A board is never saved there, so it is never marked. */
 export function onHand(item: HardwareItem, saved: HardwareItem[]): boolean {
@@ -14,7 +14,7 @@ export function onHand(item: HardwareItem, saved: HardwareItem[]): boolean {
     (s) =>
       s.kind === item.kind &&
       s.size === item.size &&
-      (item.kind === "nut" || item.kind === "magnet" || item.kind === "bumper" || item.kind === "zip_tie" || item.kind === "oring" || s.length === item.length) &&
+      (item.kind === "nut" || item.kind === "magnet" || item.kind === "bumper" || item.kind === "zip_tie" || item.kind === "oring" || item.kind === "bearing" || s.length === item.length) &&
       (item.kind !== "screw" || s.head === item.head)
   )
 }
@@ -27,7 +27,7 @@ export interface HardwareListProps {
   onManage?: () => void
 }
 
-// What to buy for this part: one row per distinct board, screw, insert, nut, magnet, bumper, zip tie, O-ring, wall screw or strip, with how many.
+// What to buy for this part: one row per distinct piece of hardware, with how many.
 export default function HardwareList({ items, saved, onManage }: HardwareListProps) {
   return (
     <div className="flex flex-col">
@@ -74,6 +74,6 @@ export function totalHardware(lists: (HardwareItem[] | undefined)[]): HardwareIt
       // A pause height belongs to one part's print, so a project's total drops it.
       rows.set(item.name, row ? { ...row, count: row.count + item.count } : { ...item, note: undefined })
     }
-  const order = { board: -1, screw: 0, insert: 1, nut: 2, magnet: 3, bumper: 4, zip_tie: 5, oring: 6, wall_screw: 7, strip: 8 }
+  const order = { board: -1, screw: 0, insert: 1, nut: 2, magnet: 3, bumper: 4, zip_tie: 5, oring: 6, bearing: 7, pin: 8, wall_screw: 9, strip: 10 }
   return [...rows.values()].sort((a, b) => order[a.kind] - order[b.kind] || a.name.localeCompare(b.name))
 }

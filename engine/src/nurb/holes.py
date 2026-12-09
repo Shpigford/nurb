@@ -327,6 +327,10 @@ def hardware_solid(spec):
         from .orings import oring_solid
 
         return oring_solid(spec)
+    if spec["kind"] in ("bearing", "pin"):
+        from .bearings import solid
+
+        return solid(spec)
     t = FASTENERS[spec["size"]]
     nominal = float(spec["size"][1:])
     if spec["kind"] == "insert":
@@ -381,6 +385,14 @@ def hardware_name(spec):
         from .orings import oring_name
 
         return oring_name(size)
+    if spec["kind"] == "bearing":
+        from .bearings import bearing_name
+
+        return bearing_name(spec)
+    if spec["kind"] == "pin":
+        from .bearings import pin_name
+
+        return pin_name(spec)
     if spec["kind"] == "insert":
         return f"{size} × {spec['length']:g} mm heat-set insert"
     if spec["kind"] == "nut":
@@ -414,7 +426,7 @@ def bill(placed, bed=None):
             note = mount_note([(spec, at) for spec, at in placed if spec["kind"] == "wall_screw" and spec["size"] == row["size"]])
             if note:
                 row["note"] = note
-    order = {"board": -1, "screw": 0, "insert": 1, "nut": 2, "magnet": 3, "bumper": 4, "zip_tie": 5, "wall_screw": 6, "strip": 7, "oring": 8}
+    order = {"board": -1, "screw": 0, "insert": 1, "nut": 2, "magnet": 3, "bumper": 4, "zip_tie": 5, "oring": 6, "bearing": 7, "pin": 8, "wall_screw": 9, "strip": 10}
     return sorted(rows.values(), key=lambda r: (order[r["kind"]], r["name"]))
 
 

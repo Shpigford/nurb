@@ -64,6 +64,8 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "strip_recess",
         "strip_pad",
         "oring_groove",
+        "bearing",
+        "pin",
         "assembly",
         "use",
         "cut_from",
