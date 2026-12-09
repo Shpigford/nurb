@@ -84,7 +84,7 @@ def test_the_memo_changes_no_finding(monkeypatch, ctx):
 
 @pytest.mark.parametrize(
     "project,name",
-    [("notch", "shelf_gridfinity"), ("notch", "holder_pliers"), ("tags", "name_tag")],
+    [("notch", "shelf_gridfinity"), ("notch", "holder_pliers"), ("feet", "desk_tray")],
 )
 def test_a_real_build_reports_the_same_with_and_without_the_memo(monkeypatch, project, name):
     """The whole worker path: findings, the faces they are pinned to, and inspect."""

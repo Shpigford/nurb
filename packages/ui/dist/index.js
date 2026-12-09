@@ -12956,10 +12956,11 @@ function lw({
   caption: e = "Describe a part and it builds here, live.",
   firstRun: t = !1,
   primary: n,
-  secondary: i
+  secondary: i,
+  children: r
 }) {
   return /* @__PURE__ */ x("div", { className: "flex flex-1 flex-col items-center justify-center gap-7 pb-16", children: [
-    /* @__PURE__ */ u("span", { "aria-hidden": "true", style: Ed(Md.ghostBracket), className: "h-[300px] w-[231px] bg-panel-edge" }),
+    r ? null : /* @__PURE__ */ u("span", { "aria-hidden": "true", style: Ed(Md.ghostBracket), className: "h-[300px] w-[231px] bg-panel-edge" }),
     /* @__PURE__ */ x("div", { className: "flex flex-col items-center gap-2", children: [
       /* @__PURE__ */ u("h2", { className: "font-display text-[20px] leading-[26px] tracking-[-0.022em] text-balance text-ink", children: "Empty shelf. What’s rattling around your bench?" }),
       /* @__PURE__ */ u("p", { className: "mono-caption text-on-stage-muted [letter-spacing:0.11em]", children: e }),
@@ -12968,14 +12969,16 @@ function lw({
     n || i ? /* @__PURE__ */ x("div", { className: "flex flex-col items-center gap-3", children: [
       n ? /* @__PURE__ */ u(Ce, { variant: "accent", size: "lg", icon: n.icon, onClick: n.onClick, children: n.label }) : null,
       i ? /* @__PURE__ */ u(Ce, { variant: "outline", size: "md", icon: i.icon, onClick: i.onClick, disabled: i.disabled, children: i.label }) : null
-    ] }) : null
+    ] }) : null,
+    r
   ] });
 }
 function cw({
   title: e = "No part yet",
-  caption: t = "It appears here, live, as soon as the plan is set."
+  caption: t = "It appears here, live, as soon as the plan is set.",
+  compact: n = !1
 }) {
-  return /* @__PURE__ */ x("div", { className: "relative flex min-h-[320px] flex-1 flex-col items-center justify-center gap-5 text-center", children: [
+  return /* @__PURE__ */ x("div", { className: `relative flex flex-col items-center justify-center gap-5 text-center ${n ? "" : "min-h-[320px] flex-1"}`, children: [
     /* @__PURE__ */ u("span", { "aria-hidden": "true", style: Ed(Md.markOutline), className: "size-14 bg-ink" }),
     /* @__PURE__ */ x("div", { className: "flex flex-col items-center gap-2", children: [
       /* @__PURE__ */ u("p", { className: "mono-label text-on-stage-muted", children: e }),

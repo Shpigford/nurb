@@ -5,12 +5,15 @@ import { brand, maskOf } from "./brand"
 export default function EmptyProject({
   title = "No part yet",
   caption = "It appears here, live, as soon as the plan is set.",
+  compact = false,
 }: {
   title?: string
   caption?: string
+  /** Only as tall as its words, for a stage that shows more under it. */
+  compact?: boolean
 }) {
   return (
-    <div className="relative flex min-h-[320px] flex-1 flex-col items-center justify-center gap-5 text-center">
+    <div className={`relative flex flex-col items-center justify-center gap-5 text-center ${compact ? "" : "min-h-[320px] flex-1"}`}>
       <span aria-hidden="true" style={maskOf(brand.markOutline)} className="size-14 bg-ink" />
       <div className="flex flex-col items-center gap-2">
         <p className="mono-label text-on-stage-muted">{title}</p>

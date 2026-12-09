@@ -1,5 +1,6 @@
 import { isMac, shortcut } from "./platform";
 import WindowControls from "./WindowControls";
+import Starters from "@nurb/workbench/Starters";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -86,6 +87,8 @@ type Props = {
   onOpenPart: (projectId: string, name: string | null) => void;
   /** Starts a part, inside the folder when one is named. */
   onNewPart: (folderId?: string) => void;
+  /** Opens a starter as a new part of its own. */
+  onStartFrom: (name: string) => Promise<void>;
   /** Makes an empty folder with this name and opens it. */
   onCreateProject: (name: string) => Promise<void>;
   /** Opens the picker that puts this part in a folder. */
@@ -121,6 +124,7 @@ export default function Library({
   onSelectAll,
   onOpenPart,
   onNewPart,
+  onStartFrom,
   onCreateProject,
   onAddToProject,
   onImportFolder,
@@ -583,7 +587,9 @@ export default function Library({
                 onClick: onImportFolder,
                 disabled: importing,
               }}
-            />
+            >
+              <Starters onPick={onStartFrom} />
+            </EmptyShelf>
           </div>
         ) : parts.length === 0 ? (
           <div className="flex min-h-0 flex-1 flex-col pr-4 pb-4">

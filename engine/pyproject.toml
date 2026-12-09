@@ -53,6 +53,7 @@ source-include = [
     "src/nurb/topics/*.md",
     "src/nurb/brand/*",
     "src/nurb/fonts/*",
+    "src/nurb/starter_parts/*",
     "src/nurb/printers.toml",
     "src/nurb/tools.json",
     "src/nurb/workbench/**/*",

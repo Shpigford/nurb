@@ -101,6 +101,7 @@ engine/src/nurb/slicing.py       the handoff to an installed slicer, and the two
 engine/src/nurb/opc.py           OrcaSlicer 2.5's packed vendor profiles, unpacked into scratch as the JSON tree slicing reads
 engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE_HOST overrides it), and a shared link back into the library
 engine/src/nurb/og.py            the link card a shared part shows when its link is pasted somewhere
+engine/src/nurb/starters.py      the finished parts New part offers, from starter_parts/, each with its picture
 engine/src/nurb/document.py      pages with pictures of parts as a PDF: an assembly's instructions for the strip's button, and export_document's pages
 engine/src/nurb/doctrine.md      the doctrine itself, shipped in the package
 engine/src/nurb/topics/          one feature's how-to per file, read with read_guide(topic=...)
