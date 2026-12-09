@@ -33,6 +33,7 @@ from .holes import counterbore, fasten, hole  # noqa: E402
 from .hinges import add_hinge, living_hinge  # noqa: E402
 from .snaps import snap_arm, snap_ring  # noqa: E402
 from .inplace import print_in_place  # noqa: E402
+from .joints import dovetail, puzzle, sliding_lid  # noqa: E402
 from .magnets import magnet  # noqa: E402
 from .orings import oring_groove  # noqa: E402
 from .measurements import fit_steps, measured  # noqa: E402
@@ -85,6 +86,11 @@ from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 # round pin whose underside droops into its bore and fuses, a knuckle hung off a wall
 # on air, or a body parked inside the other half's swing. It takes the person's two
 # bodies and an axis, so one function covers a lid, a door, a stand and a case.
+# `dovetail`, `puzzle` and `sliding_lid` are here because two printed pieces that lock
+# by shape need a socket a clearance larger than its tongue, and drawn by hand that
+# clearance is zero, which never goes together, or a guess, which rattles. They come
+# as pairs with the fits table's number in the socket, and the lid's track slopes 45
+# degrees so neither the lid nor the box prints on air.
 # `living_hinge` is here because its strip only lasts in PP or TPU, and the part it
 # returns is tagged so the checks can say so in any other material.
 # `thread` is here because a printed thread copied from the ISO table fails on the
@@ -208,6 +214,9 @@ __all__ = [
     "thread_depth",
     "snap_arm",
     "snap_ring",
+    "dovetail",
+    "puzzle",
+    "sliding_lid",
     "obstacle",
     "show_with",
     "scanned",

@@ -1,0 +1,5 @@
+[lid_fit]
+value = 0.3
+unit = "mm"
+how = "the fits table's moving pair, not yet printed"
+provisional = true

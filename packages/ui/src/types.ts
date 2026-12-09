@@ -113,6 +113,8 @@ export interface BuildStats {
   render_error?: string
   /** How many pieces a part cut to fit the bed prints as. */
   pieces?: number
+  /** How those pieces line up across each cut. */
+  joint?: "pins" | "dovetail" | "puzzle" | "glue"
   /** The attached files a mesh part was cut from, as the project keeps them. */
   meshes?: string[]
 }

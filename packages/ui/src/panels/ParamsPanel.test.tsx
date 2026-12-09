@@ -49,6 +49,20 @@ describe("ParamsPanel", () => {
     expect(screen.queryByTestId("mesh-sources")).toBeNull()
   })
 
+  it("says how a split part's pieces join, and offers the choice until the part has one", async () => {
+    const choose = vi.fn()
+    const split = { size_mm: [420, 40, 10] as [number, number, number], pieces: 2, joint: "dovetail" as const }
+    const { rerender } = render(
+      <ParamsPanel params={params} values={{}} onChange={vi.fn()} onApply={vi.fn()} stats={split} onChooseJoint={choose} />
+    )
+    expect(screen.getByText(/prints in 2 pieces, joined with dovetails/)).toBeTruthy()
+    await userEvent.click(screen.getByRole("button", { name: "Choose how the pieces join" }))
+    expect(choose).toHaveBeenCalledOnce()
+    const withJoint: Param[] = [...params, { name: "joint", kind: "choice", default: "dovetail", options: ["dovetail", "puzzle", "pins"] }]
+    rerender(<ParamsPanel params={withJoint} values={{}} onChange={vi.fn()} onApply={vi.fn()} stats={split} onChooseJoint={choose} />)
+    expect(screen.queryByRole("button", { name: "Choose how the pieces join" })).toBeNull()
+  })
+
   it("keeps control ids unique across two panels on one page", () => {
     render(
       <>
