@@ -54,14 +54,20 @@ def add_color(part, color, region=None):
 
     color: "#rrggbb". Declare `screen_color: FilamentColor = "#1a1a1a"` so the person
         picks it from a swatch in the panel.
-    region: a solid. Where it overlaps the part it is cut out of the part and filled
-        (an inlay, level with the face); where it stands outside it is added (a knob, a
-        trim). Leave it out to set the color of the whole part, everything no region
-        claims. A later region wins where two overlap.
+    region: a solid or a Mesh. Where it overlaps the part it is cut out of the part and
+        filled (an inlay, level with the face); where it stands outside it is added (a
+        knob, a trim). Leave it out to set the color of the whole part, everything no
+        region claims. A later region wins where two overlap.
+
+    A mesh part takes colors the same way, and so does a solid given a Mesh region,
+    which turns the part into a mesh: a knurl in its own color is
+    `add_color(knob, grip_color, Pos(0, 0, z) * knurl(...))`, and a band of a knurled
+    part is `add_color(part, band_color, part & band)`.
 
     Call it after the polish pass and before `add_text`: anything done to its result
     rebuilds the shape and the regions lose their color.
     """
+    from .meshpart import Mesh
     from .text import lettering
 
     color = checked(color)
@@ -71,17 +77,44 @@ def add_color(part, color, region=None):
     base = before.base if before else part
     base_color = before.base_color if before else None
     regions = list(before.regions) if before else []
+    if isinstance(part, Mesh) or isinstance(region, Mesh):
+        # Triangles and a B-rep do not mix in one boolean, so once either side is a
+        # mesh every body is: a solid's `-` cannot take a Mesh on its right.
+        part, base = Mesh(part), _as_mesh(base)
+        regions = [(c, _as_mesh(r)) for c, r in regions]
+        region = _as_mesh(region)
     if region is None:
         whole = copy.copy(part)
         base_color = color
+    elif isinstance(region, Mesh) and not region.triangles:
+        # A draft build's grip_pattern is empty: it claims nothing, so it must not
+        # cost a filament either.
+        whole = copy.copy(part)
     else:
         whole = part + region
         base = _remaining(base, region)
         # A region a later one covers whole is gone, and must not cost a filament.
         regions = [(c, left) for c, r in regions if (left := _remaining(r, region)) is not None]
         regions.append((color, region))
-    whole._nurb_color = Coloring(base, base_color, regions, owner=whole.wrapped, location=whole.location)
+    whole._nurb_color = Coloring(base, base_color, regions, **_pin(whole))
     return whole
+
+
+def _as_mesh(body):
+    from .meshpart import Mesh
+
+    return None if body is None else Mesh(body)
+
+
+def _pin(shape):
+    """What a part's colors are pinned to, as `Coloring`'s owner and location: a
+    solid's OCCT shape where it sits, or a mesh part's own triangles. Any boolean
+    replaces both, which is what makes the colors stale."""
+    from .meshpart import Mesh
+
+    if isinstance(shape, Mesh):
+        return {"owner": shape.trimesh, "location": None}
+    return {"owner": shape.wrapped, "location": shape.location}
 
 
 def _remaining(body, cut):
@@ -93,7 +126,11 @@ def _remaining(body, cut):
 
 def coloring(shape):
     """The colors a part carries, or None once anything has changed the shape since."""
+    from .meshpart import Mesh
+
     found = getattr(shape, "_nurb_color", None)
+    if isinstance(shape, Mesh):
+        return found if found is not None and found.owner is shape.trimesh else None
     wrapped = getattr(shape, "wrapped", None)
     if found is None or wrapped is None or not wrapped.IsPartner(found.owner) or shape.location != found.location:
         return None
@@ -114,7 +151,7 @@ def carry(before, after, cut=None):
     if cut is not None:
         base = _remaining(base, cut)
         regions = [(c, left) for c, r in regions if (left := _remaining(r, cut)) is not None]
-    after._nurb_color = dataclasses.replace(found, base=base, regions=regions, owner=after.wrapped, location=after.location)
+    after._nurb_color = dataclasses.replace(found, base=base, regions=regions, **_pin(after))
 
 
 def bodies(shape):
@@ -176,8 +213,7 @@ def moved(shape, location):
             found,
             base=location * found.base if found.base is not None else None,
             regions=[(c, location * r) for c, r in found.regions],
-            owner=out.wrapped,
-            location=out.location,
+            **_pin(out),
         )
     return out
 

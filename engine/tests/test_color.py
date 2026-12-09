@@ -194,3 +194,93 @@ def test_the_bare_3mf_keeps_the_palette_and_summarizes_the_plate(tmp_path):
         if obj.get("pid") == palette.get("id")
     }
     assert assigned == {"blue": "#123456", "cream": "#fedcba"}
+
+
+def knurled_bands():
+    from nurb import Align, Mesh, knurl
+
+    def slab(z):
+        return Pos(0, 0, z) * Box(60, 60, 8, align=(Align.CENTER, Align.CENTER, Align.MIN))
+
+    part = add_color(Mesh(Cylinder(13.5, 24, align=(Align.CENTER, Align.CENTER, Align.MIN))) + knurl(30, 24), "#1a1a1a")
+    part = add_color(part, "#2a6fd6", part & slab(8))
+    return add_color(part, "#f2efe6", part & slab(16))
+
+
+def test_a_knurled_mesh_part_prints_in_bands_of_color(tmp_path):
+    from nurb import Mesh, checks
+
+    part = knurled_bands()
+    split = bodies(part)
+    assert [c for c, _ in split] == ["#1a1a1a", "#2a6fd6", "#f2efe6"]
+    assert all(isinstance(body, Mesh) for _, body in split)
+    assert part.volume == pytest.approx(sum(b.volume for _, b in split), rel=1e-6)
+    # Still one closed piece to the checks, which judge what prints.
+    assert checks.run(part) == []
+    scene = trimesh.load(io.BytesIO(builder.to_glb(part)), file_type="glb")
+    assert sorted(scene.geometry) == ["color-1a1a1a-0", "color-2a6fd6-1", "color-f2efe6-2"]
+    entries, colors = builder.by_filament([part])
+    assert colors == ["#1a1a1a", "#2a6fd6", "#f2efe6"]
+    target = tmp_path / "knob.3mf"
+    builder.write_3mf(entries, target, colors)
+    config = zipfile.ZipFile(target).read("Metadata/model_settings.config").decode()
+    assert config.count("<part ") == 3 and '<metadata key="extruder" value="3"/>' in config
+
+
+def test_a_mesh_region_on_a_solid_colors_the_knurl_and_makes_a_mesh_part():
+    from nurb import Align, Mesh, knurl
+
+    cap = Cylinder(17, 3, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    cap += Cylinder(13.5, 20, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    part = add_color(add_color(cap, "#1a1a1a"), "#e8704a", Pos(0, 0, 3) * knurl(30, 17))
+    assert isinstance(part, Mesh)
+    (base_color, base), (grip_color, grip) = bodies(part)
+    assert (base_color, grip_color) == ("#1a1a1a", "#e8704a")
+    # The knurl claims the core it fused through, so the base keeps only the skirt.
+    assert base.trimesh.bounds[1][2] == pytest.approx(3, abs=1e-6)
+    assert grip.trimesh.bounds[1][2] == pytest.approx(20, abs=1e-6)
+
+
+def test_a_colored_mesh_keeps_its_colors_where_the_plate_lays_it_and_drops_them_on_a_boolean():
+    part = knurled_bands()
+    laid = moved(part, Pos(-80, 0, 0))
+    assert bodies(laid)[2][1].center().X == pytest.approx(-80, abs=1e-6)
+    assert coloring(part - Cylinder(3, 60)) is None
+
+
+def test_rubber_feet_cut_their_recesses_through_a_colored_mesh():
+    from nurb import Mesh, rubber_feet
+
+    part = add_color(add_color(Mesh(Box(60, 60, 8)), "#1a1a1a"), "#2a6fd6", Pos(0, 0, 4) * Box(20, 20, 1))
+    out = rubber_feet(part)
+    split = bodies(out)
+    # The recesses sit under the corners, in the base, so only the base loses material.
+    assert [c for c, _ in split] == ["#1a1a1a", "#2a6fd6"]
+    assert split[0][1].volume < bodies(part)[0][1].volume
+    assert out.volume == pytest.approx(sum(b.volume for _, b in split), rel=1e-6)
+
+
+def test_the_picture_paints_a_knurled_band_in_its_color():
+    import numpy as np
+
+    from PIL import Image
+
+    png = raster.render(builder.to_glb(knurled_bands()))
+    pixels = np.asarray(Image.open(io.BytesIO(png)).convert("RGB")).reshape(-1, 3).astype(int)
+    # The blue band: blue well over red, which the black, the cream, the part's own
+    # orange and the pale shadow never are.
+    assert ((pixels[:, 2] > 150) & (pixels[:, 2] - pixels[:, 0] > 80)).sum() > 500
+
+
+def test_an_empty_mesh_region_costs_no_filament():
+    from nurb import grip_pattern
+    from nurb.grip import DRAFT
+
+    token = DRAFT.set(True)
+    try:
+        # A draft build skips the texture, so the grip region it would color is empty.
+        part = add_color(Box(60, 40, 5), "#111111", Pos(0, 0, 2.5) * grip_pattern(40, 20))
+    finally:
+        DRAFT.reset(token)
+    assert [c for c, _ in bodies(part)] == [None]
+    assert builder.by_filament([part])[1] is None
