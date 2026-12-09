@@ -101,6 +101,10 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "thread_depth",
         "snap_arm",
         "snap_ring",
+        "serpentine_spring",
+        "leaf_spring",
+        "spiral_spring",
+        "centering_spring",
         "load_mesh",
         "Mesh",
     }
