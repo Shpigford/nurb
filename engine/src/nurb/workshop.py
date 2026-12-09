@@ -163,8 +163,8 @@ def _clean(raw):
     item["length"] = mm("length", "length")
     if kind == "screw":
         head = str(raw.get("head") or "socket").strip().lower()
-        if head not in ("socket", "flat"):
-            raise ValueError(f'head must be "socket" or "flat", not {head!r}')
+        if head not in ("socket", "flat", "tapping"):
+            raise ValueError(f'head must be "socket", "flat" or "tapping", not {head!r}')
         item["head"] = head
         return item
     item["od"] = mm("od", "width")

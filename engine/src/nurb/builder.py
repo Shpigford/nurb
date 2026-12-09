@@ -217,12 +217,13 @@ def placed_hardware(shape):
 
 
 def hardware_nodes(shape, tolerance, up):
-    """The hardware as GLB nodes, brass for inserts and steel for the rest, magnets too."""
+    """The hardware as GLB nodes, brass for inserts and steel for the rest, magnets too.
+    A circuit board is scenery the part is made for, so it is drawn as `context`."""
     from .holes import hardware_solid
 
     nodes = {}
     for spec, at in placed_hardware(shape):
-        metal = "hardware-brass" if spec["kind"] == "insert" else "hardware-steel"
+        metal = "context" if spec["kind"] == "board" else "hardware-brass" if spec["kind"] == "insert" else "hardware-steel"
         nodes.setdefault(metal, []).append(to_mesh(at * hardware_solid(spec), tolerance, up))
     return nodes
 
@@ -460,7 +461,8 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
         shown = getattr(shape, "_nurb_shown", None)
         if shown:
             nodes["context"] = [_scenery(s, tolerance, up) for s in shown]
-        nodes.update(hardware_nodes(shape, tolerance, up))
+        for name, meshes in hardware_nodes(shape, tolerance, up).items():
+            nodes.setdefault(name, []).extend(meshes)
         return _nodes_glb(nodes)
     if scene is None:
         from .color import bodies
@@ -468,7 +470,8 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
         split = bodies(shape)
         shown = getattr(shape, "_nurb_shown", None)
         metal = hardware_nodes(shape, tolerance, up)
-        if split is None and not shown and not metal:
+        board = metal.pop("context", [])
+        if split is None and not shown and not metal and not board:
             return trimesh.Scene([to_mesh(shape, tolerance, up)]).export(file_type="glb")
         # Each filament is its own node, so the viewer paints it. The meshes together
         # are the part: the base with its pockets, and what fills or stands on them.
@@ -476,9 +479,9 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
         for i, (color, body) in enumerate(split or [(None, shape)]):
             name = node_name(color, i)
             out.add_geometry(to_mesh(body, tolerance, up), node_name=name, geom_name=name)
-        if shown:
+        if shown or board:
             # What show_with() put beside the part is scenery, the same node an obstacle uses.
-            context = trimesh.util.concatenate([_scenery(s, tolerance, up) for s in shown])
+            context = trimesh.util.concatenate([_scenery(s, tolerance, up) for s in shown or []] + board)
             out.add_geometry(context, node_name="context", geom_name="context")
         for name, meshes in metal.items():
             out.add_geometry(trimesh.util.concatenate(meshes), node_name=name, geom_name=name)
@@ -499,7 +502,8 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
             nodes.setdefault(key, []).append(to_mesh(body, tolerance, up))
     if scene.obstacles:
         nodes["context"] = [to_mesh(s, tolerance, up) for s in scene.obstacles]
-    nodes.update(hardware_nodes(shape, tolerance, up))
+    for name, meshes in hardware_nodes(shape, tolerance, up).items():
+        nodes.setdefault(name, []).extend(meshes)
     return _nodes_glb(nodes)
 
 

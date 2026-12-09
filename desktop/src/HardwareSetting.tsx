@@ -36,7 +36,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
   const [length, setLength] = useState("");
   const [od, setOd] = useState("");
   const [hole, setHole] = useState("");
-  const [head, setHead] = useState<"socket" | "flat">("socket");
+  const [head, setHead] = useState<"socket" | "flat" | "tapping">("socket");
   const [shape, setShape] = useState<"round" | "block">("round");
   const [across, setAcross] = useState("");
   const [wide, setWide] = useState("");
@@ -109,7 +109,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
       : kind === "nut"
       ? `${size} hex nut`
       : kind === "screw"
-        ? `${size} × ${length || "?"} mm ${head === "flat" ? "flat-head" : "socket-head"} screw`
+        ? `${size} × ${length || "?"} mm ${head === "flat" ? "flat-head" : head === "tapping" ? "self-tapping" : "socket-head"} screw`
         : `${size} × ${length || "?"} mm heat-set insert`;
 
   return (
@@ -233,9 +233,10 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
             ) : null}
             {kind === "screw" ? (
               <Field label="Head" width="w-28">
-                <select className={field} value={head} onChange={(e) => setHead(e.target.value as "socket" | "flat")}>
+                <select className={field} value={head} onChange={(e) => setHead(e.target.value as "socket" | "flat" | "tapping")}>
                   <option value="socket">Socket head</option>
                   <option value="flat">Flat head</option>
+                  <option value="tapping">Self-tapping</option>
                 </select>
               </Field>
             ) : null}

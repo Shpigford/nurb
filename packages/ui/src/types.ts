@@ -84,10 +84,10 @@ export interface ToolStep {
 
 export type BuildStatus = "running" | "passed" | "failed" | "error"
 
-/** A screw, heat-set insert, nut, magnet, rubber bumper or zip tie, as fasten(), magnet(), rubber_feet() and the zip-tie helpers record it and Settings saves it. */
+/** A screw, heat-set insert, nut, magnet, rubber bumper, zip tie or circuit board, as fasten(), magnet(), rubber_feet(), the zip-tie helpers and mount_board() record it and Settings saves it. */
 export interface HardwareItem {
-  kind: "screw" | "insert" | "nut" | "magnet" | "bumper" | "zip_tie"
-  /** The thread, like "M4", a magnet's or bumper's size as sold, like "6x3", "10x5x2" or "12.7x3.6", or a zip tie's width, like "3.6". */
+  kind: "screw" | "insert" | "nut" | "magnet" | "bumper" | "zip_tie" | "board"
+  /** The thread, like "M4", a magnet's or bumper's size as sold, like "6x3", "10x5x2" or "12.7x3.6", a zip tie's width, like "3.6", or a board's key, like "pi4". */
   size: string
   /** mm: under the head for a socket head, overall for a flat head, and an insert's own. */
   length?: number
@@ -95,7 +95,7 @@ export interface HardwareItem {
   od?: number
   /** An insert's hole, mm, when the person gave one. */
   hole?: number
-  head?: "socket" | "flat"
+  head?: "socket" | "flat" | "tapping"
   /** Built from the numbers by the engine, so it reads the same everywhere. */
   name: string
   /** What to do while printing, like where to pause for an embedded magnet. One part's build only. */

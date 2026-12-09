@@ -13,6 +13,7 @@ and the summaries come off the functions themselves for the same reason.
 """
 
 import inspect
+import re
 
 # Named by the doctrine rather than by nurb. `new_edges` is the one build123d selector
 # the doctrine mandates ("prefer new_edges over geometric selectors"), and a part file
@@ -38,7 +39,8 @@ def _summary(obj):
 
 def _signature(obj):
     try:
-        return f"{obj.__name__}{inspect.signature(obj)}"
+        # A part file has every name star-imported, so `build123d.topology.one_d.Edge` reads as `Edge`.
+        return re.sub(r"\b(?:[a-z_]\w*\.)+(?=[A-Za-z_])", "", f"{obj.__name__}{inspect.signature(obj)}")
     except (TypeError, ValueError):  # a C function, or anything without one
         return getattr(obj, "__name__", str(obj))
 
@@ -111,7 +113,7 @@ def _section(title, rows):
     for sig, summary in rows:
         lines.append(f"  {sig}")
         if summary:
-            lines.append(f"      {summary}")
+            lines.append(f"    {summary}")
     return lines
 
 
@@ -121,7 +123,7 @@ def report():
     for sig, summary in own:
         lines.append(f"  {sig}")
         if summary:
-            lines.append(f"      {summary}")
+            lines.append(f"    {summary}")
     if shadowed:
         lines += _section(
             "  And it replaces these build123d names with its own. Read the summary:", shadowed

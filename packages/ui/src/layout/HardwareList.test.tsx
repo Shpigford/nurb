@@ -42,6 +42,13 @@ describe("HardwareList", () => {
     expect(totalHardware([[tie, magnet]]).map((r) => r.kind)).toEqual(["magnet", "zip_tie"])
   })
 
+  it("lists a circuit board without asking whether it is saved", () => {
+    const board: HardwareItem = { kind: "board", size: "pi4", name: "Raspberry Pi 4 Model B", count: 1 }
+    render(<HardwareList items={[board, screw]} saved={[{ ...insert, count: 0 }]} />)
+    expect(screen.getByText("Raspberry Pi 4 Model B").parentElement?.textContent).not.toContain("Not in your hardware")
+    expect(totalHardware([[screw, board]])[0].kind).toBe("board")
+  })
+
   it("leads to where the saved hardware is kept", async () => {
     const onManage = vi.fn()
     render(<HardwareList items={[screw]} saved={[]} onManage={onManage} />)
