@@ -1,6 +1,7 @@
 """The guide is the whole briefing, so it has to stay complete and stay small."""
 
 import pathlib
+import re
 import tomllib
 
 import pytest
@@ -19,8 +20,44 @@ def conn(tmp_path, monkeypatch):
     conn.close()
 
 
-def test_guide_fits_in_a_single_tool_result():
-    assert len(guide.text()) < 100000
+def test_the_core_fits_in_a_single_tool_result_with_room_to_grow():
+    """100k is what an agent takes in from one tool result; the core stays well under it
+    so a new feature adds a topic rather than pushing the core over."""
+    assert len(guide.text()) < 60000
+
+
+def test_each_topic_is_a_short_read():
+    for slug in guide.topics():
+        assert len(guide.topic_text(slug)) < 15000, slug
+
+
+def test_every_topic_is_in_the_index():
+    index = guide.index()
+    for slug, (_, covers, _) in guide.topics().items():
+        assert f"- {slug}: {covers}" in index
+
+
+def test_every_function_a_topic_names_is_exported():
+    import nurb
+
+    for slug, (functions, _, _) in guide.topics().items():
+        for name in functions:
+            assert name in nurb.__all__, f"topic {slug} names {name}, which nurb does not export"
+
+
+def test_nothing_ships_undocumented():
+    """Every name nurb adds is named in the core or claimed by a topic."""
+    core = guide.condensed_doctrine()
+    claimed = guide.claimed()
+    loose = [n for n in api.own_names() if n not in claimed and not re.search(rf"\b{n}\b", core)]
+    assert not loose, f"document these in the doctrine or claim them in a topic: {loose}"
+
+
+def test_the_vocabulary_points_at_the_topic_first():
+    report = "\n".join(api.report())
+    assert 'read_guide(topic="magnets"): magnet' in report
+    assert "magnet(at" not in report
+    assert "magnet(at" in guide.topic_text("magnets")
 
 
 def test_first_line_names_the_shipped_version():
@@ -36,7 +73,8 @@ def test_sections_without_a_tool_are_dropped():
 
 
 def test_the_guide_teaches_assemblies():
-    assert "## Assemblies" in guide.text()
+    assert "- assemblies:" in guide.text()
+    assert "## Assemblies" in guide.topic_text("assemblies")
 
 
 def test_the_vocabulary_rides_along():
@@ -61,3 +99,16 @@ def test_read_guide_returns_the_markdown_itself(conn):
     assert result.is_error is False
     assert len(result.content) == 1
     assert result.content[0].text.startswith("# nurb ")
+
+
+def test_read_guide_returns_a_topic(conn):
+    result = mcp_server.dispatch(conn, "read_guide", {"topic": "magnets"}, BASE)
+    assert result.is_error is False
+    assert result.content[0].text.startswith(f"# nurb {__version__} guide: magnets")
+    assert "method=\"embed\"" in result.content[0].text
+
+
+def test_an_unknown_topic_is_refused_with_the_real_ones(conn):
+    result = mcp_server.dispatch(conn, "read_guide", {"topic": "magnet"}, BASE)
+    assert result.is_error is True
+    assert "magnets" in result.content[0].text and "hinges" in result.content[0].text

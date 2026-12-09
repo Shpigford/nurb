@@ -10,6 +10,11 @@ from . import __version__
 
 DOCTRINE = pathlib.Path(__file__).with_name("doctrine.md")
 
+# A feature's how-to, read on demand so the core stays small enough to take in at once.
+# Each file opens with a `functions:` line naming the helpers it documents and a
+# `covers:` line for the index, then a blank line and the text.
+TOPICS = pathlib.Path(__file__).with_name("topics")
+
 # Cards describe work this contract has no tool for, so they would read as instructions
 # the model cannot follow. Assemblies stay: they are written with write_part_source.
 DROPPED = ("Cards",)
@@ -99,6 +104,47 @@ def _split_sections(text):
     return sections
 
 
+def topics():
+    """{slug: (functions, covers, body)} for every topic, in name order."""
+    found = {}
+    for path in sorted(TOPICS.glob("*.md")):
+        head, _, body = path.read_text(encoding="utf-8").partition("\n\n")
+        fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}
+        functions = [n.strip() for n in fields["functions"].split(",") if n.strip()]
+        found[path.stem] = (functions, fields["covers"], body.strip())
+    return found
+
+
+def claimed():
+    """{function name: [slugs of the topics that document it]}."""
+    names = {}
+    for slug, (functions, _, _) in topics().items():
+        for name in functions:
+            names.setdefault(name, []).append(slug)
+    return names
+
+
+def index():
+    lines = [
+        "# Topics",
+        "",
+        "Each feature's how-to is a topic. Before a part uses a feature below, or any helper the vocabulary marks with a topic, read it with `read_guide(topic=\"<name>\")`: the helper's rules and signature are there, not here.",
+        "",
+    ]
+    lines += [f"- {slug}: {covers}" for slug, (_, covers, _) in topics().items()]
+    return "\n".join(lines)
+
+
+def topic_text(slug):
+    """One topic, with the signatures of the helpers it documents."""
+    from . import api
+
+    functions, _, body = topics()[slug]
+    return "\n\n".join(
+        [f"# nurb {__version__} guide: {slug}", body, "\n".join(api.topic_rows(functions)).strip("\n")]
+    )
+
+
 def text():
     from . import api
 
@@ -107,6 +153,7 @@ def text():
             f"# nurb {__version__} guide",
             PREAMBLE,
             condensed_doctrine(),
+            index(),
             "# nurb vocabulary\n" + "\n".join(api.report()),
             BUILD123D_SHEET.strip(),
         ]

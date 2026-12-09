@@ -235,11 +235,10 @@ def test_bringing_in_a_new_scan_rebuilds_the_parts_that_read_it(conn, tmp_path, 
 
 
 def test_the_doctrine_example_builds_clean_around_its_object(conn, tmp_path):
-    """The part the doctrine shows for a scanned object is a real part, not prose."""
+    """The part the scanned-objects topic shows is a real part, not prose."""
     from importlib.resources import files
 
-    doctrine = files("nurb").joinpath("doctrine.md").read_text(encoding="utf-8")
-    section = doctrine[doctrine.index("## Designing around a scanned object") :]
+    section = files("nurb").joinpath("topics", "scanned-objects.md").read_text(encoding="utf-8")
     source = section[section.index("```python\n") + 10 : section.index("```\n", section.index("```python"))]
     project_id = db.create_project(conn, "drill mount")
     scanned = tmp_path / "drill.stl"

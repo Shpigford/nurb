@@ -1,0 +1,58 @@
+functions: assembly, use, hinge, obstacle
+covers: showing several parts together, placed and moving: hinges swept for jams, obstacles, clearances in motion
+
+## Assemblies
+
+Every rule above judges one solid being manufactured. An assembly judges solids being
+used together: a door on its mount, a lid over the machine it covers. The failure it
+exists for built clean, checked clean, exported watertight and printed beautifully,
+then jammed at 45 degrees of its swing, because the collision between two correct
+parts existed only in the physical world. No per-solid rule can have an opinion about
+motion.
+
+The contract mirrors a part's. An assembly is a function in `parts/` whose keyword
+defaults are its parameters; what it returns is placed solids rather than one solid.
+`use(name)` builds a sibling part where it was modelled, `hinge(solid, axis, through,
+at)` declares a revolute joint and poses it, and `obstacle(solid, name)` adds what the
+parts mount into: the machine, the wall, the shelf above. The joint angle is an
+ordinary keyword default, so the viewer's slider swings it live, and the slider ends
+exactly where the declared range does.
+
+**Showing parts together is an assembly.** A part that redraws its siblings by calling the same shared shape functions is one model of several prints: it fails the one-piece rule, exports as one blob, and the library cannot tell it from a part. Place the siblings with `use(name, **params)`, pass the parameters they share, and add anything that is not printed, like the phone a stand holds, with `obstacle()`.
+
+**The declared range is a claim, and the checks audit it** the way min_wall audits
+a wall: each hinge sweeps through it against everything else in the scene, and a
+finding is the angle where it jams plus the coordinates of the contact. Declare what
+the design needs, never what happens to pass. A door that must stay open by gravity
+needs past 90 degrees; declaring (0, 90) because that sweeps clean is writing the test
+to match the bug.
+
+**Nothing full width may cross the pivot line.** The mount that carries a hinge has to
+reach the pin from somewhere, so some of it always lives above or behind the pin, and
+any full-width material on the moving part that reaches past the pivot sweeps straight
+into it. The door that jammed at 45 did so against its own top edge, carried past the
+pin to support the knuckles; the knuckles got narrow tabs instead, sized to pass
+beside the mount, and the panel now starts at the pivot line.
+
+**Obstacles are boxes and prisms, never thin hand-drawn profiles.** Three nearly
+collinear points make a razor sliver, and OCCT answers a boolean against a degenerate
+solid with chunks of the other operand: measured once as a 152,000mm3 phantom
+collision at a pose that was actually clear. The sweep refuses any intersection that
+is not a subset of its inputs and names the solid to fix, but the fix is to model the
+obstacle as something with honest volume in the first place.
+
+**Tangent is not a jam, and it is not clearance either.** A jam is intersection volume, so two faces that kiss at zero volume never stop the sweep, the closed door resting on its stop included. In plastic a zero-clearance pass is already a bind, so the sweep also measures the distance between the moving part and everything it passes, and holds it to the fits table: 0.3mm is the least a moving pair carries through its whole travel, and 0.5mm is what never binds. A pass closer than 0.3mm that opens up again on both sides is a `motion` warning naming the stretch, the closest pose, the gap and the spot: it will rub or catch, so widen the gap there or move what it passes. The whole travel is read, so the warning is the same wherever the slider sits. A pair that is near at every pose is the joint itself and is not judged by the motion (a knuckle on its own hinge line, teeth in mesh), and neither is a stretch that runs into either end of the travel, which is the stop: the door resting on it, or the approach to a jam the sweep already reports.
+
+**The stop the sweep finds can be the detent the design wants.** The door that
+motivated all of this rests open at 240 degrees against the back of its own mount,
+held there by gravity, and that contact is a feature with a card entry, not a finding
+to engineer away. Read a jam before redesigning around it.
+
+**Never trust a swing worked out by hand.** The same hinge was hand-modelled three times and gave three answers, one of them "impossible"; the wrong one ran a convex test against a non-convex profile, which is exactly the kind of quiet modelling error a kernel boolean cannot make. The sweep is the authority.
+
+**The sweep is priced per pose, and the declaration sets the pose count.** Every step is a kernel boolean against the rest of the scene, so a door walking 90 degrees at the default 3-degree step is cheap, while a full-circle rotor at the same step is 120 poses and can hold the check for seconds on real geometry. A clean sweep pays the whole walk, since only a jam stops it early. `through=(0, 360)` at the default step is a fine-grained jam audit, not a formality: a free spinner that only needs a gross clearance check should declare a larger `step`, and a range wider than the design actually claims buys nothing but poses.
+
+One hinge sweeps at a time; the others hold their pose, which is the conservative
+reading of a mechanism you can only move one hand at a time. Printability rules stay
+off assemblies entirely: each part already answered them alone, and overhang measured
+on an assembled scene reports confident nonsense.
