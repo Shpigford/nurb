@@ -5,7 +5,7 @@ import re
 import typing
 from dataclasses import dataclass, field
 
-from .color import FilamentColor, HEX
+from .color import COLOR_TAG, HEX
 
 
 @dataclass
@@ -18,6 +18,29 @@ class PartDef:
     choices: dict = field(default_factory=dict)
     colors: set = field(default_factory=set)
     fonts: set = field(default_factory=set)
+    groups: dict = field(default_factory=dict)
+    main: set = field(default_factory=set)
+
+
+@dataclass(frozen=True)
+class Group:
+    """Puts a parameter under a heading in the panel: `Annotated[float, Group("Size")]`.
+
+    Metadata on the keyword default rather than a list kept beside the signature, so
+    adding a parameter cannot leave it out of a table nobody remembered to edit.
+    """
+
+    name: str
+
+
+class _Main:
+    def __repr__(self):
+        return "Main"
+
+
+# The parameters a person changes on almost every print: `Annotated[str, Main]`. They
+# lead the panel, and the rest fold away under their groups or "More".
+Main = _Main()
 
 
 def declared(fn):
@@ -47,7 +70,7 @@ def parameter_controls(fn, params):
     the color annotation, since the same string can also be the words on a label. A
     `Font` parameter is a choice over every font nurb ships, so a part never lists them.
     """
-    from .text import FONTS, Font
+    from .text import FONT_TAG, FONTS
 
     try:
         hints = typing.get_type_hints(fn, include_extras=True)
@@ -58,20 +81,47 @@ def parameter_controls(fn, params):
     fonts = set()
     for name, default in params.items():
         hint = hints.get(name)
-        if hint is FilamentColor and isinstance(default, str) and HEX.fullmatch(default):
+        tags = ()
+        if typing.get_origin(hint) is typing.Annotated:
+            # Annotated nests flat, so `Annotated[FilamentColor, Group("Colors")]` arrives
+            # as str with both tags, and the color is read off the tags, not identity.
+            hint, *tags = typing.get_args(hint)
+        if COLOR_TAG in tags and isinstance(default, str) and HEX.fullmatch(default):
             colors.add(name)
             continue
-        if hint is Font and default in FONTS:
+        if FONT_TAG in tags and default in FONTS:
             choices[name] = list(FONTS)
             fonts.add(name)
             continue
-        if typing.get_origin(hint) is typing.Annotated:
-            hint = typing.get_args(hint)[0]
         if typing.get_origin(hint) is typing.Literal:
             options = list(typing.get_args(hint))
             if options and all(isinstance(o, str) for o in options) and default in options:
                 choices[name] = options
     return choices, colors, fonts
+
+
+def parameter_layout(fn, params):
+    """Which heading each parameter sits under, and which ones lead the panel.
+
+    Read off `Group` and `Main` in the same `Annotated` that carries a choice or a
+    color, so the signature stays the one declaration. A part that tags nothing gets
+    empty answers and the panel it always had.
+    """
+    try:
+        hints = typing.get_type_hints(fn, include_extras=True)
+    except Exception:
+        hints = getattr(fn, "__annotations__", {})
+    groups, main = {}, set()
+    for name in params:
+        hint = hints.get(name)
+        if typing.get_origin(hint) is not typing.Annotated:
+            continue
+        for tag in typing.get_args(hint)[1:]:
+            if isinstance(tag, Group):
+                groups[name] = tag.name
+            elif tag is Main:
+                main.add(name)
+    return groups, main
 
 
 def param_docs(fn, params):
@@ -132,6 +182,7 @@ def part(fn):
     """
     params, accepts_draft = declared(fn)
     choices, colors, fonts = parameter_controls(fn, params)
+    groups, main = parameter_layout(fn, params)
     fn._nurb = PartDef(
         fn=fn,
         name=fn.__name__,
@@ -141,5 +192,7 @@ def part(fn):
         choices=choices,
         colors=colors,
         fonts=fonts,
+        groups=groups,
+        main=main,
     )
     return fn

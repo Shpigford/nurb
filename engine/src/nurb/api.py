@@ -91,6 +91,18 @@ SAID = {
         'Literal["raised", "flush"]',
         'Annotate a parameter with its options, `style: Literal["raised", "flush"] = "raised"`, and the viewer shows a picker.',
     ),
+    "Annotated": (
+        "Annotated[float, Group(\"Size\")]",
+        "Carries Group and Main on a parameter, alongside a Literal or FilamentColor when it has one.",
+    ),
+    "Group": (
+        'Group("Size")',
+        'Put a parameter under a heading in the panel, `width: Annotated[float, Group("Size")] = 40.0`.',
+    ),
+    "Main": (
+        "Main",
+        'Show a parameter first, above the groups, `text: Annotated[str, Main] = "NURB"`. The rest fold under their groups or "More".',
+    ),
 }
 
 

@@ -14,7 +14,8 @@ from dataclasses import dataclass
 from typing import Annotated
 
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
-FilamentColor = Annotated[str, "nurb filament color"]
+COLOR_TAG = "nurb filament color"
+FilamentColor = Annotated[str, COLOR_TAG]
 
 # The color a part's text prints in when it names none, as its own filament.
 TEXT_COLOR = "#ffffff"

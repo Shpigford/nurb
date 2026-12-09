@@ -139,3 +139,28 @@ export function detentsFor(
   }
   return [...byValue.values()].sort((a, b) => a.value - b.value)
 }
+
+export interface Fold {
+  name: string
+  params: Param[]
+}
+
+// The untagged parameters of a grouped part fold away under this.
+export const MORE = "More"
+
+// How a part's own tags lay out the panel. A part that tags nothing leads with every
+// row and folds nothing, so it looks as it always did. Otherwise the main ones lead,
+// each group folds in the order the signature first names it, and the rest go under
+// "More". A main parameter leads even when it also names a group.
+export function paramLayout(rows: Param[]): { lead: Param[]; folds: Fold[] } {
+  if (!rows.some((p) => p.group || p.main)) return { lead: rows, folds: [] }
+  const folds = new Map<string, Param[]>()
+  const rest: Param[] = []
+  for (const p of rows) {
+    if (p.main) continue
+    if (!p.group) rest.push(p)
+    else folds.set(p.group, [...(folds.get(p.group) ?? []), p])
+  }
+  if (rest.length) folds.set(MORE, [...(folds.get(MORE) ?? []), ...rest])
+  return { lead: rows.filter((p) => p.main), folds: [...folds].map(([name, params]) => ({ name, params })) }
+}

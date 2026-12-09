@@ -26,6 +26,12 @@ export interface Param {
     description?: string;
     /** A choice's options, in the order the part declared them. */
     options?: string[];
+    /** A choice over nurb's fonts; GET /api/fonts has each one's kind and file. */
+    font?: boolean;
+    /** The heading the part put it under, `Annotated[float, Group("Size")]`. */
+    group?: string;
+    /** One the person changes on nearly every print, `Annotated[str, Main]`: shown first. */
+    main?: boolean;
 }
 /** Current slider values keyed by parameter name. */
 export type Params = Record<string, number | boolean | string>;

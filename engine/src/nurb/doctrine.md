@@ -38,6 +38,8 @@ suggests.
 
 **A parameter with named options is a choice.** Annotate it with `Literal` and the viewer shows a picker instead of a locked value: `style: Literal["raised", "engraved", "flush"] = "raised"`. A font is `font: Font = "Standard"`, a picker over every font nurb ships. A string with no annotation is text the person types, in a box.
 
+**A part with more than about eight parameters groups them.** Tag each one with the heading a person would look under, `wall: Annotated[float, Group("Size")] = 2.0`, and tag the two to four they change on nearly every print with `Main`: `text: Annotated[str, Main] = "NURB"`. The panel shows the main ones first and folds each group away under its heading, with anything untagged under "More". Group by what the person is adjusting (Text, Size, Ring hole, Mounting), never by kind of control, and keep a group to one idea. The tags sit beside a `Literal` or a `FilamentColor` in the same annotation, `Annotated[Literal["raised", "flush"], Group("Text")]`. A part with a handful of parameters needs none of this.
+
 Return one solid. A function that returns two loose bodies still reports a plausible
 bounding box and still exports, so nothing downstream catches it.
 

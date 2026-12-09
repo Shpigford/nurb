@@ -23,3 +23,12 @@ export interface Measurement {
     value_mm: number;
 }
 export declare function detentsFor(param: Param, measurements: Measurement[] | undefined, nozzle?: number, restLabel?: string): Detent[];
+export interface Fold {
+    name: string;
+    params: Param[];
+}
+export declare const MORE = "More";
+export declare function paramLayout(rows: Param[]): {
+    lead: Param[];
+    folds: Fold[];
+};

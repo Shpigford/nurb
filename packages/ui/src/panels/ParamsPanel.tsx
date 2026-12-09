@@ -8,6 +8,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
+  type ReactNode,
 } from "react"
 import clsx from "clsx"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
@@ -18,7 +19,19 @@ import { DetentMarks, useSliderDetents } from "../motion/useSliderDetents"
 import { cue } from "../sound"
 import type { BuildStats, Param, Params, Variant } from "../types"
 import VariantPicker from "./VariantPicker"
-import { adjustable, currentVariant, decimals, detentsFor, dirtyValues, rangeFor, TEXT_MAX, tidy, type Measurement } from "./paramsState"
+import {
+  adjustable,
+  currentVariant,
+  decimals,
+  detentsFor,
+  dirtyValues,
+  paramLayout,
+  rangeFor,
+  TEXT_MAX,
+  tidy,
+  type Fold,
+  type Measurement,
+} from "./paramsState"
 
 // motion wants a tuple; ease.out is a plain number[].
 const OUT = ease.out as [number, number, number, number]
@@ -85,6 +98,62 @@ function SectionRule({ children }: { children: string }) {
     <div className="chrome flex items-center gap-2 px-4 pt-[11px] pb-2">
       <span className="mono-caption text-faint [letter-spacing:0.12em]">{children}</span>
       <span className="h-px flex-1 bg-line-soft" />
+    </div>
+  )
+}
+
+// A group the part declared, folded under its heading. A folded group holding a
+// changed value shows the same dot a changed row does, so nothing moved is hidden.
+function FoldSection({
+  fold,
+  open,
+  changed,
+  onToggle,
+  children,
+}: {
+  fold: Fold
+  open: boolean
+  changed: boolean
+  onToggle: () => void
+  children: ReactNode
+}) {
+  const reduced = useReducedMotion()
+  const body = useId()
+  return (
+    <div className="border-t border-line-soft last:border-b">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={body}
+        onClick={onToggle}
+        className="chrome flex h-9 w-full items-center gap-2 px-4 text-left transition-colors hover:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+      >
+        <span className="mono-caption min-w-0 truncate text-ink-soft [letter-spacing:0.12em]">{fold.name}</span>
+        {changed && !open ? (
+          <span className="size-1.5 shrink-0 rounded-full bg-accent">
+            <span className="sr-only">, has changes</span>
+          </span>
+        ) : null}
+        <span className="flex-1" />
+        <span className="mono-caption text-faint tabular-nums">{fold.params.length}</span>
+        <span className={clsx("text-faint transition-transform", !open && "-rotate-90")}>
+          <Icon name="chevron-down" />
+        </span>
+      </button>
+      <AnimatePresence initial={false}>
+        {open ? (
+          <motion.div
+            id={body}
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: reduced ? 0 : duration.settle, ease: OUT }}
+            className="overflow-hidden"
+          >
+            <div className="flex flex-col gap-3 pt-1 pb-3">{children}</div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
   )
 }
@@ -678,12 +747,17 @@ export default function ParamsPanel({
 }: ParamsPanelProps) {
   const rows = useMemo(() => params.filter(adjustable), [params])
   const pinned = useMemo(() => params.filter((p) => !adjustable(p)), [params])
-  const bools = rows.filter((p) => p.kind === "bool")
-  const numbers = rows.filter((p) => p.kind === "int" || p.kind === "float")
+  // The part's own groups, when it declares any; otherwise every row leads, as before.
+  const { lead, folds } = useMemo(() => paramLayout(rows), [rows])
+  const bools = lead.filter((p) => p.kind === "bool")
+  const numbers = lead.filter((p) => p.kind === "int" || p.kind === "float")
   // Text first, then the choices that shape it: on a part with words on it, the words
   // are the value people change most.
-  const settable = [...rows.filter((p) => p.kind === "str"), ...rows.filter((p) => p.kind === "choice")]
-  const colors = rows.filter((p) => p.kind === "color")
+  const settable = [...lead.filter((p) => p.kind === "str"), ...lead.filter((p) => p.kind === "choice")]
+  const colors = lead.filter((p) => p.kind === "color")
+  // Folded while something leads; with nothing leading, closed groups would be an empty panel.
+  const [opened, setOpened] = useState<Record<string, boolean>>({})
+  const isOpen = (name: string) => opened[name] ?? lead.length === 0
   const dirty = useMemo(() => dirtyValues(params, values), [params, values])
   const dirtyCount = Object.keys(dirty).length
   const [preferred, setPreferred] = useState<string | null>(null)
@@ -693,6 +767,26 @@ export default function ParamsPanel({
 
   const setValue = (name: string, value: number | boolean | string) => {
     onChange({ ...values, [name]: value })
+  }
+
+  // One row of whatever kind, for a group, where the part's own order is kept.
+  const control = (param: Param) => {
+    const common = { id: `${prefix}${param.name}`, param, dirty: param.name in dirty }
+    const current = values[param.name] ?? param.default
+    if (param.kind === "bool") return <BoolRow key={param.name} {...common} value={current as boolean} onValue={(v) => setValue(param.name, v)} />
+    if (param.kind === "int" || param.kind === "float")
+      return (
+        <NumberRow
+          key={param.name}
+          {...common}
+          value={current as number}
+          measurements={measurements}
+          nozzle={nozzle}
+          onValue={(v) => setValue(param.name, v)}
+        />
+      )
+    const Row = param.kind === "str" ? TextRow : param.kind === "choice" ? ChoiceRow : ColorRow
+    return <Row key={param.name} {...common} value={String(current)} onValue={(v) => setValue(param.name, v)} />
   }
 
   if (rows.length === 0 && !onSuggestColors) return null
@@ -823,6 +917,21 @@ export default function ParamsPanel({
             />
           ))}
         </div>
+        {folds.length > 0 ? (
+          <div className={clsx(lead.length > 0 || pinned.length > 0 ? "mt-4" : "mt-1")}>
+            {folds.map((fold) => (
+              <FoldSection
+                key={fold.name}
+                fold={fold}
+                open={isOpen(fold.name)}
+                changed={fold.params.some((p) => p.name in dirty)}
+                onToggle={() => setOpened((o) => ({ ...o, [fold.name]: !isOpen(fold.name) }))}
+              >
+                {fold.params.map(control)}
+              </FoldSection>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       {stats?.size_mm ? (
