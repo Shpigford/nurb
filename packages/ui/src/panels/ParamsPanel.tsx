@@ -17,7 +17,8 @@ import LoadingButton from "../motion/LoadingButton"
 import { duration, ease } from "../motion/tokens"
 import { DetentMarks, useSliderDetents } from "../motion/useSliderDetents"
 import { cue } from "../sound"
-import type { BuildStats, Param, Params, Variant } from "../types"
+import type { BuildStats, Param, Params, ShippedFont, Variant } from "../types"
+import FontPicker from "./FontPicker"
 import VariantPicker from "./VariantPicker"
 import {
   adjustable,
@@ -76,6 +77,8 @@ export interface ParamsPanelProps {
   variants?: Variant[]
   onSaveVariant?: (name: string) => Promise<void>
   onDeleteVariant?: (name: string) => void
+  /** The fonts a part can name, from GET /api/fonts. A font choice draws each one in its face. */
+  fonts?: ShippedFont[]
 }
 
 function formatValue(value: number, int: boolean, step: number): string {
@@ -564,14 +567,19 @@ function ChoiceRow({
   value,
   dirty,
   onValue,
+  fonts,
+  sample = "",
 }: {
   id: string
   param: Param
   value: string
   dirty: boolean
   onValue: (value: string) => void
+  fonts?: ShippedFont[]
+  sample?: string
 }) {
   const options = param.options ?? []
+  const lettering = Boolean(param.font && fonts?.length)
   const segmented = options.length <= 3 && options.every((o) => o.length <= 10)
   return (
     <div className="flex flex-col gap-1.5 px-4">
@@ -586,7 +594,9 @@ function ChoiceRow({
         </label>
         {dirty ? <ResetDot param={param} onReset={() => onValue(param.default as string)} /> : null}
       </div>
-      {segmented ? (
+      {lettering ? (
+        <FontPicker id={id} options={options} fonts={fonts ?? []} value={value} sample={sample} onValue={onValue} />
+      ) : segmented ? (
         <div
           id={id}
           role="radiogroup"
@@ -744,6 +754,7 @@ export default function ParamsPanel({
   variants = [],
   onSaveVariant,
   onDeleteVariant,
+  fonts,
 }: ParamsPanelProps) {
   const rows = useMemo(() => params.filter(adjustable), [params])
   const pinned = useMemo(() => params.filter((p) => !adjustable(p)), [params])
@@ -758,6 +769,9 @@ export default function ParamsPanel({
   // Folded while something leads; with nothing leading, closed groups would be an empty panel.
   const [opened, setOpened] = useState<Record<string, boolean>>({})
   const isOpen = (name: string) => opened[name] ?? lead.length === 0
+  // The words a font picker draws each font with: the part's text, by that name when it has one.
+  const words = rows.find((p) => p.kind === "str" && p.name === "text") ?? rows.find((p) => p.kind === "str")
+  const sample = words ? String(values[words.name] ?? words.default) : ""
   const dirty = useMemo(() => dirtyValues(params, values), [params, values])
   const dirtyCount = Object.keys(dirty).length
   const [preferred, setPreferred] = useState<string | null>(null)
@@ -785,7 +799,9 @@ export default function ParamsPanel({
           onValue={(v) => setValue(param.name, v)}
         />
       )
-    const Row = param.kind === "str" ? TextRow : param.kind === "choice" ? ChoiceRow : ColorRow
+    if (param.kind === "choice")
+      return <ChoiceRow key={param.name} {...common} value={String(current)} onValue={(v) => setValue(param.name, v)} fonts={fonts} sample={sample} />
+    const Row = param.kind === "str" ? TextRow : ColorRow
     return <Row key={param.name} {...common} value={String(current)} onValue={(v) => setValue(param.name, v)} />
   }
 
@@ -845,16 +861,17 @@ export default function ParamsPanel({
             <SectionRule>Yours to set</SectionRule>
             <div className="flex flex-col gap-3 pb-2">
               {settable.map((param) => {
-                const Row = param.kind === "str" ? TextRow : ChoiceRow
-                return (
-                  <Row
-                    key={param.name}
-                    id={`${prefix}${param.name}`}
-                    param={param}
-                    value={String(values[param.name] ?? param.default)}
-                    dirty={param.name in dirty}
-                    onValue={(v) => setValue(param.name, v)}
-                  />
+                const shared = {
+                  id: `${prefix}${param.name}`,
+                  param,
+                  value: String(values[param.name] ?? param.default),
+                  dirty: param.name in dirty,
+                  onValue: (v: string) => setValue(param.name, v),
+                }
+                return param.kind === "str" ? (
+                  <TextRow key={param.name} {...shared} />
+                ) : (
+                  <ChoiceRow key={param.name} {...shared} fonts={fonts} sample={sample} />
                 )
               })}
             </div>

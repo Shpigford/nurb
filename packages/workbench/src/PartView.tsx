@@ -35,6 +35,7 @@ import {
   type PinnedParam,
   type Section,
   type SharpEdge,
+  type ShippedFont,
   type ViewerAnchor,
 } from "@nurb/ui"
 import ApproveBuild, { APPROVAL_CAPTION } from "./ApproveBuild"
@@ -48,6 +49,7 @@ import {
   deleteVariant,
   exportInstructions,
   exportPart,
+  fetchFonts,
   fetchPrinters,
   renameLabel,
   renamePart,
@@ -356,6 +358,12 @@ export default function PartView({
     (partName ? parts.find((p) => p.id === shownId.current) : undefined) ??
     (inFolder ? null : parts.find((p) => !p.assembly) ?? parts[0] ?? null)
   shownId.current = part?.id ?? null
+  // Asked only once a part has a choice, since only a choice can be a font picker.
+  const [fonts, setFonts] = useState<ShippedFont[]>([])
+  const hasChoice = Boolean(part?.params?.some((p) => p.kind === "choice"))
+  useEffect(() => {
+    if (hasChoice) void fetchFonts().then(setFonts)
+  }, [hasChoice])
   const partAdded = seenParts?.id === project?.id && parts.some((p) => !seenParts?.ids.has(p.id))
   // The folder's own views: its overview, or its print plate. Choosing a part leaves both.
   const [plateOpen, setPlateOpen] = useState(false)
@@ -1456,6 +1464,7 @@ export default function PartView({
                 error={failedBuild ? null : buildError}
                 note={note}
                 variants={part.variants}
+                fonts={fonts}
                 onSaveVariant={async (name) => {
                   await saveVariant(part.id, name, values)
                   setNote(`Saved ${name}. Pick it beside the sliders any time.`)

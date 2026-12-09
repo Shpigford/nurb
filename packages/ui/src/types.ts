@@ -42,6 +42,15 @@ export interface Param {
   main?: boolean
 }
 
+/** A font a part can name, as the serve lists it at /api/fonts. */
+export interface ShippedFont {
+  name: string
+  /** What kind of lettering it is, which the picker groups by: sans, block, script... */
+  kind: string
+  /** Where the font file is, reachable from the page. */
+  url: string
+}
+
 /** Current slider values keyed by parameter name. */
 export type Params = Record<string, number | boolean | string>
 

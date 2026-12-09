@@ -1,4 +1,4 @@
-import { BuildStats, Param, Params, Variant } from '../types';
+import { BuildStats, Param, Params, ShippedFont, Variant } from '../types';
 import { Measurement } from './paramsState';
 export interface ParamsPanelProps {
     params: Param[];
@@ -29,6 +29,8 @@ export interface ParamsPanelProps {
     variants?: Variant[];
     onSaveVariant?: (name: string) => Promise<void>;
     onDeleteVariant?: (name: string) => void;
+    /** The fonts a part can name, from GET /api/fonts. A font choice draws each one in its face. */
+    fonts?: ShippedFont[];
 }
 /** "holster.stl and truck_insert.stl", the names the person attached them under. */
 export declare function meshNames(paths: string[]): string;
@@ -47,4 +49,4 @@ export declare const FILAMENTS: {
     name: string;
     hex: string;
 }[];
-export default function ParamsPanel({ params, measurements, nozzle, values, onChange, onApply, building, applying, stats, error, note, onSuggestColors, onChooseJoint, variants, onSaveVariant, onDeleteVariant, }: ParamsPanelProps): import("react").JSX.Element | null;
+export default function ParamsPanel({ params, measurements, nozzle, values, onChange, onApply, building, applying, stats, error, note, onSuggestColors, onChooseJoint, variants, onSaveVariant, onDeleteVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;

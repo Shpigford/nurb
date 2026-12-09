@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, afterEach } from "vitest"
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react"
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import ParamsPanel, { meshNames } from "./ParamsPanel"
-import type { Param, Params } from "../types"
+import type { Param, Params, ShippedFont } from "../types"
 
 const params: Param[] = [
   { name: "width", kind: "float", default: 40.0, description: "outside width" },
@@ -428,5 +428,57 @@ describe("meshNames", () => {
   it("reads as a list in words", () => {
     expect(meshNames(["meshes/a.stl"])).toBe("a.stl")
     expect(meshNames(["meshes/a.stl", "meshes/b.3mf", "meshes/c.obj"])).toBe("a.stl, b.3mf and c.obj")
+  })
+})
+
+describe("the font picker", () => {
+  afterEach(cleanup)
+
+  it("draws a font choice in each font with the part's own words, and keeps a plain list for anything else", async () => {
+    const fonts: ShippedFont[] = [
+      { name: "Standard", kind: "sans", url: "/fonts/a.ttf" },
+      { name: "Heavy", kind: "block", url: "/fonts/b.ttf" },
+      { name: "Stencil", kind: "stencil", url: "/fonts/c.ttf" },
+    ]
+    const tag: Param[] = [
+      { name: "text", kind: "str", default: "Biscuit" },
+      { name: "font", kind: "choice", default: "Standard", options: ["Standard", "Heavy", "Stencil"], font: true },
+      { name: "shape", kind: "choice", default: "round", options: ["round", "square", "oval", "hex"] },
+      // Font names are ordinary words too, so a choice not named for a font keeps its own control.
+      { name: "duty", kind: "choice", default: "Standard", options: ["Standard", "Heavy"] },
+    ]
+    const onChange = vi.fn()
+    render(<ParamsPanel params={tag} values={{ font: "Heavy" }} onChange={onChange} onApply={vi.fn()} fonts={fonts} />)
+    const trigger = screen.getByRole("button", { name: "font" })
+    expect(trigger).toHaveAttribute("aria-haspopup", "listbox")
+    expect(trigger).toHaveTextContent("BiscuitHeavy")
+    // The other choice is not made of fonts, so it stays a plain select.
+    expect(screen.getByRole("combobox")).toHaveValue("round")
+    expect(screen.getByRole("radio", { name: "Heavy" })).toBeInTheDocument()
+    await userEvent.click(trigger)
+    const options = within(screen.getByRole("listbox")).getAllByRole("option")
+    expect(options.map((o) => o.textContent)).toEqual(["BiscuitStandard", "BiscuitHeavy", "BiscuitStencil"])
+    expect(options[1]).toHaveAttribute("aria-selected", "true")
+    expect(options[2].querySelector("span span")).toHaveStyle({ fontFamily: '"nurb Stencil"' })
+    // Three fonts need no kinds to narrow by.
+    expect(screen.queryByRole("group", { name: "Kind of lettering" })).toBeNull()
+    await userEvent.click(options[2])
+    expect(onChange).toHaveBeenCalledWith({ font: "Stencil" })
+    expect(screen.queryByRole("listbox")).toBeNull()
+  })
+
+  it("narrows a long font list by kind, and draws a font's name when the part has no words", async () => {
+    const fonts: ShippedFont[] = Array.from({ length: 10 }, (_, i) => ({
+      name: `Face ${i}`,
+      kind: i < 4 ? "script" : "sans",
+      url: `/fonts/${i}.ttf`,
+    }))
+    const names = fonts.map((f) => f.name)
+    const only: Param[] = [{ name: "font", kind: "choice", default: names[0], options: names, font: true }]
+    render(<ParamsPanel params={only} values={{}} onChange={vi.fn()} onApply={vi.fn()} fonts={fonts} />)
+    await userEvent.click(screen.getByRole("button", { name: "font" }))
+    expect(screen.getAllByRole("option")).toHaveLength(10)
+    await userEvent.click(screen.getByRole("button", { name: "Script" }))
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Face 0Face 0", "Face 1Face 1", "Face 2Face 2", "Face 3Face 3"])
   })
 })
