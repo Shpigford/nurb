@@ -34,6 +34,8 @@ export interface Param {
   description?: string
   /** A choice's options, in the order the part declared them. */
   options?: string[]
+  /** A choice over nurb's fonts; GET /api/fonts has each one's kind and file. */
+  font?: boolean
 }
 
 /** Current slider values keyed by parameter name. */

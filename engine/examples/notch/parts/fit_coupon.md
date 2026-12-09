@@ -1,7 +1,7 @@
 # fit_coupon
 
 <!-- AUTO: regenerated on every build. Do not hand-edit. -->
-Size: 6.50 x 25.16 x 30.00 mm, 2609.5 mm3, 1 solid, 326 faces
+Size: 6.50 x 25.16 x 30.00 mm, 2609.5 mm3, 1 solid, 236 faces
 Checks: clean
 <!-- /AUTO -->
 

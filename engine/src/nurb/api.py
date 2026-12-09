@@ -83,6 +83,10 @@ SAID = {
         "FilamentColor",
         'Annotate a filament parameter, `body_color: FilamentColor = "#e8704a"`, to show swatches in the viewer.',
     ),
+    "Font": (
+        "Font",
+        'Annotate a font parameter, `font: Font = "Standard"`, to show a picker of every font `add_text` draws with.',
+    ),
     "Literal": (
         'Literal["raised", "flush"]',
         'Annotate a parameter with its options, `style: Literal["raised", "flush"] = "raised"`, and the viewer shows a picker.',

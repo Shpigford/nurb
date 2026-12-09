@@ -18,32 +18,92 @@ import functools
 import math
 import pathlib
 from dataclasses import dataclass
+from typing import Annotated
 
 FONTS_DIR = pathlib.Path(__file__).parent / "fonts"
 
-# The names a person picks from. Each is a bold weight, because a regular stroke is
-# too thin to print at the sizes labels come in. Each was swept over every pair of
-# letters for a mesh that closes. Standard is Liberation Sans, the Arial-metric face
+# The fonts a person picks from: the one place their names, files, kinds and strokes
+# live, read by `add_text`, the `text` check, the `Font` parameter's picker and the
+# serve's /api/fonts. Each is the boldest weight its family has, because a regular
+# stroke is too thin to print at the sizes labels come in, and each is SIL OFL 1.1 with
+# its license beside it in fonts/. Each was swept over every ordered pair of letters
+# and of digits for a solid that is valid and a mesh that closes (tests/test_text.py
+# runs a sample of that sweep). Standard is Liberation Sans, the Arial-metric face
 # OpenSCAD's text() defaults to, so it is the lettering most customizer prints already
 # use. Roboto, Inter, Montserrat and Lexend build invalid solids from overlapping
-# outlines, and Open Sans cracked its mesh on pairs like "ee".
+# outlines, and Open Sans cracked its mesh on pairs like "ee"; a family Google ships
+# only as a variable font is cut to one static weight with its overlaps removed.
+#
+# `stroke` is the narrowest stroke as a fraction of the font size: the width that all
+# but the thinnest 5% of the ink in A-Z, a-z and 0-9 is at least, measured by
+# `narrowest` in tests/test_text.py, which checks it again. A stroke is what fails
+# first on a small letter, so this is what turns a size into a printability answer,
+# and a script's hairlines count as much as a stem.
+@dataclass(frozen=True)
+class Typeface:
+    file: str
+    kind: str
+    stroke: float
+
+
+KINDS = ("sans", "block", "rounded", "script", "handwriting", "serif", "stencil", "pixel")
+
 FONTS = {
-    "Standard": "LiberationSans-Bold.ttf",
-    "Heavy": "ArchivoBlack-Regular.ttf",
-    "Stencil": "StardosStencil-Bold.ttf",
+    "Standard": Typeface("LiberationSans-Bold.ttf", "sans", 0.100),
+    "Heavy": Typeface("ArchivoBlack-Regular.ttf", "block", 0.140),
+    "Stencil": Typeface("StardosStencil-Bold.ttf", "stencil", 0.056),
+    # Japanese, Greek, Cyrillic and Vietnamese as well as Latin.
+    "M PLUS 1p": Typeface("MPLUS1p-Bold.ttf", "sans", 0.100),
+    "Bebas Neue": Typeface("BebasNeue-Regular.ttf", "block", 0.090),
+    "Anton": Typeface("Anton-Regular.ttf", "block", 0.148),
+    "Bungee": Typeface("Bungee-Regular.ttf", "block", 0.190),
+    "Russo One": Typeface("RussoOne-Regular.ttf", "block", 0.140),
+    "Titan One": Typeface("TitanOne-Regular.ttf", "block", 0.190),
+    "Lilita One": Typeface("LilitaOne-Regular.ttf", "block", 0.160),
+    "Bangers": Typeface("Bangers-Regular.ttf", "block", 0.117),
+    "Righteous": Typeface("Righteous-Regular.ttf", "block", 0.130),
+    "Audiowide": Typeface("Audiowide-Regular.ttf", "block", 0.125),
+    "Rubik": Typeface("Rubik-ExtraBold.ttf", "block", 0.160),
+    "Matemasie": Typeface("Matemasie-Regular.ttf", "rounded", 0.121),
+    "Fredoka": Typeface("Fredoka-SemiBold.ttf", "rounded", 0.140),
+    "Nunito": Typeface("Nunito-Black.ttf", "rounded", 0.140),
+    "Baloo 2": Typeface("Baloo2-ExtraBold.ttf", "rounded", 0.139),
+    "DynaPuff": Typeface("DynaPuff-Bold.ttf", "rounded", 0.178),
+    "Sniglet": Typeface("Sniglet-ExtraBold.ttf", "rounded", 0.228),
+    "Coiny": Typeface("Coiny-Regular.ttf", "rounded", 0.152),
+    "Pacifico": Typeface("Pacifico-Regular.ttf", "script", 0.092),
+    "Lobster": Typeface("Lobster-Regular.ttf", "script", 0.058),
+    "Style Script": Typeface("StyleScript-Regular.ttf", "script", 0.028),
+    "Leckerli One": Typeface("LeckerliOne-Regular.ttf", "script", 0.082),
+    "Oleo Script": Typeface("OleoScript-Bold.ttf", "script", 0.085),
+    "Damion": Typeface("Damion-Regular.ttf", "script", 0.067),
+    "Courgette": Typeface("Courgette-Regular.ttf", "script", 0.067),
+    "Grand Hotel": Typeface("GrandHotel-Regular.ttf", "script", 0.064),
+    "Kaushan Script": Typeface("KaushanScript-Regular.ttf", "script", 0.054),
+    "Caveat": Typeface("Caveat-Bold.ttf", "handwriting", 0.078),
+    "Patrick Hand": Typeface("PatrickHand-Regular.ttf", "handwriting", 0.073),
+    "Gochi Hand": Typeface("GochiHand-Regular.ttf", "handwriting", 0.089),
+    "Kalam": Typeface("Kalam-Bold.ttf", "handwriting", 0.108),
+    "Comic Neue": Typeface("ComicNeue-Bold.ttf", "handwriting", 0.092),
+    "Architects Daughter": Typeface("ArchitectsDaughter-Regular.ttf", "handwriting", 0.056),
+    "Zilla Slab": Typeface("ZillaSlab-Bold.ttf", "serif", 0.100),
+    "Alfa Slab One": Typeface("AlfaSlabOne-Regular.ttf", "serif", 0.170),
+    "Cinzel": Typeface("Cinzel-Black.ttf", "serif", 0.058),
+    "Saira Stencil One": Typeface("SairaStencilOne-Regular.ttf", "stencil", 0.130),
+    "Big Shoulders Stencil": Typeface("BigShouldersStencilDisplay-ExtraBold.ttf", "stencil", 0.100),
+    "Allerta Stencil": Typeface("AllertaStencil-Regular.ttf", "stencil", 0.080),
+    "Press Start 2P": Typeface("PressStart2P-Regular.ttf", "pixel", 0.130),
 }
 
-# Narrowest stroke as a fraction of the font size, measured off each file's lowercase
-# "l" at mid-height (tests/test_text.py measures it again). A stroke is what fails
-# first on a small letter, so this is what turns a size into a printability answer.
-STROKE = {"Standard": 0.137, "Heavy": 0.199, "Stencil": 0.145}
+# A parameter annotated `font: Font = "Standard"` is a picker over every font above.
+Font = Annotated[str, "nurb font"]
 
 STYLES = ("raised", "engraved", "flush")
 
 # How far two touching glyphs grow before they are merged. Kerned pairs like "vy" or
 # "AV" touch at a single point, and a solid that meets itself at a point tessellates
 # with a crack the slicer has to repair. Grown this much they overlap by an area and
-# fuse clean: every pair of letters in all three fonts, where 3 to 26 pairs per font
+# fuse clean: every pair of letters in every font, where 3 to 26 pairs per font
 # cracked before.
 GROW = 0.05
 # The fitted text's clear space, as a share of the face's shorter side, and its floor in
@@ -52,6 +112,10 @@ MARGIN = 0.2
 MARGIN_MIN = 1.5
 # The shortest run a flattened outline keeps, in mm.
 SHORTEST = 0.01
+# How far a flattened outline may stray from the glyph's curve, as a share of the font
+# size: 0.01mm on 10mm letters, under what a nozzle can draw. Finer only adds side
+# faces, and the fuse onto the part slows with every one.
+FLATNESS = 0.001
 
 # Every raised or flush `add_text` in the build running now, as (style, letter body,
 # record). A part that labels its pieces and then joins them, like each step of a fit
@@ -102,7 +166,7 @@ def font_file(font):
     """The bundled file for a font name, or a refusal that lists the ones nurb has."""
     if font not in FONTS:
         raise ValueError(f"no font named {font!r}. nurb ships {', '.join(repr(f) for f in FONTS)}")
-    return FONTS_DIR / FONTS[font]
+    return FONTS_DIR / FONTS[font].file
 
 
 @functools.cache
@@ -127,63 +191,114 @@ def _check_characters(text, font):
         raise ValueError(f"{font} has no {' '.join(missing)} to draw.{hint}")
 
 
-def _flattened(face, step):
-    """A glyph with its curves drawn as straight runs of about `step` mm.
+def _ring(wire, tolerance):
+    """A wire drawn as (x, y) points, its curves as straight runs within `tolerance`.
 
     A glyph's curved outline extrudes to curved side faces, and OCCT meshes a curved
     side and the flat top along their shared edge a hair differently at some sizes:
     "SS" at 14mm and a third of Stencil's letter pairs left the STL with open edges for
     the slicer to patch. Straight runs make every face flat, which meshes closed every
-    time and builds faster. At a fiftieth of the font size the runs sit within a few
-    thousandths of a millimetre of the curve, far under what a nozzle can draw.
+    time. The runs follow the curve by deflection, so a gentle curve takes few of them
+    and a tight one many, and read straight off OCCT's curves: a script's long outlines
+    took seconds to walk with `position_at`.
     """
-    from build123d import Face, GeomType, Wire
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.BRepTools import BRepTools_WireExplorer
+    from OCP.GCPnts import GCPnts_QuasiUniformDeflection
+    from OCP.TopAbs import TopAbs_REVERSED
 
-    def wire(w):
-        points = []
-        for edge in w.order_edges():
-            count = 2 if edge.geom_type == GeomType.LINE else max(3, math.ceil(edge.length / step) + 1)
-            for i in range(count - 1):
-                point = edge.position_at(i / (count - 1))
-                # Two touching glyphs, grown and fused, meet in edges a few nanometres
-                # long, which the mesher cannot close. Nothing that short is printable.
-                if not points or (point - points[-1]).length > SHORTEST:
-                    points.append(point)
-        if len(points) > 1 and (points[0] - points[-1]).length <= SHORTEST:
-            points.pop()
-        return Wire.make_polygon(points, close=True)
+    points = []
+    explorer = BRepTools_WireExplorer(wire.wrapped)
+    while explorer.More():
+        edge = explorer.Current()
+        sampled = GCPnts_QuasiUniformDeflection(BRepAdaptor_Curve(edge), tolerance)
+        run = [sampled.Value(i) for i in range(1, sampled.NbPoints() + 1)]
+        if edge.Orientation() == TopAbs_REVERSED:
+            run.reverse()
+        for p in run[:-1]:
+            # Two touching glyphs, grown and joined, meet in runs a few nanometres
+            # long, which the mesher cannot close. Nothing that short is printable.
+            if not points or math.hypot(p.X() - points[-1][0], p.Y() - points[-1][1]) > SHORTEST:
+                points.append((p.X(), p.Y()))
+        explorer.Next()
+    if len(points) > 1 and math.hypot(points[0][0] - points[-1][0], points[0][1] - points[-1][1]) <= SHORTEST:
+        points.pop()
+    return points
 
-    return Face(wire(face.outer_wire()), [wire(w) for w in face.inner_wires()])
 
+def _outlines(sketch, size):
+    """The glyphs as flat polygon faces, with any two that touch grown by GROW and joined.
 
-def _merged(sketch):
-    """The glyphs, with any two that touch grown by GROW and fused into one face.
-
-    Only the touching ones: growing every glyph rounds its corners into arcs, and the
-    extra faces made a 22-letter name take 1.4s instead of 0.6s to build.
+    Only the touching ones are grown, so a letter that touches nothing keeps its
+    outline. The joining is done on the polygons with manifold3d's Clipper2 cross
+    sections rather than with OCCT's offset and fuse: a script joins every letter to
+    the next, and OCCT took 31s to grow and fuse the seven of "Biscuit" in Pacifico.
     """
-    from build123d import Compound, offset
+    from build123d import Compound, Face, Wire
+    from manifold3d import CrossSection, FillRule, JoinType, OpType
 
-    faces = list(sketch.faces())
-    boxes = [f.bounding_box() for f in faces]
+    tolerance = size * FLATNESS
+    shapes = [
+        CrossSection([_ring(w, tolerance) for w in [f.outer_wire(), *f.inner_wires()]], FillRule.EvenOdd)
+        for f in sketch.faces()
+    ]
+    shapes = [s for s in shapes if not s.is_empty()]
+    boxes = [s.bounds() for s in shapes]
     near = 2 * GROW
     touching = set()
-    for i in range(len(faces)):
-        for j in range(i + 1, len(faces)):
-            a, b = boxes[i], boxes[j]
-            apart = (
-                a.min.X > b.max.X + near or b.min.X > a.max.X + near
-                or a.min.Y > b.max.Y + near or b.min.Y > a.max.Y + near
-            )
-            if not apart and faces[i].distance_to(faces[j]) < near:
+    for i in range(len(shapes)):
+        for j in range(i + 1, len(shapes)):
+            (ax0, ay0, ax1, ay1), (bx0, by0, bx1, by1) = boxes[i], boxes[j]
+            if ax0 > bx1 + near or bx0 > ax1 + near or ay0 > by1 + near or by0 > ay1 + near:
+                continue
+            if not (shapes[i].offset(near, JoinType.Miter) ^ shapes[j]).is_empty():
                 touching |= {i, j}
-    if not touching:
-        return sketch
-    grown = [offset(faces[i], amount=GROW).faces()[0] for i in sorted(touching)]
-    fused = grown[0].fuse(*grown[1:]).clean() if len(grown) > 1 else grown[0]
-    step = max(0.2, max(b.size.Y for b in boxes) / 50)
-    kept = [f for i, f in enumerate(faces) if i not in touching]
-    return Compound(kept + [_flattened(f, step) for f in fused.faces()])
+    pieces = [s for i, s in enumerate(shapes) if i not in touching]
+    if touching:
+        grown = [shapes[i].offset(GROW, JoinType.Miter) for i in sorted(touching)]
+        pieces += CrossSection.batch_boolean(grown, OpType.Add).decompose()
+    # An outline can touch itself too: a pixel font's steps meet corner to corner, and a
+    # handwritten F's stroke crosses back to its own edge. That point meshes open the
+    # same way, and grows shut the same way.
+    pieces = [p.offset(GROW, JoinType.Miter) if _pinched(p) else p for p in pieces]
+
+    def wire(ring):
+        return Wire.make_polygon([(x, y, 0) for x, y in ring], close=True)
+
+    faces = []
+    for piece in pieces:
+        # One outline and its holes; the outline encloses the most area.
+        # A join can leave a spike, a run that doubles back on itself by a few
+        # nanometres, which OCCT calls a self-intersecting wire; simplify drops it.
+        rings = [_kept(r.tolist()) for r in piece.simplify(SHORTEST).to_polygons()]
+        rings = sorted((r for r in rings if len(r) > 2), key=lambda r: -abs(_area(r)))
+        if rings:
+            faces.append(Face(wire(rings[0]), [wire(r) for r in rings[1:]]))
+    return Compound(faces)
+
+
+def _pinched(piece):
+    """Whether any ring of a cross section passes through the same point twice."""
+    for ring in piece.to_polygons():
+        seen = {(round(x, 6), round(y, 6)) for x, y in ring}
+        if len(seen) < len(ring):
+            return True
+    return False
+
+
+def _kept(ring):
+    """A ring without the runs under SHORTEST, which the mesher cannot close."""
+    out = []
+    for x, y in ring:
+        if not out or math.hypot(x - out[-1][0], y - out[-1][1]) > SHORTEST:
+            out.append((x, y))
+    if len(out) > 1 and math.hypot(out[0][0] - out[-1][0], out[0][1] - out[-1][1]) <= SHORTEST:
+        out.pop()
+    return out
+
+
+def _area(ring):
+    return sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(ring, ring[1:] + ring[:1])) / 2
 
 
 def _top_face(body):
@@ -230,11 +345,11 @@ def add_text(body, text, face=None, *, size=None, depth=0.6, style="raised", fon
     style: "raised" letters stand on the face, "engraved" letters are cut into it, and
         "flush" letters are cut in and filled, level with the face, as a second body for a
         second filament.
-    font: one of nurb's bundled fonts: "Standard" (default), a plain Arial-style sans;
-        "Heavy", in the Arial Black spirit, whose thick strokes print best small; or
-        "Stencil".
-        Stencil is the one for text cut all the way through, because its "O" and "A"
-        keep their middles.
+    font: a name from FONTS: "Standard" (default), a plain Arial-style sans; "Heavy",
+        whose thick strokes print best small; scripts like "Pacifico", rounded faces
+        like "Fredoka", and the rest by kind. A stencil font is the one for text cut all
+        the way through, because its "O" and "A" keep their middles. Declare a `Font`
+        parameter to offer them all as a picker.
     rotation: degrees, counter-clockwise as you look at the face.
     color: "#rrggbb" for raised and flush letters. Declare a `FilamentColor` parameter
         to make it adjustable. Leave it out for light letters.
@@ -244,7 +359,7 @@ def add_text(body, text, face=None, *, size=None, depth=0.6, style="raised", fon
     letters, like each step of a fit test; a move, or a cut into the letters, after it
     makes the text the part's color. Empty text returns the part unchanged.
     """
-    from build123d import Compound, Text
+    from build123d import Text
 
     if style not in STYLES:
         raise ValueError(f"style is one of {', '.join(STYLES)}, not {style!r}")
@@ -259,11 +374,11 @@ def add_text(body, text, face=None, *, size=None, depth=0.6, style="raised", fon
         return Text(text, at, font=font, font_path=str(path), rotation=rotation)
 
     def flat(at):
-        return _merged(Compound([_flattened(f, max(0.2, at / 50)) for f in drawn(at).faces()]))
+        return _outlines(drawn(at), at)
 
     return place(
         body, flat, face, size=size, depth=depth, style=style, margin=margin, color=color,
-        name=font, ratio=STROKE[font], probe=drawn,
+        name=font, ratio=FONTS[font].stroke, probe=drawn,
     )
 
 

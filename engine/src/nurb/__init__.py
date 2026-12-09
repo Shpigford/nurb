@@ -47,7 +47,7 @@ from .orient import stand  # noqa: E402
 from .pieces import split_for_bed  # noqa: E402
 from .polish import chamfer, polish  # noqa: E402  -- must win, see below
 from .registry import part, reject  # noqa: E402  -- must win over any build123d name
-from .text import add_text  # noqa: E402
+from .text import Font, add_text  # noqa: E402
 from .threads import thread, thread_depth, thread_pitch  # noqa: E402
 from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 
@@ -237,6 +237,7 @@ __all__ = [
     "artwork",
     "add_color",
     "FilamentColor",
+    "Font",
     "Literal",
     "load_mesh",
     "Mesh",
