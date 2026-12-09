@@ -17,7 +17,7 @@
  {
   "name": "get_project",
   "title": "Read a project",
-  "description": "Read a project: its pinned spec, measurements with provenance, meshes attached in chat and kept (a part opens one with load_mesh), the printer, material and nozzle it prints with, the screws, inserts, nuts and magnets the person saved in Settings (kept for the whole computer), and parts with current source and last build summary. A build the app or slice_part has priced carries print: the print time in seconds and in words, the filament in grams, and the settings it was sliced with. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
+  "description": "Read a project: its pinned spec, measurements with provenance, meshes attached in chat and kept (a part opens one with load_mesh), the printer, material and nozzle it prints with, the screws, inserts, nuts, magnets and rubber bumpers the person saved in Settings (kept for the whole computer), and parts with current source and last build summary. A build the app or slice_part has priced carries print: the print time in seconds and in words, the filament in grams, and the settings it was sliced with. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -848,8 +848,8 @@
  },
  {
   "name": "save_hardware",
-  "title": "Save a screw, insert, nut or magnet the person owns",
-  "description": "Save one piece of hardware the person has in their drawer, for every project on this computer: get_project lists what is saved, fasten(kind=\"insert\") sizes its pocket by the saved insert for that thread, magnet() should be given a saved magnet's size, and each part's hardware list marks anything not saved. Send the numbers off the bag, never a guess; the name is built from them. Saving one with the same name replaces it. Save it when the person tells you what they have, rather than recording it as a project measurement. The person edits the list in Settings, Hardware.",
+  "title": "Save a screw, insert, nut, magnet or bumper the person owns",
+  "description": "Save one piece of hardware the person has in their drawer, for every project on this computer: get_project lists what is saved, fasten(kind=\"insert\") sizes its pocket by the saved insert for that thread, magnet() and rubber_feet() should be given a saved magnet's or bumper's size, and each part's hardware list marks anything not saved. Send the numbers off the bag, never a guess; the name is built from them. Saving one with the same name replaces it. Save it when the person tells you what they have, rather than recording it as a project measurement. The person edits the list in Settings, Hardware.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -869,12 +869,13 @@
       "screw",
       "insert",
       "nut",
-      "magnet"
+      "magnet",
+      "bumper"
      ]
     },
     "size": {
      "type": "string",
-     "description": "The thread, like \"M3\". A magnet's size as sold: \"6x3\" for a round magnet 6mm across and 3mm thick, \"10x5x2\" for a block 10 long, 5 wide and 2 thick. A magnet takes nothing else."
+     "description": "The thread, like \"M3\". A magnet's size as sold: \"6x3\" for a round magnet 6mm across and 3mm thick, \"10x5x2\" for a block 10 long, 5 wide and 2 thick. A magnet takes nothing else. A rubber bumper's diameter by height: \"12.7x3.6\", and nothing else."
     },
     "length": {
      "type": "number",

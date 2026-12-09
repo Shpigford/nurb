@@ -100,7 +100,7 @@ def set_default_printer(key):
 # Its own file because an older engine reads every top-level key of config.toml as a
 # check setting and would refuse to build. Each entry is numbers only; its name is
 # built from them, so the list stays tidy however it was typed in.
-HARDWARE_KINDS = ("screw", "insert", "nut", "magnet")
+HARDWARE_KINDS = ("screw", "insert", "nut", "magnet", "bumper")
 
 
 def _hardware_file():
@@ -134,6 +134,11 @@ def _clean(raw):
 
         # A magnet is its size alone, "6x3" or "10x5x2"; the shape follows from the count.
         return {"kind": kind, "size": normal(raw.get("size", ""))}
+    if kind == "bumper":
+        from .feet import normal as bumper_size
+
+        # A bumper is its size alone, diameter by height: "12.7x3.6".
+        return {"kind": kind, "size": bumper_size(raw.get("size", ""))}
     size = str(raw.get("size", "")).strip().upper()
     if size not in FASTENERS:
         raise ValueError(f"no thread {raw.get('size')!r}. Use one of {', '.join(FASTENERS)}, written like \"M3\"")

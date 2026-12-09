@@ -80,10 +80,10 @@ export interface ToolStep {
     output?: string;
 }
 export type BuildStatus = "running" | "passed" | "failed" | "error";
-/** A screw, heat-set insert, nut or magnet, as fasten() and magnet() record it and Settings saves it. */
+/** A screw, heat-set insert, nut, magnet or rubber bumper, as fasten(), magnet() and rubber_feet() record it and Settings saves it. */
 export interface HardwareItem {
-    kind: "screw" | "insert" | "nut" | "magnet";
-    /** The thread, like "M4", or a magnet's size as sold, like "6x3" or "10x5x2". */
+    kind: "screw" | "insert" | "nut" | "magnet" | "bumper";
+    /** The thread, like "M4", or a magnet's or bumper's size as sold, like "6x3", "10x5x2" or "12.7x3.6". */
     size: string;
     /** mm: under the head for a socket head, overall for a flat head, and an insert's own. */
     length?: number;

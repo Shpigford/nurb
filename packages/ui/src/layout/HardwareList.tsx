@@ -1,7 +1,7 @@
 import type { HardwareItem } from "../types"
 
 // The same metal the viewer draws, so a row and the piece on screen read as one thing.
-const METAL = { insert: "#B5893B", screw: "#5A5E66", nut: "#5A5E66", magnet: "#5A5E66" } as const
+const METAL = { insert: "#B5893B", screw: "#5A5E66", nut: "#5A5E66", magnet: "#5A5E66", bumper: "#5A5E66" } as const
 
 /** True when the person saved this piece of hardware in Settings. */
 export function onHand(item: HardwareItem, saved: HardwareItem[]): boolean {
@@ -9,7 +9,7 @@ export function onHand(item: HardwareItem, saved: HardwareItem[]): boolean {
     (s) =>
       s.kind === item.kind &&
       s.size === item.size &&
-      (item.kind === "nut" || item.kind === "magnet" || s.length === item.length) &&
+      (item.kind === "nut" || item.kind === "magnet" || item.kind === "bumper" || s.length === item.length) &&
       (item.kind !== "screw" || s.head === item.head)
   )
 }
@@ -22,7 +22,7 @@ export interface HardwareListProps {
   onManage?: () => void
 }
 
-// What to buy for this part: one row per distinct screw, insert, nut or magnet, with how many.
+// What to buy for this part: one row per distinct screw, insert, nut, magnet or bumper, with how many.
 export default function HardwareList({ items, saved, onManage }: HardwareListProps) {
   return (
     <div className="flex flex-col">
@@ -66,6 +66,6 @@ export function totalHardware(lists: (HardwareItem[] | undefined)[]): HardwareIt
       // A pause height belongs to one part's print, so a project's total drops it.
       rows.set(item.name, row ? { ...row, count: row.count + item.count } : { ...item, note: undefined })
     }
-  const order = { screw: 0, insert: 1, nut: 2, magnet: 3 }
+  const order = { screw: 0, insert: 1, nut: 2, magnet: 3, bumper: 4 }
   return [...rows.values()].sort((a, b) => order[a.kind] - order[b.kind] || a.name.localeCompare(b.name))
 }

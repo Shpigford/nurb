@@ -22,6 +22,7 @@ from .assembly import assembly, cut_from, drive, hinge, obstacle, show_with, use
 from .checks import concave_edges, is_convex  # noqa: E402
 from .color import FilamentColor, add_color  # noqa: E402
 from .crown import crown  # noqa: E402
+from .feet import rubber_feet  # noqa: E402
 from .gears import center_distance, gear, mesh_angle, pitch_radius, planetary, rack, ring_gear  # noqa: E402
 from .grille import grille  # noqa: E402
 from .grip import grip_pattern, knurl  # noqa: E402
@@ -153,6 +154,7 @@ __all__ = [
     "hole",
     "fasten",
     "magnet",
+    "rubber_feet",
     "assembly",
     "use",
     "cut_from",

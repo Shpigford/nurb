@@ -511,7 +511,7 @@ export async function removePrinter(profile: string): Promise<Workshop> {
   return (await res.json()) as Workshop
 }
 
-/** The screws, inserts, nuts and magnets saved for this computer, each named by the engine. */
+/** The hardware saved for this computer, each named by the engine. */
 export function fetchHardware(): Promise<{ hardware: HardwareItem[] }> {
   return get("/api/hardware")
 }
