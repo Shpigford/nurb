@@ -39,6 +39,7 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "crown",
         "is_convex",
         "add_color",
+        "add_qr",
         "FilamentColor",
         "Font",
         "Annotated",

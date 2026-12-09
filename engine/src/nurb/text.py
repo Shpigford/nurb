@@ -437,10 +437,13 @@ def place(body, sketch_at, face=None, *, size, depth, style, margin, color, name
         letters = new if letters is None else letters + new
     else:
         cut = extrude(sketch, amount=depth, dir=-normal) & body
-        base = base - cut
+        # On a part with no text yet, the base and the structure are the part itself:
+        # one cut serves all three, which saves seconds on a QR code's hundreds of squares.
+        carved = body - cut if style == "engraved" or base is body else None
+        base = carved if base is body else base - cut
         if style == "engraved":
-            whole = body - cut
-            structure = structure - cut
+            whole = carved
+            structure = carved if structure is body else structure - cut
             letters = None if letters is None else letters - cut
         else:
             whole = body

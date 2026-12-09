@@ -537,6 +537,8 @@ def text(shape, ctx):
             f"the {lettered.font} letters are too small to print cleanly. Make them at least {need:.1f}mm, "
             "shorten the text so it has room to grow, or pick a font with thicker strokes"
         )
+    elif lettered.font == "the QR code":
+        plain = f"the QR code's squares are too small to print cleanly. Make it at least {need:.0f}mm across, or shorten what it says"
     else:
         plain = f"the artwork's thinnest lines are too thin to print cleanly. Make it at least {need:.0f}mm across"
     return found + [
