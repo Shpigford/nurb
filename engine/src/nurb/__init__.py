@@ -37,6 +37,7 @@ from .inplace import print_in_place  # noqa: E402
 from .joints import dovetail, puzzle, sliding_lid  # noqa: E402
 from .magnets import magnet, weight  # noqa: E402
 from .orings import oring_groove  # noqa: E402
+from .pegboards import multiconnect_slots, skadis_pegs  # noqa: E402
 from .measurements import fit_steps, measured  # noqa: E402
 from .mounts import french_cleat, keyhole, strip_pad, strip_recess, wall_screw_hole  # noqa: E402
 from .printsettings import print_settings  # noqa: E402
@@ -113,6 +114,10 @@ from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 # `snap_arm` and `snap_ring` are here because a snap sized by eye strains its root past
 # what the plastic stretches and breaks on the first click. The depth comes from the
 # strain rule, and each snap rides on the part so the checks judge it in the project's material.
+# `skadis_pegs` and `multiconnect_slots` are here because a pegboard's holes sit at a
+# pitch nobody can see from the part, and hooks drawn by eye land between them. They lay
+# the board's real lattice over the face a person picked, join or cut a connector at the
+# holes that fit, and record every hole the face offers so the viewer can show the rest.
 # The springs are here for the same reason, only worse: a spring bends on every press, so
 # one drawn by eye cracks within days. Each is laid out from its travel, lies flat so it
 # flexes in the layer plane, and rides on the part with the strain it takes at full travel.
@@ -233,6 +238,8 @@ __all__ = [
     "leaf_spring",
     "spiral_spring",
     "centering_spring",
+    "skadis_pegs",
+    "multiconnect_slots",
     "snap_ring",
     "dovetail",
     "puzzle",

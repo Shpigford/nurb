@@ -52,8 +52,10 @@ class Mesh:
     """
 
     def __init__(self, source, sources=()):
+        # Pegboard records ride on the mesh itself, because a move bakes into its vertices.
+        self.pegboards = ()
         if isinstance(source, Mesh):
-            self.trimesh, self.sources = source.trimesh, source.sources
+            self.trimesh, self.sources, self.pegboards = source.trimesh, source.sources, source.pegboards
             return
         if isinstance(source, trimesh.Trimesh):
             self.trimesh = source
@@ -69,10 +71,13 @@ class Mesh:
         sources = _merged(self.sources, other.sources)
         if not len(self.trimesh.faces) or not len(other.trimesh.faces):
             if operation == "intersection" or (operation == "difference" and not len(self.trimesh.faces)):
-                return Mesh(trimesh.Trimesh(), sources)
-            return Mesh(self.trimesh if len(self.trimesh.faces) else other.trimesh, sources)
-        result = trimesh.boolean.boolean_manifold([self.trimesh, other.trimesh], operation)
-        return Mesh(result, _merged(self.sources, other.sources))
+                out = Mesh(trimesh.Trimesh(), sources)
+            else:
+                out = Mesh(self.trimesh if len(self.trimesh.faces) else other.trimesh, sources)
+        else:
+            out = Mesh(trimesh.boolean.boolean_manifold([self.trimesh, other.trimesh], operation), sources)
+        out.pegboards = self.pegboards + other.pegboards
+        return out
 
     def __add__(self, other):
         return self._with(other, "union")
@@ -96,7 +101,9 @@ class Mesh:
         for row in range(3):
             for column in range(4):
                 matrix[row, column] = trsf.Value(row + 1, column + 1)
-        return Mesh(self.trimesh.copy().apply_transform(matrix), self.sources)
+        out = Mesh(self.trimesh.copy().apply_transform(matrix), self.sources)
+        out.pegboards = tuple({**spec, "at": location * spec["at"]} for spec in self.pegboards)
+        return out
 
     # --- shape -----------------------------------------------------------------
 
@@ -106,7 +113,9 @@ class Mesh:
         if not np.all(factors > 0):
             raise ValueError("scale factors must be positive; a negative one turns the mesh inside out")
         matrix = np.diag([*factors, 1.0])
-        return Mesh(self.trimesh.copy().apply_transform(matrix), self.sources)
+        out = Mesh(self.trimesh.copy().apply_transform(matrix), self.sources)
+        out.pegboards = tuple({**spec, "at": location * spec["at"]} for spec in self.pegboards)
+        return out
 
     def bounding_box(self):
         """min, max, size and center as Vectors, the way a solid's bounding box reads."""
@@ -258,6 +267,7 @@ def check(mesh, ctx, only=None):
         if only and name not in only:
             continue
         found.extend(rule(mesh, ctx))
+    found.extend(checks.pegboard_findings(mesh, only))
     apart = [f for f in found if f.rule == "solids"]
     if apart:
         return apart

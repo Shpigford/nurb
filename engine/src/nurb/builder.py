@@ -161,6 +161,7 @@ def build(path, overrides=None, draft=False):
     from .holes import HARDWARE
     from .snaps import SNAPS
     from .springs import SPRINGS
+    from .pegboards import PEGBOARDS
     from .measurements import STEPPED
     from .meshpart import ROOT
     from .polish import LOG
@@ -179,6 +180,7 @@ def build(path, overrides=None, draft=False):
     hardware = HARDWARE.set([])
     snaps = SNAPS.set([])
     springs = SPRINGS.set([])
+    pegboards = PEGBOARDS.set([])
     grid = USED.set([])
     printing = PRINT.set(Print())
     try:
@@ -196,6 +198,9 @@ def build(path, overrides=None, draft=False):
             shape._nurb_snaps = list(SNAPS.get())
         if SPRINGS.get() and shape is not None:
             shape._nurb_springs = list(SPRINGS.get())
+        if PEGBOARDS.get() and shape is not None:
+            # In the frame the part was built in, like the hardware.
+            shape._nurb_pegboards = list(PEGBOARDS.get())
         if USED.get() and shape is not None:
             shape._nurb_grid = USED.get()
         held = PRINT.get()
@@ -211,6 +216,7 @@ def build(path, overrides=None, draft=False):
     finally:
         SNAPS.reset(snaps)
         SPRINGS.reset(springs)
+        PEGBOARDS.reset(pegboards)
         USED.reset(grid)
         HARDWARE.reset(hardware)
         PRINT.reset(printing)
@@ -507,6 +513,10 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
         shown = getattr(shape, "_nurb_shown", None)
         metal = hardware_nodes(shape, tolerance, up)
         board = metal.pop("context", [])
+        from .pegboards import ghosts
+
+        # Where the face had room for another peg: drawn faintly, never printed.
+        board += [to_mesh(g, tolerance, up) for g in ghosts(shape)]
         if split is None and not shown and not metal and not board:
             return trimesh.Scene([to_mesh(shape, tolerance, up)]).export(file_type="glb")
         # Each filament is its own node, so the viewer paints it. The meshes together

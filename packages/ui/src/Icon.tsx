@@ -45,8 +45,19 @@ export type IconName =
   | "pointer"
   | "share"
   | "file"
+  | "pegboard"
 
 const PATHS: Record<IconName, ReactNode> = {
+  // Drawn here, not from the Nucleo set: a board with four holes.
+  pegboard: (
+    <>
+      <rect x=".75" y=".75" width="10.5" height="10.5" rx="2" ry="2" />
+      <line x1="4" y1="3.5" x2="4" y2="4.5" />
+      <line x1="8" y1="3.5" x2="8" y2="4.5" />
+      <line x1="4" y1="7.5" x2="4" y2="8.5" />
+      <line x1="8" y1="7.5" x2="8" y2="8.5" />
+    </>
+  ),
   share: (
     <>
       <path d="M6 1V8.75" />

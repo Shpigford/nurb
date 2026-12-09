@@ -288,16 +288,16 @@ function Xn(e, t) {
 function Xr(e) {
   return Number.isFinite(e) ? Math.min(1, Math.max(0, e)) : Yr;
 }
-function $w() {
+function $2() {
   const e = pt(ro);
   e !== null && (e === "off" && pt(It) === null && Xn(It, "off"), Xn(ro, null));
   const t = pt(It) !== "off", n = pt(Kr), i = n === null ? Yr : Xr(Number(n));
   return Qr(t, i), { enabled: t, volume: i };
 }
-function jw(e) {
+function j2(e) {
   Xn(It, e ? null : "off"), Qr(e, Tf());
 }
-function zw(e) {
+function z2(e) {
   const t = Xr(e);
   Xn(Kr, String(t)), Qr(pt(It) !== "off", t);
 }
@@ -331,14 +331,14 @@ function sr() {
   const e = Sf(), t = e === "dark" || e === "system" && !!Vl?.matches;
   document.documentElement.dataset.theme = t ? "dark" : "light";
 }
-function _w(e) {
+function _2(e) {
   try {
     e === "system" ? localStorage.removeItem(rr) : localStorage.setItem(rr, e);
   } catch {
   }
   sr();
 }
-function Uw() {
+function U2() {
   sr(), Vl?.addEventListener("change", sr);
 }
 const Fl = () => document.documentElement.dataset.theme === "dark", Nf = (e) => {
@@ -353,7 +353,7 @@ const Fl = () => document.documentElement.dataset.theme === "dark", Nf = (e) => 
   out: [0.23, 1, 0.32, 1],
   inOut: [0.65, 0, 0.35, 1]
 };
-function Ww({ timeout: e = 1500, onCopy: t, onError: n } = {}) {
+function W2({ timeout: e = 1500, onCopy: t, onError: n } = {}) {
   const [i, r] = F("idle"), o = L(null);
   B(() => () => {
     o.current && clearTimeout(o.current);
@@ -387,6 +387,14 @@ function Af(e) {
   }
 }
 const Cf = {
+  // Drawn here, not from the Nucleo set: a board with four holes.
+  pegboard: /* @__PURE__ */ x(W, { children: [
+    /* @__PURE__ */ u("rect", { x: ".75", y: ".75", width: "10.5", height: "10.5", rx: "2", ry: "2" }),
+    /* @__PURE__ */ u("line", { x1: "4", y1: "3.5", x2: "4", y2: "4.5" }),
+    /* @__PURE__ */ u("line", { x1: "8", y1: "3.5", x2: "8", y2: "4.5" }),
+    /* @__PURE__ */ u("line", { x1: "4", y1: "7.5", x2: "4", y2: "8.5" }),
+    /* @__PURE__ */ u("line", { x1: "8", y1: "7.5", x2: "8", y2: "8.5" })
+  ] }),
   share: /* @__PURE__ */ x(W, { children: [
     /* @__PURE__ */ u("path", { d: "M6 1V8.75" }),
     /* @__PURE__ */ u("path", { d: "M8.25 3L6 0.75L3.75 3" }),
@@ -6501,7 +6509,7 @@ const Hi = Object.assign(r1(), {
 function fn(e) {
   return `REV ${String(Math.max(0, e ?? 0)).padStart(2, "0")}`;
 }
-function Gw(e, t) {
+function G2(e, t) {
   if (!e) return null;
   const n = e.replace(/^claude-/, "");
   return t ? `${n} ${t}` : n;
@@ -6531,7 +6539,7 @@ function Du(e, t = Date.now()) {
 function s1(e) {
   return !e || e.length !== 3 ? null : e.map((t) => Math.round(t * 10) / 10).join(" × ");
 }
-function qw(e) {
+function q2(e) {
   if (!e) return "·";
   if (e.includes("@")) return e.split("@")[0].slice(0, 2).toUpperCase();
   const t = e.trim().split(/\s+/);
@@ -6732,7 +6740,7 @@ function m1({ startedAt: e }) {
     return () => clearInterval(i);
   }, []), /* @__PURE__ */ u(W, { children: Nn(Math.max(0, (t - new Date(e).getTime()) / 1e3)) });
 }
-function Kw({ build: e, collapsed: t }) {
+function K2({ build: e, collapsed: t }) {
   const n = e.status === "running", i = e.status === "passed", r = n ? "Building" : i ? "Built" : "Failed", o = e.status === "error" ? e.error?.trim().split(`
 `).pop() || "Something broke on my end." : null, s = [
     e.revision != null ? fn(e.revision) : null,
@@ -9082,7 +9090,7 @@ const Wx = ["img"], Hx = {
   td: ({ node: e, ...t }) => /* @__PURE__ */ u("td", { className: "border-b border-line px-2 py-1.5 align-top first:pl-0", ...t }),
   a: ({ node: e, ...t }) => /* @__PURE__ */ u("a", { className: "underline decoration-1 underline-offset-[3px] hover:text-accent-ink", target: "_blank", rel: "noreferrer", ...t })
 }, Gx = [Ux];
-function Yw({ content: e, streaming: t = !1 }) {
+function Y2({ content: e, streaming: t = !1 }) {
   return /* @__PURE__ */ u("div", { className: V(t && "md-streaming"), children: /* @__PURE__ */ u(
     _d,
     {
@@ -9111,7 +9119,7 @@ function Ua({ children: e }) {
     /* @__PURE__ */ u("span", { className: "h-px flex-1 bg-line-soft" })
   ] });
 }
-function Xw({ spec: e }) {
+function X2({ spec: e }) {
   return /* @__PURE__ */ x("div", { className: "flex flex-col overflow-hidden rounded-[6px] border border-line", children: [
     /* @__PURE__ */ u("div", { className: "chrome flex h-[30px] items-center justify-between border-b border-line-soft bg-raised px-3", children: /* @__PURE__ */ x("span", { className: "mono-label flex items-center gap-2 text-ink", children: [
       /* @__PURE__ */ u($, { name: "lock" }),
@@ -9153,7 +9161,7 @@ function Xw({ spec: e }) {
 function Yx(e) {
   return e.previous_value_mm != null && e.previous_value_mm !== e.value_mm;
 }
-function Qw({
+function Q2({
   measurement: e,
   staleParts: t,
   onAccept: n,
@@ -9356,11 +9364,11 @@ const Jx = [
   { value: "ruler", label: "Ruler" },
   { value: "lookup", label: "Looked up" }
 ];
-function Zw(e) {
+function Z2(e) {
   const t = e.flatMap((n) => n.payload?.type === "ask" ? [{ ...n.payload.ask, id: n.id }] : []);
   return t.some((n) => n.state === "open") ? t.filter((n) => n.state === "open" || n.state !== "dropped" && !n.told) : [];
 }
-function Jw({
+function J2({
   asks: e,
   onAnswer: t,
   onPhoto: n,
@@ -10087,7 +10095,7 @@ function Yb(e, t, n, i, r, o) {
     pxPerMm: b / m
   };
 }
-function e2(e) {
+function ew(e) {
   const { glbUrl: t, targetUrl: n, targetOffset: i, findings: r, highlight: o, sharpEdges: s, measure: a, bed: l, up: c, section: d, camera: f, settleKey: h, purge: m, explode: p, className: g } = e, [b, v] = F(!1), w = b || !!e.gridfinity, y = L(null), k = L(null), E = L(null), C = L(null), N = L(e);
   N.current = e;
   const P = L(!1), D = L([]), T = L([]), j = L(null), G = e.anchors ?? [], K = e.sizes ?? [], ye = [...G.map((S) => `${S.key}@${S.point.join(",")}`), ...K.map((S) => `${S.key}@${S.axis}`)].join("|");
@@ -11947,7 +11955,7 @@ const Nv = {
   puzzle: "joined with puzzle tabs",
   glue: "glued flat"
 };
-function t2({
+function tw({
   params: e,
   measurements: t,
   nozzle: n,
@@ -12232,7 +12240,7 @@ function Cv() {
   }
   return "3mf";
 }
-function n2({ partId: e, export: t, status: n, revision: i, runId: r, openIn: o }) {
+function nw({ partId: e, export: t, status: n, revision: i, runId: r, openIn: o }) {
   const [s, a] = F(Cv), [l, c] = F(!1), [d, f] = F(null), [h, m] = F(null), p = L(null), g = L(null), b = L(null), v = L(null), w = L(0), y = L({ partId: e, revision: i, runId: r });
   B(() => {
     const N = y.current;
@@ -12420,7 +12428,7 @@ function n2({ partId: e, export: t, status: n, revision: i, runId: r, openIn: o 
     ) : null
   ] });
 }
-function i2({
+function iw({
   printers: e,
   current: t,
   defaultName: n,
@@ -12527,7 +12535,7 @@ function Xs({
   );
 }
 const Pv = (e) => e && e.length === 3 ? e.map((t) => Math.round(t)).join(" × ") : "";
-function r2({
+function rw({
   catalogue: e,
   owned: t,
   busy: n,
@@ -12666,7 +12674,7 @@ function Dd({ bbox: e, ghost: t = !1, className: n }) {
   ] });
 }
 const Ov = '<svg xmlns="http://www.w3.org/2000/svg" width="166" height="46" viewBox="0 0 165.53 45.81"><g transform="translate(0,0.00)"><g transform="translate(0,4.23) scale(1.8900)"><polygon points="3.34,7.00 3.42,6.86 3.51,6.74 3.61,6.62 3.72,6.51 3.84,6.41 3.96,6.32 4.09,6.24 10.97,2.27 11.25,2.14 11.54,2.05 11.85,2.00 12.15,2.00 12.46,2.05 12.75,2.14 13.03,2.27 19.91,6.24 20.04,6.32 20.16,6.41 20.28,6.51 20.39,6.62 20.49,6.74 20.58,6.86 20.66,7.00 17.36,8.90 6.64,8.90" fill="#FF7050" stroke="#A32409" stroke-width="0.5" stroke-linejoin="round"/><polygon points="12.00,22.00 11.85,21.99 11.69,21.98 11.54,21.95 11.39,21.91 11.25,21.86 11.10,21.80 10.97,21.72 4.09,17.75 3.84,17.58 3.61,17.37 3.42,17.13 3.27,16.86 3.15,16.57 3.08,16.27 3.06,15.97 3.06,8.03 3.07,7.87 3.08,7.72 3.11,7.57 3.15,7.42 3.20,7.27 3.27,7.13 3.34,7.00 6.64,8.90 12.00,18.19" fill="#F0421F" stroke="#A32409" stroke-width="0.5" stroke-linejoin="round"/><polygon points="20.66,7.00 20.73,7.13 20.80,7.27 20.85,7.42 20.89,7.57 20.92,7.72 20.93,7.87 20.94,8.03 20.94,15.97 20.92,16.27 20.85,16.57 20.73,16.86 20.58,17.13 20.39,17.37 20.16,17.58 19.91,17.75 13.03,21.72 12.90,21.80 12.75,21.86 12.61,21.91 12.46,21.95 12.31,21.98 12.15,21.99 12.00,22.00 12.00,18.19 17.36,8.90" fill="#C42D12" stroke="#A32409" stroke-width="0.5" stroke-linejoin="round"/><polygon points="6.64,8.90 17.36,8.90 12.00,18.19" fill="#FF8A6B" stroke="#A32409" stroke-width="0.5" stroke-linejoin="round"/></g><g transform="translate(51.03,0)"><path d="M11.503875968992247 40.91472868217054H3.147286821705426V13.782945736434108H11.015503875968992L11.55813953488372 16.604651162790695Q12.806201550387597 14.868217054263564 15.003875968992247 13.891472868217052Q17.2015503875969 12.91472868217054 19.86046511627907 12.91472868217054Q24.689922480620154 12.91472868217054 27.375968992248062 15.872093023255813Q30.06201550387597 18.829457364341085 30.06201550387597 24.147286821705425V40.91472868217054H21.705426356589147V26.155038759689923Q21.705426356589147 23.604651162790695 20.4031007751938 22.05813953488372Q19.100775193798448 20.51162790697674 16.930232558139533 20.51162790697674Q14.434108527131782 20.51162790697674 12.968992248062015 22.003875968992247Q11.503875968992247 23.49612403100775 11.503875968992247 26.046511627906973Z M51.06201550387597 13.782945736434108H59.41860465116279V40.91472868217054H51.55038759689923L51.007751937984494 37.87596899224806Q49.75968992248062 39.55813953488372 47.45348837209302 40.58914728682171Q45.14728682170542 41.62015503875969 42.70542635658914 41.62015503875969Q38.093023255813954 41.62015503875969 35.406976744186046 38.71705426356589Q32.72093023255814 35.81395348837209 32.72093023255814 30.821705426356587V13.782945736434108H41.07751937984496V27.782945736434108Q41.07751937984496 31.093023255813954 42.27131782945736 32.63953488372093Q43.46511627906976 34.18604651162791 46.01550387596899 34.18604651162791Q48.72868217054263 34.18604651162791 49.8953488372093 32.6937984496124Q51.06201550387597 31.201550387596896 51.06201550387597 27.89147286821705Z M81.12403100775194 13.782945736434108V21.651162790697672H78.46511627906978Q74.88372093023256 21.651162790697672 72.84883720930233 23.387596899224803Q70.81395348837209 25.124031007751938 70.81395348837209 29.139534883720927V40.91472868217054H62.457364341085274V13.83720930232558H70.32558139534883L70.97674418604652 19.643410852713178H70.2170542635659Q70.75968992248062 16.930232558139533 72.68604651162791 15.166666666666664Q74.6124031007752 13.403100775193796 77.92248062015504 13.403100775193796Q78.68217054263566 13.403100775193796 79.46899224806202 13.484496124031006Q80.25581395348837 13.565891472868216 81.12403100775194 13.782945736434108Z M90.7829457364341 40.91472868217054H82.91472868217053V0.0H91.27131782945736V16.930232558139533Q92.51937984496124 15.085271317829456 94.98837209302326 13.972868217054263Q97.45736434108527 12.86046511627907 100.3875968992248 12.86046511627907Q104.18604651162791 12.86046511627907 106.98062015503876 14.705426356589147Q109.7751937984496 16.550387596899224 111.29457364341084 19.860465116279066Q112.81395348837208 23.17054263565891 112.81395348837208 27.620155038759687Q112.81395348837208 31.798449612403097 111.15891472868216 34.972868217054256Q109.50387596899225 38.14728682170542 106.54651162790697 39.883720930232556Q103.5891472868217 41.62015503875969 99.73643410852713 41.62015503875969Q96.91472868217053 41.62015503875969 94.60852713178294 40.45348837209302Q92.30232558139534 39.286821705426355 91.21705426356588 37.44186046511628ZM91.32558139534883 27.186046511627907Q91.32558139534883 29.1937984496124 92.16666666666666 30.74031007751938Q93.0077519379845 32.286821705426355 94.5 33.127906976744185Q95.9922480620155 33.968992248062015 97.94573643410853 33.968992248062015Q99.95348837209302 33.968992248062015 101.39147286821705 33.10077519379845Q102.82945736434108 32.23255813953488 103.61627906976744 30.71317829457364Q104.40310077519379 29.1937984496124 104.40310077519379 27.186046511627907Q104.40310077519379 25.17829457364341 103.61627906976744 23.65891472868217Q102.82945736434108 22.139534883720927 101.39147286821705 21.27131782945736Q99.95348837209302 20.403100775193796 97.94573643410853 20.403100775193796Q95.9922480620155 20.403100775193796 94.5 21.244186046511626Q93.0077519379845 22.085271317829456 92.16666666666666 23.604651162790695Q91.32558139534883 25.124031007751938 91.32558139534883 27.186046511627907Z" fill="#121821"/></g></g></svg>', Bv = Ov.replace('fill="#121821"', 'fill="currentColor"').replace(/width="[\d.]+" height="[\d.]+"/, 'width="100%" height="100%"');
-function s2({
+function sw({
   size: e = "header",
   onNavigate: t
 }) {
@@ -12777,7 +12785,7 @@ function Wv(e, t) {
     return () => clearTimeout(s);
   }, [e, n]), e ? Number.isNaN(n) ? !0 : i - n < vl : !1;
 }
-function o2({
+function ow({
   part: e,
   onOpen: t,
   menu: n,
@@ -12874,7 +12882,7 @@ function Hv({ name: e, onDone: t }) {
     }
   );
 }
-function a2({
+function aw({
   project: e,
   onOpen: t,
   menu: n
@@ -12944,7 +12952,7 @@ function a2({
     ] })
   ] });
 }
-function l2({
+function lw({
   caption: e = "Describe a part and it builds here, live.",
   firstRun: t = !1,
   primary: n,
@@ -12963,7 +12971,7 @@ function l2({
     ] }) : null
   ] });
 }
-function c2({
+function cw({
   title: e = "No part yet",
   caption: t = "It appears here, live, as soon as the plan is set."
 }) {
@@ -12975,7 +12983,7 @@ function c2({
     ] })
   ] });
 }
-function u2({ header: e, children: t, className: n, style: i, topInset: r, dragRegion: o }) {
+function uw({ header: e, children: t, className: n, style: i, topInset: r, dragRegion: o }) {
   return /* @__PURE__ */ x(
     "div",
     {
@@ -13003,7 +13011,7 @@ function Gv({
     }
   );
 }
-function d2({ children: e, className: t }) {
+function dw({ children: e, className: t }) {
   return /* @__PURE__ */ u(Gv, { className: V("items-center justify-center", t), children: e });
 }
 const wl = { insert: "#B5893B", screw: "#5A5E66", nut: "#5A5E66", magnet: "#5A5E66", weight: "#5A5E66", bumper: "#5A5E66", zip_tie: "#5A5E66", oring: "#5A5E66", board: "#78818D", wall_screw: "#5A5E66", strip: "#5A5E66", bearing: "#5A5E66", pin: "#5A5E66" }, qv = /* @__PURE__ */ new Set(["screw", "insert", "nut", "magnet", "bumper", "zip_tie", "oring", "bearing", "pin"]);
@@ -13012,7 +13020,7 @@ function Kv(e, t) {
     (n) => n.kind === e.kind && n.size === e.size && (e.kind === "nut" || e.kind === "magnet" || e.kind === "bumper" || e.kind === "zip_tie" || e.kind === "oring" || e.kind === "bearing" || n.length === e.length) && (e.kind !== "screw" || n.head === e.head)
   ) : !0;
 }
-function f2({ items: e, saved: t, onManage: n }) {
+function fw({ items: e, saved: t, onManage: n }) {
   return /* @__PURE__ */ x("div", { className: "flex flex-col", children: [
     /* @__PURE__ */ u("ul", { className: "flex flex-col", children: e.map((i) => {
       const r = !!t?.length && !Kv(i, t);
@@ -13046,7 +13054,7 @@ function f2({ items: e, saved: t, onManage: n }) {
     ) : null
   ] });
 }
-function h2(e) {
+function hw(e) {
   const t = /* @__PURE__ */ new Map();
   for (const i of e)
     for (const r of i ?? []) {
@@ -13056,7 +13064,7 @@ function h2(e) {
   const n = { board: -1, screw: 0, insert: 1, nut: 2, magnet: 3, weight: 4, bumper: 5, zip_tie: 6, oring: 7, bearing: 8, pin: 9, wall_screw: 10, strip: 11 };
   return [...t.values()].sort((i, r) => n[i.kind] - n[r.kind] || i.name.localeCompare(r.name));
 }
-function p2({ start: e, cells: t, end: n, children: i, dragRegion: r }) {
+function pw({ start: e, cells: t, end: n, children: i, dragRegion: r }) {
   return /* @__PURE__ */ x(
     "header",
     {
@@ -13074,22 +13082,22 @@ function p2({ start: e, cells: t, end: n, children: i, dragRegion: r }) {
     }
   );
 }
-function m2() {
+function mw() {
   return /* @__PURE__ */ u("div", { className: "h-full w-px bg-line" });
 }
 function Yv({ children: e, className: t }) {
   return /* @__PURE__ */ u("div", { className: V("flex h-full items-center px-4", t), children: e });
 }
-function g2({ label: e, value: t, className: n }) {
+function gw({ label: e, value: t, className: n }) {
   return /* @__PURE__ */ u(Yv, { className: n, children: /* @__PURE__ */ x("div", { className: "flex flex-col gap-[3px]", children: [
     /* @__PURE__ */ u("span", { className: "mono-label text-[9px] leading-[10px] text-faint", children: e }),
     /* @__PURE__ */ u("span", { className: "mono-value text-ink", children: t })
   ] }) });
 }
-function y2({ children: e, className: t }) {
+function yw({ children: e, className: t }) {
   return /* @__PURE__ */ u("div", { className: V("flex h-full items-center gap-1 px-3", t), children: e });
 }
-function x2({ strip: e, picker: t, children: n, composer: i, hidden: r, dragRegion: o }) {
+function xw({ strip: e, picker: t, children: n, composer: i, hidden: r, dragRegion: o }) {
   return /* @__PURE__ */ x("section", { className: "panel flex w-[372px] shrink-0 flex-col overflow-hidden", hidden: r, children: [
     /* @__PURE__ */ u("div", { ...o ? { "data-tauri-drag-region": !0 } : {}, children: /* @__PURE__ */ u(
       Xs,
@@ -13122,7 +13130,7 @@ function Qv({ children: e }) {
     /* @__PURE__ */ u("span", { className: "h-px flex-1 bg-line-soft" })
   ] });
 }
-function b2({
+function bw({
   count: e,
   pinned: t,
   params: n,
@@ -13178,7 +13186,7 @@ const Zv = {
   pass: "text-pass",
   none: "text-muted"
 };
-function v2({ label: e, summary: t, tone: n = "none", open: i, onToggle: r, children: o }) {
+function vw({ label: e, summary: t, tone: n = "none", open: i, onToggle: r, children: o }) {
   const s = Zv[n];
   return /* @__PURE__ */ x("div", { className: "flex flex-col", children: [
     /* @__PURE__ */ x(
@@ -13215,7 +13223,7 @@ function Rd(e, t = 900) {
     }, t)));
   }, [e, t]), B(() => () => o.current ? clearTimeout(o.current) : void 0, []), n;
 }
-function w2({ value: e, format: t, label: n, hold: i = 900, className: r }) {
+function ww({ value: e, format: t, label: n, hold: i = 900, className: r }) {
   const { direction: o, flashing: s, changeId: a } = Rd(e, i), l = re(), c = t ? t(e) : String(e), [d, f] = F(c);
   B(() => {
     const p = setTimeout(() => f(c), 700);
@@ -13276,8 +13284,8 @@ function w2({ value: e, format: t, label: n, hold: i = 900, className: r }) {
     }
   );
 }
-const ew = te.out;
-function k2({ findings: e, verdict: t, highlight: n, onHighlight: i }) {
+const e2 = te.out;
+function kw({ findings: e, verdict: t, highlight: n, onHighlight: i }) {
   const r = re(), o = e.length, { direction: s, flashing: a } = Rd(o), l = a && !r, c = s === "up", d = o > 0 ? `${o} ${o === 1 ? "finding" : "findings"} to fix.` : t === "none" ? "Nothing checked yet" : t === "fail" ? "The build stopped before the checks ran" : "Nothing to fix. Checks pass at these numbers.", f = /* @__PURE__ */ u(
     "p",
     {
@@ -13299,7 +13307,7 @@ function k2({ findings: e, verdict: t, highlight: n, onHighlight: i }) {
         {
           initial: { opacity: 0, y: 4 },
           animate: { opacity: 1, y: 0 },
-          transition: { duration: r ? 0 : U.settle, ease: ew, delay: r ? 0 : m * 0.06 },
+          transition: { duration: r ? 0 : U.settle, ease: e2, delay: r ? 0 : m * 0.06 },
           children: /* @__PURE__ */ x(
             "button",
             {
@@ -13326,7 +13334,7 @@ function k2({ findings: e, verdict: t, highlight: n, onHighlight: i }) {
     )) })
   ] });
 }
-function T2({ asked: e, kept: t, placed: n, shown: i, onToggle: r }) {
+function Tw({ asked: e, kept: t, placed: n, shown: i, onToggle: r }) {
   const o = e - t;
   return o <= 0 ? null : /* @__PURE__ */ x(
     "button",
@@ -13368,8 +13376,8 @@ function T2({ asked: e, kept: t, placed: n, shown: i, onToggle: r }) {
     }
   );
 }
-const tw = te.out;
-function S2({
+const t2 = te.out;
+function Sw({
   open: e = !0,
   revision: t,
   shownRevision: n,
@@ -13382,7 +13390,7 @@ function S2({
       initial: { opacity: 0, y: -8 },
       animate: { opacity: 1, y: 0 },
       exit: { opacity: 0, y: -8 },
-      transition: { duration: r ? 0 : U.settle, ease: tw },
+      transition: { duration: r ? 0 : U.settle, ease: t2 },
       className: "flex items-start gap-2 bg-fail-wash px-4 py-2.5",
       children: [
         /* @__PURE__ */ u("span", { className: "mt-0.5 shrink-0 text-fail", children: /* @__PURE__ */ u($, { name: "warning" }) }),
@@ -13402,17 +13410,17 @@ function S2({
     }
   ) : null });
 }
-function N2({ children: e }) {
+function Nw({ children: e }) {
   return /* @__PURE__ */ x("div", { className: "panel chrome absolute top-4 left-4 flex h-7 items-center gap-2 rounded-full px-3", children: [
     /* @__PURE__ */ u("span", { className: "size-1.5 shrink-0 rounded-full bg-fail" }),
     /* @__PURE__ */ u("span", { className: "mono-label text-ink", children: e })
   ] });
 }
-const nw = te.out;
-function A2({ open: e, expected: t }) {
-  return /* @__PURE__ */ u(ge, { children: e ? /* @__PURE__ */ u(iw, { expected: t ?? null }, "building") : null });
+const n2 = te.out;
+function Aw({ open: e, expected: t }) {
+  return /* @__PURE__ */ u(ge, { children: e ? /* @__PURE__ */ u(i2, { expected: t ?? null }, "building") : null });
 }
-function iw({ expected: e }) {
+function i2({ expected: e }) {
   const t = re(), [n] = F(() => performance.now()), [i, r] = F(0), [o, s] = F(!1);
   return B(() => {
     const a = setInterval(() => r((performance.now() - n) / 1e3), 100), l = requestAnimationFrame(() => s(!0));
@@ -13426,7 +13434,7 @@ function iw({ expected: e }) {
       initial: { opacity: 0, y: t ? 0 : -6 },
       animate: { opacity: 1, y: 0 },
       exit: { opacity: 0, y: t ? 0 : -6 },
-      transition: { duration: U.settle, ease: nw },
+      transition: { duration: U.settle, ease: n2 },
       className: "panel chrome pointer-events-none absolute top-4 left-1/2 z-10 flex h-8 -translate-x-1/2 items-center gap-2.5 overflow-hidden rounded-full pr-3.5 pl-3",
       children: [
         /* @__PURE__ */ u(
@@ -13453,8 +13461,8 @@ function iw({ expected: e }) {
     }
   );
 }
-const rw = te.out;
-function C2({
+const r2 = te.out;
+function Cw({
   version: e,
   installing: t = !1,
   onLater: n,
@@ -13466,7 +13474,7 @@ function C2({
     _.div,
     {
       ...s,
-      transition: { duration: o ? 0 : U.settle, ease: rw },
+      transition: { duration: o ? 0 : U.settle, ease: r2 },
       className: V("panel flex w-[260px] flex-col gap-2 p-4", r),
       role: "status",
       children: [
@@ -13487,11 +13495,11 @@ function C2({
     }
   );
 }
-const sw = te.out, Tl = [100, 93, 97, 88, 95, 91];
-function ow(e, t) {
+const s2 = te.out, Tl = [100, 93, 97, 88, 95, 91];
+function o2(e, t) {
   return t > 1 && e === t - 1 ? 62 : Tl[(e * 7 + 3) % Tl.length];
 }
-function aw({ loading: e, delay: t = 120, minVisible: n = 380 }) {
+function a2({ loading: e, delay: t = 120, minVisible: n = 380 }) {
   const [i, r] = F(!1), o = L(0);
   return B(() => {
     if (e) {
@@ -13506,7 +13514,7 @@ function aw({ loading: e, delay: t = 120, minVisible: n = 380 }) {
     return () => clearTimeout(a);
   }, [e, i, t, n]), { showSkeleton: i };
 }
-function P2({
+function Pw({
   loading: e,
   children: t,
   lines: n = 3,
@@ -13517,7 +13525,7 @@ function P2({
   label: a,
   className: l
 }) {
-  const { showSkeleton: c } = aw({ loading: e, delay: o, minVisible: s }), d = re(), f = L(null), h = L(null), [m, p] = F(!1), g = r ?? n * i, b = { duration: d ? 0 : U.settle, ease: sw };
+  const { showSkeleton: c } = a2({ loading: e, delay: o, minVisible: s }), d = re(), f = L(null), h = L(null), [m, p] = F(!1), g = r ?? n * i, b = { duration: d ? 0 : U.settle, ease: s2 };
   return B(() => {
     const v = f.current;
     if (!v || typeof ResizeObserver > "u") return;
@@ -13557,7 +13565,7 @@ function P2({
             animate: { opacity: 1 },
             exit: { opacity: 0 },
             transition: b,
-            children: Array.from({ length: n }, (v, w) => /* @__PURE__ */ u("div", { className: "flex items-center", style: { height: i }, children: /* @__PURE__ */ u("div", { className: "h-[8px] rounded-[3px] bg-raised", style: { width: `${ow(w, n)}%` } }) }, w))
+            children: Array.from({ length: n }, (v, w) => /* @__PURE__ */ u("div", { className: "flex items-center", style: { height: i }, children: /* @__PURE__ */ u("div", { className: "h-[8px] rounded-[3px] bg-raised", style: { width: `${o2(w, n)}%` } }) }, w))
           },
           "skeleton"
         ) : null }),
@@ -13566,8 +13574,8 @@ function P2({
     }
   );
 }
-const Sl = te.out, Nl = 0.35, lw = 2200;
-function M2({
+const Sl = te.out, Nl = 0.35, l2 = 2200;
+function Mw({
   value: e,
   max: t = 100,
   segments: n,
@@ -13581,7 +13589,7 @@ function M2({
     if (!f || a) return;
     const y = performance.now();
     let k = requestAnimationFrame(function E() {
-      const C = Nl * (1 - Math.exp(-(performance.now() - y) / lw));
+      const C = Nl * (1 - Math.exp(-(performance.now() - y) / l2));
       d((N) => Math.max(N, C)), Nl - C > 2e-3 && (k = requestAnimationFrame(E));
     });
     return () => cancelAnimationFrame(k);
@@ -13654,7 +13662,7 @@ const er = te.out, Al = { duration: 0 }, Cl = {
   fail: { surface: "bg-fail-wash border-fail/25", mark: "text-fail" },
   neutral: { surface: "bg-raised border-line", mark: "text-ink" }
 };
-function cw({
+function c2({
   state: e,
   defaultState: t = "open",
   onStateChange: n,
@@ -13680,7 +13688,7 @@ function cw({
     dismiss: m
   };
 }
-function E2({
+function Ew({
   title: e,
   description: t,
   children: n,
@@ -13694,7 +13702,7 @@ function E2({
   dismissLabel: d = "Dismiss notice",
   className: f
 }) {
-  const h = re() === !0, m = Re(), p = `${m}-body`, g = `${m}-title`, { state: b, open: v, dismissed: w, toggle: y, fold: k, dismiss: E } = cw({
+  const h = re() === !0, m = Re(), p = `${m}-body`, g = `${m}-title`, { state: b, open: v, dismissed: w, toggle: y, fold: k, dismiss: E } = c2({
     state: s,
     defaultState: a,
     onStateChange: l,
@@ -13770,8 +13778,8 @@ function E2({
     /* @__PURE__ */ u("span", { role: "status", "aria-live": "polite", className: "sr-only", children: b === "dismissed" ? "Notice dismissed." : "" })
   ] });
 }
-const uw = te.out, jr = { duration: 0 }, dw = { duration: U.coast, ease: "linear", repeat: 1 / 0 };
-function D2({ linger: e = 2e3 } = {}) {
+const u2 = te.out, jr = { duration: 0 }, d2 = { duration: U.coast, ease: "linear", repeat: 1 / 0 };
+function Dw({ linger: e = 2e3 } = {}) {
   const [t, n] = F(null), i = L(0), r = L(null), o = ee(() => {
     r.current && clearTimeout(r.current), r.current = null;
   }, []), s = ee(
@@ -13800,7 +13808,7 @@ function D2({ linger: e = 2e3 } = {}) {
   );
   return B(() => o, [o]), { activity: t, start: s, update: a, succeed: c, fail: d, dismiss: l };
 }
-function R2({
+function Rw({
   activity: e,
   onDismiss: t,
   label: n = "Activity",
@@ -13820,14 +13828,14 @@ function R2({
         initial: r ? { opacity: 0 } : { opacity: 0, y: -10, scale: 0.94 },
         animate: { opacity: 1, y: 0, scale: 1 },
         exit: r ? { opacity: 0, transition: jr } : { opacity: 0, y: -8, scale: 0.97 },
-        transition: r ? jr : { duration: U.settle, ease: uw },
+        transition: r ? jr : { duration: U.settle, ease: u2 },
         style: { transformOrigin: "50% 0%" },
         className: V(
           "pointer-events-auto flex items-center gap-2 rounded-[12px] border border-line bg-ground px-3 py-2 shadow-[var(--shadow-panel)]",
           l === "fail" ? "max-w-[440px]" : "max-w-[320px]"
         ),
         children: [
-          /* @__PURE__ */ u(fw, { tone: l, reduced: r }),
+          /* @__PURE__ */ u(f2, { tone: l, reduced: r }),
           /* @__PURE__ */ x("span", { className: "min-w-0 flex-1", children: [
             /* @__PURE__ */ u("span", { className: "block truncate text-[13px] leading-5 font-medium text-ink", children: e.title }),
             e.detail ? /* @__PURE__ */ u(
@@ -13849,7 +13857,7 @@ function R2({
     /* @__PURE__ */ u("span", { role: "status", "aria-live": "polite", className: "sr-only", children: o })
   ] });
 }
-function fw({ tone: e, reduced: t }) {
+function f2({ tone: e, reduced: t }) {
   return e === "done" ? /* @__PURE__ */ u("span", { className: "flex shrink-0 text-pass", "data-tone": "done", children: /* @__PURE__ */ u($, { name: "check" }) }) : e === "fail" ? /* @__PURE__ */ u("span", { className: "flex shrink-0 text-fail", "data-tone": "fail", children: /* @__PURE__ */ u($, { name: "warning" }) }) : /* @__PURE__ */ u(
     _.span,
     {
@@ -13857,17 +13865,17 @@ function fw({ tone: e, reduced: t }) {
       "data-tone": "working",
       style: { transformOrigin: "50% 50%" },
       animate: t ? void 0 : { rotate: 360 },
-      transition: t ? jr : dw,
+      transition: t ? jr : d2,
       children: /* @__PURE__ */ u($, { name: "loader" })
     }
   );
 }
-const hw = te.out, Pl = { duration: 0 }, pw = (e) => `${e} new ${e === 1 ? "item" : "items"}`;
-function L2({
+const h2 = te.out, Pl = { duration: 0 }, p2 = (e) => `${e} new ${e === 1 ? "item" : "items"}`;
+function Lw({
   count: e,
   onClick: t,
   anchor: n = "bottom",
-  label: i = pw,
+  label: i = p2,
   className: r
 }) {
   const o = re() === !0, [s, a] = F(0);
@@ -13898,7 +13906,7 @@ function L2({
             initial: o ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: c },
             animate: { opacity: 1, scale: 1, y: 0 },
             exit: o ? { opacity: 0, transition: Pl } : { opacity: 0, scale: 0.96, y: c * 0.5 },
-            transition: o ? Pl : { duration: U.settle, ease: hw },
+            transition: o ? Pl : { duration: U.settle, ease: h2 },
             className: "chrome btn-label pointer-events-auto inline-flex h-7 items-center gap-1.5 rounded-[3px] border border-line bg-ground pr-3 pl-2.5 text-ink-soft shadow-[var(--shadow-panel)] hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
             children: [
               /* @__PURE__ */ u("span", { "aria-hidden": "true", className: V("flex text-accent", n === "bottom" && "rotate-180"), children: /* @__PURE__ */ u($, { name: "arrow-up" }) }),
@@ -13912,14 +13920,14 @@ function L2({
   );
 }
 const Ld = te.out, Et = { duration: 0 };
-function mw({ steps: e, current: t, failed: n = !1 }) {
+function m2({ steps: e, current: t, failed: n = !1 }) {
   const i = !n && t >= e.length, r = e.map((a, l) => ({
     ...a,
     status: l < t ? "done" : l === t && n ? "failed" : l === t && !i ? "active" : "pending"
   })), o = r.find((a) => a.status === "active"), s = n ? `Failed at ${e[Math.min(t, e.length - 1)]?.label ?? "step"}` : i ? `All ${e.length} steps complete` : o ? `${o.label}, step ${t + 1} of ${e.length}` : "";
   return { rows: r, complete: i, failed: n, sentence: s };
 }
-function gw({ reduced: e }) {
+function g2({ reduced: e }) {
   return /* @__PURE__ */ u("svg", { viewBox: "0 0 256 256", width: "11", height: "11", fill: "none", "aria-hidden": !0, children: /* @__PURE__ */ u(
     _.polyline,
     {
@@ -13934,10 +13942,10 @@ function gw({ reduced: e }) {
     }
   ) });
 }
-function yw() {
+function y2() {
   return /* @__PURE__ */ u("svg", { viewBox: "0 0 256 256", width: "10", height: "10", fill: "none", "aria-hidden": !0, children: /* @__PURE__ */ u("path", { d: "M200 56 56 200 M56 56l144 144", stroke: "currentColor", strokeWidth: "26", strokeLinecap: "round" }) });
 }
-function xw({ reduced: e }) {
+function x2({ reduced: e }) {
   return /* @__PURE__ */ x(
     _.svg,
     {
@@ -13953,20 +13961,20 @@ function xw({ reduced: e }) {
     }
   );
 }
-const bw = {
+const b2 = {
   done: "text-ink-soft",
   active: "font-medium text-ink",
   failed: "font-medium text-fail",
   pending: "text-faint"
 };
-function V2({
+function Vw({
   steps: e,
   current: t,
   failed: n = !1,
   label: i = "Task progress",
   className: r
 }) {
-  const { rows: o, complete: s, sentence: a } = mw({ steps: e, current: t, failed: n }), l = re() === !0, [c, d] = F("");
+  const { rows: o, complete: s, sentence: a } = m2({ steps: e, current: t, failed: n }), l = re() === !0, [c, d] = F("");
   B(() => {
     if (!a) return;
     const h = setTimeout(() => d(a), 500);
@@ -13989,7 +13997,7 @@ function V2({
               animate: { opacity: 1 },
               exit: { opacity: 0, transition: Et },
               transition: f,
-              children: /* @__PURE__ */ u(gw, { reduced: l })
+              children: /* @__PURE__ */ u(g2, { reduced: l })
             },
             "done"
           ) : h.status === "failed" ? /* @__PURE__ */ u(
@@ -14000,7 +14008,7 @@ function V2({
               animate: { opacity: 1 },
               exit: { opacity: 0, transition: Et },
               transition: f,
-              children: /* @__PURE__ */ u(yw, {})
+              children: /* @__PURE__ */ u(y2, {})
             },
             "failed"
           ) : h.status === "active" ? /* @__PURE__ */ u(
@@ -14011,7 +14019,7 @@ function V2({
               animate: { opacity: 1 },
               exit: { opacity: 0, transition: Et },
               transition: f,
-              children: /* @__PURE__ */ u(xw, { reduced: l })
+              children: /* @__PURE__ */ u(x2, { reduced: l })
             },
             "active"
           ) : /* @__PURE__ */ u(
@@ -14025,7 +14033,7 @@ function V2({
             },
             "pending"
           ) }) }),
-          /* @__PURE__ */ u("span", { className: V("mono-id min-w-0 flex-1 truncate transition-colors", bw[h.status]), children: h.label }),
+          /* @__PURE__ */ u("span", { className: V("mono-id min-w-0 flex-1 truncate transition-colors", b2[h.status]), children: h.label }),
           h.meta ? /* @__PURE__ */ u(
             "span",
             {
@@ -14045,7 +14053,7 @@ function V2({
     /* @__PURE__ */ u("span", { className: "sr-only", "aria-live": s || n ? "polite" : "off", children: s ? "Run complete" : n ? "Run failed" : "" })
   ] });
 }
-const vw = te.out, Vd = /-?\d*\.?\d+/g, ww = "12", kw = {
+const v2 = te.out, Vd = /-?\d*\.?\d+/g, w2 = "12", k2 = {
   "check-close": [
     ["M 5 12.5 L 10 17.5 L 19.5 7", "M 12 12 L 12 12 L 12 12"],
     ["M 6.5 6.5 L 12 12 L 17.5 17.5", "M 17.5 6.5 L 12 12 L 6.5 17.5"]
@@ -14055,18 +14063,18 @@ const vw = te.out, Vd = /-?\d*\.?\d+/g, ww = "12", kw = {
     ["M 5 12 L 19 12", "M 5 12 L 19 12"]
   ]
 };
-function Tw(e) {
+function T2(e) {
   const t = e.match(Vd);
   return !t || t.length < 4 ? !1 : t.every((n, i) => n === t[i % 2]);
 }
-function Sw(e, t) {
+function S2(e, t) {
   const n = e.reduce((r, o) => Math.max(r, o.length), 0), i = e[t] ?? e[0];
   return Array.from({ length: n }, (r, o) => {
-    const s = i[o], a = e.find((c) => c[o] !== void 0)?.[o] ?? "", l = s ?? a.replace(Vd, ww);
-    return { key: o, d: l, visible: !Tw(l) };
+    const s = i[o], a = e.find((c) => c[o] !== void 0)?.[o] ?? "", l = s ?? a.replace(Vd, w2);
+    return { key: o, d: l, visible: !T2(l) };
   });
 }
-function F2({
+function Fw({
   preset: e = "check-close",
   active: t = 0,
   size: n = 12,
@@ -14074,7 +14082,7 @@ function F2({
   label: r,
   className: o
 }) {
-  const s = kw[e], a = typeof t == "boolean" ? t ? 1 : 0 : Math.min(Math.max(Math.trunc(t), 0), 1), l = le(() => Sw(s, a), [s, a]), d = re() ? { duration: 0 } : { duration: U.settle, ease: vw };
+  const s = k2[e], a = typeof t == "boolean" ? t ? 1 : 0 : Math.min(Math.max(Math.trunc(t), 0), 1), l = le(() => S2(s, a), [s, a]), d = re() ? { duration: 0 } : { duration: U.settle, ease: v2 };
   return /* @__PURE__ */ u(
     "svg",
     {
@@ -14105,7 +14113,7 @@ function F2({
   );
 }
 const Fd = te.out;
-function Nw({ value: e }) {
+function N2({ value: e }) {
   const t = re() === !0;
   return /* @__PURE__ */ u("span", { className: "relative inline-flex h-[13px] overflow-hidden leading-[13px] tabular-nums", children: /* @__PURE__ */ u(ge, { initial: !1, mode: "popLayout", children: /* @__PURE__ */ u(
     _.span,
@@ -14119,7 +14127,7 @@ function Nw({ value: e }) {
     e
   ) }) });
 }
-function I2({
+function Iw({
   questions: e,
   onAnswer: t,
   className: n
@@ -14140,7 +14148,7 @@ function I2({
   return /* @__PURE__ */ x("div", { className: V("flex flex-col gap-2.5 rounded-[6px] bg-raised p-3", n), children: [
     c > 1 ? /* @__PURE__ */ x("div", { className: "flex items-center gap-1", children: [
       /* @__PURE__ */ x("span", { "aria-hidden": "true", className: "mono-caption flex items-center gap-1 text-faint", children: [
-        /* @__PURE__ */ u(Nw, { value: d }),
+        /* @__PURE__ */ u(N2, { value: d }),
         "of ",
         c
       ] }),
@@ -14169,8 +14177,8 @@ function I2({
     ) }) }) })
   ] });
 }
-const Aw = /def\s+\w+\s*\(([\s\S]*?)\)\s*(?:->[^:]*?)?:/;
-function Cw(e) {
+const A2 = /def\s+\w+\s*\(([\s\S]*?)\)\s*(?:->[^:]*?)?:/;
+function C2(e) {
   const t = [];
   let n = 0, i = 0;
   for (let r = 0; r < e.length; r++) {
@@ -14180,9 +14188,9 @@ function Cw(e) {
   return t.push(e.slice(i)), t;
 }
 function Ml(e) {
-  const t = /* @__PURE__ */ new Map(), n = e.match(Aw);
+  const t = /* @__PURE__ */ new Map(), n = e.match(A2);
   if (!n) return t;
-  for (const i of Cw(n[1])) {
+  for (const i of C2(n[1])) {
     const r = i.indexOf("=");
     if (r < 0) continue;
     const o = i.slice(0, r).split(":")[0].trim(), s = i.slice(r + 1).trim();
@@ -14190,7 +14198,7 @@ function Ml(e) {
   }
   return t;
 }
-function Pw(e, t) {
+function P2(e, t) {
   const n = Ml(e), i = Ml(t), r = [];
   for (const [o, s] of i) {
     const a = n.get(o);
@@ -14200,7 +14208,7 @@ function Pw(e, t) {
     i.has(o) || r.push(`removed ${o}`);
   return r;
 }
-function Mw(e, t) {
+function M2(e, t) {
   const n = e ? e.split(`
 `) : [], i = t ? t.split(`
 `) : [];
@@ -14211,16 +14219,16 @@ function Mw(e, t) {
   const s = n.slice(r, n.length - o).map((l) => ({ sign: "-", text: l })), a = i.slice(r, i.length - o).map((l) => ({ sign: "+", text: l }));
   return [...s, ...a];
 }
-function Ew(e) {
+function E2(e) {
   if (!e || typeof e != "object") return null;
   const t = e, n = typeof t.part_name == "string" ? t.part_name : null;
   return n ? typeof t.old_string == "string" && typeof t.new_string == "string" ? { name: n, before: t.old_string, after: t.new_string } : typeof t.source == "string" ? { name: n, after: t.source } : null : null;
 }
 const El = 12;
-function O2({ input: e, className: t }) {
-  const [n, i] = F(null), [r, o] = F(!1), s = Os(n !== null), a = Ew(e), l = a?.before !== void 0 ? Pw(a.before, a.after) : [];
+function Ow({ input: e, className: t }) {
+  const [n, i] = F(null), [r, o] = F(!1), s = Os(n !== null), a = E2(e), l = a?.before !== void 0 ? P2(a.before, a.after) : [];
   if (!a) return null;
-  const c = l.length > 0 ? l : [`edited ${a.name}`], d = Mw(a.before ?? "", a.after), f = r ? d : d.slice(0, El);
+  const c = l.length > 0 ? l : [`edited ${a.name}`], d = M2(a.before ?? "", a.after), f = r ? d : d.slice(0, El);
   return /* @__PURE__ */ x("div", { className: V("flex flex-col gap-1.5", t), children: [
     /* @__PURE__ */ u("div", { className: "flex flex-wrap gap-1", children: c.map((h) => /* @__PURE__ */ u(
       "button",
@@ -14265,7 +14273,7 @@ function O2({ input: e, className: t }) {
   ] });
 }
 const Id = te.out;
-function B2({ active: e, label: t = "Drop the photo here" }) {
+function Bw({ active: e, label: t = "Drop the photo here" }) {
   const n = re() === !0;
   return /* @__PURE__ */ u(ge, { initial: !1, children: e ? /* @__PURE__ */ u(
     _.div,
@@ -14279,7 +14287,7 @@ function B2({ active: e, label: t = "Drop the photo here" }) {
     }
   ) : null });
 }
-function $2({
+function $w({
   lines: e,
   active: t,
   everyMs: n = 4e3,
@@ -14305,112 +14313,112 @@ function $2({
 }
 export {
   Wx as ASSISTANT_MARKDOWN_DISALLOWED_ELEMENTS,
-  r2 as AddPrinterDialog,
-  I2 as ApprovalCard,
-  Yw as AssistantMarkdown,
+  rw as AddPrinterDialog,
+  Iw as ApprovalCard,
+  Y2 as AssistantMarkdown,
   Uv as BlurUpImage,
-  Kw as BuildCard,
-  S2 as BuildFailedBanner,
+  K2 as BuildCard,
+  Sw as BuildFailedBanner,
   Ce as Button,
-  x2 as ChatPanel,
-  E2 as CollapsibleBanner,
+  xw as ChatPanel,
+  Ew as CollapsibleBanner,
   dv as ConfirmDialog,
-  $2 as CyclingPlaceholder,
+  $w as CyclingPlaceholder,
   iv as DetentMarks,
-  B2 as DropHint,
-  O2 as EditChips,
-  c2 as EmptyProject,
-  l2 as EmptyShelf,
-  n2 as ExportMenu,
-  k2 as FindingsList,
+  Bw as DropHint,
+  Ow as EditChips,
+  cw as EmptyProject,
+  lw as EmptyShelf,
+  nw as ExportMenu,
+  kw as FindingsList,
   Ad as Floating,
-  p2 as FloatingHeader,
-  f2 as HardwareList,
+  pw as FloatingHeader,
+  fw as HardwareList,
   Yv as HeaderCell,
-  m2 as HeaderDivider,
-  y2 as HeaderIcons,
-  g2 as HeaderStack,
+  mw as HeaderDivider,
+  yw as HeaderIcons,
+  gw as HeaderStack,
   cv as HoldToConfirm,
   $ as Icon,
   Ws as IconButton,
-  F2 as IconMorph,
+  Fw as IconMorph,
   Dd as IsoBox,
-  R2 as LiveActivity,
+  Rw as LiveActivity,
   tv as LoadingButton,
-  s2 as Lockup,
-  Qw as MeasurementCard,
+  sw as Lockup,
+  Q2 as MeasurementCard,
   Ys as Menu,
-  L2 as NewItemsPill,
+  Lw as NewItemsPill,
   Xs as PanelStrip,
-  b2 as ParamRail,
+  bw as ParamRail,
   hl as ParamSlider,
-  t2 as ParamsPanel,
-  o2 as PartCard,
-  i2 as PrinterMenu,
-  M2 as ProgressBar,
-  a2 as ProjectCard,
-  v2 as RailDisclosure,
+  tw as ParamsPanel,
+  ow as PartCard,
+  iw as PrinterMenu,
+  Mw as ProgressBar,
+  aw as ProjectCard,
+  vw as RailDisclosure,
   Wa as SegmentedControl,
-  T2 as SharpEdges,
-  Jw as SizeCard,
-  P2 as SkeletonSwap,
-  Xw as SpecCard,
-  u2 as Stage,
-  A2 as StageBuilding,
+  Tw as SharpEdges,
+  J2 as SizeCard,
+  Pw as SkeletonSwap,
+  X2 as SpecCard,
+  uw as Stage,
+  Aw as StageBuilding,
   Gv as StageColumn,
-  d2 as StageEmpty,
-  N2 as StageNotice,
-  V2 as TaskSteps,
+  dw as StageEmpty,
+  Nw as StageNotice,
+  Vw as TaskSteps,
   Vu as ToolStepCard,
   h1 as ToolStepGroup,
-  C2 as UpdateCard,
-  w2 as ValueFlash,
-  e2 as ViewerIsland,
+  Cw as UpdateCard,
+  ww as ValueFlash,
+  ew as ViewerIsland,
   ui as adjustable,
-  Zw as askedSizes,
+  Z2 as askedSizes,
   Pv as bedLine,
   Md as brand,
-  Mw as changedLines,
+  M2 as changedLines,
   Yx as changedSize,
   Eu as clock,
   lt as cue,
   xv as currentVariant,
   Nd as decimals,
-  Pw as diffDefaults,
+  P2 as diffDefaults,
   yv as dirtyValues,
   U as duration,
   te as ease,
   Nn as elapsedLabel,
   s1 as formatBbox,
-  qw as initials,
+  q2 as initials,
   Fl as isDark,
   Ml as keywordDefaults,
   Sd as rangeFor,
-  $w as readSoundPrefs,
+  $2 as readSoundPrefs,
   Sf as readThemeChoice,
   Du as relativeTime,
   fn as rev,
-  jw as setSoundEnabled,
-  zw as setSoundVolume,
-  _w as setThemeChoice,
+  j2 as setSoundEnabled,
+  z2 as setSoundVolume,
+  _2 as setThemeChoice,
   mv as sliderRange,
-  Ew as sourceEdit,
-  Gw as stackLabel,
-  Uw as startTheme,
+  E2 as sourceEdit,
+  G2 as stackLabel,
+  U2 as startTheme,
   _t as tidy,
-  h2 as totalHardware,
+  hw as totalHardware,
   Jb as useAsyncAction,
   Os as useAutoHeight,
   _v as useBlurUpImage,
-  cw as useCollapsibleBanner,
+  c2 as useCollapsibleBanner,
   vd as useContextMenu,
-  Ww as useCopyToClipboard,
+  W2 as useCopyToClipboard,
   lv as useHoldToConfirm,
   Il as useIsDark,
-  D2 as useLiveActivity,
-  aw as useSkeletonSwap,
+  Dw as useLiveActivity,
+  a2 as useSkeletonSwap,
   nv as useSliderDetents,
-  mw as useTaskSteps,
+  m2 as useTaskSteps,
   Rd as useValueFlash,
   Ue as words
 };

@@ -111,6 +111,8 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "leaf_spring",
         "spiral_spring",
         "centering_spring",
+        "skadis_pegs",
+        "multiconnect_slots",
         "load_mesh",
         "Mesh",
     }

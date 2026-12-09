@@ -81,13 +81,21 @@ import Slice from "./Slice"
 import FitTest from "./FitTest"
 import SnapList from "./SnapList"
 import SpringList from "./SpringList"
+import PegboardList from "./PegboardList"
 import { isFitTest } from "./fits"
-import { measureReadout, measureText, spotText } from "./spot"
+import { joinSpots, measureReadout, measureText, spotText } from "./spot"
 import { verdictOf } from "./verdict"
 
 // A drag lands many values a second; one rebuild per quarter second is the most a
 // real part can keep up with.
 const DEBOUNCE_MS = 250
+
+// The boards "Hang on a board" offers, and what the chat is asked once the face is picked.
+const BOARDS = {
+  skadis: { label: "IKEA SKÅDIS pegboard", ask: "Hang this on an IKEA SKÅDIS pegboard, with the hooks on this face." },
+  opengrid: { label: "openGrid wall", ask: "Hang this on an openGrid wall, with Multiconnect slots on this face." },
+  multiboard: { label: "Multiboard wall", ask: "Hang this on a Multiboard wall, with Multiconnect slots on this face." },
+} as const
 
 // Board 10's purge line greets the first part anyone ever builds on this machine,
 // and only that one. Reading and claiming the key in one step means two builds
@@ -335,6 +343,7 @@ export default function PartView({
   const [hardwareOpen, setHardwareOpen] = useState(false)
   const [snapsOpen, setSnapsOpen] = useState(false)
   const [springsOpen, setSpringsOpen] = useState(false)
+  const [pegboardOpen, setPegboardOpen] = useState(true)
   // Once the user has opened or closed a row themselves, the part's own answer stops
   // overruling them.
   const touched = useRef({ checks: false, slice: false })
@@ -412,6 +421,7 @@ export default function PartView({
   const hardware = build?.stats?.hardware ?? []
   const snaps = build?.stats?.snaps ?? []
   const springs = build?.stats?.springs ?? []
+  const pegboard = build?.stats?.pegboard ?? []
   const printSettings = build?.stats?.print_settings ?? []
   const savedHardware = project?.hardware ?? null
   const runId = build?.id ?? null
@@ -654,6 +664,8 @@ export default function PartView({
   const [pointing, setPointing] = useState(false)
   // Labelling is the same single click, which opens a name field on the spot.
   const [labelling, setLabelling] = useState(false)
+  // Hanging is one click too: the face that goes against the board, for the board chosen.
+  const [hanging, setHanging] = useState<keyof typeof BOARDS | null>(null)
   // Cross-section cut plane: null when off, reset when switching parts so a cut never carries over.
   const [section, setSection] = useState<Section | null>(null)
   // Point-to-point measurement mode: two clicks place a ruler on the part.
@@ -674,6 +686,7 @@ export default function PartView({
   const resetStageTools = useCallback(() => {
     setPointing(false)
     setLabelling(false)
+    setHanging(null)
     setSection(null)
     setMeasuring(false)
     setMeasurePoints(null)
@@ -683,7 +696,7 @@ export default function PartView({
   useEffect(resetStageTools, [part?.id])
   const toggleSection = () => setSection((was) => (was ? null : { axis: "z", t: 0.5 }))
   // Picking a spot shows the whole part, but the cut keeps its side for when it comes back.
-  const picking = pointing || labelling || measuring
+  const picking = pointing || labelling || measuring || hanging !== null
   const shownSection = useMemo(() => (section && picking ? { ...section, hidden: true } : section), [section, picking])
   // A measurement belongs to the geometry it was picked on, so clear it whenever a new build lands.
   useEffect(() => {
@@ -691,6 +704,7 @@ export default function PartView({
   }, [glbUrl])
   const toggleLabelling = () => {
     setPointing(false)
+    setHanging(null)
     setMeasuring(false)
     setMeasurePoints(null)
     setDraft(null)
@@ -701,13 +715,24 @@ export default function PartView({
   }
   const togglePointing = () => {
     setLabelling(false)
+    setHanging(null)
     setMeasuring(false)
     setMeasurePoints(null)
     setMoving(null)
     setPointing((v) => !v)
   }
+  const startHanging = (board: keyof typeof BOARDS) => {
+    setPointing(false)
+    setLabelling(false)
+    setMeasuring(false)
+    setMeasurePoints(null)
+    setDraft(null)
+    setMoving(null)
+    setHanging(board)
+  }
   const toggleMeasuring = () => {
     setPointing(false)
+    setHanging(null)
     setLabelling(false)
     setDraft(null)
     setMoving(null)
@@ -756,7 +781,8 @@ export default function PartView({
       toggleLabelling()
     } else if ((event.key === "p" || event.key === "P") && onPointAt) {
       togglePointing()
-    } else if (event.key === "Escape" && (labelling || pointing || measuring) && !draft) {
+    } else if (event.key === "Escape" && (labelling || pointing || measuring || hanging) && !draft) {
+      setHanging(null)
       setLabelling(false)
       setPointing(false)
       setMeasuring(false)
@@ -779,7 +805,13 @@ export default function PartView({
         return
       }
       // A label names a place on the part; the object beside it is not the part.
-      if (labelling && on === "object") return
+      if ((labelling || hanging) && on === "object") return
+      if (hanging) {
+        setHanging(null)
+        setChatHidden(false)
+        onPointAt?.(joinSpots([spotText(point, normal, on)], BOARDS[hanging].ask))
+        return
+      }
       if (labelling) {
         setLabelling(false)
         if (moving && part) {
@@ -794,7 +826,7 @@ export default function PartView({
       setChatHidden(false)
       onPointAt?.(spotText(point, normal, on))
     },
-    [measuring, labelling, moving, part, onPointAt, setChatHidden]
+    [measuring, labelling, hanging, moving, part, onPointAt, setChatHidden]
   )
   const partId = part?.id
   const anchors = useMemo<ViewerAnchor[]>(() => {
@@ -1247,7 +1279,7 @@ export default function PartView({
             measure={measurePoints}
             // With one marker shown, its index in the viewer is 0, not its index in the checks.
             onHighlight={markersHidden ? (index) => index == null && setHighlight(null) : setHighlight}
-            onPick={pointing || labelling || measuring ? onPick : null}
+            onPick={pointing || labelling || measuring || hanging ? onPick : null}
             // A piece is a part of its own, and clicking it opens that part.
             onPiece={onSelectPart && !viewing ? onSelectPart : null}
             onPieces={onPieces}
@@ -1441,6 +1473,29 @@ export default function PartView({
             </Button>
             )}
             {onPointAt && !viewing ? (
+              hanging ? (
+                <Button variant="accent" size="md" icon="pointer" title="Stop choosing a face (Esc)" onClick={() => setHanging(null)}>
+                  Click the face that goes on the board
+                </Button>
+              ) : (
+                <Menu
+                  label="Hang on a board"
+                  above
+                  trigger={() => (
+                    <span className="btn-label flex items-center gap-2">
+                      <Icon name="pegboard" />
+                      Hang on a board
+                    </span>
+                  )}
+                  triggerClassName="h-9 rounded-[3px] border border-line bg-ground pr-3 pl-2.5 text-ink-soft hover:border-panel-edge hover:text-ink"
+                  items={(Object.keys(BOARDS) as (keyof typeof BOARDS)[]).map((board) => ({
+                    label: BOARDS[board].label,
+                    onSelect: () => startHanging(board),
+                  }))}
+                />
+              )
+            ) : null}
+            {onPointAt && !viewing ? (
               <Button
                 variant={pointing ? "accent" : "outline"}
                 size="md"
@@ -1617,6 +1672,17 @@ export default function PartView({
                   onToggle={() => setSpringsOpen((v) => !v)}
                 >
                   <SpringList springs={springs} />
+                </RailDisclosure>
+              ) : null}
+
+              {pegboard.length > 0 ? (
+                <RailDisclosure
+                  label="PEGBOARD"
+                  summary={`${pegboard.reduce((n, row) => n + row.active.length, 0)} · ${[...new Set(pegboard.map((row) => row.board))].join(", ")}`}
+                  open={pegboardOpen}
+                  onToggle={() => setPegboardOpen((v) => !v)}
+                >
+                  <PegboardList boards={pegboard} />
                 </RailDisclosure>
               ) : null}
 

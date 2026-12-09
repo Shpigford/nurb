@@ -63,6 +63,7 @@ LABELS = {
     "snap_layers": "snap on layers",
     "spring_strain": "spring strain",
     "spring_layers": "spring layers",
+    "skadis_print": "pegboard hooks",
     "bearing_wall": "bearing wall",
     "vase": "vase outline",
 }
@@ -144,7 +145,7 @@ RULES = {}
 
 # Judged across several solids rather than per part, so they are not in RULES: how an
 # assembly moves, how a print-in-place set holds apart, what the material makes of a
-# living hinge, the screws and inserts `fasten` placed, the zip-tie slots, a mounted board, keyholes and strips, how an O-ring groove prints, the snaps, the springs, bearing pockets, and a vase part's outline. Each still has a label.
+# living hinge, the screws and inserts `fasten` placed, the zip-tie slots, a mounted board, keyholes and strips, how an O-ring groove prints, the snaps, the springs, how pegboard hooks print, bearing pockets, and a vase part's outline. Each still has a label.
 ACROSS = (
     "motion",
     "in_place",
@@ -160,6 +161,7 @@ ACROSS = (
     "snap_layers",
     "spring_strain",
     "spring_layers",
+    "skadis_print",
     "bearing_wall",
     "vase",
 )
@@ -292,6 +294,7 @@ def _run(shape, ctx=None, only=None, stop=None):
         found.extend(seals(placed_hardware(shape)))
     found.extend(_snaps(shape, ctx, only))
     found.extend(_springs(shape, ctx, only))
+    found.extend(pegboard_findings(shape, only))
     if getattr(shape, "_nurb_hardware", None) is not None and (not only or "bearing_wall" in only):
         from .bearings import wall_findings
         from .builder import placed_hardware
@@ -360,6 +363,16 @@ def _snaps(shape, ctx, only):
     from .snaps import findings
 
     return [f for f in findings(shape, ctx) if not only or f.rule in only]
+
+
+def pegboard_findings(shape, only=None):
+    """How the pegboard hooks print, on a solid or a mesh."""
+    from .pegboards import findings, placed
+
+    if not placed(shape):
+        return []
+
+    return [f for f in findings(shape) if not only or f.rule in only]
 
 
 def _springs(shape, ctx, only):
