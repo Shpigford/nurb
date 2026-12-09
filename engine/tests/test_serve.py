@@ -2136,9 +2136,12 @@ def test_a_font_parameter_reaches_the_page_as_a_font_choice(home):
         project_id = json.loads(post(f"{url}/api/import", {"path": str(tags)})[2])["id"]
         # Linux and Windows have no sandbox, so an imported folder waits to be approved.
         post(f"{url}/api/projects/{project_id}/approve", {})
-        (part,) = json.loads(get(f"{url}/api/projects/{project_id}")[2])["parts"]
-        post(f"{url}/api/parts/{part['id']}/params", {"values": {}})
-        (part,) = json.loads(get(f"{url}/api/projects/{project_id}")[2])["parts"]
+        def name_tag():
+            parts = json.loads(get(f"{url}/api/projects/{project_id}")[2])["parts"]
+            return next(p for p in parts if p["name"] == "name_tag")
+
+        post(f"{url}/api/parts/{name_tag()['id']}/params", {"values": {}})
+        part = name_tag()
         params = {p["name"]: p for p in part["params"]}
         assert params["font"]["kind"] == "choice" and params["font"].get("font") is True
         assert "font" not in params["style"]
