@@ -139,14 +139,32 @@ def test_bambu_pause_file_names_exact_layers():
     assert 'top_z="4"' in xml and 'top_z="5.6"' in xml and 'type="1"' in xml
 
 
-def test_a_split_part_refuses_print_settings():
+def test_a_split_part_carries_its_settings_and_pauses_onto_the_plate(tmp_path):
+    part = tmp_path / "long.py"
+    part.write_text(
+        "from nurb import *\n\n@part\ndef long():\n"
+        "    body = Pos(0, 0, 5) * Box(400, 30, 10)\n"
+        "    body -= magnet(Pos(150, 0, 0), \"6x3\", method=\"embed\")\n"
+        "    print_settings(Pos(-150, 0, 5) * Box(20, 20, 10), walls=6)\n"
+        "    print_settings(walls=4)\n"
+        "    return split_for_bed(body, pins=False)\n"
+    )
     from nurb import pieces
 
-    shape = Box(400, 20, 10)
-    shape._nurb_split = {"pins": False}
-    shape._nurb_print = Print(vase=True)
-    with pytest.raises(ValueError, match="cannot carry print_settings"):
-        pieces.apply(shape, (256.0, 256.0, 256.0))
+    shape = pieces.apply(builder.build(part)[0], (256.0, 256.0, 256.0))
+    laid = builder.print_set(shape, (256.0, 256.0, 256.0))
+    assert len(laid) == 2
+    # Each piece gets the whole-part walls, and only the piece the region touches gets it.
+    found = sorted(len(regions(p)) for p in laid)
+    assert found == [1, 2]
+    # Laid out apart, the piece holding the magnet still pauses for it.
+    assert pauses(laid) == [3.8]
+
+
+def test_a_plate_with_one_vase_part_says_vase_mode_is_off():
+    settings, notes = slicing.tuned([built("pen_cup"), Box(10, 10, 10)])
+    assert "spiral_mode" not in settings
+    assert "vase mode off, since not every part on the plate asked for it" in notes
 
 
 def test_a_region_lands_where_it_was_placed_on_a_body_that_was_moved(tmp_path):
@@ -163,3 +181,19 @@ def test_a_region_lands_where_it_was_placed_on_a_body_that_was_moved(tmp_path):
     moved = Pos(50, 0, -10) * shape
     (_, region), = regions(moved)
     assert region.bounding_box().min.X == pytest.approx(45) and region.bounding_box().min.Z == pytest.approx(0)
+
+
+def test_a_share_carries_the_part_s_slicer_settings(tmp_path):
+    import json
+
+    from nurb import db, share
+
+    conn = db.connect(tmp_path / "nurb.db")
+    project = db.create_project(conn, "cups")
+    db.create_part(conn, project, "cup", (EXAMPLES / "pen_cup.py").read_text())
+    part = dict(conn.execute("SELECT * FROM parts WHERE name = 'cup'").fetchone())
+    part["source"] = (EXAMPLES / "pen_cup.py").read_text()
+    part.setdefault("card_md", "")
+    run = {"params": "[]", "findings": "[]", "stats": json.dumps({"print_settings": ["Vase mode: one spiraling wall, no top, no infill"]})}
+    said = share.bundle(conn, part, run, {})
+    assert said["print_settings"] == ["Vase mode: one spiraling wall, no top, no infill"]

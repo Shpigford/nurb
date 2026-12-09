@@ -463,8 +463,11 @@ def _print_finish(root, plate, machine, colors, materials=None, pauses=()):
     note = _fallback_note(why, colors)
     if materials:
         note += f", {' and '.join(m.upper() for m in dict.fromkeys(materials))} on their own filaments"
-    if any(getattr(carried(s), "vase", False) for s in plate):
+    vases = [getattr(carried(s), "vase", False) for s in plate]
+    if all(vases):
         note += ", turn on spiral vase in your slicer"
+    elif any(vases):
+        note += ", vase mode off, since not every part on the plate asked for it"
     if pauses:
         note += f", {_paused(pauses)}, which only PrusaSlicer reads from this file"
     return None, note

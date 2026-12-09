@@ -102,9 +102,12 @@ def tuned(shape, ctx=None, own=None):
 
     shapes = shape if isinstance(shape, list) else [shape]
     # Vase mode is the whole plate's, so it is on only when every part asked for it.
-    if shapes and all(getattr(carried(s), "vase", False) for s in shapes):
+    vases = [getattr(carried(s), "vase", False) for s in shapes]
+    if shapes and all(vases):
         settings.update(VASE)
         notes = [*notes[:1 if own else 0], "vase mode"]
+    elif any(vases):
+        notes.append("vase mode off, since not every part on the plate asked for it")
     # A plate of parts gets a brim when any one of them needs it: the setting is the
     # plate's, and the part that peels takes the print with it.
     found = [f for s in shapes for f in checks.run(s, ctx, only=set(BRIM_RULES))]
