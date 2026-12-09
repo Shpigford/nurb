@@ -35,6 +35,13 @@ describe("HardwareList", () => {
     expect(screen.queryByText("Not in your hardware")).toBeNull()
   })
 
+  it("knows a saved zip tie by its width alone, and lists ties after the rest", () => {
+    const tie: HardwareItem = { kind: "zip_tie", size: "3.6", name: "3.6 mm zip tie", count: 3 }
+    render(<HardwareList items={[tie]} saved={[{ ...tie, count: 0 }]} />)
+    expect(screen.queryByText("Not in your hardware")).toBeNull()
+    expect(totalHardware([[tie, magnet]]).map((r) => r.kind)).toEqual(["magnet", "zip_tie"])
+  })
+
   it("leads to where the saved hardware is kept", async () => {
     const onManage = vi.fn()
     render(<HardwareList items={[screw]} saved={[]} onManage={onManage} />)

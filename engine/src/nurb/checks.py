@@ -53,6 +53,7 @@ LABELS = {
     "motion": "jams or rubs",
     "screw_fit": "screw length",
     "insert_wall": "insert wall",
+    "zip_tie_wall": "tie tears out",
 }
 
 
@@ -132,8 +133,8 @@ RULES = {}
 
 # Judged across several solids rather than per part, so they are not in RULES: how an
 # assembly moves, how a print-in-place set holds apart, what the material makes of a
-# living hinge, and the screws and inserts `fasten` placed. Each still has a label.
-ACROSS = ("motion", "in_place", "living_hinge", "screw_fit", "insert_wall")
+# living hinge, the screws and inserts `fasten` placed, and the zip-tie slots. Each still has a label.
+ACROSS = ("motion", "in_place", "living_hinge", "screw_fit", "insert_wall", "zip_tie_wall")
 
 
 def rule(name):
@@ -239,6 +240,11 @@ def _run(shape, ctx=None, only=None, stop=None):
         from .holes import insert_findings
 
         found.extend(insert_findings(shape, placed_hardware(shape)))
+    if getattr(shape, "_nurb_hardware", None) is not None and (not only or "zip_tie_wall" in only):
+        from .builder import placed_hardware
+        from .ties import tie_findings
+
+        found.extend(tie_findings(shape, placed_hardware(shape)))
     if getattr(shape, "_nurb_living_hinge", None) is not None:
         from .hinges import findings as living
 

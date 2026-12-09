@@ -39,6 +39,7 @@ from .pieces import split_for_bed  # noqa: E402
 from .polish import chamfer, polish  # noqa: E402  -- must win, see below
 from .registry import part, reject  # noqa: E402  -- must win over any build123d name
 from .text import add_text  # noqa: E402
+from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 
 # `add_text` is here because text on a part is the most common thing people print with
 # words on it, and build123d's Text quietly draws in Arial when the font it was asked
@@ -155,6 +156,9 @@ __all__ = [
     "fasten",
     "magnet",
     "rubber_feet",
+    "zip_tie_slot",
+    "zip_tie_anchor",
+    "cable_clip",
     "assembly",
     "use",
     "cut_from",
