@@ -40,6 +40,7 @@ from .orings import oring_groove  # noqa: E402
 from .measurements import fit_steps, measured  # noqa: E402
 from .mounts import french_cleat, keyhole, strip_pad, strip_recess, wall_screw_hole  # noqa: E402
 from .printsettings import print_settings  # noqa: E402
+from .qr import add_qr  # noqa: E402
 from .mesh import import_stl  # noqa: E402  -- must win, see below
 from .meshpart import Mesh, load_mesh  # noqa: E402
 from .objects import scanned  # noqa: E402
@@ -62,6 +63,10 @@ from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 # file path, and `add_artwork` places it the way `add_text` places words, so the
 # thinnest lines are judged by the same check. `Artwork` annotates a parameter that
 # names one, `logo: Artwork = "logo"`, so the person swaps it from the panel.
+# `add_qr` is here because a QR code is one of the most customized things people print, and
+# a code a phone cannot read is worse than none. It encodes in the package, places the
+# code the way `add_text` places words, so it prints in its own color, and refuses squares
+# smaller than the printer lays down, saying whether to grow the code or shorten the text.
 # `add_color` is here because a multi-color print puts a filament on a body, and a part
 # that paints a region by hand ends up with one fused solid the slicer cannot split.
 # It keeps each region as its own body, so it shows in its color and exports on its own
@@ -240,6 +245,7 @@ __all__ = [
     "add_artwork",
     "artwork",
     "Artwork",
+    "add_qr",
     "add_color",
     "FilamentColor",
     "Font",
