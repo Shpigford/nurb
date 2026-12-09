@@ -64,6 +64,7 @@ A build error takes the same path: the traceback is trimmed to the user's own pa
 | `engine/src/nurb/serve.py` | HTTP + websocket + MCP on one port |
 | `engine/src/nurb/api.py` | the vocabulary, derived from `__all__` so it cannot drift |
 | `engine/src/nurb/doctrine.md` | the design doctrine, shipped in the package, read by agents through the `read_guide` tool |
+| `engine/src/nurb/topics/` | one feature's how-to per file, read through `read_guide(topic=...)`; a new feature's guidance goes here, not in `doctrine.md` |
 | `engine/src/nurb/printers.toml` | shipped printer profiles |
 
 The public API is `engine/src/nurb/__init__.py`: everything exported there is a promise, everything else is internal and free to change.

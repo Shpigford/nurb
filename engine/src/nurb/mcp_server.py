@@ -402,8 +402,8 @@ def set_label(conn, args, base_url):
 
 OBJECTS_NOTE = (
     "Scans of the real things these parts are made for, in mm, sitting on the bed. Read one in a "
-    'part with `scanned("name")` and show it with show_with; read_guide covers outline, envelope '
-    "and fit. When the person taps the object, measure_object says what that spot is. One marked "
+    'part with `scanned("name")` and show it with show_with; read_guide(topic="scanned-objects") '
+    "covers outline, envelope and fit. When the person taps the object, measure_object says what that spot is. One marked "
     "exact came as a STEP model, and its holes and faces measure exactly."
 )
 
@@ -2017,12 +2017,22 @@ def read_render_resource(conn, uri):
 
 
 def read_guide(conn, args, base_url):
-    """The guide goes back as raw markdown: it is prose to read, not a payload to parse."""
+    """The guide goes back as raw markdown: it is prose to read, not a payload to parse.
+    No topic is the core every part needs; a topic is one feature's how-to."""
     from . import guide
 
-    return types.CallToolResult(
-        content=[types.TextContent(type="text", text=guide.text())], is_error=False
-    )
+    topic = args.get("topic")
+    if topic is None:
+        text = guide.text()
+    else:
+        known = guide.topics()
+        if topic not in known:
+            return _error(
+                f"There is no topic {topic!r}. The topics are: {', '.join(known)}. "
+                "Call read_guide with no topic for the core rules and the index."
+            )
+        text = guide.topic_text(topic)
+    return types.CallToolResult(content=[types.TextContent(type="text", text=text)], is_error=False)
 
 
 def _spec_input(args):
@@ -2360,7 +2370,10 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
 # What the agent reads once, at connect, before it has called anything.
 INSTRUCTIONS = (
     "Call read_guide before writing any part: it carries the design rules and the "
-    "vocabulary a part file gets, and a part written without it will be wrong. Every "
+    "vocabulary a part file gets, and a part written without it will be wrong. It ends "
+    "with an index of topics, one per feature (magnets, hinges, text, gears and more): "
+    "before a part uses a feature or a helper that has a topic, call read_guide with "
+    "that topic, because its rules are not in the core. Every "
     "build result carries one composite picture of the part, so look at the picture "
     "before you report. The user is watching the workbench at {base_url}, so after a "
     "build name the part and say what changed rather than describing the geometry."

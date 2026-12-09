@@ -83,12 +83,17 @@
  {
   "name": "read_guide",
   "title": "Read the guide",
-  "description": "Read nurb's design doctrine, the part-file vocabulary and a build123d sheet. Call this once before writing any part source.",
+  "description": "Read nurb's design doctrine, the part-file vocabulary and a build123d sheet. Call this once with no topic before writing any part source; it ends with an index of topics. Then call it with a topic before a part uses that feature or any helper the vocabulary marks with it.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
    "required": [],
-   "properties": {}
+   "properties": {
+    "topic": {
+     "type": "string",
+     "description": "One feature's how-to, by its name in the index, for example \"magnets\" or \"hinges\". Leave it out for the core rules and the index."
+    }
+   }
   },
   "annotations": {
    "readOnlyHint": true,

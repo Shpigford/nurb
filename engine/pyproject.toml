@@ -49,6 +49,7 @@ constraint-dependencies = [
 module-name = "nurb"
 source-include = [
     "src/nurb/doctrine.md",
+    "src/nurb/topics/*.md",
     "src/nurb/brand/*",
     "src/nurb/fonts/*",
     "src/nurb/printers.toml",

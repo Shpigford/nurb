@@ -434,7 +434,7 @@ def describe(path, kept=None):
             f"Kept with this project as {kept}. To change it as it is (cut away, join to "
             f"another mesh or solid, move, scale), a part starts from {opened}"
             + (", naming one object by its number or name" if len(objects) > 1 else "")
-            + ", which keeps it as a mesh at any size; read_guide has the rules. To get a "
+            + ", which keeps it as a mesh at any size; read_guide(topic=\"meshes\") has the rules. To get a "
             "part whose own sizes are parameters, model it from these measurements instead."
         )
     else:

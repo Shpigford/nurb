@@ -90,13 +90,24 @@ SAID = {
 }
 
 
+def _row(nurb, name):
+    return SAID.get(name) or (_signature(getattr(nurb, name)), _summary(getattr(nurb, name)))
+
+
+def topic_rows(names):
+    """The signature rows for the names a topic documents, read with the topic itself."""
+    import nurb
+
+    return _section("  Its vocabulary:", [_row(nurb, n) for n in names])
+
+
 def entries():
     """(signature, summary) rows for each of the three groups a part file should know."""
     import build123d
 
     import nurb
 
-    own = [SAID.get(n) or (_signature(getattr(nurb, n)), _summary(getattr(nurb, n))) for n in own_names()]
+    own = [_row(nurb, n) for n in own_names()]
     shadowed = [
         (_signature(o), _summary(o)) for o in (getattr(nurb, n) for n in shadowed_names())
     ]
@@ -118,10 +129,19 @@ def _section(title, rows):
 
 
 def report():
+    """The vocabulary. A name a topic documents shows as a pointer to that topic, whose
+    read carries the signature, so the helper cannot be called without its rules."""
+    from . import guide
+
+    claimed = guide.claimed()
     own, shadowed, borrowed = entries()
     lines = ["  from nurb import *  gives a part file all of build123d, plus:", ""]
-    for sig, summary in own:
-        lines.append(f"  {sig}")
+    for name, (sig, summary) in zip(own_names(), own):
+        if name in claimed:
+            first = " or ".join(f'read_guide(topic="{slug}")' for slug in claimed[name])
+            lines.append(f"  {name}  ->  {first} first")
+        else:
+            lines.append(f"  {sig}")
         if summary:
             lines.append(f"    {summary}")
     if shadowed:
