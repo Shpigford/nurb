@@ -117,7 +117,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
       : kind === "bearing"
       ? `${number.trim().toUpperCase().replace(/-?(2RS|ZZ|RS)$/, "") || "?"} bearing`
       : kind === "pin"
-      ? `${dia || "?"} × ${length || "?"} mm steel pin`
+      ? `${dia || "?"} × ${length || "?"} mm dowel pin`
       : kind === "nut"
       ? `${size} hex nut`
       : kind === "screw"
@@ -150,7 +150,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
         ))}
         {items && items.length === 0 ? (
           <p className="text-[13.5px] leading-[18px] text-muted">
-            Nothing saved yet. Add the inserts, magnets, bumpers, zip ties and bearings you own and parts can be designed around them.
+            Nothing saved yet.
           </p>
         ) : null}
       </div>
@@ -271,7 +271,10 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
             <button
               type="button"
               className="chrome mono-label h-8 px-2 text-muted transition-colors hover:text-ink"
-              onClick={() => setAdding(false)}
+              onClick={() => {
+                setAdding(false);
+                setError(null);
+              }}
             >
               Cancel
             </button>
