@@ -3,7 +3,7 @@ import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-li
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import ParamsPanel, { meshNames } from "./ParamsPanel"
-import type { Param, Params, ShippedFont } from "../types"
+import type { Param, Params, FontChoice } from "../types"
 
 const params: Param[] = [
   { name: "width", kind: "float", default: 40.0, description: "outside width" },
@@ -456,7 +456,7 @@ describe("the font picker", () => {
   afterEach(cleanup)
 
   it("draws a font choice in each font with the part's own words, and keeps a plain list for anything else", async () => {
-    const fonts: ShippedFont[] = [
+    const fonts: FontChoice[] = [
       { name: "Standard", kind: "sans", url: "/fonts/a.ttf" },
       { name: "Heavy", kind: "block", url: "/fonts/b.ttf" },
       { name: "Stencil", kind: "stencil", url: "/fonts/c.ttf" },
@@ -489,7 +489,7 @@ describe("the font picker", () => {
   })
 
   it("narrows a long font list by kind, and draws a font's name when the part has no words", async () => {
-    const fonts: ShippedFont[] = Array.from({ length: 10 }, (_, i) => ({
+    const fonts: FontChoice[] = Array.from({ length: 10 }, (_, i) => ({
       name: `Face ${i}`,
       kind: i < 4 ? "script" : "sans",
       url: `/fonts/${i}.ttf`,
@@ -501,5 +501,42 @@ describe("the font picker", () => {
     expect(screen.getAllByRole("option")).toHaveLength(10)
     await userEvent.click(screen.getByRole("button", { name: "Script" }))
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Face 0Face 0", "Face 1Face 1", "Face 2Face 2", "Face 3Face 3"])
+  })
+
+  it("offers the fonts installed on this computer after the shipped ones, finds one by name, and refuses one that cannot print", async () => {
+    const shipped: FontChoice[] = Array.from({ length: 8 }, (_, i) => ({ name: `Face ${i}`, kind: "sans", url: `/fonts/${i}.ttf` }))
+    const fonts: FontChoice[] = [
+      ...shipped,
+      { name: "Futura", kind: "installed", weight: 700 },
+      { name: "Broken Sans", kind: "installed", weight: 700, error: "its letters don't make a solid that can print" },
+    ]
+    const names = shipped.map((f) => f.name)
+    const onChange = vi.fn()
+    const only: Param[] = [{ name: "font", kind: "choice", default: names[0], options: names, font: true }]
+    render(<ParamsPanel params={only} values={{}} onChange={onChange} onApply={vi.fn()} fonts={fonts} />)
+    await userEvent.click(screen.getByRole("button", { name: "font" }))
+    expect(screen.getAllByRole("option")).toHaveLength(10)
+    expect(screen.getByText("Installed on this computer")).toBeInTheDocument()
+    const futura = screen.getAllByRole("option").find((o) => o.textContent === "FuturaFutura")!
+    expect(futura.querySelector("span span")).toHaveStyle({ fontFamily: '"Futura"', fontWeight: "700" })
+
+    await userEvent.type(screen.getByRole("searchbox", { name: "Find a font" }), "sans")
+    const broken = screen.getByRole("option")
+    expect(broken).toHaveAttribute("aria-disabled", "true")
+    expect(broken).toHaveTextContent("Broken Sans · can't be used: its letters don't make a solid that can print")
+    await userEvent.click(broken)
+    expect(onChange).not.toHaveBeenCalled()
+
+    await userEvent.clear(screen.getByRole("searchbox", { name: "Find a font" }))
+    await userEvent.type(screen.getByRole("searchbox", { name: "Find a font" }), "fut")
+    await userEvent.click(screen.getByRole("option"))
+    expect(onChange).toHaveBeenCalledWith({ font: "Futura" })
+  })
+
+  it("says when the part's font is not installed on this computer", () => {
+    const fonts: FontChoice[] = [{ name: "Standard", kind: "sans", url: "/fonts/a.ttf" }]
+    const only: Param[] = [{ name: "font", kind: "choice", default: "Futura", options: ["Standard"], font: true }]
+    render(<ParamsPanel params={only} values={{}} onChange={vi.fn()} onApply={vi.fn()} fonts={fonts} />)
+    expect(screen.getByRole("button", { name: "font" })).toHaveTextContent("Not installed: Futura")
   })
 })

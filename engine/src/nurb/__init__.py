@@ -56,7 +56,8 @@ from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 # `add_text` is here because text on a part is the most common thing people print with
 # words on it, and build123d's Text quietly draws in Arial when the font it was asked
 # for is missing, which builds different geometry on a different machine. This one
-# only draws with the fonts nurb ships, fits the text to the face, and keeps raised
+# draws from a font file it knows, shipped or installed, says so when an installed font
+# is missing, fits the text to the face, and keeps raised
 # and flush letters as their own body so they show and export in a second color.
 # `add_artwork` and `artwork` are here because "put my logo on this" and "make a
 # cookie cutter from this drawing" start from a picture the person already has. They

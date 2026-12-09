@@ -2662,15 +2662,25 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return JSONResponse(_workshop())
 
     async def fonts_read(request):
-        """Every font add_text draws with, by kind, for a picker that previews them."""
+        """Every font add_text draws with, by kind, for a picker that previews them: the
+        shipped ones, then the ones installed on this computer. An installed font a build
+        found it cannot draw carries the reason, so the picker can grey it out."""
         from urllib.parse import quote
 
+        from . import installed_fonts
         from .text import FONTS
+
+        def mine():
+            judged = installed_fonts.known(db.home())
+            return [
+                {"name": name, "kind": "installed", "weight": font.weight, **({"error": judged[name]["error"]} if "error" in judged.get(name, {}) else {})}
+                for name, font in installed_fonts.installed().items()
+            ]
 
         return JSONResponse({"fonts": [
             {"name": name, "kind": face.kind, "stroke": face.stroke, "url": f"/api/fonts/{quote(name)}/file"}
             for name, face in FONTS.items()
-        ]})
+        ] + await anyio.to_thread.run_sync(mine)})
 
     async def font_file(request):
         """A font's file, so the page can draw a name in it before anything is built."""

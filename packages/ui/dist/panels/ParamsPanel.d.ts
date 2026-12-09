@@ -1,4 +1,4 @@
-import { BuildStats, Param, Params, ShippedFont, Variant } from '../types';
+import { BuildStats, Param, Params, FontChoice, Variant } from '../types';
 import { Measurement } from './paramsState';
 export interface ParamsPanelProps {
     params: Param[];
@@ -32,7 +32,7 @@ export interface ParamsPanelProps {
     onSaveVariant?: (name: string) => Promise<void>;
     onDeleteVariant?: (name: string) => void;
     /** The fonts a part can name, from GET /api/fonts. A font choice draws each one in its face. */
-    fonts?: ShippedFont[];
+    fonts?: FontChoice[];
 }
 export interface ArtworkSource {
     /** Each kept drawing by name, with the URL of its outlines as a part gets them. */

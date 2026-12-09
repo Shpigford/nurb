@@ -517,7 +517,7 @@ def text(shape, ctx):
     the finding says which, and names the font, since a script's hairlines need far
     larger letters than a block face's.
     """
-    from .text import FONTS, lettering
+    from .text import lettering
 
     lettered = lettering(shape)
     if lettered is None:
@@ -540,12 +540,22 @@ def text(shape, ctx):
         )
     # A font's stroke is its narrowest, a crossbar or a script's hairline, which holds at
     # TEXT_LINES nozzle widths where a wall needs WALL_LINES. Artwork keeps the wall's.
-    floor = ctx.min_wall * TEXT_LINES / WALL_LINES if lettered.font in FONTS else ctx.min_wall
+    if lettered.missing:
+        found.append(
+            Finding(
+                "text",
+                WARN,
+                f"{lettered.missing!r} is not a font nurb ships or one installed on this computer, so the letters are drawn in Standard",
+                plain=f"{lettered.missing} isn't installed on this computer, so the letters are drawn in Standard. "
+                "Install it to see them as they were designed, or pick another font",
+            )
+        )
+    floor = ctx.min_wall * TEXT_LINES / WALL_LINES if lettered.typed else ctx.min_wall
     if lettered.stroke >= floor:
         return found
 
     need = floor * lettered.smallest / lettered.stroke
-    if lettered.font in FONTS:
+    if lettered.typed:
         plain = (
             f"the {lettered.font} letters are too small to print cleanly. Make them at least {need:.1f}mm, "
             "shorten the text so it has room to grow, or pick a font with thicker strokes"

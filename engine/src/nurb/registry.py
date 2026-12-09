@@ -69,7 +69,8 @@ def parameter_controls(fn, params):
     outside its own options would show a picker with nothing selected, so that one
     stays an ordinary parameter rather than a choice that lies. A hex string needs
     the color annotation, since the same string can also be the words on a label. A
-    `Font` parameter is a choice over every font nurb ships, so a part never lists them,
+    `Font` parameter is a choice over every font nurb ships, so a part never lists them;
+    its default may also name a font installed on this computer, which the picker adds,
     and an `Artwork` parameter names a logo or drawing kept with the project.
     """
     from .drawings import ARTWORK_TAG
@@ -93,7 +94,7 @@ def parameter_controls(fn, params):
         if COLOR_TAG in tags and isinstance(default, str) and HEX.fullmatch(default):
             colors.add(name)
             continue
-        if FONT_TAG in tags and default in FONTS:
+        if FONT_TAG in tags and isinstance(default, str):
             choices[name] = list(FONTS)
             fonts.add(name)
             continue

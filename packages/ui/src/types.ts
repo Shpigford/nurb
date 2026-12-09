@@ -42,13 +42,17 @@ export interface Param {
   main?: boolean
 }
 
-/** A font a part can name, as the serve lists it at /api/fonts. */
-export interface ShippedFont {
+/** A font a part can name, as the serve lists it at /api/fonts: one nurb ships, or one installed on this computer. */
+export interface FontChoice {
   name: string
-  /** What kind of lettering it is, which the picker groups by: sans, block, script... */
+  /** What kind of lettering it is, which the picker groups by: sans, block, script..., or "installed". */
   kind: string
-  /** Where the font file is, reachable from the page. */
-  url: string
+  /** Where a shipped font's file is, reachable from the page. An installed font has none: the page draws it by name. */
+  url?: string
+  /** The weight an installed font draws in, so its preview matches the part. */
+  weight?: number
+  /** Why an installed font cannot be used, once a build has found that it does not draw. */
+  error?: string
 }
 
 /** Current slider values keyed by parameter name. */
