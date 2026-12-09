@@ -41,6 +41,8 @@ import {
 import ApproveBuild, { APPROVAL_CAPTION } from "./ApproveBuild"
 import DesignWait from "./DesignWait"
 import {
+  addArtwork,
+  artworkPicture,
   absolute,
   applyParams,
   buildWithParams,
@@ -969,6 +971,17 @@ export default function PartView({
     [part?.params, locked]
   )
 
+  const artwork = useMemo(
+    () =>
+      project
+        ? {
+            kept: (project.artwork ?? []).map((art) => ({ name: art.name, picture: artworkPicture(project.id, art) })),
+            onAdd: (file: File) => addArtwork(project.id, file),
+          }
+        : undefined,
+    [project?.id, project?.artwork]
+  )
+
   const counts = useMemo(() => {
     const fail = findings.filter((f) => f.severity === "fail").length
     return { fail, warn: findings.length - fail }
@@ -1451,6 +1464,9 @@ export default function PartView({
                 error={failedBuild && build?.error ? lastLine(build.error) : null}
               />
               <ParamsPanel
+                // One panel per part: an answer that lands late (an artwork still
+                // tracing) must not set a value on the part someone switched to.
+                key={part.id}
                 params={draggable}
                 values={values}
                 onChange={onParamsChange}
@@ -1460,6 +1476,7 @@ export default function PartView({
                 stats={stats}
                 measurements={project?.measurements}
                 nozzle={project?.printer ? Number(project.printer.nozzle) : undefined}
+                artwork={artwork}
                 // While the banner is open it carries the reason; this is for a rebuild that never answered.
                 error={failedBuild ? null : buildError}
                 note={note}

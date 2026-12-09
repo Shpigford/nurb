@@ -44,6 +44,7 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "Annotated",
         "Group",
         "Main",
+        "Artwork",
         "concave_edges",
         "measured",
         "fit_steps",
@@ -149,7 +150,7 @@ def test_every_entry_carries_a_signature_and_a_sentence():
     own, shadowed, borrowed = api.entries()
     assert own and shadowed and borrowed
     for sig, summary in own + shadowed + borrowed:
-        assert "(" in sig or sig.startswith("Literal[") or sig in ("FilamentColor", "Font", "Main"), sig
+        assert "(" in sig or sig.startswith("Literal[") or sig in ("FilamentColor", "Font", "Main", "Artwork"), sig
         assert summary, sig
 
 

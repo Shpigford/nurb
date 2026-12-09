@@ -213,3 +213,44 @@ def test_text_and_artwork_together_name_the_one_that_is_too_thin(tmp_path):
     exec(compile(source.read_text(), str(source), "exec"), namespace)
     warned = [f for f in checks.run(namespace["badge"]()) if f.rule == "text"]
     assert warned and warned[0].message.startswith("Standard at 2.0mm")
+
+
+BADGE = (
+    "from nurb import *\n\n@part\ndef badge(logo: Artwork = \"ring\", size=30.0):\n"
+    "    return add_artwork(Box(60, 40, 3), logo, size=size)\n"
+)
+
+
+def test_an_artwork_parameter_is_a_picker_and_swapping_it_builds_the_other_drawing(conn):
+    project_id = db.create_project(conn, "badge")
+    drawings.store(conn, project_id, ring_png(), "ring.png")
+    drawings.store(conn, project_id, LOGO_SVG, "mark.svg")
+    part_id = db.create_part(conn, project_id, "badge", BADGE)
+    _, first = engine_run.run_build(conn, part_id)
+    assert first["error"] is None, first["error"]
+    row = next(p for p in first["params"] if p["name"] == "logo")
+    assert row["kind"] == "artwork" and row["value"] == "ring"
+    _, swapped = engine_run.run_build(conn, part_id, overrides={"logo": "mark"})
+    assert swapped["error"] is None, swapped["error"]
+    assert swapped["glb_bytes"] != first["glb_bytes"]
+    _, missing = engine_run.run_build(conn, part_id, overrides={"logo": "nope"})
+    assert "no artwork called 'nope'" in missing["error"] and "mark, ring" in missing["error"]
+
+
+def test_a_panel_value_must_be_an_artwork_name():
+    from nurb import edit
+
+    rows = [{"name": "logo", "kind": "artwork"}]
+    assert edit.typed_values(rows, {"logo": "mark"}, "badge") == {"logo": "mark"}
+    with pytest.raises(ValueError, match="logo or drawing"):
+        edit.typed_values(rows, {"logo": "../secrets"}, "badge")
+
+
+def test_replacing_artwork_rebuilds_a_part_that_names_it_as_a_parameter_default(conn, monkeypatch):
+    project_id = db.create_project(conn, "badge")
+    drawings.store(conn, project_id, ring_png(), "ring.png")
+    db.create_part(conn, project_id, "badge", BADGE)
+    queued = []
+    monkeypatch.setattr(engine_run, "want_rebuild", lambda ids, project: queued.extend(ids))
+    drawings.store(conn, project_id, LOGO_SVG, "ring.svg")
+    assert len(queued) == 1

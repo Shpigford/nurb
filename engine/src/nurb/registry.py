@@ -17,6 +17,7 @@ class PartDef:
     docs: dict
     choices: dict = field(default_factory=dict)
     colors: set = field(default_factory=set)
+    artworks: set = field(default_factory=set)
     fonts: set = field(default_factory=set)
     groups: dict = field(default_factory=dict)
     main: set = field(default_factory=set)
@@ -61,15 +62,17 @@ def declared(fn):
 
 
 def parameter_controls(fn, params):
-    """Choice options, color controls and font pickers declared by the signature.
+    """Choice options, color controls, font pickers and artwork pickers declared by the signature.
 
     The annotation sits on the same keyword default, so a font or a style picker is
     still one declaration: `style: Literal["raised", "flush"] = "raised"`. A default
     outside its own options would show a picker with nothing selected, so that one
     stays an ordinary parameter rather than a choice that lies. A hex string needs
     the color annotation, since the same string can also be the words on a label. A
-    `Font` parameter is a choice over every font nurb ships, so a part never lists them.
+    `Font` parameter is a choice over every font nurb ships, so a part never lists them,
+    and an `Artwork` parameter names a logo or drawing kept with the project.
     """
+    from .drawings import ARTWORK_TAG
     from .text import FONT_TAG, FONTS
 
     try:
@@ -79,6 +82,7 @@ def parameter_controls(fn, params):
     choices = {}
     colors = set()
     fonts = set()
+    artworks = set()
     for name, default in params.items():
         hint = hints.get(name)
         tags = ()
@@ -93,11 +97,14 @@ def parameter_controls(fn, params):
             choices[name] = list(FONTS)
             fonts.add(name)
             continue
+        if ARTWORK_TAG in tags and isinstance(default, str):
+            artworks.add(name)
+            continue
         if typing.get_origin(hint) is typing.Literal:
             options = list(typing.get_args(hint))
             if options and all(isinstance(o, str) for o in options) and default in options:
                 choices[name] = options
-    return choices, colors, fonts
+    return choices, colors, fonts, artworks
 
 
 def parameter_layout(fn, params):
@@ -181,7 +188,7 @@ def part(fn):
     live rebuild stays fast.
     """
     params, accepts_draft = declared(fn)
-    choices, colors, fonts = parameter_controls(fn, params)
+    choices, colors, fonts, artworks = parameter_controls(fn, params)
     groups, main = parameter_layout(fn, params)
     fn._nurb = PartDef(
         fn=fn,
@@ -194,5 +201,6 @@ def part(fn):
         fonts=fonts,
         groups=groups,
         main=main,
+        artworks=artworks,
     )
     return fn

@@ -79,7 +79,7 @@ def bundle(conn, part, run, values):
             "value": values.get(p.get("name"), p.get("default")),
         }
         for p in json.loads(run["params"])
-        if p.get("kind") in ("int", "float", "bool", "choice", "str", "color")
+        if p.get("kind") in ("int", "float", "bool", "choice", "str", "color", "artwork")
     ]
     findings = json.loads(run["findings"])
     stats = json.loads(run["stats"])
@@ -110,7 +110,9 @@ def bundle(conn, part, run, values):
     # the person's own, and a link is public. Modules always travel, so their files do too.
     named = "\n".join(t or "" for t in texts)
     scans = set(re.findall(r"""scanned\(\s*["']([a-z][a-z0-9_]*)["']""", named))
-    drawings = set(re.findall(r"""artwork\([^"']*?["']([a-z][a-z0-9_]*)["']""", named))
+    from .drawings import names_read
+
+    drawings = names_read(named)
     files = [
         row for row in files
         if row["path"].endswith(".py")

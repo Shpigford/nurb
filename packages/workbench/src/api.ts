@@ -185,6 +185,8 @@ export interface Project {
   /** How many of each plate row go on the print plate, by row key, and whether it is split. */
   plate?: { parts: Record<string, { count?: number; on?: boolean }>; split: boolean }
   parts: Part[]
+  /** Logos and drawings kept with the project; the version changes when the file does. */
+  artwork?: { name: string; version: string }[]
   /** The family's shared files (system.py and the like) and the parts that import each. */
   shared?: { name: string; used_by: string[] }[]
   messages: Message[]
@@ -509,6 +511,20 @@ export function fetchFonts(): Promise<ShippedFont[]> {
   )
   // Made reachable on each ask, since a restarted engine can come back on another port.
   return shipped.then((fonts) => fonts.map((font) => ({ ...font, url: absolute(font.url) })))
+}
+
+/** The outlines a part gets from a kept logo or drawing, as a picture. */
+export function artworkPicture(projectId: string, art: { name: string; version: string }): string {
+  return base + projectUrl(projectId, `artwork/${encodeURIComponent(art.name)}.png?v=${art.version}`)
+}
+
+/** Keep a logo or drawing with the project; answers the name a part reads it by. */
+export async function addArtwork(projectId: string, file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  let binary = ""
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  const kept = await post<{ name: string }>(projectUrl(projectId, "artwork"), { filename: file.name, data: btoa(binary) })
+  return kept.name
 }
 
 export function fetchPrinters(printer?: string | null): Promise<Workshop> {

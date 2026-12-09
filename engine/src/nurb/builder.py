@@ -139,6 +139,8 @@ def describe(defn, values):
                 row["font"] = True
         elif name in defn.colors:
             row["kind"] = "color"
+        elif name in defn.artworks:
+            row["kind"] = "artwork"
         if name in defn.groups:
             row["group"] = defn.groups[name]
         if name in defn.main:

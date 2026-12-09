@@ -7,6 +7,7 @@ Every route rejects non-loopback Host headers so DNS rebinding cannot expose loc
 
 import asyncio
 import base64
+import hashlib
 import contextlib
 import datetime
 import json
@@ -941,7 +942,8 @@ def _project(conn, project_id, part=None):
         return None
     rows = db.parts_of(conn, project_id)
     grouping = _grouping(conn, project_id, rows)
-    reads = mcp_server._measurement_uses(rows, db.project_files_of(conn, project_id))
+    files = db.project_files_of(conn, project_id)
+    reads = mcp_server._measurement_uses(rows, files)
     measurements = db.measurements_of(conn, project_id)
     parts = [
         {
@@ -1007,6 +1009,13 @@ def _project(conn, project_id, part=None):
             }
             for entry in rows
             if entry["kind"] == "module"
+        ],
+        # Logos and drawings kept with the project, for an artwork parameter's picker. The
+        # version is the file's, so a replaced logo's picture is never a cached old one.
+        "artwork": [
+            {"name": f["path"][len("artwork/") :].rsplit(".", 1)[0], "version": hashlib.sha1(f["content"]).hexdigest()[:12]}
+            for f in files
+            if f["path"].startswith("artwork/") and f["path"].rsplit(".", 1)[-1] in ("svg", "png")
         ],
         "messages": [_message(conn, message) for message in messages],
     }
@@ -1479,7 +1488,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return await acted(work)
 
     async def project_artwork(request):
-        """Keep a logo or drawing with the project as artwork, from a path on this computer.
+        """Keep a logo or drawing with the project as artwork, from a path on this computer
+        or, from a page, a file name and its bytes.
 
         Answers with the words for the agent and a picture of the outlines it became,
         so the agent sees what a part will get. Traced off the database lock.
@@ -1489,28 +1499,65 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         project_id = request.path_params["project_id"]
         path = word(sent, "path", "path must be the artwork file to keep")
-        if not path:
-            raise _Refused(400, "path must be the artwork file to keep")
-        file = pathlib.Path(path).expanduser()
+        filename = word(sent, "filename", "filename must be the file's name")
+        if path:
+            file = pathlib.Path(path).expanduser()
+            filename = file.name
+        else:
+            # A page has no paths: the panel sends the file it was handed, and it becomes
+            # a new tile rather than replacing a drawing of the same name.
+            if not filename or pathlib.PurePosixPath(filename).name != filename:
+                raise _Refused(400, "send path, or filename and data")
+            try:
+                data = base64.b64decode(word(sent, "data", "data must be base64"), validate=True)
+            except ValueError:
+                raise _Refused(400, "data must be base64") from None
+            if not data:
+                raise _Refused(400, f"{filename} is empty")
         try:
-            data = await anyio.to_thread.run_sync(file.read_bytes)
-            name, kind, data, drawing = await anyio.to_thread.run_sync(lambda: drawings.read(data, file.name))
+            if path:
+                data = await anyio.to_thread.run_sync(file.read_bytes)
+            name, kind, data, drawing = await anyio.to_thread.run_sync(lambda: drawings.read(data, filename))
             picture = await anyio.to_thread.run_sync(drawings.picture, drawing)
         except OSError:
-            raise _Refused(400, f"cannot read {file.name}") from None
+            raise _Refused(400, f"cannot read {filename}") from None
         except (ValueError, drawings.ArtworkError) as exc:
             raise _Refused(400, str(exc)) from None
 
         def work(conn):
             if db.get_project(conn, project_id) is None:
                 raise _Refused(404, "no project")
-            drawings.keep(conn, project_id, name, kind, data)
-            found = drawings.summary(name, drawing)
+            kept = name if path else drawings.free_name(conn, project_id, name, data)
+            drawings.keep(conn, project_id, kept, kind, data)
+            found = drawings.summary(kept, drawing)
             return JSONResponse(
                 {**found, "told": drawings.told(found), "png": base64.b64encode(picture).decode()}, status_code=201
             )
 
         return await acted(work)
+
+    async def artwork_picture(request):
+        """A kept logo or drawing as the outlines a part gets, for the panel's picker.
+        The page names the file's version, so the picture can be cached for good."""
+        from . import drawings
+
+        project_id, name = request.path_params["project_id"], request.path_params["name"]
+
+        def read(conn):
+            return conn.execute(
+                "SELECT path, content FROM project_files WHERE project_id = ? AND path IN (?, ?)",
+                (project_id, f"artwork/{name}.svg", f"artwork/{name}.png"),
+            ).fetchone()
+
+        row = await query(read)
+        if row is None:
+            return PlainTextResponse("no artwork", status_code=404)
+        kind = row["path"].rsplit(".", 1)[-1]
+        try:
+            png = await anyio.to_thread.run_sync(lambda: drawings.picture(drawings._cached(row["content"], kind), edge=240))
+        except Exception:  # a file that came in with a folder and never opened
+            return PlainTextResponse("no artwork", status_code=404)
+        return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
 
     async def mesh_describe(request):
         """A mesh file attached to a chat, as its size in words and a four-view picture.
@@ -2944,6 +2991,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/mesh", endpoint=answering(mesh_describe), methods=["POST"]),
         Route("/api/projects/{project_id}/objects", endpoint=answering(project_object), methods=["POST"]),
         Route("/api/projects/{project_id}/artwork", endpoint=answering(project_artwork), methods=["POST"]),
+        Route("/api/projects/{project_id}/artwork/{name}.png", endpoint=artwork_picture, methods=["GET"]),
         Route("/api/projects/{project_id}/printer", endpoint=answering(project_printer), methods=["POST"]),
         Route("/api/projects/{project_id}/plate", endpoint=answering(project_plate)),
         Route("/api/projects/{project_id}/plate", endpoint=answering(project_plate_set), methods=["POST"]),

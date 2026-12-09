@@ -22,7 +22,7 @@ export interface SharpEdge {
   line: number[]
 }
 
-export type ParamKind = "float" | "int" | "bool" | "str" | "choice" | "color"
+export type ParamKind = "float" | "int" | "bool" | "str" | "choice" | "color" | "artwork"
 
 export interface Param {
   name: string

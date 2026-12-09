@@ -12,6 +12,7 @@ Variants are written into the card, not the source; see variants.py.
 import ast
 import json
 import math
+import re
 
 from .color import HEX
 
@@ -168,6 +169,11 @@ def typed_values(params, values, part_name):
         if kind == "color":
             if not isinstance(value, str) or not HEX.fullmatch(value):
                 raise ValueError(f'{name} is a color like "#e8704a", not {value!r}')
+            typed[name] = value
+            continue
+        if kind == "artwork":
+            if not isinstance(value, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", value):
+                raise ValueError(f"{name} names a logo or drawing kept with the project, not {value!r}")
             typed[name] = value
             continue
         if kind == "str":

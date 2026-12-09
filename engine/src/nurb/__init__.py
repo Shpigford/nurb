@@ -17,7 +17,7 @@ from .platform_support import import_build123d as _import_build123d
 _b3d = _import_build123d()
 from build123d import *  # noqa: F401,F403  -- geometry vocabulary
 
-from .drawings import add_artwork, artwork  # noqa: E402
+from .drawings import Artwork, add_artwork, artwork  # noqa: E402
 from .bearings import bearing, pin  # noqa: E402
 from .assembly import assembly, cut_from, drive, hinge, obstacle, show_with, use  # noqa: E402
 from .boards import board_size, mount_board, port_cutout  # noqa: E402
@@ -60,7 +60,8 @@ from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 # cookie cutter from this drawing" start from a picture the person already has. They
 # read the SVG or traced PNG kept with the project by name, so a part never opens a
 # file path, and `add_artwork` places it the way `add_text` places words, so the
-# thinnest lines are judged by the same check.
+# thinnest lines are judged by the same check. `Artwork` annotates a parameter that
+# names one, `logo: Artwork = "logo"`, so the person swaps it from the panel.
 # `add_color` is here because a multi-color print puts a filament on a body, and a part
 # that paints a region by hand ends up with one fused solid the slicer cannot split.
 # It keeps each region as its own body, so it shows in its color and exports on its own
@@ -238,6 +239,7 @@ __all__ = [
     "add_text",
     "add_artwork",
     "artwork",
+    "Artwork",
     "add_color",
     "FilamentColor",
     "Font",

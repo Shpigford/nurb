@@ -2939,3 +2939,54 @@ def test_a_part_with_its_own_material_slices_in_it(home):
         assert refused.value.code == 400
         status, _, body = post(f"{url}/api/parts/{part_id}/material", {"material": None})
         assert json.loads(body)["material"] is None
+
+
+def test_the_panel_adds_artwork_as_bytes_and_shows_each_as_its_outlines(home):
+    """A page has no file paths: it sends the file, and swaps a part's logo to it."""
+    import base64
+
+    from nurb import db, engine_run
+    from test_artwork import BADGE, LOGO_SVG, ring_png
+
+    conn = db.connect()
+    project_id = db.create_project(conn, "badge")
+    conn.close()
+    with serving(home, free_port()) as url:
+        sent = {"filename": "ring.png", "data": base64.b64encode(ring_png()).decode()}
+        status, _, body = post(f"{url}/api/projects/{project_id}/artwork", sent)
+        assert status == 201 and json.loads(body)["name"] == "ring"
+        conn = db.connect()
+        part_id = db.create_part(conn, project_id, "badge", BADGE)
+        engine_run.run_build(conn, part_id)
+        conn.close()
+        sent = {"filename": "Mark.svg", "data": base64.b64encode(LOGO_SVG).decode()}
+        assert json.loads(post(f"{url}/api/projects/{project_id}/artwork", sent)[2])["name"] == "mark"
+
+        # A second ring.png from the panel is a new tile, and the same file again is not.
+        sent = {"filename": "ring.png", "data": base64.b64encode(ring_png(line=12)).decode()}
+        assert json.loads(post(f"{url}/api/projects/{project_id}/artwork", sent)[2])["name"] == "ring_2"
+        assert json.loads(post(f"{url}/api/projects/{project_id}/artwork", sent)[2])["name"] == "ring_2"
+
+        listed = json.loads(get(f"{url}/api/projects/{project_id}")[2])["artwork"]
+        assert [a["name"] for a in listed] == ["mark", "ring", "ring_2"] and all(len(a["version"]) == 12 for a in listed)
+        status, headers, png = get(f"{url}/api/projects/{project_id}/artwork/mark.png?v={listed[0]['version']}")
+        assert headers["Content-Type"] == "image/png" and png[:4] == b"\x89PNG"
+
+        built = json.loads(post(f"{url}/api/parts/{part_id}/params", {"values": {"logo": "mark"}})[2])
+        assert not built.get("error"), built
+
+        blank = {"filename": "blank.png", "data": base64.b64encode(_blank_png()).decode()}
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            post(f"{url}/api/projects/{project_id}/artwork", blank)
+        assert refused.value.code == 400
+        assert "no drawing in it" in json.loads(refused.value.read())["error"]
+
+
+def _blank_png():
+    import io
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (64, 64), "white").save(out, "PNG")
+    return out.getvalue()

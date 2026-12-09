@@ -59,7 +59,7 @@ export function tidy(value: number, step: number): number {
   return +value.toFixed(places)
 }
 
-const ADJUSTABLE = new Set(["bool", "int", "float", "str", "choice", "color"])
+const ADJUSTABLE = new Set(["bool", "int", "float", "str", "choice", "color", "artwork"])
 
 export function adjustable(param: Param): boolean {
   // A number with no default to stand on (a float("nan") the engine sent as null) has

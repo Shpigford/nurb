@@ -87,6 +87,10 @@ SAID = {
         "Font",
         'Annotate a font parameter, `font: Font = "Standard"`, to show a picker of every font `add_text` draws with.',
     ),
+    "Artwork": (
+        "Artwork",
+        'Annotate a parameter that names project artwork, `logo: Artwork = "logo"`, and the viewer shows the drawing with a way to swap it.',
+    ),
     "Literal": (
         'Literal["raised", "flush"]',
         'Annotate a parameter with its options, `style: Literal["raised", "flush"] = "raised"`, and the viewer shows a picker.',
