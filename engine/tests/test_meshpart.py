@@ -95,6 +95,22 @@ def test_a_mesh_part_is_judged_on_fit_and_overhang():
     assert checks.run(tee, checks.Context(), only={"warp_risk"}) == []
 
 
+def test_a_mesh_part_is_judged_on_its_hardware_like_a_solid_one(tmp_path):
+    from nurb import builder
+
+    (tmp_path / "parts").mkdir()
+    path = tmp_path / "parts" / "grip.py"
+    # An insert 1.5mm from the edge: too little plastic around it, mesh or not.
+    path.write_text(
+        "from nurb import *\n\n\n@part\ndef grip(mesh=True):\n"
+        "    body = Box(40, 40, 10) - fasten(Pos(18.5, 0, 5), 'M3')\n"
+        "    return Mesh(body) if mesh else body\n"
+    )
+    for mesh in (False, True):
+        shape = builder.build(path, overrides={"mesh": mesh})[0]
+        assert [f.rule for f in checks.run(shape)] == ["insert_wall"]
+
+
 def test_the_description_says_how_to_open_a_kept_mesh(tmp_path):
     target = written(tmp_path, trimesh.creation.box([10, 20, 30]), "bracket.stl")
     kept, _ = scan.describe(target, "meshes/bracket.stl")

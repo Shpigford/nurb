@@ -343,7 +343,7 @@ def _rect(length, width):
 
 def findings(shape, placed):
     """A board the part runs into, and a port that faces solid wall."""
-    from .checks import WARN, Finding
+    from .checks import WARN, Finding, inside
     from .holes import _once
 
     found = []
@@ -354,7 +354,7 @@ def findings(shape, placed):
         length, width = b["size"]
         slab = frame * Box(length, width, b["thick"], align=(Align.MIN, Align.MIN, Align.MIN))
         try:
-            hit = (slab & shape).volume
+            hit = inside(slab, shape) * slab.volume
         except Exception:  # a kernel refusal here must not hide the rest of the checks
             hit = 0.0
         if hit > 0.05:
@@ -371,7 +371,7 @@ def findings(shape, placed):
             w, h = (PORTS[kind] * 2)[:2]
             probe = at * Pos(0, 0, 0.5) * Box(w / 2, h / 2, 6.0, align=_SEATED)
             try:
-                blocked = (probe & shape).volume / probe.volume
+                blocked = inside(probe, shape)
             except Exception:
                 continue
             if blocked > 0.2:

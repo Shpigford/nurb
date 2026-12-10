@@ -12,7 +12,7 @@ Bearings are sold by a number that fixes their size: a 608 is 8mm bore, 22mm acr
 
 from build123d import Circle, Cylinder, Location, Pos
 
-from .checks import WARN, Finding
+from .checks import WARN, Finding, inside
 from .holes import FASTENERS, HARDWARE, LEAD, _SEATED, _bore, _local_up, _once, _stepped
 
 # Deep groove ball bearings, (bore, outside, width) in mm, ISO 15. The 608 is the skateboard one.
@@ -219,7 +219,7 @@ def wall_findings(shape, placed):
             ring = ring - _bore(2 * r, width + 1, up)
         ring = at * ring
         try:
-            missing = (ring - shape).volume / ring.volume
+            missing = 1 - inside(ring, shape)
         except Exception:  # a kernel refusal on one ring must not hide the rest of the checks
             continue
         if missing > 0.02:

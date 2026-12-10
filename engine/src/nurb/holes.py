@@ -560,7 +560,7 @@ def insert_wall(size):
 def insert_findings(shape, placed):
     """Each insert with less plastic around it than insert_wall(), which bulges or
     splits as the hot insert is pressed in."""
-    from .checks import WARN, Finding
+    from .checks import WARN, Finding, inside
 
     found = []
     for spec, at in placed:
@@ -575,7 +575,7 @@ def insert_findings(shape, placed):
             Cylinder(inner + wall, length - lead, align=_SEATED) - Cylinder(inner, length - lead, align=_SEATED)
         )
         try:
-            missing = (ring - shape).volume / ring.volume
+            missing = 1 - inside(ring, shape)
         except Exception:  # a kernel refusal on one ring must not hide the rest of the checks
             continue
         if missing > 0.02:

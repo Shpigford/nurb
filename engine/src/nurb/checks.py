@@ -203,13 +203,9 @@ def _run(shape, ctx=None, only=None, stop=None):
 
     if isinstance(shape, meshpart.Mesh):
         found = meshpart.check(shape, ctx or Context(), only)
-        if getattr(shape, "_nurb_hardware", None) is not None and (not only or "bulb_clearance" in only):
-            from .builder import placed_hardware
-            from .lamps import bulb_findings
-
-            # A perforated or ribbed shade is a Mesh, and the bulb it surrounds is why it exists.
-            found = [*found, *bulb_findings(shape, placed_hardware(shape))]
-        return found
+        if any(f.rule == "solids" for f in found):
+            return found
+        return sorted([*found, *_hardware(shape, only)], key=lambda f: (f.severity != FAIL, f.rule))
     # An assembly's compound carries its recorded joints, and motion is the only
     # thing worth judging about it: overhang and min_wall on an assembled scene
     # would report confident nonsense about parts that each checked clean alone.
@@ -278,49 +274,10 @@ def _run(shape, ctx=None, only=None, stop=None):
     apart = [f for f in found if f.rule == "solids"]
     if apart:
         return apart
-    if getattr(shape, "_nurb_hardware", None) is not None and (not only or "insert_wall" in only):
-        from .builder import placed_hardware
-        from .holes import insert_findings
-
-        found.extend(insert_findings(shape, placed_hardware(shape)))
-    if getattr(shape, "_nurb_hardware", None) is not None and (not only or "zip_tie_wall" in only):
-        from .builder import placed_hardware
-        from .ties import tie_findings
-
-        found.extend(tie_findings(shape, placed_hardware(shape)))
-    if getattr(shape, "_nurb_hardware", None) is not None and (not only or "board" in only):
-        from .boards import findings as board_findings
-        from .builder import placed_hardware
-
-        found.extend(board_findings(shape, placed_hardware(shape)))
-    if getattr(shape, "_nurb_hardware", None) is not None and (not only or {"keyhole", "strip_tab"} & set(only)):
-        from .builder import placed_hardware
-        from .mounts import findings as mounts
-
-        found.extend(f for f in mounts(shape, placed_hardware(shape)) if not only or f.rule in only)
-    if getattr(shape, "_nurb_hardware", None) is not None and (not only or "nfc_metal" in only):
-        from .builder import placed_hardware
-        from .magnets import tag_findings
-
-        found.extend(tag_findings(placed_hardware(shape)))
-    if getattr(shape, "_nurb_hardware", None) is not None and (not only or "bulb_clearance" in only):
-        from .builder import placed_hardware
-        from .lamps import bulb_findings
-
-        found.extend(bulb_findings(shape, placed_hardware(shape)))
-    if getattr(shape, "_nurb_hardware", None) is not None and (not only or "oring" in only):
-        from .builder import placed_hardware
-        from .orings import findings as seals
-
-        found.extend(seals(placed_hardware(shape)))
+    found.extend(_hardware(shape, only))
     found.extend(_snaps(shape, ctx, only))
     found.extend(_springs(shape, ctx, only))
     found.extend(pegboard_findings(shape, only))
-    if getattr(shape, "_nurb_hardware", None) is not None and (not only or "bearing_wall" in only):
-        from .bearings import wall_findings
-        from .builder import placed_hardware
-
-        found.extend(wall_findings(shape, placed_hardware(shape)))
     if getattr(shape, "_nurb_living_hinge", None) is not None:
         from .hinges import findings as living
 
@@ -375,6 +332,51 @@ def _run(shape, ctx=None, only=None, stop=None):
             rest = without(blank if solid is None else solid, zones)
             found = [f for f in found if f.rule != "min_wall"] + (min_wall(rest, ctx) if rest is not None else [])
     return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
+
+
+def inside(piece, shape):
+    """How much of `piece` the part fills, 0 to 1, for a solid part or a Mesh one."""
+    from .meshpart import Mesh
+
+    if isinstance(shape, Mesh):
+        piece = Mesh(piece)
+    return (piece & shape).volume / piece.volume
+
+
+def _hardware(shape, only):
+    """The rules about bought hardware, which read only the part's volume and so judge
+    a Mesh part as well as a solid one."""
+    if getattr(shape, "_nurb_hardware", None) is None:
+        return []
+    from .bearings import wall_findings
+    from .boards import findings as board_findings
+    from .builder import placed_hardware
+    from .holes import insert_findings
+    from .lamps import bulb_findings
+    from .magnets import tag_findings
+    from .mounts import findings as mounts
+    from .orings import findings as seals
+    from .ties import tie_findings
+
+    placed = placed_hardware(shape)
+    found = []
+    if not only or "insert_wall" in only:
+        found.extend(insert_findings(shape, placed))
+    if not only or "zip_tie_wall" in only:
+        found.extend(tie_findings(shape, placed))
+    if not only or "board" in only:
+        found.extend(board_findings(shape, placed))
+    if not only or {"keyhole", "strip_tab"} & set(only):
+        found.extend(f for f in mounts(shape, placed) if not only or f.rule in only)
+    if not only or "nfc_metal" in only:
+        found.extend(tag_findings(placed))
+    if not only or "bulb_clearance" in only:
+        found.extend(bulb_findings(shape, placed))
+    if not only or "oring" in only:
+        found.extend(seals(placed))
+    if not only or "bearing_wall" in only:
+        found.extend(wall_findings(shape, placed))
+    return found
 
 
 def _snaps(shape, ctx, only):
