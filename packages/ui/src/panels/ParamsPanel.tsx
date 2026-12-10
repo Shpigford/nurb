@@ -19,6 +19,7 @@ import { DetentMarks, useSliderDetents } from "../motion/useSliderDetents"
 import { cue } from "../sound"
 import type { BuildStats, Param, Params, FontChoice, Variant } from "../types"
 import FontPicker from "./FontPicker"
+import LayoutEditor from "./LayoutEditor"
 import { VariantNamer } from "./VariantPicker"
 import {
   adjustable,
@@ -889,6 +890,7 @@ export default function ParamsPanel({
   // Text first, then the choices that shape it: on a part with words on it, the words
   // are the value people change most.
   const settable = [
+    ...lead.filter((p) => p.kind === "layout"),
     ...lead.filter((p) => p.kind === "artwork"),
     ...lead.filter((p) => p.kind === "str"),
     ...lead.filter((p) => p.kind === "choice"),
@@ -911,6 +913,18 @@ export default function ParamsPanel({
   const setValue = (name: string, value: number | boolean | string) => {
     onChange({ ...values, [name]: value })
   }
+  const footprint = stats?.size_mm ? ([stats.size_mm[0], stats.size_mm[1]] as [number, number]) : null
+  const layoutEditor = (param: Param, dirty: boolean) => (
+    <LayoutEditor
+      key={param.name}
+      param={param}
+      value={String(values[param.name] ?? param.default)}
+      dirty={dirty}
+      footprint={footprint}
+      reset={dirty ? <ResetDot param={param} onReset={() => setValue(param.name, param.default)} /> : null}
+      onValue={(v) => setValue(param.name, v)}
+    />
+  )
 
   // One row of whatever kind, for a group, where the part's own order is kept.
   const control = (param: Param) => {
@@ -932,6 +946,7 @@ export default function ParamsPanel({
       return <ChoiceRow key={param.name} {...common} value={String(current)} onValue={(v) => setValue(param.name, v)} fonts={fonts} sample={sample} />
     if (param.kind === "artwork")
       return <ArtworkRow key={param.name} {...common} value={String(current)} source={artwork} onValue={(v) => setValue(param.name, v)} />
+    if (param.kind === "layout") return layoutEditor(param, common.dirty)
     const Row = param.kind === "str" ? TextRow : ColorRow
     return <Row key={param.name} {...common} value={String(current)} onValue={(v) => setValue(param.name, v)} />
   }
@@ -983,6 +998,7 @@ export default function ParamsPanel({
                   onValue: (v: string) => setValue(param.name, v),
                 }
                 if (param.kind === "artwork") return <ArtworkRow key={param.name} {...shared} source={artwork} />
+                if (param.kind === "layout") return layoutEditor(param, shared.dirty)
                 return param.kind === "str" ? (
                   <TextRow key={param.name} {...shared} />
                 ) : (
@@ -1074,7 +1090,7 @@ export default function ParamsPanel({
             {stats.pieces && stats.pieces > 1 && stats.joint ? `, ${JOINED[stats.joint]}` : null}
             {building ? " · rebuilding" : null}
           </span>
-          {stats.pieces && stats.pieces > 1 && onChooseJoint && !params.some((p) => p.name === "joint") ? (
+          {stats.pieces && stats.pieces > 1 && stats.joint && onChooseJoint && !params.some((p) => p.name === "joint") ? (
             // A part that already offers the joint has its picker above; this is for one that does not.
             <button
               type="button"

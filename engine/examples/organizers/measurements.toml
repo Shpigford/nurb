@@ -1,0 +1,17 @@
+[organizer_cell]
+value = 100.0
+unit = "mm"
+how = "provisional, not measured: the rim of a community-modeled PACKOUT organizer bin (github.com/electronsmith/Packout-Bin-STEP-Files, slim.step) is 100 square, and its long bin 100 by 200, so bins stand 100 apart; Milwaukee states no pitch"
+provisional = true
+
+[organizer_bin_width]
+value = 94.0
+unit = "mm"
+how = "provisional, not measured: the same community bin is 94 across below its rim, where it sits between the case's ribs"
+provisional = true
+
+[organizer_bin_height]
+value = 45.0
+unit = "mm"
+how = "provisional, not measured: the same community bin is 45 tall, made for the low-profile organizer, whose inside Milwaukee gives as 1.8in (45.7mm)"
+provisional = true

@@ -198,7 +198,9 @@ def _build_in_process(
         split = getattr(shape, "_nurb_pieces", None)
         if split:
             stats["pieces"] = len(split)
-            stats["joint"] = getattr(shape, "_nurb_joint", "pins")
+            # Only a part cut for the bed has a joint; a set of bins is pieces that never join.
+            if getattr(shape, "_nurb_joint", None):
+                stats["joint"] = shape._nurb_joint
         from .holes import bill
 
         # An assembly's pieces print on their own, so only a part's own build knows its bed.

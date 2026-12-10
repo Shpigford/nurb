@@ -15,7 +15,7 @@ export interface SharpEdge {
     length: number;
     line: number[];
 }
-export type ParamKind = "float" | "int" | "bool" | "str" | "choice" | "color" | "artwork";
+export type ParamKind = "float" | "int" | "bool" | "str" | "choice" | "color" | "artwork" | "layout";
 export interface Param {
     name: string;
     kind: ParamKind;
