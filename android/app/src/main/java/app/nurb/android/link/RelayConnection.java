@@ -89,9 +89,9 @@ final class RelayConnection implements AutoCloseable {
                 @Override public void onClosing(WebSocket webSocket, int code, String reason) { webSocket.close(code, null); dispatch(() -> end(closeReason(code))); }
                 @Override public void onClosed(WebSocket webSocket, int code, String reason) { dispatch(() -> end(closeReason(code))); }
                 @Override public void onFailure(WebSocket webSocket, Throwable failure, Response response) {
-                    // The person sees a plain reason; the log keeps the real one.
-                    android.util.Log.w("nurb", "Relay connection failed" + (response != null ? " (HTTP " + response.code() + ")" : ""), failure);
                     dispatch(() -> end(httpReason(response)));
+                    // The person sees a plain reason; the log keeps the real one. Plain JVM tests have no Android log.
+                    try { android.util.Log.w("nurb", "Relay connection failed" + (response != null ? " (HTTP " + response.code() + ")" : ""), failure); } catch (RuntimeException ignored) { }
                 }
             });
         });
