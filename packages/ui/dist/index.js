@@ -1,6 +1,6 @@
 import * as di from "react";
 import { useSyncExternalStore as Bd, useState as F, useRef as L, useEffect as B, useCallback as ee, createContext as Ut, useLayoutEffect as Wt, useId as Re, useContext as pe, useInsertionEffect as jr, useMemo as le, Children as $d, isValidElement as jd, Fragment as zr, createElement as zd, forwardRef as _r, Component as _d } from "react";
-import { jsx as u, jsxs as y, Fragment as H } from "react/jsx-runtime";
+import { jsx as u, jsxs as y, Fragment as W } from "react/jsx-runtime";
 import V from "clsx";
 import Ud from "react-markdown";
 import { DirectionalLight as Wd, HemisphereLight as Hd, Mesh as qe, PlaneGeometry as Gd, MeshStandardMaterial as Ur, ReplaceStencilOp as Ti, NotEqualStencilFunc as qd, DoubleSide as Wr, Group as $t, LineSegments as vt, EdgesGeometry as tr, LineBasicMaterial as We, MeshBasicMaterial as at, GreaterDepth as Kd, BufferGeometry as gn, BufferAttribute as yn, SphereGeometry as Hr, Box3 as jt, Vector3 as Z, Quaternion as Js, IncrementWrapStencilOp as Si, BackSide as Yd, AlwaysStencilFunc as Xd, DecrementWrapStencilOp as Ni, FrontSide as Qd, Frustum as Zd, Matrix4 as Jd, BoxGeometry as ef, Scene as tf, Color as eo, PerspectiveCamera as nf, Plane as rf, WebGLRenderer as sf, Raycaster as of, Vector2 as af, Sphere as lf } from "three";
@@ -344,7 +344,7 @@ function H2() {
 const Vl = () => document.documentElement.dataset.theme === "dark", Af = (e) => {
   const t = new MutationObserver(e);
   return t.observe(document.documentElement, { attributes: !0, attributeFilter: ["data-theme"] }), () => t.disconnect();
-}, Fl = () => Bd(Af, Vl, () => !1), W = {
+}, Fl = () => Bd(Af, Vl, () => !1), H = {
   tick: 0.09,
   settle: 0.24,
   arrive: 0.42,
@@ -387,15 +387,20 @@ function Cf(e) {
   }
 }
 const Pf = {
+  microphone: /* @__PURE__ */ y(W, { children: [
+    /* @__PURE__ */ u("path", { d: "m10.75,5c0,2.619-2.131,4.75-4.75,4.75S1.25,7.619,1.25,5" }),
+    /* @__PURE__ */ u("rect", { x: "3.75", y: ".75", width: "4.5", height: "6.5", rx: "2.25", ry: "2.25" }),
+    /* @__PURE__ */ u("line", { x1: "6", y1: "9.75", x2: "6", y2: "11.25" })
+  ] }),
   // Drawn here, not from the Nucleo set: a board with four holes.
-  pegboard: /* @__PURE__ */ y(H, { children: [
+  pegboard: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("rect", { x: ".75", y: ".75", width: "10.5", height: "10.5", rx: "2", ry: "2" }),
     /* @__PURE__ */ u("line", { x1: "4", y1: "3.5", x2: "4", y2: "4.5" }),
     /* @__PURE__ */ u("line", { x1: "8", y1: "3.5", x2: "8", y2: "4.5" }),
     /* @__PURE__ */ u("line", { x1: "4", y1: "7.5", x2: "4", y2: "8.5" }),
     /* @__PURE__ */ u("line", { x1: "8", y1: "7.5", x2: "8", y2: "8.5" })
   ] }),
-  share: /* @__PURE__ */ y(H, { children: [
+  share: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("path", { d: "M6 1V8.75" }),
     /* @__PURE__ */ u("path", { d: "M8.25 3L6 0.75L3.75 3" }),
     /* @__PURE__ */ u("path", { d: "M3 5.25H2.75C1.645 5.25 0.75 6.145 0.75 7.25V9.25C0.75 10.355 1.645 11.25 2.75 11.25H9.25C10.355 11.25 11.25 10.355 11.25 9.25V7.25C11.25 6.145 10.355 5.25 9.25 5.25H9" })
@@ -404,60 +409,60 @@ const Pf = {
   "chevron-down": /* @__PURE__ */ u("polyline", { points: "1.75 4.25 6 8.5 10.25 4.25" }),
   "chevron-up": /* @__PURE__ */ u("polyline", { points: "10.25 7.75 6 3.5 1.75 7.75" }),
   check: /* @__PURE__ */ u("path", { d: "m1.76,7.004l2.25,3L10.24,1.746" }),
-  warning: /* @__PURE__ */ y(H, { children: [
+  warning: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("circle", { cx: "6", cy: "10.125", r: ".875", fill: "currentColor", stroke: "none" }),
     /* @__PURE__ */ u("line", { x1: "6", y1: "4.75", x2: "6", y2: "7.75" }),
     /* @__PURE__ */ u("path", { d: "m8.625,10.25h1.164c1.123,0,1.826-1.216,1.265-2.189L7.265,1.484c-.562-.975-1.969-.975-2.53,0L.946,8.061c-.561.973.142,2.189,1.265,2.189h1.164" })
   ] }),
-  lock: /* @__PURE__ */ y(H, { children: [
+  lock: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("line", { x1: "6", y1: "7.5", x2: "6", y2: "8.5" }),
     /* @__PURE__ */ u("path", { d: "m3.75,4.75v-1.75c0-1.243,1.007-2.25,2.25-2.25h0c1.243,0,2.25,1.007,2.25,2.25v1.75" }),
     /* @__PURE__ */ u("rect", { x: "1.25", y: "4.75", width: "9.5", height: "6.5", rx: "1.5", ry: "1.5" })
   ] }),
-  plus: /* @__PURE__ */ y(H, { children: [
+  plus: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("line", { x1: "10.75", y1: "6", x2: "1.25", y2: "6" }),
     /* @__PURE__ */ u("line", { x1: "6", y1: "10.75", x2: "6", y2: "1.25" })
   ] }),
   minus: /* @__PURE__ */ u("line", { x1: "10.75", y1: "6", x2: "1.25", y2: "6" }),
-  camera: /* @__PURE__ */ y(H, { children: [
+  camera: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("circle", { cx: "3.25", cy: "5.75", r: ".75", fill: "currentColor", stroke: "none" }),
     /* @__PURE__ */ u("rect", { x: ".75", y: "3.25", width: "10.5", height: "8", rx: "2", ry: "2" }),
     /* @__PURE__ */ u("line", { x1: "2.75", y1: ".75", x2: "4.75", y2: ".75" }),
     /* @__PURE__ */ u("circle", { cx: "7.25", cy: "7.25", r: "1", fill: "currentColor" })
   ] }),
-  search: /* @__PURE__ */ y(H, { children: [
+  search: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("line", { x1: "7.652", y1: "7.652", x2: "10.75", y2: "10.75" }),
     /* @__PURE__ */ u("circle", { cx: "5", cy: "5", r: "3.75" })
   ] }),
-  xmark: /* @__PURE__ */ y(H, { children: [
+  xmark: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("line", { x1: "2.25", y1: "9.75", x2: "9.75", y2: "2.25" }),
     /* @__PURE__ */ u("line", { x1: "9.75", y1: "9.75", x2: "2.25", y2: "2.25" })
   ] }),
-  image: /* @__PURE__ */ y(H, { children: [
+  image: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("path", { d: "m2.32,10.516l4.723-4.723c.391-.391,1.024-.391,1.414,0l2.293,2.293" }),
     /* @__PURE__ */ u("circle", { cx: "4", cy: "4", r: "1", fill: "currentColor", stroke: "none" }),
     /* @__PURE__ */ u("rect", { x: "1.25", y: "1.25", width: "9.5", height: "9.5", rx: "2", ry: "2" })
   ] }),
-  download: /* @__PURE__ */ y(H, { children: [
+  download: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("line", { x1: "6", y1: "7.75", x2: "6", y2: ".75" }),
     /* @__PURE__ */ u("polyline", { points: "3.75 5.75 6 8 8.25 5.75" }),
     /* @__PURE__ */ u("path", { d: "m8.69,2.75c1.028,0,1.888.779,1.99,1.801l.35,3.5c.118,1.177-.807,2.199-1.99,2.199H2.96c-1.183,0-2.108-1.022-1.99-2.199l.35-3.5c.102-1.022.963-1.801,1.99-1.801" })
   ] }),
-  expand: /* @__PURE__ */ y(H, { children: [
+  expand: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("path", { d: "m1.25,4.25v-1c0-1.105.895-2,2-2h1" }),
     /* @__PURE__ */ u("path", { d: "m7.75,1.25h1c1.105,0,2,.895,2,2v1" }),
     /* @__PURE__ */ u("path", { d: "m10.75,7.75v1c0,1.105-.895,2-2,2h-1" }),
     /* @__PURE__ */ u("path", { d: "m4.25,10.75h-1c-1.105,0-2-.895-2-2v-1" })
   ] }),
-  eye: /* @__PURE__ */ y(H, { children: [
+  eye: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("path", { d: "M5.99997 10.25C8.64947 10.25 10.2021 8.38538 10.9485 7.12628C11.3599 6.43238 11.3599 5.56762 10.9485 4.87372C10.2021 3.61462 8.64937 1.75 5.99997 1.75C3.42267 1.75 1.87667 3.53288 1.10727 4.78918C0.649466 5.53658 0.649466 6.46338 1.10727 7.21088C1.87667 8.46718 3.42267 10.25 5.99997 10.25Z" }),
     /* @__PURE__ */ u("circle", { cx: "6", cy: "6", r: "1.25", fill: "currentColor" })
   ] }),
-  "arrow-up": /* @__PURE__ */ y(H, { children: [
+  "arrow-up": /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("line", { x1: "6", y1: "11", x2: "6", y2: "1.25" }),
     /* @__PURE__ */ u("polyline", { points: "9.25 4.25 6 1 2.75 4.25" })
   ] }),
-  link: /* @__PURE__ */ y(H, { children: [
+  link: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("path", { d: "M7 7C7.97631 6.02369 7.97631 4.44078 7 3.46447L5.55292 2.01788C4.57661 1.04157 2.9937 1.04157 2.01739 2.01788C1.05869 2.97658 1.0414 4.5202 1.96552 5.5" }),
     /* @__PURE__ */ u("path", { d: "M5 5C4.02369 5.97631 4.02369 7.55922 5 8.53553L6.44197 9.97758C7.41828 10.9539 9.00119 10.9539 9.9775 9.97758C10.9347 9.02036 10.9534 7.48002 10.0336 6.5" })
   ] }),
@@ -470,7 +475,7 @@ const Pf = {
     }
   ),
   chat: /* @__PURE__ */ u("path", { d: "m8.75,8.75h-4.75l-2.75,2.5V3.25c0-1.105.895-2,2-2h5.5c1.105,0,2,.895,2,2v3.5c0,1.105-.895,2-2,2Z" }),
-  loader: /* @__PURE__ */ y(H, { children: [
+  loader: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("path", { d: "M6 2.25V0.75" }),
     /* @__PURE__ */ u("path", { opacity: "0.5", d: "M6 11.25V9.75" }),
     /* @__PURE__ */ u("path", { opacity: "0.75", d: "M9.75488 5.995L11.2549 5.995" }),
@@ -480,23 +485,23 @@ const Pf = {
     /* @__PURE__ */ u("path", { opacity: "0.63", d: "M8.66004 8.64811L9.7207 9.70877" }),
     /* @__PURE__ */ u("path", { opacity: "0.13", d: "M2.29627 2.28416L3.35693 3.34482" })
   ] }),
-  dots: /* @__PURE__ */ y(H, { children: [
+  dots: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("circle", { cx: "6", cy: "6", r: "1", fill: "currentColor", stroke: "none" }),
     /* @__PURE__ */ u("circle", { cx: "2", cy: "6", r: "1", fill: "currentColor", stroke: "none" }),
     /* @__PURE__ */ u("circle", { cx: "10", cy: "6", r: "1", fill: "currentColor", stroke: "none" })
   ] }),
-  trash: /* @__PURE__ */ y(H, { children: [
+  trash: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("line", { x1: "1", y1: "2.25", x2: "11", y2: "2.25" }),
     /* @__PURE__ */ u("path", { d: "m4.75,2.25v-1c0-.276.224-.5.5-.5h1.5c.276,0,.5.224.5.5v1" }),
     /* @__PURE__ */ u("path", { d: "m9.5,4.75l-.195,5.058c-.031.805-.693,1.442-1.499,1.442h-3.613c-.806,0-1.468-.637-1.499-1.442l-.195-5.058" })
   ] }),
-  ruler: /* @__PURE__ */ y(H, { children: [
+  ruler: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("line", { x1: "6.623", y1: "6.623", x2: "7.754", y2: "7.754" }),
     /* @__PURE__ */ u("line", { x1: "7.873", y1: "4.373", x2: "9.504", y2: "6.004" }),
     /* @__PURE__ */ u("line", { x1: "4.373", y1: "7.873", x2: "6.004", y2: "9.504" }),
     /* @__PURE__ */ u("rect", { x: ".42", y: "3.52", width: "11.161", height: "4.96", rx: "1.086", ry: "1.086", transform: "translate(-2.485 6) rotate(-45)" })
   ] }),
-  gear: /* @__PURE__ */ y(H, { children: [
+  gear: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("circle", { cx: "6", cy: "6", r: ".75", fill: "currentColor" }),
     /* @__PURE__ */ u("circle", { cx: "6", cy: "6", r: "4" }),
     /* @__PURE__ */ u("line", { x1: "6", y1: ".75", x2: "6", y2: "2" }),
@@ -510,34 +515,34 @@ const Pf = {
     /* @__PURE__ */ u("line", { x1: "1.007", y1: "4.378", x2: "2.196", y2: "4.764" }),
     /* @__PURE__ */ u("line", { x1: "2.914", y1: "1.753", x2: "3.649", y2: "2.764" })
   ] }),
-  user: /* @__PURE__ */ y(H, { children: [
+  user: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("circle", { cx: "6", cy: "2.491", r: "1.75" }),
     /* @__PURE__ */ u("path", { d: "m9.425,10.458c.551-.255.759-.92.458-1.446-.773-1.349-2.215-2.262-3.882-2.262s-3.11.912-3.882,2.262c-.301.526-.093,1.192.458,1.446,2.283,1.056,4.566,1.056,6.849,0Z" })
   ] }),
-  logout: /* @__PURE__ */ y(H, { children: [
+  logout: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("path", { d: "M5.75 3.25V2.25c0-.828.672-1.5 1.5-1.5h2.5c.828 0 1.5.672 1.5 1.5v7.5c0 .828-.672 1.5-1.5 1.5h-2.5c-.828 0-1.5-.672-1.5-1.5v-1" }),
     /* @__PURE__ */ u("line", { x1: "8.25", y1: "6", x2: "1", y2: "6" }),
     /* @__PURE__ */ u("polyline", { points: "3 3.75 .75 6 3 8.25" })
   ] }),
-  box: /* @__PURE__ */ y(H, { children: [
+  box: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("line", { x1: "1.25", y1: "3.75", x2: "10.75", y2: "3.75" }),
     /* @__PURE__ */ u("line", { x1: "6", y1: ".75", x2: "6", y2: "3.75" }),
     /* @__PURE__ */ u("line", { x1: "3.75", y1: "8.25", x2: "5.25", y2: "8.25" }),
     /* @__PURE__ */ u("path", { d: "m1.25,3.75l1.461-2.504c.179-.307.508-.496.864-.496h4.851c.356,0,.685.189.864.496l1.461,2.504v5c0,1.105-.895,2-2,2H3.25c-1.105,0-2-.895-2-2V3.75Z" })
   ] }),
-  copy: /* @__PURE__ */ y(H, { children: [
+  copy: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("rect", { x: "3.25", y: ".75", width: "8", height: "8", rx: "1.5", ry: "1.5" }),
     /* @__PURE__ */ u("path", { d: "m8.25,11.25H2.25c-.828,0-1.5-.672-1.5-1.5V3.75" })
   ] }),
-  folder: /* @__PURE__ */ y(H, { children: [
+  folder: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("path", { d: "m.75,7.25V3.25c0-1.105.895-2,2-2h1.701c.607,0,1.18.275,1.56.748l.603.752h2.636c1.105,0,2,.895,2,2v2.5" }),
     /* @__PURE__ */ u("path", { d: "m2.75,5.25h6.5c1.105,0,2,.895,2,2v1.5c0,1.105-.895,2-2,2H2.75c-1.105,0-2-.895-2-2v-1.5c0-1.105.895-2,2-2Z" })
   ] }),
-  tag: /* @__PURE__ */ y(H, { children: [
+  tag: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("circle", { cx: "4", cy: "4", r: "1", fill: "currentColor", stroke: "none" }),
     /* @__PURE__ */ u("path", { d: "m1.25,2.25v3.086c0,.265.105.52.293.707l4.105,4.105c.781.781,2.047.781,2.828,0l1.672-1.672c.781-.781.781-2.047,0-2.828L6.043,1.543c-.188-.188-.442-.293-.707-.293h-3.086c-.552,0-1,.448-1,1Z" })
   ] }),
-  file: /* @__PURE__ */ y(H, { children: [
+  file: /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u("path", { d: "m6.75,4.25h3.5c0-.321-.127-.627-.353-.853l-2.295-2.295c-.226-.226-.532-.353-.851-.353v3.5Z", fill: "currentColor", stroke: "none" }),
     /* @__PURE__ */ u("polyline", { points: "6.75 .75 6.75 4.25 10.25 4.25" }),
     /* @__PURE__ */ u("path", { d: "m7.603,1.103l2.294,2.294c.226.226.353.532.353.852v5.001c0,1.105-.895,2-2,2H3.75c-1.105,0-2-.895-2-2V2.75C1.75,1.645,2.645.75,3.75.75h3.001c.32,0,.626.127.852.353Z" })
@@ -5077,7 +5082,7 @@ const ge = ({ children: e, custom: t, initial: n = !0, onExitComplete: i, presen
   }
   process.env.NODE_ENV !== "production" && o === "wait" && T.length > 1 && console.warn(`You're attempting to animate multiple children within AnimatePresence, but its mode is set to "wait". This will lead to odd visual behaviour.`);
   const { forceRender: N } = pe(Qr);
-  return u(H, { children: T.map((C) => {
+  return u(W, { children: T.map((C) => {
     const M = En(C), k = s && !d ? !1 : h === T || m.includes(M), $ = () => {
       if (b.current.has(M))
         return;
@@ -6568,7 +6573,7 @@ function Is(e) {
     ref: t,
     height: n,
     animate: { height: e ? s || !r ? "auto" : n : 0 },
-    transition: { duration: c ? 0 : W.settle, ease: l1 },
+    transition: { duration: c ? 0 : H.settle, ease: l1 },
     onAnimationComplete: () => {
       e && a(!0);
     },
@@ -6600,7 +6605,7 @@ function Du({ open: e }) {
       "aria-hidden": "true",
       className: "flex shrink-0 items-center text-faint",
       animate: { rotate: e ? 0 : -90 },
-      transition: { duration: t ? 0 : W.tick, ease: te.out },
+      transition: { duration: t ? 0 : H.tick, ease: te.out },
       children: /* @__PURE__ */ u(j, { name: "chevron-down" })
     }
   );
@@ -6738,7 +6743,7 @@ function g1({ startedAt: e }) {
   return B(() => {
     const i = setInterval(() => n(Date.now()), 100);
     return () => clearInterval(i);
-  }, []), /* @__PURE__ */ u(H, { children: Nn(Math.max(0, (t - new Date(e).getTime()) / 1e3)) });
+  }, []), /* @__PURE__ */ u(W, { children: Nn(Math.max(0, (t - new Date(e).getTime()) / 1e3)) });
 }
 function X2({ build: e, collapsed: t }) {
   const n = e.status === "running", i = e.status === "passed", r = n ? "Building" : i ? "Built" : "Failed", o = e.status === "error" ? e.error?.trim().split(`
@@ -9344,7 +9349,7 @@ function Ua({
               {
                 layoutId: o,
                 "aria-hidden": !0,
-                transition: { duration: s ? 0 : W.settle, ease: Jx },
+                transition: { duration: s ? 0 : H.settle, ease: Jx },
                 className: "absolute inset-0 rounded-[3px] bg-ground"
               }
             ) : null,
@@ -9428,7 +9433,7 @@ function tw({
           /* @__PURE__ */ u("p", { className: "text-chat text-ink", children: g.measure }),
           /* @__PURE__ */ u("p", { className: "text-xs leading-[17px] text-muted", children: g.why })
         ] }),
-        t ? /* @__PURE__ */ y(H, { children: [
+        t ? /* @__PURE__ */ y(W, { children: [
           /* @__PURE__ */ y("div", { className: "flex flex-col gap-1.5", children: [
             /* @__PURE__ */ y("div", { className: "flex items-stretch gap-2", children: [
               /* @__PURE__ */ u(
@@ -9947,7 +9952,7 @@ function Hb(e) {
   const t = e.controls;
   if (!t || qs()) return;
   e.nudgeRaf && cancelAnimationFrame(e.nudgeRaf);
-  const n = t.target.clone(), i = e.camera.position.clone().sub(n), r = e.camera.up.clone().normalize(), o = performance.now(), s = W.coast * 1e3;
+  const n = t.target.clone(), i = e.camera.position.clone().sub(n), r = e.camera.up.clone().normalize(), o = performance.now(), s = H.coast * 1e3;
   e.quiet = !0;
   const a = () => {
     e.nudgeRaf = 0;
@@ -9968,7 +9973,7 @@ function Gb(e) {
     const a = (performance.now() - o) / 1e3, l = Math.max(1e-3, t * fd(a / Xa, te.out));
     i.scale.x = l, i.position.x = -t / 2 + l / 2;
     const c = a - Xa - Fb;
-    if (r.opacity = c <= 0 ? Qa : Qa * (1 - Math.min(1, c / W.settle)), e.render(), c < W.settle) {
+    if (r.opacity = c <= 0 ? Qa : Qa * (1 - Math.min(1, c / H.settle)), e.render(), c < H.settle) {
       e.purgeRaf = requestAnimationFrame(s);
       return;
     }
@@ -10256,7 +10261,7 @@ function nw(e) {
       q && S.ghost && q.remove(S.ghost), S.ghost && z.add(S.ghost), il(z, N.current.scenery ?? !0), S.hardware = N.current.hardware ?? !0, S.root.add(z), S.part = z, S.localBox = Kb(z), J(S, null), S.pieces = pb(z), el(S, N.current.camera), Xi(S, N.current.explode ?? 0, N.current.up), N.current.onPieces?.(S.pieces), At(S, N.current.bed), nl(S, N.current.purge, C), P.current = N.current.camera ?? null, qb(S), Yt(S, N.current.section), Xt(S, N.current.findings ?? [], N.current.highlight, N.current.sharpEdges, N.current.measure), q && qs() ? (S.root.remove(q), Se(q)) : q && (S.fading = {
         group: q,
         cancel: Ob(q, z, {
-          seconds: W.settle,
+          seconds: H.settle,
           render: S.render,
           onDone: () => {
             S.fading = null, S.root.remove(q), Se(q), S.render();
@@ -10458,7 +10463,7 @@ function nw(e) {
     }
   );
 }
-const Qb = te.out, Zb = { duration: W.settle, ease: Qb }, Jb = { duration: 0 };
+const Qb = te.out, Zb = { duration: H.settle, ease: Qb }, Jb = { duration: 0 };
 function ev({
   action: e,
   resetAfter: t = 1400
@@ -10497,7 +10502,7 @@ function tv({ still: e }) {
       "aria-hidden": "true",
       className: "shrink-0",
       animate: e ? void 0 : { rotate: 360 },
-      transition: e ? void 0 : { duration: W.coast * 0.6, repeat: 1 / 0, ease: "linear" },
+      transition: e ? void 0 : { duration: H.coast * 0.6, repeat: 1 / 0, ease: "linear" },
       children: [
         /* @__PURE__ */ u("circle", { cx: "6", cy: "6", r: "4.5", stroke: "currentColor", strokeWidth: "1.5", strokeOpacity: "0.22" }),
         /* @__PURE__ */ u("path", { d: "M10.5 6A4.5 4.5 0 0 0 6 1.5", stroke: "currentColor", strokeWidth: "1.5", strokeLinecap: "round" })
@@ -10558,7 +10563,7 @@ function nv({
       icon: /* @__PURE__ */ u(rl, { d: "M6 2.9v3.5", extra: "M6 9.05h.01" })
     }
   ], g = p.find((x) => x.key === d) ?? p[0];
-  return /* @__PURE__ */ y(H, { children: [
+  return /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u(
       Ce,
       {
@@ -10879,7 +10884,7 @@ function dv({
       return;
     }
     if (l === "committed") {
-      const w = Hi(p, 1, { duration: W.tick, ease: "linear" });
+      const w = Hi(p, 1, { duration: H.tick, ease: "linear" });
       return () => w.stop();
     }
     const x = p.get();
@@ -10920,7 +10925,7 @@ function dv({
   );
 }
 function sl({ committed: e, label: t, confirmLabel: n }) {
-  const i = { duration: W.settle, ease: bd };
+  const i = { duration: H.settle, ease: bd };
   return /* @__PURE__ */ y("span", { "aria-hidden": "true", className: "col-start-1 row-start-1 grid", children: [
     /* @__PURE__ */ u(
       _.span,
@@ -10980,7 +10985,7 @@ function hv({
       "aria-labelledby": "confirm-title",
       initial: { opacity: 0, scale: 0.98 },
       animate: { opacity: 1, scale: 1 },
-      transition: { duration: W.settle, ease: fv },
+      transition: { duration: H.settle, ease: fv },
       onCancel: (l) => {
         l.preventDefault(), o();
       },
@@ -11162,8 +11167,8 @@ function wd() {
 }
 function kd({ items: e, onPick: t }) {
   const n = e.some((i) => i.checked !== void 0);
-  return /* @__PURE__ */ u(H, { children: e.map((i, r) => /* @__PURE__ */ y(zr, { children: [
-    i.section && i.section !== e[r - 1]?.section ? /* @__PURE__ */ y(H, { children: [
+  return /* @__PURE__ */ u(W, { children: e.map((i, r) => /* @__PURE__ */ y(zr, { children: [
+    i.section && i.section !== e[r - 1]?.section ? /* @__PURE__ */ y(W, { children: [
       r > 0 ? /* @__PURE__ */ u("div", { className: "my-1 border-t border-line-soft", role: "separator" }) : null,
       /* @__PURE__ */ u("div", { className: "flex h-6 items-center px-3 font-mono text-[9.5px] leading-3 font-medium tracking-[0.12em] text-faint uppercase", children: i.section })
     ] }) : null,
@@ -11211,7 +11216,7 @@ function Td({
       initial: { opacity: 0, y: -4 },
       animate: { opacity: 1, y: 0 },
       exit: { opacity: 0, y: -4 },
-      transition: { duration: W.tick, ease: pv },
+      transition: { duration: H.tick, ease: pv },
       style: n,
       className: i,
       children: r
@@ -11317,7 +11322,7 @@ function gv({ variants: e, current: t, dirty: n, onPick: i, onSave: r, onDelete:
           className: "min-w-0 flex-1",
           menuClassName: "min-w-[200px]",
           triggerClassName: V(ol, "w-full gap-2 px-2.5"),
-          trigger: (P) => /* @__PURE__ */ y(H, { children: [
+          trigger: (P) => /* @__PURE__ */ y(W, { children: [
             /* @__PURE__ */ u("span", { className: V("min-w-0 flex-1 truncate text-left text-[13px] font-medium", t ? "text-ink" : "text-ink-soft"), children: T }),
             /* @__PURE__ */ u(j, { name: P ? "chevron-up" : "chevron-down", className: "shrink-0 text-muted" })
           ] })
@@ -11450,7 +11455,7 @@ function Av({
         initial: { height: 0, opacity: 0 },
         animate: { height: "auto", opacity: 1 },
         exit: { height: 0, opacity: 0 },
-        transition: { duration: o ? 0 : W.settle, ease: Br },
+        transition: { duration: o ? 0 : H.settle, ease: Br },
         className: "overflow-hidden",
         children: /* @__PURE__ */ u("div", { className: "flex flex-col gap-3 pt-1 pb-3", children: r })
       }
@@ -11499,7 +11504,7 @@ function fl({
   B(() => {
     if (!v) return;
     P(v.end === "max" ? 3 : -3);
-    const E = setTimeout(() => P(0), x ? 0 : W.tick * 1e3), A = setTimeout(() => T(null), 1200);
+    const E = setTimeout(() => P(0), x ? 0 : H.tick * 1e3), A = setTimeout(() => T(null), 1200);
     return () => {
       clearTimeout(E), clearTimeout(A);
     };
@@ -11604,7 +11609,7 @@ function fl({
       {
         className: "relative",
         animate: { x: D },
-        transition: { duration: x ? 0 : W.tick, ease: Br },
+        transition: { duration: x ? 0 : H.tick, ease: Br },
         children: [
           /* @__PURE__ */ u(
             "input",
@@ -11638,7 +11643,7 @@ function fl({
         initial: { opacity: 0 },
         animate: { opacity: 1 },
         exit: { opacity: 0 },
-        transition: { duration: x ? 0 : W.settle, ease: Br },
+        transition: { duration: x ? 0 : H.settle, ease: Br },
         className: "mono-caption text-accent-ink",
         children: v.end === "max" ? `${Ct(f, l, h)} ${cl} · widest this will go` : `${Ct(d, l, h)} ${cl} · thinnest this will go`
       }
@@ -12059,7 +12064,7 @@ function iw({
           onDelete: (A) => x?.(A)
         }
       ) : null,
-      v.length > 0 ? /* @__PURE__ */ y(H, { children: [
+      v.length > 0 ? /* @__PURE__ */ y(W, { children: [
         /* @__PURE__ */ u(Bn, { children: "Set by the plan" }),
         /* @__PURE__ */ u("dl", { className: "flex flex-col", children: v.map((A) => /* @__PURE__ */ y("div", { className: "flex items-center gap-[9px] px-4 py-1.5", title: A.description, children: [
           /* @__PURE__ */ u("span", { className: "text-muted", children: /* @__PURE__ */ u(j, { name: "lock" }) }),
@@ -12067,7 +12072,7 @@ function iw({
           /* @__PURE__ */ u("dd", { className: "mono-value text-muted", children: String(i[A.name] ?? A.default) })
         ] }, A.name)) })
       ] }) : null,
-      C.length > 0 ? /* @__PURE__ */ y(H, { children: [
+      C.length > 0 ? /* @__PURE__ */ y(W, { children: [
         /* @__PURE__ */ u(Bn, { children: "Yours to set" }),
         /* @__PURE__ */ u("div", { className: "flex flex-col gap-3 pb-2", children: C.map((A) => {
           const I = {
@@ -12080,7 +12085,7 @@ function iw({
           return A.kind === "artwork" ? /* @__PURE__ */ u(xl, { ...I, source: f }, A.name) : A.kind === "str" ? /* @__PURE__ */ u(pl, { ...I }, A.name) : /* @__PURE__ */ u(ml, { ...I, fonts: b, sample: ye }, A.name);
         }) })
       ] }) : null,
-      M.length > 0 || h ? /* @__PURE__ */ y(H, { children: [
+      M.length > 0 || h ? /* @__PURE__ */ y(W, { children: [
         /* @__PURE__ */ u(Bn, { children: "Colors" }),
         /* @__PURE__ */ y("div", { className: "flex flex-col gap-3 pb-2", children: [
           M.map((A) => /* @__PURE__ */ u(
@@ -12769,7 +12774,7 @@ function Hv({
   onError: c,
   className: d
 }) {
-  const f = re() === !0, { ref: h, status: m, instant: p } = Wv({ src: e, onReady: l, onError: c }), g = m === "ready", x = f || p, b = x ? _v : { duration: W.arrive, ease: zv };
+  const f = re() === !0, { ref: h, status: m, instant: p } = Wv({ src: e, onReady: l, onError: c }), g = m === "ready", x = f || p, b = x ? _v : { duration: H.arrive, ease: zv };
   return /* @__PURE__ */ y(
     "div",
     {
@@ -13108,7 +13113,7 @@ function gw({ start: e, cells: t, end: n, children: i, dragRegion: r }) {
         e,
         t,
         i,
-        n ? /* @__PURE__ */ y(H, { children: [
+        n ? /* @__PURE__ */ y(W, { children: [
           /* @__PURE__ */ u("div", { className: "flex-1" }),
           n
         ] }) : null
@@ -13178,7 +13183,7 @@ function ww({
   return /* @__PURE__ */ y("aside", { className: "panel flex w-[288px] shrink-0 flex-col overflow-hidden", children: [
     /* @__PURE__ */ u(Ys, { label: "Parameters", inset: 16, trailing: e }),
     /* @__PURE__ */ y("div", { className: "flex min-h-0 flex-1 flex-col overflow-y-auto", children: [
-      t && t.length > 0 ? /* @__PURE__ */ y(H, { children: [
+      t && t.length > 0 ? /* @__PURE__ */ y(W, { children: [
         /* @__PURE__ */ u(Jv, { children: "Set by the plan" }),
         /* @__PURE__ */ u("ul", { className: "flex flex-col gap-1.5 px-4 pb-1", children: t.map((c) => /* @__PURE__ */ y("li", { className: "flex items-center gap-2", children: [
           /* @__PURE__ */ u("span", { className: "shrink-0 text-faint", children: /* @__PURE__ */ u(j, { name: "lock" }) }),
@@ -13263,7 +13268,7 @@ function Tw({ value: e, format: t, label: n, hold: i = 900, className: r }) {
     const p = setTimeout(() => f(c), 700);
     return () => clearTimeout(p);
   }, [c]);
-  const h = { duration: l ? 0 : W.settle, ease: wl }, m = { duration: l ? 0 : W.tick * 2, ease: wl };
+  const h = { duration: l ? 0 : H.settle, ease: wl }, m = { duration: l ? 0 : H.tick * 2, ease: wl };
   return /* @__PURE__ */ y(
     "span",
     {
@@ -13331,7 +13336,7 @@ function Sw({ findings: e, verdict: t, highlight: n, onHighlight: i }) {
       children: d
     }
   );
-  return o === 0 ? f : /* @__PURE__ */ y(H, { children: [
+  return o === 0 ? f : /* @__PURE__ */ y(W, { children: [
     f,
     /* @__PURE__ */ u("ul", { className: "flex flex-col", children: e.map((h, m) => (
       // Keyed by what the finding says, not by where it sits, so a rebuild that
@@ -13341,7 +13346,7 @@ function Sw({ findings: e, verdict: t, highlight: n, onHighlight: i }) {
         {
           initial: { opacity: 0, y: 4 },
           animate: { opacity: 1, y: 0 },
-          transition: { duration: r ? 0 : W.settle, ease: n2, delay: r ? 0 : m * 0.06 },
+          transition: { duration: r ? 0 : H.settle, ease: n2, delay: r ? 0 : m * 0.06 },
           children: /* @__PURE__ */ y(
             "button",
             {
@@ -13424,7 +13429,7 @@ function Aw({
       initial: { opacity: 0, y: -8 },
       animate: { opacity: 1, y: 0 },
       exit: { opacity: 0, y: -8 },
-      transition: { duration: r ? 0 : W.settle, ease: i2 },
+      transition: { duration: r ? 0 : H.settle, ease: i2 },
       className: "flex items-start gap-2 bg-fail-wash px-4 py-2.5",
       children: [
         /* @__PURE__ */ u("span", { className: "mt-0.5 shrink-0 text-fail", children: /* @__PURE__ */ u(j, { name: "warning" }) }),
@@ -13468,7 +13473,7 @@ function s2({ expected: e }) {
       initial: { opacity: 0, y: t ? 0 : -6 },
       animate: { opacity: 1, y: 0 },
       exit: { opacity: 0, y: t ? 0 : -6 },
-      transition: { duration: W.settle, ease: r2 },
+      transition: { duration: H.settle, ease: r2 },
       className: "panel chrome pointer-events-none absolute top-4 left-1/2 z-10 flex h-8 -translate-x-1/2 items-center gap-2.5 overflow-hidden rounded-full pr-3.5 pl-3",
       children: [
         /* @__PURE__ */ u(
@@ -13508,7 +13513,7 @@ function Mw({
     _.div,
     {
       ...s,
-      transition: { duration: o ? 0 : W.settle, ease: o2 },
+      transition: { duration: o ? 0 : H.settle, ease: o2 },
       className: V("panel flex w-[260px] flex-col gap-2 p-4", r),
       role: "status",
       children: [
@@ -13559,7 +13564,7 @@ function Ew({
   label: a,
   className: l
 }) {
-  const { showSkeleton: c } = c2({ loading: e, delay: o, minVisible: s }), d = re(), f = L(null), h = L(null), [m, p] = F(!1), g = r ?? n * i, x = { duration: d ? 0 : W.settle, ease: a2 };
+  const { showSkeleton: c } = c2({ loading: e, delay: o, minVisible: s }), d = re(), f = L(null), h = L(null), [m, p] = F(!1), g = r ?? n * i, x = { duration: d ? 0 : H.settle, ease: a2 };
   return B(() => {
     const b = f.current;
     if (!b || typeof ResizeObserver > "u") return;
@@ -13628,7 +13633,7 @@ function Dw({
     });
     return () => cancelAnimationFrame(T);
   }, [f, a]);
-  const h = e === null || t <= 0 ? 0 : Math.min(1, Math.max(0, e / t)), m = Math.max(f ? c : 0, h), p = n ? Math.round(m * n) / n : m, g = Math.round(p * 100), x = !f && p >= 1, b = f ? {} : { "aria-valuenow": Math.round(h * t * 100) / 100, "aria-valuetext": `${g}%` }, w = { duration: a ? 0 : W.settle, ease: Tl };
+  const h = e === null || t <= 0 ? 0 : Math.min(1, Math.max(0, e / t)), m = Math.max(f ? c : 0, h), p = n ? Math.round(m * n) / n : m, g = Math.round(p * 100), x = !f && p >= 1, b = f ? {} : { "aria-valuenow": Math.round(h * t * 100) / 100, "aria-valuetext": `${g}%` }, w = { duration: a ? 0 : H.settle, ease: Tl };
   return /* @__PURE__ */ y("div", { className: V("w-full", s), children: [
     /* @__PURE__ */ y("div", { className: "flex items-baseline justify-between gap-3", children: [
       /* @__PURE__ */ u("span", { id: l, className: "mono-label truncate text-ink-soft", children: i }),
@@ -13674,7 +13679,7 @@ function Dw({
             className: "h-full flex-1 bg-accent first:rounded-l-[3px] last:rounded-r-[3px]",
             initial: !1,
             animate: { opacity: T < Math.round(p * n) ? 1 : 0.12 },
-            transition: { duration: a ? 0 : W.tick, ease: Tl }
+            transition: { duration: a ? 0 : H.tick, ease: Tl }
           },
           T
         )) }) : /* @__PURE__ */ u(
@@ -13741,8 +13746,8 @@ function Rw({
     defaultState: a,
     onStateChange: l,
     onDismiss: c
-  }), P = !!(t || n || i), N = { duration: h ? 0 : W.settle, ease: er };
-  return /* @__PURE__ */ y(H, { children: [
+  }), P = !!(t || n || i), N = { duration: h ? 0 : H.settle, ease: er };
+  return /* @__PURE__ */ y(W, { children: [
     /* @__PURE__ */ u(
       _.div,
       {
@@ -13779,7 +13784,7 @@ function Rw({
                           className: "flex shrink-0 text-muted group-hover:text-ink",
                           initial: !1,
                           animate: { rotate: b ? 180 : 0 },
-                          transition: h ? Nl : { duration: W.tick, ease: er },
+                          transition: h ? Nl : { duration: H.tick, ease: er },
                           children: /* @__PURE__ */ u(j, { name: "chevron-down" })
                         }
                       )
@@ -13795,7 +13800,7 @@ function Rw({
                   inert: !b,
                   initial: !1,
                   animate: { height: b ? "auto" : 0, opacity: b ? 1 : 0 },
-                  transition: h ? Nl : { height: N, opacity: { duration: W.tick, ease: er, delay: b ? 0.05 : 0 } },
+                  transition: h ? Nl : { height: N, opacity: { duration: H.tick, ease: er, delay: b ? 0.05 : 0 } },
                   style: { overflow: "hidden" },
                   children: /* @__PURE__ */ y("div", { className: "pr-2.5 pb-2.5 pl-[30px]", children: [
                     t ? /* @__PURE__ */ u("p", { className: "text-[12.5px] leading-relaxed text-muted", children: t }) : null,
@@ -13812,7 +13817,7 @@ function Rw({
     /* @__PURE__ */ u("span", { role: "status", "aria-live": "polite", className: "sr-only", children: x === "dismissed" ? "Notice dismissed." : "" })
   ] });
 }
-const f2 = te.out, $r = { duration: 0 }, h2 = { duration: W.coast, ease: "linear", repeat: 1 / 0 };
+const f2 = te.out, $r = { duration: 0 }, h2 = { duration: H.coast, ease: "linear", repeat: 1 / 0 };
 function Lw({ linger: e = 2e3 } = {}) {
   const [t, n] = F(null), i = L(0), r = L(null), o = ee(() => {
     r.current && clearTimeout(r.current), r.current = null;
@@ -13862,7 +13867,7 @@ function Vw({
         initial: r ? { opacity: 0 } : { opacity: 0, y: -10, scale: 0.94 },
         animate: { opacity: 1, y: 0, scale: 1 },
         exit: r ? { opacity: 0, transition: $r } : { opacity: 0, y: -8, scale: 0.97 },
-        transition: r ? $r : { duration: W.settle, ease: f2 },
+        transition: r ? $r : { duration: H.settle, ease: f2 },
         style: { transformOrigin: "50% 0%" },
         className: V(
           "pointer-events-auto flex items-center gap-2 rounded-[12px] border border-line bg-ground px-3 py-2 shadow-[var(--shadow-panel)]",
@@ -13940,7 +13945,7 @@ function Fw({
             initial: o ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: c },
             animate: { opacity: 1, scale: 1, y: 0 },
             exit: o ? { opacity: 0, transition: Cl } : { opacity: 0, scale: 0.96, y: c * 0.5 },
-            transition: o ? Cl : { duration: W.settle, ease: m2 },
+            transition: o ? Cl : { duration: H.settle, ease: m2 },
             className: "chrome btn-label pointer-events-auto inline-flex h-7 items-center gap-1.5 rounded-[3px] border border-line bg-ground pr-3 pl-2.5 text-ink-soft shadow-[var(--shadow-panel)] hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
             children: [
               /* @__PURE__ */ u("span", { "aria-hidden": "true", className: V("flex text-accent", n === "bottom" && "rotate-180"), children: /* @__PURE__ */ u(j, { name: "arrow-up" }) }),
@@ -13972,7 +13977,7 @@ function x2({ reduced: e }) {
       strokeLinejoin: "round",
       initial: { pathLength: 0 },
       animate: { pathLength: 1 },
-      transition: { duration: e ? 0 : W.settle, ease: Vd }
+      transition: { duration: e ? 0 : H.settle, ease: Vd }
     }
   ) });
 }
@@ -13987,7 +13992,7 @@ function v2({ reduced: e }) {
       className: "size-3",
       "aria-hidden": !0,
       animate: { rotate: e ? 0 : 360 },
-      transition: e ? Et : { duration: W.coast / 2, ease: "linear", repeat: 1 / 0 },
+      transition: e ? Et : { duration: H.coast / 2, ease: "linear", repeat: 1 / 0 },
       children: [
         /* @__PURE__ */ u("circle", { cx: "8", cy: "8", r: "6", fill: "none", stroke: "currentColor", strokeOpacity: "0.25", strokeWidth: "2" }),
         /* @__PURE__ */ u("path", { d: "M8 2 a6 6 0 0 1 6 6", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round" })
@@ -14014,7 +14019,7 @@ function Iw({
     const h = setTimeout(() => d(a), 500);
     return () => clearTimeout(h);
   }, [a]);
-  const f = { duration: l ? 0 : W.settle, ease: Vd };
+  const f = { duration: l ? 0 : H.settle, ease: Vd };
   return /* @__PURE__ */ y("div", { className: V("w-full", r), children: [
     /* @__PURE__ */ u("ol", { "aria-label": i, className: "space-y-0.5", children: o.map((h) => /* @__PURE__ */ y(
       "li",
@@ -14116,7 +14121,7 @@ function Ow({
   label: r,
   className: o
 }) {
-  const s = S2[e], a = typeof t == "boolean" ? t ? 1 : 0 : Math.min(Math.max(Math.trunc(t), 0), 1), l = le(() => A2(s, a), [s, a]), d = re() ? { duration: 0 } : { duration: W.settle, ease: k2 };
+  const s = S2[e], a = typeof t == "boolean" ? t ? 1 : 0 : Math.min(Math.max(Math.trunc(t), 0), 1), l = le(() => A2(s, a), [s, a]), d = re() ? { duration: 0 } : { duration: H.settle, ease: k2 };
   return /* @__PURE__ */ u(
     "svg",
     {
@@ -14155,7 +14160,7 @@ function C2({ value: e }) {
       initial: t ? { opacity: 0 } : { y: 13, opacity: 0 },
       animate: { y: 0, opacity: 1 },
       exit: t ? { opacity: 0 } : { y: -13, opacity: 0 },
-      transition: { duration: t ? 0 : W.tick, ease: Id },
+      transition: { duration: t ? 0 : H.tick, ease: Id },
       children: e
     },
     e
@@ -14199,7 +14204,7 @@ function Bw({
         initial: { y: 12, opacity: 0 },
         animate: { y: 0, opacity: 1 },
         exit: { opacity: 0 },
-        transition: { duration: W.settle, ease: Id },
+        transition: { duration: H.settle, ease: Id },
         className: "flex flex-col gap-2.5",
         children: [
           /* @__PURE__ */ u("p", { className: "text-chat text-ink", children: l.title }),
@@ -14315,7 +14320,7 @@ function jw({ active: e, label: t = "Drop the photo here" }) {
       initial: { opacity: 0 },
       animate: { opacity: 1 },
       exit: { opacity: 0 },
-      transition: { duration: n ? 0 : W.tick, ease: Od },
+      transition: { duration: n ? 0 : H.tick, ease: Od },
       className: "pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[6px] border border-dashed border-accent bg-accent-wash",
       children: /* @__PURE__ */ u("span", { className: "btn-label text-accent-ink", children: t })
     }
@@ -14338,7 +14343,7 @@ function zw({
       initial: { opacity: 0 },
       animate: { opacity: 1 },
       exit: { opacity: 0 },
-      transition: { duration: s ? 0 : W.settle, ease: Od },
+      transition: { duration: s ? 0 : H.settle, ease: Od },
       className: "absolute inset-x-0 top-0 block",
       children: e[r % e.length]
     },
@@ -14420,7 +14425,7 @@ export {
   Ad as decimals,
   E2 as diffDefaults,
   bv as dirtyValues,
-  W as duration,
+  H as duration,
   te as ease,
   Nn as elapsedLabel,
   o1 as formatBbox,

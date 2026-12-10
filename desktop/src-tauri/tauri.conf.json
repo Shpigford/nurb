@@ -60,6 +60,9 @@
       "dmg"
     ],
     "createUpdaterArtifacts": true,
+    "macOS": {
+      "entitlements": "Entitlements.plist"
+    },
     "externalBin": [
       "binaries/uv"
     ],

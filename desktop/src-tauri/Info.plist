@@ -13,5 +13,7 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>nurb listens only while you dictate a message, and the words stay on this Mac.</string>
 </dict>
 </plist>

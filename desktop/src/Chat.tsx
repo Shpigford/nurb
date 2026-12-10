@@ -57,6 +57,7 @@ import { useTurn, type TurnMessage, type TurnStatus } from "./turns";
 import { titleCase } from "./parts";
 import { pathName } from "./paths";
 import { submitForm } from "./submitForm";
+import { useDictation } from "./dictation";
 
 type Permission = TurnStatus["permissions"][number];
 
@@ -532,6 +533,7 @@ function Chat({
     box.style.height = `${box.scrollHeight}px`;
     setEmpty(box.value.trim().length === 0);
   };
+  const dictation = useDictation(inputRef, grow, setNote);
   // Unsent work goes back ahead of whatever is in the composer now.
   const returnToComposer = (draft: Draft) => {
     const { spots: back, rest } = splitSpots(draft.text);
@@ -759,6 +761,7 @@ function Chat({
     const text = joinSpots(spots, box?.value.trim() ?? "");
     // A photo alone is a legitimate message ("model this"), so attachments count.
     if (!text && !attachmentDraft.hasContent) return;
+    dictation.drop();
     setSpots([]);
     setNote(null);
     if (box) {
@@ -1323,6 +1326,7 @@ function Chat({
                         : `Describe or change ${subject}…`
               }
               rows={2}
+              readOnly={dictation.state !== "off"}
               onInput={typed}
               onKeyDown={keydown}
               onPaste={paste}
@@ -1341,6 +1345,21 @@ function Chat({
                 className="size-6.5"
                 onClick={attach}
               />
+              {dictation.available !== "none" && (
+                <IconButton
+                  icon="microphone"
+                  label={dictation.state === "off" ? "dictate a message" : "stop dictating"}
+                  active={dictation.state !== "off"}
+                  className="size-6.5"
+                  onClick={dictation.toggle}
+                />
+              )}
+              {(dictation.state === "listening" || dictation.state === "preparing") && (
+                <p className="mono-caption ml-1.5 flex items-center gap-2 truncate text-muted">
+                  <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent" aria-hidden="true" />
+                  {dictation.state === "preparing" ? "setting up dictation, first time only…" : "listening"}
+                </p>
+              )}
             </div>
             {busy ? (
               <div className="flex items-center gap-1.5">
