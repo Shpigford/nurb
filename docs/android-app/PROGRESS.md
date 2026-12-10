@@ -52,18 +52,20 @@ cd android
 - A tablet layout with the conversation beside the model.
 
 ### Phase 3: Release
-**Status:** In progress. Waiting on Google to verify the Play developer account
+**Status:** In progress. Version 0.1.0 (1) is a draft on the closed testing track
 
 #### Tasks completed
 - `android/bin/release` builds the signed bundle for Play and an APK from the same build. The upload key is `~/.android/nurb-upload.jks` on the release machine, never in the repo, and its password is the Keychain item `nurb-android-upload`. Play App Signing holds the key that signs what people install.
-- `site/.well-known/assetlinks.json` lets Android open nurb.app/pair links in the app without asking. It lists the upload key's fingerprint; the Play signing key's fingerprint goes beside it once Play makes that key.
+- `site/.well-known/assetlinks.json` lets Android open nurb.app/pair links in the app without asking. It lists Play's app signing key, which signs every copy installed from Play, and the upload key, which signs builds installed over USB.
 - The privacy page covers Android: the phone's model as its name, the open-source libraries, and Google's code scanner, which reads on the phone and sends Google usage numbers.
 
 #### Evidence
 - A release build, shrunk by R8, installed on the A54 as a second copy (`bin/release -Pfresh`, never uploaded): welcome, the demo, the 3D view of two parts, Markdown, the scanner and the pairing sheet work, with no crash in the log. Pairing with a real computer was not tried in a release build.
 
+- The Play Developer API works with a service account, so builds, tracks and the listing are managed from here (`~/.google-play/nurb.json`, outside the repo). The first bundle went up through the API too.
+- A release build paired with a real Mac, loaded the library and drew a part.
+
 #### Left
 - The Play Console listing, the data safety form, the content rating, and a closed testing track.
-- The Play signing key's fingerprint in `assetlinks.json`.
 - A feature graphic (1024 x 500).
 - A `/release-android` skill, like `/release-ios`, once there is a Play account to upload to.
