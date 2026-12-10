@@ -48,3 +48,10 @@ One adversarial review pass. Fixed: the relay's host up/down message ends the se
 ## Lessons learned
 - A relaunched debug app sends stdout to /dev/null, so the `eval:` hook answers vanish after `crate::relaunch`. Start it again under the launcher to read them.
 - Killing a debug app with SIGTERM leaves its serve running. Kill the serve by PID afterwards.
+
+
+## Workspace review repairs
+
+All 13 review findings addressed: authenticated loopback proxy with the original local credential and port; explicit persisted engine selection and incompatible-pair cleanup; existing paired devices paused in remote mode; TLS provider installed before starting the relay; actual upstream websocket readiness and reconnect; MCP routing headers and same-origin writes preserved; safe attachment limits, native mesh filenames and chat artwork replacement; local slicer action hidden in remote mode.
+
+Verification: engine full gate 1,821 passed, 2 skipped; Rust full gate 216 passed, 1 ignored, followed by 52 passing focused phone tests after the final lifecycle changes; desktop typecheck and 67 tests passed. Fresh macOS debug bundles on scratch homes over a local relay showed the remote library, reused the original local engine port, returned 35 tools over modern MCP, forwarded same-origin writes and websocket changes, recovered after the host engine restarted, and returned to the local library when stopped. A three-computer scratch run verified previously paired devices cannot see the newly selected library and reconnect to their original library on return. Slicer launching is deliberately disabled in remote mode; exported files can still be opened on the client. The final debug bundle also showed the unavailable-credential state without creating a local library; Stop using it restored the local engine. Windows and Linux runtime behavior was not exercised.

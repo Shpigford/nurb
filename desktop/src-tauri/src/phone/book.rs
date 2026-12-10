@@ -116,7 +116,11 @@ impl Vault {
             #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
             Self::System(_) => Err("This platform does not have a supported credential store for phone pairing.".into()),
             #[cfg(debug_assertions)]
-            Self::File(path) => Ok(std::fs::read(path).ok()),
+            Self::File(path) => match std::fs::read(path) {
+                Ok(bytes) => Ok(Some(bytes)),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(error) => Err(error.to_string()),
+            },
         }
     }
 
@@ -131,6 +135,27 @@ impl Vault {
             Self::System(_) => Err("This platform does not have a supported credential store for phone pairing.".into()),
             #[cfg(debug_assertions)]
             Self::File(path) => std::fs::write(path, bytes).map_err(|error| error.to_string()),
+        }
+    }
+
+    pub fn delete(&self) -> Result<(), String> {
+        match self {
+            #[cfg(target_os = "macos")]
+            Self::System(service) => match security_framework::passwords::delete_generic_password(service, ACCOUNT) {
+                Ok(()) => Ok(()),
+                Err(error) if error.code() == -25300 => Ok(()),
+                Err(error) => Err(format!("The Keychain would not remove nurb's key: {error}")),
+            },
+            #[cfg(any(windows, target_os = "linux"))]
+            Self::System(service) => crate::credentials::delete(service, ACCOUNT),
+            #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+            Self::System(_) => Err("This platform does not have a supported credential store for phone pairing.".into()),
+            #[cfg(debug_assertions)]
+            Self::File(path) => match std::fs::remove_file(path) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(error.to_string()),
+            },
         }
     }
 

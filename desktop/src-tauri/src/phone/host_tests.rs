@@ -125,10 +125,11 @@ impl Desk for FakeDesk {
         self.tunneled.lock().unwrap().push((method, path, headers, body));
         Box::pin(async move { Ok(Answer { status: 201, headers: vec![("content-type".into(), "application/octet-stream".into())], body: echo }) })
     }
-    fn listen(&self, heard: mpsc::Sender<String>) -> Later<()> {
+    fn listen(&self, heard: mpsc::Sender<Option<String>>) -> Later<()> {
         Box::pin(async move {
+            heard.send(None).await.unwrap();
             for said in ["one", "two"] {
-                heard.send(said.into()).await.unwrap();
+                heard.send(Some(said.into())).await.unwrap();
             }
         })
     }
@@ -849,7 +850,9 @@ fn paired_computer(computer: &mut Computer, conn: u32) -> TestPhone {
     assert!(mac.greet(computer, 0));
     let proof = b64(&label("nurb-pair-1", &secret));
     let out = mac.send(computer, "pair", json!({ "proof": proof, "name": "Studio Mac", "kind": "computer" }), 0);
-    assert_eq!(mac.hear(&out[0])["ok"]["name"], "Sam's MacBook");
+    let paired = mac.hear(&out[0]);
+    assert_eq!(paired["ok"]["name"], "Sam's MacBook");
+    assert_eq!(paired["ok"]["computer"], true);
     mac
 }
 
@@ -878,6 +881,8 @@ async fn a_paired_computer_uses_the_engine_and_a_phone_cannot() {
     let out = phone.send(&mut computer, "ws.open", json!({}), 0);
     assert_eq!(phone.hear(&out[0])["err"]["code"], "bad_request");
     assert!(computer.desk.tunneled.lock().unwrap().is_empty());
+    let hello = phone.get(&mut computer, "hello", json!({ "proto": 1 })).await;
+    assert!(!hello["ok"]["ops"].as_array().unwrap().iter().any(|op| op == "http" || op == "ws.open"));
 
     let mut mac = paired_computer(&mut computer, 2);
     let state = computer.phones.state();
@@ -889,7 +894,7 @@ async fn a_paired_computer_uses_the_engine_and_a_phone_cannot() {
         let frame = mac.seal(&Say::Chunk { id: 5, bytes: piece.to_vec() }).remove(0);
         assert!(computer.line.frame(2, &frame, 0).is_empty());
     }
-    let headers = json!([["Content-Type", "application/json"], ["Cookie", "taste=1"], ["Host", "evil.example"]]);
+    let headers = json!([["Content-Type", "application/json"], ["Mcp-Protocol-Version", "2026-07-28"], ["Mcp-Method", "tools/list"], ["Cookie", "taste=1"], ["Host", "evil.example"]]);
     let request = json!({ "id": 5, "op": "http", "args": { "method": "POST", "path": "/api/projects", "headers": headers, "size": body.len() } });
     for frame in mac.seal(&Say::Json(request)) {
         assert!(computer.line.frame(2, &frame, 0).is_empty());
@@ -911,7 +916,7 @@ async fn a_paired_computer_uses_the_engine_and_a_phone_cannot() {
     let tunneled = computer.desk.tunneled.lock().unwrap().remove(0);
     assert_eq!((tunneled.0.as_str(), tunneled.1.as_str()), ("POST", "/api/projects"));
     // Only what the engine needs goes on: never a cookie, and never a host to reach.
-    assert_eq!(tunneled.2, [("Content-Type".to_string(), "application/json".to_string())]);
+    assert_eq!(tunneled.2, [("Content-Type".into(), "application/json".into()), ("Mcp-Protocol-Version".into(), "2026-07-28".into()), ("Mcp-Method".into(), "tools/list".into())]);
     assert_eq!(tunneled.3, body);
 
     // A path that would reach somewhere else is refused before the engine sees it.
@@ -931,9 +936,9 @@ async fn a_paired_computer_hears_the_change_bus_until_it_ends() {
     let out = mac.send(&mut computer, "ws.open", json!({}), 0);
     assert_eq!(mac.hear(&out[0])["ok"], json!({}));
     let mut heard = Vec::new();
-    for _ in 0..3 {
+    for _ in 0..4 {
         let out = computer.finish().await;
         heard.push(mac.hear(&out[0]));
     }
-    assert_eq!(heard, [json!({ "ev": "ws", "data": "one" }), json!({ "ev": "ws", "data": "two" }), json!({ "ev": "ws.end" })]);
+    assert_eq!(heard, [json!({ "ev": "ws.ready" }), json!({ "ev": "ws", "data": "one" }), json!({ "ev": "ws", "data": "two" }), json!({ "ev": "ws.end" })]);
 }

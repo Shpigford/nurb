@@ -5,7 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 export type Phone = { id: string; name: string; pairedAt: number; lastSeen: number; connected: boolean; computer: boolean };
 
 /** Another computer whose nurb this one uses. */
-export type EngineState = { name: string; link: "connecting" | "online" | "waiting" | "removed" | "old" };
+export type EngineState = { name: string; link: "connecting" | "online" | "waiting" | "removed" | "old" | "unavailable" };
 
 /** Null while this computer uses its own engine. */
 export const readEngine = () => invoke<EngineState | null>("engine_state");

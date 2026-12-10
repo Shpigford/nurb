@@ -1145,7 +1145,7 @@ function App() {
           onManagePrinters={() => setSettingsSection("printers")}
           onManageHardware={() => setSettingsSection("hardware")}
           onSaveFile={saveToDownloads}
-          onOpenInSlicer={openInSlicer}
+          onOpenInSlicer={ownEngine ? openInSlicer : undefined}
           onCopyText={writeText}
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
           dragRegion

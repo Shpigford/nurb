@@ -1527,7 +1527,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             if db.get_project(conn, project_id) is None:
                 raise _Refused(404, "no project")
-            kept = name if path else drawings.free_name(conn, project_id, name, data)
+            kept = name if path or sent.get("replace") is True else drawings.free_name(conn, project_id, name, data)
             drawings.keep(conn, project_id, kept, kind, data)
             found = drawings.summary(kept, drawing)
             return JSONResponse(
@@ -1578,7 +1578,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
         if path:
             file = pathlib.Path(path).expanduser()
         else:
-            if not filename or pathlib.PurePosixPath(filename).name != filename:
+            if (
+                not filename
+                or filename in (".", "..")
+                or pathlib.PurePosixPath(filename).name != filename
+                or pathlib.PureWindowsPath(filename).name != filename
+                or pathlib.PureWindowsPath(filename).drive
+                or "\x00" in filename
+                or (os.name == "nt" and os.path.isreserved(filename))
+            ):
                 raise _Refused(400, "send path, or filename and data")
             try:
                 data = base64.b64decode(word(sent, "data", "data must be base64"), validate=True)
@@ -1586,8 +1594,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 raise _Refused(400, "data must be base64") from None
             scratch = tempfile.TemporaryDirectory(prefix="nurb-mesh-")
             file = pathlib.Path(scratch.name) / filename
-            await anyio.to_thread.run_sync(file.write_bytes, data)
         try:
+            if scratch:
+                try:
+                    await anyio.to_thread.run_sync(file.write_bytes, data)
+                except OSError:
+                    raise _Refused(400, "cannot keep the attached mesh") from None
             return await _describe(file, project_id)
         finally:
             if scratch:
@@ -3015,10 +3027,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
             running["loop"] = None
 
     async def ws(websocket):
-        await websocket.accept()
         queue = asyncio.Queue()
         sockets.add(queue)
         try:
+            await websocket.accept()
             async with anyio.create_task_group() as tasks:
 
                 async def push():

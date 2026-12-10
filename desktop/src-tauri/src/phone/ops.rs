@@ -113,11 +113,15 @@ pub enum Op {
 
 /// What a request through the tunnel carries on to the engine. The rest stays behind:
 /// the engine sees a request from its own computer.
-pub const ASKED: [&str; 6] = ["content-type", "accept", "origin", "access-control-request-method", "access-control-request-headers", "if-none-match"];
+pub fn asked(name: &str) -> bool {
+    matches!(name, "content-type" | "accept" | "origin" | "access-control-request-method" |
+        "access-control-request-headers" | "if-none-match" | "mcp-protocol-version" |
+        "mcp-method" | "mcp-name" | "authorization") || name.starts_with("mcp-param-")
+}
 /// What an answer carries back.
-pub const SAID: [&str; 11] = [
+pub const SAID: [&str; 12] = [
     "content-type", "content-disposition", "x-nurb-print-settings", "cache-control", "etag", "location", "vary",
-    "access-control-allow-origin", "access-control-allow-methods", "access-control-allow-headers", "access-control-expose-headers",
+    "access-control-allow-origin", "access-control-allow-methods", "access-control-allow-headers", "access-control-expose-headers", "allow",
 ];
 
 /// A path the engine can be asked for: absolute, and nothing that would reach another host.

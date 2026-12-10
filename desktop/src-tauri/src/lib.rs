@@ -499,7 +499,6 @@ pub fn run() {
                 app.package_info().version.to_string(),
             ));
             app.manage(launcher);
-            phone::start_remote(app.handle(), &dir);
             app.manage(sessions::SessionStore::load(&dir));
             app.manage(prefs::PrefStore::load(&dir));
             app.manage(AppData(dir.clone()));
@@ -507,6 +506,7 @@ pub fn run() {
             // Two crates bring rustls a crypto provider each, and with two to pick from it
             // panics on the first connection unless the app has chosen.
             let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+            phone::start_remote(app.handle(), &dir)?;
             app.manage(background::Background::default());
             phone::start(app.handle(), &dir);
             // Windows draws its own title bar with no menu bar in it, and on Linux a GTK

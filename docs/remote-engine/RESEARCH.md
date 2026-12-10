@@ -30,7 +30,7 @@ A customer asked for this directly: run the "root" app on a Mac mini server and 
 
 ### Recommended approach
 
-Option 3. It reuses pairing, the relay and the encryption as they are, works for anyone with no extra software, and needs no change to the engine. Because the client's proxy is itself on loopback and the host's app calls its own serve from loopback, the serve's host, origin and token checks keep working unchanged: the host side sets `Host: 127.0.0.1` and the host's own token on each request.
+Option 3. It reuses pairing, the relay and the encryption as they are, works for anyone with no extra software, and needs no change to the engine. Because the client's proxy is itself on loopback and the host's app calls its own serve from loopback, the proxy checks the local host, origin and bearer token before forwarding. The host sets its own token only for authenticated requests.
 
 The tunnel adds operations that only a paired computer may use:
 
@@ -51,7 +51,7 @@ All in the tree already: `snow` (Noise), `tokio-tungstenite` (relay socket, and 
 ### Data
 
 - Host: a paired computer is a row in the phones book with `kind: "computer"`.
-- Client: one file next to the phones book, `engine.json`, with the host's name, room, public key, join token, this computer's own key pair, and whether it is in use. In release builds the private key belongs in the Keychain like the host identity; see Risks.
+- Client: a credential-store entry holds the host's name, room, public key, join token and this computer's key pair. A nonsecret mode marker beside the phone book records that the remote library is selected, even when the credential store cannot be read.
 
 ## Platforms
 
@@ -99,7 +99,7 @@ Page exports (STL, 3MF, STEP, plate, instructions PDF) already come back as byte
 | Export as folder | The serve writes the folder on its own disk | Hidden while using another computer |
 | Sync settings | The folder and the identity are the host's | Hidden while using another computer |
 | Chat attachments: meshes, artwork, objects | `acp/mcp.rs` sends a path | Send bytes. Artwork and objects already take `{filename, data}`; `/api/mesh` gets the same |
-| Open in slicer | The slicer list is the host's; the app opens it by name on the client | Works when the same slicer is installed on both. Left as is |
+| Open in slicer | The slicer list is the host's; the app opens it by name on the client | The client hides Open in slicer while remote; the 3MF download remains available for opening locally |
 | Agent tools that take or return a path (`export_part`, `add_object`, `import_artwork`), and the folder fallback for agents without MCP | The path is on the other computer | Follow-up. Claude and Codex use MCP and the page's own exports |
 
 ## Tailscale

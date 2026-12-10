@@ -40,6 +40,8 @@ pub struct ServeInfo {
     pub port: u16,
     pub pid: u32,
     pub token: String,
+    #[serde(default)]
+    pub remote: bool,
 }
 
 pub struct Supervisor {
@@ -795,6 +797,7 @@ mod tests {
             port,
             pid: 1,
             token: "t".into(),
+            remote: false,
         };
 
         assert!(!alive(&info));
@@ -871,6 +874,7 @@ server.serve_forever()
             port,
             pid,
             token: "t".into(),
+            remote: false,
         }
     }
 

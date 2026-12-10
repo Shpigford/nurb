@@ -51,7 +51,7 @@ pub trait Desk: Send + Sync {
         Box::pin(async { Err(trouble("engine", "nurb on your computer did not answer.")) })
     }
     /// For a paired computer: what the engine says on its change bus, until it stops.
-    fn listen(&self, _heard: mpsc::Sender<String>) -> Later<()> {
+    fn listen(&self, _heard: mpsc::Sender<Option<String>>) -> Later<()> {
         Box::pin(async {})
     }
 }
@@ -229,7 +229,7 @@ fn label(label: &str, secret: &Key) -> Key {
 }
 
 /// Takes the same time whatever differs.
-fn same(a: &[u8], b: &[u8]) -> bool {
+pub(super) fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0, |found, (a, b)| found | (a ^ b)) == 0
 }
 
@@ -588,7 +588,7 @@ impl Phones {
             self.desk.first_phone();
         }
         self.relist();
-        Ok((id, json!({ "name": self.desk.name() })))
+        Ok((id, json!({ "name": self.desk.name(), "computer": computer })))
     }
 
     fn working(&self) -> Value {
@@ -830,7 +830,7 @@ impl Phones {
                 "seq": seq,
                 // Nothing is kept to replay yet, so a phone that missed any event reads again.
                 "reset": epoch != self.epoch || after != seq,
-                "ops": ops::OPS,
+                "ops": ops::OPS.iter().filter(|op| self.computer(phone) || !matches!(**op, "http" | "ws.open")).collect::<Vec<_>>(),
                 // The ways a size can be measured that this engine takes, so a newer phone
                 // offers only those.
                 "how": ["calipers", "ruler", "camera", "lookup"],
@@ -1208,7 +1208,7 @@ impl Line {
                 open.busy -= 1;
                 return self.say(conn, &reply(id, Err(trouble("bad_request", "nurb on your computer could not read that request."))));
             }
-            let headers = headers.into_iter().filter(|(name, _)| ops::ASKED.contains(&name.to_ascii_lowercase().as_str())).collect();
+            let headers = headers.into_iter().filter(|(name, _)| ops::asked(&name.to_ascii_lowercase())).collect();
             tokio::spawn(async move {
                 let say = match phones.desk.http(method, path, headers, body).await {
                     Ok(answer) => {
@@ -1239,7 +1239,7 @@ impl Line {
         tokio::spawn(async move {
             let forward = async {
                 while let Some(data) = said.recv().await {
-                    let event = Say::Json(json!({ "ev": "ws", "data": data }));
+                    let event = Say::Json(match data { Some(data) => json!({ "ev": "ws", "data": data }), None => json!({ "ev": "ws.ready" }) });
                     if answers.send(Out { conn, say: event, answers: false }).is_err() {
                         return;
                     }

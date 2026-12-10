@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
@@ -62,6 +62,7 @@ pub enum Link {
     Removed,
     /// That computer runs a nurb too old to be used like this.
     Old,
+    Unavailable,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -92,6 +93,8 @@ pub struct Remote {
     /// ended, so they connect again and read everything.
     bus: broadcast::Sender<Option<String>>,
     at_once: Semaphore,
+    token: String,
+    bus_ready: AtomicBool,
 }
 
 fn vault(dir: &Path) -> Vault {
@@ -104,9 +107,14 @@ fn vault(dir: &Path) -> Vault {
     }
 }
 
-fn saved(dir: &Path) -> Option<Paired> {
-    let bytes = vault(dir).read().ok()??;
-    serde_json::from_slice(&bytes).ok()
+fn mode_file(dir: &Path) -> std::path::PathBuf { dir.join("engine-mode") }
+
+fn saved(dir: &Path) -> Result<Option<Paired>, String> {
+    // No marker means this computer uses its own library. In that mode the
+    // credential store need not be unlocked at all.
+    if !mode_file(dir).try_exists().map_err(|e| e.to_string())? { return Ok(None); }
+    let bytes = vault(dir).read()?.ok_or("The saved computer's credential is missing.")?;
+    serde_json::from_slice(&bytes).map(Some).map_err(|e| format!("Could not read the saved computer: {e}"))
 }
 
 fn label(label: &str, secret: &[u8]) -> Key {
@@ -202,10 +210,20 @@ pub async fn pair(dir: &Path, url: &str, link: &str, own: Option<Key>) -> Result
     let proof = b64(&label("nurb-pair-1", &secret));
     let request = json!({ "id": 1, "op": "pair", "args": { "proof": proof, "name": super::computer_name(), "kind": "computer" } });
     let said = once(&mut socket, &mut channel, request).await?;
-    let _ = socket.close(None).await;
+    if said["computer"] != true {
+        let _ = once(&mut socket, &mut channel, json!({ "id": 2, "op": "unpair", "args": {} })).await;
+        return Err("Update nurb on the other computer before connecting.".into());
+    }
     let name = said["name"].as_str().unwrap_or("the other computer").to_string();
     let paired = Paired { name: name.clone(), room: b64(&room), host: b64(&host), join, private: b64(&private), public: b64(&public) };
-    vault(dir).write(&serde_json::to_vec(&paired).map_err(|error| error.to_string())?)?;
+    let save = vault(dir).write(&serde_json::to_vec(&paired).map_err(|error| error.to_string())?)
+        .and_then(|()| std::fs::write(mode_file(dir), b"remote").map_err(|e| e.to_string()));
+    if let Err(error) = save {
+        let _ = vault(dir).delete();
+        let _ = once(&mut socket, &mut channel, json!({ "id": 2, "op": "unpair", "args": {} })).await;
+        return Err(error);
+    }
+    let _ = socket.close(None).await;
     Ok(name)
 }
 
@@ -214,28 +232,54 @@ pub async fn forget(dir: &Path, remote: Option<&Remote>) -> Result<(), String> {
     if let Some(remote) = remote {
         let _ = tokio::time::timeout(Duration::from_secs(5), remote.ask(json!({ "op": "unpair", "args": {} }), Vec::new())).await;
     }
-    vault(dir).write(b"")
+    vault(dir).delete()?;
+    match std::fs::remove_file(mode_file(dir)) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn bind_listener(connect: &Value) -> Result<std::net::TcpListener, String> {
+    let remembered = connect["port"].as_u64().and_then(|port| u16::try_from(port).ok()).filter(|port| *port != 0);
+    remembered.into_iter().chain(7373..7413).chain([0])
+        .find_map(|port| std::net::TcpListener::bind(("127.0.0.1", port)).ok())
+        .ok_or("Could not open the remote engine's local port.".into())
 }
 
 impl Remote {
     /// Starts using the paired computer, when there is one: binds the loopback port the
     /// window and agents will use, and keeps the link up from then on.
-    pub fn start(dir: &Path, url: String, show: impl Fn(State) + Send + Sync + 'static) -> Option<(Arc<Self>, u16)> {
-        let paired = saved(dir)?;
-        // The engine's own ports first, so an agent set up outside the app with this
-        // computer's address reaches the other computer's engine too.
-        let listener = (7373..7413)
-            .chain([0])
-            .find_map(|port| std::net::TcpListener::bind(("127.0.0.1", port)).ok())?;
-        let port = listener.local_addr().ok()?.port();
-        listener.set_nonblocking(true).ok()?;
+    pub fn start(dir: &Path, home: &Path, url: String, show: impl Fn(State) + Send + Sync + 'static) -> Result<Option<(Arc<Self>, u16, String)>, String> {
+        let (paired, name, link) = match saved(dir) {
+            Ok(None) => return Ok(None),
+            Ok(Some(paired)) => {
+                let name = paired.name.clone();
+                (Some(paired), name, Link::Connecting)
+            }
+            Err(error) => {
+                eprintln!("[engine] {error}");
+                (None, "Saved computer".into(), Link::Unavailable)
+            }
+        };
+        let connect: Value = std::fs::read(home.join("connect.json")).ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+        let token = match connect["token"].as_str().filter(|token| !token.is_empty()) {
+            Some(token) => token.to_string(),
+            None => match &paired {
+                Some(paired) => b64(&label("nurb-proxy-token-1", paired.private.as_bytes())),
+                None => b64(&super::book::random()?),
+            },
+        };
+        let listener = bind_listener(&connect)?;
+        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+        listener.set_nonblocking(true).map_err(|e| e.to_string())?;
         let (asks, waiting) = mpsc::unbounded_channel();
         let remote = Arc::new(Self {
-            name: paired.name.clone(),
-            asks,
-            link: watch::channel(Link::Connecting).0,
+            name, asks, link: watch::channel(link).0,
             bus: broadcast::channel(256).0,
-            at_once: Semaphore::new(AT_ONCE),
+            at_once: Semaphore::new(AT_ONCE), token: token.clone(),
+            bus_ready: AtomicBool::new(false),
         });
         let mut changes = remote.link.subscribe();
         let name = remote.name.clone();
@@ -245,7 +289,9 @@ impl Remote {
                 show(State { name: name.clone(), link });
             }
         });
-        tauri::async_runtime::spawn(run(remote.clone(), paired, url, waiting));
+        if let Some(paired) = paired {
+            tauri::async_runtime::spawn(run(remote.clone(), paired, url, waiting));
+        }
         let serving = remote.clone();
         tauri::async_runtime::spawn(async move {
             match TcpListener::from_std(listener) {
@@ -253,7 +299,7 @@ impl Remote {
                 Err(error) => eprintln!("[engine] could not listen: {error}"),
             }
         });
-        Some((remote, port))
+        Ok(Some((remote, port, token)))
     }
 
     pub fn state(&self) -> State {
@@ -274,6 +320,7 @@ impl Remote {
         match *self.link.borrow() {
             Link::Removed => format!("{} no longer lets this computer use it. Stop using it in Settings, then connect again.", self.name),
             Link::Old => format!("Update nurb on {} to use it from here.", self.name),
+            Link::Unavailable => "The saved computer could not be read. Unlock your credential store and restart nurb, or stop using it in Settings.".into(),
             _ => format!("nurb can't reach {} right now. Check that nurb is open there. It keeps trying.", self.name),
         }
     }
@@ -282,7 +329,6 @@ impl Remote {
 enum End {
     Lost,
     Removed,
-    Old,
 }
 
 async fn run(remote: Arc<Remote>, paired: Paired, url: String, mut asks: mpsc::UnboundedReceiver<Ask>) {
@@ -316,14 +362,11 @@ async fn run(remote: Arc<Remote>, paired: Paired, url: String, mut asks: mpsc::U
             }
         };
         // Every page here reads everything again once the link is back.
+        remote.bus_ready.store(false, Ordering::Release);
         let _ = remote.bus.send(None);
         match end {
             End::Removed => {
                 remote.link.send_replace(Link::Removed);
-                return;
-            }
-            End::Old => {
-                remote.link.send_replace(Link::Old);
                 return;
             }
             End::Lost => remote.link.send_replace(Link::Waiting),
@@ -418,7 +461,9 @@ async fn session(remote: &Remote, mut socket: Socket, mut channel: Channel, asks
                             if id == hello {
                                 let speaks = said["ok"]["ops"].as_array().is_some_and(|ops| ops.iter().any(|op| op == "http"));
                                 if !speaks {
-                                    return End::Old;
+                                    // Keep the paired channel available to unpair, and reconnect on host restart.
+                                    remote.link.send_replace(Link::Old);
+                                    continue;
                                 }
                                 remote.link.send_replace(Link::Online);
                                 let id = next;
@@ -437,11 +482,16 @@ async fn session(remote: &Remote, mut socket: Socket, mut channel: Channel, asks
                             continue;
                         }
                         match said["ev"].as_str() {
+                            Some("ws.ready") => {
+                                reopen_wait = Duration::from_secs(1);
+                                remote.bus_ready.store(true, Ordering::Release);
+                            }
                             Some("ws") => {
                                 reopen_wait = Duration::from_secs(1);
                                 let _ = remote.bus.send(said["data"].as_str().map(str::to_string));
                             }
                             Some("ws.end") => {
+                                remote.bus_ready.store(false, Ordering::Release);
                                 let _ = remote.bus.send(None);
                                 // The engine there restarted. Listen again once it is back.
                                 reopen = Some(tokio::time::Instant::now() + reopen_wait);
@@ -464,6 +514,10 @@ async fn session(remote: &Remote, mut socket: Socket, mut channel: Channel, asks
                 let Some(ask) = ask else { return End::Lost };
                 // Whoever asked has stopped waiting, and nothing else wants the answer.
                 if ask.reply.is_closed() {
+                    continue;
+                }
+                if *remote.link.borrow() == Link::Old && ask.request["op"] != "unpair" {
+                    let _ = ask.reply.send(Err(remote.unreachable()));
                     continue;
                 }
                 let id = next;
@@ -560,9 +614,21 @@ async fn handle(remote: Arc<Remote>, mut stream: TcpStream) -> std::io::Result<(
     if !request.header("host").is_some_and(ours) {
         return answer(&mut stream, 400, &[], b"").await;
     }
+    let same_origin = |origin: &str| origin.strip_prefix("http://").is_some_and(ours);
+    let app = |origin: &str| DESKTOP_ORIGINS.contains(&origin) || same_origin(origin);
+    let origin = request.header("origin");
+    if !matches!(request.method.as_str(), "GET" | "HEAD" | "OPTIONS") && !origin.is_none_or(app) {
+        return answer(&mut stream, 403, &[], b"").await;
+    }
+    let authenticated = request.header("authorization").is_some_and(|auth|
+        auth.split_once(' ').is_some_and(|(kind, token)|
+            kind.eq_ignore_ascii_case("bearer") && super::host::same(token.as_bytes(), remote.token.as_bytes())));
+    let protected = matches!(request.path.split('?').next().unwrap_or("").trim_end_matches('/'), "/mcp" | "/api/sync/push");
+    if request.method != "OPTIONS" && (protected || request.header("authorization").is_some()) && !authenticated {
+        return answer(&mut stream, 401, &[], b"bad token").await;
+    }
     let mut body = bytes.split_off(end + 4);
     if request.header("upgrade").is_some_and(|upgrade| upgrade.eq_ignore_ascii_case("websocket")) {
-        let app = |origin: &str| DESKTOP_ORIGINS.contains(&origin) || origin.strip_prefix("http://").is_some_and(ours);
         if !request.header("origin").is_none_or(app) {
             return answer(&mut stream, 403, &[], b"").await;
         }
@@ -584,7 +650,13 @@ async fn handle(remote: Arc<Remote>, mut stream: TcpStream) -> std::io::Result<(
         body.extend_from_slice(&buffer[..read]);
     }
     body.truncate(length);
-    let headers: Vec<(String, String)> = request.headers.iter().filter(|(name, _)| ops::ASKED.contains(&name.as_str())).cloned().collect();
+    let mut headers: Vec<(String, String)> = request.headers.iter()
+        .filter(|(name, value)| ops::asked(name) && name != "authorization" && !(name == "origin" && same_origin(value)))
+        .cloned().collect();
+    if authenticated {
+        // The local credential stays here; the paired host supplies its own.
+        headers.push(("authorization".into(), "authenticated".into()));
+    }
     let asked = json!({ "op": "http", "args": { "method": request.method, "path": request.path, "headers": headers, "size": body.len() } });
     let said = {
         let _turn = remote.at_once.acquire().await;
@@ -606,7 +678,7 @@ async fn handle(remote: Arc<Remote>, mut stream: TcpStream) -> std::io::Result<(
 /// The page reads the reason from `error`, the way the engine says one itself.
 async fn failed(stream: &mut TcpStream, request: &Request, said: &str) -> std::io::Result<()> {
     let mut headers = vec![("content-type".to_string(), "application/json".to_string())];
-    if let Some(origin) = request.header("origin") {
+    if let Some(origin) = request.header("origin").filter(|origin| DESKTOP_ORIGINS.contains(origin)) {
         headers.push(("access-control-allow-origin".into(), origin.into()));
     }
     answer(stream, 502, &headers, &error(said)).await
@@ -633,6 +705,7 @@ fn reason(status: u16) -> &'static str {
         204 => "No Content",
         304 => "Not Modified",
         400 => "Bad Request",
+        401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
         411 => "Length Required",
@@ -646,14 +719,14 @@ fn reason(status: u16) -> &'static str {
 /// A page's `/ws`: what the other computer's engine says, passed on until either side ends.
 async fn bus(remote: Arc<Remote>, mut stream: TcpStream, request: &Request) -> std::io::Result<()> {
     let Some(key) = request.header("sec-websocket-key") else { return answer(&mut stream, 400, &[], b"").await };
-    if *remote.link.borrow() != Link::Online {
+    let mut bus = remote.bus.subscribe();
+    if !remote.bus_ready.load(Ordering::Acquire) {
         return answer(&mut stream, 502, &[], b"").await;
     }
     let accept = tokio_tungstenite::tungstenite::handshake::derive_accept_key(key.as_bytes());
     let head = format!("HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: {accept}\r\n\r\n");
     stream.write_all(head.as_bytes()).await?;
     let mut socket = WebSocketStream::from_raw_socket(stream, Role::Server, None).await;
-    let mut bus = remote.bus.subscribe();
     loop {
         tokio::select! {
             said = bus.recv() => match said {
@@ -677,25 +750,5 @@ async fn bus(remote: Arc<Remote>, mut stream: TcpStream, request: &Request) -> s
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_link_from_settings_parses_and_anything_else_says_where_to_get_one() {
-        let (room, key, secret) = ([1; 32], [2; 32], [3; 32]);
-        let link = format!("https://nurb.app/pair#1.{}.{}.{}", b64(&room), b64(&key), b64(&secret));
-        assert_eq!(parse(&link).unwrap(), (room, key, secret));
-        assert_eq!(parse(&format!("  {link}\n")).unwrap(), (room, key, secret));
-        assert!(parse("https://nurb.app/pair#2.a.b.c").unwrap_err().contains("Settings"));
-        assert!(parse("hello").is_err());
-        assert!(parse(&format!("https://nurb.app/pair#1.{}.{}", b64(&room), b64(&key))).is_err());
-    }
-
-    #[test]
-    fn a_request_head_is_read_with_its_headers() {
-        let request = head(b"POST /api/parts/x HTTP/1.1\r\nHost: 127.0.0.1:9\r\nContent-Type: application/json\r\nContent-Length: 2").unwrap();
-        assert_eq!((request.method.as_str(), request.path.as_str()), ("POST", "/api/parts/x"));
-        assert_eq!(request.header("content-type"), Some("application/json"));
-        assert_eq!(request.header("content-length"), Some("2"));
-    }
-}
+#[path = "client_tests.rs"]
+mod tests;

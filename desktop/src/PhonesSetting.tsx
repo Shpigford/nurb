@@ -15,6 +15,7 @@ const ENGINE_LINK: Record<EngineState["link"], string> = {
   waiting: "Can't reach it · Trying again",
   removed: "It removed this computer",
   old: "Update nurb there to use it",
+  unavailable: "Saved connection unavailable. Unlock your credential store, then restart.",
 };
 
 /** This computer uses another one's nurb: which, how the link is, and the way back. */
@@ -27,7 +28,7 @@ function UsingAnother({ engine }: { engine: EngineState }) {
       <div className="flex flex-col gap-1">
         <h2 className="font-display text-[17px] leading-[22px] tracking-tight text-ink">Phones and computers</h2>
         <p className="text-[13.5px] leading-[18px] text-pretty text-muted">
-          This computer uses the nurb on {engine.name}. Parts are made and kept there, and your chats run here. Keep {engine.name} awake with nurb open.
+          This computer uses the nurb on {engine.name}. Parts are made and kept there, and your chats run here. Keep {engine.name} awake with nurb open. Devices paired with this computer are paused until you return to its own library.
         </p>
       </div>
       <div className="flex h-12 items-center gap-3 border-y border-line-soft">
