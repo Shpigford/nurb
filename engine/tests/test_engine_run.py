@@ -165,7 +165,9 @@ def test_a_timed_out_build_is_killed_and_the_next_build_recovers(conn, monkeypat
 
     started = time.monotonic()
     run_id, result = engine_run.run_build(conn, sleeping, timeout=0.1)
-    assert time.monotonic() - started < 2
+    # Killed at the deadline rather than after the part's 60 s sleep. Killing and
+    # replacing the worker took 2.5 s on a busy Windows runner, so the bound is loose.
+    assert time.monotonic() - started < 15
     assert run_row(conn, run_id)["status"] == "error"
     assert "deadline" in result["error"]
 

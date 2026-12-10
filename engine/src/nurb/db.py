@@ -1474,6 +1474,8 @@ def list_revisions(conn, part_id):
         " WHERE r.part_id = ? ORDER BY r.created_at DESC, r.rowid DESC",
         (part_id,),
     ).fetchall()
+    project = conn.execute("SELECT project_id FROM parts WHERE id = ?", (part_id,)).fetchone()
+    numbers = message_numbers(conn, project["project_id"]) if project else {}
     entries = [
         {
             "id": row["id"],
@@ -1484,6 +1486,8 @@ def list_revisions(conn, part_id):
             "status": revision_status(row["run_id"], row["attempted"]),
             "run_id": row["run_id"],
             "prompt": row["turn"].partition(" ")[2] or None if row["turn"] else None,
+            # The chat's number for that message, so the history and the chat name it alike.
+            "message": numbers.get(row["turn"].partition(" ")[0]) if row["turn"] else None,
         }
         for row in rows
     ]
@@ -1510,7 +1514,7 @@ def _group_by_turn(entries, turns):
             group = entry["id"]
         entry["group"] = group
         if by_hand:
-            entry["prompt"] = None
+            entry["prompt"] = entry["message"] = None
         last_turn, last_at = (object() if by_hand else turn), at
 
 
@@ -1585,3 +1589,59 @@ def restore_revision(conn, part_id, revision_id, expected=None):
 
 class RevisionMoved(Exception):
     """The current revision is not the one the caller saw."""
+
+
+def message_numbers(conn, project_id):
+    """Message id -> the number the chat shows beside it, counting from one.
+
+    Only what was said is numbered: a message with words or files in it. The page reads
+    these instead of counting for itself, so the number a person quotes is the one an
+    agent can look up.
+    """
+    rows = conn.execute(
+        "SELECT id, content, payload FROM messages WHERE project_id = ? ORDER BY sequence_number, created_at",
+        (project_id,),
+    ).fetchall()
+    numbers = {}
+    for row in rows:
+        if row["content"] or (json.loads(row["payload"] or "{}").get("files") or []):
+            numbers[row["id"]] = len(numbers) + 1
+    return numbers
+
+
+def rewind_project(conn, project_id, message_id):
+    """Put every part and shared file back the way it stood when the message was written.
+
+    A part restore brings back one part's source, while a change often spans a part and
+    the shared files it imports. This restores each of them in one step. As with a
+    single restore nothing is rewound: each one that changed gets its old source written
+    again on top, so going back can itself be undone. Parts made after the message are
+    left alone. Returns (restored, later): the ids that changed, and the names that did
+    not exist yet.
+    """
+    with transaction(conn):
+        message = conn.execute(
+            "SELECT created_at FROM messages WHERE id = ? AND project_id = ?", (message_id, project_id)
+        ).fetchone()
+        if message is None:
+            raise LookupError("this project has no such message")
+        at = message["created_at"]
+        restored, later = [], []
+        for row in parts_of(conn, project_id):
+            then = conn.execute(
+                "SELECT id, source FROM part_revisions WHERE part_id = ? AND created_at <= ?"
+                " ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                (row["id"], at),
+            ).fetchone()
+            if then is None:
+                if row["kind"] == "part":
+                    later.append(row["name"])
+                continue
+            if then["id"] == row["current_revision_id"] or then["source"] == row["source"]:
+                continue
+            if row["kind"] == "part":
+                restore_revision(conn, row["id"], then["id"])
+            else:
+                add_revision(conn, row["id"], then["source"], note=f"Restored rev {revision_ordinal(conn, then['id'])}")
+            restored.append(row["id"])
+    return restored, later

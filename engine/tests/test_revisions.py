@@ -325,3 +325,57 @@ def test_the_history_groups_revisions_by_the_message_that_asked_for_them(conn, c
     assert groups[0] == groups[1] == rows[1]["id"]
     assert groups[2] == rows[2]["id"]
     assert groups[3] == groups[4] == rows[4]["id"]
+
+
+SHELF = "from nurb import *\nimport system\n\n\n@part\ndef {name}(width={width}):\n    return Box(width, width, system.WALL)\n"
+
+
+def test_going_back_to_a_message_restores_the_parts_and_shared_files_together(conn, client):
+    """The issue's case: a change spans a part and the shared file it imports, and going
+    back to the message before it brings both back, numbered as the chat numbers them."""
+    project_id = db.create_project(conn, "shelves", folder=True)
+    first = db.add_message(conn, project_id, "user", "make a shelf", {})
+    payload(call(conn, "write_shared_source", {"project_id": project_id, "name": "system", "source": "WALL = 2.0\n"}))
+    write(conn, project_id, SHELF.format(name="shelf", width=10.0), name="shelf")
+    db.add_message(conn, project_id, "event", None, {"type": "part_written", "part_id": "x"})
+    db.add_message(conn, project_id, "assistant", "Made it.", {})
+    second = db.add_message(conn, project_id, "user", "thicker and wider", {})
+    payload(call(conn, "write_shared_source", {"project_id": project_id, "name": "system", "source": "WALL = 4.0\n"}))
+    write(conn, project_id, SHELF.format(name="shelf", width=30.0), name="shelf")
+    write(conn, project_id, cube(5.0), name="cube")
+
+    # Only what was said is numbered, so the event between them takes no number.
+    numbers = db.message_numbers(conn, project_id)
+    assert (numbers[first], numbers[second]) == (1, 3)
+    shown = client.get(f"/api/projects/{project_id}").json()["messages"]
+    assert [m["number"] for m in shown if m["number"]] == [1, 2, 3]
+    assert all(m["number"] is None for m in shown if not m["content"])
+
+    # Each revision names the message it was made for.
+    shelf_id = next(r["id"] for r in db.parts_of(conn, project_id) if r["name"] == "shelf")
+    listed = client.get(f"/api/parts/{shelf_id}/revisions").json()["revisions"]
+    assert [r["message"] for r in listed] == [3, 1]
+
+    gone = call(conn, "restore_to_message", {"project_id": project_id, "message": 9})
+    assert gone.is_error and "no message 9" in gone.content[0].text
+
+    while engine_run.take_rebuild():
+        pass
+    result = payload(call(conn, "restore_to_message", {"project_id": project_id, "message": 3}))
+    assert result["restored"] == ["shelf", "system"]
+    assert result["made_later"] == ["cube"]
+    assert result["rebuilding"] == ["shelf"]
+    assert result["message"] == {"role": "user", "text": "thicker and wider"}
+    sources = {r["name"]: r["source"] for r in db.parts_of(conn, project_id)}
+    assert "width=10.0" in sources["shelf"] and sources["system"] == "WALL = 2.0\n"
+    assert "width=5.0" in sources["cube"]
+    # Nothing is rewound: going back is two new revisions on top, and a line in the chat.
+    assert [r["note"] for r in listed] != [r["note"] for r in client.get(f"/api/parts/{shelf_id}/revisions").json()["revisions"]]
+    assert db.list_revisions(conn, shelf_id)[0]["note"] == "Restored rev 1"
+    said = client.get(f"/api/projects/{project_id}").json()["messages"][-1]
+    assert said["content"] == "Went back to message 3: restored shelf, system."
+
+    # Going back again to the same place has nothing left to do; the menu's route says so too.
+    again = client.post(f"/api/projects/{project_id}/messages/{second}/restore", json={}).json()
+    assert again["restored"] == []
+    assert client.post(f"/api/projects/{project_id}/messages/nope/restore", json={}).status_code == 404

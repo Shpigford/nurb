@@ -28,9 +28,9 @@ function withPart(over: Partial<Part>): Project {
 }
 
 const rows: RevisionEntry[] = [
-  { id: "r1", revision: 3, created_at: "2026-09-01T00:00:00Z", note: null, current: true, status: "ok", prompt: null, group: "r1", thumbnail_url: null },
-  { id: "r0", revision: 2, created_at: "2026-08-31T00:00:00Z", note: null, current: false, status: "unbuilt", prompt: null, group: "r0", thumbnail_url: null },
-  { id: "rA", revision: 1, created_at: "2026-08-30T00:00:00Z", note: "Applied wall from the sliders", current: false, status: "ok", prompt: null, group: "rA", thumbnail_url: null },
+  { id: "r1", revision: 3, created_at: "2026-09-01T00:00:00Z", note: null, current: true, status: "ok", prompt: null, message: null, group: "r1", thumbnail_url: null },
+  { id: "r0", revision: 2, created_at: "2026-08-31T00:00:00Z", note: null, current: false, status: "unbuilt", prompt: null, message: null, group: "r0", thumbnail_url: null },
+  { id: "rA", revision: 1, created_at: "2026-08-30T00:00:00Z", note: "Applied wall from the sliders", current: false, status: "ok", prompt: null, message: null, group: "rA", thumbnail_url: null },
 ]
 
 const rev1: RevisionView = {
@@ -108,7 +108,7 @@ describe("history", { timeout: 15000 }, () => {
   it("folds the edits made for one message into one row, opened at its newest build", async () => {
     const asked = "add a lip at the front"
     const grouped: RevisionEntry[] = [
-      { ...rows[1], revision: 3, prompt: asked, group: "rA" },
+      { ...rows[1], revision: 3, prompt: asked, message: 7, group: "rA" },
       { ...rows[2], revision: 2, note: null, prompt: asked, group: "rA", current: false },
       { ...rows[2], id: "rB", revision: 1, prompt: asked, group: "rA" },
     ]
@@ -118,6 +118,8 @@ describe("history", { timeout: 15000 }, () => {
     const panel = await screen.findByRole("dialog", { name: "Part history" })
     expect(await within(panel).findByText(asked)).toBeInTheDocument()
     expect(within(panel).getByText(/3 edits/)).toBeInTheDocument()
+    // The same number the chat shows beside that message.
+    expect(within(panel).getByText(/Message 7/)).toBeInTheDocument()
     expect(within(panel).queryByText("REV 01")).not.toBeInTheDocument()
 
     await userEvent.click(within(panel).getByRole("button", { name: "Show each of the 3 edits" }))
