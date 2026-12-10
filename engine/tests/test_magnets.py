@@ -144,3 +144,63 @@ def test_a_magnet_turned_on_its_side_after_the_cut_says_it_cannot_be_dropped_in(
     (tmp_path / "parts" / "tilted.py").write_text(TILTED)
     built = engine_run._build_in_process(tmp_path, "tilted")
     assert built["stats"]["hardware"][0]["note"].startswith("Lies on its side")
+
+
+def test_an_nfc_tag_is_a_closed_cavity_under_a_thicker_cover():
+    from nurb import nfc_tag
+
+    part = block() - nfc_tag(Pos(0, 0, 10) * Rot(180, 0, 0), "25x1")
+    assert part.is_inside(Vector(0, 0, 9.1))  # the 1.0 cover
+    assert not part.is_inside(Vector(0, 0, 8.5))  # 1.2 deep under it
+    assert part.is_inside(Vector(0, 0, 7.7))
+    assert len(part.solids()) == 1
+
+
+def test_an_nfc_tag_is_listed_with_where_to_pause_and_warns_beside_metal():
+    from nurb import nfc_tag
+    from nurb.magnets import tag_findings
+
+    placed = []
+    token = HARDWARE.set(placed)
+    try:
+        part = block() - nfc_tag(Pos(0, 0, 10) * Rot(180, 0, 0), "25x1")
+        clear = list(placed)
+        part = part - magnet(Pos(15, 0, 0), "6x3")
+    finally:
+        HARDWARE.reset(token)
+    rows = bill(clear, bed=0.0)
+    assert rows[0]["name"] == "25 × 1 mm round NFC tag"
+    assert rows[0]["note"] == "Pause the print at 9 mm and drop it in"
+    assert tag_findings(clear) == []
+    found = tag_findings(placed)
+    assert [f.rule for f in found] == ["nfc_metal"]
+    assert "6 × 3 mm round magnet" in found[0].said
+
+
+def test_metal_well_away_from_an_nfc_tag_is_fine():
+    from nurb import nfc_tag
+    from nurb.magnets import tag_findings
+
+    placed = []
+    token = HARDWARE.set(placed)
+    try:
+        nfc_tag(Pos(0, 0, 10) * Rot(180, 0, 0), "25x1")
+        magnet(Pos(30, 0, 0), "6x3")
+    finally:
+        HARDWARE.reset(token)
+    assert tag_findings(placed) == []
+
+
+def test_a_built_part_with_a_tag_beside_a_magnet_reports_it(tmp_path):
+    parts = tmp_path / "parts"
+    parts.mkdir()
+    (parts / "tagged.py").write_text(
+        "from nurb import *\n\n@part\ndef tagged(draft=False):\n"
+        "    body = Box(60, 40, 10, align=(Align.CENTER, Align.CENTER, Align.MIN))\n"
+        "    body -= nfc_tag(Pos(0, 0, 10) * Rot(180, 0, 0), '25x1')\n"
+        "    return body - magnet(Pos(17.5, 0, 0), '6x3')\n"
+    )
+    shape, *_ = builder.build(parts / "tagged.py")
+    found = [f for f in run(shape) if f.rule == "nfc_metal"]
+    assert len(found) == 1
+    assert not [f for f in run(shape) if f.rule == "min_wall"]
