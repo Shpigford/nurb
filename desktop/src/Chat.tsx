@@ -58,6 +58,9 @@ import { titleCase } from "./parts";
 import { pathName } from "./paths";
 import { submitForm } from "./submitForm";
 import { useDictation } from "./dictation";
+import CanDoDialog from "./CanDoDialog";
+import { piecesFor, withPiece, type CanDoItem } from "./canDo";
+import { canDo } from "./canDoList";
 
 type Permission = TurnStatus["permissions"][number];
 
@@ -498,6 +501,10 @@ function Chat({
   const [newReply, setNewReply] = useState(false);
   const [primed, setPrimed] = useState(readPrimed);
   const [empty, setEmpty] = useState(true);
+  // The request as it is typed, read only before the first message, for the tested pieces it could use.
+  const [draft, setDraft] = useState("");
+  const [piecesClosed, setPiecesClosed] = useState(false);
+  const [showCanDo, setShowCanDo] = useState(false);
   const gridfinityAt = useRef(0);
   // The project's transcript in the order it was written, then whatever this
   // turn has produced that has not reached the store yet.
@@ -507,6 +514,7 @@ function Chat({
   // The message being answered, until its row is in the transcript.
   const current = status?.current && !messages.some((m) => m.id === status.current?.id) ? status.current : null;
   const said = messages.length > 0 || items.length > 0 || current !== null;
+  const pieces = said || piecesClosed ? [] : piecesFor(canDo, draft);
   // When the agent last said anything, so a long silent think shows its length.
   // The clock only ticks while a turn runs.
   const quietSince = Math.max(turn?.heard ?? 0, status?.since ?? 0);
@@ -532,6 +540,16 @@ function Chat({
     box.style.height = "auto";
     box.style.height = `${box.scrollHeight}px`;
     setEmpty(box.value.trim().length === 0);
+    if (!said) setDraft(box.value);
+  };
+  // Into the composer, at the end, the way the person would have typed it.
+  const putInComposer = (text: string) => {
+    const box = inputRef.current;
+    if (!box) return;
+    box.value = text;
+    grow();
+    box.focus();
+    box.setSelectionRange(text.length, text.length);
   };
   const dictation = useDictation(inputRef, grow, setNote);
   // Unsent work goes back ahead of whatever is in the composer now.
@@ -1390,7 +1408,15 @@ function Chat({
           </p>
         )}
         {/* A blank box is the hardest start: an idea fills the composer, and the person adds their sizes before sending. */}
-        {!said && !busy && !restoring && !wholeProject && !signedOut && (
+        {!said && !busy && !restoring && !signedOut && pieces.length > 0 && (
+          <TestedPieces
+            pieces={pieces}
+            onAdd={(item) => putInComposer(withPiece(inputRef.current?.value ?? "", item))}
+            onMore={() => setShowCanDo(true)}
+            onClose={() => setPiecesClosed(true)}
+          />
+        )}
+        {!said && !busy && !restoring && !wholeProject && !signedOut && pieces.length === 0 && (
           <div className="flex flex-col items-start gap-2">
             <p className="mono-caption text-faint [letter-spacing:0.12em]">Try one</p>
             {STARTERS.map((line) => (
@@ -1409,7 +1435,22 @@ function Chat({
                 {line}
               </button>
             ))}
+            <SeeEverything onClick={() => setShowCanDo(true)} />
           </div>
+        )}
+        {showCanDo && (
+          <CanDoDialog
+            onPick={(item) => {
+              setShowCanDo(false);
+              putInComposer(withPiece(inputRef.current?.value ?? "", item));
+            }}
+            onAsk={(text) => {
+              setShowCanDo(false);
+              const typed = inputRef.current?.value.trim() ?? "";
+              putInComposer(typed ? `${typed}\n${text}` : text);
+            }}
+            onClose={() => setShowCanDo(false)}
+          />
         )}
         {/* Nothing said yet and the agent is known to be signed out: ask before the first message bounces. */}
         {!said && !busy && !restoring && !trouble && signedOut && (
@@ -1487,3 +1528,55 @@ function Chat({
 }
 
 export default Chat;
+
+/** The tested pieces a request being typed could use: one press adds one to the request. */
+function TestedPieces({
+  pieces,
+  onAdd,
+  onMore,
+  onClose,
+}: {
+  pieces: CanDoItem[];
+  onAdd: (item: CanDoItem) => void;
+  onMore: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1 rounded-[6px] border border-line p-2.5">
+      <div className="flex items-start justify-between gap-2 pl-0.5">
+        <div className="flex flex-col gap-0.5">
+          <p className="text-[13px] leading-[18px] font-semibold text-ink">nurb has tested these</p>
+          <p className="text-xs leading-4 text-muted">Press one to add it to your request.</p>
+        </div>
+        <IconButton icon="xmark" label="hide these" className="size-6 shrink-0" onClick={onClose} />
+      </div>
+      {pieces.map((item) => (
+        <button
+          key={item.name}
+          type="button"
+          onClick={() => onAdd(item)}
+          className="flex items-start gap-2 rounded-[4px] px-1.5 py-1.5 text-left hover:bg-raised focus-visible:bg-raised focus-visible:outline-none"
+        >
+          <Icon name="plus" className="mt-[3px] size-3 shrink-0 text-accent" />
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-[13px] leading-[18px] font-medium text-ink">{item.name}</span>
+            <span className="text-xs leading-4 text-muted">{item.line}</span>
+          </span>
+        </button>
+      ))}
+      <SeeEverything onClick={onMore} />
+    </div>
+  );
+}
+
+function SeeEverything({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="mt-0.5 self-start px-0.5 text-left text-xs leading-4 font-medium text-accent-ink hover:underline"
+    >
+      See everything nurb can do →
+    </button>
+  );
+}
