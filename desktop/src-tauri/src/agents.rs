@@ -654,26 +654,38 @@ fn parse_cursor_auth_status(stdout: &str, success: bool) -> AuthCheck {
     }
 }
 
-/// Antigravity keeps its sign-in in the Keychain and has no status command,
-/// but `agy models` exits 0 signed in and asks you to sign in otherwise.
-fn antigravity_auth_status() -> AuthCheck {
-    let Some(bin) = AgentKind::Antigravity.native_bin() else {
-        return AuthCheck::default();
-    };
-    let Ok(output) = crate::process::command(bin)
-        .arg("models")
-        .env("PATH", crate::env::user_path())
-        .stdin(Stdio::null())
-        .output() else {
-        return AuthCheck::default();
-    };
-    let text = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
-    if output.status.success() {
+fn parse_antigravity_login_status(text: &str, success: bool) -> Option<AuthCheck> {
+    let cleaned = strip_ansi(text);
+    let lower = cleaned.to_ascii_lowercase();
+    if success {
+        let needle = "signed in as ";
+        let account = lower.find(needle).and_then(|pos| {
+            let rest = cleaned[pos + needle.len()..].trim_start();
+            let token = rest
+                .split_whitespace()
+                .next()?
+                .trim_end_matches(['.', ',', ';', ':']);
+            token.contains('@').then(|| token.to_string())
+        });
+        return Some(AuthCheck {
+            logged_in: Some(true),
+            account,
+            detail: None,
+        });
+    }
+    lower.contains("not signed in").then(|| AuthCheck {
+        logged_in: Some(false),
+        ..Default::default()
+    })
+}
+
+fn parse_antigravity_models_status(text: &str, success: bool) -> AuthCheck {
+    if success {
         AuthCheck {
             logged_in: Some(true),
             ..Default::default()
         }
-    } else if text.contains("sign in") {
+    } else if strip_ansi(text).to_ascii_lowercase().contains("sign in") {
         AuthCheck {
             logged_in: Some(false),
             ..Default::default()
@@ -683,6 +695,47 @@ fn antigravity_auth_status() -> AuthCheck {
     }
 }
 
+/// Antigravity 1.5.28+ has `agy login --status` (0 signed in, 1 otherwise);
+/// older versions fall back to `agy models`, which exits 0 signed in and asks
+/// you to sign in otherwise.
+fn antigravity_auth_status() -> AuthCheck {
+    let Some(bin) = AgentKind::Antigravity.native_bin() else {
+        return AuthCheck::default();
+    };
+    antigravity_auth_status_with(&bin)
+}
+
+fn antigravity_auth_status_with(bin: &std::path::Path) -> AuthCheck {
+    if let Ok(output) = crate::process::command(bin)
+        .args(["login", "--status"])
+        .env("PATH", crate::env::user_path())
+        .stdin(Stdio::null())
+        .output()
+    {
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if let Some(check) = parse_antigravity_login_status(&text, output.status.success()) {
+            return check;
+        }
+    }
+    let Ok(output) = crate::process::command(bin)
+        .arg("models")
+        .env("PATH", crate::env::user_path())
+        .stdin(Stdio::null())
+        .output() else {
+        return AuthCheck::default();
+    };
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    parse_antigravity_models_status(&text, output.status.success())
+}
+
 /// Login children still running at app exit, killed by process group like
 /// every other child the app spawns.
 pub struct Logins(Mutex<Vec<i32>>);
@@ -690,6 +743,19 @@ pub struct Logins(Mutex<Vec<i32>>);
 impl Logins {
     pub fn new() -> Self {
         Self(Mutex::new(Vec::new()))
+    }
+
+    pub(crate) fn track(&self, pgid: i32) {
+        self.0.lock().unwrap().push(pgid);
+    }
+
+    /// Removes `pgid` from the live list and returns whether `shutdown()`
+    /// already drained it to cancel the sign-in.
+    pub(crate) fn finish(&self, pgid: i32) -> bool {
+        let mut live = self.0.lock().unwrap();
+        let cancelled = !live.contains(&pgid);
+        live.retain(|p| *p != pgid);
+        cancelled
     }
 
     pub fn shutdown(&self) {
@@ -716,8 +782,9 @@ pub async fn agent_login(
         return Err("Set up your model in Settings, under Agents.".into());
     }
     install_if_missing(kind).await?;
-    // agy has no login subcommand; its ACP `authenticate` opens Google's
-    // sign-in in the browser and answers once it lands in the Keychain.
+    // Antigravity's ACP `authenticate` works across all ACP-capable agy
+    // versions, opening Google's sign-in in the browser and answering once it
+    // lands in the credential store.
     if kind == AgentKind::Antigravity {
         return crate::acp::authenticate(app, kind, "oauth-personal").await;
     }
@@ -766,13 +833,9 @@ pub async fn agent_login(
         let pgid = child.id() as i32;
         let _ = pgid_tx.send(pgid);
         let handle = app.state::<Logins>();
-        handle.0.lock().unwrap().push(pgid);
+        handle.track(pgid);
         let status = child.wait();
-        let mut live = handle.0.lock().unwrap();
-        // shutdown() drains the list, so a missing pgid means the person cancelled.
-        let cancelled = !live.contains(&pgid);
-        live.retain(|p| *p != pgid);
-        drop(live);
+        let cancelled = handle.finish(pgid);
         let status = status.map_err(|e| format!("sign-in failed: {e}"))?;
         if cancelled && !status.success() {
             Err("cancelled".into())
@@ -874,9 +937,33 @@ fn logout(kind: AgentKind) -> Result<(), String> {
                 .map_err(|_| failed())?;
             output.status.success().then_some(()).ok_or_else(failed)
         }
-        // agy has no sign-out command, and its Keychain entry is its own business.
-        AgentKind::Antigravity => Err("nurb can't sign out of Antigravity yet.".into()),
+        AgentKind::Antigravity => {
+            let bin = kind.native_bin().ok_or_else(failed)?;
+            antigravity_logout_with(&bin)
+        }
     }
+}
+
+fn antigravity_logout_with(bin: &std::path::Path) -> Result<(), String> {
+    let failed = || "Could not sign out of Antigravity. Try again.".to_string();
+    let output = crate::process::command(bin)
+        .arg("logout")
+        .env("PATH", crate::env::user_path())
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|_| failed())?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    if stderr.contains("unexpected argument") || stdout.contains("unexpected argument") {
+        return Err(
+            "This version of Antigravity can't sign out from nurb. Update Antigravity and try again."
+                .into(),
+        );
+    }
+    Err(failed())
 }
 
 #[cfg(test)]
@@ -1138,6 +1225,236 @@ mod tests {
     fn mask_api_key_keeps_only_the_tail_and_skips_short_keys() {
         assert_eq!(super::mask_api_key("AIzaSyDummyKeyValue4x9Q"), Some("Key …4x9Q".into()));
         assert_eq!(super::mask_api_key("short"), None);
+    }
+
+    #[test]
+    fn antigravity_login_status_extracts_account_and_falls_back_on_older_cli() {
+        assert_eq!(
+            super::parse_antigravity_login_status("Signed in as maker@example.com.\n", true),
+            Some(super::AuthCheck {
+                logged_in: Some(true),
+                account: Some("maker@example.com".into()),
+                detail: None,
+            })
+        );
+        assert_eq!(
+            super::parse_antigravity_login_status("Signed in as maker@example.com (Google AI Pro).\n", true),
+            Some(super::AuthCheck {
+                logged_in: Some(true),
+                account: Some("maker@example.com".into()),
+                detail: None,
+            })
+        );
+        assert_eq!(
+            super::parse_antigravity_login_status("Signed in.\n", true),
+            Some(super::AuthCheck {
+                logged_in: Some(true),
+                account: None,
+                detail: None,
+            })
+        );
+        assert_eq!(
+            super::parse_antigravity_login_status("Signed in via Gemini API key (AIza...1234).\n", true),
+            Some(super::AuthCheck {
+                logged_in: Some(true),
+                account: None,
+                detail: None,
+            })
+        );
+        assert_eq!(
+            super::parse_antigravity_login_status("Error: not signed in; run 'agy login' to sign in\n", false),
+            Some(super::AuthCheck {
+                logged_in: Some(false),
+                account: None,
+                detail: None,
+            })
+        );
+        // Older agy binaries reject `login`, signalling fallback to `agy models`.
+        assert_eq!(
+            super::parse_antigravity_login_status(
+                "Error: unexpected argument \"login\".\nPrompts are read only from -p/--print.\n",
+                false
+            ),
+            None
+        );
+        assert_eq!(super::parse_antigravity_login_status("network unreachable\n", false), None);
+    }
+
+    #[test]
+    fn antigravity_models_status_matches_sign_in_case_insensitively() {
+        assert_eq!(
+            super::parse_antigravity_models_status("gemini-4-neon-medium\n", true),
+            super::AuthCheck {
+                logged_in: Some(true),
+                account: None,
+                detail: None,
+            }
+        );
+        assert_eq!(
+            super::parse_antigravity_models_status("Error: Please Sign In to view available models.\n", false),
+            super::AuthCheck {
+                logged_in: Some(false),
+                account: None,
+                detail: None,
+            }
+        );
+        assert_eq!(
+            super::parse_antigravity_models_status("Error: connection reset\n", false),
+            super::AuthCheck::default()
+        );
+    }
+
+    #[cfg(unix)]
+    fn write_fake_agy(dir: &std::path::Path, name: &str, body: &str) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn antigravity_auth_status_prefers_login_status_and_falls_back_to_models() {
+        let dir = std::env::temp_dir().join(format!("nurb-agy-status-{}", std::process::id()));
+        let call_log = dir.join("calls.log");
+
+        // Modern agy 1.5.28+: `login --status` answers directly without running `models`.
+        let modern_in = write_fake_agy(
+            &dir,
+            "agy-modern-in",
+            &format!(
+                r#"echo "$*" >> '{log}'
+if [ "$1" = "login" ] && [ "$2" = "--status" ]; then
+  echo "Signed in as maker@example.com."
+  exit 0
+fi
+exit 99"#,
+                log = call_log.display()
+            ),
+        );
+        assert_eq!(
+            super::antigravity_auth_status_with(&modern_in),
+            super::AuthCheck {
+                logged_in: Some(true),
+                account: Some("maker@example.com".into()),
+                detail: None,
+            }
+        );
+        assert_eq!(std::fs::read_to_string(&call_log).unwrap().trim(), "login --status");
+
+        let modern_out = write_fake_agy(
+            &dir,
+            "agy-modern-out",
+            r#"if [ "$1" = "login" ] && [ "$2" = "--status" ]; then
+  echo "Error: not signed in; run 'agy login' to sign in" >&2
+  exit 1
+fi
+exit 99"#,
+        );
+        assert_eq!(
+            super::antigravity_auth_status_with(&modern_out),
+            super::AuthCheck {
+                logged_in: Some(false),
+                account: None,
+                detail: None,
+            }
+        );
+
+        // Older agy: `login --status` fails as unexpected argument, falling back to `models`.
+        let legacy_log = dir.join("legacy.log");
+        let legacy_in = write_fake_agy(
+            &dir,
+            "agy-legacy-in",
+            &format!(
+                r#"echo "$*" >> '{log}'
+if [ "$1" = "login" ]; then
+  echo 'Error: unexpected argument "login".' >&2
+  exit 2
+fi
+if [ "$1" = "models" ]; then
+  echo "gemini-4-neon-medium"
+  exit 0
+fi
+exit 1"#,
+                log = legacy_log.display()
+            ),
+        );
+        assert_eq!(
+            super::antigravity_auth_status_with(&legacy_in),
+            super::AuthCheck {
+                logged_in: Some(true),
+                account: None,
+                detail: None,
+            }
+        );
+        assert_eq!(
+            std::fs::read_to_string(&legacy_log).unwrap().lines().collect::<Vec<_>>(),
+            vec!["login --status", "models"]
+        );
+
+        let legacy_out = write_fake_agy(
+            &dir,
+            "agy-legacy-out",
+            r#"if [ "$1" = "login" ]; then
+  echo 'Error: unexpected argument "login".' >&2
+  exit 2
+fi
+echo "Error: Please sign in to view available models." >&2
+exit 1"#,
+        );
+        assert_eq!(
+            super::antigravity_auth_status_with(&legacy_out),
+            super::AuthCheck {
+                logged_in: Some(false),
+                account: None,
+                detail: None,
+            }
+        );
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn antigravity_logout_runs_agy_logout_and_explains_older_binaries() {
+        let dir = std::env::temp_dir().join(format!("nurb-agy-logout-{}", std::process::id()));
+        let call_log = dir.join("calls.log");
+
+        let ok_bin = write_fake_agy(
+            &dir,
+            "agy-logout-ok",
+            &format!(
+                r#"echo "$*" > '{log}'
+exit 0"#,
+                log = call_log.display()
+            ),
+        );
+        assert_eq!(super::antigravity_logout_with(&ok_bin), Ok(()));
+        assert_eq!(std::fs::read_to_string(&call_log).unwrap().trim(), "logout");
+
+        let old_bin = write_fake_agy(
+            &dir,
+            "agy-logout-old",
+            r#"echo 'Error: unexpected argument "logout".' >&2
+exit 2"#,
+        );
+        let old_err = super::antigravity_logout_with(&old_bin).unwrap_err();
+        assert!(old_err.contains("Update Antigravity"), "{old_err}");
+
+        let fail_bin = write_fake_agy(
+            &dir,
+            "agy-logout-fail",
+            r#"echo 'Error: keyring unavailable' >&2
+exit 1"#,
+        );
+        assert_eq!(
+            super::antigravity_logout_with(&fail_bin),
+            Err("Could not sign out of Antigravity. Try again.".into())
+        );
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

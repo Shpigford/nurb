@@ -14,6 +14,8 @@ test("every command carries the address and the token", () => {
   assert.ok(c.claudeCode.includes("Bearer abc123XYZ"));
   assert.ok(c.codexCli.includes(c.mcpUrl));
   assert.ok(c.codexCli.includes("Bearer abc123XYZ"));
+  assert.ok(c.antigravity.includes(c.mcpUrl));
+  assert.ok(c.antigravity.includes("Bearer abc123XYZ"));
 });
 
 test("the macOS Codex command appends a server block to its config", () => {
@@ -21,6 +23,11 @@ test("the macOS Codex command appends a server block to its config", () => {
   assert.ok(c.codexCli.startsWith("printf '"));
   assert.ok(c.codexCli.includes("[mcp_servers.nurb]"));
   assert.ok(c.codexCli.endsWith(">> ~/.codex/config.toml"));
+});
+
+test("the Antigravity command puts flags before the server name", () => {
+  const c = connectCommands(info, "macos");
+  assert.equal(c.antigravity, 'agy mcp add --header "Authorization: Bearer abc123XYZ" nurb http://127.0.0.1:7373/mcp');
 });
 
 test("the Cursor link decodes to the server object", () => {
@@ -48,10 +55,12 @@ test("Windows connection commands use PowerShell paths and UTF-8 without a BOM",
   assert.ok(c.codexCli.includes(c.mcpUrl));
   assert.ok(!c.codexCli.includes("printf"));
   assert.ok(c.claudeCode.includes("--header 'Authorization: Bearer abc123XYZ'"));
+  assert.equal(c.antigravity, "agy mcp add --header 'Authorization: Bearer abc123XYZ' nurb http://127.0.0.1:7373/mcp");
 });
 
 test("Windows connection commands keep quoted values inside their arguments", () => {
   const c = connectCommands({ port: 7373, token: "a'$(Get-Item secret)" }, "windows");
   assert.ok(c.claudeCode.includes("'Authorization: Bearer a''$(Get-Item secret)'"));
   assert.ok(c.codexCli.includes("Bearer a''$(Get-Item secret)"));
+  assert.ok(c.antigravity.includes("--header 'Authorization: Bearer a''$(Get-Item secret)' nurb "));
 });

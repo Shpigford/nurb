@@ -38,16 +38,35 @@ pub async fn authenticate(
     method: &str,
 ) -> Result<(), String> {
     use tauri::Manager;
-    let launcher = app.state::<crate::env::Launcher>();
-    let (program, args) = launcher.adapter(kind);
-    let (program, args) = crate::process::managed_args(program, args);
-    let mut config = AcpAgentConfig::new(program).args(args);
-    if let Some(path) = launcher.adapter_path() {
-        config = config.env("PATH", path);
-    }
+    let config = {
+        let launcher = app.state::<crate::env::Launcher>();
+        let (program, args) = launcher.adapter(kind);
+        let (program, args) = crate::process::managed_args(program, args);
+        let mut config = AcpAgentConfig::new(program).args(args);
+        if let Some(path) = launcher.adapter_path() {
+            config = config.env("PATH", path);
+        } else if kind.native_command().is_some() {
+            // A Dock-launched app has a bare PATH; the CLI needs the user's to open the browser.
+            config = config.env("PATH", crate::env::user_path());
+        }
+        config
+    };
+    let logins = app.state::<crate::agents::Logins>();
+    authenticate_with(kind, config, method, &logins, Duration::from_secs(600)).await
+}
+
+async fn authenticate_with(
+    kind: AgentKind,
+    config: AcpAgentConfig,
+    method: &str,
+    logins: &crate::agents::Logins,
+    timeout: Duration,
+) -> Result<(), String> {
     let agent = AcpAgent::new(config);
-    let (stdin, stdout, stderr, mut child) = agent.spawn_process().map_err(|e| e.to_string())?;
+    let (stdin, stdout, stderr, child) = agent.spawn_process().map_err(|e| e.to_string())?;
+    let pgid = child.id() as i32;
     drain_stderr(kind, stderr);
+    logins.track(pgid);
     let method = method.to_string();
     let login = Client.builder().connect_with(
         ByteStreams::new(stdin, stdout),
@@ -61,12 +80,15 @@ pub async fn authenticate(
             Ok(())
         },
     );
-    let result = match tokio::time::timeout(Duration::from_secs(600), login).await {
-        Ok(result) => result.map_err(|e| friendly(kind, e)),
+    let result = tokio::time::timeout(timeout, login).await;
+    let cancelled = logins.finish(pgid);
+    reap(pgid, child).await;
+    match result {
+        Ok(Ok(())) => Ok(()),
+        _ if cancelled => Err("cancelled".into()),
+        Ok(Err(e)) => Err(friendly(kind, e)),
         Err(_) => Err("The sign-in timed out. Try again.".into()),
-    };
-    let _ = child.kill();
-    result
+    }
 }
 
 use crate::prefs::{ConfigChoice, ConfigRow, PrefStore};
@@ -2696,5 +2718,100 @@ mod tests {
         assert!(!fallback.contains("edit files on disk"));
         assert!(fallback.contains("nurb/build123d"));
         assert!(fallback.ends_with(" re-read guide"));
+    }
+
+    #[cfg(unix)]
+    fn write_fake_acp(dir: &std::path::Path, name: &str, body: &str) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn cancelling_acp_authenticate_kills_the_child_and_reports_cancelled() {
+        let dir = std::env::temp_dir().join(format!("nurb-acp-auth-cancel-{}", std::process::id()));
+        let pid_file = dir.join("pid");
+        let script = write_fake_acp(
+            &dir,
+            "fake-agy-hang",
+            &format!(
+                r#"read -r line
+id=$(printf '%s' "$line" | sed -n 's/.*"id":\([^,}}]*\).*/\1/p')
+printf '{{"jsonrpc":"2.0","id":%s,"result":{{"protocolVersion":1}}}}\n' "$id"
+read -r line
+echo "$$" > '{pid}'
+exec sleep 60"#,
+                pid = pid_file.display()
+            ),
+        );
+        let config = super::AcpAgentConfig::new(script);
+        let logins = std::sync::Arc::new(crate::agents::Logins::new());
+        let cancel_logins = std::sync::Arc::clone(&logins);
+        let cancel_pid_file = pid_file.clone();
+
+        let (result, pid) = tauri::async_runtime::block_on(async move {
+            let canceller = tokio::spawn(async move {
+                for _ in 0..100 {
+                    if let Ok(text) = std::fs::read_to_string(&cancel_pid_file) {
+                        if let Ok(pid) = text.trim().parse::<i32>() {
+                            cancel_logins.shutdown();
+                            return pid;
+                        }
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+                }
+                panic!("fake ACP server never reached authenticate");
+            });
+            let result = super::authenticate_with(
+                AgentKind::Antigravity,
+                config,
+                "oauth-personal",
+                &logins,
+                std::time::Duration::from_secs(15),
+            )
+            .await;
+            let pid = canceller.await.unwrap();
+            (result, pid)
+        });
+        assert_eq!(result, Err("cancelled".into()));
+        assert!(!crate::process::alive(pid));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn timed_out_acp_authenticate_reaps_the_child() {
+        let dir = std::env::temp_dir().join(format!("nurb-acp-auth-timeout-{}", std::process::id()));
+        let pid_file = dir.join("pid");
+        let script = write_fake_acp(
+            &dir,
+            "fake-agy-timeout",
+            &format!(
+                r#"echo "$$" > '{pid}'
+read -r line
+id=$(printf '%s' "$line" | sed -n 's/.*"id":\([^,}}]*\).*/\1/p')
+printf '{{"jsonrpc":"2.0","id":%s,"result":{{"protocolVersion":1}}}}\n' "$id"
+read -r line
+exec sleep 60"#,
+                pid = pid_file.display()
+            ),
+        );
+        let config = super::AcpAgentConfig::new(script);
+        let logins = crate::agents::Logins::new();
+        let result = tauri::async_runtime::block_on(super::authenticate_with(
+            AgentKind::Antigravity,
+            config,
+            "oauth-personal",
+            &logins,
+            std::time::Duration::from_millis(300),
+        ));
+        assert_eq!(result, Err("The sign-in timed out. Try again.".into()));
+        let pid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+        assert!(!crate::process::alive(pid));
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

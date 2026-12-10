@@ -10,6 +10,7 @@ export type ConnectCommands = {
   mcpUrl: string;
   claudeCode: string;
   codexCli: string;
+  antigravity: string;
   cursorConfig: string;
   cursorLink: string;
 };
@@ -41,6 +42,10 @@ export function connectCommands({ port, token }: ConnectInfo, platform: DesktopP
       : `claude mcp add --transport http --scope user nurb ${url} --header "Authorization: Bearer ${token}"`,
     // The Codex CLI has no header flag, so the server goes into its config file.
     codexCli: platform === "windows" ? codexWindows : `printf '\\n[mcp_servers.nurb]\\nurl = "${url}"\\nhttp_headers = { Authorization = "Bearer ${token}" }\\n' >> ~/.codex/config.toml`,
+    // Flags must precede the server name in `agy mcp add`.
+    antigravity: platform === "windows"
+      ? `agy mcp add --header ${quotePowerShell(`Authorization: Bearer ${token}`)} nurb ${url}`
+      : `agy mcp add --header "Authorization: Bearer ${token}" nurb ${url}`,
     cursorConfig: cursorConfig(url, token),
     cursorLink: cursorLink(url, token),
   };
