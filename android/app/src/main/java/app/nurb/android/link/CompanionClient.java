@@ -62,7 +62,9 @@ public final class CompanionClient implements AutoCloseable {
     }
     public boolean isPaired() { return computer != null; }
     public boolean isReady() { return ready; }
-    public String computerName() { Computer saved = computer; return saved == null ? "your computer" : saved.name; }
+    /** Store screenshots show this in place of the real computer's name. Set only in debug builds. */
+    public static volatile String shownName;
+    public String computerName() { if (shownName != null) return shownName; Computer saved = computer; return saved == null ? "your computer" : saved.name; }
     public boolean supports(String operation) { return ready && operations.contains(operation); }
 
     public void connect() {
