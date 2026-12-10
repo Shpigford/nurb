@@ -297,11 +297,11 @@ class NurbModel(private val context: Context) {
             persistOutbox(); emit()
         } }
     }
-    fun command(op: String, args: JSONObject = JSONObject(), complete: ((JSONObject) -> Unit)? = null) {
-        if (!supports(op)) { notice?.invoke("Connect your computer to do this."); return }
+    fun command(op: String, args: JSONObject = JSONObject(), failed: (() -> Unit)? = null, complete: ((JSONObject) -> Unit)? = null) {
+        if (!supports(op)) { notice?.invoke("Connect your computer to do this."); failed?.invoke(); return }
         client.request(op, args).whenComplete { value, failure -> main.post {
             if (!alive) return@post
-            if (failure != null) fail(failure) else { complete?.invoke(value); requestHistory() }
+            if (failure != null) { fail(failure); failed?.invoke() } else { complete?.invoke(value); requestHistory() }
             emit()
         } }
     }

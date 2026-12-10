@@ -1,0 +1,400 @@
+package app.nurb.android.ui
+
+import android.app.Activity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import app.nurb.android.model.*
+import app.nurb.android.viewer.PartViewer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.future.await
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+/** Heights the conversation sheet settles at, as a share of the screen below the status bar. */
+private val stops = listOf(.3f, .52f, .86f)
+
+@Composable
+fun PartScreen(ui: Ui) {
+    val model = ui.model
+    observe()
+    val palette = LocalPalette.current
+    val part = model.selectedPart
+    var viewer by remember { mutableStateOf<PartViewer?>(null) }
+    var leaving by remember { mutableStateOf(false) }
+    var share by rememberSaveable { mutableFloatStateOf(stops[1]) }
+    var dragging by remember { mutableStateOf(false) }
+    val shown by animateFloatAsState(share, label = "sheet")
+    fun leave() { if (model.draft.isNotBlank() || model.photos.isNotEmpty() || model.waitingPhotos > 0) leaving = true else model.showLibrary() }
+    BackHandler { leave() }
+
+    // The whole screen shrinks above the keyboard, so the composer and the newest message stay in view while typing.
+    BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
+        val height = maxHeight
+        val total = with(LocalDensity.current) { height.toPx() }
+        val sheetShare = if (dragging) share else shown
+        // The stage runs 24dp under the sheet, so the sheet's rounded corners sit on the model's own background.
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxWidth().height(height * (1f - sheetShare) + 24.dp)) {
+                Stage(model, part?.glb, onViewer = { viewer = it })
+                TopBar(ui, part, viewer, onBack = ::leave)
+            }
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(sheetShare).clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .background(palette.sheet).border(BorderStroke(1.dp, palette.edge), RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))) {
+                // The grabber and the status line both drag, so the sheet moves from wherever a thumb lands on top of it.
+                val drag = Modifier.draggable(rememberDraggableState { share = (share - it / total).coerceIn(.18f, .9f) }, Orientation.Vertical,
+                    onDragStarted = { dragging = true }, onDragStopped = { dragging = false; share = stops.minBy { stop -> kotlin.math.abs(stop - share) } })
+                Box(drag.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(36.dp, 4.dp).clip(CircleShape).background(palette.edge))
+                }
+                StatusLine(model, part, drag)
+                Conversation(ui, Modifier.weight(1f))
+                if (model.demo) { HorizontalDivider(color = palette.line); DemoBar(ui) } else Composer(ui)
+            }
+        }
+    }
+    if (leaving) AlertDialog(onDismissRequest = { leaving = false }, containerColor = palette.sheet,
+        title = { Text("Leave this message?") }, text = { Text("The text and photos you have not sent are cleared.") },
+        confirmButton = { TextButton({ leaving = false; model.showLibrary() }) { Text("Leave", color = palette.fail) } },
+        dismissButton = { TextButton({ leaving = false }) { Text("Keep writing", color = palette.ink) } })
+}
+
+@Composable
+private fun Stage(model: NurbModel, blob: String?, onViewer: (PartViewer) -> Unit) {
+    val palette = LocalPalette.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var viewer by remember { mutableStateOf<PartViewer?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
+    // The viewer starts below the top bar so the part's name never sits on the model; its clear color is the stage, so the seam is invisible.
+    AndroidView({ context -> PartViewer(context).also { viewer = it; onViewer(it); if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) it.onResume() } },
+        Modifier.fillMaxSize().statusBarsPadding().padding(top = 64.dp, bottom = 24.dp))
+    DisposableEffect(viewer, lifecycle) {
+        val watch = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) viewer?.onResume() else if (event == Lifecycle.Event.ON_PAUSE) viewer?.onPause() }
+        lifecycle.addObserver(watch)
+        onDispose { lifecycle.removeObserver(watch); viewer?.onPause() }
+    }
+    LaunchedEffect(viewer, blob, attempt) {
+        val target = viewer ?: return@LaunchedEffect
+        if (blob == null) { note = "The part appears here as it is made."; return@LaunchedEffect }
+        note = "Opening the part…"
+        note = runCatching { val bytes = model.loadBlob(blob).await(); withContext(Dispatchers.Default) { target.load(bytes) }; null }.getOrElse { NurbModel.errorText(it) + " Tap to try again." }
+    }
+    note?.let {
+        Box(Modifier.fillMaxSize().clickable(enabled = it.endsWith("try again.")) { attempt++ }.padding(32.dp).padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
+            Text(it, style = MaterialTheme.typography.bodyLarge.copy(color = palette.muted))
+        }
+    }
+}
+
+@Composable
+private fun TopBar(ui: Ui, part: Part?, viewer: PartViewer?, onBack: () -> Unit) {
+    val model = ui.model
+    observe()
+    val palette = LocalPalette.current
+    val context = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    val slicer = model.detail?.stringOrNull("slicer")
+    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        RoundIcon(Glyph.back, "Back to parts", onClick = onBack)
+        Text(part?.name ?: "New part", Modifier.weight(1f).padding(horizontal = 12.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box {
+            // A large part's 3MF can take half a minute to arrive, so the menu button shows the wait until the share sheet opens.
+            if (saving) Surface(Modifier.size(48.dp).semantics { contentDescription = "Getting the 3MF from ${model.client.computerName()}" }, shape = CircleShape, color = palette.sheet.copy(alpha = .88f)) {
+                Box(contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = palette.accent) }
+            } else RoundIcon(Glyph.more, "Part options") { menu = true }
+            DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(12.dp), containerColor = palette.sheet, offset = androidx.compose.ui.unit.DpOffset(0.dp, 4.dp)) {
+                MenuRow("Save 3MF", Glyph.save, enabled = !saving && part?.glb != null && model.supports("part.file")) {
+                    menu = false; saving = true; exportPart(context, model) { saving = false }
+                }
+                if (slicer != null) MenuRow("Open in $slicer", Glyph.open, enabled = model.supports("part.open")) {
+                    menu = false
+                    model.selectedPartId?.let { id -> model.command("part.open", json("part" to id)) { ui.notice = "Opened in ${it.stringOrNull("app") ?: slicer} on ${model.client.computerName()}" } }
+                }
+                MenuRow("Reset view", Glyph.reset, enabled = part?.glb != null) { menu = false; viewer?.resetView() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuRow(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean, onClick: () -> Unit) {
+    val palette = LocalPalette.current
+    DropdownMenuItem({ Text(text, style = MaterialTheme.typography.bodyLarge, color = Color.Unspecified) }, onClick, Modifier.heightIn(min = 52.dp).widthIn(min = 220.dp), enabled = enabled,
+        leadingIcon = { Icon(icon, null, Modifier.size(22.dp)) },
+        colors = MenuDefaults.itemColors(textColor = palette.ink, leadingIconColor = palette.inkSoft, disabledTextColor = palette.muted, disabledLeadingIconColor = palette.muted))
+}
+
+@Composable
+private fun StatusLine(model: NurbModel, part: Part?, drag: Modifier) {
+    observe()
+    val palette = LocalPalette.current
+    val findings = model.detail?.optJSONArray("findings")?.objects() ?: emptyList()
+    var open by rememberSaveable { mutableStateOf(false) }
+    if (part == null) return
+    val color = when {
+        part.state == "failed" || part.verdict == "fail" -> palette.fail
+        part.state == "building" -> palette.accent
+        part.state in setOf("draft", "unbuilt") -> palette.muted
+        part.verdict == "warn" -> palette.warn
+        else -> palette.pass
+    }
+    Column(drag.fillMaxWidth().clickable(enabled = findings.isNotEmpty()) { open = !open }.padding(horizontal = 20.dp).padding(bottom = 10.dp)) {
+        Row(Modifier.heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+            Dot(color)
+            Text(part.headline, Modifier.padding(start = 10.dp).weight(1f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (part.size.isNotEmpty()) Text(part.size, Modifier.padding(start = 8.dp), style = numbers(), maxLines = 1)
+            if (findings.isNotEmpty()) Icon(Glyph.chevron, if (open) "Hide checks" else "Show checks", Modifier.padding(start = 6.dp).size(20.dp).rotate(if (open) 180f else 0f), tint = palette.muted)
+        }
+        if (open) Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            findings.forEach {
+                Text("${it.stringOrNull("label") ?: "Check"}: ${it.optString("message")}", style = MaterialTheme.typography.bodySmall.copy(color = if (it.optString("severity") == "fail") palette.fail else palette.inkSoft))
+            }
+        }
+    }
+    HorizontalDivider(color = palette.line)
+}
+
+/** Everything the computer said and everything waiting on this phone, newest at the bottom. */
+@Composable
+private fun Conversation(ui: Ui, modifier: Modifier) {
+    val model = ui.model
+    observe()
+    val palette = LocalPalette.current
+    val id = model.chat ?: return
+    val speaker = model.agent?.stringOrNull("label") ?: "nurb"
+    val now = model.chatNow
+    val rows = model.history.optJSONArray("rows")?.objects() ?: emptyList()
+    val pending = model.outbox.forChat(id)
+    val entries = buildList<Pair<String, @Composable () -> Unit>> {
+        rows.forEach { row ->
+            val key = row.optString("id")
+            row.stringOrNull("text")?.let { text -> add("t$key" to { Message(if (row.optBoolean("mine")) null else (row.stringOrNull("agent") ?: speaker), text) }) }
+            row.optJSONObject("plan")?.stringOrNull("summary")?.let { add("p$key" to { Plan(it) }) }
+            row.optJSONObject("size")?.let { size -> add("s$key" to { Text("${size.optString("name")}: ${size.optDouble("mm")} mm", style = MaterialTheme.typography.bodySmall) }) }
+        }
+        val known = rows.map { it.optString("id") }.toSet()
+        now?.optJSONArray("said")?.objects()?.filter { it.optString("id") !in known }?.forEach { block -> add("said" + block.optString("id") to { Message(speaker, block.optString("text")) }) }
+        now?.stringOrNull("text")?.let { add("now" to { Message(speaker, it) }) }
+        pending.forEach { item -> add("out" + item.id to { Waiting(model, item) }) }
+        now?.stringOrNull("trouble")?.let { trouble -> add("trouble" to {
+            observe()
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(trouble, style = MaterialTheme.typography.bodyMedium.copy(color = palette.fail))
+                if (now.optBoolean("retry")) SmallButton("Try again", enabled = model.supports("chat.retry")) { model.command("chat.retry", json("chat" to id)) }
+            }
+        }) }
+        if (model.busy) add("busy" to { Working(speaker, now?.stringOrNull("doing")) })
+        now?.optJSONArray("questions")?.objects()?.forEach { question -> add("q" + question.optInt("id") to { Question(model, id, question) }) }
+        model.history.optJSONArray("asks")?.objects()?.filter { it.optBoolean("open") }?.forEach { ask -> add("ask" + ask.optString("id") to { SizeCard(model, ask) }) }
+        if (rows.isEmpty() && pending.isEmpty() && now?.stringOrNull("text") == null) add("empty" to {
+            Column(Modifier.padding(top = 8.dp)) {
+                Text(if (model.demo) "No conversation for this part." else "What should it be?", style = MaterialTheme.typography.titleLarge)
+                if (!model.demo) Text("Describe the part, what it should fit, and any sizes you know. You can add a photo too.", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
+            }
+        })
+    }
+    // Reversed, so the list rests on its newest entry and stays there as replies stream in.
+    LazyColumn(modifier.fillMaxWidth(), reverseLayout = true, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom)) {
+        items(entries.asReversed(), key = { it.first }) { it.second() }
+    }
+}
+
+@Composable
+private fun Message(who: String?, words: String) {
+    val palette = LocalPalette.current
+    if (who == null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        SelectionContainer {
+            Text(words, Modifier.padding(start = 48.dp).clip(RoundedCornerShape(18.dp)).background(if (palette == Dark) palette.raised else palette.stage).padding(horizontal = 14.dp, vertical = 10.dp),
+                style = MaterialTheme.typography.bodyLarge)
+        }
+    } else Column {
+        Text(who, Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.labelMedium.copy(color = palette.muted))
+        SelectionContainer { ProseText(words) }
+    }
+}
+
+@Composable
+private fun Plan(summary: String) {
+    val palette = LocalPalette.current
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.raised).padding(16.dp)) {
+        Text("The plan", style = MaterialTheme.typography.labelLarge)
+        ProseText(summary, Modifier.padding(top = 6.dp))
+    }
+}
+
+@Composable
+private fun Waiting(model: NurbModel, item: PendingMessage) {
+    observe()
+    val palette = LocalPalette.current
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        Message(null, item.text)
+        val state = when { model.isSending(item) -> "Sending…"; item.state == "accepted" -> "Received by your computer"; item.state == "returned" -> "Not sent. Send it again when you are ready."; else -> "Waiting for your computer" }
+        Text(state, Modifier.padding(top = 6.dp, end = 4.dp), style = MaterialTheme.typography.bodySmall)
+        if (!model.isSending(item) && item.state != "accepted") TextButton({ model.retry(item) }, enabled = model.ready) { Text("Send again", color = palette.accentInk, style = MaterialTheme.typography.labelMedium) }
+    }
+}
+
+@Composable
+private fun Working(speaker: String, doing: String?) {
+    val palette = LocalPalette.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = palette.accent)
+        Text(doing ?: "$speaker is working", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun Question(model: NurbModel, chat: String, question: JSONObject) {
+    observe()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(question.optString("title"), style = MaterialTheme.typography.titleMedium)
+        question.optJSONArray("options")?.objects()?.forEach { option ->
+            SmallButton(option.optString("name"), Modifier.fillMaxWidth(), enabled = model.supports("chat.answer")) {
+                model.command("chat.answer", json("chat" to chat, "question" to question.getInt("id"), "option" to (option.stringOrNull("option_id") ?: option.getString("optionId"))))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SizeCard(model: NurbModel, ask: JSONObject) {
+    observe()
+    val palette = LocalPalette.current
+    var size by remember(ask.optString("id")) { mutableStateOf("") }
+    var unit by remember(ask.optString("id")) { mutableStateOf(if (ask.optString("unit") == "in") "in" else "mm") }
+    val enabled = model.supports("chat.size") && !model.busy
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.raised).padding(16.dp)) {
+        Text(ask.stringOrNull("measure") ?: ask.optString("name"), style = MaterialTheme.typography.titleMedium)
+        ask.stringOrNull("why")?.let { Text(it, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall) }
+        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(size, { size = it }, Modifier.weight(1f), placeholder = { Text(if (unit == "in") "5/16" else "0") }, singleLine = true, shape = RoundedCornerShape(12.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text), colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = palette.sheet, focusedContainerColor = palette.sheet))
+            listOf("mm", "in").forEach { option ->
+                Surface({ unit = option }, Modifier.padding(start = 8.dp).size(52.dp).semantics { contentDescription = if (option == "mm") "Millimeters" else "Inches" },
+                    shape = RoundedCornerShape(12.dp), color = if (unit == option) palette.ink else palette.sheet, contentColor = if (unit == option) palette.sheet else palette.ink) {
+                    Box(contentAlignment = Alignment.Center) { Text(option, style = MaterialTheme.typography.labelMedium, color = Color.Unspecified) }
+                }
+            }
+        }
+        MainButton("Use this size", Modifier.padding(top = 12.dp), enabled = enabled && size.isNotBlank()) { model.answerSize(ask, size.trim(), unit) }
+        Row(Modifier.padding(top = 4.dp)) {
+            TextButton({ model.answerSize(ask, null, unit) }, enabled = enabled) { Text("I don’t know", color = palette.ink, style = MaterialTheme.typography.labelMedium) }
+            TextButton({ model.answerSize(ask, null, unit, skip = true) }, enabled = enabled) { Text("Skip", color = palette.muted, style = MaterialTheme.typography.labelMedium) }
+        }
+        if (!enabled) Text(if (model.busy) "You can answer when ${model.agent?.stringOrNull("label") ?: "your AI"} is done." else "Reconnect your computer to answer.", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun DemoBar(ui: Ui) {
+    val palette = LocalPalette.current
+    val activity = LocalContext.current as Activity
+    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("This is a demo. Connect your computer to make your own.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(color = palette.inkSoft))
+        TextButton({ scanPairing(ui, activity) }) { Text("Connect", style = MaterialTheme.typography.labelLarge, color = palette.accentInk) }
+    }
+}
+
+@Composable
+private fun Composer(ui: Ui) {
+    val model = ui.model
+    observe()
+    val palette = LocalPalette.current
+    val context = LocalContext.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var text by remember { mutableStateOf(model.draft) }
+    var consent by remember { mutableStateOf<JSONObject?>(null) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(model.draft) { if (model.draft != text) text = model.draft }
+    LaunchedEffect(Unit) { if (model.selectedPart == null && (model.history.optJSONArray("rows")?.length() ?: 0) == 0) runCatching { focus.requestFocus() } }
+    val chat = model.chat
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) jpegFrom(context, uri).whenComplete { bytes, failure -> android.os.Handler(context.mainLooper).post {
+            if (failure != null) ui.notice = NurbModel.errorText(failure) else if (model.chat == chat) model.attachPhoto(bytes)
+        } }
+    }
+    val agent = model.agent
+    val canSend = model.supports("chat.send") && agent != null && model.waitingPhotos == 0 && text.isNotBlank()
+    fun send() {
+        val who = agent ?: return
+        if (!model.hasConsent(who)) { consent = who; return }
+        model.send(); text = model.draft; keyboard?.hide()
+    }
+    val attached = model.photos.size + model.waitingPhotos
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp)) {
+        if (attached > 0) Row(Modifier.padding(start = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(when {
+                model.waitingPhotos > 0 && !model.ready -> "Photo waits for your computer"
+                model.waitingPhotos > 0 -> "Adding photo…"
+                else -> "$attached ${if (attached == 1) "photo" else "photos"} added"
+            }, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            TextButton({ model.clearPhotos() }) { Text("Remove", color = palette.accentInk, style = MaterialTheme.typography.labelMedium) }
+        }
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(28.dp)).background(palette.sheet).border(BorderStroke(1.dp, palette.edge), RoundedCornerShape(28.dp))
+            .padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
+            RoundIcon(Glyph.camera, "Add a photo", fill = Color.Transparent, tint = palette.inkSoft, size = 44.dp, enabled = model.supports("photo.begin") && attached < 3) {
+                pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+            BasicTextField(text, { text = it; model.draft = it }, Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 11.dp).focusRequester(focus),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.ink), cursorBrush = SolidColor(palette.accent), maxLines = 5,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                decorationBox = { field -> Box { if (text.isEmpty()) Text(if (model.selectedPart == null) "What do you want to make?" else "Ask for a change", style = MaterialTheme.typography.bodyLarge.copy(color = palette.muted)); field() } })
+            if (model.busy && model.supports("chat.stop") && text.isBlank()) RoundIcon(Glyph.stop, "Stop", fill = palette.ink, tint = palette.sheet, size = 44.dp) { model.command("chat.stop", json("chat" to (chat ?: return@RoundIcon))) }
+            else RoundIcon(Glyph.send, "Send", fill = if (canSend) palette.accent else palette.raised, tint = if (canSend) palette.onAccent else palette.muted, size = 44.dp, enabled = canSend) { send() }
+        }
+    }
+    consent?.let { who ->
+        val name = who.stringOrNull("label") ?: "your AI"
+        AlertDialog(onDismissRequest = { consent = null }, containerColor = palette.sheet,
+            title = { Text("Send this to $name?") },
+            text = { Text("Your messages, photos and part go through your computer to ${who.stringOrNull("maker") ?: "the AI provider"}. nurb uses the AI account signed in on your computer.") },
+            confirmButton = { TextButton({ consent = null; model.agree(who); send() }) { Text("Agree and send", color = palette.accentInk) } },
+            dismissButton = { TextButton({ consent = null }) { Text("Not now", color = palette.ink) } })
+    }
+}

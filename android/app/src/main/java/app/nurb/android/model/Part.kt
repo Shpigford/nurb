@@ -11,7 +11,7 @@ fun json(vararg entries: Pair<String, Any?>): JSONObject = JSONObject().apply { 
 
 data class Part(val id: String, val name: String, val projectId: String, val projectName: String,
     val folder: Boolean, val assembly: String?, val state: String, val verdict: String, val checks: Int,
-    val dimensions: List<Double>, val builtAt: String, val glb: String?, val picture: String?, val revision: Int) {
+    val dimensions: List<Double>, val builtAt: String, val glb: String?, val picture: String?, val revision: Int, val pictureDark: String? = null) {
     val size: String get() = if (dimensions.size == 3) dimensions.joinToString(" × ") {
         String.format(Locale.getDefault(), "%.1f", it).removeSuffix(".0").removeSuffix(",0")
     } + " mm" else ""
@@ -29,7 +29,8 @@ data class Part(val id: String, val name: String, val projectId: String, val pro
             return Part(value.getString("id"), value.optString("name", "Untitled part"), project.getString("id"), project.optString("name", "Project"),
                 project.optBoolean("folder"), value.stringOrNull("assembly"), value.optString("state", "unbuilt"), value.optString("verdict", "none"), value.optInt("checks"),
                 (0 until sizes.length()).map { sizes.optDouble(it) }.filter { it.isFinite() }, value.stringOrNull("built_at") ?: value.optString("builtAt"),
-                value.stringOrNull("glb"), value.stringOrNull("picture"), value.optInt("revision"))
+                value.stringOrNull("glb"), value.stringOrNull("picture"), value.optInt("revision"),
+                value.stringOrNull("picture_dark") ?: value.stringOrNull("pictureDark"))
         }
         fun library(value: JSONObject): List<Part> = (value.optJSONArray("parts") ?: JSONArray()).objects().map(::from)
             .sortedWith(compareByDescending<Part> { it.state == "draft" }.thenByDescending { it.builtAt }.thenBy { it.name.lowercase() })

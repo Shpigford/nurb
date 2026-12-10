@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
@@ -17,6 +18,8 @@ android {
     }
 
     buildTypes {
+        // `-Pfresh` installs a second, empty copy beside the paired one, to test the welcome and pairing screens without forgetting a computer.
+        debug { if (project.hasProperty("fresh")) applicationIdSuffix = ".fresh" }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -28,6 +31,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    buildFeatures { compose = true }
     packaging { resources.excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF" }
     lint { abortOnError = true }
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/demoAssets"))
@@ -36,7 +40,7 @@ android {
 val prepareDemoAssets by tasks.registering(Sync::class) {
     from("../../ios/nurb/Demo.bundle") { into("demo") }
     from("../../packages/ui/fonts") {
-        include("InstrumentSans-Variable.ttf", "OFL.txt")
+        include("InstrumentSans-Variable.ttf", "JetBrainsMono-Variable.ttf", "OFL.txt")
         into("fonts")
     }
     from("../../LICENSE") { into("licenses") }
@@ -47,6 +51,18 @@ tasks.named("preBuild").configure { dependsOn(prepareDemoAssets) }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
+    implementation(platform("androidx.compose:compose-bom:2025.04.01"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    androidTestImplementation(platform("androidx.compose:compose-bom:2025.04.01"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    // Older Espresso calls InputManager.getInstance, which Android 15 and later removed.
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.83")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
