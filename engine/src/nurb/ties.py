@@ -137,7 +137,7 @@ def tie_solid(spec):
 def tie_findings(shape, placed):
     """Each slot with less plastic around it than half its tie's width, at least 1.5mm,
     which the tie tears through when it is pulled tight."""
-    from .checks import WARN, Finding
+    from .checks import WARN, Finding, inside
     from .holes import _axis, _once
 
     found = []
@@ -152,7 +152,7 @@ def tie_findings(shape, placed):
             ring -= Box(across, along, spec["depth"], align=(Align.CENTER, Align.CENTER, Align.MIN))
             ring = at * Pos(x, 0, 0) * ring
             try:
-                missing = (ring - shape).volume / ring.volume
+                missing = 1 - inside(ring, shape)
             except Exception:  # a kernel refusal on one ring must not hide the rest of the checks
                 continue
             if missing > 0.02:

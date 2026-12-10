@@ -1,0 +1,11 @@
+[pipe_clearance]
+value = 0.4
+unit = "mm"
+how = "extra across the hole over the lamp pipe, so it slides through: a sliding fit's start, not printed yet"
+provisional = true
+
+[shade_ring_hole]
+value = 38.5
+unit = "mm"
+how = "an E26 socket's threaded shell is 1-1/2 in (38 mm) on Edison Light Globes' shade ring listing, plus 0.5 to slide over it. Read off a listing, not measured on this socket"
+provisional = true

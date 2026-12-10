@@ -279,7 +279,7 @@ def mount_note(placed):
 
 def findings(shape, placed):
     """A keyhole with too little plastic in front of it, and a strip whose tab is trapped."""
-    from .checks import WARN, Finding
+    from .checks import WARN, Finding, inside
 
     found = []
     for spec, at in placed:
@@ -288,7 +288,7 @@ def findings(shape, placed):
             # In front of the whole channel: the entry sits `wide` below the slot's top, where `at` is.
             cover = at * Pos(0, -wide / 2, spec["lip"] + spec["channel"]) * Box(wide, 2 * wide, KEYHOLE_COVER, align=_SEATED)
             try:
-                missing = (cover - shape).volume / cover.volume
+                missing = 1 - inside(cover, shape)
             except Exception:  # a kernel refusal on one probe must not hide the rest of the checks
                 continue
             if missing > 0.02:
@@ -304,7 +304,7 @@ def findings(shape, placed):
             # Where the tab hangs below the strip: the part's back must not cover it.
             tab = at * Pos(0, -TAB / 2 - 1.0, 0) * Box(width, TAB - 2.0, 2.0, align=_SEATED)
             try:
-                covered = (tab & shape).volume / tab.volume
+                covered = inside(tab, shape)
             except Exception:
                 continue
             if covered > 0.05:

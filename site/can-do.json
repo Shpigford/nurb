@@ -57,6 +57,7 @@
     { "section": "hold", "name": "Vent grilles", "line": "Hex or slotted holes that let the heat out.", "add": "a vent grille", "words": ["vent", "vents", "grille", "grill", "airflow", "cooling", "heat", "fan", "speaker"] },
     { "section": "hold", "name": "O-ring seals", "line": "A lid that keeps water out, sized to a real O-ring.", "add": "an O-ring seal", "topic": "o-rings", "words": ["airtight", "watertight", "waterproof", "seal", "sealed", "o-ring", "oring", "leak"] },
     { "section": "hold", "name": "Rubber feet", "line": "Pockets for stick-on bumpers, or printed TPU pads.", "add": "rubber feet", "topic": "rubber-feet", "words": ["feet", "foot", "slide", "slip", "non-slip", "bumper", "tpu", "rubber"] },
+    { "section": "hold", "name": "Lamps", "line": "A base and shade for a bought lamp socket, with the bulb drawn so the gap shows. Or a night light on a USB puck.", "add": "a lamp socket", "topic": "lamps", "words": ["lamp", "light", "shade", "lampshade", "bulb", "socket", "e26", "e27", "pendant", "night", "puck"] },
 
     { "section": "words", "name": "Raised or engraved text", "line": "Sized so the slicer keeps every letter.", "add": "text on it", "topic": "text-and-artwork", "words": ["text", "name", "label", "letters", "engraved", "embossed", "words", "sign", "tag", "keychain"] },
     { "section": "words", "name": "Any font on your computer", "line": "Pick it from a list and see it on the part.", "add": "lettering in my own font", "words": ["font", "typeface", "lettering", "script", "futura", "helvetica"] },

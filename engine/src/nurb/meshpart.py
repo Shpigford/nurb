@@ -11,9 +11,9 @@ cuts and a union, takes a quarter of a second in manifold, so the part rebuilds 
 every save and every slider like any other.
 
 What a mesh part gives up is everything that reads a B-rep: no edges to chamfer, no
-faces to select, and the wall, overhang and bridge rules that walk faces. Its own
-check pass is smaller and says so in the inspect report. Its sizes are not parameters
-either; the parameters are where things go and how big the cuts are.
+faces to select. Its check pass is its own: fit, overhang, walls, hole ceilings and
+hardware, measured on triangles. Its sizes are not parameters either; the parameters
+are where things go and how big the cuts are.
 
 A mesh is the left operand. build123d's operators try to iterate a foreign right
 operand and raise, so `Box(...) - mesh` cannot be caught here, and the way to start
@@ -54,6 +54,9 @@ class Mesh:
     def __init__(self, source, sources=()):
         # Pegboard records ride on the mesh itself, because a move bakes into its vertices.
         self.pegboards = ()
+        # The moves made of this mesh since it was made, which a solid keeps as its location:
+        # hardware placed in the part's frame follows them. A boolean starts afresh, as a solid's does.
+        self.moved = None
         if isinstance(source, Mesh):
             self.trimesh, self.sources, self.pegboards = source.trimesh, source.sources, source.pegboards
             return
@@ -103,6 +106,7 @@ class Mesh:
                 matrix[row, column] = trsf.Value(row + 1, column + 1)
         out = Mesh(self.trimesh.copy().apply_transform(matrix), self.sources)
         out.pegboards = tuple({**spec, "at": location * spec["at"]} for spec in self.pegboards)
+        out.moved = location if self.moved is None else location * self.moved
         return out
 
     # --- shape -----------------------------------------------------------------
@@ -257,16 +261,22 @@ def stats(mesh):
     }
 
 
-def check(mesh, ctx, only=None):
-    """The rules a mesh can be judged by: one piece, closed, fits, and its overhangs."""
+def check(mesh, ctx, only=None, filled=None):
+    """The rules a mesh can be judged by: one piece, closed, fits, overhangs, walls and
+    hole ceilings. `filled` is the mesh with embedded hardware's cavities filled, which
+    the last three measure: the cover over a magnet is thin on purpose, and it prints
+    onto the magnet rather than over air."""
     from . import checks
 
     found = []
-    rules = {"solids": _pieces, "mesh": _closed, "build_volume": _fits, "overhang": _overhang}
+    rules = {
+        "solids": _pieces, "mesh": _closed, "build_volume": _fits, "overhang": _overhang,
+        "min_wall": _thin, "hole_ceiling": _pierced,
+    }
     for name, rule in rules.items():
         if only and name not in only:
             continue
-        found.extend(rule(mesh, ctx))
+        found.extend(rule(filled if filled is not None and name in ("overhang", "min_wall", "hole_ceiling") else mesh, ctx))
     found.extend(checks.pegboard_findings(mesh, only))
     apart = [f for f in found if f.rule == "solids"]
     if apart:
@@ -365,6 +375,179 @@ def _overhang(mesh, ctx):
             where=tuple(round(float(v), 2) for v in tri.triangles_center[worst]),
         )
     ]
+
+
+# Probes for the wall rule: every triangle up to this many, an area-weighted sample past it.
+WALL_PROBES = 20000
+
+
+def _ray_hits(tri, origins, directions, faces):
+    """Möller-Trumbore for each (origin, direction, face) row: the distance along the
+    ray, or nan where it misses."""
+    a, b, c = (tri.vertices[tri.faces[faces, i]] for i in range(3))
+    e1, e2 = b - a, c - a
+    p = np.cross(directions, e2)
+    det = np.einsum("ij,ij->i", e1, p)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        inv = 1.0 / det
+        s = origins - a
+        u = np.einsum("ij,ij->i", s, p) * inv
+        q = np.cross(s, e1)
+        v = np.einsum("ij,ij->i", directions, q) * inv
+        dist = np.einsum("ij,ij->i", e2, q) * inv
+        hit = (np.abs(det) > 1e-12) & (u >= 0) & (v >= 0) & (u + v <= 1)
+    return np.where(hit, dist, np.nan)
+
+
+def _inside(tri, point, up):
+    """Whether `point` is in the material: an odd number of crossings straight up."""
+    faces = np.arange(len(tri.faces))
+    rows = len(faces)
+    dist = _ray_hits(tri, np.tile(point, (rows, 1)), np.tile(up, (rows, 1)), faces)
+    return int(np.count_nonzero(dist > 0)) % 2 == 1
+
+
+def _spans(counts):
+    """For groups of these sizes, each row's group and its place within the group."""
+    group = np.repeat(np.arange(len(counts)), counts)
+    starts = np.cumsum(counts) - counts
+    return group, np.arange(int(counts.sum())) - starts[group]
+
+
+def _candidates(tri, points, ids, reach):
+    """(probe, face) pairs where the face could be hit within `reach` of the probe point.
+
+    A uniform grid: each triangle is filed in every cell its box, grown by `reach`,
+    covers, and a point reads its own cell. Any hit that near lies in the face's box and
+    within `reach` of the point, so the point is in a cell the face was filed under.
+    """
+    cell = max(2.0, 2 * reach)
+    low = np.floor((tri.triangles.min(axis=1) - reach) / cell).astype(np.int64)
+    high = np.floor((tri.triangles.max(axis=1) + reach) / cell).astype(np.int64)
+    dims = high - low + 1
+    face, k = _spans(dims.prod(axis=1))
+    d = dims[face]
+    cells = low[face] + np.stack([k // (d[:, 1] * d[:, 2]), (k // d[:, 2]) % d[:, 1], k % d[:, 2]], axis=1)
+
+    def key(c):
+        return (c[:, 0] * 2_000_003 + c[:, 1]) * 2_000_003 + c[:, 2]
+
+    keys = key(cells)
+    order = np.argsort(keys, kind="stable")
+    keys, face = keys[order], face[order]
+    mine = key(np.floor(points / cell).astype(np.int64))
+    first, last = np.searchsorted(keys, mine, "left"), np.searchsorted(keys, mine, "right")
+    probe, offset = _spans(last - first)
+    return ids[probe], face[first[probe] + offset]
+
+
+def _thin(mesh, ctx):
+    """The thinnest section, cast inward from the surface like the solid rule's chord.
+
+    Only a hit closer than `min_wall` matters, so each probe tests only the triangles
+    that near. A mesh's triangles are flat, so the chord is exact on a flat wall and an
+    overestimate through a slant: a clean result means no thin walls found. Only walls
+    whose two sides are within about 25 degrees of parallel count. The solid rule
+    probes the middle of each face, but a mesh probes every triangle, and a triangle at
+    the tip of any chamfer or sharp edge would otherwise read as a wall.
+    """
+    from .checks import WARN, Finding
+
+    tri = mesh.trimesh
+    if not len(tri.faces) or ctx.min_wall <= 0:
+        return []
+    area = tri.area_faces
+    probes = np.flatnonzero(area > 1e-6)
+    if len(probes) > WALL_PROBES:
+        probes = np.random.default_rng(0).choice(probes, WALL_PROBES, replace=False, p=area[probes] / area[probes].sum())
+    centres = tri.triangles_center
+    rows, faces = _candidates(tri, centres[probes], probes, ctx.min_wall)
+    inward = -tri.face_normals[rows]
+    dist = _ray_hits(tri, centres[rows], inward, faces)
+    facing = np.einsum("ij,ij->i", tri.face_normals[faces], inward) > 0.9
+    dist = np.where(facing & (dist > ctx.min_wall * 0.01), dist, np.nan)
+    if not np.isfinite(dist).any():
+        return []
+    worst = int(np.nanargmin(dist))
+    thinnest = float(dist[worst])
+    # Five percent of slack rather than the solid rule's one: a curved wall's facets sit
+    # inside its true surface, and a 1mm coil measures 0.976 across its facet centres.
+    if thinnest >= ctx.min_wall * 0.95 - 1e-3:
+        return []
+    return [
+        Finding(
+            "min_wall",
+            WARN,
+            f"{thinnest:.2f}mm section, under the {ctx.min_wall:.2f}mm this printer lays down reliably",
+            value=round(thinnest, 3),
+            where=tuple(round(float(v), 2) for v in centres[rows[worst]]),
+        )
+    ]
+
+
+def _pierced(mesh, ctx):
+    """A flat ceiling with a smaller hole continuing up through it, as the solid rule
+    finds it: a downward flat region with an inner boundary, and void above that boundary."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    from .checks import WARN, Finding
+
+    tri = mesh.trimesh
+    if not len(tri.faces):
+        return []
+    up = np.array(ctx.up, dtype=float)
+    up /= np.linalg.norm(up)
+    bed = (tri.vertices @ up).min()
+    found = []
+    for facet, normal, boundary in zip(tri.facets, tri.facets_normal, tri.facets_boundary):
+        if normal @ up > -0.97 or (tri.vertices[tri.faces[facet]] @ up).min() <= bed + 1e-4:
+            continue
+        nodes, edges = np.unique(boundary, return_inverse=True)
+        edges = edges.reshape(-1, 2)
+        graph = coo_matrix((np.ones(len(edges)), (edges[:, 0], edges[:, 1])), shape=(len(nodes),) * 2)
+        count, loop_of = connected_components(graph, directed=False)
+        if count < 2:
+            continue
+        # Which side of each boundary edge the ceiling is on: the face that owns it.
+        owner = {}
+        for face in facet:
+            f = tri.faces[face]
+            for i in range(3):
+                owner[tuple(sorted((f[i], f[(i + 1) % 3])))] = face
+        spans = []
+        for loop in range(count):
+            points = tri.vertices[nodes[np.unique(edges[loop_of[edges[:, 0]] == loop])]]
+            flat = points - np.outer(points @ up, up)
+            spans.append((np.ptp(flat, axis=0).max(), loop, points))
+        spans.sort(key=lambda s: -s[0])
+        for _, loop, points in spans[1:]:  # the largest loop is the ceiling's outline
+            flat = points - np.outer(points @ up, up)
+            width = min(np.ptp(flat @ axis) for axis in np.eye(3) if abs(axis @ up) < 0.9)
+            ring = boundary[loop_of[edges[:, 0]] == loop]
+            step = min(0.05, width / 4)
+            carried = []
+            for a, b in ring[:: max(1, len(ring) // 8)]:
+                mid = (tri.vertices[a] + tri.vertices[b]) / 2
+                side = np.cross(tri.vertices[b] - tri.vertices[a], up)
+                side /= np.linalg.norm(side) or 1.0
+                # Away from the ceiling, into what the loop encloses.
+                if side @ (tri.triangles_center[owner[tuple(sorted((a, b)))]] - mid) > 0:
+                    side = -side
+                carried.append(_inside(tri, mid + side * step + up * 0.02, up))
+            if carried and all(carried):
+                continue  # a boss through the ceiling, not a hole
+            found.append(
+                Finding(
+                    "hole_ceiling",
+                    WARN,
+                    f"a {width:.1f}mm hole rim would print on air over the opening below; stepped bridging layers are the fix",
+                    plain=f"the top of a {width:.1f}mm hole starts in mid-air, with the pocket open underneath it",
+                    value=round(float(width), 1),
+                    where=tuple(round(float(v), 2) for v in points.mean(axis=0)),
+                )
+            )
+    return found
 
 
 def report(name, mesh, ctx, findings):

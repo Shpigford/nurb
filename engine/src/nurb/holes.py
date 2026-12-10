@@ -366,6 +366,10 @@ def hardware_solid(spec):
         from .bearings import solid
 
         return solid(spec)
+    if spec["kind"] in ("lamp_socket", "bulb", "lamp_puck"):
+        from .lamps import bulb_solid, puck_solid, socket_solid
+
+        return {"lamp_socket": socket_solid, "bulb": bulb_solid, "lamp_puck": puck_solid}[spec["kind"]](spec)
     t = FASTENERS[spec["size"]]
     nominal = float(spec["size"][1:])
     if spec["kind"] == "insert":
@@ -430,6 +434,10 @@ def hardware_name(spec):
         from .bearings import pin_name
 
         return pin_name(spec)
+    if spec["kind"] in ("lamp_socket", "bulb", "lamp_puck"):
+        from .lamps import lamp_name
+
+        return lamp_name(spec)
     if spec["kind"] == "insert":
         return f"{size} × {spec['length']:g} mm heat-set insert"
     if spec["kind"] == "nut":
@@ -448,7 +456,10 @@ def bill(placed, bed=None):
 
     rows, pauses = {}, {}
     for spec, at in placed:
-        item = {k: spec[k] for k in ("kind", "size", "length", "od", "head") if k in spec}
+        # A bulb drawn in a shade is the one its base already lists.
+        if spec.get("listed") is False:
+            continue
+        item = {k: spec[k] for k in ("kind", "size", "length", "od", "head", "pipe") if k in spec}
         key = tuple(sorted(item.items()))
         row = rows.setdefault(key, {**item, "name": hardware_name(item), "count": 0})
         row["count"] += 1
@@ -458,12 +469,16 @@ def bill(placed, bed=None):
         rows[key]["note"] = pause_note(heights, rows[key]["count"])
     from .mounts import mount_note
 
+    from .lamps import lamp_note
+
     for key, row in rows.items():
+        if lamp_note(row["kind"]):
+            row["note"] = lamp_note(row["kind"])
         if row["kind"] == "wall_screw":
             note = mount_note([(spec, at) for spec, at in placed if spec["kind"] == "wall_screw" and spec["size"] == row["size"]])
             if note:
                 row["note"] = note
-    order = {"board": -1, "screw": 0, "insert": 1, "nut": 2, "magnet": 3, "weight": 4, "nfc_tag": 4, "bumper": 5, "zip_tie": 6, "oring": 7, "bearing": 8, "pin": 9, "wall_screw": 10, "strip": 11}
+    order = {"board": -1, "screw": 0, "insert": 1, "nut": 2, "magnet": 3, "weight": 4, "nfc_tag": 4, "bumper": 5, "zip_tie": 6, "oring": 7, "bearing": 8, "pin": 9, "wall_screw": 10, "strip": 11, "lamp_socket": 12, "bulb": 13, "lamp_puck": 14}
     return sorted(rows.values(), key=lambda r: (order[r["kind"]], r["name"]))
 
 
@@ -545,7 +560,7 @@ def insert_wall(size):
 def insert_findings(shape, placed):
     """Each insert with less plastic around it than insert_wall(), which bulges or
     splits as the hot insert is pressed in."""
-    from .checks import WARN, Finding
+    from .checks import WARN, Finding, inside
 
     found = []
     for spec, at in placed:
@@ -560,7 +575,7 @@ def insert_findings(shape, placed):
             Cylinder(inner + wall, length - lead, align=_SEATED) - Cylinder(inner, length - lead, align=_SEATED)
         )
         try:
-            missing = (ring - shape).volume / ring.volume
+            missing = 1 - inside(ring, shape)
         except Exception:  # a kernel refusal on one ring must not hide the rest of the checks
             continue
         if missing > 0.02:
