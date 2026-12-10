@@ -1604,7 +1604,7 @@ def message_numbers(conn, project_id):
     ).fetchall()
     numbers = {}
     for row in rows:
-        if row["content"] or (json.loads(row["payload"] or "{}").get("files") or []):
+        if row["content"] or ((json.loads(row["payload"] or "{}") or {}).get("files") or []):
             numbers[row["id"]] = len(numbers) + 1
     return numbers
 
