@@ -54,6 +54,8 @@ pub struct Supervisor {
     /// The last lines our serves wrote to stderr, across restarts, for a crash
     /// report to say what the engine said before it died.
     tail: Arc<Mutex<VecDeque<String>>>,
+    /// Another computer's engine, reached at a loopback port, used instead of our own.
+    remote: Mutex<Option<ServeInfo>>,
 }
 
 struct SupervisorState {
@@ -97,8 +99,15 @@ impl Supervisor {
             version,
             home: home_override(data),
             tail: Arc::default(),
+            remote: Mutex::new(None),
         }
     }
+
+    /// From now on the engine is another computer's, and none is started here.
+    pub fn use_remote(&self, info: ServeInfo) {
+        *self.remote.lock().unwrap() = Some(info);
+    }
+
 
     /// The serve's address, starting one if nothing is listening.
     ///
@@ -107,6 +116,9 @@ impl Supervisor {
     /// longer answers is dropped and replaced, which is how the page recovers
     /// after a crash: its websocket drops and it asks again.
     pub fn ensure(&self) -> Result<ServeInfo, String> {
+        if let Some(info) = self.remote.lock().unwrap().clone() {
+            return Ok(info);
+        }
         loop {
             let mut state = self.state.lock().unwrap();
             if state.shutting_down {
@@ -335,6 +347,9 @@ impl Supervisor {
     /// callers that want the tools when they are there and must not pay a
     /// cold start when they are not.
     pub fn published_live(&self) -> Option<ServeInfo> {
+        if let Some(info) = self.remote.lock().unwrap().clone() {
+            return Some(info);
+        }
         let running = match &self.state.lock().unwrap().phase {
             Phase::Running(running) => Some(running.info.clone()),
             _ => None,

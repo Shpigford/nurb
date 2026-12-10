@@ -12,17 +12,23 @@ use super::book::{hex, Alerts};
 use super::channel::{Say, CHUNK};
 
 pub const PROTO: u32 = 1;
-pub const OPS: [&str; 24] = [
+pub const OPS: [&str; 26] = [
     "pair", "hello", "library.list", "part.get", "blob.get", "unpair", "chat.open", "chat.close", "chat.history",
     "chat.send", "chat.stop", "chat.answer", "chat.unsend", "chat.retry", "chat.size", "photo.begin", "photo.put",
-    "alerts.set", "part.open", "part.file", "part.link", "part.unlink", "scan.begin", "scan.put",
+    "alerts.set", "part.open", "part.file", "part.link", "part.unlink", "scan.begin", "scan.put", "http", "ws.open",
 ];
 
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "op", content = "args")]
 pub enum Op {
     #[serde(rename = "pair")]
-    Pair { proof: String, name: String },
+    Pair {
+        proof: String,
+        name: String,
+        /// "computer" for another copy of nurb, which then may use the engine itself.
+        #[serde(default)]
+        kind: String,
+    },
     #[serde(rename = "hello")]
     Hello {
         proto: u32,
@@ -89,6 +95,38 @@ pub enum Op {
     Link { part: Id },
     #[serde(rename = "part.unlink")]
     Unlink { part: Id },
+    /// For a paired computer only: one request to the engine, its body sent ahead in
+    /// pieces under the same id. The answer's body comes back the same way.
+    #[serde(rename = "http")]
+    Http {
+        method: String,
+        path: String,
+        #[serde(default)]
+        headers: Vec<(String, String)>,
+        #[serde(default)]
+        size: usize,
+    },
+    /// For a paired computer only: the engine's change bus, as `ws` events.
+    #[serde(rename = "ws.open")]
+    WsOpen {},
+}
+
+/// What a request through the tunnel carries on to the engine. The rest stays behind:
+/// the engine sees a request from its own computer.
+pub const ASKED: [&str; 6] = ["content-type", "accept", "origin", "access-control-request-method", "access-control-request-headers", "if-none-match"];
+/// What an answer carries back.
+pub const SAID: [&str; 11] = [
+    "content-type", "content-disposition", "x-nurb-print-settings", "cache-control", "etag", "location", "vary",
+    "access-control-allow-origin", "access-control-allow-methods", "access-control-allow-headers", "access-control-expose-headers",
+];
+
+/// A path the engine can be asked for: absolute, and nothing that would reach another host.
+pub fn engine_path(path: &str) -> bool {
+    path.starts_with('/') && !path.starts_with("//") && !path.bytes().any(|b| b.is_ascii_control() || b == b' ')
+}
+
+pub fn method(method: &str) -> bool {
+    matches!(method, "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS")
 }
 
 /// Where alerts go, when it is something Apple could have given out.

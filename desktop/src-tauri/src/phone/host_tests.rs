@@ -17,6 +17,8 @@ struct FakeDesk {
     turns: Turns,
     agent: Arc<Agent>,
     firsts: Mutex<usize>,
+    /// What a paired computer asked the engine for: method, path, headers, body.
+    tunneled: Mutex<Vec<(String, String, Vec<(String, String)>, Vec<u8>)>>,
 }
 
 /// An agent that writes down what it is asked, and finishes when the test says so.
@@ -118,6 +120,18 @@ impl Desk for FakeDesk {
     fn first_phone(&self) {
         *self.firsts.lock().unwrap() += 1;
     }
+    fn http(&self, method: String, path: String, headers: Vec<(String, String)>, body: Vec<u8>) -> Later<Result<Answer, Trouble>> {
+        let echo = [body.as_slice(), body.as_slice()].concat();
+        self.tunneled.lock().unwrap().push((method, path, headers, body));
+        Box::pin(async move { Ok(Answer { status: 201, headers: vec![("content-type".into(), "application/octet-stream".into())], body: echo }) })
+    }
+    fn listen(&self, heard: mpsc::Sender<String>) -> Later<()> {
+        Box::pin(async move {
+            for said in ["one", "two"] {
+                heard.send(said.into()).await.unwrap();
+            }
+        })
+    }
 }
 
 struct Computer {
@@ -147,6 +161,7 @@ impl Computer {
             ])),
             asked: Mutex::default(),
             firsts: Mutex::default(),
+            tunneled: Mutex::default(),
         });
         let phones = Phones::new(desk.clone(), Vault::File(dir.join("key.json")), &dir);
         let (tx, answers) = mpsc::unbounded_channel();
@@ -825,4 +840,100 @@ async fn a_part_is_handed_over_as_it_was_built() {
     ]);
     let said = phone.get(&mut computer, "part.open", json!({ "part": "../../etc" })).await;
     assert_eq!(said["err"]["code"], "bad_request");
+}
+
+/// Pairs another computer, which says so when it pairs.
+fn paired_computer(computer: &mut Computer, conn: u32) -> TestPhone {
+    computer.phones.offer(0).unwrap();
+    let (mut mac, secret) = (TestPhone::new(conn), computer.secret());
+    assert!(mac.greet(computer, 0));
+    let proof = b64(&label("nurb-pair-1", &secret));
+    let out = mac.send(computer, "pair", json!({ "proof": proof, "name": "Studio Mac", "kind": "computer" }), 0);
+    assert_eq!(mac.hear(&out[0])["ok"]["name"], "Sam's MacBook");
+    mac
+}
+
+impl TestPhone {
+    fn seal(&mut self, say: &Say) -> Vec<Vec<u8>> {
+        self.channel.as_mut().unwrap().seal(say).unwrap()
+    }
+
+    /// Opens one frame: a JSON message, or a piece of a body as `(id, bytes)`.
+    fn open(&mut self, put: &Put) -> Result<Value, (u32, Vec<u8>)> {
+        let Put::Frame(_, frame) = put else { panic!("{put:?}") };
+        let (kind, body) = heard(self.channel.as_mut().unwrap(), frame);
+        if kind == 2 {
+            return Err((u32::from_be_bytes(body[..4].try_into().unwrap()), body[4..].to_vec()));
+        }
+        Ok(serde_json::from_slice(&body).unwrap())
+    }
+}
+
+#[tokio::test]
+async fn a_paired_computer_uses_the_engine_and_a_phone_cannot() {
+    let mut computer = Computer::new();
+    let mut phone = paired(&mut computer, 1);
+    let out = phone.send(&mut computer, "http", json!({ "method": "GET", "path": "/api/parts" }), 0);
+    assert_eq!(phone.hear(&out[0])["err"]["code"], "bad_request");
+    let out = phone.send(&mut computer, "ws.open", json!({}), 0);
+    assert_eq!(phone.hear(&out[0])["err"]["code"], "bad_request");
+    assert!(computer.desk.tunneled.lock().unwrap().is_empty());
+
+    let mut mac = paired_computer(&mut computer, 2);
+    let state = computer.phones.state();
+    assert_eq!((state.phones[0].computer, state.phones[1].computer), (false, true));
+
+    // The body goes ahead of its request, in pieces, and the answer's body comes back the same way.
+    let body: Vec<u8> = (0..CHUNK + 10).map(|i| i as u8).collect();
+    for piece in body.chunks(CHUNK) {
+        let frame = mac.seal(&Say::Chunk { id: 5, bytes: piece.to_vec() }).remove(0);
+        assert!(computer.line.frame(2, &frame, 0).is_empty());
+    }
+    let headers = json!([["Content-Type", "application/json"], ["Cookie", "taste=1"], ["Host", "evil.example"]]);
+    let request = json!({ "id": 5, "op": "http", "args": { "method": "POST", "path": "/api/projects", "headers": headers, "size": body.len() } });
+    for frame in mac.seal(&Say::Json(request)) {
+        assert!(computer.line.frame(2, &frame, 0).is_empty());
+    }
+    let mut back = Vec::new();
+    let reply = loop {
+        let out = computer.finish().await;
+        match mac.open(&out[0]) {
+            Err((id, bytes)) => {
+                assert_eq!(id, 5);
+                back.extend_from_slice(&bytes);
+            }
+            Ok(reply) => break reply,
+        }
+    };
+    assert_eq!(reply["id"], 5);
+    assert_eq!((&reply["ok"]["status"], &reply["ok"]["size"]), (&json!(201), &json!(body.len() * 2)));
+    assert_eq!(back, [body.as_slice(), body.as_slice()].concat());
+    let tunneled = computer.desk.tunneled.lock().unwrap().remove(0);
+    assert_eq!((tunneled.0.as_str(), tunneled.1.as_str()), ("POST", "/api/projects"));
+    // Only what the engine needs goes on: never a cookie, and never a host to reach.
+    assert_eq!(tunneled.2, [("Content-Type".to_string(), "application/json".to_string())]);
+    assert_eq!(tunneled.3, body);
+
+    // A path that would reach somewhere else is refused before the engine sees it.
+    for path in ["http://evil.example/", "//evil.example/x", "/a b"] {
+        let request = json!({ "id": 6, "op": "http", "args": { "method": "GET", "path": path } });
+        let frame = mac.seal(&Say::Json(request)).remove(0);
+        let out = computer.line.frame(2, &frame, 0);
+        assert_eq!(mac.hear(&out[0])["err"]["code"], "bad_request");
+    }
+    assert!(computer.desk.tunneled.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_paired_computer_hears_the_change_bus_until_it_ends() {
+    let mut computer = Computer::new();
+    let mut mac = paired_computer(&mut computer, 2);
+    let out = mac.send(&mut computer, "ws.open", json!({}), 0);
+    assert_eq!(mac.hear(&out[0])["ok"], json!({}));
+    let mut heard = Vec::new();
+    for _ in 0..3 {
+        let out = computer.finish().await;
+        heard.push(mac.hear(&out[0]));
+    }
+    assert_eq!(heard, [json!({ "ev": "ws", "data": "one" }), json!({ "ev": "ws", "data": "two" }), json!({ "ev": "ws.end" })]);
 }

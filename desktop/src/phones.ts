@@ -2,7 +2,18 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 /** A phone or tablet this computer lets see its parts. Times are milliseconds. */
-export type Phone = { id: string; name: string; pairedAt: number; lastSeen: number; connected: boolean };
+export type Phone = { id: string; name: string; pairedAt: number; lastSeen: number; connected: boolean; computer: boolean };
+
+/** Another computer whose nurb this one uses. */
+export type EngineState = { name: string; link: "connecting" | "online" | "waiting" | "removed" | "old" };
+
+/** Null while this computer uses its own engine. */
+export const readEngine = () => invoke<EngineState | null>("engine_state");
+/** Pairs with the computer whose link this is. The app then opens again, using it. */
+export const pairEngine = (link: string) => invoke<void>("engine_pair", { link });
+/** Goes back to this computer's own engine. The app opens again. */
+export const stopEngine = () => invoke<void>("engine_forget");
+export const onEngine = (heard: (state: EngineState) => void) => listen<EngineState>("engine", (event) => heard(event.payload));
 
 export type PhonesState = {
   computer: string;

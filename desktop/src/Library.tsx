@@ -93,7 +93,8 @@ type Props = {
   onCreateProject: (name: string) => Promise<void>;
   /** Opens the picker that puts this part in a folder. */
   onAddToProject: (part: LibraryPart) => void;
-  onImportFolder: () => void;
+  /** Absent while this computer uses another one's engine, which can't read or write a folder here. Export as folder goes with it. */
+  onImportFolder?: () => void;
   /** The project that went, or null when only a part inside one did. */
   onRemoved: (id: string | null) => void;
   /** The shell moves the part's conversation and its selection to the new name. */
@@ -298,7 +299,7 @@ export default function Library({
     { label: "New part in this project", separated: true, onSelect: () => onNewPart(summary.id) },
     { label: "Project settings", onSelect: () => onOpenProject(summary.id, summary.name) },
     { label: "Rename", onSelect: () => startRename(summary) },
-    { label: "Export as folder…", onSelect: () => void exportFolder(summary) },
+    ...(onImportFolder ? [{ label: "Export as folder…", onSelect: () => void exportFolder(summary) }] : []),
     { label: "Remove from library", tone: "danger", separated: true, onSelect: () => setConfirm({ project: summary }) },
   ];
 
@@ -362,9 +363,11 @@ export default function Library({
               className="mono-label min-w-0 flex-1 bg-transparent text-ink uppercase placeholder:text-faint focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
             />
           </label>
-          <Button variant="outline" size="md" icon="folder" onClick={onImportFolder} disabled={importing} title={`Import folder (${shortcut("O")})`}>
-            {importing ? "Importing…" : "Import folder"}
-          </Button>
+          {onImportFolder ? (
+            <Button variant="outline" size="md" icon="folder" onClick={onImportFolder} disabled={importing} title={`Import folder (${shortcut("O")})`}>
+              {importing ? "Importing…" : "Import folder"}
+            </Button>
+          ) : null}
           <Button
             variant="accent"
             size="md"
@@ -566,7 +569,7 @@ export default function Library({
           context.open(e, [
             { label: folder ? `New part in ${folder.name}` : "New part", onSelect: () => onNewPart(folder?.id) },
             { label: "New project", onSelect: startCreate },
-            { label: "Import folder…", disabled: importing, onSelect: onImportFolder },
+            ...(onImportFolder ? [{ label: "Import folder…", disabled: importing, onSelect: onImportFolder }] : []),
           ])
         }
       >
@@ -579,14 +582,13 @@ export default function Library({
           <div className="flex min-h-0 flex-1 flex-col pr-4 pb-4">
             <EmptyShelf
               firstRun={firstRun}
-              caption="Start a part and describe it, or import a folder of parts you already have."
+              caption={onImportFolder ? "Start a part and describe it, or import a folder of parts you already have." : "Start a part and describe it."}
               primary={{ label: "New part", icon: "plus", onClick: () => onNewPart() }}
-              secondary={{
-                label: importing ? "Importing…" : "Import folder",
-                icon: "folder",
-                onClick: onImportFolder,
-                disabled: importing,
-              }}
+              secondary={
+                onImportFolder
+                  ? { label: importing ? "Importing…" : "Import folder", icon: "folder", onClick: onImportFolder, disabled: importing }
+                  : undefined
+              }
             >
               <Starters onPick={onStartFrom} />
             </EmptyShelf>

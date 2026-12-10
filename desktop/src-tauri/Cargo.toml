@@ -30,7 +30,7 @@ base64 = "0.22"
 libc = "0.2"
 uuid = { version = "1", features = ["v4"] }
 agent-client-protocol = "2.0.0"
-tokio = { version = "1", features = ["rt", "process", "io-util", "sync", "macros", "time"] }
+tokio = { version = "1", features = ["rt", "process", "io-util", "sync", "macros", "time", "net"] }
 async-process = "2"
 futures-lite = "2"
 sha2 = "0.10"

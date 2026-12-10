@@ -120,7 +120,7 @@ engine/tests/test_notch_fit.py   the hanging interface, asserted for every confi
 engine/tests/                    rules and examples, both cases per rule
 ```
 
-The phone's side of the desktop is `desktop/src-tauri/src/phone/`, in Rust with no window involved, and `relay/PROTOCOL.md` is the contract it shares with `relay/` and `ios/`. A phone may ask only for what `ops.rs` lists, and no operation takes a path. `ios/bin/e2e` runs all three together against a scratch library, and `/release-ios` ships the phone app on its own version.
+The phone's side of the desktop is `desktop/src-tauri/src/phone/`, in Rust with no window involved, and `relay/PROTOCOL.md` is the contract it shares with `relay/` and `ios/`. A phone may ask only for what `ops.rs` lists, and no operation takes a path. A paired computer may also ask for `http` and `ws.open`, which reach the whole engine: that is how one computer uses another one's engine (`phone/client.rs`, `docs/remote-engine/`). `ios/bin/e2e` runs all three together against a scratch library, and `/release-ios` ships the phone app on its own version.
 
 The model leaderboard (tasks, scorer, runner, and every submitted run) lives in its own repo, [Shpigford/nurb-benchmarks](https://github.com/Shpigford/nurb-benchmarks): submissions dwarf everything else and keep growing, so they stay out of this repo. `site/benchmarks.html` here is regenerated from that repo's submissions by the `/leaderboard` skill.
 

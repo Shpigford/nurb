@@ -92,7 +92,7 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 
 | Operation | Arguments | Answer |
 |---|---|---|
-| `pair` | `proof`, `name` | `name` of the computer. Uses up the code |
+| `pair` | `proof`, `name`, and `kind` set to `computer` when another computer pairs | `name` of the computer. Uses up the code |
 | `hello` | `proto`, `min`, `app`, `epoch`, `after` | `proto`, `min`, `app`, `name`, `epoch`, `seq`, `reset`, `ops`, `agent`, `working`, and in `alerts` the kinds of app an alert can reach |
 | `library.list` | none | `parts`, each with `id`, `name`, `slug`, `project`, `assembly`, `state`, `verdict`, `checks`, `size_mm`, `built_at`, `revision`, the blobs `glb`, `picture`, `picture_dark`, and `link` with the `url` of its public page and whether that is `current`, or null |
 | `part.get` | `part` | the same fields, `findings` with `severity`, `label`, `message`, `hardware` with `kind`, `name`, `count` and, for an embedded magnet, a `note` saying where to pause the print, for the hardware to buy, `print_settings`, the lines saying what the part asks of the slicer, and `slicer`, the app it opens in on the computer, or null |
@@ -153,6 +153,17 @@ A photo is a JPEG of at most 10 MB, and a message has at most three. Its last pi
 A scan is a 3D scan of the object a part is for, made on the phone: a binary STL in millimetres with Z up, of at most 40 MB, sent the same way under `scan.begin` and `scan.put`, and a message has at most one in `scans`. It is refused with `scan_bad` when it does not match its hash or its length does not match its triangle count. The computer hands it to the turn as a mesh file, and keeps it as the project's object. A phone offers scanning only when `scan.begin` is in `ops`.
 
 `hello` carries `proto`, the version spoken, and `min`, the oldest still understood. A phone hides what is not in `ops`. Its answer's `how` lists the ways a size may be measured for `chat.size`, and a phone offers the camera only when `camera` is there.
+
+## Another computer
+
+A computer pairs with the same code a phone uses, with `kind` set to `computer`, and is then shown as a computer in the list. It uses this computer's engine for everything, so it may also ask for two operations a phone never may:
+
+| op | sends | answer |
+|---|---|---|
+| `http` | `method`, `path`, `headers`, `size` | `status`, `headers`, `size`, with the body before it as blob pieces |
+| `ws.open` | | nothing. The change bus then arrives as `ws` events carrying `data`, then `ws.end` when it closes |
+
+`http` reaches the engine at the same path it has on this computer, which puts its own token on the request. A body of `size` bytes, at most 256 MB, comes first as blob pieces with the request's `id`, and the answer's body comes back the same way. Only the headers a page needs pass in either direction. This is how a computer runs a whole part page, its chat agents' tools and its pictures off this one's engine. A paired computer is trusted with the whole engine, routes that take a path on this computer included, so the app on the other computer sends a file attached there as its bytes and hides what reads or writes a folder.
 
 ## Alerts
 

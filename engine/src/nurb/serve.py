@@ -1568,14 +1568,34 @@ def _routes(conn, lock, server, token, pid, lent=None):
         which uses its own connection: that lock is held for whole builds, and the app
         gives up on a description after 90 seconds and fails the person's message.
         """
-        from . import scan
-
         sent = await body_of(request)
         path = word(sent, "path", "path must be the mesh file to describe")
-        if not path:
-            raise _Refused(400, "path must be the mesh file to describe")
-        file = pathlib.Path(path).expanduser()
+        filename = word(sent, "filename", "filename must be the file's name")
         project_id = word(sent, "project", "project must be the id of the project to keep it with") or None
+        # A computer using this one's engine has the file and this one does not, so it
+        # sends the bytes, which are read from a scratch copy under the file's own name.
+        scratch = None
+        if path:
+            file = pathlib.Path(path).expanduser()
+        else:
+            if not filename or pathlib.PurePosixPath(filename).name != filename:
+                raise _Refused(400, "send path, or filename and data")
+            try:
+                data = base64.b64decode(word(sent, "data", "data must be base64"), validate=True)
+            except ValueError:
+                raise _Refused(400, "data must be base64") from None
+            scratch = tempfile.TemporaryDirectory(prefix="nurb-mesh-")
+            file = pathlib.Path(scratch.name) / filename
+            await anyio.to_thread.run_sync(file.write_bytes, data)
+        try:
+            return await _describe(file, project_id)
+        finally:
+            if scratch:
+                scratch.cleanup()
+
+    async def _describe(file, project_id):
+        from . import scan
+
         kept, data = None, None
         # Keeping is a convenience on top of the description, so a file too large to
         # keep, or a project the store does not have, still gets described: refusing

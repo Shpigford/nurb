@@ -1849,6 +1849,31 @@ def test_an_attached_mesh_comes_back_as_a_picture_and_its_size(home, tmp_path):
             assert refused.value.code == 400
 
 
+def test_an_attached_mesh_can_come_as_bytes_from_another_computer(home, tmp_path):
+    """A computer using this one's engine has the file, so it sends what is in it."""
+    import base64
+
+    import trimesh
+
+    from nurb import db
+
+    conn = db.connect()
+    project_id = db.create_project(conn, "graft")
+    conn.close()
+    target = tmp_path / "clip.stl"
+    trimesh.creation.box([10, 20, 30]).export(target, file_type="stl")
+    data = base64.b64encode(target.read_bytes()).decode()
+
+    with serving(home, free_port()) as url:
+        seen = json.loads(post(f"{url}/api/mesh", {"filename": "clip.stl", "data": data, "project": project_id})[2])
+        assert '"clip.stl": 10 x 20 x 30 mm' in seen["text"]
+        assert seen["kept"] == "meshes/clip.stl"
+        for sent in ({"filename": "../clip.stl", "data": data}, {"filename": "clip.stl", "data": "%%"}):
+            with pytest.raises(urllib.error.HTTPError) as refused:
+                post(f"{url}/api/mesh", sent)
+            assert refused.value.code == 400
+
+
 def test_an_attached_mesh_is_kept_with_its_project_once(home, tmp_path):
     """Kept under meshes/, so a part can open it with load_mesh now and in later chats."""
     import trimesh

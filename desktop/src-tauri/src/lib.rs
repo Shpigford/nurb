@@ -48,7 +48,7 @@ fn platform_info() -> serde_json::Value {
 
 /// The app data directory, after the debug-only override. Commands that own
 /// a directory on disk read it from here rather than resolving it again.
-struct AppData(PathBuf);
+pub(crate) struct AppData(pub(crate) PathBuf);
 
 /// Share links (`nurb://open/<id>`) handed to the app, until the page takes them.
 /// A link that launches the app arrives before the page or the engine is up, so it
@@ -499,6 +499,7 @@ pub fn run() {
                 app.package_info().version.to_string(),
             ));
             app.manage(launcher);
+            phone::start_remote(app.handle(), &dir);
             app.manage(sessions::SessionStore::load(&dir));
             app.manage(prefs::PrefStore::load(&dir));
             app.manage(AppData(dir.clone()));
@@ -571,6 +572,9 @@ pub fn run() {
             phone::phones_offer,
             phone::phones_withdraw,
             phone::phones_remove,
+            phone::engine_state,
+            phone::engine_pair,
+            phone::engine_forget,
             login::login_item,
             login::set_login_item,
             agents::agent_statuses,
@@ -598,14 +602,25 @@ pub fn run() {
                 background::show(app);
             }
             if let RunEvent::Exit = event {
-                app.state::<Supervisor>().shutdown();
-                app.state::<acp::Chats>().shutdown();
-                app.state::<claude::Drivers>().shutdown();
-                app.state::<agents::Logins>().shutdown();
-                app.state::<provision::Provisioner>().shutdown();
-                crash::flush();
+                shut_down(app);
             }
         });
+}
+
+fn shut_down(app: &AppHandle) {
+    app.state::<Supervisor>().shutdown();
+    app.state::<acp::Chats>().shutdown();
+    app.state::<claude::Drivers>().shutdown();
+    app.state::<agents::Logins>().shutdown();
+    app.state::<provision::Provisioner>().shutdown();
+    crash::flush();
+}
+
+/// Opens the app again, for a change that every part of it has to start from: which
+/// computer's engine it uses.
+pub(crate) fn relaunch(app: &AppHandle) {
+    shut_down(app);
+    app.restart();
 }
 
 #[cfg(test)]

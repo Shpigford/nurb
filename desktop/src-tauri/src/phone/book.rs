@@ -25,6 +25,9 @@ pub struct Phone {
     /// Where an alert for it goes, once the person there asked for them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alerts: Option<Alerts>,
+    /// Another computer running nurb, which uses this one's engine as its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub computer: bool,
 }
 
 /// Apple's name for one app on one phone, and which of Apple's servers knows it. Kept
@@ -97,7 +100,7 @@ pub enum Vault {
 const ACCOUNT: &str = "this computer";
 
 impl Vault {
-    fn read(&self) -> Result<Option<Vec<u8>>, String> {
+    pub fn read(&self) -> Result<Option<Vec<u8>>, String> {
         match self {
             #[cfg(target_os = "macos")]
             Self::System(service) => {
@@ -117,7 +120,7 @@ impl Vault {
         }
     }
 
-    fn write(&self, bytes: &[u8]) -> Result<(), String> {
+    pub fn write(&self, bytes: &[u8]) -> Result<(), String> {
         match self {
             #[cfg(target_os = "macos")]
             Self::System(service) => security_framework::passwords::set_generic_password(service, ACCOUNT, bytes)
