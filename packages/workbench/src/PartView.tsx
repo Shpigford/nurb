@@ -22,8 +22,11 @@ import {
   StageBuilding,
   StageColumn,
   StageNotice,
+  VariantPicker,
   ViewerIsland,
   cue,
+  currentVariant,
+  dirtyValues,
   rev,
   type BuildStats,
   type CameraState,
@@ -1028,6 +1031,14 @@ export default function PartView({
     [part?.params, locked]
   )
 
+  // The variant last picked or saved, so of two that hold the same values the title names that one.
+  const [preferred, setPreferred] = useState<{ part: string; name: string | null } | null>(null)
+  const variants = part?.variants ?? []
+  const currentPicked = useMemo(
+    () => currentVariant(draggable, values, variants, preferred?.part === part?.id ? preferred?.name : null),
+    [draggable, values, variants, preferred, part?.id]
+  )
+
   const artwork = useMemo(
     () =>
       project
@@ -1572,6 +1583,26 @@ export default function PartView({
       {part && !noDesign ? (
         <ParamRail
           count={viewing ? viewing.params.length : (part?.params?.length ?? 0)}
+          variantPicker={
+            viewing || variants.length === 0 ? undefined : (
+              <VariantPicker
+                variants={variants}
+                current={currentPicked}
+                dirty={Object.keys(dirtyValues(draggable, values)).length > 0}
+                // A variant holds every value, so picking one replaces the sliders whole.
+                onPick={(variant) => {
+                  setPreferred({ part: part.id, name: variant?.name ?? null })
+                  onParamsChange(variant ? { ...variant.values } : {})
+                }}
+                onDelete={(name) => {
+                  deleteVariant(part.id, name).then(
+                    () => setNote(`Deleted ${name}. The sliders keep its values until you change them.`),
+                    (failure: Error) => setNote(failure.message)
+                  )
+                }}
+              />
+            )
+          }
           pinned={viewing ? undefined : pinned}
           params={
             viewing ? (
@@ -1605,13 +1636,8 @@ export default function PartView({
                 fonts={fonts}
                 onSaveVariant={async (name) => {
                   await saveVariant(part.id, name, values)
-                  setNote(`Saved ${name}. Pick it beside the sliders any time.`)
-                }}
-                onDeleteVariant={(name) => {
-                  deleteVariant(part.id, name).then(
-                    () => setNote(`Deleted ${name}. The sliders keep its values until you change them.`),
-                    (failure: Error) => setNote(failure.message)
-                  )
+                  setPreferred({ part: part.id, name })
+                  setNote(`Saved ${name}. Pick it at the top of this panel any time.`)
                 }}
                 onChooseJoint={
                   onPointAt

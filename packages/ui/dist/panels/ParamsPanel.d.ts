@@ -27,10 +27,9 @@ export interface ParamsPanelProps {
     onSuggestColors?: (hasColors: boolean) => void;
     /** Writes a request in the chat to offer the joint between a split part's pieces as a choice. */
     onChooseJoint?: () => void;
-    /** The part's saved variants. The picker shows only with onSaveVariant. */
+    /** The part's saved variants, so naming one can say when it replaces another. Picking them is VariantPicker's, in the rail's title. */
     variants?: Variant[];
     onSaveVariant?: (name: string) => Promise<void>;
-    onDeleteVariant?: (name: string) => void;
     /** The fonts a part can name, from GET /api/fonts. A font choice draws each one in its face. */
     fonts?: FontChoice[];
 }
@@ -60,4 +59,4 @@ export declare const FILAMENTS: {
     name: string;
     hex: string;
 }[];
-export default function ParamsPanel({ params, measurements, nozzle, values, onChange, onApply, building, applying, stats, error, note, artwork, onSuggestColors, onChooseJoint, variants, onSaveVariant, onDeleteVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;
+export default function ParamsPanel({ params, measurements, nozzle, values, onChange, onApply, building, applying, stats, error, note, artwork, onSuggestColors, onChooseJoint, variants, onSaveVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;

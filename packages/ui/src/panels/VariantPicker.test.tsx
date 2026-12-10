@@ -3,6 +3,7 @@ import { render, screen, cleanup } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import ParamsPanel from "./ParamsPanel"
+import VariantPicker from "./VariantPicker"
 import { currentVariant } from "./paramsState"
 import type { Param, Params, Variant } from "../types"
 
@@ -20,10 +21,18 @@ const variants: Variant[] = [
   { name: "Large", values: { width: 80.0, wall: 2.0 }, dropped: [] },
 ]
 
-function Host({ onSave = vi.fn(async () => {}), start = {} }: { onSave?: (name: string) => Promise<void>; start?: Params }) {
+// The picker sits in the rail's title and the panel below it; the workbench joins them the same way.
+function Host({ onSave = vi.fn(async () => {}), onDelete = vi.fn(), start = {} }: { onSave?: (name: string) => Promise<void>; onDelete?: (name: string) => void; start?: Params }) {
   const [values, setValues] = useState<Params>(start)
   return (
     <>
+      <VariantPicker
+        variants={variants}
+        current={currentVariant(params, values, variants)}
+        dirty={Object.keys(values).length > 0}
+        onPick={(v) => setValues(v ? { ...v.values } : {})}
+        onDelete={onDelete}
+      />
       <ParamsPanel params={params} values={values} onChange={setValues} onApply={vi.fn()} variants={variants} onSaveVariant={onSave} />
       <output data-testid="values">{JSON.stringify(values)}</output>
     </>
@@ -53,24 +62,36 @@ describe("VariantPicker", () => {
     expect(screen.getByTestId("values").textContent).toBe("{}")
   })
 
+  it("stays out of the panel until a variant exists, and saving waits for a change", () => {
+    const { container } = render(<VariantPicker variants={[]} current={null} dirty={false} onPick={vi.fn()} onDelete={vi.fn()} />)
+    expect(container.innerHTML).toBe("")
+    cleanup()
+    render(<ParamsPanel params={params} values={{}} onChange={vi.fn()} onApply={vi.fn()} variants={[]} onSaveVariant={vi.fn(async () => {})} />)
+    expect(screen.queryByRole("button", { name: "Pick a variant" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Save as a variant" })).toBeNull()
+    cleanup()
+    render(<ParamsPanel params={params} values={{ width: 50 }} onChange={vi.fn()} onApply={vi.fn()} variants={[]} onSaveVariant={vi.fn(async () => {})} />)
+    expect(screen.getByRole("button", { name: "Save as a variant" })).toBeTruthy()
+  })
+
   it("saves the values under a typed name, and says when a name replaces one", async () => {
     const user = userEvent.setup()
     const onSave = vi.fn(async () => {})
-    render(<Host onSave={onSave} />)
-    await user.click(screen.getByRole("button", { name: "Save as new" }))
+    render(<Host onSave={onSave} start={{ width: 50 }} />)
+    await user.click(screen.getByRole("button", { name: "Save as a variant" }))
     const field = screen.getByLabelText("Save these values as")
     await user.type(field, "Large")
     expect(screen.getByRole("button", { name: "Replace" })).toBeTruthy()
     await user.clear(field)
     await user.type(field, "PETG{Enter}")
     expect(onSave).toHaveBeenCalledWith("PETG")
-    expect(screen.getByRole("button", { name: "Save as new" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Save as a variant" })).toBeTruthy()
   })
 
   it("keeps the field open with the reason when the save is refused", async () => {
     const user = userEvent.setup()
-    render(<Host onSave={async () => Promise.reject(new Error("a variant's name is at most 40 characters"))} />)
-    await user.click(screen.getByRole("button", { name: "Save as new" }))
+    render(<Host start={{ width: 50 }} onSave={async () => Promise.reject(new Error("a variant's name is at most 40 characters"))} />)
+    await user.click(screen.getByRole("button", { name: "Save as a variant" }))
     await user.type(screen.getByLabelText("Save these values as"), "x{Enter}")
     expect(await screen.findByText("a variant's name is at most 40 characters")).toBeTruthy()
   })
@@ -78,13 +99,7 @@ describe("VariantPicker", () => {
   it("asks before deleting a variant, because nothing brings it back", async () => {
     const user = userEvent.setup()
     const onDelete = vi.fn()
-    function Picked() {
-      const [values, setValues] = useState<Params>({ width: 80, wall: 2 })
-      return (
-        <ParamsPanel params={params} values={values} onChange={setValues} onApply={vi.fn()} variants={variants} onSaveVariant={vi.fn(async () => {})} onDeleteVariant={onDelete} />
-      )
-    }
-    render(<Picked />)
+    render(<Host onDelete={onDelete} start={{ width: 80, wall: 2 }} />)
     await user.click(screen.getByRole("button", { name: "Pick a variant" }))
     await user.click(screen.getByText("Delete Large"))
     expect(onDelete).not.toHaveBeenCalled()

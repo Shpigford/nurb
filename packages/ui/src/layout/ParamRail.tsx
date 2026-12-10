@@ -16,6 +16,8 @@ export interface RailReadouts {
 
 export interface ParamRailProps {
   count: number
+  /** Takes the count's place in the title, for a part with saved variants. */
+  variantPicker?: ReactNode
   /** What the spec fixed. These carry a lock and never get a slider. */
   pinned?: PinnedParam[]
   /** Where the consumer drops <ParamsPanel/>. */
@@ -56,6 +58,7 @@ function Rule({ children }: { children: string }) {
 // disclosure opens.
 export default function ParamRail({
   count,
+  variantPicker,
   pinned,
   params,
   readouts,
@@ -67,7 +70,7 @@ export default function ParamRail({
   const flagged = failCount > 0 ? failCount : warnCount
   return (
     <aside className="panel flex w-[288px] shrink-0 flex-col overflow-hidden">
-      <PanelStrip label="Parameters" inset={16} trailing={count} />
+      <PanelStrip label="Parameters" inset={16} trailing={variantPicker ?? count} />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {pinned && pinned.length > 0 ? (
