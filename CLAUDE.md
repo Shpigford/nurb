@@ -50,6 +50,7 @@ desktop/    the Tauri app: Rust core, React shell, bundles the engine wheel
 site/       nurb.app marketing pages
 relay/      the Cloudflare Worker a phone and a computer meet at; its own lockfile and wrangler.jsonc, outside the npm workspace
 ios/        the iPhone and iPad app: SwiftUI, RealityKit, no packages (ios/README.md)
+android/    the Android phone app: Kotlin, Jetpack Compose, its own Gradle build (docs/android-app/PROGRESS.md)
 functions/  nurb.app's Pages Functions: shared-part links at /s/<id>, stored in the R2 bucket bound as SHARES
 video/      the launch video for a release: Remotion scenes cut to music, one scene list per version, outside the npm workspace (`/launch-video`)
 ```
