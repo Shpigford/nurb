@@ -17,11 +17,25 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // The Play upload key lives outside the repo; bin/release reads its password from Keychain and passes both here.
+    val uploadKey = System.getenv("NURB_ANDROID_KEYSTORE")
+    signingConfigs {
+        if (uploadKey != null) create("upload") {
+            storeFile = file(uploadKey)
+            storePassword = System.getenv("NURB_ANDROID_KEY_PASSWORD")
+            keyAlias = "upload"
+            keyPassword = System.getenv("NURB_ANDROID_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
-        // `-Pfresh` installs a second, empty copy beside the paired one, to test the welcome and pairing screens without forgetting a computer.
+        // `-Pfresh` installs a second, empty copy beside the paired one, to test the welcome and pairing screens, or a release build, without forgetting a computer.
         debug { if (project.hasProperty("fresh")) applicationIdSuffix = ".fresh" }
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
+            if (project.hasProperty("fresh")) applicationIdSuffix = ".fresh"
+            if (uploadKey != null) signingConfig = signingConfigs.getByName("upload")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

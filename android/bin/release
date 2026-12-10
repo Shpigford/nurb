@@ -1,0 +1,11 @@
+#!/bin/sh
+# Builds the signed bundle for Google Play, and an APK from the same build to try on a phone first.
+# The upload key is ~/.android/nurb-upload.jks; its password is the Keychain item "nurb-android-upload".
+set -e
+cd "$(dirname "$0")/.."
+export NURB_ANDROID_KEYSTORE="$HOME/.android/nurb-upload.jks"
+NURB_ANDROID_KEY_PASSWORD="$(security find-generic-password -s nurb-android-upload -w)"
+export NURB_ANDROID_KEY_PASSWORD
+./gradlew --no-daemon bundleRelease assembleRelease "$@"
+echo "app/build/outputs/bundle/release/app-release.aab"
+echo "app/build/outputs/apk/release/app-release.apk"
