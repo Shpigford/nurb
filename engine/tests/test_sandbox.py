@@ -62,3 +62,29 @@ def test_a_part_cannot_write_reach_the_network_start_a_program_or_touch_the_libr
         outside.unlink(missing_ok=True)
         listener.close()
         conn.close()
+
+
+ASKS_FOR_HOME = '''from nurb import *
+from nurb import db
+
+@part
+def asks(width=10.0):
+    db.home()
+    return Box(width, 10, 2)
+'''
+
+
+def test_the_walled_worker_can_find_the_default_home(tmp_path, monkeypatch):
+    # Issue #631: with no NURB_HOME, as in the app, the 3MF export reads OrcaSlicer's
+    # profile cache through db.home(), whose chmod of ~/.config/nurb the walls refuse.
+    monkeypatch.delenv("NURB_HOME", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    engine_run._WORKER._stop()
+    conn = db.connect()
+    try:
+        part_id = db.create_part(conn, db.create_project(conn, "walled"), "asks", ASKS_FOR_HOME)
+        _, result = engine_run.run_build(conn, part_id)
+        assert result["error"] is None, result.get("traceback") or result["error"]
+    finally:
+        conn.close()
+        engine_run._WORKER._stop()
