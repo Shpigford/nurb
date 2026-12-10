@@ -46,7 +46,15 @@ def test_a_linear_bearing_is_snug_and_one_lying_down_gets_a_roof():
     part = block(60, 30) - bearing(Pos(-30, 0, 15) * Rot(0, 90, 0), "LM8UU")
     assert not part.is_inside(Vector(-20, 7.55, 15))  # 15.2 across
     assert part.is_inside(Vector(-20, 7.7, 15))
-    assert not part.is_inside(Vector(-20, 0, 15 + 7.6 * 1.3))  # the teardrop's peak
+    assert part.is_inside(Vector(-20, 0, 15 + 7.6 + 0.2))  # 15.2 is under 16, so no roof
+
+
+def test_a_sideways_pocket_past_16mm_gets_a_low_roof():
+    # A 6001 is 28 across: the roof peaks 0.15r over the crown, not 0.41r.
+    part = block(60, 40) - bearing(Pos(-30, 0, 20) * Rot(0, 90, 0), "6001")
+    r = 28.1 / 2
+    assert not part.is_inside(Vector(-27, 0, 20 + r * 1.1))
+    assert part.is_inside(Vector(-27, 0, 20 + r * 1.2))
     assert part.is_inside(Vector(-5, 0, 15))  # 24.2 long
 
 

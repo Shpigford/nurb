@@ -15,6 +15,7 @@ import math
 
 from build123d import Align, Axis, Box, Circle, Cone, Cylinder, Plane, Polygon, Pos, Rectangle, Vector, extrude, offset
 
+from .holes import teardrop
 from .inplace import MOVING
 from .registry import reject
 
@@ -52,7 +53,7 @@ def add_hinge(
     - `"in_place"`, the default: prints already assembled. Each joint between knuckles
       is a 45 degree cone pin in a socket `gap` larger, which prints with nothing in
       the air. Return both through `print_in_place(fixed, moving, gap=gap)`.
-    - `"pin"`: a teardrop bore along the axis for a rod `rod` mm across (1.75 is
+    - `"pin"`: a bore along the axis for a rod `rod` mm across (1.75 is
       filament) plus 0.3 of slack. Print the bodies together or apart, then push the
       rod through.
     - `"snap"`: the fixed body carries a pin and the moving body's knuckles are open
@@ -224,9 +225,7 @@ def add_hinge(
                 socket, 0, socket, align=(Align.CENTER, Align.CENTER, Align.MIN)
             )
     else:
-        # A teardrop: the crown is two 45 degree chords meeting over the bore.
-        edge = bore / math.sqrt(2)
-        hole = Circle(bore) + Polygon((-edge, edge), (0, bore * math.sqrt(2)), (edge, edge), align=None)
+        hole = teardrop(bore)
         if kind == "pin":
             cutter = extrude(plane(-1) * hole, amount=length + 2)
             out = {name: body - cutter for name, body in out.items()}

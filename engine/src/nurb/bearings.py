@@ -87,7 +87,7 @@ def bearing(at, size, through=None, slack=None):
     and 0.2 deeper than the bearing. `through` carries a hole on past the pocket for the
     shaft, that many mm: halfway between bore and outside, so it clears the inner race
     and a shoulder still bears on the outer one. From the bed side that shoulder is
-    bridged like a counterbore. One running sideways gets a 45 degree roof.
+    bridged like a counterbore. One running sideways past 16mm gets a low roof.
     """
     if not isinstance(at, Location):
         at = Pos(*at)
@@ -138,7 +138,7 @@ def pin(at, size, length, fit="press", depth=None, record=True):
     `fit` is the fit table's: "press" (0.1 over) where the pin is held, "moving" (0.3
     over) where the part turns or slides on it. A pin through two parts is pressed in
     one and moving in the other, so cut the second hole with `record=False` and the
-    pin is counted once. One running sideways gets a 45 degree roof.
+    pin is counted once. One running sideways past 16mm gets a low roof.
     """
     if not isinstance(at, Location):
         at = Pos(*at)
@@ -215,7 +215,7 @@ def wall_findings(shape, placed):
         ring = Pos(0, 0, lead) * (Cylinder(r + WALL, width - lead, align=_SEATED) - Cylinder(r, width - lead, align=_SEATED))
         up = _local_up(at)
         if abs(up[2]) < 0.3:
-            # Leave out the teardrop's roof, which bearing() cut on purpose.
+            # Leave out the roof, which bearing() cut on purpose.
             ring = ring - _bore(2 * r, width + 1, up)
         ring = at * ring
         try:

@@ -111,7 +111,7 @@ def wall_screw_hole(at, screw="#8", depth=10.0):
     The mounting tab's version of fasten(kind="countersink"), for the wood screw that
     goes into the wall rather than a metric screw. `at` is the mouth, where the head goes
     in, and which way the hole runs, `Pos(x, y, top) * Rot(180, 0, 0)` for a top face.
-    `depth` reaches through the tab. A hole that runs sideways gets a 45 degree roof.
+    `depth` reaches through the tab. A hole that runs sideways past 16mm gets a low roof.
     """
     at = _place(at)
     size = wall_screw(screw)
