@@ -11,6 +11,9 @@ import android.media.ExifInterface
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.*
 import android.view.*
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
@@ -268,13 +271,13 @@ class MainActivity : Activity() {
         }
         val rows = history.optJSONArray("rows")?.objects() ?: emptyList()
         rows.forEach { item ->
-            item.stringOrNull("text")?.let { message(content, if (item.optBoolean("mine")) "You" else item.optString("agent", "nurb"), it, item.optBoolean("mine")) }
+            item.stringOrNull("text")?.let { message(content, if (item.optBoolean("mine")) "You" else (item.stringOrNull("agent") ?: speaker), it, item.optBoolean("mine")) }
             item.optJSONObject("plan")?.stringOrNull("summary")?.let { content.addView(text("The plan", 13f, accentText, true)); content.addView(text(it, 15f, muted).margins(bottom = 12)) }
             item.optJSONObject("size")?.let { content.addView(text("${it.optString("name")}: ${it.optDouble("mm")} mm", 14f, muted).margins(bottom = 8)) }
         }
         val known = rows.map { it.optString("id") }.toSet()
-        now?.optJSONArray("said")?.objects()?.filter { it.optString("id") !in known }?.forEach { message(content, model.agent?.optString("label") ?: "nurb", it.optString("text"), false) }
-        now?.stringOrNull("text")?.let { message(content, model.agent?.optString("label") ?: "nurb", it, false) }
+        now?.optJSONArray("said")?.objects()?.filter { it.optString("id") !in known }?.forEach { message(content, speaker, it.optString("text"), false) }
+        now?.stringOrNull("text")?.let { message(content, speaker, it, false) }
         pending.forEach { item ->
             message(content, "You", item.text, true)
             content.addView(text(when { model.isSending(item) -> "Sending…"; item.state == "accepted" -> "Received by your computer"; item.state == "returned" -> "Waiting for you to send again"; else -> "Delivery not confirmed" }, 13f, muted))
@@ -294,9 +297,11 @@ class MainActivity : Activity() {
         }
         if (bottom) chatScroll?.post { chatScroll?.fullScroll(View.FOCUS_DOWN) }
     }
+    /** Who is answering, by the name the computer gives. JSON null must not read as the word "null". */
+    private val speaker get() = model.agent?.stringOrNull("label") ?: "nurb"
     private fun message(parent: LinearLayout, who: String, words: String, mine: Boolean) {
         val bubble = column().apply { setPadding(dp(12), dp(10), dp(12), dp(12)); if (mine) background = rounded(raised, 12) }
-        bubble.addView(text(who, 12f, if (mine) muted else accentText, true).margins(bottom = 4)); bubble.addView(text(words, 16f).apply { setTextIsSelectable(true) })
+        bubble.addView(text(who, 12f, if (mine) muted else accentText, true).margins(bottom = 4)); bubble.addView(text(words, 16f).apply { if (!mine) text = prose(words); setTextIsSelectable(true) })
         parent.addView(bubble, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
     }
     private fun sizeCard(ask: JSONObject): View {
@@ -317,7 +322,7 @@ class MainActivity : Activity() {
         val agent = model.agent ?: return
         if (model.draft.isBlank()) { composer?.error = "Describe what you want to make."; return }
         val send = { model.send(); (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(composer?.windowToken, 0); Unit }
-        if (model.hasConsent(agent)) send() else AlertDialog.Builder(this).setTitle("Send to ${agent.optString("label", "your AI")}?")
+        if (model.hasConsent(agent)) send() else AlertDialog.Builder(this).setTitle("Send to ${(agent.stringOrNull("label") ?: "your AI")}?")
             .setMessage("Your messages, photos, and part context go through your computer to ${agent.optString("maker", "the AI provider")}. nurb uses the AI account signed in on your computer.")
             .setNegativeButton("Not now", null).setPositiveButton("Agree and send") { _, _ -> model.agree(agent); send() }.show()
     }
@@ -423,6 +428,38 @@ class MainActivity : Activity() {
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     private fun row() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     private fun scroll(child: View) = ScrollView(this).apply { isFillViewport = true; addView(child, ViewGroup.LayoutParams(-1, -2)) }
+    /** An agent's Markdown as styled text: headings, lists, code, bold, italic and links. */
+    private fun prose(words: String): CharSequence {
+        val out = SpannableStringBuilder()
+        fun styled(start: Int, vararg spans: Any) = spans.forEach { out.setSpan(it, start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+        fun inline(line: String) {
+            var at = 0
+            for (m in Prose.inline.findAll(line)) {
+                out.append(line, at, m.range.first); at = m.range.last + 1
+                val g = m.groupValues; val start = out.length
+                when {
+                    g[1].isNotEmpty() -> { out.append(g[1]); styled(start, TypefaceSpan("monospace"), BackgroundColorSpan(raised)) }
+                    g[2].isNotEmpty() || g[3].isNotEmpty() -> { inline(g[2].ifEmpty { g[3] }); styled(start, StyleSpan(Typeface.BOLD)) }
+                    g[4].isNotEmpty() -> { inline(g[4]); styled(start, URLSpan(g[5])) }
+                    else -> { inline(g[6].ifEmpty { g[7] }); styled(start, StyleSpan(Typeface.ITALIC)) }
+                }
+            }
+            out.append(line, at, line.length)
+        }
+        var last: Prose? = null
+        for (block in Prose.read(words)) {
+            if (out.isNotEmpty()) out.append(if (block is Prose.Item && last is Prose.Item) "\n" else "\n\n")
+            val start = out.length
+            when (block) {
+                is Prose.Paragraph -> inline(block.text)
+                is Prose.Heading -> { inline(block.text); styled(start, StyleSpan(Typeface.BOLD), RelativeSizeSpan(1.1f)) }
+                is Prose.Item -> { out.append(block.mark).append("  "); inline(block.text); styled(start, LeadingMarginSpan.Standard(0, dp(18))) }
+                is Prose.Code -> { out.append(block.text); styled(start, TypefaceSpan("monospace"), RelativeSizeSpan(0.9f), BackgroundColorSpan(raised)) }
+            }
+            last = block
+        }
+        return out
+    }
     private fun text(words: String, size: Float, tint: Int = ink, bold: Boolean = false) = TextView(this).apply {
         text = words; textSize = size; setTextColor(tint); typeface = Typeface.create(font ?: Typeface.DEFAULT, if (bold) Typeface.BOLD else Typeface.NORMAL)
         setLineSpacing(dp(2).toFloat(), 1f); if (bold) isAccessibilityHeading = true
