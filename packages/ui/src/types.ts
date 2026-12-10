@@ -212,6 +212,8 @@ export interface Message {
   /** A small picture for each of `files`, in order, or null for a file that is not a photo. */
   thumbnails?: (string | null)[]
   sequence_number?: number
+  /** The number the chat shows beside it, counted by the engine so a person and an agent quote the same one. Null on a line with nothing said. */
+  number?: number | null
   created_at: string
   /** The part this line belongs to. Null is a folder's project-wide conversation. */
   part?: string | null

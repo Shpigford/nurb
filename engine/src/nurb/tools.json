@@ -1287,7 +1287,7 @@
  {
   "name": "list_revisions",
   "title": "List revisions",
-  "description": "List the part's saved revisions, newest first: each one's number (rev N, as the person sees it), when it was saved, the note saying what changed, whether it built, and which one is current. Every write and every Apply from the sliders is a revision, and none is ever lost. Pass revision to also get that one revision's full source. Use it when the person asks what changed, or to go back to how the part was.",
+  "description": "List the part's saved revisions, newest first: each one's number (rev N, as the person sees it), when it was saved, the note saying what changed, whether it built, which one is current, and the number of the chat message it was made for. Every write and every Apply from the sliders is a revision, and none is ever lost. Pass revision to also get that one revision's full source. Use it when the person asks what changed, or to go back to how the part was.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -1361,6 +1361,34 @@
   },
   "_meta": {
    "anthropic/maxResultSizeChars": 100000
+  }
+ },
+ {
+  "name": "restore_to_message",
+  "title": "Go back to a chat message",
+  "description": "Put every part and shared file in the project back the way it stood when one chat message was written. The person sees a number beside each message in the chat; pass that number. A user message means the project as it was before the agent acted on it, a reply means as it was when the reply was written. Each part and shared file that changed since gets its old source saved as a new revision on top, so nothing is lost and this can be undone the same way. Parts made after that message are left as they are. Changed parts rebuild in the background. Use it when the person asks to go back to a message, or when a change went wrong across a part and its shared files; restore_revision goes back on one part only.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "message"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "message": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "The message's number, as the chat shows it."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
   }
  },
  {

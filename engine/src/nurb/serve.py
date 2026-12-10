@@ -432,11 +432,13 @@ def _start_part(conn, project, content, asked):
     return True, name if project["folder"] else None
 
 
-def _message(conn, row):
-    """A stored message in the shape @nurb/ui renders."""
+def _message(conn, row, number=None):
+    """A stored message in the shape @nurb/ui renders. `number` is the one the chat shows
+    beside it, from db.message_numbers."""
     payload = json.loads(row["payload"] or "{}")
     return {
         "id": row["id"],
+        "number": number,
         "role": row["role"],
         "content": row["content"],
         "sequence_number": row["sequence_number"],
@@ -748,6 +750,7 @@ def _revision_entry(project_id, part, row):
         "status": row["status"],
         # The chat message it was made for, and the oldest revision made for the same one.
         "prompt": row["prompt"][:200] if row["prompt"] else None,
+        "message": row["message"],
         "group": row["group"],
         "thumbnail_url": _thumbnail_url(project_id, part["name"], row["run_id"]) if row["run_id"] else None,
     }
@@ -964,6 +967,7 @@ def _project(conn, project_id, part=None):
         for entry in rows
         if entry["kind"] == "part"
     ]
+    numbers = db.message_numbers(conn, project_id)
     if part is None:
         messages = conn.execute(
             "SELECT * FROM messages WHERE project_id = ? ORDER BY sequence_number, created_at", (project_id,)
@@ -1017,7 +1021,7 @@ def _project(conn, project_id, part=None):
             for f in files
             if f["path"].startswith("artwork/") and f["path"].rsplit(".", 1)[-1] in ("svg", "png")
         ],
-        "messages": [_message(conn, message) for message in messages],
+        "messages": [_message(conn, message, numbers.get(message["id"])) for message in messages],
     }
 
 
@@ -1264,6 +1268,24 @@ def _routes(conn, lock, server, token, pid, lent=None):
             except OSError as exc:
                 raise _Refused(400, f"cannot read {folder_path}: {exc.strerror}") from None
             return {"id": project_id, "name": db.get_project(conn, project_id)["name"], "parts": parts}
+
+        return await acted(work)
+
+    async def project_rewind(request):
+        """Every part and shared file back as it stood at one chat message."""
+
+        def work(conn):
+            project_id = request.path_params["project_id"]
+            message_id = request.path_params["message_id"]
+            if db.get_project(conn, project_id) is None:
+                raise _Refused(404, "no such project")
+            number = db.message_numbers(conn, project_id).get(message_id)
+            if number is None:
+                raise _Refused(404, "this chat has no such message")
+            try:
+                return mcp_server.rewind(conn, project_id, message_id, number)
+            except mcp_server.Refused as exc:
+                raise _Refused(404, str(exc)) from None
 
         return await acted(work)
 
@@ -3076,6 +3098,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}", endpoint=answering(part_rename), methods=["PATCH"]),
         Route("/api/projects/{project_id}/messages", endpoint=answering(project_message), methods=["POST"]),
         Route("/api/projects/{project_id}/messages/import", endpoint=answering(project_import_chat), methods=["POST"]),
+        Route("/api/projects/{project_id}/messages/{message_id}/restore", endpoint=answering(project_rewind), methods=["POST"]),
         Route("/api/projects/{project_id}/draft/title", endpoint=answering(project_draft_title), methods=["POST"]),
         Route("/api/projects/{project_id}/attachments", endpoint=answering(project_attachment), methods=["POST"]),
         Route("/api/mesh", endpoint=answering(mesh_describe), methods=["POST"]),

@@ -2222,6 +2222,7 @@ def list_revisions(conn, args, base_url):
                 "note": r["note"],
                 "status": REVISION_STATUS[r["status"]],
                 "current": r["current"],
+                "message": r["message"],
             }
             for r in rows[:limit]
         ],
@@ -2259,6 +2260,37 @@ def restore_revision(conn, args, base_url, deadline=None):
     )
 
 
+def rewind(conn, project_id, message_id, number):
+    """Put the project back as it stood at one chat message, queue what changed to
+    rebuild, and say so in the transcript. Shared by the tool and the chat's menu."""
+    try:
+        restored, later = db.rewind_project(conn, project_id, message_id)
+    except LookupError as exc:
+        raise Refused(str(exc)) from None
+    rows = {row["id"]: row for row in db.parts_of(conn, project_id)}
+    names = sorted(rows[i]["name"] for i in restored)
+    rebuild = {i for i in restored if rows[i]["kind"] == "part"}
+    for i in restored:
+        if rows[i]["kind"] != "part":
+            rebuild.update(user["id"] for user in importers(conn, project_id, i))
+    engine_run.want_rebuild(sorted(rebuild), project_id)
+    summary = f"Went back to message {number}: " + (f"restored {', '.join(names)}" if names else "nothing had changed since")
+    _record(conn, project_id, "restore_to_message", f"{summary}.", summary)
+    return {"restored": names, "made_later": later, "rebuilding": sorted(rows[i]["name"] for i in rebuild)}
+
+
+def restore_to_message(conn, args, base_url):
+    project = _project(conn, args["project_id"])
+    numbers = db.message_numbers(conn, project["id"])
+    wanted = args["message"]
+    found = next((i for i, n in numbers.items() if n == wanted), None)
+    if found is None:
+        raise Refused(f"this chat has no message {wanted}; its messages run from 1 to {len(numbers)}")
+    said = conn.execute("SELECT role, content FROM messages WHERE id = ?", (found,)).fetchone()
+    result = rewind(conn, project["id"], found, wanted)
+    return _ok({**result, "message": {"role": said["role"], "text": (said["content"] or "")[:200]}})
+
+
 HANDLERS = {
     "list_projects": list_projects,
     "read_plate": read_plate,
@@ -2281,6 +2313,7 @@ HANDLERS = {
     "look": look,
     "list_revisions": list_revisions,
     "restore_revision": restore_revision,
+    "restore_to_message": restore_to_message,
     "set_label": set_label,
     "add_object": add_object,
     "import_artwork": import_artwork,

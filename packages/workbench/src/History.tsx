@@ -189,6 +189,7 @@ function HistoryGroup({
               <Dot status={shown.status} />
               {title || steps.length > 1 ? (
                 <span className="mono-caption truncate text-ink-soft">
+                  {title && steps[0].message ? `Message ${steps[0].message} · ` : null}
                   {title ? rev(shown.revision) : null}
                   {title && steps.length > 1 ? " · " : null}
                   {steps.length > 1 ? `${steps.length} edits` : null}

@@ -43,6 +43,7 @@ import {
   type SizeAnswer,
 } from "@nurb/ui";
 import { joinSpots, splitSpots, spotPlace } from "@nurb/workbench/spot";
+import { restoreToMessage } from "@nurb/workbench/api";
 import {
   activity,
   claudeNote,
@@ -151,24 +152,46 @@ const PINNED_SLACK_PX = 24;
 // The viewer resnaps its grid on this, so a held key cannot make it stutter.
 const GRIDFINITY_GAP_MS = 10_000;
 
+/** A way back to how every part stood at one message. */
+type GoBack = { label: string; onSelect: () => void };
+
+const GO_BACK_TITLE =
+  "Puts every part and shared file back the way it was at this message. Nothing is lost: each comes back as a new version, so you can go forward again the same way.";
+
 /** A turn: who spoke and its number over the prose itself. */
 // A right-click on a turn copies the whole of it, which a drag across a long
 // reply with tables and lists in it does badly.
-function Turn({ who, n, text, children }: { who: string; n?: string; text?: string; children: ReactNode }) {
+function Turn({ who, n, text, goBack, children }: { who: string; n?: string; text?: string; goBack?: GoBack; children: ReactNode }) {
   const context = useContextMenu();
+  const items: MenuItem[] = [
+    ...(text ? [{ label: "Copy message", onSelect: () => void writeText(text) }] : []),
+    ...(goBack ? [goBack] : []),
+  ];
   return (
     <div
-      className="flex flex-col gap-1.5"
+      className="group/turn flex flex-col gap-1.5"
       onContextMenu={(e) => {
         // A selection gets the webview's own Copy, which copies just that.
         if (window.getSelection()?.toString()) return;
-        context.open(e, text ? [{ label: "Copy message", onSelect: () => void writeText(text) }] : undefined);
+        context.open(e, items.length ? items : undefined);
       }}
     >
       {context.menu}
-      <div className="flex items-baseline justify-between">
+      <div className="flex items-baseline justify-between gap-3">
         <span className="mono-label text-muted">{who}</span>
-        {n ? <span className="mono-caption text-faint [letter-spacing:0.1em]">{n}</span> : null}
+        <span className="flex items-baseline gap-3">
+          {goBack ? (
+            <button
+              type="button"
+              title={GO_BACK_TITLE}
+              onClick={goBack.onSelect}
+              className="mono-caption text-muted opacity-0 transition-opacity group-hover/turn:opacity-100 hover:text-ink focus-visible:opacity-100 focus-visible:outline-none focus-visible:text-ink"
+            >
+              {goBack.label}
+            </button>
+          ) : null}
+          {n ? <span className="mono-caption text-faint [letter-spacing:0.1em]">{n}</span> : null}
+        </span>
       </div>
       {children}
     </div>
@@ -320,12 +343,12 @@ function Said({ text }: { text: string }) {
   );
 }
 
-function Stored({ message, who, n }: { message: Message; who: string; n?: string }) {
+function Stored({ message, who, n, goBack }: { message: Message; who: string; n?: string; goBack?: GoBack }) {
   const payload = message.payload;
   return (
     <div className="flex flex-col gap-4">
       {message.content || message.files?.length ? (
-        <Turn who={message.role === "user" ? "You" : who} n={n} text={message.content ?? undefined}>
+        <Turn who={message.role === "user" ? "You" : who} n={n} text={message.content ?? undefined} goBack={goBack}>
           {message.role === "user" ? (
             <>
               {message.content && <Said text={message.content} />}
@@ -1053,9 +1076,27 @@ function Chat({
   };
 
   // Turn numbers run across the stored transcript and whatever this turn has
-  // produced that has not reached the store yet.
+  // produced that has not reached the store yet. A stored message carries the
+  // engine's number, the one an agent can look up when the person quotes it.
   let counted = 0;
   const nextTurn = () => String(++counted).padStart(2, "0");
+  const storedTurn = (message: Message) => {
+    if (!message.number) return undefined;
+    counted = message.number;
+    return String(counted).padStart(2, "0");
+  };
+
+  // Going back while a turn runs would race the agent's own edits, so it waits.
+  const goBackTo = (message: Message): GoBack | undefined => {
+    if (busy || !message.number || (message.role !== "user" && message.role !== "assistant")) return undefined;
+    return {
+      label: message.role === "user" ? "Go back to before this" : "Go back to here",
+      onSelect: () => {
+        setNote(null);
+        restoreToMessage(projectId, message.id).catch((e) => setNote(e instanceof Error ? e.message : String(e)));
+      },
+    };
+  };
 
   // The conversation in order: what was said, and the cards that carry meaning. The
   // tool calls in between are how it got there, and stay off the page.
@@ -1115,7 +1156,8 @@ function Chat({
           key={entry.message.id}
           message={entry.message}
           who={AGENT_LABEL[entry.message.agent ?? ""] ?? label}
-          n={entry.message.content || entry.message.files?.length ? nextTurn() : undefined}
+          n={storedTurn(entry.message)}
+          goBack={goBackTo(entry.message)}
         />
       );
     }

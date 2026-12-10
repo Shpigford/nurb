@@ -223,6 +223,8 @@ export interface RevisionEntry {
   status: RevisionStatus
   /** The chat message it was made for, when one was stored. */
   prompt: string | null
+  /** That message's number in the chat. */
+  message: number | null
   /** The id of the oldest revision made for the same message: one message, one group. */
   group: string
   thumbnail_url: string | null
@@ -385,6 +387,14 @@ export function restoreRevision(partId: string, revisionId: string, expected: st
   return post(partUrl(partId, `revisions/${encodeURIComponent(revisionId)}/restore`), {
     expected_revision_id: expected,
   })
+}
+
+/** Every part and shared file back as it stood at one chat message, each as a new revision on top. */
+export function restoreToMessage(
+  projectId: string,
+  messageId: string
+): Promise<{ restored: string[]; made_later: string[]; rebuilding: string[] }> {
+  return post(`/api/projects/${encodeURIComponent(projectId)}/messages/${encodeURIComponent(messageId)}/restore`, {})
 }
 
 /** The file, and the server's one line about what is in it: how many parts went on the
