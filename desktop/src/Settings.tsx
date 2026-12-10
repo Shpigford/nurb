@@ -696,6 +696,7 @@ export default function Settings({
                       <div className="flex flex-col gap-2.5">
                         {commandRow("Claude Code", connect.claudeCode)}
                         {commandRow("Codex CLI", connect.codexCli)}
+                        {commandRow("Antigravity", connect.antigravity)}
                         {commandRow(
                           "Cursor",
                           connect.cursorConfig,

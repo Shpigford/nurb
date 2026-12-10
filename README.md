@@ -28,7 +28,7 @@ The [Android companion](android/README.md) brings the part library, an interacti
 
 ## Bring your own AI
 
-The chat inside the app runs the agent you already have: Claude Code, Codex, Antigravity, Cursor or Grok, on your own subscription. Prefer your own terminal? **Settings > Connect** has one copyable command each for Claude Code, the Codex CLI, and Cursor. Paste it once and that tool designs parts in your projects through the same tools the app uses, with the same live viewer showing you what it does.
+The chat inside the app runs the agent you already have: Claude Code, Codex, Antigravity, Cursor or Grok, on your own subscription. Prefer your own terminal? **Settings > Connect** has one copyable command each for Claude Code, the Codex CLI, Antigravity, and Cursor. Paste it once and that tool designs parts in your projects through the same tools the app uses, with the same live viewer showing you what it does.
 
 **Coming from nurb 0.x?** The update brings your projects across on its own the first time 1.0 opens, parts, notes, measurements and all. A folder that doesn't make it says so, and **Import folder** brings it over by hand.
 
