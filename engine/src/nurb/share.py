@@ -79,7 +79,7 @@ def bundle(conn, part, run, values):
             "value": values.get(p.get("name"), p.get("default")),
         }
         for p in json.loads(run["params"])
-        if p.get("kind") in ("int", "float", "bool", "choice", "str", "color", "artwork")
+        if p.get("kind") in ("int", "float", "bool", "choice", "str", "color", "artwork", "layout")
     ]
     findings = json.loads(run["findings"])
     stats = json.loads(run["stats"])

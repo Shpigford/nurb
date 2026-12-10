@@ -18,6 +18,7 @@ class PartDef:
     choices: dict = field(default_factory=dict)
     colors: set = field(default_factory=set)
     artworks: set = field(default_factory=set)
+    layouts: set = field(default_factory=set)
     fonts: set = field(default_factory=set)
     groups: dict = field(default_factory=dict)
     main: set = field(default_factory=set)
@@ -71,8 +72,10 @@ def parameter_controls(fn, params):
     the color annotation, since the same string can also be the words on a label. A
     `Font` parameter is a choice over every font nurb ships, so a part never lists them;
     its default may also name a font installed on this computer, which the picker adds,
-    and an `Artwork` parameter names a logo or drawing kept with the project.
+    an `Artwork` parameter names a logo or drawing kept with the project, and a `Layout`
+    parameter is a grid of compartments the panel draws to split and merge.
     """
+    from .compartments import LAYOUT_TAG
     from .drawings import ARTWORK_TAG
     from .text import FONT_TAG, FONTS
 
@@ -84,6 +87,7 @@ def parameter_controls(fn, params):
     colors = set()
     fonts = set()
     artworks = set()
+    layouts = set()
     for name, default in params.items():
         hint = hints.get(name)
         tags = ()
@@ -101,11 +105,14 @@ def parameter_controls(fn, params):
         if ARTWORK_TAG in tags and isinstance(default, str):
             artworks.add(name)
             continue
+        if LAYOUT_TAG in tags and isinstance(default, str):
+            layouts.add(name)
+            continue
         if typing.get_origin(hint) is typing.Literal:
             options = list(typing.get_args(hint))
             if options and all(isinstance(o, str) for o in options) and default in options:
                 choices[name] = options
-    return choices, colors, fonts, artworks
+    return choices, colors, fonts, artworks, layouts
 
 
 def parameter_layout(fn, params):
@@ -189,7 +196,7 @@ def part(fn):
     live rebuild stays fast.
     """
     params, accepts_draft = declared(fn)
-    choices, colors, fonts, artworks = parameter_controls(fn, params)
+    choices, colors, fonts, artworks, layouts = parameter_controls(fn, params)
     groups, main = parameter_layout(fn, params)
     fn._nurb = PartDef(
         fn=fn,
@@ -203,5 +210,6 @@ def part(fn):
         groups=groups,
         main=main,
         artworks=artworks,
+        layouts=layouts,
     )
     return fn

@@ -46,6 +46,7 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "Group",
         "Main",
         "Artwork",
+        "Layout",
         "concave_edges",
         "measured",
         "fit_steps",
@@ -77,6 +78,8 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "pin",
         "gridfinity_bin",
         "gridfinity_baseplate",
+        "compartments",
+        "compartment_bins",
         "weight",
         "print_settings",
         "assembly",
@@ -156,7 +159,7 @@ def test_every_entry_carries_a_signature_and_a_sentence():
     own, shadowed, borrowed = api.entries()
     assert own and shadowed and borrowed
     for sig, summary in own + shadowed + borrowed:
-        assert "(" in sig or sig.startswith("Literal[") or sig in ("FilamentColor", "Font", "Main", "Artwork"), sig
+        assert "(" in sig or sig.startswith("Literal[") or sig in ("FilamentColor", "Font", "Main", "Artwork", "Layout"), sig
         assert summary, sig
 
 

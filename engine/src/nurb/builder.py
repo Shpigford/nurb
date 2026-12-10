@@ -141,6 +141,8 @@ def describe(defn, values):
             row["kind"] = "color"
         elif name in defn.artworks:
             row["kind"] = "artwork"
+        elif name in defn.layouts:
+            row["kind"] = "layout"
         if name in defn.groups:
             row["group"] = defn.groups[name]
         if name in defn.main:
@@ -156,6 +158,7 @@ def build(path, overrides=None, draft=False):
     and what kind of control it can carry. The keyword defaults are the parameters, so
     this list is derived, never declared.
     """
+    from .compartments import BUILT
     from .gears import TEETH, Teeth
     from .gridfinity import USED
     from .holes import HARDWARE
@@ -184,6 +187,7 @@ def build(path, overrides=None, draft=False):
     springs = SPRINGS.set([])
     pegboards = PEGBOARDS.set([])
     grid = USED.set([])
+    built = BUILT.set([])
     printing = PRINT.set(Print())
     try:
         shape, params, ms = _build(path, overrides, draft)
@@ -207,6 +211,8 @@ def build(path, overrides=None, draft=False):
             shape._nurb_pegboards = list(PEGBOARDS.get())
         if USED.get() and shape is not None:
             shape._nurb_grid = USED.get()
+        if BUILT.get() and shape is not None:
+            shape._nurb_compartments = BUILT.get()
         held = PRINT.get()
         if (held.vase or held.regions) and shape is not None:
             from .meshpart import Mesh
@@ -223,6 +229,7 @@ def build(path, overrides=None, draft=False):
         SPRINGS.reset(springs)
         PEGBOARDS.reset(pegboards)
         USED.reset(grid)
+        BUILT.reset(built)
         HARDWARE.reset(hardware)
         PRINT.reset(printing)
         LOG.reset(log)

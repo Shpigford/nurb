@@ -91,6 +91,10 @@ SAID = {
         "Artwork",
         'Annotate a parameter that names project artwork, `logo: Artwork = "logo"`, and the viewer shows the drawing with a way to swap it.',
     ),
+    "Layout": (
+        "Layout",
+        'Annotate a compartment layout, `layout: Layout = "AAB/CDB"`, and the viewer shows it as a grid the person splits and merges.',
+    ),
     "Literal": (
         'Literal["raised", "flush"]',
         'Annotate a parameter with its options, `style: Literal["raised", "flush"] = "raised"`, and the viewer shows a picker.',

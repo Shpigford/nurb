@@ -14,6 +14,7 @@ STARTERS = {
     "name_tag": "Name keychain",
     "name_sign": "Name sign",
     "storage_bin": "Gridfinity bin",
+    "sorting_tray": "Sorting tray",
     "cable_channel_piece": "Cable channel",
     "slide_lid_box": "Slide-lid box",
     "bolt_and_nut": "Bolt and nut",

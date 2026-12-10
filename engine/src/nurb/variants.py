@@ -24,7 +24,7 @@ from .checks import CARD_SETTINGS, settings_of
 
 NAME_MAX = 40
 # The kinds of parameter a slider, switch or field sets, as the panel shows them.
-SETTABLE = {"int", "float", "bool", "str", "choice", "color", "artwork"}
+SETTABLE = {"int", "float", "bool", "str", "choice", "color", "artwork", "layout"}
 OPENING = f"```{CARD_SETTINGS}"
 
 

@@ -180,6 +180,15 @@ def typed_values(params, values, part_name):
                 raise ValueError(f"{name} names a logo or drawing kept with the project, not {value!r}")
             typed[name] = value
             continue
+        if kind == "layout":
+            from .compartments import parse_layout
+
+            try:
+                parse_layout(value)
+            except ValueError as e:
+                raise ValueError(f"{name}: {e}") from None
+            typed[name] = value
+            continue
         if kind == "str":
             if not isinstance(value, str):
                 raise ValueError(f"{name} takes text, not {value!r}")
