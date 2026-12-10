@@ -14,6 +14,7 @@ whose floor takes removable bins: the pitch is the case's, measured, and the bin
 where they go in the case.
 """
 
+import contextvars
 from typing import Annotated
 
 from build123d import Compound, Pos, RectangleRounded, extrude, fillet
@@ -23,6 +24,17 @@ from .registry import reject
 LAYOUT_TAG = "nurb layout"
 # A parameter holding a layout: `layout: Layout = "AB/CD"`. The panel shows it as a grid.
 Layout = Annotated[str, LAYOUT_TAG]
+
+# Each layout a part built, with every compartment's inside size, so the panel can print
+# millimetres on the plan it draws: [{"layout": "AB/CD", "cells": {"A": [w, d], ...}}].
+BUILT = contextvars.ContextVar("nurb_compartments", default=None)
+
+
+def _record(layout, cells):
+    built = BUILT.get()
+    if built is not None:
+        built.append({"layout": layout, "cells": {n: [round(w, 1), round(d, 1)] for n, (w, d) in cells.items()}})
+
 
 # Big enough for a drawer organizer at a fine pitch, small enough to click.
 MOST = 12
@@ -97,12 +109,15 @@ def compartments(layout="AB/CD", width=120.0, depth=80.0, height=30.0, wall=1.6,
         reject(f"the floor ({floor:g}mm) has to be lower than the tray ({height:g}mm)", param="floor")
     tray = extrude(RectangleRounded(width, depth, radius), height)
     inside = max(radius - wall, 0.5)
-    for c0, r0, c1, r1 in spans.values():
+    sizes = {}
+    for name, (c0, r0, c1, r1) in spans.items():
         w = (c1 - c0) * pitch_x - divider
         d = (r1 - r0) * pitch_y - divider
         x = -width / 2 + wall + c0 * pitch_x + w / 2
         y = depth / 2 - wall - r0 * pitch_y - d / 2
         tray -= Pos(x, y, floor) * _pocket(w, d, height, inside, min(scoop, height - floor))
+        sizes[name] = (w, d)
+    _record(layout, sizes)
     return tray
 
 
@@ -123,7 +138,8 @@ def compartment_bins(layout="AB/CD", cell_x=40.0, cell_y=40.0, height=40.0, clea
     if floor >= height:
         reject(f"the floor ({floor:g}mm) has to be lower than the bin ({height:g}mm)", param="floor")
     bins = []
-    for c0, r0, c1, r1 in spans.values():
+    sizes = {}
+    for name, (c0, r0, c1, r1) in spans.items():
         w = (c1 - c0) * cell_x - clearance
         d = (r1 - r0) * cell_y - clearance
         if min(w, d) - 2 * wall < 4:
@@ -134,6 +150,8 @@ def compartment_bins(layout="AB/CD", cell_x=40.0, cell_y=40.0, height=40.0, clea
         shell = extrude(RectangleRounded(w, d, r), height)
         shell -= Pos(0, 0, floor) * _pocket(w - 2 * wall, d - 2 * wall, height, max(r - wall, 0.5), min(scoop, height - floor))
         bins.append(Pos(x, y, 0) * shell)
+        sizes[name] = (w - 2 * wall, d - 2 * wall)
+    _record(layout, sizes)
     if len(bins) == 1:
         return bins[0]
     out = Compound(children=bins)

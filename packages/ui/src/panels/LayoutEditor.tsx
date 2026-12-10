@@ -21,6 +21,7 @@ export default function LayoutEditor({
   dirty,
   reset,
   footprint,
+  sizes,
   onValue,
 }: {
   param: Param
@@ -30,6 +31,8 @@ export default function LayoutEditor({
   reset: ReactNode
   /** The part's size across and deep in mm, so the plan has the tray's proportions. */
   footprint?: [number, number] | null
+  /** Each compartment's inside size in mm, by name, measured by a build of this exact layout. */
+  sizes?: Record<string, [number, number]> | null
   onValue: (value: string) => void
 }) {
   const grid = useMemo(() => parse(value), [value])
@@ -65,6 +68,11 @@ export default function LayoutEditor({
   const joinable = chosen.length > 1
   const lone = chosen.length === 1 && chosen[0].cols * chosen[0].rows > 1 ? chosen[0] : null
   const isPicked = (name: string) => chosen.some((c) => c.name === name)
+  const mm = (name: string) => {
+    const s = sizes?.[name]
+    return s ? `${Math.round(s[0])} × ${Math.round(s[1])}` : null
+  }
+  const pickedSize = chosen.length === 1 ? mm(chosen[0].name) : null
 
   const commit = (next: Grid | null) => {
     if (!next) return
@@ -152,31 +160,40 @@ export default function LayoutEditor({
           className="relative touch-none select-none rounded-[6px] border-[1.5px] border-line bg-surface"
           style={{ width: width + 3, height: height + 3 }}
         >
-          {all.map((c) => (
-            <button
-              key={c.name}
-              type="button"
-              aria-pressed={isPicked(c.name)}
-              aria-label={`Compartment ${c.cols} by ${c.rows} ${c.cols * c.rows === 1 ? "cell" : "cells"}`}
-              // Pointer picking happens on the plan; this is the keyboard's way in.
-              onKeyDown={(e) => {
-                if (e.key !== "Enter" && e.key !== " ") return
-                e.preventDefault()
-                const one = { c0: c.col, r0: c.row, c1: c.col + c.cols - 1, r1: c.row + c.rows - 1 }
-                setPicked(e.shiftKey && picked ? { c0: Math.min(picked.c0, one.c0), r0: Math.min(picked.r0, one.r0), c1: Math.max(picked.c1, one.c1), r1: Math.max(picked.r1, one.r1) } : one)
-              }}
-              className={clsx(
-                "absolute rounded-[3px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
-                isPicked(c.name) ? "border-[1.5px] border-accent bg-accent-wash" : "bg-raised hover:bg-line"
-              )}
-              style={{
-                left: GAP / 2 + c.col * cellW + GAP / 2,
-                top: GAP / 2 + c.row * cellH + GAP / 2,
-                width: c.cols * cellW - GAP,
-                height: c.rows * cellH - GAP,
-              }}
-            />
-          ))}
+          {all.map((c) => {
+            const tileW = c.cols * cellW - GAP
+            const tileH = c.rows * cellH - GAP
+            const label = mm(c.name)
+            // About 6px a character at 11px; a tile too small for its size shows it once picked.
+            const fits = label && tileW >= label.length * 6 + 8 && tileH >= 18
+            return (
+              <button
+                key={c.name}
+                type="button"
+                aria-pressed={isPicked(c.name)}
+                aria-label={label ? `Compartment ${label} mm` : `Compartment ${c.cols} by ${c.rows} ${c.cols * c.rows === 1 ? "cell" : "cells"}`}
+                // Pointer picking happens on the plan; this is the keyboard's way in.
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" && e.key !== " ") return
+                  e.preventDefault()
+                  const one = { c0: c.col, r0: c.row, c1: c.col + c.cols - 1, r1: c.row + c.rows - 1 }
+                  setPicked(e.shiftKey && picked ? { c0: Math.min(picked.c0, one.c0), r0: Math.min(picked.r0, one.r0), c1: Math.max(picked.c1, one.c1), r1: Math.max(picked.r1, one.r1) } : one)
+                }}
+                className={clsx(
+                  "absolute flex items-center justify-center rounded-[3px] text-[11px] leading-3 tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+                  isPicked(c.name) ? "border-[1.5px] border-accent bg-accent-wash text-ink" : "bg-raised text-muted hover:bg-line"
+                )}
+                style={{
+                  left: GAP / 2 + c.col * cellW + GAP / 2,
+                  top: GAP / 2 + c.row * cellH + GAP / 2,
+                  width: tileW,
+                  height: tileH,
+                }}
+              >
+                {fits ? label : null}
+              </button>
+            )
+          })}
         </div>
         <span className="text-[11px] leading-3 text-faint">Front</span>
       </div>
@@ -208,7 +225,8 @@ export default function LayoutEditor({
         {counter("across", cols, (n) => withCols(grid, n))}
         {counter("deep", rows, (n) => withRows(grid, n))}
       </div>
-      {!span ? <p className="text-xs leading-4 text-muted">Drag across compartments to pick them.</p> : null}
+      {pickedSize ? <p className="text-xs leading-4 text-muted tabular-nums">{pickedSize} mm inside</p> : null}
+      {!span ? <p className="text-xs leading-4 text-muted">Drag across compartments to pick them. Sizes are inside, in mm.</p> : null}
     </div>
   )
 }

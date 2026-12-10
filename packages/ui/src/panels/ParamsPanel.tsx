@@ -914,17 +914,22 @@ export default function ParamsPanel({
     onChange({ ...values, [name]: value })
   }
   const footprint = stats?.size_mm ? ([stats.size_mm[0], stats.size_mm[1]] as [number, number]) : null
-  const layoutEditor = (param: Param, dirty: boolean) => (
-    <LayoutEditor
-      key={param.name}
-      param={param}
-      value={String(values[param.name] ?? param.default)}
-      dirty={dirty}
-      footprint={footprint}
-      reset={dirty ? <ResetDot param={param} onReset={() => setValue(param.name, param.default)} /> : null}
-      onValue={(v) => setValue(param.name, v)}
-    />
-  )
+  const layoutEditor = (param: Param, dirty: boolean) => {
+    const value = String(values[param.name] ?? param.default)
+    return (
+      <LayoutEditor
+        key={param.name}
+        param={param}
+        value={value}
+        dirty={dirty}
+        footprint={footprint}
+        // Only sizes a build measured for this exact layout: mid-rebuild they would be the old ones.
+        sizes={stats?.compartments?.find((c) => c.layout === value)?.cells ?? null}
+        reset={dirty ? <ResetDot param={param} onReset={() => setValue(param.name, param.default)} /> : null}
+        onValue={(v) => setValue(param.name, v)}
+      />
+    )
+  }
 
   // One row of whatever kind, for a group, where the part's own order is kept.
   const control = (param: Param) => {

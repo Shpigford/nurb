@@ -125,6 +125,8 @@ export interface HardwareItem {
 
 export interface BuildStats {
   size_mm?: [number, number, number]
+  /** Each layout the build drew, with every compartment's inside size in mm, across then deep. */
+  compartments?: { layout: string; cells: Record<string, [number, number]> }[]
   volume_mm3?: number
   faces?: number
   triangles?: number

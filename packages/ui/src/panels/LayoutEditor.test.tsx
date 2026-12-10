@@ -48,4 +48,12 @@ describe("LayoutEditor after an outside change", () => {
     rerender(<ParamsPanel params={[layout]} values={{ layout: "A" }} onChange={vi.fn()} onApply={vi.fn()} />)
     expect(screen.getByRole("button", { name: "Join" })).toHaveProperty("disabled", true)
   })
+  it("prints each compartment's size only from a build of the layout on screen", () => {
+    const stats = { compartments: [{ layout: "AB", cells: { A: [60.4, 40] as [number, number], B: [60.4, 40] as [number, number] } }] }
+    const { rerender } = render(<ParamsPanel params={[layout]} values={{ layout: "AB" }} stats={stats} onChange={vi.fn()} onApply={vi.fn()} />)
+    expect(screen.getAllByText("60 × 40")).toHaveLength(2)
+    // Joined, and the rebuild has not landed: no stale numbers.
+    rerender(<ParamsPanel params={[layout]} values={{ layout: "AA" }} stats={stats} onChange={vi.fn()} onApply={vi.fn()} />)
+    expect(screen.queryByText("60 × 40")).toBeNull()
+  })
 })

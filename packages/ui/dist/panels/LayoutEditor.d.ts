@@ -6,7 +6,7 @@ import { Param } from '../types';
  * compartment or split a compartment back into its cells. Each edit goes out as the
  * layout text, through the same path a slider takes.
  */
-export default function LayoutEditor({ param, value, dirty, reset, footprint, onValue, }: {
+export default function LayoutEditor({ param, value, dirty, reset, footprint, sizes, onValue, }: {
     param: Param;
     value: string;
     dirty: boolean;
@@ -14,5 +14,7 @@ export default function LayoutEditor({ param, value, dirty, reset, footprint, on
     reset: ReactNode;
     /** The part's size across and deep in mm, so the plan has the tray's proportions. */
     footprint?: [number, number] | null;
+    /** Each compartment's inside size in mm, by name, measured by a build of this exact layout. */
+    sizes?: Record<string, [number, number]> | null;
     onValue: (value: string) => void;
 }): import("react").JSX.Element;

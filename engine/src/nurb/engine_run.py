@@ -164,6 +164,7 @@ def _build_in_process(
         from . import channels as cable_channels
 
         channels = cable_channels.rows(shape)
+        compartments = getattr(shape, "_nurb_compartments", None)
         shape = pieces.apply(shape, ctx.bed)
         if log:
             shape._nurb_polish = log
@@ -223,6 +224,8 @@ def _build_in_process(
             stats["pegboard"] = boards.rows(shape)
         if channels:
             stats["channel"] = channels
+        if compartments:
+            stats["compartments"] = compartments
         from .printsettings import lines
 
         asked = lines(shape)

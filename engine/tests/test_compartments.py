@@ -52,6 +52,30 @@ def test_a_scooped_tray_prints_without_overhangs():
     assert [f for f in checks.run(shape) if f.severity == checks.FAIL] == []
 
 
+def test_the_tray_fills_its_space_less_the_clearance_and_reports_each_pocket():
+    shape = builder.build(starters.path("sorting_tray"))[0]
+    assert size(shape)[:2] == (160, 110)
+    [built] = shape._nurb_compartments
+    assert built["layout"] == "AAB/CDB/EEB"
+    # 156.8 inside, 3 columns behind 1.2 dividers: a cell is 51.5, two are 104.1.
+    assert built["cells"]["A"] == [104.1, 34.8]
+    assert built["cells"]["B"] == [51.5, 106.8]
+    with pytest.raises(Rejected) as e:
+        builder.build(starters.path("sorting_tray"), {"clearance": -1})
+    assert e.value.param == "clearance"
+
+
+def test_bins_report_their_inside_size():
+    from nurb.compartments import BUILT
+
+    token = BUILT.set([])
+    try:
+        compartment_bins("AB", cell_x=40, cell_y=30, height=25, clearance=0.5, wall=1.2)
+        assert BUILT.get() == [{"layout": "AB", "cells": {"A": [37.1, 27.1], "B": [37.1, 27.1]}}]
+    finally:
+        BUILT.reset(token)
+
+
 def test_bins_are_their_cells_less_the_clearance_and_print_apart():
     bins = compartment_bins("AAB/CDB", cell_x=40, cell_y=30, height=25, clearance=0.5)
     assert len(bins._nurb_pieces) == 4

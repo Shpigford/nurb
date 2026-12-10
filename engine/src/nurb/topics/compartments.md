@@ -7,7 +7,9 @@ covers: sorting trays, drawer organizers, divided boxes, sets of bins for a tool
 
 **Cells are equal.** To make one compartment wider than its neighbours, give the layout more columns and let it span several: on a 5-column grid, a 3-wide and a 2-wide compartment split 60/40. Up to 12 cells each way.
 
-**A tray is `compartments(layout, width, depth, height)`.** One piece, standing on the bed, centred on the origin, with `wall` outside, `divider` between compartments and `floor` under them. `scoop` curves each floor up into its walls so small screws slide out on a fingertip; 6 to 10mm is what sorting trays use, 0 leaves square corners for things that stand up. The `sorting_tray` starter is this and nothing else.
+**A tray is `compartments(layout, width, depth, height)`.** One piece, standing on the bed, centred on the origin, with `wall` outside, `divider` between compartments and `floor` under them. `scoop` curves each floor up into its walls so small screws slide out on a fingertip; 6 to 10mm is what sorting trays use, 0 leaves square corners for things that stand up.
+
+**Size a tray from the space it goes in.** A person knows the inside of their drawer, not the tray's outside, so take `space_width`, `space_depth` and a `clearance` on each side, and pass `space_width - 2 * clearance` as the width. 1mm a side drops in and lifts out; 0.5 is snug. The `sorting_tray` starter is exactly this. The panel prints each compartment's inside size on the plan, measured by the build, so the person sees what fits in each pocket without asking.
 
 **A set of removable bins is `compartment_bins(layout, cell_x, cell_y, height)`.** Each compartment becomes its own open bin, a whole number of cells less `clearance`, standing where it goes in the case. They print as separate pieces: tinted apart in the viewer, judged one at a time, laid out apart on a download. Use it for a case whose floor takes loose bins, and for a drawer that should be emptied one bin at a time.
 
