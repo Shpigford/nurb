@@ -202,7 +202,13 @@ def _run(shape, ctx=None, only=None, stop=None):
     from . import meshpart
 
     if isinstance(shape, meshpart.Mesh):
-        found = meshpart.check(shape, ctx or Context(), only)
+        solid = None
+        if getattr(shape, "_nurb_hardware", None) is not None:
+            from .builder import placed_hardware
+            from .magnets import filled
+
+            solid = filled(shape, placed_hardware(shape))
+        found = meshpart.check(shape, ctx or Context(), only, solid)
         if any(f.rule == "solids" for f in found):
             return found
         return sorted([*found, *_hardware(shape, only)], key=lambda f: (f.severity != FAIL, f.rule))

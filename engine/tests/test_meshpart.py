@@ -111,6 +111,35 @@ def test_a_mesh_part_is_judged_on_its_hardware_like_a_solid_one(tmp_path):
         assert [f.rule for f in checks.run(shape)] == ["insert_wall"]
 
 
+@pytest.mark.parametrize("case, rules", [
+    ("thin", ["min_wall"]),  # a 0.3mm wall
+    ("pierced", ["hole_ceiling"]),  # a counterbore printed mouth-down
+    ("boss", []),  # a post through the ceiling carries its own rim
+    ("magnet", []),  # the 0.2mm cover prints onto the magnet
+])
+def test_a_mesh_part_is_judged_on_walls_and_hole_ceilings_like_a_solid_one(tmp_path, case, rules):
+    from nurb import builder
+
+    (tmp_path / "parts").mkdir()
+    path = tmp_path / "parts" / "walls.py"
+    path.write_text(
+        "from nurb import *\n\n\n@part\ndef walls(case='thin', mesh=True):\n"
+        "    base = (Align.CENTER, Align.CENTER, Align.MIN)\n"
+        "    if case == 'thin':\n"
+        "        body = Box(20, 20, 10, align=base) - Pos(0, 0, 1) * Box(19.4, 18, 10, align=base)\n"
+        "    elif case == 'pierced':\n"
+        "        body = Box(20, 20, 10, align=base) - Cylinder(3.2, 5, align=base) - Cylinder(1.7, 10, align=base)\n"
+        "    elif case == 'boss':\n"
+        "        body = Box(20, 20, 10, align=base) - Cylinder(3.2, 5, align=base) + Cylinder(1.7, 5, align=base)\n"
+        "    else:\n"
+        "        body = Box(20, 20, 6, align=base) - magnet(Pos(0, 0, 3), '6x2', method='embed')\n"
+        "    return Mesh(body) if mesh else body\n"
+    )
+    for mesh in (False, True):
+        shape = builder.build(path, overrides={"case": case, "mesh": mesh})[0]
+        assert [f.rule for f in checks.run(shape)] == rules
+
+
 def test_the_description_says_how_to_open_a_kept_mesh(tmp_path):
     target = written(tmp_path, trimesh.creation.box([10, 20, 30]), "bracket.stl")
     kept, _ = scan.describe(target, "meshes/bracket.stl")
