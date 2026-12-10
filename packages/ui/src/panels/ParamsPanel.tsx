@@ -19,10 +19,9 @@ import { DetentMarks, useSliderDetents } from "../motion/useSliderDetents"
 import { cue } from "../sound"
 import type { BuildStats, Param, Params, FontChoice, Variant } from "../types"
 import FontPicker from "./FontPicker"
-import VariantPicker from "./VariantPicker"
+import { VariantNamer } from "./VariantPicker"
 import {
   adjustable,
-  currentVariant,
   decimals,
   detentsFor,
   dirtyValues,
@@ -75,10 +74,9 @@ export interface ParamsPanelProps {
   onSuggestColors?: (hasColors: boolean) => void
   /** Writes a request in the chat to offer the joint between a split part's pieces as a choice. */
   onChooseJoint?: () => void
-  /** The part's saved variants. The picker shows only with onSaveVariant. */
+  /** The part's saved variants, so naming one can say when it replaces another. Picking them is VariantPicker's, in the rail's title. */
   variants?: Variant[]
   onSaveVariant?: (name: string) => Promise<void>
-  onDeleteVariant?: (name: string) => void
   /** The fonts a part can name, from GET /api/fonts. A font choice draws each one in its face. */
   fonts?: FontChoice[]
 }
@@ -880,7 +878,6 @@ export default function ParamsPanel({
   onChooseJoint,
   variants = [],
   onSaveVariant,
-  onDeleteVariant,
   fonts,
 }: ParamsPanelProps) {
   const rows = useMemo(() => params.filter(adjustable), [params])
@@ -905,8 +902,9 @@ export default function ParamsPanel({
   const sample = words ? String(values[words.name] ?? words.default) : ""
   const dirty = useMemo(() => dirtyValues(params, values), [params, values])
   const dirtyCount = Object.keys(dirty).length
-  const [preferred, setPreferred] = useState<string | null>(null)
-  const current = useMemo(() => currentVariant(params, values, variants, preferred), [params, values, variants, preferred])
+  const [naming, setNaming] = useState(false)
+  // Back at the defaults there is nothing to name, so the field closes with the bar.
+  if (naming && dirtyCount === 0) setNaming(false)
   // Two panels on one page (a compare view) must not share control ids.
   const prefix = useId()
 
@@ -953,23 +951,6 @@ export default function ParamsPanel({
         </div>
       ) : null}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-3">
-        {onSaveVariant && rows.length > 0 ? (
-          <VariantPicker
-            variants={variants}
-            current={current}
-            dirty={dirtyCount > 0}
-            // A variant holds every value, so picking one replaces the sliders whole.
-            onPick={(variant) => {
-              setPreferred(variant?.name ?? null)
-              onChange(variant ? { ...variant.values } : {})
-            }}
-            onSave={async (name) => {
-              await onSaveVariant(name)
-              setPreferred(name)
-            }}
-            onDelete={(name) => onDeleteVariant?.(name)}
-          />
-        ) : null}
         {pinned.length > 0 ? (
           <>
             <SectionRule>Set by the plan</SectionRule>
@@ -1123,7 +1104,15 @@ export default function ParamsPanel({
         {note}
       </p>
 
-      {dirtyCount > 0 ? (
+      {dirtyCount > 0 && naming && onSaveVariant ? (
+        <div className="chrome mx-4 mb-3 rounded-content bg-accent-wash p-2 pl-3">
+          <VariantNamer
+            variants={variants}
+            onSave={onSaveVariant}
+            onDone={() => setNaming(false)}
+          />
+        </div>
+      ) : dirtyCount > 0 ? (
         <div className="chrome mx-4 mb-3 flex flex-col gap-2 rounded-content bg-accent-wash p-2 pl-3">
           <div className="flex h-6 items-center gap-2">
             <span className="size-1.5 shrink-0 rounded-full bg-accent" />
@@ -1150,6 +1139,16 @@ export default function ParamsPanel({
               onAction={() => onApply(dirty)}
             />
           </span>
+          {onSaveVariant ? (
+            <button
+              type="button"
+              title="Keep these values under a name, and switch between them at the top of this panel."
+              onClick={() => setNaming(true)}
+              className="mono-label -mt-1 h-7 rounded-control text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+            >
+              Save as a variant
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>
