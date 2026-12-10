@@ -1,0 +1,56 @@
+# nurb Android app: progress
+
+The Android companion does what the iPhone app does: pair with nurb on a computer, see the parts, turn one around, and talk to the AI that makes it. The CAD and the AI run on the computer; the phone speaks the relay protocol in `relay/PROTOCOL.md`, the same one `ios/` speaks. It starts from PR #505, which built the protocol, the Noise pairing, the outbox and a GL viewer in Kotlin.
+
+## Building and running it
+
+The toolchain is JDK 17 and the Android SDK (platform 36). With a phone plugged in and USB debugging on:
+
+```
+cd android
+./gradlew installDebug                     the app, on the phone
+./gradlew testDebugUnitTest                the unit tests
+./gradlew connectedDebugAndroidTest -Pfresh  the on-device smoke test
+```
+
+`-Pfresh` builds a second copy with its own app id (`app.nurb.android.fresh`) and empty storage, beside the paired one. Use it to see the welcome and pairing screens without forgetting a computer, and for the smoke test, which starts from the welcome screen.
+
+### Phase 1: Native screens that feel like they belong
+**Status:** Completed
+**Verified:** Yes, on a Galaxy A54 (Android 17) paired with a real Mac over the production relay, in light and dark. Every screen was driven by hand and captured; the smoke test passes on the phone
+
+#### Tasks completed
+- Pairing by QR code with Google's code scanner, which runs in Play services and needs no camera permission. A pasted link still works.
+- Agent replies render their Markdown (`model/Prose.kt`, a port of the iPhone's reader), and a speaker sent as JSON null no longer reads "null".
+- The View-based screens are replaced with Jetpack Compose and Material 3 (`ui/`): welcome, the pairing sheet, the library as a two-column grid with projects as stacked tiles, the computer sheet, and the part screen with the model on top and the conversation in a sheet that drags between three heights.
+- The theme carries the nurb tokens in light and dark, Instrument Sans for type, sizes in tabular figures, and the computer's dark picture of each part in dark mode.
+- Edge-to-edge with predictive back. The part screen shrinks above the keyboard so the composer and the newest message stay in view.
+- Save 3MF shows a spinner in place of the menu button until the share sheet opens, since a large part's file takes half a minute.
+
+#### Evidence
+- 40 unit tests pass. `CompanionSmokeTest` passes on the A54: the demo hook renders real geometry (by `PixelCopy` of the GL surface), survives recreation, and the menu, back and a second part work.
+- By hand against a real Mac: the library with its real pictures, a part with its conversation, the menu with "Open in Bambu Studio", Save 3MF to the share sheet with `mini_pc_rack.3mf`, the computer sheet, typing with the keyboard up. On the fresh copy: welcome, the scanner, cancel to the pairing sheet, a bad link's error, the demo library and a demo conversation.
+
+#### Decisions
+- Compose and Material 3 rather than hand-built Views. The look is nurb's, not the wallpaper's: dynamic color is off, because parts are judged by their real colors.
+- The conversation is a sheet over the model, like the iPhone, and not a second screen. The model stays in view while the agent talks about it.
+- `NurbModel` stays plain Kotlin. The screens read one counter (`Ui.tick`) that every model change bumps, rather than a rewrite into snapshot state.
+- Every composable that reads the model calls `observe()`, which reads the counter as snapshot state. Compose skips a composable whose inputs are the same objects, and the model is always the same object, so without it a status dot, a waiting message or a part's checks never redraw.
+- One adversarial review found five bugs, all fixed: those stale redraws, a Save 3MF spinner that never cleared when the export failed, a number keypad that could not type a fraction like 5/16, the share sheet opened from an activity a rotation had destroyed, and an open project lost on rotation. Landscape now keeps clear of the navigation buttons.
+- Sending a message was not tried against the real Mac, because it would change a real part. The send path is the same `NurbModel.send` the View UI used.
+
+#### Blockers
+
+### Phase 2: What the iPhone app has that this one does not
+**Status:** Not started
+
+- Push notifications when a part is ready.
+- Scanning an object and measuring with the camera.
+- Editing and deleting a waiting message.
+- A tablet layout with the conversation beside the model.
+
+### Phase 3: Release
+**Status:** Not started
+
+- Signing, a Play Console listing and an internal testing track.
+- A `/release-android` skill, like `/release-ios`.

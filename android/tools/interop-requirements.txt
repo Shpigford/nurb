@@ -1,0 +1,2 @@
+noiseprotocol==0.3.1
+websockets==16.0

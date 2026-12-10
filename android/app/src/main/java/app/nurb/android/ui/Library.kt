@@ -1,0 +1,170 @@
+package app.nurb.android.ui
+
+import androidx.activity.compose.LocalActivity
+import android.app.Activity
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.nurb.android.model.NurbModel
+import app.nurb.android.model.Part
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.future.await
+import kotlinx.coroutines.withContext
+
+/** A tile is a part on its own or a whole project; a project opens to its own grid. */
+private sealed class Tile(val key: String) {
+    class One(val part: Part) : Tile(part.id)
+    class Many(val parts: List<Part>) : Tile("project:" + parts.first().projectId)
+}
+
+@Composable
+fun LibraryScreen(ui: Ui) {
+    val model = ui.model
+    observe()
+    val palette = LocalPalette.current
+    val activity = checkNotNull(LocalActivity.current)
+    val visible = model.parts.filter { it.assembly == null }
+    val project = ui.project?.let { id -> visible.filter { it.projectId == id } }?.takeIf { it.isNotEmpty() }
+    if (ui.project != null && project == null) ui.project = null
+    // The computer renders each part twice, once on a dark floor; the light one glares on a dark tile.
+    fun picture(part: Part) = listOfNotNull(if (palette == Dark) part.pictureDark else null, part.picture)
+    val tiles = if (project != null) project.map<Part, Tile> { Tile.One(it) } else buildList<Tile> {
+        val seen = mutableSetOf<String>()
+        visible.forEach { part ->
+            if (!part.folder) add(Tile.One(part))
+            else if (seen.add(part.projectId)) visible.filter { it.projectId == part.projectId }.let { add(if (it.size == 1) Tile.One(it.first()) else Tile.Many(it)) }
+        }
+    }
+    val waiting = if (model.demo || project != null) emptyList() else model.outbox.messages.groupBy { it.chat }.values.map { it.first() }
+
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.weight(1f),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp, top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(Modifier.padding(top = 12.dp, bottom = 8.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (project != null) RoundIcon(Glyph.back, "Back to parts", Modifier.padding(end = 8.dp), fill = palette.tile) { ui.project = null }
+                    Text(project?.first()?.projectName ?: if (model.demo) "Examples" else "Parts", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (project == null && !model.demo) ComputerChip(ui) { ui.computerSheet = true }
+                }
+            }
+            if (model.demo && project == null) item(span = { GridItemSpan(maxLineSpan) }) { DemoNote { scanPairing(ui, activity) } }
+            if (waiting.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(Modifier.clip(RoundedCornerShape(16.dp)).background(palette.tile).padding(vertical = 6.dp)) {
+                    Text("Waiting to send", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium.copy(color = palette.muted))
+                    waiting.forEach { message ->
+                        Surface({ model.resumeMessage(message) }, color = palette.tile) {
+                            Text(message.text, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+            if (tiles.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(Modifier.padding(top = 48.dp, start = 4.dp, end = 4.dp)) {
+                    Text(if (model.ready) "What would you like to make?" else "Your parts appear when your computer connects.", style = MaterialTheme.typography.titleLarge)
+                    Text("Try a hook, a label, or an adapter for something that does not quite fit.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
+                }
+            }
+            items(tiles, key = { it.key }) { tile ->
+                when (tile) {
+                    is Tile.One -> PartTile(model, picture(tile.part), tile.part.name, tile.part.size.replace(" × ", "×").ifEmpty { tile.part.headline }, mono = tile.part.size.isNotEmpty(), stacked = false) { model.openPart(tile.part) }
+                    is Tile.Many -> PartTile(model, tile.parts.map { picture(it) }.firstOrNull { it.isNotEmpty() } ?: emptyList(), tile.parts.first().projectName,
+                        "${tile.parts.size} ${if (tile.parts.size == 1) "part" else "parts"}", mono = false, stacked = true) { ui.project = tile.parts.first().projectId }
+                }
+            }
+        }
+        if (!model.demo) NewPartBar(enabled = model.supports("chat.send")) { model.newConversation() }
+    }
+    // Tiles scroll under the clock; a strip of the page color keeps the status bar readable.
+    Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(palette.stage))
+    }
+}
+
+/** Which computer this phone talks to, and whether it can reach it right now. */
+@Composable
+private fun ComputerChip(ui: Ui, onClick: () -> Unit) {
+    val model = ui.model
+    observe()
+    val palette = LocalPalette.current
+    val name = if (model.demo) "Connect" else model.client.computerName()
+    Surface(onClick, Modifier.heightIn(min = 40.dp).semantics { contentDescription = "$name, ${if (model.ready) "Connected" else model.status}" }, shape = RoundedCornerShape(12.dp), color = palette.tile) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!model.demo) Dot(reachColor(model, palette))
+            Text(name, Modifier.padding(start = if (model.demo) 0.dp else 8.dp).widthIn(max = 150.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun DemoNote(connect: () -> Unit) {
+    val palette = LocalPalette.current
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.tile).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("This is a demo. Connect your computer to make your own.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(color = palette.inkSoft))
+        TextButton(connect) { Text("Connect", style = MaterialTheme.typography.labelLarge, color = palette.accentInk) }
+    }
+}
+
+@Composable
+private fun PartTile(model: NurbModel, pictures: List<String>, name: String, detail: String, mono: Boolean, stacked: Boolean, onClick: () -> Unit) {
+    observe()
+    val palette = LocalPalette.current
+    // Tried again when the computer connects, since a picture this phone has not saved needs it; the light picture stands in for a missing dark one.
+    val image by produceState<ImageBitmap?>(null, pictures, model.ready) {
+        if (value != null) return@produceState
+        for (name in pictures) {
+            value = runCatching { withContext(Dispatchers.Default) { thumbnail(model.loadBlob(name).await())?.asImageBitmap() } }.getOrNull()
+            if (value != null) break
+        }
+    }
+    val shape = RoundedCornerShape(16.dp)
+    Box(Modifier.padding(top = if (stacked) 6.dp else 0.dp)) {
+        // A project shows a second card peeking out behind, so it reads as several parts before the count is read.
+        if (stacked) Box(Modifier.matchParentSize().padding(horizontal = 10.dp).offset(y = (-6).dp).clip(shape).background(palette.tile.copy(alpha = .6f)).border(BorderStroke(1.dp, palette.line), shape))
+        Surface(onClick, Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, shape = shape, color = palette.tile, border = if (palette == Dark) BorderStroke(1.dp, palette.line) else null) {
+            Column {
+                Box(Modifier.fillMaxWidth().aspectRatio(1.05f).padding(12.dp), contentAlignment = Alignment.Center) {
+                    image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                }
+                Text(name, Modifier.padding(horizontal = 14.dp), style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(detail, Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 14.dp), style = if (mono) numbers() else MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** Starting a part is one tap from the library, in the same place the composer sits inside a part. */
+@Composable
+private fun NewPartBar(enabled: Boolean, onClick: () -> Unit) {
+    val palette = LocalPalette.current
+    Box(Modifier.fillMaxWidth().background(palette.stage).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Surface(onClick, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = enabled, shape = RoundedCornerShape(28.dp), color = palette.tile, border = BorderStroke(1.dp, palette.edge)) {
+            Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (enabled) "What do you want to make?" else "Connect your computer to make a part", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(color = palette.muted))
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).background(if (enabled) palette.accent else palette.raised), contentAlignment = Alignment.Center) {
+                    Icon(Glyph.send, null, Modifier.size(20.dp), tint = if (enabled) palette.onAccent else palette.muted)
+                }
+            }
+        }
+    }
+}

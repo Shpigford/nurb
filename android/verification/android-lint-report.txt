@@ -1,0 +1,144 @@
+android/app/src/main/java/app/nurb/android/MainActivity.kt:10: Warning: Avoid using android.media.ExifInterface; use androidx.exifinterface.media.ExifInterface instead [ExifInterface]
+import android.media.ExifInterface
+       ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "ExifInterface":
+   The android.media.ExifInterface implementation has some known security bugs
+   in older versions of Android. There is a new implementation available of
+   this library in the support library, which is preferable.
+
+android/app/src/main/AndroidManifest.xml:24: Warning: This intent filter has the format of an Android App Link but is missing the autoVerify attribute; add android:autoVerify="true" to ensure your domain will be validated and enable App Link-related Lint warnings. If you do not want clicked URLs to bring the user to your app, remove the android.intent.category.BROWSABLE category, or set android:autoVerify="false" to make it clear this is not intended to be an Android App Link. [AppLinkWarning]
+            <intent-filter>
+             ~~~~~~~~~~~~~
+
+   Explanation for issues of type "AppLinkWarning":
+   From Android 12, intent filters that use the HTTP and HTTPS schemes will no
+   longer               bring the user to your app when the user clicks a
+   link, unless the intent filter is               an Android App Link. Such
+   intent filters must include certain elements, and at least
+   one Android App Link for each domain must have android:autoVerify="true" to
+   verify               ownership of the domain. We recommend adding
+   android:autoVerify="true" to any intent               filter that is
+   intended to be an App Link, in case the other App Links are modified.
+
+   https://developer.android.com/training/app-links
+   https://g.co/AppIndexing/AndroidStudio
+
+android/app/src/main/java/app/nurb/android/link/CompanionClient.java:219: Warning: Use of scheduleAtFixedRate is strongly discouraged because it can lead to unexpected behavior when Android processes become cached (tasks may unexpectedly execute hundreds or thousands of times in quick succession when a process changes from cached to uncached); prefer using scheduleWithFixedDelay [DiscouragedApi]
+            heartbeat = worker.scheduleAtFixedRate(() -> {
+                        ^
+
+   Explanation for issues of type "DiscouragedApi":
+   Discouraged APIs are allowed and are not deprecated, but they may be unfit
+   for common use (e.g. due to slow performance or subtle behavior).
+
+android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png: Warning: Launcher icons should not fill every pixel of their square region; see the design guide for details [IconLauncherShape]
+
+   Explanation for issues of type "IconLauncherShape":
+   According to the Android Design Guide
+   (https://d.android.com/r/studio-ui/designer/material/iconography) your
+   launcher icons should "use a distinct silhouette", a "three-dimensional,
+   front view, with a slight perspective as if viewed from above, so that
+   users perceive some depth."
+
+   The unique silhouette implies that your launcher icon should not be a
+   filled square.
+
+android/app/src/main/java/app/nurb/android/MainActivity.kt:423: Warning: Use the KTX extension function String.toColorInt instead? [UseKtx]
+    private fun color(value: String) = Color.parseColor(value)
+                                       ~~~~~~~~~~~~~~~~~~~~~~~
+android/app/src/main/java/app/nurb/android/model/NurbModel.kt:129: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+            preferences.edit().remove("consent").apply()
+            ~~~~~~~~~~~~~~~~~~
+android/app/src/main/java/app/nurb/android/model/NurbModel.kt:251: Warning: Use the KTX extension function SharedPreferences.edit instead? [UseKtx]
+        preferences.edit().putStringSet("consent", accepted).apply()
+        ~~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "UseKtx":
+   The Android KTX libraries decorates the Android platform SDK as well as
+   various libraries with more convenient extension functions available from
+   Kotlin, allowing you to use default parameters, named parameters, and
+   more.
+
+   Available options:
+
+   **remove-defaults** (default is true):
+   Whether to skip arguments that match the defaults provided by the extension.
+
+   Extensions often provide default values for some of the parameters. For example:
+   ```kotlin
+   fun Path.readLines(charset: Charset = Charsets.UTF_8): List<String> { return Files.readAllLines(this, charset) }
+   ```
+   This lint check will by default automatically omit parameters that match the default, so if your code was calling
+
+   ```kotlin
+   Files.readAllLines(file, Charset.UTF_8)
+   ```
+   lint would replace this with
+   ```kotlin
+   file.readLines()
+   ```
+   rather than
+
+   ```kotlin
+   file.readLines(Charset.UTF_8
+   ```
+   You can turn this behavior off using this option.
+
+   To configure this option, use a `lint.xml` file with an <option> like this:
+
+   ```xml
+   <lint>
+       <issue id="UseKtx">
+           <option name="remove-defaults" value="true" />
+       </issue>
+   </lint>
+   ```
+
+   **require-present** (default is true):
+   Whether to only offer extensions already available.
+
+   This option lets you only have lint suggest extension replacements if those extensions are already available on the class path (in other words, you're already depending on the library containing the extension method.)
+
+   To configure this option, use a `lint.xml` file with an <option> like this:
+
+   ```xml
+   <lint>
+       <issue id="UseKtx">
+           <option name="require-present" value="true" />
+       </issue>
+   </lint>
+   ```
+
+android/app/src/main/java/app/nurb/android/viewer/PartViewer.kt:66: Warning: PartViewer#onTouchEvent should call PartViewer#performClick when a click is detected [ClickableViewAccessibility]
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+                 ~~~~~~~~~~~~
+
+   Explanation for issues of type "ClickableViewAccessibility":
+   If a View that overrides onTouchEvent or uses an OnTouchListener does not
+   also implement performClick and call it when clicks are detected, the View
+   may not handle accessibility actions properly. Logic handling the click
+   actions should ideally be placed in View#performClick as some accessibility
+   services invoke performClick when a click action should occur.
+
+android/app/src/main/java/app/nurb/android/MainActivity.kt:123: Warning: String literal in setText can not be translated. Use Android resources instead. [SetTextI18n]
+        titleView.text = "nurb"; titleView.textSize = 27f
+                          ~~~~
+android/app/src/main/java/app/nurb/android/MainActivity.kt:245: Warning: String literal in setText can not be translated. Use Android resources instead. [SetTextI18n]
+            val target = viewer; activeBlob = blob; stageNotice?.text = "Opening the part…"; stageNotice?.visibility = View.VISIBLE
+                                                                         ~~~~~~~~~~~~~~~~~
+
+   Explanation for issues of type "SetTextI18n":
+   When calling TextView#setText
+   * Never call Number#toString() to format numbers; it will not handle
+   fraction separators and locale-specific digits properly. Consider using
+   String#format with proper format specifications (%d or %f) instead.
+   * Do not pass a string literal (e.g. "Hello") to display text. Hardcoded
+   text can not be properly translated to other languages. Consider using
+   Android resource strings instead.
+   * Do not build messages by concatenating text chunks. Such messages can not
+   be properly translated.
+
+   https://developer.android.com/guide/topics/resources/localization.html
+
+0 errors, 10 warnings

@@ -1,0 +1,31 @@
+nurb Android JVM unit-test verification
+UTC date: 2026-12-05T21:14:40.229821+00:00
+Source checkpoint: b69ecacf874922ea34aaec54f0140afa00fee080
+SHA256 of sorted app/src paths and contents: 91d9639655458eaa69db4168e61eefb701e951c02273971fdecb4c441c733714
+Toolchain: Eclipse Temurin JDK 21.0.13.1+2; Kotlin compiler 2.1.21; JUnit 4.13.2; org.json 20240303.
+Method: reuse production Kotlin and Java classes compiled for JVM target 17; compile test sources directly, then execute all five JUnit test classes.
+This is the complete JVM unit-test set, executed without the Gradle test worker to bound memory. It is not Android instrumentation, lint, an emulator run, or a rendered-viewer check.
+
+Compile Kotlin test sources (maximum heap 256 MiB)
+
+Exit code: 0
+
+Compile Java test sources (maximum heap 128 MiB)
+
+Exit code: 0
+
+Execute complete JVM unit-test suite (maximum heap 256 MiB)
+JUnit version 4.13.2
+....................................
+Time: 0.721
+
+OK (36 tests)
+Exit code: 0
+
+Source tree unchanged throughout verification.
+Test classes:
+app.nurb.android.link.ProtocolTest
+app.nurb.android.link.RelayConnectionTest
+app.nurb.android.viewer.GlbTest
+app.nurb.android.viewer.OrbitTest
+app.nurb.android.model.CompanionModelTest

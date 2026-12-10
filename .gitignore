@@ -42,3 +42,13 @@ relay/dist/
 xcuserdata/
 ios/build/
 ios/Configs/*.local.xcconfig
+
+# Android: local SDK paths, Gradle outputs and signing keys
+android/.gradle
+android/.kotlin
+android/build
+android/app/build
+android/local.properties
+android/*.jks
+android/*.keystore
+android/signing.properties

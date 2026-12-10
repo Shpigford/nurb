@@ -1,0 +1,77 @@
+{
+  "apkSha256": "16d66dd46dfa5b9f9a6ca5941fc6eabc09453c5b216688616a5156e8c7df0420",
+  "apkInstalled": false,
+  "deviceTestsExecuted": 0,
+  "attempts": [
+    {
+      "emulator": "32.1.15",
+      "api": 28,
+      "guestMemoryMB": 512,
+      "tcgCacheMB": 16,
+      "cpuAcceleration": "TCG software",
+      "renderer": "SwiftShader Indirect",
+      "shaderWorkerThreads": 1,
+      "display": "360x720",
+      "booted": false,
+      "instrumentationPassed": false,
+      "hostOomKillsBefore": 162,
+      "hostMemAvailableKB": 2445964,
+      "hostCpuAffinity": [
+        0,
+        1
+      ],
+      "emulatorExitCode": -9,
+      "error": "Emulator exited before boot: -9",
+      "childMaxRssKB": 645732,
+      "hostOomKillsAfter": 164,
+      "durationSeconds": 184.1,
+      "label": "512MB",
+      "sampledPeakRssKB": 645988
+    },
+    {
+      "emulator": "32.1.15",
+      "api": 28,
+      "guestMemoryMB": 384,
+      "cmaMemoryMB": 64,
+      "tcgCacheMB": 16,
+      "cpuAcceleration": "TCG software",
+      "renderer": "SwiftShader Indirect",
+      "shaderWorkerThreads": 1,
+      "display": "360x720",
+      "booted": false,
+      "instrumentationPassed": false,
+      "hostOomKillsBefore": 164,
+      "hostMemAvailableKB": 2926360,
+      "hostCpuAffinity": [
+        0,
+        1
+      ],
+      "error": "Android did not complete boot within 600 seconds.",
+      "cleanupSignalSent": true,
+      "childMaxRssKB": 491560,
+      "hostOomKillsAfter": 169,
+      "durationSeconds": 600.2,
+      "label": "384MB",
+      "sampledPeakRssKB": 490092
+    }
+  ],
+  "cleanup": {
+    "emulatorAndAdbStopped": true,
+    "allocatedBytesRemoved": 4022157312,
+    "removedCategories": [
+      "Obsolete emulator runtime",
+      "Android SDK and system image",
+      "Temporary build JDK",
+      "Both task-owned AVD directories",
+      "Task-owned Gradle cache and intermediate build outputs"
+    ],
+    "retained": [
+      "Production APK",
+      "Instrumentation APK",
+      "Source files",
+      "Signing and packaging receipts",
+      "Full sanitized retry logs",
+      "Memory samples"
+    ]
+  }
+}

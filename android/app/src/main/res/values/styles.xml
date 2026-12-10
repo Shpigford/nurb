@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose draws everything; this only paints the window before the first frame. -->
+    <style name="Theme.Nurb" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#E5F0FB</item>
+    </style>
+</resources>

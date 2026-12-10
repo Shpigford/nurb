@@ -1,0 +1,1116 @@
+{
+  "verification_date_pacific": "2026-12-05",
+  "implementation_source_commit": "5dcd18a04bb7db0d21b1c144a163ebc0a8161d02",
+  "production_or_test_changes_for_colab": false,
+  "attempts": [
+    {
+      "attempt": 1,
+      "archive": "attempt-1-results.zip",
+      "archive_bytes": 10738,
+      "archive_sha256": "1aad1712230e26c00cb0727c9825080273418973914673eacb5b2daa513abacc",
+      "host": {
+        "machine": "x86_64",
+        "system": "Linux",
+        "cpu_count": 2,
+        "memory": {
+          "MemTotal_KiB": 13286932,
+          "MemAvailable_KiB": 12174576
+        },
+        "disk_free_bytes": 242352553984,
+        "kvm_present": false,
+        "kvm_read_write": false
+      },
+      "sdk_packages": [
+        {
+          "name": "emulator",
+          "version": "32.1.15",
+          "archive_sha256": "284954ab33259e0125757623132e7e36982d968fb6c22495145bb1b37861e6ef",
+          "published_checksum_verified": true
+        },
+        {
+          "name": "platform-tools",
+          "version": "37.0.3",
+          "archive_sha256": "214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1",
+          "published_checksum_verified": true
+        },
+        {
+          "name": "system-image",
+          "version": "android-28-default-x86-r4",
+          "archive_sha256": "7c3615c55b64713fe56842a12fe6827d6792cb27a9f95f9fa3aee1ff1be47f16",
+          "published_checksum_verified": true
+        }
+      ],
+      "artifacts": {
+        "apk": {
+          "sha256": "16d66dd46dfa5b9f9a6ca5941fc6eabc09453c5b216688616a5156e8c7df0420",
+          "bytes": 13378016
+        },
+        "test_apk": {
+          "sha256": "5b580a81cb83c4a1589b9838eada9bcb761bcf988de8e0a0f17dafa475951e18",
+          "bytes": 811613
+        }
+      },
+      "booted": false,
+      "apk_installed": false,
+      "instrumentation_passed": false,
+      "manual_ui_captured": false,
+      "live_pairing_tested": false,
+      "passed": false,
+      "memory_mb": 2048,
+      "acceleration": "off",
+      "serial": "emulator-5560",
+      "adb_server_port": 43003,
+      "emulator_command": [
+        "/content/nurb-android-smoke-09081a7e52b6/sdk/emulator/emulator",
+        "-avd",
+        "nurb_colab",
+        "-port",
+        "5560",
+        "-accel",
+        "off",
+        "-no-window",
+        "-no-audio",
+        "-no-boot-anim",
+        "-no-snapshot",
+        "-gpu",
+        "swiftshader_indirect",
+        "-memory",
+        "2048",
+        "-cores",
+        "1",
+        "-camera-back",
+        "none",
+        "-camera-front",
+        "none",
+        "-netdelay",
+        "none",
+        "-netspeed",
+        "full",
+        "-verbose",
+        "-show-kernel"
+      ],
+      "display": {
+        "width": 480,
+        "height": 960,
+        "density": 160
+      },
+      "error": "Emulator exited before boot: 1",
+      "elapsed_seconds": 11.68,
+      "owned_processes_stopped": true,
+      "result_present": true,
+      "run": "run-20261206T012143Z",
+      "result_sha256": "2739ecbe39cf52a1a68a59b3e8c74b8c0f48f90ac53d7069ad38c6ea66f93519",
+      "reused_previous_avd": false,
+      "peak_emulator_rss_kib": 488,
+      "min_host_available_kib": 12123108,
+      "screenshots": []
+    },
+    {
+      "attempt": 2,
+      "archive": "attempt-2-results.zip",
+      "archive_bytes": 75685,
+      "archive_sha256": "89b1148cef30c288822ace2dc8fb9f81a5bd9cf630cb6a72ef6ad98c3d230700",
+      "host": {
+        "machine": "x86_64",
+        "system": "Linux",
+        "cpu_count": 2,
+        "memory": {
+          "MemTotal_KiB": 13286932,
+          "MemAvailable_KiB": 12144672
+        },
+        "disk_free_bytes": 238068924416,
+        "kvm_present": false,
+        "kvm_read_write": false
+      },
+      "sdk_packages": [
+        {
+          "name": "emulator",
+          "version": "32.1.15",
+          "archive_sha256": "284954ab33259e0125757623132e7e36982d968fb6c22495145bb1b37861e6ef",
+          "published_checksum_verified": true
+        },
+        {
+          "name": "platform-tools",
+          "version": "37.0.3",
+          "archive_sha256": "214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1",
+          "published_checksum_verified": true
+        },
+        {
+          "name": "platform",
+          "version": "android-28-r6",
+          "archive_sha256": "8452dbbf9668a428abb243c4f02a943b7aa83af3cca627629a15c4c09f28e7bd",
+          "published_checksum_verified": true
+        },
+        {
+          "name": "system-image",
+          "version": "android-28-default-x86-r4",
+          "archive_sha256": "7c3615c55b64713fe56842a12fe6827d6792cb27a9f95f9fa3aee1ff1be47f16",
+          "published_checksum_verified": true
+        }
+      ],
+      "artifacts": {
+        "apk": {
+          "sha256": "16d66dd46dfa5b9f9a6ca5941fc6eabc09453c5b216688616a5156e8c7df0420",
+          "bytes": 13378016
+        },
+        "test_apk": {
+          "sha256": "5b580a81cb83c4a1589b9838eada9bcb761bcf988de8e0a0f17dafa475951e18",
+          "bytes": 811613
+        }
+      },
+      "booted": true,
+      "apk_installed": false,
+      "instrumentation_passed": false,
+      "manual_ui_captured": false,
+      "live_pairing_tested": false,
+      "passed": false,
+      "memory_mb": 2048,
+      "acceleration": "off",
+      "serial": "emulator-5560",
+      "adb_server_port": 48469,
+      "emulator_command": [
+        "/content/nurb-android-smoke-09081a7e52b6/sdk/emulator/emulator",
+        "-avd",
+        "nurb_colab",
+        "-port",
+        "5560",
+        "-accel",
+        "off",
+        "-no-window",
+        "-no-audio",
+        "-no-boot-anim",
+        "-no-snapshot",
+        "-gpu",
+        "swiftshader_indirect",
+        "-memory",
+        "2048",
+        "-cores",
+        "1",
+        "-camera-back",
+        "none",
+        "-camera-front",
+        "none",
+        "-netdelay",
+        "none",
+        "-netspeed",
+        "full",
+        "-verbose",
+        "-show-kernel"
+      ],
+      "display": {
+        "width": 480,
+        "height": 960,
+        "density": 160
+      },
+      "boot_seconds": 320.04,
+      "device": {
+        "ro.build.version.sdk": "28",
+        "ro.build.fingerprint": "Android/sdk_phone_x86/generic_x86:9/PSR1.180720.012/4923214:userdebug/test-keys",
+        "ro.product.cpu.abi": "x86",
+        "ro.hardware": "ranchu",
+        "ro.kernel.qemu": "1"
+      },
+      "error": "Command failed (124): ['/content/nurb-android-smoke-09081a7e52b6/sdk/platform-tools/adb', '-P', '48469', '-s']: ",
+      "elapsed_seconds": 438.29,
+      "owned_processes_stopped": true,
+      "result_present": true,
+      "run": "run-20261206T012614Z",
+      "result_sha256": "dcada7c0f4470bd8d154099b84ed45638c9e4ce5a8ba4d157cf766e7d1e39a64",
+      "reused_previous_avd": false,
+      "peak_emulator_rss_kib": 2115324,
+      "min_host_available_kib": 7866872,
+      "screenshots": [
+        {
+          "file": "failure-screen.png",
+          "bytes": 14088,
+          "width": 480,
+          "height": 960,
+          "sha256": "10da254bf4d9070ca1a1cf9a4fd38cd4ba48f66175bb0b29e06d62ac078144d8"
+        }
+      ]
+    },
+    {
+      "attempt": 3,
+      "archive": "attempt-3-results.zip",
+      "archive_bytes": 504384,
+      "archive_sha256": "22dfaed63745187dc495be8d82b12fa7455c9659c4d1460bbe0eadd049db475a",
+      "host": {
+        "machine": "x86_64",
+        "system": "Linux",
+        "cpu_count": 2,
+        "memory": {
+          "MemTotal_KiB": 13286932,
+          "MemAvailable_KiB": 12158144
+        },
+        "disk_free_bytes": 237450334208,
+        "kvm_present": false,
+        "kvm_read_write": false
+      },
+      "sdk_packages": [
+        {
+          "name": "emulator",
+          "version": "37.3.10",
+          "archive_sha256": "a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26",
+          "published_checksum_verified": true
+        },
+        {
+          "name": "platform-tools",
+          "version": "37.0.3",
+          "archive_sha256": "214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1",
+          "published_checksum_verified": true
+        },
+        {
+          "name": "platform",
+          "version": "android-28-r6",
+          "archive_sha256": "8452dbbf9668a428abb243c4f02a943b7aa83af3cca627629a15c4c09f28e7bd",
+          "published_checksum_verified": true
+        },
+        {
+          "name": "system-image",
+          "version": "android-28-default-x86-r4",
+          "archive_sha256": "7c3615c55b64713fe56842a12fe6827d6792cb27a9f95f9fa3aee1ff1be47f16",
+          "published_checksum_verified": true
+        }
+      ],
+      "artifacts": {
+        "apk": {
+          "sha256": "16d66dd46dfa5b9f9a6ca5941fc6eabc09453c5b216688616a5156e8c7df0420",
+          "bytes": 13378016
+        },
+        "test_apk": {
+          "sha256": "5b580a81cb83c4a1589b9838eada9bcb761bcf988de8e0a0f17dafa475951e18",
+          "bytes": 811613
+        }
+      },
+      "booted": true,
+      "framework_ready": true,
+      "apk_installed": true,
+      "instrumentation_passed": true,
+      "manual_ui_captured": false,
+      "live_pairing_tested": false,
+      "passed": false,
+      "memory_mb": 2048,
+      "acceleration": "off",
+      "serial": "emulator-5560",
+      "adb_server_port": 45991,
+      "emulator_command": [
+        "/content/nurb-android-smoke-09081a7e52b6/sdk/emulator/emulator",
+        "-avd",
+        "nurb_colab",
+        "-port",
+        "5560",
+        "-accel",
+        "off",
+        "-no-window",
+        "-no-audio",
+        "-no-boot-anim",
+        "-no-snapshot",
+        "-gpu",
+        "swiftshader_indirect",
+        "-memory",
+        "2048",
+        "-cores",
+        "1",
+        "-camera-back",
+        "none",
+        "-camera-front",
+        "none",
+        "-netdelay",
+        "none",
+        "-netspeed",
+        "full",
+        "-verbose",
+        "-show-kernel",
+        "-logcat",
+        "*:W ActivityManager:I Watchdog:V TestRunner:I"
+      ],
+      "display": {
+        "width": 480,
+        "height": 960,
+        "density": 160
+      },
+      "post_boot_timeout": 600,
+      "settle_seconds": 90,
+      "command_timeout": 120,
+      "ui_timeout": 90,
+      "boot_seconds": 276.59,
+      "device": {
+        "ro.build.version.sdk": "28",
+        "ro.build.fingerprint": "Android/sdk_phone_x86/generic_x86:9/PSR1.180720.012/4923214:userdebug/test-keys",
+        "ro.product.cpu.abi": "x86",
+        "ro.hardware": "ranchu",
+        "ro.kernel.qemu": "1"
+      },
+      "framework_pid_changes": [
+        {
+          "elapsed_seconds": 307.86,
+          "previous_pid": null,
+          "pid": "1722"
+        },
+        {
+          "elapsed_seconds": 362.02,
+          "previous_pid": "1722",
+          "pid": "1722 2630"
+        },
+        {
+          "elapsed_seconds": 407.94,
+          "previous_pid": "1722 2630",
+          "pid": "1722"
+        }
+      ],
+      "framework_ready_seconds": 521.12,
+      "framework_stable_pid": "1722",
+      "instrumentation": {
+        "completed": [
+          {
+            "class": "app.nurb.android.CompanionSmokeTest",
+            "current": "1",
+            "id": "AndroidJUnitRunner",
+            "numtests": "4",
+            "stream": ".",
+            "test": "examplesRenderRealGeometryAndSurviveRecreation",
+            "code": 0
+          },
+          {
+            "class": "app.nurb.android.link.SecureComputerStoreTest",
+            "current": "2",
+            "id": "AndroidJUnitRunner",
+            "numtests": "4",
+            "stream": ".",
+            "test": "modifiedCiphertextIsRejected",
+            "code": 0
+          },
+          {
+            "class": "app.nurb.android.link.SecureComputerStoreTest",
+            "current": "3",
+            "id": "AndroidJUnitRunner",
+            "numtests": "4",
+            "stream": ".",
+            "test": "appDisablesAndroidBackup",
+            "code": 0
+          },
+          {
+            "class": "app.nurb.android.link.SecureComputerStoreTest",
+            "current": "4",
+            "id": "AndroidJUnitRunner",
+            "numtests": "4",
+            "stream": ".",
+            "test": "credentialsRoundTripWithANonExportableDeviceKey",
+            "code": 0
+          }
+        ],
+        "passed": 4,
+        "failed": 0,
+        "skipped": 0,
+        "all_four_passed": true,
+        "adb_exit_code": 0
+      },
+      "error": "Visible UI label not found: Explore example parts",
+      "elapsed_seconds": 825.57,
+      "owned_processes_stopped": true,
+      "result_present": true,
+      "run": "run-20261206T014154Z",
+      "result_sha256": "206d7ffa9b89ad6a01cffcff312899b499b85128ec4821e9b5eead26139a37fc",
+      "reused_previous_avd": false,
+      "junit_seconds": 67.247,
+      "peak_emulator_rss_kib": 2517724,
+      "min_host_available_kib": 7349012,
+      "screenshots": [
+        {
+          "file": "failure-screen.png",
+          "bytes": 52664,
+          "width": 480,
+          "height": 960,
+          "sha256": "05a3108d1a89d6dab22320529ce0b6c860e67e023174f1a28b4f301ab1f3c7ff"
+        },
+        {
+          "file": "instrumentation-screenshots/hook-render.png",
+          "bytes": 11898,
+          "width": 480,
+          "height": 310,
+          "sha256": "5953f3bbc076404c454039258925820affed95c88ca2208be021433010db572d",
+          "selected_file": "screenshots/attempt-3/instrumentation-screenshots/hook-render.png"
+        },
+        {
+          "file": "instrumentation-screenshots/part-screen.png",
+          "bytes": 61887,
+          "width": 480,
+          "height": 960,
+          "sha256": "987f4b595af5458109d4585a13e7c87d3032848c2fa297dbc1e84dd03d3aca98",
+          "selected_file": "screenshots/attempt-3/instrumentation-screenshots/part-screen.png"
+        },
+        {
+          "file": "welcome.png",
+          "bytes": 52620,
+          "width": 480,
+          "height": 960,
+          "sha256": "2aa064bd74ca134fb62ead65a6271f5879e08c1f3765ce40b579c12ac47a90b5",
+          "selected_file": "screenshots/attempt-3/welcome.png"
+        }
+      ]
+    },
+    {
+      "attempt": 4,
+      "archive": "attempt-4-preflight-results.zip",
+      "archive_bytes": 6114,
+      "archive_sha256": "f4ebb84546396b4c1c65a241fbe359e9af77f07d7bff62f08d6722fd18854898",
+      "host": {
+        "machine": "x86_64",
+        "system": "Linux",
+        "cpu_count": 2,
+        "memory": {
+          "MemTotal_KiB": 13286932,
+          "MemAvailable_KiB": 12140636
+        },
+        "disk_free_bytes": 236502482944,
+        "kvm_present": false,
+        "kvm_read_write": false
+      },
+      "sdk_packages": [
+        {
+          "name": "emulator",
+          "version": "37.3.10",
+          "archive_sha256": "a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26",
+          "published_checksum_verified": true
+        },
+        {
+          "name": "platform-tools",
+          "version": "37.0.3",
+          "archive_sha256": "214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1",
+          "published_checksum_verified": true
+        },
+        {
+          "name": "platform",
+          "version": "android-28-r6",
+          "archive_sha256": "8452dbbf9668a428abb243c4f02a943b7aa83af3cca627629a15c4c09f28e7bd",
+          "published_checksum_verified": true
+        },
+        {
+          "name": "system-image",
+          "version": "android-28-default-x86-r4",
+          "archive_sha256": "7c3615c55b64713fe56842a12fe6827d6792cb27a9f95f9fa3aee1ff1be47f16",
+          "published_checksum_verified": true
+        }
+      ],
+      "emulator_started": false,
+      "passed": false,
+      "stage": "reuse-preflight",
+      "result_present": false
+    },
+    {
+      "attempt": 5,
+      "archive": "attempt-5-results.zip",
+      "archive_bytes": 810861,
+      "archive_sha256": "e27b1f17f8110d629c81cda72ed97159286d433a66d5b388112928d1a71c51b5",
+      "host": {
+        "machine": "x86_64",
+        "system": "Linux",
+        "cpu_count": 2,
+        "memory": {
+          "MemTotal_KiB": 13286932,
+          "MemAvailable_KiB": 12132540
+        },
+        "disk_free_bytes": 236502974464,
+        "kvm_present": false,
+        "kvm_read_write": false
+      },
+      "sdk_packages": [
+        {
+          "name": "emulator",
+          "version": "37.3.10",
+          "archive_sha256": "a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26",
+          "published_checksum_verified": true
+        },
+        {
+          "name": "platform-tools",
+          "version": "37.0.3",
+          "archive_sha256": "214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1",
+          "published_checksum_verified": true
+        },
+        {
+          "name": "platform",
+          "version": "android-28-r6",
+          "archive_sha256": "8452dbbf9668a428abb243c4f02a943b7aa83af3cca627629a15c4c09f28e7bd",
+          "published_checksum_verified": true
+        },
+        {
+          "name": "system-image",
+          "version": "android-28-default-x86-r4",
+          "archive_sha256": "7c3615c55b64713fe56842a12fe6827d6792cb27a9f95f9fa3aee1ff1be47f16",
+          "published_checksum_verified": true
+        }
+      ],
+      "artifacts": {
+        "apk": {
+          "sha256": "16d66dd46dfa5b9f9a6ca5941fc6eabc09453c5b216688616a5156e8c7df0420",
+          "bytes": 13378016
+        },
+        "test_apk": {
+          "sha256": "5b580a81cb83c4a1589b9838eada9bcb761bcf988de8e0a0f17dafa475951e18",
+          "bytes": 811613
+        }
+      },
+      "booted": true,
+      "framework_ready": true,
+      "apk_installed": true,
+      "instrumentation_passed": true,
+      "manual_ui_captured": false,
+      "live_pairing_tested": false,
+      "passed": false,
+      "reused_run": "/content/nurb-android-smoke-09081a7e52b6/run-20261206T014154Z",
+      "previous_instrumentation_passed": true,
+      "memory_mb": 2048,
+      "acceleration": "off",
+      "serial": "emulator-5560",
+      "adb_server_port": 35933,
+      "emulator_command": [
+        "/content/nurb-android-smoke-09081a7e52b6/sdk/emulator/emulator",
+        "-avd",
+        "nurb_colab",
+        "-port",
+        "5560",
+        "-accel",
+        "off",
+        "-no-window",
+        "-no-audio",
+        "-no-boot-anim",
+        "-no-snapshot",
+        "-gpu",
+        "swiftshader_indirect",
+        "-memory",
+        "2048",
+        "-cores",
+        "1",
+        "-camera-back",
+        "none",
+        "-camera-front",
+        "none",
+        "-netdelay",
+        "none",
+        "-netspeed",
+        "full",
+        "-verbose",
+        "-show-kernel",
+        "-logcat",
+        "*:W ActivityManager:I Watchdog:V TestRunner:I"
+      ],
+      "display": {
+        "width": 480,
+        "height": 960,
+        "density": 160
+      },
+      "post_boot_timeout": 600,
+      "settle_seconds": 90,
+      "command_timeout": 120,
+      "ui_timeout": 90,
+      "boot_seconds": 186.98,
+      "device": {
+        "ro.build.version.sdk": "28",
+        "ro.build.fingerprint": "Android/sdk_phone_x86/generic_x86:9/PSR1.180720.012/4923214:userdebug/test-keys",
+        "ro.product.cpu.abi": "x86",
+        "ro.hardware": "ranchu",
+        "ro.kernel.qemu": "1"
+      },
+      "framework_pid_changes": [
+        {
+          "elapsed_seconds": 212.21,
+          "previous_pid": null,
+          "pid": "1683"
+        }
+      ],
+      "systemui_recovery": {
+        "elapsed_seconds": 227.3,
+        "phase": "before-instrumentation",
+        "dialog": {
+          "window": "Window{993ee1d u0 Application Not Responding: com.android.systemui}",
+          "title": "Application Not Responding: com.android.systemui",
+          "focused": true,
+          "owner_uid": 1000,
+          "owner_package": "android"
+        },
+        "action_sent": true,
+        "before": "systemui-anr-before",
+        "after": "systemui-anr-after",
+        "button": {
+          "text": "Wait",
+          "resource_id": "android:id/aerr_wait",
+          "bounds": "[64,518][415,566]",
+          "x": 239,
+          "y": 542
+        },
+        "outcome": "dialog-cleared-require-new-stability-interval"
+      },
+      "systemui_wait_used": true,
+      "framework_ready_seconds": 466.43,
+      "framework_stable_pid": "1683",
+      "instrumentation": {
+        "completed": [
+          {
+            "class": "app.nurb.android.CompanionSmokeTest",
+            "current": "1",
+            "id": "AndroidJUnitRunner",
+            "numtests": "4",
+            "stream": ".",
+            "test": "examplesRenderRealGeometryAndSurviveRecreation",
+            "code": 0
+          },
+          {
+            "class": "app.nurb.android.link.SecureComputerStoreTest",
+            "current": "2",
+            "id": "AndroidJUnitRunner",
+            "numtests": "4",
+            "stream": ".",
+            "test": "modifiedCiphertextIsRejected",
+            "code": 0
+          },
+          {
+            "class": "app.nurb.android.link.SecureComputerStoreTest",
+            "current": "3",
+            "id": "AndroidJUnitRunner",
+            "numtests": "4",
+            "stream": ".",
+            "test": "appDisablesAndroidBackup",
+            "code": 0
+          },
+          {
+            "class": "app.nurb.android.link.SecureComputerStoreTest",
+            "current": "4",
+            "id": "AndroidJUnitRunner",
+            "numtests": "4",
+            "stream": ".",
+            "test": "credentialsRoundTripWithANonExportableDeviceKey",
+            "code": 0
+          }
+        ],
+        "passed": 4,
+        "failed": 0,
+        "skipped": 0,
+        "all_four_passed": true,
+        "adb_exit_code": 0
+      },
+      "error": "Visible UI label not found: Explore example parts",
+      "elapsed_seconds": 740.96,
+      "owned_processes_stopped": true,
+      "result_present": true,
+      "run": "run-20261206T020720Z",
+      "result_sha256": "5f01e3d64b2c87e50f4832da71f7fa04d60be8b0e8a2f29914decb16c22f5bd3",
+      "reused_previous_avd": true,
+      "junit_seconds": 60.016,
+      "peak_emulator_rss_kib": 1988432,
+      "min_host_available_kib": 8052964,
+      "screenshots": [
+        {
+          "file": "failure-screen.png",
+          "bytes": 53723,
+          "width": 480,
+          "height": 960,
+          "sha256": "aeaf6fdc03396466f91236fd995baf936eab0ee472907766c912ededc9e9074f"
+        },
+        {
+          "file": "instrumentation-screenshots/hook-render.png",
+          "bytes": 11898,
+          "width": 480,
+          "height": 310,
+          "sha256": "5953f3bbc076404c454039258925820affed95c88ca2208be021433010db572d",
+          "selected_file": "screenshots/attempt-5/instrumentation-screenshots/hook-render.png"
+        },
+        {
+          "file": "instrumentation-screenshots/part-screen.png",
+          "bytes": 61863,
+          "width": 480,
+          "height": 960,
+          "sha256": "cc370032d45a0576e78b410d9da9fd85e01556312a6c9e22bd2dc84d4495fb7b",
+          "selected_file": "screenshots/attempt-5/instrumentation-screenshots/part-screen.png"
+        },
+        {
+          "file": "systemui-anr-after.png",
+          "bytes": 209753,
+          "width": 480,
+          "height": 960,
+          "sha256": "4d624ea6d9d82555917f9ef589246223ba88218eeb8a22cac04c3870c729781c"
+        },
+        {
+          "file": "systemui-anr-before.png",
+          "bytes": 122964,
+          "width": 480,
+          "height": 960,
+          "sha256": "ac650413e0fe333d45f19b7eee5918aacac191419cc9f06604ca6efc1466c530"
+        },
+        {
+          "file": "welcome.png",
+          "bytes": 53781,
+          "width": 480,
+          "height": 960,
+          "sha256": "18176ade1528b35bf197aa70aa165820bf5d55671c55181f2e12a11b24a1154b",
+          "selected_file": "screenshots/attempt-5/welcome.png"
+        }
+      ]
+    },
+    {
+      "attempt": 6,
+      "archive": "attempt-6-ui-results.zip",
+      "archive_bytes": 2089650,
+      "archive_sha256": "e1fc5663225192e25f91b8d3535c9e7f63ec26dbf26a2690c2c06adbe9d3cfbc",
+      "host": {
+        "machine": "x86_64",
+        "system": "Linux",
+        "cpu_count": 2,
+        "memory": {
+          "MemTotal_KiB": 13286932,
+          "MemAvailable_KiB": 12155540
+        },
+        "disk_free_bytes": 236473499648,
+        "kvm_present": false,
+        "kvm_read_write": false
+      },
+      "sdk_packages": [
+        {
+          "name": "emulator",
+          "version": "37.3.10",
+          "archive_sha256": "a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26",
+          "published_checksum_verified": true
+        },
+        {
+          "name": "platform-tools",
+          "version": "37.0.3",
+          "archive_sha256": "214548146cadb2ca3508143d8a1d4be4c59de5bb837253e3ede89ed74cf450d1",
+          "published_checksum_verified": true
+        },
+        {
+          "name": "platform",
+          "version": "android-28-r6",
+          "archive_sha256": "8452dbbf9668a428abb243c4f02a943b7aa83af3cca627629a15c4c09f28e7bd",
+          "published_checksum_verified": true
+        },
+        {
+          "name": "system-image",
+          "version": "android-28-default-x86-r4",
+          "archive_sha256": "7c3615c55b64713fe56842a12fe6827d6792cb27a9f95f9fa3aee1ff1be47f16",
+          "published_checksum_verified": true
+        }
+      ],
+      "artifacts": {
+        "apk": {
+          "sha256": "16d66dd46dfa5b9f9a6ca5941fc6eabc09453c5b216688616a5156e8c7df0420",
+          "bytes": 13378016
+        },
+        "test_apk": {
+          "sha256": "5b580a81cb83c4a1589b9838eada9bcb761bcf988de8e0a0f17dafa475951e18",
+          "bytes": 811613
+        }
+      },
+      "booted": true,
+      "framework_ready": true,
+      "apk_installed": true,
+      "instrumentation_executed": false,
+      "instrumentation_passed": false,
+      "manual_ui_captured": true,
+      "ui_only": true,
+      "manual_control": true,
+      "live_pairing_tested": false,
+      "passed": true,
+      "reused_run": "/content/nurb-android-smoke-09081a7e52b6/run-20261206T014154Z",
+      "previous_instrumentation_passed": true,
+      "instrumentation_status": "not-executed-prior-pass-referenced",
+      "instrumentation_reference": {
+        "run": "/content/nurb-android-smoke-09081a7e52b6/run-20261206T014154Z",
+        "result_sha256": "206d7ffa9b89ad6a01cffcff312899b499b85128ec4821e9b5eead26139a37fc",
+        "instrumentation_sha256": "cda53f7c68935cdad2fef48ec140bb572dae19751d70c195e14955c884e4c294",
+        "passed": true,
+        "passed_count": 4,
+        "executed_in_this_run": false
+      },
+      "memory_mb": 2048,
+      "acceleration": "off",
+      "serial": "emulator-5560",
+      "adb_server_port": 57101,
+      "emulator_command": [
+        "/content/nurb-android-smoke-09081a7e52b6/sdk/emulator/emulator",
+        "-avd",
+        "nurb_colab",
+        "-port",
+        "5560",
+        "-accel",
+        "off",
+        "-no-window",
+        "-no-audio",
+        "-no-boot-anim",
+        "-no-snapshot",
+        "-gpu",
+        "swiftshader_indirect",
+        "-memory",
+        "2048",
+        "-cores",
+        "1",
+        "-camera-back",
+        "none",
+        "-camera-front",
+        "none",
+        "-netdelay",
+        "none",
+        "-netspeed",
+        "full",
+        "-verbose",
+        "-show-kernel",
+        "-logcat",
+        "*:W ActivityManager:I Watchdog:V TestRunner:I"
+      ],
+      "display": {
+        "width": 480,
+        "height": 960,
+        "density": 160
+      },
+      "post_boot_timeout": 600,
+      "settle_seconds": 90,
+      "command_timeout": 120,
+      "ui_timeout": 90,
+      "boot_seconds": 172.85,
+      "device": {
+        "ro.build.version.sdk": "28",
+        "ro.build.fingerprint": "Android/sdk_phone_x86/generic_x86:9/PSR1.180720.012/4923214:userdebug/test-keys",
+        "ro.product.cpu.abi": "x86",
+        "ro.hardware": "ranchu",
+        "ro.kernel.qemu": "1"
+      },
+      "framework_pid_changes": [
+        {
+          "elapsed_seconds": 207.37,
+          "previous_pid": null,
+          "pid": "1680"
+        }
+      ],
+      "systemui_recovery": {
+        "elapsed_seconds": 220.28,
+        "phase": "before-ui-control",
+        "dialog": {
+          "window": "Window{d1724ee u0 Application Not Responding: com.android.systemui}",
+          "title": "Application Not Responding: com.android.systemui",
+          "focused": true,
+          "owner_uid": 1000,
+          "owner_package": "android"
+        },
+        "action_sent": true,
+        "before": "systemui-anr-before",
+        "after": "systemui-anr-after",
+        "button": {
+          "text": "Wait",
+          "resource_id": "android:id/aerr_wait",
+          "bounds": "[64,518][415,566]",
+          "x": 239,
+          "y": 542
+        },
+        "after_hierarchy_error": "UIAutomator did not confirm a fresh dump; see systemui-anr-after-uiautomator.txt",
+        "outcome": "dialog-cleared-require-new-stability-interval"
+      },
+      "systemui_wait_used": true,
+      "framework_ready_seconds": 448.22,
+      "framework_stable_pid": "1680",
+      "manual_control_directory": "/content/nurb-android-smoke-09081a7e52b6/run-20261206T023338Z/control",
+      "manual_control_timeout_seconds": 600,
+      "manual_ui_validation": "operator-observed",
+      "manual_action_receipts": [
+        "manual-0001.json",
+        "manual-0002.json",
+        "manual-0003.json",
+        "manual-0004.json",
+        "manual-0005.json",
+        "manual-0006.json",
+        "manual-0007.json",
+        "manual-0008.json",
+        "manual-0009.json",
+        "manual-0010.json"
+      ],
+      "passed_scope": "UI-only operator-observed capture",
+      "manual_observations": {
+        "welcome": "manual-ready.png",
+        "example-parts": "manual-0001-after-example-parts.png",
+        "desk-headphone-hook": "manual-0002-after-desk-headphone-hook.png",
+        "dog-name-tag": "manual-0007-after-dog-name-tag-loaded.png",
+        "desk-tray": "manual-0009-after-desk-tray.png"
+      },
+      "elapsed_seconds": 1017.58,
+      "owned_processes_stopped": true,
+      "result_present": true,
+      "run": "run-20261206T023338Z",
+      "result_sha256": "205c08ccdc23ab9aa3e2ece720a863f436ad1fa22045be1838dd8ea4f58612de",
+      "reused_previous_avd": true,
+      "peak_emulator_rss_kib": 1958692,
+      "min_host_available_kib": 8148404,
+      "screenshots": [
+        {
+          "file": "manual-0001-after-example-parts.png",
+          "bytes": 62132,
+          "width": 480,
+          "height": 960,
+          "sha256": "8a32a5bacfaa61432cfc1755b9df8961aa2556cd4f9accc0e83232dbebd729f1",
+          "selected_file": "screenshots/attempt-6/manual-0001-after-example-parts.png"
+        },
+        {
+          "file": "manual-0001-before.png",
+          "bytes": 53588,
+          "width": 480,
+          "height": 960,
+          "sha256": "46c980e019b3f97252a396c316a55a47c5accca24183cad7c16f74e8ec0d992e"
+        },
+        {
+          "file": "manual-0002-after-desk-headphone-hook.png",
+          "bytes": 82320,
+          "width": 480,
+          "height": 960,
+          "sha256": "1ec37e642c3967600fb501ebcc2d311b21334032af79012b584111a36c8dc2f3",
+          "selected_file": "screenshots/attempt-6/manual-0002-after-desk-headphone-hook.png"
+        },
+        {
+          "file": "manual-0002-before.png",
+          "bytes": 62132,
+          "width": 480,
+          "height": 960,
+          "sha256": "8a32a5bacfaa61432cfc1755b9df8961aa2556cd4f9accc0e83232dbebd729f1"
+        },
+        {
+          "file": "manual-0003-after-hook-rotated.png",
+          "bytes": 84813,
+          "width": 480,
+          "height": 960,
+          "sha256": "0bb9eafb808a70d1a87c2aad9630937706f21b58af52e103f03aa62e27156b85"
+        },
+        {
+          "file": "manual-0003-before.png",
+          "bytes": 82320,
+          "width": 480,
+          "height": 960,
+          "sha256": "1ec37e642c3967600fb501ebcc2d311b21334032af79012b584111a36c8dc2f3"
+        },
+        {
+          "file": "manual-0004-after-hook-reset.png",
+          "bytes": 82336,
+          "width": 480,
+          "height": 960,
+          "sha256": "5d7a0df31927c185eaa00fee8dffb7bbf3c4c6c1702317e0de73979a03685cbe"
+        },
+        {
+          "file": "manual-0004-before.png",
+          "bytes": 84813,
+          "width": 480,
+          "height": 960,
+          "sha256": "0bb9eafb808a70d1a87c2aad9630937706f21b58af52e103f03aa62e27156b85"
+        },
+        {
+          "file": "manual-0005-after-library-after-hook.png",
+          "bytes": 62263,
+          "width": 480,
+          "height": 960,
+          "sha256": "13e96d1ab2b526cbb6956121a82decd7efc21aa32ab702f6863a46a8646bd943"
+        },
+        {
+          "file": "manual-0005-before.png",
+          "bytes": 82259,
+          "width": 480,
+          "height": 960,
+          "sha256": "2b212bfa8275df435a04e3271775b6fdabed4a5877c8ff93ca4a6984b727ffd1"
+        },
+        {
+          "file": "manual-0006-after-dog-name-tag.png",
+          "bytes": 69295,
+          "width": 480,
+          "height": 960,
+          "sha256": "2839a4682f90f4814fccbee26ef326588a8c7d6b452c7ab99ae86783648b49c2"
+        },
+        {
+          "file": "manual-0006-before.png",
+          "bytes": 62263,
+          "width": 480,
+          "height": 960,
+          "sha256": "13e96d1ab2b526cbb6956121a82decd7efc21aa32ab702f6863a46a8646bd943"
+        },
+        {
+          "file": "manual-0007-after-dog-name-tag-loaded.png",
+          "bytes": 81413,
+          "width": 480,
+          "height": 960,
+          "sha256": "08bd5986146c09d36580a0e858e7447f742d7a72375f08b06c71eac5661cf0a7",
+          "selected_file": "screenshots/attempt-6/manual-0007-after-dog-name-tag-loaded.png"
+        },
+        {
+          "file": "manual-0007-before.png",
+          "bytes": 81413,
+          "width": 480,
+          "height": 960,
+          "sha256": "08bd5986146c09d36580a0e858e7447f742d7a72375f08b06c71eac5661cf0a7"
+        },
+        {
+          "file": "manual-0008-after-library-after-dog-tag.png",
+          "bytes": 62337,
+          "width": 480,
+          "height": 960,
+          "sha256": "dc4a88e7d2d8e24df71cf11df1f6108088ef30356f032326fbadcabcf6ec02fa"
+        },
+        {
+          "file": "manual-0008-before.png",
+          "bytes": 81357,
+          "width": 480,
+          "height": 960,
+          "sha256": "2a013c5270d95701460b58b36bf4c0981754f8656056ea44999d8f0161bc81ab"
+        },
+        {
+          "file": "manual-0009-after-desk-tray.png",
+          "bytes": 78959,
+          "width": 480,
+          "height": 960,
+          "sha256": "6eedd7b4a5079486878239ac9f4bbabc9009d1fb7344c81f03cf242dd465c447",
+          "selected_file": "screenshots/attempt-6/manual-0009-after-desk-tray.png"
+        },
+        {
+          "file": "manual-0009-before.png",
+          "bytes": 62348,
+          "width": 480,
+          "height": 960,
+          "sha256": "01c4889ee9bf7b3d3540d9d708874cd61a85786ece8a47754fdd2a1f8c92bf41"
+        },
+        {
+          "file": "manual-0010-after.png",
+          "bytes": 78861,
+          "width": 480,
+          "height": 960,
+          "sha256": "c3ac3968edd074a54a5e8ef6d1ab3eaffeaaa47b29b95744b9488546915a92ba"
+        },
+        {
+          "file": "manual-0010-before.png",
+          "bytes": 78861,
+          "width": 480,
+          "height": 960,
+          "sha256": "c3ac3968edd074a54a5e8ef6d1ab3eaffeaaa47b29b95744b9488546915a92ba"
+        },
+        {
+          "file": "manual-ready.png",
+          "bytes": 53748,
+          "width": 480,
+          "height": 960,
+          "sha256": "f4261dd5713bfc6f3d5549355b8a2beb8ed91e4c9989d31b240a77e80b2d5ed8",
+          "selected_file": "screenshots/attempt-6/manual-ready.png"
+        },
+        {
+          "file": "systemui-anr-after.png",
+          "bytes": 209782,
+          "width": 480,
+          "height": 960,
+          "sha256": "fa252ee38b2c2df9e6b33bae5dfc5fbfb73030d18ac296d9a49cc6a499a1dc28"
+        },
+        {
+          "file": "systemui-anr-before.png",
+          "bytes": 122964,
+          "width": 480,
+          "height": 960,
+          "sha256": "ac650413e0fe333d45f19b7eee5918aacac191419cc9f06604ca6efc1466c530"
+        }
+      ]
+    }
+  ],
+  "scope": {
+    "physical_phone_tested": false,
+    "live_desktop_pairing_tested": false,
+    "production_relay_tested": false,
+    "desktop_driven_cad_tested": false,
+    "native_windows_runtime_tested": false
+  }
+}
