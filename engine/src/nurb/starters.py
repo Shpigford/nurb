@@ -17,6 +17,7 @@ STARTERS = {
     "slide_lid_box": "Slide-lid box",
     "bolt_and_nut": "Bolt and nut",
     "phone_stand": "Phone stand",
+    "cable_chain": "Cable chain",
 }
 
 
