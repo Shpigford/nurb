@@ -9,7 +9,7 @@ import type { ReactNode, SVGProps } from "react"
 // 11810 download · 11809 expand · 12597 eye · 61037 link · 2020 chevron-up
 // 1903 minus · 11742 arrow-up · 61842 media-stop (glyph) · 62372 loader
 // 11984 chat-bubble · 12594 dots · 1897 trash · 12065 ruler · 12602 gear
-// 12383 user · 60577 rect-logout · 1942 box · 12591 copy · 1976 folder · 2012 tag · 1955 pointer · 11854 upload-3 (share) · 1975 file.
+// 12383 user · 60577 rect-logout · 1942 box · 12591 copy · 1976 folder · 2012 tag · 1955 pointer · 11854 upload-3 (share) · 1975 file · 1925 microphone.
 
 export type IconName =
   | "chevron-left"
@@ -46,8 +46,16 @@ export type IconName =
   | "share"
   | "file"
   | "pegboard"
+  | "microphone"
 
 const PATHS: Record<IconName, ReactNode> = {
+  microphone: (
+    <>
+      <path d="m10.75,5c0,2.619-2.131,4.75-4.75,4.75S1.25,7.619,1.25,5" />
+      <rect x="3.75" y=".75" width="4.5" height="6.5" rx="2.25" ry="2.25" />
+      <line x1="6" y1="9.75" x2="6" y2="11.25" />
+    </>
+  ),
   // Drawn here, not from the Nucleo set: a board with four holes.
   pegboard: (
     <>

@@ -3,6 +3,7 @@ mod agents;
 mod background;
 mod claude;
 mod crash;
+mod dictation;
 #[cfg(windows)]
 mod credentials;
 #[cfg(target_os = "linux")]
@@ -423,20 +424,24 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
 #[tauri::command]
 fn show_snap_layouts() {
     #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-            SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_LWIN,
-        };
-        let key = |vk: u16, flags: u32| INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 },
-            },
-        };
-        let z = b'Z' as u16;
-        let mut inputs = [key(VK_LWIN, 0), key(z, 0), key(z, KEYEVENTF_KEYUP), key(VK_LWIN, KEYEVENTF_KEYUP)];
-        SendInput(inputs.len() as u32, inputs.as_mut_ptr(), std::mem::size_of::<INPUT>() as i32);
-    }
+    press_with_windows_key(b'Z');
+}
+
+/// Win plus a letter, as though typed: Win+Z for snap layouts, Win+H for dictation.
+#[cfg(windows)]
+fn press_with_windows_key(letter: u8) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_LWIN,
+    };
+    let key = |vk: u16, flags: u32| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 },
+        },
+    };
+    let letter = letter as u16;
+    let mut inputs = [key(VK_LWIN, 0), key(letter, 0), key(letter, KEYEVENTF_KEYUP), key(VK_LWIN, KEYEVENTF_KEYUP)];
+    unsafe { SendInput(inputs.len() as u32, inputs.as_mut_ptr(), std::mem::size_of::<INPUT>() as i32) };
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -538,6 +543,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             show_snap_layouts,
+            dictation::dictation_kind,
+            dictation::dictation_start,
+            dictation::dictation_stop,
+            dictation::system_dictation,
             platform_info,
             serve_info,
             serve_log,
