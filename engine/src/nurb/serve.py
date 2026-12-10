@@ -435,7 +435,7 @@ def _start_part(conn, project, content, asked):
 def _message(conn, row, number=None):
     """A stored message in the shape @nurb/ui renders. `number` is the one the chat shows
     beside it, from db.message_numbers."""
-    payload = json.loads(row["payload"] or "{}")
+    payload = json.loads(row["payload"] or "{}") or {}
     return {
         "id": row["id"],
         "number": number,

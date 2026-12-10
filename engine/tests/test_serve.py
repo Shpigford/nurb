@@ -453,6 +453,24 @@ def test_published_url_ignores_a_dead_predecessor(monkeypatch):
     assert serve._published_url() == fresh["url"]
 
 
+def test_a_message_stored_with_a_null_payload_still_loads(home):
+    """A row whose payload is JSON null (NURB-DESKTOP-J) reads as a plain turn instead
+    of failing the whole project."""
+    from nurb import db, serve
+
+    conn = db.connect()
+    project_id = db.create_project(conn, "nulls")
+    db.add_message(conn, project_id, "user", None, None)
+    row = conn.execute("SELECT * FROM messages WHERE project_id = ?", (project_id,)).fetchone()
+    assert row["payload"] == "null"
+    shaped = serve._message(conn, row)
+    numbers = db.message_numbers(conn, project_id)
+    conn.close()
+
+    assert shaped["agent"] is None and shaped["files"] == [] and shaped["payload"] is None
+    assert numbers == {}
+
+
 def test_messages_map_to_the_four_card_shapes(home):
     """The transcript's payloads, shaped without a serve in the picture."""
     from nurb import db, serve
