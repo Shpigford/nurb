@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button, ConfirmDialog, cue, Icon, relativeTime } from "@nurb/ui";
 import { offerCode, onEngine, readEngine, readLoginItem, removePhone, setLoginItem, squaresPath, stopEngine, timeLeft, pairEngine, withdrawCode, type EngineState, type Phone, type PhonesState } from "./phones";
@@ -62,16 +61,16 @@ function UsingAnother({ engine }: { engine: EngineState }) {
   );
 }
 
-/** The link another computer showed, pasted here to use that computer's nurb. */
+/** The code another computer shows, typed here to use that computer's nurb. */
 function UseAnother() {
-  const [link, setLink] = useState("");
+  const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const connect = () => {
     setError(null);
     setBusy(true);
     // On success the app opens again, so only a failure comes back here.
-    pairEngine(link.trim()).catch((e) => {
+    pairEngine(code.trim()).catch((e) => {
       setBusy(false);
       setError(String(e));
     });
@@ -81,25 +80,27 @@ function UseAnother() {
       className="flex flex-col gap-3 border-t border-line-soft pt-4.5"
       onSubmit={(event) => {
         event.preventDefault();
-        if (link.trim() && !busy) connect();
+        if (code.trim() && !busy) connect();
       }}
     >
       <div className="flex flex-col gap-1 text-[13.5px] leading-[18px] text-pretty">
         <span className="font-semibold text-ink">Use another computer's nurb</span>
         <span className="text-muted">
-          Paste the link from Settings, Devices on that computer. This computer then makes and opens parts there, and its own library waits until you stop.
+          Type the code shown in Settings, Devices on that computer. This computer then makes and opens parts there, and its own library waits until you stop.
         </span>
       </div>
       <div className="flex items-center gap-2.5">
         <input
-          value={link}
-          onChange={(event) => setLink(event.target.value)}
-          placeholder="https://nurb.app/pair#1…"
-          aria-label="Link from the other computer"
+          value={code}
+          onChange={(event) => setCode(event.target.value)}
+          placeholder="Six letters and numbers"
+          aria-label="Code from the other computer"
           spellCheck={false}
+          autoCapitalize="characters"
+          autoComplete="off"
           className="h-7 min-w-0 flex-1 rounded-[3px] border border-line bg-transparent px-2.5 font-mono text-[11px] text-ink placeholder:text-faint focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
         />
-        <Button type="submit" variant="accent" disabled={!link.trim() || busy}>
+        <Button type="submit" variant="accent" disabled={!code.trim() || busy}>
           {busy ? "Connecting" : "Connect"}
         </Button>
       </div>
@@ -152,7 +153,6 @@ export default function PhonesSetting({ state }: { state: PhonesState }) {
 function OwnDevices({ state }: { state: PhonesState }) {
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Phone | null>(null);
-  const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(Date.now);
   const [atLogin, setAtLogin] = useState<boolean | null>(null);
   const { code, phones, joined } = state;
@@ -175,7 +175,7 @@ function OwnDevices({ state }: { state: PhonesState }) {
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [code?.link]);
+  }, [code?.code]);
 
   // A code nobody is looking at should not stay good.
   useEffect(() => () => void withdrawCode().catch(() => {}), []);
@@ -188,13 +188,6 @@ function OwnDevices({ state }: { state: PhonesState }) {
     setError(null);
     work().catch((e) => setError(String(e)));
   };
-
-  const copy = (link: string) =>
-    run(async () => {
-      await writeText(link);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    });
 
   const problem = error ?? trouble(state);
 
@@ -269,14 +262,16 @@ function OwnDevices({ state }: { state: PhonesState }) {
             <div className="flex flex-col gap-1 text-[13.5px] leading-[18px] text-pretty">
               <span className="font-semibold text-ink">Scan this with your phone</span>
               <span className="text-muted">
-                Open nurb on your phone, choose Connect my computer, and point the camera here. For another computer, copy the link and paste it into nurb there, under Settings, Devices.
+                Open nurb on your phone, choose Connect my computer, and point the camera here. On another computer, or a phone that can't scan, type this code instead.
               </span>
             </div>
+            {code.ready ? (
+              <span className="font-mono text-[26px] leading-8 font-medium tracking-[0.18em] text-ink select-all" aria-label={`Code ${code.code.split("").join(" ")}`}>
+                {code.code.slice(0, 3)} {code.code.slice(3)}
+              </span>
+            ) : null}
             <GetTheApp />
             <div className="flex items-center gap-2.5">
-              <Button aria-live="polite" disabled={!code.ready} onClick={() => copy(code.link)}>
-                {copied ? "Copied" : "Copy link"}
-              </Button>
               <Button onClick={() => run(withdrawCode)}>Cancel</Button>
             </div>
             <span className="mono-caption text-muted">Works once · {timeLeft(code.expiresAt, now)} left</span>

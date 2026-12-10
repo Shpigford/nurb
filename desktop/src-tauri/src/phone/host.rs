@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch, Notify};
 
-use super::book::{b64, hex, random, unb64, Book, Identity, Phone, Vault};
+use super::book::{b64, code_find, code_secret, hex, new_code, unb64, Book, Identity, Phone, Vault};
 use super::channel::{Channel, Greeting, Heard, Key, Say, CHUNK};
 use super::chat::{self, Watching, Who};
 use super::ops::{self, reply, trouble, Id, Op, Sent, Size, Trouble};
@@ -120,6 +120,9 @@ pub fn now() -> u64 {
 
 /// A code on screen, waiting for one phone.
 struct Offer {
+    code: String,
+    /// This computer's public key, for a device that finds it by the code.
+    key: String,
     secret: Key,
     join: String,
     expires: u64,
@@ -165,6 +168,9 @@ pub struct Shown {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Code {
+    /// Six letters to type on a device that cannot scan the squares.
+    pub code: String,
+    /// What the squares say. Never shown, but the end-to-end checks scan it this way.
     pub link: String,
     /// The QR code, a row of 0s and 1s for each line of squares.
     pub rows: Vec<String>,
@@ -400,6 +406,7 @@ impl Phones {
                 })
                 .collect(),
             code: inner.offer.as_ref().map(|offer| Code {
+                code: offer.code.clone(),
                 link: offer.link.clone(),
                 rows: squares(&offer.link),
                 expires_at: offer.expires,
@@ -453,7 +460,8 @@ impl Phones {
     /// Puts a new code up. The one before it stops working.
     pub fn offer(&self, at: u64) -> Result<(), String> {
         let identity = self.identity()?;
-        let secret = random()?;
+        let code = new_code()?;
+        let secret = code_secret(&code);
         {
             let mut inner = self.inner();
             if inner.book.phones.len() >= PHONES {
@@ -461,6 +469,8 @@ impl Phones {
             }
             inner.joined = None;
             inner.offer = Some(Offer {
+                key: b64(&identity.public),
+                code,
                 secret,
                 join: hex(&Sha256::digest(b64(&label("nurb-join-1", &secret)))),
                 expires: at + CODE_MS,
@@ -522,7 +532,8 @@ impl Phones {
             inner.book.phones.iter().map(|phone| json!({ "join": phone.join, "ttl": null })).collect();
         let offer = inner.offer.as_ref().filter(|offer| offer.expires > at);
         if let Some(offer) = offer {
-            allow.push(json!({ "join": offer.join, "ttl": (offer.expires - at).div_ceil(1000) }));
+            let ttl = (offer.expires - at).div_ceil(1000);
+            allow.push(json!({ "join": offer.join, "ttl": ttl, "find": code_find(&offer.code), "key": offer.key }));
         }
         (json!({ "t": "phones", "allow": allow }).to_string(), offer.map(|offer| offer.join.clone()))
     }

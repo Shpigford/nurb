@@ -2,7 +2,7 @@ import AVFoundation
 import SwiftUI
 import VisionKit
 
-/// Points the camera at the computer's screen, or takes the link by hand.
+/// Points the camera at the computer's screen, or takes the six letters under the squares.
 struct ScanScreen: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
@@ -36,13 +36,13 @@ struct ScanScreen: View {
                     .font(Theme.title(28))
                     .tracking(-0.5)
                     .padding(.bottom, 8)
-                Text("In nurb, open Settings, then Phones, and choose Connect a phone.")
+                Text("In nurb, open Settings, then Devices, and choose Connect a phone or computer.")
                     .lineSpacing(4)
                     .foregroundStyle(.white.opacity(0.85))
                 Spacer(minLength: 24)
                 middle.frame(maxWidth: .infinity)
                 Spacer(minLength: 24)
-                PasteLink { read($0) }.disabled(working)
+                TypeCode { typed($0) }.disabled(working)
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 8)
@@ -69,12 +69,12 @@ struct ScanScreen: View {
             case .on: Corners().stroke(.white, style: .init(lineWidth: 4, lineCap: .round)).frame(width: 248, height: 248)
             case .denied:
                 VStack(spacing: 16) {
-                    note("nurb can't use the camera. Allow it in Settings, or copy the link on your computer instead.")
+                    note("nurb can't use the camera. Allow it in Settings, or type the code under the squares instead.")
                     Link("Open Settings", destination: URL(string: UIApplication.openSettingsURLString)!)
                         .font(Theme.text().weight(.semibold))
                         .frame(minHeight: 44)
                 }
-            case .missing: note("There is no camera here. Copy the link on your computer instead.")
+            case .missing: note("There is no camera here. Type the code under the squares instead.")
             }
         }
     }
@@ -94,6 +94,21 @@ struct ScanScreen: View {
             return
         }
         camera = await AVCaptureDevice.requestAccess(for: .video) ? .on : .denied
+    }
+
+    private func typed(_ text: String) {
+        guard !working else { return }
+        working = true
+        problem = nil
+        Task {
+            do {
+                try await state.pair(typed: text)
+                dismiss()
+            } catch {
+                problem = error.localizedDescription
+            }
+            working = false
+        }
     }
 
     private func read(_ text: String) {
@@ -122,24 +137,39 @@ struct ScanScreen: View {
     }
 }
 
-/// The system's own button, because iOS lets it read the clipboard without stopping to ask.
-private struct PasteLink: View {
-    let pasted: (String) -> Void
+/// The six letters under the squares, for a phone that cannot scan them.
+private struct TypeCode: View {
+    let send: (String) -> Void
+    @State private var code = ""
+    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        HStack(spacing: 16) {
-            Text("Or copy the link there and paste it here")
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Can't scan? Type the code under the squares.")
                 .font(Theme.text(16, .callout))
                 .foregroundStyle(.white.opacity(0.85))
-                .frame(maxWidth: .infinity, alignment: .leading)
-            PasteButton(payloadType: String.self) { texts in
-                Task { @MainActor in pasted(texts.first ?? "") }
+            HStack(spacing: 10) {
+                TextField("Code", text: $code, prompt: Text("7RK M4Q").foregroundStyle(.white.opacity(0.35)))
+                    .font(.system(size: 20, design: .monospaced))
+                    .tracking(3)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .onChange(of: code) { code = code.uppercased() }
+                    .submitLabel(.go)
+                    .onSubmit { if PairingCode.tidy(code) != nil { send(code) } }
+                    .padding(.horizontal, 14)
+                    .frame(height: 44)
+                    .background(.white.opacity(0.12), in: .rect(cornerRadius: 12))
+                    .accessibilityIdentifier("pairing-code")
+                Button("Connect") { send(code) }
+                    .font(Theme.text().weight(.semibold))
+                    .padding(.horizontal, 16)
+                    .frame(height: 44)
+                    .background(Color(uiColor: UIColor(hex: 0xd6380e)), in: .rect(cornerRadius: 12))
+                    .disabled(PairingCode.tidy(code) == nil || !enabled)
+                    .opacity(PairingCode.tidy(code) == nil ? 0.5 : 1)
+                    .accessibilityIdentifier("pairing-connect")
             }
-            .labelStyle(.titleAndIcon)
-            .buttonBorderShape(.roundedRectangle(radius: Theme.radius))
-            .controlSize(.large)
-            .tint(Color(uiColor: UIColor(hex: 0xd6380e)))
-            .accessibilityIdentifier("paste-link")
         }
         .padding(16)
         .background(.black.opacity(0.45), in: .rect(cornerRadius: 20))

@@ -9,18 +9,28 @@ Version 1. Three programs follow this: the relay here, the computer in `desktop/
 ```
 hostToken = b64(random 32)            room = H(hostToken)
 hostKey   = X25519 key pair           phoneKey = X25519 key pair, new for each pairing
-secret    = random 32, for one code: 5 minutes, one use
+code      = 6 of ABCDEFGHJKMNPQRSTWXYZ23456789, for one pairing: 5 minutes, one use
+secret    = H("nurb-code-1" || code)
+find      = hex(H("nurb-find-1" || code))
 joinToken = b64(H("nurb-join-1" || secret))
 pairProof = b64(H("nurb-pair-1" || secret))
 ```
 
 The computer keeps `hostToken` and `hostKey`. Holding the token is what proves a computer owns its room, so the relay needs no accounts. The relay learns `room` and the hash of each `joinToken`, and nothing that opens a frame.
 
-The code is a link, so the camera app can open it too. A browser never sends what follows the `#`.
+The computer shows the code two ways. The squares hold a link, so the camera app can open it too, and a browser never sends what follows the `#`:
 
 ```
 https://nurb.app/pair#1.<b64 room>.<b64 hostKey.public>.<b64 secret>
 ```
+
+Under the squares are the six letters, for another computer or a phone that cannot scan. A device that has them asks the relay for the rest, then pairs the same way:
+
+```
+GET /v1/code     X-Nurb-Code: <find>      200 {"room":"<hex room>","key":"<b64 hostKey.public>"} | 400 | 404 | 429
+```
+
+The relay keeps a code's room and key only while the code is up. Six letters are guessable where 32 random bytes are not, so this rests on the code living five minutes, working once, and each address getting 30 tries a minute. Whoever runs the relay could work the secret out from `find` and pair while a code is up; the new device would then show in the computer's list.
 
 ## Connecting to the relay
 
@@ -37,7 +47,7 @@ Tokens travel in headers and never in a URL.
 Text frames are between one side and the relay. They never carry anything between the phone and the computer.
 
 ```
-computer -> relay   {"t":"phones","allow":[{"join":"<hex H(joinToken)>","ttl":300}]}
+computer -> relay   {"t":"phones","allow":[{"join":"<hex H(joinToken)>","ttl":300,"find":"<find>","key":"<b64 hostKey.public>"}]}
                     {"t":"drop","conn":N}
                     {"t":"push","id":N,"token":"<hex>","env":"production|sandbox","kind":"…","ref":"<32 hex>"}
 relay -> computer   {"t":"phones","push":["production"]}   the list is in force
@@ -46,7 +56,7 @@ relay -> computer   {"t":"phones","push":["production"]}   the list is in force
 relay -> phone      {"t":"host","up":true}
 ```
 
-`phones` replaces the whole list and closes sockets that are no longer on it, so a phone removed while the computer was offline is gone on the next connect. `ttl` is seconds, at most 600, and `null` for a paired phone. A code is shown only after the relay has answered the list that carries it.
+`phones` replaces the whole list and closes sockets that are no longer on it, so a phone removed while the computer was offline is gone on the next connect. `ttl` is seconds, at most 600, and `null` for a paired phone. `find` and `key` come only with a code, and let `GET /v1/code` answer until `ttl` runs out. A code is shown only after the relay has answered the list that carries it.
 
 `push` in the answer says which kinds of app this relay can send an alert to, and is empty when it has no key from Apple. Alerts have a section of their own below.
 

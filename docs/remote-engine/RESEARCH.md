@@ -64,8 +64,8 @@ All in the tree already: `snow` (Noise), `tokio-tungstenite` (relay socket, and 
 
 ## UI
 
-- **Host:** Settings, Phones becomes "Phones and computers". The same code works for both; the list shows computers too. Copy: the link can be pasted into nurb on another computer.
-- **Client:** a new section in Settings, "Use another computer". A field to paste the link, a button to connect, and when connected: the host's name, the link state, and "Stop using it". While connected, the window shows the host's library and a quiet line in the projects rail naming the computer in use, so nobody is confused about whose parts these are.
+- **Host:** Settings, Phones becomes "Phones and computers". The same code works for both; the list shows computers too. Under the squares are six letters to type on another computer or a phone that cannot scan. There is no link to copy: getting a long link from one computer to another is the hard part for most people.
+- **Client:** a new section in Settings, "Use another computer". A field to type the six letters, a button to connect, and when connected: the host's name, the link state, and "Stop using it". While connected, the window shows the host's library and a quiet line in the projects rail naming the computer in use, so nobody is confused about whose parts these are.
 
 ## Integration points
 

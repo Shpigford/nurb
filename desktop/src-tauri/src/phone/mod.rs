@@ -74,13 +74,13 @@ pub fn engine_state(app: AppHandle) -> Option<client::State> {
     remote(&app).map(|remote| remote.state())
 }
 
-/// Pairs with another computer from the link under its code, then opens again using it.
+/// Pairs with another computer from the code it shows, then opens again using it.
 #[tauri::command]
-pub async fn engine_pair(app: AppHandle, link: String) -> Result<(), String> {
+pub async fn engine_pair(app: AppHandle, code: String) -> Result<(), String> {
     if using_remote(&app) { return Err("Stop using the other computer before connecting to another.".into()); }
     let dir = app.state::<crate::AppData>().0.clone();
     let own = app.try_state::<Arc<Phones>>().and_then(|phones| phones.identity().ok()).map(|identity| identity.public);
-    client::pair(&dir, &relay_url(), &link, own).await?;
+    client::pair(&dir, &relay_url(), &code, own).await?;
     crate::relaunch(&app);
     Ok(())
 }

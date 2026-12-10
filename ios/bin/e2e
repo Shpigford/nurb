@@ -125,11 +125,13 @@ until_ok 60 page "'up'" || fail "the window does not answer. A hidden window pau
 # Every debug app on this Mac shares one window store, so an agent picked in another run sticks.
 page "localStorage.setItem('nurb-default-agent', 'claude')" >/dev/null
 tauri set_default_agent "{agent: 'claude'}" >/dev/null
-for example in notch tags; do
-  engine GET /api/parts | grep "\"project_name\": *\"$example\"" >/dev/null || engine POST /api/import "{\"path\": \"$root/engine/examples/$example\"}" >/dev/null
-done
-# What an earlier run made.
-for id in $(engine GET /api/projects | field "' '.join(p['id'] for p in d['projects'] if p['name'] not in ('notch', 'tags'))"); do engine DELETE "/api/projects/$id" >/dev/null; done
+# What an earlier run made, tags included, so the name tag below is always there.
+for id in $(engine GET /api/projects | field "' '.join(p['id'] for p in d['projects'] if p['name'] != 'notch')"); do engine DELETE "/api/projects/$id" >/dev/null; done
+# The name tag is a starter part now, and the checks below still change it.
+mkdir -p "$out/tags/parts"
+cp "$root/engine/examples/tags/parts/"*.py "$root/engine/src/nurb/starter_parts/name_tag.py" "$out/tags/parts/"
+engine GET /api/parts | grep '"project_name": *"notch"' >/dev/null || engine POST /api/import "{\"path\": \"$root/engine/examples/notch\"}" >/dev/null
+engine POST /api/import "{\"path\": \"$out/tags\"}" >/dev/null
 built() { [ "$(engine GET /api/parts | field "sum(1 for p in d['parts'] if p['build'] and p['build']['finished_at'])")" -ge 14 ]; }
 until_ok 180 built || fail "the example parts did not build"
 tag=$(engine GET /api/parts | field "next(p['id'] for p in d['parts'] if p['name']=='name_tag')")
@@ -219,31 +221,25 @@ until_ok 30 sees "project-notch" || fail "the library did not arrive"
 sleep 2
 shot library
 
-say "Pasting the link"
+say "Typing the code"
 axe tap --tap-style physical --id computer --udid "$sim" >/dev/null; sleep 1
 axe tap --tap-style physical --label "Connect a different computer" --udid "$sim" >/dev/null
 until_ok 10 sees "Scan the code" || fail "no way to connect without a camera"
 shot scan
 tauri phones_offer >/dev/null
 until_ok 20 offered
-link=$(tauri phones_state | field "d['code']['link']")
-printf '%s' "$link" | xcrun simctl pbcopy "$sim"
-sleep 1
-# The system's own button, which takes the other kind of tap. A busy Mac can lose one.
-pasted() { gone "Scan the code" || { axe tap --id paste-link --udid "$sim" >/dev/null || axe tap --label Paste --udid "$sim" >/dev/null; sleep 3; gone "Scan the code"; }; }
+typed=$(tauri phones_state | field "d['code']['code']")
+# Lower case and a space, the way a person might type it.
+typed=$(printf '%s %s' "${typed:0:3}" "${typed:3}" | tr 'A-Z' 'a-z')
+axe tap --id pairing-code --udid "$sim" >/dev/null; sleep 0.5
+axe type "$typed" --udid "$sim" >/dev/null; sleep 0.5
+shot code-typed
+axe tap --id pairing-connect --udid "$sim" >/dev/null
 # The library is there behind the scanner all along, so the scanner going is the sign.
-# A simulator's clipboard can stop working, and says so only by being empty.
-if [ "$(xcrun simctl pbpaste "$sim" 2>/dev/null)" = "$link" ]; then
-  until_ok 6 pasted || { shot paste-failed; fail "a pasted link did not connect"; }
-  sleep 1
-  [ "$(tauri phones_state | field "len(d['phones'])")" = 1 ] || fail "connecting again left the old entry behind"
-  pass "a pasted link connects, in place of the pairing before it"
-else
-  echo "SKIP pasting the link: this simulator's clipboard does not work"
-  tauri phones_withdraw >/dev/null
-  launch
-  until_ok 30 sees "project-notch"
-fi
+until_ok 30 gone "Scan the code" || { shot code-failed; fail "a typed code did not connect"; }
+sleep 1
+[ "$(tauri phones_state | field "len(d['phones'])")" = 1 ] || fail "connecting again left the old entry behind"
+pass "a typed code connects, in place of the pairing before it"
 
 say "The library"
 container=$(xcrun simctl get_app_container "$sim" "$bundle" data)

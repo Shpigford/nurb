@@ -1,11 +1,32 @@
 import CryptoKit
 import Foundation
 
-/// What a code on the computer's screen says: `https://nurb.app/pair#1.<room>.<key>.<secret>`
+/// What the squares on the computer's screen say: `https://nurb.app/pair#1.<room>.<key>.<secret>`.
+/// The six letters under them stand for the same secret, and the relay finds the rest.
 struct PairingCode: Equatable, Sendable {
     let room: Data
     let computerKey: Data
     let secret: Data
+
+    init(room: Data, computerKey: Data, secret: Data) {
+        (self.room, self.computerKey, self.secret) = (room, computerKey, secret)
+    }
+
+    /// The letters a code is made of: no 0 and O, 1 and I and L, or U and V.
+    private static let letters = Set("ABCDEFGHJKMNPQRSTWXYZ23456789")
+
+    /// Six letters as someone typed them, or nil when they cannot be a code.
+    static func tidy(_ typed: String) -> String? {
+        let code = typed.uppercased().filter { !$0.isWhitespace && $0 != "-" }
+        return code.count == 6 && code.allSatisfy(letters.contains) ? code : nil
+    }
+
+    static func secret(typed code: String) -> Data { Data(SHA256.hash(data: Data("nurb-code-1\(code)".utf8))) }
+
+    /// What the relay finds the computer by.
+    static func find(typed code: String) -> String {
+        SHA256.hash(data: Data("nurb-find-1\(code)".utf8)).map { String(format: "%02x", $0) }.joined()
+    }
 
     /// Nil for anything that is not one of our codes.
     init?(_ text: String) {

@@ -86,6 +86,39 @@ pub fn random() -> Result<Key, String> {
     Ok(bytes)
 }
 
+/// The letters a pairing code is made of: no 0 and O, 1 and I and L, or U and V side by side.
+const LETTERS: &[u8] = b"ABCDEFGHJKMNPQRSTWXYZ23456789";
+
+/// A new pairing code, six of the letters above.
+pub fn new_code() -> Result<String, String> {
+    let mut code = String::new();
+    while code.len() < 6 {
+        // Bytes past the last whole run of letters would favour the first few.
+        for byte in random()? {
+            if usize::from(byte) < 256 / LETTERS.len() * LETTERS.len() && code.len() < 6 {
+                code.push(LETTERS[usize::from(byte) % LETTERS.len()] as char);
+            }
+        }
+    }
+    Ok(code)
+}
+
+/// A code as someone typed it, or None when it cannot be one.
+pub fn tidy_code(typed: &str) -> Option<String> {
+    let code: String = typed.chars().filter(|c| !c.is_whitespace() && *c != '-').collect::<String>().to_uppercase();
+    (code.len() == 6 && code.bytes().all(|c| LETTERS.contains(&c))).then_some(code)
+}
+
+/// The secret a code stands for, the same on the computer that shows it and the device that types it.
+pub fn code_secret(code: &str) -> Key {
+    Sha256::new().chain_update("nurb-code-1").chain_update(code).finalize().into()
+}
+
+/// What the relay finds a code's computer by.
+pub fn code_find(code: &str) -> String {
+    hex(&Sha256::new().chain_update("nurb-find-1").chain_update(code).finalize())
+}
+
 /// Where the identity is kept.
 pub enum Vault {
     /// The login Keychain on macOS, Credential Manager on Windows, the keyring on Linux.

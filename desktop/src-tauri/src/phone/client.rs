@@ -19,7 +19,7 @@ use tokio_tungstenite::tungstenite::protocol::Role;
 use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 
-use super::book::{b64, hex, unb64, Vault};
+use super::book::{b64, code_find, code_secret, hex, tidy_code, unb64, Vault};
 use super::channel::{new_identity, Calling, Channel, Heard, Key, Say, ANSWERS, CHUNK};
 use super::ops;
 
@@ -121,17 +121,27 @@ fn label(label: &str, secret: &[u8]) -> Key {
     Sha256::new().chain_update(label).chain_update(secret).finalize().into()
 }
 
-/// The link a computer shows under its code: `https://nurb.app/pair#1.<room>.<key>.<secret>`.
-fn parse(link: &str) -> Result<(Key, Key, Key), String> {
-    let wrong = || "That is not a nurb link. Copy it from Settings on the other computer.".to_string();
-    let code = link.trim().rsplit_once('#').map_or(link.trim(), |(_, code)| code);
-    let mut pieces = code.split('.');
-    if pieces.next() != Some("1") {
-        return Err(wrong());
+/// Finds the computer showing this code: its room and its public key, which the relay keeps while the code is up.
+async fn find(url: &str, code: &str) -> Result<(Key, Key), String> {
+    let base = url.replacen("wss://", "https://", 1).replacen("ws://", "http://", 1);
+    let answer = reqwest::Client::new()
+        .get(format!("{base}/v1/code"))
+        .header("x-nurb-code", code_find(code))
+        .timeout(GREETING)
+        .send()
+        .await
+        .map_err(|error| format!("nurb could not reach the relay: {error}"))?;
+    match answer.status().as_u16() {
+        200 => {}
+        404 => return Err("That code isn't right, or it ran out. Check the code on the other computer.".into()),
+        429 => return Err("Too many tries. Wait a minute, then try again.".into()),
+        status => return Err(format!("nurb could not reach the relay: it answered {status}")),
     }
-    let mut next = || pieces.next().ok_or_else(wrong).and_then(|piece| unb64(piece).map_err(|_| wrong()));
-    let found = (next()?, next()?, next()?);
-    Ok(found)
+    let found: Value = answer.json().await.map_err(|error| format!("nurb could not read the relay's answer: {error}"))?;
+    let room = found["room"].as_str().and_then(|room| (0..32).map(|i| u8::from_str_radix(room.get(i * 2..i * 2 + 2)?, 16).ok()).collect::<Option<Vec<u8>>>());
+    let room: Key = room.and_then(|room| room.try_into().ok()).ok_or("The relay's answer was not a computer.")?;
+    let key = found["key"].as_str().and_then(|key| unb64(key).ok()).ok_or("The relay's answer was not a computer.")?;
+    Ok((room, key))
 }
 
 async fn connect(url: &str, room: &Key, join: &str) -> Result<Socket, (String, Option<Duration>)> {
@@ -194,16 +204,18 @@ async fn once(socket: &mut Socket, channel: &mut Channel, request: Value) -> Res
     }
 }
 
-/// Pairs with the computer whose link this is, and keeps what it takes to use it.
-pub async fn pair(dir: &Path, url: &str, link: &str, own: Option<Key>) -> Result<String, String> {
-    let (room, host, secret) = parse(link)?;
+/// Pairs with the computer showing this code, and keeps what it takes to use it.
+pub async fn pair(dir: &Path, url: &str, typed: &str, own: Option<Key>) -> Result<String, String> {
+    let code = tidy_code(typed).ok_or("A code is six letters and numbers. Find it in Settings, Devices on the other computer.")?;
+    let (room, host) = find(url, &code).await?;
     if Some(host) == own {
-        return Err("That link is this computer's own. Copy the link on the other computer and paste it here.".into());
+        return Err("That code is this computer's own. Type the code shown on the other computer.".into());
     }
+    let secret = code_secret(&code);
     let (private, public) = new_identity()?;
     let join = b64(&label("nurb-join-1", &secret));
     let mut socket = connect(url, &room, &join).await.map_err(|(error, _)| match error.as_str() {
-        "it answered 403 Forbidden" | "it answered 401 Unauthorized" => "That link no longer works. Make a new one on the other computer.".to_string(),
+        "it answered 403 Forbidden" | "it answered 401 Unauthorized" => "That code no longer works. Make a new one on the other computer.".to_string(),
         _ => format!("nurb could not reach the relay: {error}"),
     })?;
     let mut channel = greet(&mut socket, &private, &host, &room).await?;

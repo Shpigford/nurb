@@ -1,14 +1,19 @@
 use super::*;
 
 #[test]
-fn a_link_from_settings_parses_and_anything_else_says_where_to_get_one() {
-    let (room, key, secret) = ([1; 32], [2; 32], [3; 32]);
-    let link = format!("https://nurb.app/pair#1.{}.{}.{}", b64(&room), b64(&key), b64(&secret));
-    assert_eq!(parse(&link).unwrap(), (room, key, secret));
-    assert_eq!(parse(&format!("  {link}\n")).unwrap(), (room, key, secret));
-    assert!(parse("https://nurb.app/pair#2.a.b.c").unwrap_err().contains("Settings"));
-    assert!(parse("hello").is_err());
-    assert!(parse(&format!("https://nurb.app/pair#1.{}.{}", b64(&room), b64(&key))).is_err());
+fn a_typed_code_is_tidied_and_anything_else_is_refused() {
+    let code = super::super::book::new_code().unwrap();
+    assert_eq!(code.len(), 6);
+    assert_eq!(tidy_code(&code).as_deref(), Some(code.as_str()));
+    assert_eq!(tidy_code(" 7rk-m4q\n").as_deref(), Some("7RKM4Q"));
+    assert_eq!(tidy_code("7RK M4Q").as_deref(), Some("7RKM4Q"));
+    // O, 0, I, 1, L, U and V are never in a code, so a typo there is caught rather than looked up.
+    assert!(tidy_code("7RK M4O").is_none());
+    assert!(tidy_code("7RKM4").is_none());
+    assert!(tidy_code("https://nurb.app/pair#1.a.b.c").is_none());
+    // The same values the iPhone's tests and PROTOCOL.md give.
+    assert_eq!(code_find("7RKM4Q"), "3dd92c9ffd819c66f99770dad7c5293d471ae5f51b2ae0a29f755940b64dc2df");
+    assert_eq!(hex(&code_secret("7RKM4Q")), "86207b2822b89e50243ef7ed18251559a61c1841d1edb94edf9c2753b07ecf99");
 }
 
 #[test]
@@ -110,10 +115,18 @@ async fn an_old_host_does_not_leave_a_pairing_or_switch_libraries() {
     use super::super::channel::Greeting;
     let (private, public) = new_identity().unwrap();
     let room = [1; 32];
-    let secret = [2; 32];
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let host = tokio::spawn(async move {
+        // The relay finds the computer by its code first.
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut asked = [0; 2048];
+        let read = stream.read(&mut asked).await.unwrap();
+        let asked = String::from_utf8_lossy(&asked[..read]).to_lowercase();
+        assert!(asked.starts_with("get /v1/code") && asked.contains(&code_find("7RKM4Q")));
+        let found = json!({"room": hex(&room), "key": b64(&public)}).to_string();
+        stream.write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{found}", found.len()).as_bytes()).await.unwrap();
+        drop(stream);
         let (stream, _) = listener.accept().await.unwrap();
         let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
         let frame = socket.next().await.unwrap().unwrap().into_data();
@@ -130,8 +143,7 @@ async fn an_old_host_does_not_leave_a_pairing_or_switch_libraries() {
     });
     let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
     std::fs::create_dir(&dir).unwrap();
-    let link = format!("https://nurb.app/pair#1.{}.{}.{}", b64(&room), b64(&public), b64(&secret));
-    assert!(pair(&dir, &format!("ws://127.0.0.1:{port}"), &link, None).await.is_err());
+    assert!(pair(&dir, &format!("ws://127.0.0.1:{port}"), "7rk m4q", None).await.is_err());
     host.await.unwrap();
     assert!(saved(&dir).unwrap().is_none());
     assert!(vault(&dir).read().unwrap().is_none());

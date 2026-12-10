@@ -272,7 +272,7 @@ export default function Settings({
       }
     >
       <div className="flex min-h-0 flex-1">
-        <div className="panel mx-auto flex h-[620px] max-h-full w-full max-w-[920px] flex-col overflow-hidden">
+        <div className="panel mx-auto flex max-h-[860px] w-full max-w-[920px] flex-col overflow-hidden">
           <PanelStrip label="Settings" trailing={about ? `nurb ${about.appVersion}` : undefined} />
 
           <div className="flex min-h-0 flex-1">
