@@ -128,6 +128,23 @@ it("stops honoring a pairing token when its time is up", async () => {
   expect((await knock(h.room, join)).status).toBe(403);
 });
 
+it("finds the computer showing a code while the code is up, and nothing after", async () => {
+  const h = await host();
+  const join = newToken();
+  const [find, key] = [await hash("nurb-find-1 7RKM4Q"), newToken()];
+  const lookup = (code: string) =>
+    relay.fetch("https://relay.nurb.app/v1/code", { headers: { "X-Nurb-Code": code, "CF-Connecting-IP": `10.0.0.${address++}` } });
+  expect((await lookup(find)).status).toBe(404);
+  h.peer.socket.send(JSON.stringify({ t: "phones", allow: [{ join: await hash(join), ttl: 1, find, key }] }));
+  await h.peer.control();
+  const found = await lookup(find);
+  expect(found.status).toBe(200);
+  expect(await found.json()).toEqual({ room: h.room, key });
+  expect((await lookup("not a code")).status).toBe(400);
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  expect((await lookup(find)).status).toBe(404);
+});
+
 it("tells a phone when the computer goes and comes back", async () => {
   const { h, phone, join } = await paired();
   h.peer.socket.close(1000);

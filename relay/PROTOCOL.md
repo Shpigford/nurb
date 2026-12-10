@@ -9,18 +9,28 @@ Version 1. Three programs follow this: the relay here, the computer in `desktop/
 ```
 hostToken = b64(random 32)            room = H(hostToken)
 hostKey   = X25519 key pair           phoneKey = X25519 key pair, new for each pairing
-secret    = random 32, for one code: 5 minutes, one use
+code      = 6 of ABCDEFGHJKMNPQRSTWXYZ23456789, for one pairing: 5 minutes, one use
+secret    = H("nurb-code-1" || code)
+find      = hex(H("nurb-find-1" || code))
 joinToken = b64(H("nurb-join-1" || secret))
 pairProof = b64(H("nurb-pair-1" || secret))
 ```
 
 The computer keeps `hostToken` and `hostKey`. Holding the token is what proves a computer owns its room, so the relay needs no accounts. The relay learns `room` and the hash of each `joinToken`, and nothing that opens a frame.
 
-The code is a link, so the camera app can open it too. A browser never sends what follows the `#`.
+The computer shows the code two ways. The squares hold a link, so the camera app can open it too, and a browser never sends what follows the `#`:
 
 ```
 https://nurb.app/pair#1.<b64 room>.<b64 hostKey.public>.<b64 secret>
 ```
+
+Under the squares are the six letters, for another computer or a phone that cannot scan. A device that has them asks the relay for the rest, then pairs the same way:
+
+```
+GET /v1/code     X-Nurb-Code: <find>      200 {"room":"<hex room>","key":"<b64 hostKey.public>"} | 400 | 404 | 429
+```
+
+The relay keeps a code's room and key only while the code is up. Six letters are guessable where 32 random bytes are not, so this rests on the code living five minutes, working once, and each address getting 30 tries a minute. Whoever runs the relay could work the secret out from `find` and pair while a code is up; the new device would then show in the computer's list.
 
 ## Connecting to the relay
 
@@ -37,7 +47,7 @@ Tokens travel in headers and never in a URL.
 Text frames are between one side and the relay. They never carry anything between the phone and the computer.
 
 ```
-computer -> relay   {"t":"phones","allow":[{"join":"<hex H(joinToken)>","ttl":300}]}
+computer -> relay   {"t":"phones","allow":[{"join":"<hex H(joinToken)>","ttl":300,"find":"<find>","key":"<b64 hostKey.public>"}]}
                     {"t":"drop","conn":N}
                     {"t":"push","id":N,"token":"<hex>","env":"production|sandbox","kind":"…","ref":"<32 hex>"}
 relay -> computer   {"t":"phones","push":["production"]}   the list is in force
@@ -46,7 +56,7 @@ relay -> computer   {"t":"phones","push":["production"]}   the list is in force
 relay -> phone      {"t":"host","up":true}
 ```
 
-`phones` replaces the whole list and closes sockets that are no longer on it, so a phone removed while the computer was offline is gone on the next connect. `ttl` is seconds, at most 600, and `null` for a paired phone. A code is shown only after the relay has answered the list that carries it.
+`phones` replaces the whole list and closes sockets that are no longer on it, so a phone removed while the computer was offline is gone on the next connect. `ttl` is seconds, at most 600, and `null` for a paired phone. `find` and `key` come only with a code, and let `GET /v1/code` answer until `ttl` runs out. A code is shown only after the relay has answered the list that carries it.
 
 `push` in the answer says which kinds of app this relay can send an alert to, and is empty when it has no key from Apple. Alerts have a section of their own below.
 
@@ -92,7 +102,7 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 
 | Operation | Arguments | Answer |
 |---|---|---|
-| `pair` | `proof`, `name` | `name` of the computer. Uses up the code |
+| `pair` | `proof`, `name`, and `kind` set to `computer` when another computer pairs | `name` of the computer, and `computer: true` when accepted as a computer. Uses up the code |
 | `hello` | `proto`, `min`, `app`, `epoch`, `after` | `proto`, `min`, `app`, `name`, `epoch`, `seq`, `reset`, `ops`, `agent`, `working`, and in `alerts` the kinds of app an alert can reach |
 | `library.list` | none | `parts`, each with `id`, `name`, `slug`, `project`, `assembly`, `state`, `verdict`, `checks`, `size_mm`, `built_at`, `revision`, the blobs `glb`, `picture`, `picture_dark`, and `link` with the `url` of its public page and whether that is `current`, or null |
 | `part.get` | `part` | the same fields, `findings` with `severity`, `label`, `message`, `hardware` with `kind`, `name`, `count` and, for an embedded magnet, a `note` saying where to pause the print, for the hardware to buy, `print_settings`, the lines saying what the part asks of the slicer, and `slicer`, the app it opens in on the computer, or null |
@@ -153,6 +163,17 @@ A photo is a JPEG of at most 10 MB, and a message has at most three. Its last pi
 A scan is a 3D scan of the object a part is for, made on the phone: a binary STL in millimetres with Z up, of at most 40 MB, sent the same way under `scan.begin` and `scan.put`, and a message has at most one in `scans`. It is refused with `scan_bad` when it does not match its hash or its length does not match its triangle count. The computer hands it to the turn as a mesh file, and keeps it as the project's object. A phone offers scanning only when `scan.begin` is in `ops`.
 
 `hello` carries `proto`, the version spoken, and `min`, the oldest still understood. A phone hides what is not in `ops`. Its answer's `how` lists the ways a size may be measured for `chat.size`, and a phone offers the camera only when `camera` is there.
+
+## Another computer
+
+A computer pairs with the same code a phone uses, with `kind` set to `computer`, and is then shown as a computer in the list. It uses this computer's engine for everything, so it may also ask for two operations a phone never may:
+
+| op | sends | answer |
+|---|---|---|
+| `http` | `method`, `path`, `headers`, `size` | `status`, `headers`, `size`, with the body before it as blob pieces |
+| `ws.open` | | nothing. Once the engine socket is connected, `ws.ready` arrives, followed by `ws` events carrying `data`, then `ws.end` when it closes |
+
+`http` reaches the engine at the same path it has on this computer, which puts its own token on protected requests only after the calling app has authenticated the local caller. A body of `size` bytes, at most 256 MB, comes first as blob pieces with the request's `id`, and the answer's body comes back the same way. Only the headers a page needs pass in either direction. This is how a computer runs a whole part page, its chat agents' tools and its pictures off this one's engine. A paired computer is trusted with the whole engine, routes that take a path on this computer included. The client pauses its existing paired devices while using another computer. It sends attached files as bytes and hides actions that read or write a folder.
 
 ## Alerts
 

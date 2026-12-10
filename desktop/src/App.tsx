@@ -51,6 +51,7 @@ import WindowControls from "./WindowControls";
 import { closeTab, keepProjects, openTab, readTabs, renameInTabs, settleActive, stepTab, writeTabs, type Tab, type Tabs } from "./tabs";
 import Settings, { type AboutInfo, type SettingsSection } from "./Settings";
 import { broughtOver, importV1Folders, notBroughtOver } from "./v1Import";
+import { readEngine } from "./phones";
 
 /** What the picker needs to know about the part it is placing. */
 type PickTarget = { id: string | null; name: string; project_id: string; folder: boolean };
@@ -289,8 +290,15 @@ function App() {
   // leaving it is when they may be about to. The serve merges the other computers'
   // copies and writes this one's; with no sync folder chosen it does nothing, and the
   // merge's own change event redraws the library.
+  // Another computer's engine has its own folder and its own library, so nothing on
+  // this computer's disk is read or written while this one uses it.
+  const [ownEngine, setOwnEngine] = useState<boolean | null>(null);
   useEffect(() => {
-    if (!served) return;
+    readEngine().then((engine) => setOwnEngine(!engine), () => setOwnEngine(true));
+  }, []);
+
+  useEffect(() => {
+    if (!served || !ownEngine) return;
     const sync = () => void syncNow().then(setSyncStatus).catch(() => {});
     sync();
     window.addEventListener("focus", sync);
@@ -299,13 +307,13 @@ function App() {
       window.removeEventListener("focus", sync);
       window.removeEventListener("blur", sync);
     };
-  }, [served]);
+  }, [served, ownEngine]);
 
   // nurb 0.x listed its folders in a file the database never read. The shell
   // hands that list over once, so this does its work on the first launch after
   // the update and on no other.
   useEffect(() => {
-    if (!served) return;
+    if (!served || !ownEngine) return;
     void (async () => {
       const folders = await invoke<string[]>("take_v1_folders").catch(() => []);
       if (!folders.length) return;
@@ -320,7 +328,7 @@ function App() {
       startActivity({ title: broughtOver(count) });
       activityDone();
     })();
-  }, [served, loadProjects, startActivity, activityDone]);
+  }, [served, ownEngine, loadProjects, startActivity, activityDone]);
 
   const { project, missing } = useProject(served ? projectId : null);
 
@@ -1014,6 +1022,7 @@ function App() {
             void newPart(openFolder);
           },
           "import-folder": () => {
+            if (!ownEngine) return;
             leaveOverlays();
             setScreen("library");
             void pickAndImport();
@@ -1136,7 +1145,7 @@ function App() {
           onManagePrinters={() => setSettingsSection("printers")}
           onManageHardware={() => setSettingsSection("hardware")}
           onSaveFile={saveToDownloads}
-          onOpenInSlicer={openInSlicer}
+          onOpenInSlicer={ownEngine ? openInSlicer : undefined}
           onCopyText={writeText}
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
           dragRegion
@@ -1225,7 +1234,7 @@ function App() {
             setMoveError(null);
             setPicking(part);
           }}
-          onImportFolder={() => void pickAndImport()}
+          onImportFolder={ownEngine ? () => void pickAndImport() : undefined}
           onPartRenamed={partRenamed}
           onRemoved={(id) => {
             if (id === projectId) setProjectId(null);
@@ -1265,6 +1274,7 @@ function App() {
             onCheckUpdates={canUpdate && import.meta.env.PROD ? () => void checkUpdatesNow() : undefined}
             syncStatus={syncStatus}
             onSyncStatus={setSyncStatus}
+            ownEngine={ownEngine !== false}
             initialSection={settingsSection}
             onSignIn={signInAgent}
             onSignOut={signOutAgent}

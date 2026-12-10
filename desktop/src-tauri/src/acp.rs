@@ -907,7 +907,15 @@ fn photo_name(name: &str, mime: &str) -> String {
 
 /// Run before a turn starts, so a file that cannot go leaves the message in the
 /// composer instead of in the transcript as if it had been sent.
-pub(crate) async fn check_attachments(attachments: Vec<String>, claude: bool) -> Result<(), String> {
+pub(crate) async fn check_attachments(attachments: Vec<String>, claude: bool, remote: bool) -> Result<(), String> {
+    if remote {
+        for path in &attachments {
+            let file = Path::new(path);
+            if is_mesh(file) || is_svg(file) {
+                check_remote_size(file, &attachment_name(file)?)?;
+            }
+        }
+    }
     if claude {
         // A mesh is drawn when the turn goes out, and an SVG is drawn as the
         // artwork it becomes; here each only has to be small enough to read in
@@ -1068,6 +1076,16 @@ fn thumbnail(_path: &Path) -> Result<Option<String>, String> { Ok(None) }
 
 /// The copy happens before the prompt goes out, where Stop cannot reach it, so a
 /// file too big to copy quickly is refused rather than left to look like a hang.
+/// Leave room for the filename, JSON and base64 expansion in the tunnel.
+fn check_remote_size(path: &Path, name: &str) -> Result<(), String> {
+    const LIMIT: u64 = 190 * 1024 * 1024;
+    let size = std::fs::metadata(path).map_err(|e| format!("cannot read {name}: {e}"))?.len();
+    if size > LIMIT {
+        return Err(format!("{name} is too large to attach to another computer (over 190MB)"));
+    }
+    Ok(())
+}
+
 fn check_copy_size(path: &std::path::Path, name: &str) -> Result<(), String> {
     let size = std::fs::metadata(path)
         .map_err(|e| format!("cannot read {name}: {e}"))?
@@ -2512,6 +2530,17 @@ mod tests {
         assert_eq!(meta["modelId"], "grok-4.5");
         assert_eq!(meta["reasoningEffort"], "low");
         assert!(grok_open_meta(AgentKind::Claude, &[("model".into(), "sonnet".into())]).is_none());
+    }
+
+    #[tokio::test]
+    async fn remote_attachments_are_checked_before_reading_bytes() {
+        let giant = scratch("remote-large.stl", b"");
+        std::fs::File::options().write(true).open(&giant).unwrap()
+            .set_len(200 * 1024 * 1024).unwrap();
+        let file = giant.to_string_lossy().into_owned();
+        assert!(super::check_attachments(vec![file.clone()], true, false).await.is_ok());
+        assert!(super::check_attachments(vec![file], true, true).await.is_err());
+        std::fs::remove_file(giant).unwrap();
     }
 
     fn scratch(name: &str, bytes: &[u8]) -> std::path::PathBuf {

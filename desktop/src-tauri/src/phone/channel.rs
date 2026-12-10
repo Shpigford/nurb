@@ -13,6 +13,8 @@ const FRAME: usize = 65535;
 const PIECE: usize = FRAME - 16 - 1;
 /// The most a phone may send as one message.
 const MOST: usize = 1 << 20;
+/// The most the computer may send, which is what the phone takes too.
+pub const ANSWERS: usize = 8 << 20;
 pub const CHUNK: usize = 65_000;
 
 const LAST: u8 = 0;
@@ -61,6 +63,8 @@ pub struct Channel {
     transport: TransportState,
     /// Pieces of a message that has not ended yet.
     partial: Vec<u8>,
+    /// The longest message the other side may send.
+    most: usize,
 }
 
 impl Greeting {
@@ -83,7 +87,7 @@ impl Greeting {
         let size = self.0.write_message(&[], &mut buffer).map_err(wrong)?;
         buffer.truncate(size);
         let transport = self.0.into_transport_mode().map_err(wrong)?;
-        Ok((phone, buffer, Channel { transport, partial: Vec::new() }))
+        Ok((phone, buffer, Channel { transport, partial: Vec::new(), most: MOST }))
     }
 }
 
@@ -103,8 +107,8 @@ impl Channel {
         if !matches!(*kind, LAST | MORE) {
             return Err(format!("a message of kind {kind}"));
         }
-        if self.partial.len() + body.len() > MOST {
-            return Err("a message over 1 MB".into());
+        if self.partial.len() + body.len() > self.most {
+            return Err("a message that is too long".into());
         }
         self.partial.extend_from_slice(body);
         if *kind == MORE {
@@ -137,37 +141,55 @@ impl Channel {
     }
 }
 
+/// The side that calls: a phone, or another computer using this one's engine.
+pub struct Calling(Box<HandshakeState>);
+
+impl Calling {
+    pub fn new(private: &Key, computer: &Key, room: &Key) -> Result<Self, String> {
+        let state = Builder::new(PATTERN.parse().map_err(wrong)?)
+            .prologue(&prologue(room))
+            .map_err(wrong)?
+            .local_private_key(private)
+            .map_err(wrong)?
+            .remote_public_key(computer)
+            .map_err(wrong)?
+            .build_initiator()
+            .map_err(wrong)?;
+        Ok(Self(Box::new(state)))
+    }
+
+    pub fn first(&mut self) -> Result<Vec<u8>, String> {
+        let mut out = vec![0; FRAME];
+        let size = self.0.write_message(&[], &mut out).map_err(wrong)?;
+        out.truncate(size);
+        Ok(out)
+    }
+
+    /// The computer's answer, which proves it holds the key the code named.
+    pub fn second(mut self, frame: &[u8], most: usize) -> Result<Channel, String> {
+        self.0.read_message(frame, &mut vec![0; FRAME]).map_err(wrong)?;
+        Ok(Channel { transport: self.0.into_transport_mode().map_err(wrong)?, partial: Vec::new(), most })
+    }
+}
+
 /// The phone's half, so the tests can be one.
 #[cfg(test)]
 pub mod testing {
     use super::*;
 
-    pub struct Caller(HandshakeState);
+    pub struct Caller(Calling);
 
     impl Caller {
         pub fn new(private: &Key, computer: &Key, room: &Key) -> Self {
-            let state = Builder::new(PATTERN.parse().unwrap())
-                .prologue(&prologue(room))
-                .unwrap()
-                .local_private_key(private)
-                .unwrap()
-                .remote_public_key(computer)
-                .unwrap()
-                .build_initiator()
-                .unwrap();
-            Self(state)
+            Self(Calling::new(private, computer, room).unwrap())
         }
 
         pub fn first(&mut self) -> Vec<u8> {
-            let mut out = vec![0; FRAME];
-            let size = self.0.write_message(&[], &mut out).unwrap();
-            out.truncate(size);
-            out
+            self.0.first().unwrap()
         }
 
-        pub fn second(mut self, frame: &[u8]) -> Channel {
-            self.0.read_message(frame, &mut vec![0; FRAME]).unwrap();
-            Channel { transport: self.0.into_transport_mode().unwrap(), partial: Vec::new() }
+        pub fn second(self, frame: &[u8]) -> Channel {
+            self.0.second(frame, MOST).unwrap()
         }
     }
 

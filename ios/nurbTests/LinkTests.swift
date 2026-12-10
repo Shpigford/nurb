@@ -118,6 +118,16 @@ struct PairingTests {
         #expect(PairingCode(text.replacingOccurrences(of: "K", with: key)) == nil)
     }
 
+    @Test func aTypedCodeIsTidiedAndHashedLikeTheComputerDoes() {
+        #expect(PairingCode.tidy(" 7rk-m4q\n") == "7RKM4Q")
+        #expect(PairingCode.tidy("7RK M4O") == nil)
+        #expect(PairingCode.tidy("7RKM4") == nil)
+        // The same values the desktop's tests and PROTOCOL.md give.
+        #expect(PairingCode.find(typed: "7RKM4Q") == "3dd92c9ffd819c66f99770dad7c5293d471ae5f51b2ae0a29f755940b64dc2df")
+        #expect(PairingCode.secret(typed: "7RKM4Q").map { String(format: "%02x", $0) }.joined()
+            == "86207b2822b89e50243ef7ed18251559a61c1841d1edb94edf9c2753b07ecf99")
+    }
+
     @Test func tokensTravelInHeadersAndNotInTheAddress() throws {
         let code = try #require(PairingCode("https://nurb.app/pair#1.\(key).\(key).\(key)"))
         let request = Computer(code: code).request(relay: URL(string: "wss://relay.example")!)

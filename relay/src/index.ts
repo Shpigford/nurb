@@ -9,13 +9,14 @@ export { Push };
 
 export interface Env extends PushEnv {
   ROOM: DurableObjectNamespace<Room>;
+  CODE: DurableObjectNamespace<Code>;
   PUSH: DurableObjectNamespace<Push>;
   CONNECTS: RateLimit;
   RELAY: string;
 }
 
 type Phone = { role: "phone"; conn: number; join: string };
-type Who = { role: "host" } | Phone;
+type Who = { role: "host"; room: string } | Phone;
 
 /** The largest Noise message. The computer's frames carry four more bytes, the connection number. */
 const FRAME = 65535;
@@ -24,6 +25,7 @@ const PHONES = 6;
 const DAY = 864e5;
 const IDLE = 180 * DAY;
 const HASH = /^[0-9a-f]{64}$/;
+const KEY = /^[A-Za-z0-9_-]{43}$/;
 
 const sha256 = async (text: string) =>
   [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))]
@@ -37,11 +39,19 @@ export default {
   async fetch(request: Request, env: Env) {
     if (env.RELAY !== "on") return refuse(503, 3600);
     const path = new URL(request.url).pathname;
+    const ip = request.headers.get("CF-Connecting-IP") ?? "";
+    // A device that cannot scan the squares finds the computer by the six letters under them.
+    if (path === "/v1/code") {
+      const find = request.headers.get("X-Nurb-Code") ?? "";
+      if (!HASH.test(find)) return refuse(400);
+      if (!(await env.CONNECTS.limit({ key: ip })).success) return refuse(429, 60);
+      const found = await env.CODE.getByName(find).find();
+      return found ? Response.json(found) : refuse(404);
+    }
     if (path !== "/v1/host" && path !== "/v1/phone") return refuse(404);
     if (request.headers.get("Upgrade") !== "websocket") return refuse(426);
     const token = request.headers.get("Authorization")?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
     if (!token) return refuse(401);
-    const ip = request.headers.get("CF-Connecting-IP") ?? "";
     if (!(await env.CONNECTS.limit({ key: ip })).success) return refuse(429, 60);
 
     // A computer's room is the hash of its token, so holding the token is the proof.
@@ -49,7 +59,7 @@ export default {
     const hash = await sha256(token);
     const room = path === "/v1/host" ? hash : (request.headers.get("X-Nurb-Room") ?? "");
     if (!HASH.test(room)) return refuse(400);
-    const headers = { Upgrade: "websocket", "X-Role": path.slice(4), "X-Hash": hash };
+    const headers = { Upgrade: "websocket", "X-Role": path.slice(4), "X-Hash": hash, "X-Room": room };
     return env.ROOM.getByName(room).fetch("https://room/", { headers });
   },
 } satisfies ExportedHandler<Env>;
@@ -73,7 +83,7 @@ export class Room extends DurableObject<Env> {
       const [client, server] = Object.values(new WebSocketPair());
       for (const old of this.ctx.getWebSockets("host")) end(old, 4001, "replaced");
       this.ctx.acceptWebSocket(server, ["host"]);
-      server.serializeAttachment({ role: "host" } satisfies Who);
+      server.serializeAttachment({ role: "host", room: request.headers.get("X-Room")! } satisfies Who);
       for (const socket of this.ctx.getWebSockets("phone")) {
         if (socket.readyState !== WebSocket.OPEN) continue;
         const { conn, join } = socket.deserializeAttachment() as Phone;
@@ -151,10 +161,14 @@ export class Room extends DurableObject<Env> {
     }
     if (said.t === "phones" && Array.isArray(said.allow) && said.allow.length <= PHONES) {
       const allowed: Record<string, number> = {};
-      for (const entry of said.allow as { join?: unknown; ttl?: unknown }[]) {
+      for (const entry of said.allow as { join?: unknown; ttl?: unknown; find?: unknown; key?: unknown }[]) {
         if (typeof entry?.join !== "string" || !HASH.test(entry.join)) return end(host, 1008, "bad control");
-        const { ttl } = entry;
+        const { ttl, find, key } = entry;
         allowed[entry.join] = typeof ttl === "number" ? Date.now() + Math.min(Math.max(ttl, 0), 600) * 1000 : 0;
+        if (allowed[entry.join] && typeof find === "string" && HASH.test(find) && typeof key === "string" && KEY.test(key)) {
+          const { room } = host.deserializeAttachment() as { room: string };
+          this.ctx.waitUntil(this.env.CODE.getByName(find).keep({ room, key }, allowed[entry.join]));
+        }
       }
       this.ctx.storage.kv.put("phones", allowed);
       for (const socket of this.ctx.getWebSockets("phone")) {
@@ -200,6 +214,23 @@ export class Room extends DurableObject<Env> {
       }
     }
     return this.used.bytes < DAY_BYTES && this.used.frames < DAY_FRAMES;
+  }
+}
+
+/** One pairing code: the computer showing it, until it runs out. Nothing else is kept. */
+export class Code extends DurableObject<Env> {
+  async keep(computer: { room: string; key: string }, until: number) {
+    this.ctx.storage.kv.put("computer", { ...computer, until });
+    await this.ctx.storage.setAlarm(until);
+  }
+
+  find() {
+    const kept = this.ctx.storage.kv.get<{ room: string; key: string; until: number }>("computer");
+    return kept && kept.until > Date.now() ? { room: kept.room, key: kept.key } : null;
+  }
+
+  async alarm() {
+    await this.ctx.storage.deleteAll();
   }
 }
 

@@ -1849,6 +1849,31 @@ def test_an_attached_mesh_comes_back_as_a_picture_and_its_size(home, tmp_path):
             assert refused.value.code == 400
 
 
+def test_an_attached_mesh_can_come_as_bytes_from_another_computer(home, tmp_path):
+    """A computer using this one's engine has the file, so it sends what is in it."""
+    import base64
+
+    import trimesh
+
+    from nurb import db
+
+    conn = db.connect()
+    project_id = db.create_project(conn, "graft")
+    conn.close()
+    target = tmp_path / "clip.stl"
+    trimesh.creation.box([10, 20, 30]).export(target, file_type="stl")
+    data = base64.b64encode(target.read_bytes()).decode()
+
+    with serving(home, free_port()) as url:
+        seen = json.loads(post(f"{url}/api/mesh", {"filename": "clip.stl", "data": data, "project": project_id})[2])
+        assert '"clip.stl": 10 x 20 x 30 mm' in seen["text"]
+        assert seen["kept"] == "meshes/clip.stl"
+        for sent in ({"filename": "../clip.stl", "data": data}, {"filename": ".", "data": data}, {"filename": "clip.stl", "data": "%%"}):
+            with pytest.raises(urllib.error.HTTPError) as refused:
+                post(f"{url}/api/mesh", sent)
+            assert refused.value.code == 400
+
+
 def test_an_attached_mesh_is_kept_with_its_project_once(home, tmp_path):
     """Kept under meshes/, so a part can open it with load_mesh now and in later chats."""
     import trimesh
@@ -2982,6 +3007,13 @@ def test_the_panel_adds_artwork_as_bytes_and_shows_each_as_its_outlines(home):
         assert [a["name"] for a in listed] == ["mark", "ring", "ring_2"] and all(len(a["version"]) == 12 for a in listed)
         status, headers, png = get(f"{url}/api/projects/{project_id}/artwork/mark.png?v={listed[0]['version']}")
         assert headers["Content-Type"] == "image/png" and png[:4] == b"\x89PNG"
+
+        # A chat attachment sent as bytes replaces the original, unlike a panel upload.
+        before = next(a["version"] for a in listed if a["name"] == "ring")
+        assert json.loads(post(f"{url}/api/projects/{project_id}/artwork", {**sent, "replace": True})[2])["name"] == "ring"
+        updated = json.loads(get(f"{url}/api/projects/{project_id}")[2])["artwork"]
+        assert [a["name"] for a in updated] == ["mark", "ring", "ring_2"]
+        assert next(a["version"] for a in updated if a["name"] == "ring") != before
 
         built = json.loads(post(f"{url}/api/parts/{part_id}/params", {"values": {"logo": "mark"}})[2])
         assert not built.get("error"), built

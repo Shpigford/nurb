@@ -4,6 +4,7 @@
 mod book;
 mod channel;
 mod chat;
+mod client;
 mod host;
 mod ops;
 mod relay;
@@ -29,6 +30,70 @@ const RELAY: &str = "wss://relay.nurb.app";
 /// A library read waits behind a running build, and a build can take minutes.
 const READ: Duration = Duration::from_secs(600);
 
+fn relay_url() -> String {
+    // Someone running their own relay points nurb at it here.
+    std::env::var("NURB_RELAY_URL").unwrap_or_else(|_| RELAY.into()).trim_end_matches('/').to_string()
+}
+
+/// The other computer whose engine this one uses, if it uses one.
+#[derive(Default)]
+pub struct Using(std::sync::Mutex<Option<Arc<client::Remote>>>);
+
+/// Before anything asks for the engine: when this computer uses another one's, the
+/// supervisor hands out the loopback port that leads there instead of starting its own.
+pub fn start_remote(app: &AppHandle, dir: &Path) -> Result<(), String> {
+    let shown = app.clone();
+    let started = client::Remote::start(dir, &app.state::<Supervisor>().home(), relay_url(), move |state| {
+        let _ = shown.emit("engine", state);
+    })?;
+    let using = Using::default();
+    if let Some((remote, port, token)) = started {
+        app.state::<Supervisor>().use_remote(ServeInfo {
+            url: format!("http://127.0.0.1:{port}"),
+            port,
+            pid: std::process::id(),
+            // The other computer puts its own token on each request.
+            token,
+            remote: true,
+        });
+        *using.0.lock().unwrap() = Some(remote);
+    }
+    app.manage(using);
+    Ok(())
+}
+
+fn remote(app: &AppHandle) -> Option<Arc<client::Remote>> {
+    app.try_state::<Using>()?.0.lock().unwrap().clone()
+}
+
+pub(crate) fn using_remote(app: &AppHandle) -> bool { remote(app).is_some() }
+
+/// Null when this computer uses its own engine.
+#[tauri::command]
+pub fn engine_state(app: AppHandle) -> Option<client::State> {
+    remote(&app).map(|remote| remote.state())
+}
+
+/// Pairs with another computer from the code it shows, then opens again using it.
+#[tauri::command]
+pub async fn engine_pair(app: AppHandle, code: String) -> Result<(), String> {
+    if using_remote(&app) { return Err("Stop using the other computer before connecting to another.".into()); }
+    let dir = app.state::<crate::AppData>().0.clone();
+    let own = app.try_state::<Arc<Phones>>().and_then(|phones| phones.identity().ok()).map(|identity| identity.public);
+    client::pair(&dir, &relay_url(), &code, own).await?;
+    crate::relaunch(&app);
+    Ok(())
+}
+
+/// Stops using the other computer, then opens again with this one's own engine.
+#[tauri::command]
+pub async fn engine_forget(app: AppHandle) -> Result<(), String> {
+    let dir = app.state::<crate::AppData>().0.clone();
+    client::forget(&dir, remote(&app).as_deref()).await?;
+    crate::relaunch(&app);
+    Ok(())
+}
+
 pub fn start(app: &AppHandle, dir: &Path) {
     #[cfg(debug_assertions)]
     let vault = book::Vault::File(dir.join("phones-key.json"));
@@ -37,9 +102,9 @@ pub fn start(app: &AppHandle, dir: &Path) {
     let desk = Arc::new(AppDesk { app: app.clone(), name: computer_name() });
     let phones = Phones::new(desk, vault, dir);
     app.manage(phones.clone());
-    // Someone running their own relay points nurb at it here.
-    let url = std::env::var("NURB_RELAY_URL").unwrap_or_else(|_| RELAY.into());
-    tauri::async_runtime::spawn(relay::run(phones, url.trim_end_matches('/').to_string()));
+    if !using_remote(app) {
+        tauri::async_runtime::spawn(relay::run(phones, relay_url()));
+    }
 }
 
 /// The computer's name, as the phone will show it.
@@ -189,11 +254,71 @@ impl Desk for AppDesk {
         crate::login::first_phone();
     }
 
+    fn http(&self, method: String, path: String, headers: Vec<(String, String)>, body: Vec<u8>) -> Later<Result<host::Answer, Trouble>> {
+        let app = self.app.clone();
+        Box::pin(async move {
+            let serve = serve(&app).await.ok_or_else(|| trouble("starting", "nurb is still starting on your computer."))?;
+            let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| trouble("bad_request", "That is not a request."))?;
+            // As this computer's own: the engine's host check, and its token for the agents' tools.
+            let mut request = engine_client()
+                .request(method, format!("http://127.0.0.1:{}{path}", serve.port));
+            for (name, value) in headers {
+                if name.eq_ignore_ascii_case("authorization") {
+                    if value == "authenticated" {
+                        request = request.header("authorization", format!("Bearer {}", serve.token));
+                    }
+                } else {
+                    request = request.header(name, value);
+                }
+            }
+            let answer = request.body(body).send().await.map_err(|_| trouble("engine", "nurb on your computer did not answer."))?;
+            let status = answer.status().as_u16();
+            let headers = answer
+                .headers()
+                .iter()
+                .filter(|(name, _)| ops::SAID.contains(&name.as_str()))
+                .filter_map(|(name, value)| Some((name.to_string(), value.to_str().ok()?.to_string())))
+                .collect();
+            let body = answer.bytes().await.map_err(|_| trouble("engine", "nurb on your computer stopped answering."))?;
+            Ok(host::Answer { status, headers, body: body.to_vec() })
+        })
+    }
+
+    fn listen(&self, heard: mpsc::Sender<Option<String>>) -> Later<()> {
+        let app = self.app.clone();
+        Box::pin(async move {
+            let Some(serve) = serve(&app).await else { return };
+            let Ok((mut socket, _)) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{}/ws", serve.port)).await else { return };
+            if heard.send(None).await.is_err() { return; }
+            while let Some(Ok(message)) = socket.next().await {
+                if let tokio_tungstenite::tungstenite::Message::Text(text) = message {
+                    if heard.send(Some(text.to_string())).await.is_err() {
+                        return;
+                    }
+                }
+            }
+        })
+    }
+
     fn show(&self, state: State) {
         let _ = self.app.emit("phones", state);
         // A phone that came or went changes what closing the window does.
         crate::background::settle(&self.app);
     }
+}
+
+/// One client for every request a paired computer makes, straight to loopback and never
+/// through a proxy the system names.
+fn engine_client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(READ)
+            .build()
+            .expect("a client with no proxy and no redirects")
+    })
 }
 
 /// The way the Finder names the next copy, and never over an earlier one. The page saves
@@ -267,6 +392,7 @@ fn slicer_export(folder: &Path, path: &Path) -> Result<std::path::PathBuf, Strin
 /// never an executable; the file must still be a 3MF inside Downloads.
 #[tauri::command]
 pub async fn open_in_slicer(app: AppHandle, path: String, slicer: String) -> Result<(), String> {
+    if using_remote(&app) { return Err("Open the exported 3MF from Downloads in your local slicer.".into()); }
     #[cfg(not(target_os = "linux"))]
     use tauri_plugin_opener::OpenerExt;
     let folder = app.path().download_dir().map_err(|error| error.to_string())?;
@@ -296,7 +422,7 @@ fn phones(app: &AppHandle) -> Result<Arc<Phones>, String> {
 
 /// Whether any phone counts on this app being open.
 pub fn paired(app: &AppHandle) -> bool {
-    phones(app).is_ok_and(|phones| phones.paired())
+    !using_remote(app) && phones(app).is_ok_and(|phones| phones.paired())
 }
 
 /// A turn started or ended.
@@ -322,6 +448,7 @@ pub fn phones_state(app: AppHandle) -> Option<State> {
 /// Off the main thread, because the Keychain can stop to ask the person.
 #[tauri::command]
 pub async fn phones_offer(app: AppHandle) -> Result<(), String> {
+    if using_remote(&app) { return Err("Stop using the other computer before pairing devices here.".into()); }
     let phones = phones(&app)?;
     tauri::async_runtime::spawn_blocking(move || phones.offer(now())).await.map_err(|error| error.to_string())?
 }

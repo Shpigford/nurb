@@ -1300,7 +1300,7 @@ impl Host for AppHost {
     }
 
     fn check_files(&self, agent: &str, files: Vec<String>) -> Later<Result<(), String>> {
-        Box::pin(crate::acp::check_attachments(files, agent == "claude"))
+        Box::pin(crate::acp::check_attachments(files, agent == "claude", crate::phone::using_remote(&self.0)))
     }
 
     fn thumbnails(&self, files: Vec<String>) -> Later<Vec<Option<String>>> {

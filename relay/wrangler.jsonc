@@ -8,10 +8,11 @@
   "compatibility_date": "2026-11-30",
   "workers_dev": false,
   "routes": [{ "pattern": "relay.nurb.app", "custom_domain": true }],
-  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }, { "name": "PUSH", "class_name": "Push" }] },
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }, { "name": "PUSH", "class_name": "Push" }, { "name": "CODE", "class_name": "Code" }] },
   "exports": {
     "Room": { "type": "durable-object", "storage": "sqlite" },
-    "Push": { "type": "durable-object", "storage": "sqlite" }
+    "Push": { "type": "durable-object", "storage": "sqlite" },
+    "Code": { "type": "durable-object", "storage": "sqlite" }
   },
   "ratelimits": [{ "name": "CONNECTS", "namespace_id": "7301", "simple": { "limit": 30, "period": 60 } }],
   // The kill switch. "off" refuses new connections and ends open ones on their next frame.

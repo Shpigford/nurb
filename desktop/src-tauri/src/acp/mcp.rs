@@ -119,6 +119,23 @@ pub(crate) async fn save_photo(
     .map_err(|error| error.to_string())?
 }
 
+/// An attached file as the serve takes it: its path when the serve shares this
+/// computer's disk, and its name and bytes when the engine is on another computer.
+fn file_or_bytes(serve: &ServeInfo, path: &str) -> Result<serde_json::Value, String> {
+    use base64::Engine;
+    if !serve.remote {
+        return Ok(serde_json::json!({ "path": path }));
+    }
+    let file = Path::new(path);
+    super::check_remote_size(file, path)?;
+    let data = std::fs::read(file).map_err(|e| format!("could not read {}: {e}", file.display()))?;
+    let filename = file.file_name().and_then(|name| name.to_str()).unwrap_or("attachment");
+    Ok(serde_json::json!({
+        "filename": filename,
+        "data": base64::engine::general_purpose::STANDARD.encode(data),
+    }))
+}
+
 /// A downloaded mesh can run to a million triangles, and reading one plus drawing
 /// it takes the serve several seconds.
 const DESCRIBE_TIMEOUT: Duration = Duration::from_secs(90);
@@ -133,7 +150,9 @@ pub(crate) async fn describe_mesh(
 ) -> Result<(String, Vec<u8>), String> {
     use base64::Engine;
     let port = serve.port;
-    let request = serde_json::json!({ "path": path, "project": project_id }).to_string();
+    let mut request = file_or_bytes(serve, path)?;
+    request["project"] = project_id.into();
+    let request = request.to_string();
     tauri::async_runtime::spawn_blocking(move || {
         let (status, body) = loopback_post(port, "/api/mesh", &request, DESCRIBE_TIMEOUT)?;
         let json: serde_json::Value =
@@ -162,7 +181,9 @@ pub(crate) async fn keep_artwork(
     use base64::Engine;
     let port = serve.port;
     let route = format!("/api/projects/{project_id}/artwork");
-    let request = serde_json::json!({ "path": path }).to_string();
+    let mut request = file_or_bytes(serve, path)?;
+    request["replace"] = true.into();
+    let request = request.to_string();
     tauri::async_runtime::spawn_blocking(move || {
         let (status, body) = loopback_post(port, &route, &request, DESCRIBE_TIMEOUT)?;
         let json: serde_json::Value =
@@ -185,7 +206,7 @@ pub(crate) async fn keep_artwork(
 pub(crate) async fn keep_object(serve: &ServeInfo, project_id: &str, path: &str) -> Result<String, String> {
     let port = serve.port;
     let route = format!("/api/projects/{project_id}/objects");
-    let request = serde_json::json!({ "path": path }).to_string();
+    let request = file_or_bytes(serve, path)?.to_string();
     tauri::async_runtime::spawn_blocking(move || {
         let (status, body) = loopback_post(port, &route, &request, DESCRIBE_TIMEOUT)?;
         let json: serde_json::Value =
@@ -543,6 +564,7 @@ mod tests {
             port: 7373,
             pid: 1,
             token: "t".into(),
+            remote: false,
         }
     }
 

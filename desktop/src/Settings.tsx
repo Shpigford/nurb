@@ -61,7 +61,7 @@ const SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: "agents", label: "Agents" },
   { id: "printers", label: "Printers" },
   { id: "hardware", label: "Hardware" },
-  { id: "phones", label: "Phones" },
+  { id: "phones", label: "Devices" },
   { id: "connect", label: "Connect" },
   { id: "general", label: "General" },
   { id: "about", label: "About" },
@@ -90,6 +90,8 @@ type Props = {
   // Shared sync status so General updates as soon as a window-focus sync finishes.
   syncStatus: SyncStatus | null;
   onSyncStatus: (status: SyncStatus) => void;
+  // False while this computer uses another one's engine, whose sync folder is its own.
+  ownEngine: boolean;
   // Which section opens first, so the printer row in the rail lands on Printers.
   initialSection?: SettingsSection;
   onSignIn: (id: string) => Promise<boolean>;
@@ -117,6 +119,7 @@ export default function Settings({
   onCheckUpdates,
   syncStatus,
   onSyncStatus,
+  ownEngine,
   initialSection = "agents",
   onSignIn,
   onSignOut,
@@ -269,7 +272,7 @@ export default function Settings({
       }
     >
       <div className="flex min-h-0 flex-1">
-        <div className="panel mx-auto flex h-[620px] max-h-full w-full max-w-[920px] flex-col overflow-hidden">
+        <div className="panel mx-auto flex max-h-[860px] w-full max-w-[920px] flex-col overflow-hidden">
           <PanelStrip label="Settings" trailing={about ? `nurb ${about.appVersion}` : undefined} />
 
           <div className="flex min-h-0 flex-1">
@@ -650,7 +653,7 @@ export default function Settings({
                         </button>
                       </div>
                     ) : null}
-                    <SyncSetting status={syncStatus} onChange={onSyncStatus} />
+                    {ownEngine ? <SyncSetting status={syncStatus} onChange={onSyncStatus} /> : null}
                   </div>
                 </section>
               ) : null}

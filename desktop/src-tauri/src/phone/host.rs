@@ -13,8 +13,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch, Notify};
 
-use super::book::{b64, hex, random, unb64, Book, Identity, Phone, Vault};
-use super::channel::{Channel, Greeting, Heard, Key, Say};
+use super::book::{b64, code_find, code_secret, hex, new_code, unb64, Book, Identity, Phone, Vault};
+use super::channel::{Channel, Greeting, Heard, Key, Say, CHUNK};
 use super::chat::{self, Watching, Who};
 use super::ops::{self, reply, trouble, Id, Op, Sent, Size, Trouble};
 use crate::turns::{Activity, Message, News, Project};
@@ -46,6 +46,21 @@ pub trait Desk: Send + Sync {
     fn show(&self, state: State);
     /// The first phone was paired.
     fn first_phone(&self) {}
+    /// For a paired computer: one request to the engine, as this computer's own.
+    fn http(&self, _method: String, _path: String, _headers: Vec<(String, String)>, _body: Vec<u8>) -> Later<Result<Answer, Trouble>> {
+        Box::pin(async { Err(trouble("engine", "nurb on your computer did not answer.")) })
+    }
+    /// For a paired computer: what the engine says on its change bus, until it stops.
+    fn listen(&self, _heard: mpsc::Sender<Option<String>>) -> Later<()> {
+        Box::pin(async {})
+    }
+}
+
+/// The engine's answer to one request through the tunnel.
+pub struct Answer {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
 }
 
 /// How long a code works. The relay keeps the same time.
@@ -70,6 +85,8 @@ const UPLOADS: usize = 12;
 const TEXT: usize = 20_000;
 /// Shapes and pictures kept while a phone reads them piece by piece.
 const BLOBS: usize = 16;
+/// The most one request through the tunnel may carry to the engine: a big mesh to import.
+const BODY: usize = 256 << 20;
 /// Alerts kept for a relay that is out of reach.
 const ALERTS: usize = 20;
 /// A phone in front says hello every 20 seconds. One quiet for longer is not looking,
@@ -103,6 +120,9 @@ pub fn now() -> u64 {
 
 /// A code on screen, waiting for one phone.
 struct Offer {
+    code: String,
+    /// This computer's public key, for a device that finds it by the code.
+    key: String,
     secret: Key,
     join: String,
     expires: u64,
@@ -142,11 +162,15 @@ pub struct Shown {
     pub paired_at: u64,
     pub last_seen: u64,
     pub connected: bool,
+    pub computer: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Code {
+    /// Six letters to type on a device that cannot scan the squares.
+    pub code: String,
+    /// What the squares say. Never shown, but the end-to-end checks scan it this way.
     pub link: String,
     /// The QR code, a row of 0s and 1s for each line of squares.
     pub rows: Vec<String>,
@@ -211,7 +235,7 @@ fn label(label: &str, secret: &Key) -> Key {
 }
 
 /// Takes the same time whatever differs.
-fn same(a: &[u8], b: &[u8]) -> bool {
+pub(super) fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0, |found, (a, b)| found | (a ^ b)) == 0
 }
 
@@ -378,9 +402,11 @@ impl Phones {
                     paired_at: phone.paired_at,
                     last_seen: phone.last_seen,
                     connected: inner.online.contains(&phone.id),
+                    computer: phone.computer,
                 })
                 .collect(),
             code: inner.offer.as_ref().map(|offer| Code {
+                code: offer.code.clone(),
                 link: offer.link.clone(),
                 rows: squares(&offer.link),
                 expires_at: offer.expires,
@@ -434,7 +460,8 @@ impl Phones {
     /// Puts a new code up. The one before it stops working.
     pub fn offer(&self, at: u64) -> Result<(), String> {
         let identity = self.identity()?;
-        let secret = random()?;
+        let code = new_code()?;
+        let secret = code_secret(&code);
         {
             let mut inner = self.inner();
             if inner.book.phones.len() >= PHONES {
@@ -442,6 +469,8 @@ impl Phones {
             }
             inner.joined = None;
             inner.offer = Some(Offer {
+                key: b64(&identity.public),
+                code,
                 secret,
                 join: hex(&Sha256::digest(b64(&label("nurb-join-1", &secret)))),
                 expires: at + CODE_MS,
@@ -503,7 +532,8 @@ impl Phones {
             inner.book.phones.iter().map(|phone| json!({ "join": phone.join, "ttl": null })).collect();
         let offer = inner.offer.as_ref().filter(|offer| offer.expires > at);
         if let Some(offer) = offer {
-            allow.push(json!({ "join": offer.join, "ttl": (offer.expires - at).div_ceil(1000) }));
+            let ttl = (offer.expires - at).div_ceil(1000);
+            allow.push(json!({ "join": offer.join, "ttl": ttl, "find": code_find(&offer.code), "key": offer.key }));
         }
         (json!({ "t": "phones", "allow": allow }).to_string(), offer.map(|offer| offer.join.clone()))
     }
@@ -514,6 +544,10 @@ impl Phones {
             offer.ready = true;
         }
         self.show();
+    }
+
+    fn computer(&self, id: &str) -> bool {
+        self.inner().book.phones.iter().any(|phone| phone.id == id && phone.computer)
     }
 
     fn known(&self, key: &Key) -> Option<String> {
@@ -535,7 +569,7 @@ impl Phones {
     }
 
     /// The one thing an unknown phone may do, once, while its code is up.
-    fn pair(&self, key: &Key, proof: &str, name: &str, at: u64) -> Result<(String, Value), Trouble> {
+    fn pair(&self, key: &Key, proof: &str, name: &str, computer: bool, at: u64) -> Result<(String, Value), Trouble> {
         let used = || trouble("code_used", "That code no longer works. Make a new one on your computer.");
         let id = uuid::Uuid::new_v4().simple().to_string();
         let first = {
@@ -552,6 +586,7 @@ impl Phones {
                 paired_at: at,
                 last_seen: at,
                 alerts: None,
+                computer,
             });
             if let Err(error) = inner.book.save() {
                 inner.book.phones.pop();
@@ -564,7 +599,7 @@ impl Phones {
             self.desk.first_phone();
         }
         self.relist();
-        Ok((id, json!({ "name": self.desk.name() })))
+        Ok((id, json!({ "name": self.desk.name(), "computer": computer })))
     }
 
     fn working(&self) -> Value {
@@ -806,7 +841,7 @@ impl Phones {
                 "seq": seq,
                 // Nothing is kept to replay yet, so a phone that missed any event reads again.
                 "reset": epoch != self.epoch || after != seq,
-                "ops": ops::OPS,
+                "ops": ops::OPS.iter().filter(|op| self.computer(phone) || !matches!(**op, "http" | "ws.open")).collect::<Vec<_>>(),
                 // The ways a size can be measured that this engine takes, so a newer phone
                 // offers only those.
                 "how": ["calipers", "ruler", "camera", "lookup"],
@@ -861,6 +896,7 @@ impl Phones {
                 Err(trouble("bad_request", "That can't be asked like this."))
             }
             Op::Pair { .. } | Op::Unpair {} => Err(trouble("bad_request", "This phone is already connected.")),
+            Op::Http { .. } | Op::WsOpen {} => Err(trouble("bad_request", "That can't be asked like this.")),
         };
         reply(id, said)
     }
@@ -895,6 +931,12 @@ struct Open {
     watching: Option<Watching>,
     /// Requests whose piece of a photo, or of a scan when true, is the next thing to come.
     pieces: HashMap<u32, (Id, usize, bool)>,
+    /// Another computer, which may use the engine itself.
+    computer: bool,
+    /// Bodies of its requests to the engine, arriving ahead of them.
+    bodies: HashMap<u32, Vec<u8>>,
+    /// Passing the engine's change bus on to it.
+    ws: Option<tokio::task::AbortHandle>,
 }
 
 /// Something to say to a phone, and whether it answers one of its requests.
@@ -1010,6 +1052,9 @@ impl Line {
 
     fn gone(&mut self, conn: u32) {
         let Some(Conn::Open(mut open)) = self.conns.remove(&conn) else { return };
+        if let Some(ws) = open.ws.take() {
+            ws.abort();
+        }
         Self::look_away(&self.phones, &mut open);
         let Some(phone) = open.phone else { return };
         // A phone that reconnected is still here, on its newer connection.
@@ -1034,7 +1079,21 @@ impl Line {
                     if phone.is_none() && self.phones.inner().offer.is_none() {
                         return self.drop_conn(conn, "a phone nobody paired");
                     }
-                    let open = Open { channel, key, phone, since: at, heard: at, busy: 0, listening: false, watching: None, pieces: HashMap::new() };
+                    let computer = phone.as_deref().is_some_and(|phone| self.phones.computer(phone));
+                    let open = Open {
+                        channel,
+                        key,
+                        phone,
+                        since: at,
+                        heard: at,
+                        busy: 0,
+                        listening: false,
+                        watching: None,
+                        pieces: HashMap::new(),
+                        computer,
+                        bodies: HashMap::new(),
+                        ws: None,
+                    };
                     self.conns.insert(conn, Conn::Open(Box::new(open)));
                     vec![Put::Frame(conn, answer)]
                 }
@@ -1068,6 +1127,12 @@ impl Line {
     /// A piece of a photo, which follows the request that said where it goes.
     fn piece(&mut self, conn: u32, id: u32, bytes: &[u8], phone: Option<String>) -> Vec<Put> {
         let Some(Conn::Open(open)) = self.conns.get_mut(&conn) else { return Vec::new() };
+        if open.computer && phone.is_some() && !open.pieces.contains_key(&id) {
+            let body = open.bodies.entry(id).or_default();
+            body.extend_from_slice(bytes);
+            let carried: usize = open.bodies.values().map(Vec::len).sum();
+            return if carried > BODY { self.drop_conn(conn, "a request too big for the engine") } else { Vec::new() };
+        }
         let (Some((upload, offset, scan)), Some(phone)) = (open.pieces.remove(&id), phone) else {
             return self.drop_conn(conn, "a piece nobody asked to send");
         };
@@ -1076,8 +1141,9 @@ impl Line {
 
     fn request(&mut self, conn: u32, id: u32, op: Result<Op, Trouble>, phone: Option<String>, key: &Key, at: u64) -> Vec<Put> {
         let op = match (op, &phone) {
-            (Ok(Op::Pair { proof, name }), None) => {
-                let said = self.phones.pair(key, &proof, &name, at);
+            (Ok(Op::Pair { proof, name, kind }), None) => {
+                let computer = kind == "computer";
+                let said = self.phones.pair(key, &proof, &name, computer, at);
                 let Ok((phone, said)) = said else {
                     let mut out = self.say(conn, &reply(id, said.map(|(_, said)| said)));
                     out.extend(self.drop_conn(conn, "a pairing that did not match"));
@@ -1085,6 +1151,7 @@ impl Line {
                 };
                 if let Some(Conn::Open(open)) = self.conns.get_mut(&conn) {
                     open.phone = Some(phone);
+                    open.computer = computer;
                 }
                 return self.say(conn, &reply(id, Ok(said)));
             }
@@ -1126,6 +1193,16 @@ impl Line {
                 Self::look_away(&self.phones, open);
                 return self.say(conn, &reply(id, Ok(json!({}))));
             }
+            Op::Http { .. } | Op::WsOpen {} if !open.computer => {
+                return self.say(conn, &reply(id, Err(trouble("bad_request", "Only a computer can ask for that."))));
+            }
+            Op::WsOpen {} => {
+                if let Some(ws) = open.ws.take() {
+                    ws.abort();
+                }
+                open.ws = Some(Self::listen(&self.phones, conn, self.answers.clone()));
+                return self.say(conn, &reply(id, Ok(json!({}))));
+            }
             _ => {}
         }
         open.busy += 1;
@@ -1136,11 +1213,53 @@ impl Line {
             self.phones.seen(&phone, true);
         }
         let (phones, answers) = (self.phones.clone(), self.answers.clone());
+        if let Op::Http { method, path, headers, size } = op {
+            let body = open.bodies.remove(&id).unwrap_or_default();
+            if body.len() != size || !ops::method(&method) || !ops::engine_path(&path) {
+                open.busy -= 1;
+                return self.say(conn, &reply(id, Err(trouble("bad_request", "nurb on your computer could not read that request."))));
+            }
+            let headers = headers.into_iter().filter(|(name, _)| ops::asked(&name.to_ascii_lowercase())).collect();
+            tokio::spawn(async move {
+                let say = match phones.desk.http(method, path, headers, body).await {
+                    Ok(answer) => {
+                        // The body first, in pieces, so the answer that follows says it is all here.
+                        for piece in answer.body.chunks(CHUNK) {
+                            let _ = answers.send(Out { conn, say: Say::Chunk { id, bytes: piece.to_vec() }, answers: false });
+                        }
+                        reply(id, Ok(json!({ "status": answer.status, "headers": answer.headers, "size": answer.body.len() })))
+                    }
+                    Err(error) => reply(id, Err(error)),
+                };
+                let _ = answers.send(Out { conn, say, answers: true });
+            });
+            return Vec::new();
+        }
         tokio::spawn(async move {
             let say = phones.run(id, &phone, op).await;
             let _ = answers.send(Out { conn, say, answers: true });
         });
         Vec::new()
+    }
+
+    /// Passes the engine's change bus on to a computer until it closes, then says so,
+    /// so the other computer's pages read everything again when it comes back.
+    fn listen(phones: &Arc<Phones>, conn: u32, answers: mpsc::UnboundedSender<Out>) -> tokio::task::AbortHandle {
+        let (heard, mut said) = mpsc::channel(64);
+        let listening = phones.desk.listen(heard);
+        tokio::spawn(async move {
+            let forward = async {
+                while let Some(data) = said.recv().await {
+                    let event = Say::Json(match data { Some(data) => json!({ "ev": "ws", "data": data }), None => json!({ "ev": "ws.ready" }) });
+                    if answers.send(Out { conn, say: event, answers: false }).is_err() {
+                        return;
+                    }
+                }
+            };
+            tokio::join!(listening, forward);
+            let _ = answers.send(Out { conn, say: Say::Json(json!({ "ev": "ws.end" })), answers: false });
+        })
+        .abort_handle()
     }
 
     /// A request finished, or the conversation on a phone's screen moved on. The phone may
@@ -1149,7 +1268,7 @@ impl Line {
         let Some(Conn::Open(open)) = self.conns.get_mut(&conn) else { return Vec::new() };
         if answers {
             open.busy = open.busy.saturating_sub(1);
-        } else if open.watching.is_none() {
+        } else if open.watching.is_none() && !open.computer {
             return Vec::new();
         }
         let (key, phone) = (open.key, open.phone.clone());

@@ -25,6 +25,9 @@ pub struct Phone {
     /// Where an alert for it goes, once the person there asked for them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alerts: Option<Alerts>,
+    /// Another computer running nurb, which uses this one's engine as its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub computer: bool,
 }
 
 /// Apple's name for one app on one phone, and which of Apple's servers knows it. Kept
@@ -83,6 +86,39 @@ pub fn random() -> Result<Key, String> {
     Ok(bytes)
 }
 
+/// The letters a pairing code is made of: no 0 and O, 1 and I and L, or U and V side by side.
+const LETTERS: &[u8] = b"ABCDEFGHJKMNPQRSTWXYZ23456789";
+
+/// A new pairing code, six of the letters above.
+pub fn new_code() -> Result<String, String> {
+    let mut code = String::new();
+    while code.len() < 6 {
+        // Bytes past the last whole run of letters would favour the first few.
+        for byte in random()? {
+            if usize::from(byte) < 256 / LETTERS.len() * LETTERS.len() && code.len() < 6 {
+                code.push(LETTERS[usize::from(byte) % LETTERS.len()] as char);
+            }
+        }
+    }
+    Ok(code)
+}
+
+/// A code as someone typed it, or None when it cannot be one.
+pub fn tidy_code(typed: &str) -> Option<String> {
+    let code: String = typed.chars().filter(|c| !c.is_whitespace() && *c != '-').collect::<String>().to_uppercase();
+    (code.len() == 6 && code.bytes().all(|c| LETTERS.contains(&c))).then_some(code)
+}
+
+/// The secret a code stands for, the same on the computer that shows it and the device that types it.
+pub fn code_secret(code: &str) -> Key {
+    Sha256::new().chain_update("nurb-code-1").chain_update(code).finalize().into()
+}
+
+/// What the relay finds a code's computer by.
+pub fn code_find(code: &str) -> String {
+    hex(&Sha256::new().chain_update("nurb-find-1").chain_update(code).finalize())
+}
+
 /// Where the identity is kept.
 pub enum Vault {
     /// The login Keychain on macOS, Credential Manager on Windows, the keyring on Linux.
@@ -97,7 +133,7 @@ pub enum Vault {
 const ACCOUNT: &str = "this computer";
 
 impl Vault {
-    fn read(&self) -> Result<Option<Vec<u8>>, String> {
+    pub fn read(&self) -> Result<Option<Vec<u8>>, String> {
         match self {
             #[cfg(target_os = "macos")]
             Self::System(service) => {
@@ -113,11 +149,15 @@ impl Vault {
             #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
             Self::System(_) => Err("This platform does not have a supported credential store for phone pairing.".into()),
             #[cfg(debug_assertions)]
-            Self::File(path) => Ok(std::fs::read(path).ok()),
+            Self::File(path) => match std::fs::read(path) {
+                Ok(bytes) => Ok(Some(bytes)),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(error) => Err(error.to_string()),
+            },
         }
     }
 
-    fn write(&self, bytes: &[u8]) -> Result<(), String> {
+    pub fn write(&self, bytes: &[u8]) -> Result<(), String> {
         match self {
             #[cfg(target_os = "macos")]
             Self::System(service) => security_framework::passwords::set_generic_password(service, ACCOUNT, bytes)
@@ -128,6 +168,27 @@ impl Vault {
             Self::System(_) => Err("This platform does not have a supported credential store for phone pairing.".into()),
             #[cfg(debug_assertions)]
             Self::File(path) => std::fs::write(path, bytes).map_err(|error| error.to_string()),
+        }
+    }
+
+    pub fn delete(&self) -> Result<(), String> {
+        match self {
+            #[cfg(target_os = "macos")]
+            Self::System(service) => match security_framework::passwords::delete_generic_password(service, ACCOUNT) {
+                Ok(()) => Ok(()),
+                Err(error) if error.code() == -25300 => Ok(()),
+                Err(error) => Err(format!("The Keychain would not remove nurb's key: {error}")),
+            },
+            #[cfg(any(windows, target_os = "linux"))]
+            Self::System(service) => crate::credentials::delete(service, ACCOUNT),
+            #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+            Self::System(_) => Err("This platform does not have a supported credential store for phone pairing.".into()),
+            #[cfg(debug_assertions)]
+            Self::File(path) => match std::fs::remove_file(path) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(error.to_string()),
+            },
         }
     }
 

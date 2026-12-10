@@ -726,15 +726,45 @@ final class AppState {
     private struct PairAnswer: Decodable { let name: String }
 
     enum PairingTrouble: LocalizedError {
-        case used, away, offline
+        case used, away, offline, wrong, busy
 
         var errorDescription: String? {
             switch self {
             case .used: "That code no longer works. Each one works once, for five minutes. Make a new one on your computer."
             case .away: "Can't reach your computer. Check that nurb is open there and still showing the code."
             case .offline: "There is no internet connection here."
+            case .wrong: "That code isn't right, or it ran out. Check the code on your computer."
+            case .busy: "Too many tries. Wait a minute, then try again."
             }
         }
+    }
+
+    private struct Found: Decodable {
+        let room: String
+        let key: String
+    }
+
+    /// Finds the computer showing these six letters, then pairs with it.
+    func pair(typed: String) async throws {
+        guard let typed = PairingCode.tidy(typed) else { throw PairingTrouble.wrong }
+        guard online else { throw PairingTrouble.offline }
+        var components = URLComponents(url: relay.appending(path: "v1/code"), resolvingAgainstBaseURL: false)!
+        components.scheme = components.scheme == "ws" ? "http" : "https"
+        var request = URLRequest(url: components.url!, timeoutInterval: 15)
+        request.setValue(PairingCode.find(typed: typed), forHTTPHeaderField: "X-Nurb-Code")
+        let (body, answer) = try await URLSession.shared.data(for: request)
+        switch (answer as? HTTPURLResponse)?.statusCode {
+        case 200: break
+        case 404: throw PairingTrouble.wrong
+        case 429: throw PairingTrouble.busy
+        default: throw PairingTrouble.away
+        }
+        let found = try JSONDecoder().decode(Found.self, from: body)
+        let room = stride(from: 0, to: found.room.count, by: 2).compactMap {
+            UInt8(found.room.dropFirst($0).prefix(2), radix: 16)
+        }
+        guard room.count == 32, let key = Data(base64URL: found.key), key.count == 32 else { throw PairingTrouble.away }
+        try await pair(PairingCode(room: Data(room), computerKey: key, secret: PairingCode.secret(typed: typed)))
     }
 
     /// Pairs with the computer that made this code, in place of any before it.
