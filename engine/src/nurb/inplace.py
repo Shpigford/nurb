@@ -43,6 +43,9 @@ def bodies(shape):
     """
     from build123d import Compound
 
+    held = getattr(shape, "_nurb_bodies", None)
+    if held is not None and held[0] == shape.location:
+        return held[1]  # as the build left them, carrying their lettering
     return [Compound(children=[s]) for s in shape.solids()]
 
 
@@ -73,8 +76,16 @@ def findings(shape, ctx):
             )
     meshes = _Meshes()
     placed = [meshes(b) for b in parts]
+    boxes = [b.bounding_box() for b in parts]
     for i in range(len(parts)):
         for j in range(i + 1, len(parts)):
+            # A chain of links is mostly pairs far apart; their boxes say so without a mesh.
+            p, q = boxes[i], boxes[j]
+            if any(
+                lo2 - hi1 >= gap or lo1 - hi2 >= gap
+                for lo1, hi1, lo2, hi2 in zip(p.min, p.max, q.min, q.max)
+            ):
+                continue
             a, b = placed[i], placed[j]
             overlap = (a ^ b).volume()
             near = 0.0 if overlap > 0.01 else a.min_gap(b, gap + 1)

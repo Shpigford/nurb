@@ -312,9 +312,20 @@ def _build(path, overrides, draft):
         # Letters put on pieces that were joined afterwards are still letters: found
         # again here, they keep their color and stay out of the geometry rules.
         if shape is not None and text.lettering(shape) is None and not hasattr(shape, "_nurb_pieces") and not hasattr(shape, "_nurb_scene"):
-            found = text.recovered(shape)
-            if found is not None:
-                shape._nurb_text = found
+            if getattr(shape, "_nurb_in_place", None):
+                # Each body of a print-in-place set is judged alone, so each keeps its own letters.
+                from .inplace import bodies
+
+                held = bodies(shape)
+                for body in held:
+                    found = text.recovered(body)
+                    if found is not None:
+                        body._nurb_text = found
+                shape._nurb_bodies = (shape.location, held)
+            else:
+                found = text.recovered(shape)
+                if found is not None:
+                    shape._nurb_text = found
     except Exception as exc:
         # A refused or broken build still needs to describe the attempted values: they
         # are the controls the parameter panel offers to get back to a part that builds.

@@ -112,6 +112,8 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "print_in_place",
         "add_hinge",
         "living_hinge",
+        "drag_chain",
+        "bend_chain",
         "thread",
         "thread_pitch",
         "thread_depth",

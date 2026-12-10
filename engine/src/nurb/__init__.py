@@ -33,6 +33,7 @@ from .grip import grip_pattern, knurl  # noqa: E402
 from .gridfinity import gridfinity_baseplate, gridfinity_bin  # noqa: E402
 from .holes import counterbore, fasten, hole  # noqa: E402
 from .hinges import add_hinge, living_hinge  # noqa: E402
+from .chains import bend_chain, drag_chain  # noqa: E402
 from .snaps import snap_arm, snap_ring  # noqa: E402
 from .springs import centering_spring, leaf_spring, serpentine_spring, spiral_spring  # noqa: E402
 from .inplace import print_in_place  # noqa: E402
@@ -107,6 +108,11 @@ from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 # clearance is zero, which never goes together, or a guess, which rattles. They come
 # as pairs with the fits table's number in the socket, and the lid's track slopes 45
 # degrees so neither the lid nor the box prints on air.
+# `drag_chain` is here because a chain's joints have to turn, stop and print at once:
+# a pivot that prints joined, ends that stop it sagging past straight and curling past
+# its radius, and links laid out in rows that snap together. `bend_chain` lays the
+# printed bodies out running, so an assembly's slider rolls the U-turn and the sweep
+# judges every joint through it.
 # `living_hinge` is here because its strip only lasts in PP or TPU, and the part it
 # returns is tagged so the checks can say so in any other material.
 # `thread` is here because a printed thread copied from the ISO table fails on the
@@ -247,6 +253,8 @@ __all__ = [
     "print_in_place",
     "add_hinge",
     "living_hinge",
+    "drag_chain",
+    "bend_chain",
     "thread",
     "thread_pitch",
     "thread_depth",

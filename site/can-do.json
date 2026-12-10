@@ -30,6 +30,7 @@
     { "section": "move", "name": "Planetary gearboxes", "line": "Sun, planets and ring, printed together.", "add": "a planetary gear set", "words": ["gear", "planetary", "gearbox", "reduction", "ratio"] },
     { "section": "move", "name": "Racks and pinions", "line": "Turn something round into a slide.", "add": "a rack and pinion", "words": ["rack", "pinion", "gear", "slide", "linear"] },
     { "section": "move", "name": "Print-in-place mechanisms", "line": "Moving parts that come off the bed already assembled.", "add": "a print-in-place mechanism", "words": ["print-in-place", "fidget", "moving", "assembled", "toy", "spin"] },
+    { "section": "move", "name": "Cable drag chains", "line": "Links that print joined and carry cables to a moving bed.", "add": "a cable drag chain", "topic": "drag-chains", "words": ["chain", "drag", "cable", "energy", "links", "carriage", "gantry", "desk"] },
     { "section": "move", "name": "Sliding lids", "line": "A pencil-box lid that runs in a groove.", "add": "a sliding lid", "topic": "joints", "words": ["slide", "sliding", "lid", "box", "pencil", "drawer"] },
     { "section": "move", "name": "Dovetails", "line": "Two parts that lock by shape, no glue.", "add": "a dovetail joint", "words": ["dovetail", "joint", "join", "lock", "connect", "slide"] },
     { "section": "move", "name": "Puzzle joints", "line": "Jigsaw tabs that hold two pieces flat.", "add": "puzzle joints", "words": ["puzzle", "jigsaw", "joint", "join", "connect", "tile"] },
