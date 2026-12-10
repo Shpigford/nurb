@@ -76,7 +76,7 @@ def magnet(at, size, method="press", cover=COVER, slack=None):
 
     - "press": an open pocket on the face, `slack` (0.2mm) wider than the magnet so it
       presses in, and 0.2mm deeper so it sits just under the face. Glue holds it if the
-      fit is loose. A round one going in sideways gets a 45 degree roof.
+      fit is loose. A round one going in sideways past 16mm gets a low roof.
     - "embed": a closed cavity `cover` (0.6mm) under the face, 0.3mm wider than the
       magnet so it drops in. It has to face straight up or down, because the print pauses
       over it; the part's hardware list says at what height.

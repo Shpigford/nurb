@@ -21,12 +21,14 @@ def test_an_insert_from_the_top_is_a_pocket_its_length_plus_one_deep():
     assert part.is_inside(Vector(0, 0, 3.0))
 
 
-def test_a_sideways_hole_gets_a_roof_pointing_up():
-    # Into the +x end face, axis along -x: the roof's tip sits above the round bore.
+def test_a_small_sideways_hole_stays_round():
+    # A 4mm insert hole into the +x end face: no roof, the crown is the circle's.
+    # Up to 16mm a sideways hole is round; bigger ones are covered in test_bearings.
     part = block() - fasten(Pos(20, 0, 5) * Rot(0, -90, 0), "M3", "insert")
     r = 4.0 / 2
-    assert not part.is_inside(Vector(18, 0, 5 + r + 0.5))  # inside the teardrop's tip
-    assert part.is_inside(Vector(18, 0, 5 - r - 0.5))  # below the bore stays round
+    assert not part.is_inside(Vector(18, 0, 5 + r - 0.1))
+    assert part.is_inside(Vector(18, 0, 5 + r + 0.1))
+    assert part.is_inside(Vector(18, 0.38 * r, 5 + 0.975 * r))  # where a roof would have cut
 
 
 def test_a_screw_hole_needs_the_screw_length():

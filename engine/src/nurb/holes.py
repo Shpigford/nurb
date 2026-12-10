@@ -218,7 +218,7 @@ def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, ins
       pauses to drop it in and closes over it, and the screw comes in through the hole
       in that cover. It has to face straight up or down; the 3MF carries the pause.
 
-    A hole that runs sideways gets a 45 degree roof so it prints without support.
+    A hole that runs sideways stays round up to 16mm and gets a low roof past that.
 
     Place it in the frame of the part being returned. The hardware follows a move of
     the whole part, in the part or in an assembly, but not one made of a piece before
@@ -301,18 +301,34 @@ def _local_up(at):
     return (v.X, v.Y, v.Z)
 
 
-def _bore(dia, depth, up):
-    """A round hole along +z with a 45 degree roof pointing at `up`: a teardrop."""
+# A sideways hole up to this wide is cut round: printed coupons showed round holes to 16mm
+# as clean as any roofed one, and a roof there is only a visible point.
+ROUND_UP_TO = 16.0
+# Past that the crown gets a low roof, its chords rising this many degrees from horizontal.
+# It peaks 0.15r above the circle where the old 45 degree teardrop peaked at 0.41r.
+ROOF_SLOPE = 30.0
+
+
+def teardrop(r, up=(0, 1)):
+    """A circle of radius `r`, with a low roof pointing at `up` once it is wider than
+    ROUND_UP_TO. The chords are tangent to the circle, so the bore stays round."""
     import math
 
     from build123d import Polygon
 
-    r = dia / 2
+    if 2 * r <= ROUND_UP_TO:
+        return Circle(r)
     a = math.atan2(up[1], up[0])
-    tip = (r * math.sqrt(2) * math.cos(a), r * math.sqrt(2) * math.sin(a))
-    side = [(r * math.cos(a + s), r * math.sin(a + s)) for s in (-math.pi / 4, math.pi / 4)]
-    profile = Circle(r) + Polygon((0, 0), side[0], tip, side[1], align=None)
-    return Pos(0, 0, -LEAD) * extrude(profile, depth + LEAD)
+    t = math.radians(ROOF_SLOPE)
+    peak = r / math.cos(t)
+    tip = (peak * math.cos(a), peak * math.sin(a))
+    side = [(r * math.cos(a + s), r * math.sin(a + s)) for s in (-t, t)]
+    return Circle(r) + Polygon((0, 0), side[0], tip, side[1], align=None)
+
+
+def _bore(dia, depth, up):
+    """A round hole along +z, with a low roof toward `up` when it is big."""
+    return Pos(0, 0, -LEAD) * extrude(teardrop(dia / 2, up), depth + LEAD)
 
 
 def nut_hexagon(size, slack):
