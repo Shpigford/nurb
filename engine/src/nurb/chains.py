@@ -28,6 +28,9 @@ BRIDGE = 2.0  # the least of a link's middle, joining its narrow front to its wi
 PIN_WALL = 0.8  # plastic left behind a socket, between it and the cable
 TAB = 3.0  # a screw tab's thickness
 MULTICONNECT_BACK = 6.5  # what a Multiconnect slot needs behind its face
+# A cone's seam 45 degrees under its axis, as add_hinge puts it: a seam vertex at the very
+# bottom or level with the pivot lands the checks' probes on a point with no normal.
+SEAM = (1, 0, -1)
 MOST_TURN = 45  # degrees a joint may turn: past it the top stop catches on a corner only
 SLOT_FACE = (22.5, 24.5)  # the face one Multiconnect slot needs, across and along, with its margins
 
@@ -165,7 +168,7 @@ def drag_chain(
             plates = Pos(at, 0, z) * (
                 _across(back_end, wide, narrow + gap) if side == 1 else _across(back_end, -narrow - gap, -wide)
             )
-            pin = Plane(origin=(at, side * (narrow + gap), z), x_dir=(1, 0, 0), z_dir=(0, -side, 0)) * Cone(
+            pin = Plane(origin=(at, side * (narrow + gap), z), x_dir=SEAM, z_dir=(0, -side, 0)) * Cone(
                 cone, 0, cone, align=(Align.CENTER, Align.CENTER, Align.MIN)
             )
             body = plates + pin if body is None else body + plates + pin
@@ -181,7 +184,7 @@ def drag_chain(
             2 * e, width, h, align=(Align.MAX, Align.CENTER, Align.MIN)
         )
         for side in (1, -1):
-            body -= Plane(origin=(at, side * narrow, z), x_dir=(1, 0, 0), z_dir=(0, -side, 0)) * Cone(
+            body -= Plane(origin=(at, side * narrow, z), x_dir=SEAM, z_dir=(0, -side, 0)) * Cone(
                 socket, 0, socket, align=(Align.CENTER, Align.CENTER, Align.MIN)
             )
         return body

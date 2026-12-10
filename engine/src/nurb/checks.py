@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 from math import asin, atan2, cos, degrees, pi, sin, sqrt
 
 from build123d import Axis, CenterOf, GeomType, Plane, Vector
+from OCP.Standard import Standard_ConstructionError
 
 FAIL = "fail"  # this will not print, or will not work
 WARN = "warn"  # this needs attention, most often support
@@ -2214,7 +2215,10 @@ def min_wall(shape, ctx, probe_shape=None):
             continue  # a face this small has no wall to speak of, and a tooth's is gear()'s
         for point, normal in _probes(face):
             inward = -normal
-            hits = shape.find_intersection_points(Axis(point + inward * PROBE, inward))
+            try:
+                hits = shape.find_intersection_points(Axis(point + inward * PROBE, inward))
+            except Standard_ConstructionError:
+                continue  # the ray struck a cone's tip, which has no normal to judge it by
             # Only count a surface the ray leaves through: its outward normal points
             # along the way the ray is going. A hit facing back at the ray means the
             # ray had already left the material and struck something across a gap,
