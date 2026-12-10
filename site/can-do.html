@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What nurb can do</title>
+<meta name="description" content="Hinges, springs, printed threads, magnets, Gridfinity bins, QR codes and more: the things nurb has been tested on. Describe any part and it can make it.">
+<meta property="og:title" content="What nurb can do">
+<meta property="og:description" content="Hinges, springs, printed threads, magnets, Gridfinity bins, QR codes and more: the things nurb has been tested on. Describe any part and it can make it.">
+<meta property="og:url" content="https://nurb.app/can-do">
+<meta property="og:image" content="https://nurb.app/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="vendor/brand/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<style>
+  .hero { padding-bottom: 56px; }
+  .hero .copy { display: flex; flex-direction: column; gap: 20px; max-width: 760px; padding-top: 56px; }
+  .hero .lede { font-size: 19px; }
+  .find { display: flex; flex-direction: column; gap: 16px; padding-top: 48px; }
+  .field { display: flex; align-items: center; gap: 16px; height: 72px; padding: 0 24px; background: var(--ground); border: 1px solid var(--panel-edge); border-radius: 10px; box-shadow: 0 1px 2px rgba(18, 24, 33, .06); }
+  .field:focus-within { border-color: var(--ink); box-shadow: 0 0 0 3px rgba(18, 24, 33, .08); }
+  .field svg { width: 24px; height: 24px; flex: none; color: var(--muted); }
+  .field input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font: 22px/28px var(--sans); color: var(--ink); }
+  .field input::placeholder { color: var(--faint); }
+  .field input::-webkit-search-cancel-button { -webkit-appearance: none; }
+  .field .count { font: 500 12px/14px var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+  .jump { display: flex; flex-wrap: wrap; gap: 8px 28px; font-size: 15px; line-height: 20px; }
+  .jump a { color: var(--ink-soft); }
+  .jump a:hover { color: var(--ink); }
+  .jump span { color: var(--faint); }
+
+  main.wrap { display: flex; flex-direction: column; gap: 64px; padding-top: 64px; padding-bottom: 96px; }
+  [hidden] { display: none !important; }
+  .list { display: flex; flex-direction: column; gap: 64px; }
+  .list:empty { display: none; }
+
+  .featured { display: flex; flex-direction: column; gap: 24px; }
+  .featured h2 { font-size: 28px; line-height: 32px; letter-spacing: -.022em; }
+  .tiles { display: flex; flex-wrap: wrap; gap: 32px 24px; }
+  .tile { display: flex; flex-direction: column; gap: 12px; width: calc((100% - 48px) / 3); }
+  .tile .pic { display: flex; align-items: center; justify-content: center; aspect-ratio: 4 / 3; border-radius: 10px; background: var(--stage); }
+  .tile .pic img { width: 82%; height: auto; }
+  .tile b { font-size: 17px; line-height: 24px; font-weight: 600; }
+  .tile q { display: block; margin-top: 2px; font-size: 15px; line-height: 22px; color: var(--muted); }
+
+  .section { display: flex; gap: 48px; padding-top: 24px; border-top: 1px solid var(--line); scroll-margin-top: 24px; }
+  .section .side { display: flex; flex-direction: column; gap: 8px; width: 264px; flex: none; }
+  .section h2 { font-size: 28px; line-height: 32px; letter-spacing: -.022em; }
+  .section .side p { font-size: 15px; line-height: 22px; color: var(--muted); text-wrap: pretty; }
+  .items { flex: 1; display: flex; flex-wrap: wrap; gap: 22px 32px; list-style: none; }
+  .items li { display: flex; flex-direction: column; gap: 2px; width: calc((100% - 64px) / 3); }
+  .items b { font-size: 16px; line-height: 22px; font-weight: 600; }
+  .items span { font-size: 14px; line-height: 20px; color: var(--muted); text-wrap: pretty; }
+
+  .ask { display: flex; align-items: center; justify-content: space-between; gap: 48px; padding: 36px 40px; border: 1px solid #ffd3c7; border-radius: 10px; background: var(--accent-wash); }
+  .ask .copy { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .ask .note { font-size: 17px; line-height: 24px; font-weight: 600; color: var(--accent-ink); }
+  .ask .said { font: 700 36px/42px var(--display); letter-spacing: -.03em; color: var(--ink); overflow-wrap: anywhere; }
+  .ask .copy p { font-size: 16px; line-height: 24px; color: var(--ink-soft); }
+  .ask .act { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; flex: none; }
+  .ask .act p { font-size: 14px; line-height: 20px; color: var(--muted); }
+
+  .band { display: flex; align-items: center; justify-content: space-between; gap: 48px; padding: 40px 48px; border-radius: 10px; background: var(--ink); }
+  .band h2 { font-size: 36px; line-height: 40px; color: #fff; }
+  .band p { max-width: 620px; margin-top: 8px; font-size: 17px; line-height: 26px; color: var(--ink-text); }
+
+  @media (max-width: 1180px) {
+    .items li { width: calc((100% - 32px) / 2); }
+    .section .side { width: 220px; }
+  }
+  @media (max-width: 900px) {
+    .hero { padding-bottom: 40px; }
+    .hero .copy { padding-top: 32px; }
+    .hero .lede { font-size: 17px; }
+    .find { padding-top: 32px; }
+    .field { height: 56px; padding: 0 16px; gap: 12px; }
+    .field svg { width: 20px; height: 20px; }
+    .field input { font-size: 17px; }
+    .field .count { display: none; }
+    .jump { gap: 8px 20px; font-size: 14px; }
+    main.wrap, .list { gap: 48px; }
+    main.wrap { padding-top: 40px; padding-bottom: 64px; }
+    .tile { width: calc((100% - 16px) / 2); }
+    .tiles { gap: 24px 16px; }
+    .section { flex-direction: column; gap: 20px; }
+    .section .side { width: auto; }
+    .items li { width: 100%; }
+    .ask, .band { flex-direction: column; align-items: stretch; gap: 24px; padding: 28px 24px; }
+    .ask .said { font-size: 28px; line-height: 34px; }
+    .ask .act { align-items: stretch; }
+    .ask .act .btn, .band .btn { justify-content: center; }
+    .band h2 { font-size: 28px; line-height: 32px; }
+  }
+</style>
+</head>
+<body>
+<div class="hero stage">
+  <header class="site-head">
+    <div class="wrap masthead">
+      <a class="logo" href="/" aria-label="nurb home"><img src="vendor/brand/nurb-lockup.svg" alt="nurb"></a>
+      <button class="menu-btn" aria-label="Menu" aria-expanded="false">
+        <svg class="bars" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 7h16M3 15h16"/></svg>
+        <svg class="x" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 5l12 12M17 5 5 17"/></svg>
+      </button>
+      <nav>
+        <a href="/#how">How it works</a>
+        <a href="/can-do" aria-current="page">What it can do</a>
+        <a href="/changelog">What's new</a>
+        <a href="https://github.com/Shpigford/nurb">GitHub</a>
+        <a class="btn ink sm" href="/#start">Download</a>
+      </nav>
+    </div>
+  </header>
+  <div class="wrap">
+    <div class="copy">
+      <h1>What nurb can do</h1>
+      <p class="lede">A long list, and it is still not everything. These are the things nurb has been tested on. If you can describe the part, ask for it.</p>
+    </div>
+    <div class="find">
+      <label class="field">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input id="q" type="search" placeholder="Search springs, hinges, threads, QR codes…" autocomplete="off" spellcheck="false" aria-label="Search what nurb can do">
+        <span class="count" id="count"></span>
+      </label>
+      <nav class="jump" id="jump" aria-label="Sections"></nav>
+    </div>
+  </div>
+</div>
+
+<main class="wrap">
+  <section class="ask" id="ask" hidden>
+    <div class="copy">
+      <div class="note">Not on the list. nurb can probably still make it.</div>
+      <div class="said" id="said"></div>
+      <p>Ask for it in the app. Add a measurement or a photo of the old one and it gets there faster.</p>
+    </div>
+    <div class="act">
+      <a class="btn" id="ask-link" href="nurb://ask">Ask nurb for this</a>
+      <p>Opens nurb with this in the chat. No nurb yet? <a class="link" href="/#start">Download it</a>.</p>
+    </div>
+  </section>
+
+  <section class="featured" id="featured">
+    <h2>A few to start from</h2>
+    <div class="tiles" id="tiles"></div>
+  </section>
+
+  <div class="list" id="list"></div>
+
+  <section class="band">
+    <div>
+      <h2>Not on the list? Ask anyway.</h2>
+      <p>This page is the things we have tested. nurb makes plenty that isn't here: describe the part, and it works it out.</p>
+    </div>
+    <a class="btn" href="/#start">Download nurb</a>
+  </section>
+</main>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <div class="left"><img src="vendor/brand/nurb-lockup.svg" alt="nurb"><span>© 2026 Ordinary Systems LLC</span></div>
+    <nav>
+      <a href="/can-do">What it can do</a>
+      <a href="/changelog">What's new</a>
+      <a href="/ios">iPhone and iPad</a>
+      <a href="/windows">Windows</a>
+      <a href="/linux">Linux</a>
+      <a href="/privacy">Privacy</a>
+      <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      <a href="https://x.com/Shpigford">@shpigford</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+  const hdr = document.querySelector('.site-head');
+  const menuBtn = hdr.querySelector('.menu-btn');
+  menuBtn.addEventListener('click', () =>
+    menuBtn.setAttribute('aria-expanded', hdr.classList.toggle('open')));
+  hdr.querySelector('nav').addEventListener('click', () => {
+    hdr.classList.remove('open');
+    menuBtn.setAttribute('aria-expanded', 'false');
+  });
+
+  // One list feeds this page and the app: can-do.json.
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, props, ...kids) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...kids);
+    return node;
+  };
+  // "skadis" finds SKÅDIS, and "hinges" finds "hinge".
+  const fold = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const tokens = (text) => fold(text).split(/[^a-z0-9]+/).filter(Boolean);
+  const stem = (t) => t.length > 3 && t.endsWith('s') ? t.slice(0, -1) : t;
+  // Words a sentence is held together with, which say nothing about the part.
+  const QUIET = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'to', 'in', 'on', 'at', 'by', 'so', 'it', 'is', 'be', 'i', 'me', 'my', 'for', 'with', 'that', 'can', 'make', 'want', 'need', 'some', 'this', 'from', 'into', 'out', 'your', 'you', 'its', 'keep', 'keeps']);
+
+  const section = (id, name, line, items) => el('section', { className: 'section', id },
+    el('div', { className: 'side' }, el('h2', { textContent: name }), el('p', { textContent: line })),
+    el('ul', { className: 'items' }, ...items.map((item) =>
+      el('li', {}, el('b', { textContent: item.name }), el('span', { textContent: item.line })))));
+
+  fetch('can-do.json').then((r) => r.json()).then((list) => {
+    const haystack = new Map(list.items.map((item) => [item, [item.name, item.line, ...item.words].flatMap(tokens)]));
+    const hit = (item, q) => haystack.get(item).some((t) => t.startsWith(q) || t.startsWith(stem(q)));
+    const inSection = (items, id) => items.filter((item) => item.section === id);
+
+    $('tiles').append(...list.featured.map((f) => el('div', { className: 'tile' },
+      el('div', { className: 'pic' }, el('img', { src: f.picture, alt: '', width: 480, height: 360, loading: 'lazy' })),
+      el('div', {}, el('b', { textContent: f.item }), el('q', { textContent: f.ask })))));
+
+    $('jump').append(...list.sections.map((s) =>
+      el('a', { href: `#${s.id}` }, `${s.name} `, el('span', { textContent: inSection(list.items, s.id).length }))));
+
+    const show = (items) => $('list').replaceChildren(...list.sections
+      .filter((s) => inSection(items, s.id).length)
+      .map((s) => section(s.id, s.name, s.line, inSection(items, s.id))));
+
+    const search = () => {
+      const typed = $('q').value.trim();
+      const words = tokens(typed).filter((t) => !QUIET.has(t));
+      const found = list.items.filter((item) => words.every((q) => hit(item, q)));
+      $('featured').hidden = words.length > 0;
+      $('jump').hidden = words.length > 0;
+      $('ask').hidden = found.length > 0;
+      if (found.length) {
+        show(found);
+        $('count').textContent = words.length ? `${found.length} of ${list.items.length}` : `${list.items.length} things`;
+        return;
+      }
+      // Nothing fits every word: the request goes to the app, with the tested pieces it might be made of below.
+      // A word that fits half the list (mount, lid) says too little to count.
+      const telling = words.filter((q) => q.length > 2 && list.items.filter((item) => hit(item, q)).length <= 4);
+      const score = (item) => telling.filter((q) => hit(item, q)).length;
+      const close = list.items.filter((item) => score(item) > 0).sort((a, b) => score(b) - score(a)).slice(0, 6);
+      $('list').replaceChildren(...(close.length ? [section('close', 'Close to it', 'Tested pieces that might be part of it.', close)] : []));
+      $('said').textContent = `“${typed.charAt(0).toUpperCase()}${typed.slice(1)}”`;
+      $('ask-link').href = `nurb://ask?text=${encodeURIComponent(typed)}`;
+      $('count').textContent = 'Not listed';
+    };
+
+    $('q').addEventListener('input', search);
+    $('q').value = new URLSearchParams(location.search).get('q') ?? '';
+    search();
+  });
+</script>
+</body>
+</html>

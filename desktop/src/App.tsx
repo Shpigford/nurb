@@ -846,10 +846,33 @@ function App() {
 
   const sharedOpen = useRef(false);
   sharedOpen.current = shared !== null;
+  // "Ask nurb for this" on nurb.app/can-do arrives as nurb://ask?text=…: a new part with
+  // the request in its chat box. Never sent from here: a web page does not speak for the person.
+  const askFromLink = useCallback(
+    async (link: string) => {
+      // One line: a link must not tuck more of a message below what the box shows.
+      let text: string | undefined;
+      try {
+        text = new URL(link).searchParams.get("text")?.replace(/\s+/g, " ").trim().slice(0, 500);
+      } catch {
+        return;
+      }
+      if (!text) return;
+      const id = await newPart();
+      if (!id) return;
+      setProjectPanel(null);
+      setChatHidden(false);
+      setComposerSeed({ projectId: id, text });
+    },
+    [newPart],
+  );
   const takeSharedLinks = useCallback(async () => {
-    sharedQueue.current.push(...(await invoke<string[]>("take_open_links")));
+    for (const link of await invoke<string[]>("take_open_links")) {
+      if (link.startsWith("nurb://ask")) await askFromLink(link);
+      else sharedQueue.current.push(link);
+    }
     if (!sharedOpen.current) showNextShared();
-  }, [showNextShared]);
+  }, [showNextShared, askFromLink]);
 
   const openShared = useCallback(async () => {
     if (!shared?.peek) return;
