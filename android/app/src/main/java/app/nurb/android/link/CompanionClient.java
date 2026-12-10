@@ -84,7 +84,7 @@ public final class CompanionClient implements AutoCloseable {
             long attempt = generation;
             pairTimeout = worker.schedule(() -> {
                 if (attempt != generation || result.isDone()) return;
-                result.completeExceptionally(new IOException("Pairing timed out. Keep nurb open on your computer and create a new code in Settings > Phones."));
+                result.completeExceptionally(new IOException("Pairing timed out. Keep nurb open on your computer and create a new code in Settings > Devices."));
                 stopConnection("Pairing timed out.");
                 status(State.AWAY, "Could not finish pairing. Create a new code and try again.");
             }, 25, TimeUnit.SECONDS);

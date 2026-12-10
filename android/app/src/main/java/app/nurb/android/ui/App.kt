@@ -115,7 +115,7 @@ private fun PairingSheet(ui: Ui, start: Ui.Pairing) {
     ModalBottomSheet(onDismissRequest = { ui.pairing = null }, sheetState = sheet, containerColor = palette.sheet) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding()) {
             Text("Scan the code on your computer", style = MaterialTheme.typography.headlineMedium)
-            Text("In nurb, open Settings, then Phones, and choose Connect a phone.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge.copy(color = palette.inkSoft))
+            Text("In nurb, open Settings, then Devices, and choose Connect a phone or computer.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge.copy(color = palette.inkSoft))
             if (connecting) Row(Modifier.padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = palette.accent)
                 Text("Connecting", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelLarge)
