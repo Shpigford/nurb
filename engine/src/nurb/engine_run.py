@@ -9,6 +9,7 @@ import contextlib
 import hashlib
 import json
 import multiprocessing
+import os
 import pathlib
 import sqlite3
 import sys
@@ -683,6 +684,9 @@ def _worker_main(connection, walls=None):
     """
     refused = None
     if walls is not None:
+        # The serve already made and hardened the home these walls sit in. Naming it
+        # keeps db.home() here from chmodding a folder the walls refuse (issue #631).
+        os.environ["NURB_HOME"] = str(pathlib.Path(walls[0]).parent)
         try:
             sandbox.use_temp(walls[0])
             sandbox.confine(walls)
