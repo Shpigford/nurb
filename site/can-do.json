@@ -61,6 +61,7 @@
     { "section": "words", "name": "Logos from an SVG", "line": "Drop the file in the chat.", "add": "my logo", "words": ["logo", "svg", "brand", "emblem", "icon"] },
     { "section": "words", "name": "Traced drawings", "line": "A PNG or a sketch, turned into shape.", "add": "a traced drawing", "words": ["drawing", "sketch", "png", "silhouette", "cookie", "cutter", "trace", "outline"] },
     { "section": "words", "name": "QR codes", "line": "Wi-Fi, a link or a menu, and it still scans.", "add": "a QR code", "topic": "qr-codes", "words": ["qr", "wifi", "wi-fi", "link", "url", "menu", "scan", "contact"] },
+    { "section": "words", "name": "NFC tags", "line": "A tag sealed inside, so a phone can tap the part. The print pauses for you to drop it in.", "add": "an NFC tag inside", "topic": "nfc-tags", "words": ["nfc", "tag", "tap", "chip", "ntag", "amiibo"] },
     { "section": "words", "name": "Two-color parts", "line": "Inlays and colored text, carried to the slicer.", "add": "a second color", "topic": "colors", "words": ["color", "colour", "colors", "two-color", "multicolor", "ams", "inlay", "contrast"] },
     { "section": "words", "name": "Knurled grips", "line": "Knobs you can turn with wet hands.", "add": "a knurled grip", "topic": "grip-textures", "words": ["knurl", "knurled", "grip", "knob", "twist", "turn", "dial"] },
     { "section": "words", "name": "Grip patterns", "line": "Ribs or hex texture where fingers go.", "add": "a grip pattern", "words": ["grip", "texture", "handle", "ribs", "slip", "hold"] },
