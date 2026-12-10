@@ -16,6 +16,9 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import android.window.OnBackInvokedDispatcher
 import androidx.core.content.FileProvider
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import app.nurb.android.model.*
 import app.nurb.android.viewer.PartViewer
 import org.json.JSONObject
@@ -129,7 +132,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, dp(220)))
         content.addView(text("A part starts with\nan idea.", 34f, bold = true).margins(top = 22))
         content.addView(text("Describe what you want to print. Your computer designs it, and your phone keeps the conversation and the part in view.", 17f, muted).margins(top = 12, bottom = 22))
-        content.addView(button("Connect your computer") { showPairing() }, LinearLayout.LayoutParams(-1, dp(52)))
+        content.addView(button("Connect your computer") { scanPairing() }, LinearLayout.LayoutParams(-1, dp(52)))
         content.addView(button("Explore example parts", false) { model.startDemo() }.margins(top = 10))
         content.addView(text("Open nurb on your computer, then Settings › Phones. Your computer runs the CAD tools and your chosen AI.", 14f, muted).margins(top = 18))
         body.addView(scroll(content), FrameLayout.LayoutParams(-1, -1))
@@ -203,7 +206,7 @@ class MainActivity : Activity() {
         val conversation = column().apply { setBackgroundColor(ground) }
         chatContent = column().apply { setPadding(dp(16), dp(10), dp(16), dp(12)) }; chatScroll = scroll(chatContent!!)
         conversation.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        if (model.demo) conversation.addView(button("Connect to make your own", false) { showPairing() }, LinearLayout.LayoutParams(-1, dp(52))) else {
+        if (model.demo) conversation.addView(button("Connect to make your own", false) { scanPairing() }, LinearLayout.LayoutParams(-1, dp(52))) else {
             val compose = column().apply { setPadding(dp(12), dp(6), dp(12), dp(10)); background = rounded(raised, 12) }
             attachmentNote = text("", 13f, muted).apply { setOnClickListener { model.clearPhotos() } }; compose.addView(attachmentNote)
             composer = EditText(this).apply {
@@ -324,26 +327,36 @@ class MainActivity : Activity() {
         else model.showLibrary()
     }
     private fun showComputer() {
-        if (!model.paired || model.demo) { showPairing(); return }
+        if (!model.paired || model.demo) { scanPairing(); return }
         AlertDialog.Builder(this).setTitle(model.client.computerName()).setMessage(model.status).setPositiveButton("Reconnect") { _, _ -> model.retryConnection() }
             .setNeutralButton("Disconnect") { _, _ -> AlertDialog.Builder(this).setTitle("Forget this computer?").setMessage("The pairing, saved parts, and messages on this phone will be removed. Your computer keeps its parts.")
                 .setNegativeButton("Cancel", null).setPositiveButton("Forget") { _, _ -> model.forget() }.show() }.setNegativeButton("Close", null).show()
     }
-    private fun showPairing(link: String = "") {
+    /** Google's scanner runs in Play services, so the app needs no camera permission. Without it, or on cancel, the link can still be pasted. */
+    private fun scanPairing() {
+        if (model.paired && !model.demo) { showPairing(); return }
+        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+        GmsBarcodeScanning.getClient(this, options).startScan()
+            .addOnSuccessListener { showPairing(it.rawValue.orEmpty(), connectNow = true) }
+            .addOnCanceledListener { showPairing() }
+            .addOnFailureListener { showPairing() }
+    }
+    private fun showPairing(link: String = "", connectNow: Boolean = false) {
         if (model.paired) {
             if (model.demo && link.isEmpty()) { model.leaveDemo(); return }
             AlertDialog.Builder(this).setTitle("A computer is already connected").setMessage("Open Computer and forget the existing pairing before adding another computer.").setPositiveButton("OK", null).show(); return
         }
         val content = column().apply { setPadding(dp(24), dp(8), dp(24), dp(4)) }
-        content.addView(text("On your computer, open nurb, then Settings › Phones › Add a phone. Copy the pairing link and paste it here.", 16f).margins(bottom = 10))
+        content.addView(text("On your computer, open nurb, then Settings › Phones › Add a phone. Scan the code, or copy the link and paste it here.", 16f).margins(bottom = 10))
         val input = EditText(this).apply {
             hint = "https://nurb.app/pair#…"; setText(link); setTextColor(ink); setHintTextColor(muted)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD; setSingleLine(false); maxLines = 4
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO; contentDescription = "Pairing link"
         }
         content.addView(input, LinearLayout.LayoutParams(-1, -2)); content.addView(text("Pairing links expire after five minutes and can be used once.", 13f, muted).margins(top = 8))
-        val dialog = AlertDialog.Builder(this).setTitle("Connect your computer").setView(content).setNegativeButton("Cancel", null).setPositiveButton("Connect", null).create()
+        val dialog = AlertDialog.Builder(this).setTitle("Connect your computer").setView(content).setNegativeButton("Cancel", null).setNeutralButton("Scan code", null).setPositiveButton("Connect", null).create()
         dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { dialog.dismiss(); scanPairing() }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val value = input.text.toString().trim()
                 if (value.isEmpty()) { input.error = "Paste the pairing link from your computer."; return@setOnClickListener }
@@ -354,6 +367,8 @@ class MainActivity : Activity() {
                     if (failure == null) { input.text.clear(); dialog.dismiss(); render() } else input.error = NurbModel.errorText(failure)
                 } }
             }
+            // The buttons only get their listeners here, so a scanned link connects from here too.
+            if (connectNow && link.isNotEmpty()) dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
         }
         dialog.show()
     }
