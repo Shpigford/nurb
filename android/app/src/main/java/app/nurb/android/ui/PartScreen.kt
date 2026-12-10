@@ -1,5 +1,6 @@
 package app.nurb.android.ui
 
+import androidx.activity.compose.LocalActivity
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -334,7 +335,7 @@ private fun SizeCard(model: NurbModel, ask: JSONObject) {
 @Composable
 private fun DemoBar(ui: Ui) {
     val palette = LocalPalette.current
-    val activity = LocalContext.current as Activity
+    val activity = checkNotNull(LocalActivity.current)
     Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("This is a demo. Connect your computer to make your own.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(color = palette.inkSoft))
         TextButton({ scanPairing(ui, activity) }) { Text("Connect", style = MaterialTheme.typography.labelLarge, color = palette.accentInk) }

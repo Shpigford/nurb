@@ -1,5 +1,6 @@
 package app.nurb.android.ui
 
+import androidx.activity.compose.LocalActivity
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -92,7 +93,7 @@ fun scanPairing(ui: Ui, activity: Activity) {
 private fun PairingSheet(ui: Ui, start: Ui.Pairing) {
     val model = ui.model
     val palette = LocalPalette.current
-    val activity = LocalContext.current as Activity
+    val activity = checkNotNull(LocalActivity.current)
     val scope = rememberCoroutineScope()
     var link by remember(start) { mutableStateOf(start.link) }
     var error by remember { mutableStateOf<String?>(null) }

@@ -1,5 +1,6 @@
 package app.nurb.android.ui
 
+import androidx.activity.compose.LocalActivity
 import android.app.Activity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -41,7 +42,7 @@ fun LibraryScreen(ui: Ui) {
     val model = ui.model
     observe()
     val palette = LocalPalette.current
-    val activity = LocalContext.current as Activity
+    val activity = checkNotNull(LocalActivity.current)
     val visible = model.parts.filter { it.assembly == null }
     val project = ui.project?.let { id -> visible.filter { it.projectId == id } }?.takeIf { it.isNotEmpty() }
     if (ui.project != null && project == null) ui.project = null
