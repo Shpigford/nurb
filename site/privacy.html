@@ -81,15 +81,16 @@
   <section>
     <h2>The phone app</h2>
     <div>
-      <p>Your iPhone or iPad talks to your own Mac through our relay, at relay.nurb.app. Your parts, messages and photos are encrypted on one and opened on the other. The relay cannot read them and does not keep them.</p>
-      <p>What the relay does keep, for each Mac that uses it:</p>
+      <p>Your phone or iPad talks to your own computer through our relay, at relay.nurb.app. Your parts, messages and photos are encrypted on one and opened on the other. The relay cannot read them and does not keep them.</p>
+      <p>What the relay does keep, for each computer that uses it:</p>
       <ul>
-        <li>scrambled identifiers for the Mac and for the phones it lets in, with no names</li>
+        <li>scrambled identifiers for the computer and for the phones it lets in, with no names</li>
         <li>how much passed through that day, and how many alerts were sent, so nobody can misuse it</li>
       </ul>
-      <p>That is deleted 180 days after the Mac last connected, and Cloudflare, which runs the relay for us, can keep a recovery copy for up to 30 days more. The relay also sees the internet address of whoever connects, which it uses to slow down somebody who tries too often and does not store. It can see when a phone and a Mac are connected, and how much they send.</p>
-      <p>If you ask to be told when a part is ready, your Mac keeps the address Apple gave your phone for alerts. It hands that to the relay with each alert, and the relay passes it to Apple and forgets it. The alert says something like "Your part is ready" and carries a scrambled reference that only your phone and your Mac can match to a part. If Apple refuses one, we log Apple's reason and nothing about you.</p>
-      <p>The phone keeps a copy of the parts and conversations you opened there, and messages it has not sent yet. Disconnecting the computer in the app deletes them. Your Mac keeps the phone's name, which iOS gives as "iPhone" or "iPad". The camera is used to read the code on your Mac and to take photos for a part. The app has no analytics and nobody else's code in it.</p>
+      <p>That is deleted 180 days after the computer last connected, and Cloudflare, which runs the relay for us, can keep a recovery copy for up to 30 days more. The relay also sees the internet address of whoever connects, which it uses to slow down somebody who tries too often and does not store. It can see when a phone and a computer are connected, and how much they send.</p>
+      <p>If you ask your iPhone to tell you when a part is ready, your Mac keeps the address Apple gave your phone for alerts. It hands that to the relay with each alert, and the relay passes it to Apple and forgets it. The alert says something like "Your part is ready" and carries a scrambled reference that only your phone and your Mac can match to a part. If Apple refuses one, we log Apple's reason and nothing about you.</p>
+      <p>The phone keeps a copy of the parts and conversations you opened there, and messages it has not sent yet. Disconnecting the computer in the app deletes them. Your computer keeps the phone's name, which iOS gives as "iPhone" or "iPad" and Android as the phone's model, like "SM-A546U1". The camera is used to read the code on your computer and to take photos for a part. Neither app has analytics.</p>
+      <p>On iPhone and iPad the app has nobody else's code in it. On Android it uses open-source libraries from Google and from Bouncy Castle, and reads the code on your computer with Google's code scanner, which runs in Google Play services on the phone. Google says the picture is read on the phone and neither the picture nor the code goes to Google, and the app itself never sees the camera. Google's scanner does send Google numbers about how well and how often it works, under <a href="https://policies.google.com/privacy">Google's privacy policy</a>.</p>
     </div>
   </section>
   <section>

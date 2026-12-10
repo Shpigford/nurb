@@ -13,6 +13,8 @@ cd android
 ./gradlew connectedDebugAndroidTest -Pfresh  the on-device smoke test
 ```
 
+`bin/release` builds the signed bundle for Google Play (see Phase 3).
+
 `-Pfresh` builds a second copy with its own app id (`app.nurb.android.fresh`) and empty storage, beside the paired one. Use it to see the welcome and pairing screens without forgetting a computer, and for the smoke test, which starts from the welcome screen.
 
 ### Phase 1: Native screens that feel like they belong
@@ -50,7 +52,18 @@ cd android
 - A tablet layout with the conversation beside the model.
 
 ### Phase 3: Release
-**Status:** Not started
+**Status:** In progress. Waiting on Google to verify the Play developer account
 
-- Signing, a Play Console listing and an internal testing track.
-- A `/release-android` skill, like `/release-ios`.
+#### Tasks completed
+- `android/bin/release` builds the signed bundle for Play and an APK from the same build. The upload key is `~/.android/nurb-upload.jks` on the release machine, never in the repo, and its password is the Keychain item `nurb-android-upload`. Play App Signing holds the key that signs what people install.
+- `site/.well-known/assetlinks.json` lets Android open nurb.app/pair links in the app without asking. It lists the upload key's fingerprint; the Play signing key's fingerprint goes beside it once Play makes that key.
+- The privacy page covers Android: the phone's model as its name, the open-source libraries, and Google's code scanner, which reads on the phone and sends Google usage numbers.
+
+#### Evidence
+- A release build, shrunk by R8, installed on the A54 as a second copy (`bin/release -Pfresh`, never uploaded): welcome, the demo, the 3D view of two parts, Markdown, the scanner and the pairing sheet work, with no crash in the log. Pairing with a real computer was not tried in a release build.
+
+#### Left
+- The Play Console listing, the data safety form, the content rating, and a closed testing track.
+- The Play signing key's fingerprint in `assetlinks.json`.
+- A feature graphic (1024 x 500).
+- A `/release-android` skill, like `/release-ios`, once there is a Play account to upload to.

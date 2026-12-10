@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.nurb.android",
+      "sha256_cert_fingerprints": [
+        "4E:94:68:54:C7:B5:7A:1F:A7:B7:7C:1F:A7:9E:8E:6F:62:BA:36:4E:C6:30:50:0D:5A:75:CB:5B:8B:AF:84:04"
+      ]
+    }
+  }
+]
