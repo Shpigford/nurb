@@ -35,7 +35,7 @@ export interface PartBuild {
   finished_at: string | null
   error: string | null
   findings: Finding[]
-  stats: { bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; print_settings?: string[]; gridfinity?: boolean; [key: string]: unknown }
+  stats: { bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; [key: string]: unknown }
   glb_url: string | null
   render_url: string | null
   // One view on a transparent ground, for a library card.
@@ -570,6 +570,17 @@ export interface SnapRow {
   stand_in: boolean
   often: boolean
   release: boolean
+}
+
+/** One cable channel piece on the part: its inside, how it mounts, and how many cables of a few sizes fit. */
+export interface ChannelRow {
+  width: number
+  height: number
+  mount: "adhesive" | "screws" | "opengrid" | "multiboard"
+  /** How many catches hold the lid on. */
+  catches: number
+  /** Cables of each diameter that fit at 40% fill. */
+  fits: { diameter: number; count: number }[]
 }
 
 /** One pegboard call on the part: the board, and on the face it hangs by, where each connector is and could be. */
