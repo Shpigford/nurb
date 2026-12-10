@@ -9507,10 +9507,11 @@ const ve = {
   // red part, the amber and red findings, and both stage grounds.
   sharp: 5088255,
   // Hardware is metal, pre-darkened like the rest: brass inserts and dark steel screws,
-  // and an O-ring's black rubber.
+  // and an O-ring's black rubber. A bulb is warm glass, drawn see-through.
   brass: 10120994,
   steel: 4146252,
-  rubber: 1842465
+  rubber: 1842465,
+  bulb: 15777109
 }, Or = () => Il() ? { stage: 922136, gridMinor: 1712427, gridMajor: 2436667, gridBorder: 3819095 } : { stage: ve.stage, gridMinor: ve.gridMinor, gridMajor: ve.gridMajor, gridBorder: ve.gridBorder }, ob = { fail: 0.4, warn: 0.38 }, ab = 0.62, qa = 25, ld = (e, t) => e === "fail" ? t.fail : t.warn;
 function lb() {
   const e = new qd(16777215, 6);
@@ -9586,7 +9587,7 @@ function dd(e, t) {
     new rf().multiplyMatrices(e.projectionMatrix, e.matrixWorldInverse)
   ).intersectsBox(t);
 }
-const fb = /^color-([0-9a-f]{6})-/, hb = /^piece-\d+-1$/, pb = /^hardware-(brass|steel|rubber)$/, Gs = (e) => pb.test(e), gn = (e) => e === "context" || Gs(e);
+const fb = /^color-([0-9a-f]{6})-/, hb = /^piece-\d+-1$/, pb = /^hardware-(brass|steel|rubber|bulb)$/, Gs = (e) => pb.test(e), gn = (e) => e === "context" || Gs(e);
 function mb(e) {
   const t = fb.exec(e);
   return t ? parseInt(t[1], 16) : null;
@@ -9620,18 +9621,18 @@ function yb(e, t, n) {
     for (const h of [].concat(o.material)) h.dispose();
     const [c, d, f] = (o.name || o.parent?.name || "").split("@");
     if (l.name = c, f !== void 0 && (l.userData.piece = { part: d, index: Number(f) }), Gs(l.name)) {
-      const h = l.name === "hardware-brass" ? n.brass : l.name === "hardware-rubber" ? n.rubber : n.steel;
-      a.color.setHex(h), a.roughness = l.name === "hardware-rubber" ? 0.8 : 0.45, l.add(
+      const h = l.name === "hardware-bulb", m = l.name === "hardware-brass" ? n.brass : l.name === "hardware-rubber" ? n.rubber : h ? n.bulb : n.steel;
+      a.color.setHex(m), a.roughness = l.name === "hardware-rubber" ? 0.8 : 0.45, h && (a.transparent = !0, a.opacity = 0.45, a.depthWrite = !1, a.emissive.setHex(n.bulb), a.emissiveIntensity = 0.4), l.add(
         new wt(
           new ir(s, qa),
-          new He({ color: Ya(h), transparent: !0, opacity: Br, clippingPlanes: [t] })
+          new He({ color: Ya(m), transparent: !0, opacity: Br, clippingPlanes: [t] })
         )
       );
-      const m = new qe(
+      const p = new qe(
         s,
-        new lt({ color: h, transparent: !0, opacity: 0.35, depthFunc: Zd, depthWrite: !1, clippingPlanes: [t] })
+        new lt({ color: m, transparent: !0, opacity: 0.35, depthFunc: Zd, depthWrite: !1, clippingPlanes: [t] })
       );
-      m.renderOrder = 2, l.add(m);
+      p.renderOrder = 2, l.add(p);
     } else if (l.name === "context")
       a.color.setHex(n.context), a.transparent = !0, a.opacity = 0.3;
     else {
@@ -13295,7 +13296,7 @@ function lw({
 function P2({ children: e, className: t }) {
   return /* @__PURE__ */ u(lw, { className: V("items-center justify-center", t), children: e });
 }
-const kl = { insert: "#B5893B", screw: "#5A5E66", nut: "#5A5E66", magnet: "#5A5E66", weight: "#5A5E66", nfc_tag: "#5A5E66", bumper: "#5A5E66", zip_tie: "#5A5E66", oring: "#5A5E66", board: "#78818D", wall_screw: "#5A5E66", strip: "#5A5E66", bearing: "#5A5E66", pin: "#5A5E66" }, cw = /* @__PURE__ */ new Set(["screw", "insert", "nut", "magnet", "bumper", "zip_tie", "oring", "bearing", "pin"]);
+const kl = { insert: "#B5893B", screw: "#5A5E66", nut: "#5A5E66", magnet: "#5A5E66", weight: "#5A5E66", nfc_tag: "#5A5E66", bumper: "#5A5E66", zip_tie: "#5A5E66", oring: "#5A5E66", board: "#78818D", wall_screw: "#5A5E66", strip: "#5A5E66", bearing: "#5A5E66", pin: "#5A5E66", lamp_socket: "#5A5E66", bulb: "#E8C77A", lamp_puck: "#5A5E66" }, cw = /* @__PURE__ */ new Set(["screw", "insert", "nut", "magnet", "bumper", "zip_tie", "oring", "bearing", "pin"]);
 function uw(e, t) {
   return cw.has(e.kind) ? t.some(
     (n) => n.kind === e.kind && n.size === e.size && (e.kind === "nut" || e.kind === "magnet" || e.kind === "bumper" || e.kind === "zip_tie" || e.kind === "oring" || e.kind === "bearing" || n.length === e.length) && (e.kind !== "screw" || n.head === e.head)
@@ -13339,10 +13340,10 @@ function D2(e) {
   const t = /* @__PURE__ */ new Map();
   for (const i of e)
     for (const r of i ?? []) {
-      const o = t.get(r.name);
-      t.set(r.name, o ? { ...o, count: o.count + r.count } : { ...r, note: void 0 });
+      const o = t.get(r.name), s = r.kind === "lamp_socket" || r.kind === "bulb";
+      t.set(r.name, o ? { ...o, count: o.count + r.count } : { ...r, note: s ? r.note : void 0 });
     }
-  const n = { board: -1, screw: 0, insert: 1, nut: 2, magnet: 3, weight: 4, nfc_tag: 4, bumper: 5, zip_tie: 6, oring: 7, bearing: 8, pin: 9, wall_screw: 10, strip: 11 };
+  const n = { board: -1, screw: 0, insert: 1, nut: 2, magnet: 3, weight: 4, nfc_tag: 4, bumper: 5, zip_tie: 6, oring: 7, bearing: 8, pin: 9, wall_screw: 10, strip: 11, lamp_socket: 12, bulb: 13, lamp_puck: 14 };
   return [...t.values()].sort((i, r) => n[i.kind] - n[r.kind] || i.name.localeCompare(r.name));
 }
 function R2({ start: e, cells: t, end: n, children: i, dragRegion: r }) {

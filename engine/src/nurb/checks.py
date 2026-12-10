@@ -66,6 +66,7 @@ LABELS = {
     "skadis_print": "pegboard hooks",
     "bearing_wall": "bearing wall",
     "nfc_metal": "tag near metal",
+    "bulb_clearance": "bulb too close",
     "vase": "vase outline",
 }
 
@@ -146,7 +147,7 @@ RULES = {}
 
 # Judged across several solids rather than per part, so they are not in RULES: how an
 # assembly moves, how a print-in-place set holds apart, what the material makes of a
-# living hinge, the screws and inserts `fasten` placed, metal beside an NFC tag, the zip-tie slots, a mounted board, keyholes and strips, how an O-ring groove prints, the snaps, the springs, how pegboard hooks print, bearing pockets, and a vase part's outline. Each still has a label.
+# living hinge, the screws and inserts `fasten` placed, metal beside an NFC tag, plastic near a bulb, the zip-tie slots, a mounted board, keyholes and strips, how an O-ring groove prints, the snaps, the springs, how pegboard hooks print, bearing pockets, and a vase part's outline. Each still has a label.
 ACROSS = (
     "motion",
     "in_place",
@@ -165,6 +166,7 @@ ACROSS = (
     "skadis_print",
     "bearing_wall",
     "nfc_metal",
+    "bulb_clearance",
     "vase",
 )
 
@@ -200,7 +202,14 @@ def _run(shape, ctx=None, only=None, stop=None):
     from . import meshpart
 
     if isinstance(shape, meshpart.Mesh):
-        return meshpart.check(shape, ctx or Context(), only)
+        found = meshpart.check(shape, ctx or Context(), only)
+        if getattr(shape, "_nurb_hardware", None) is not None and (not only or "bulb_clearance" in only):
+            from .builder import placed_hardware
+            from .lamps import bulb_findings
+
+            # A perforated or ribbed shade is a Mesh, and the bulb it surrounds is why it exists.
+            found = [*found, *bulb_findings(shape, placed_hardware(shape))]
+        return found
     # An assembly's compound carries its recorded joints, and motion is the only
     # thing worth judging about it: overhang and min_wall on an assembled scene
     # would report confident nonsense about parts that each checked clean alone.
@@ -294,6 +303,11 @@ def _run(shape, ctx=None, only=None, stop=None):
         from .magnets import tag_findings
 
         found.extend(tag_findings(placed_hardware(shape)))
+    if getattr(shape, "_nurb_hardware", None) is not None and (not only or "bulb_clearance" in only):
+        from .builder import placed_hardware
+        from .lamps import bulb_findings
+
+        found.extend(bulb_findings(shape, placed_hardware(shape)))
     if getattr(shape, "_nurb_hardware", None) is not None and (not only or "oring" in only):
         from .builder import placed_hardware
         from .orings import findings as seals

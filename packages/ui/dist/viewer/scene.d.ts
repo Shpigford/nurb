@@ -21,6 +21,7 @@ export declare const palette: {
     readonly brass: 10120994;
     readonly steel: 4146252;
     readonly rubber: 1842465;
+    readonly bulb: 15777109;
 };
 export type Palette = typeof palette;
 export declare const stageColors: () => {

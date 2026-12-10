@@ -654,7 +654,7 @@ def _paint_of(node):
 
 # What fasten() placed is metal, never the part's plastic: brass inserts, dark steel, and
 # an O-ring's black rubber.
-HARDWARE_PAINT = {"hardware-brass": (181, 137, 59), "hardware-steel": (88, 92, 100), "hardware-rubber": (40, 40, 44)}
+HARDWARE_PAINT = {"hardware-brass": (181, 137, 59), "hardware-steel": (88, 92, 100), "hardware-rubber": (40, 40, 44), "hardware-bulb": (240, 214, 150)}
 
 
 def _colors(normals, paint=None):

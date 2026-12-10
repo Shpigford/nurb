@@ -64,10 +64,11 @@ export const palette = {
   // red part, the amber and red findings, and both stage grounds.
   sharp: 0x4da3ff,
   // Hardware is metal, pre-darkened like the rest: brass inserts and dark steel screws,
-  // and an O-ring's black rubber.
+  // and an O-ring's black rubber. A bulb is warm glass, drawn see-through.
   brass: 0x9a6f22,
   steel: 0x3f444c,
   rubber: 0x1c1d21,
+  bulb: 0xf0bd55,
 } as const
 
 export type Palette = typeof palette
@@ -211,7 +212,7 @@ const COLOR_NODE = /^color-([0-9a-f]{6})-/
 const PIECE_NODE = /^piece-\d+-1$/
 
 // The inserts and screws fasten() placed (builder.to_glb): drawn, never printed.
-const HARDWARE_NODE = /^hardware-(brass|steel|rubber)$/
+const HARDWARE_NODE = /^hardware-(brass|steel|rubber|bulb)$/
 
 /** True for a node that is drawn but never printed: scenery, and the part's hardware. */
 export const isHardware = (name: string) => HARDWARE_NODE.test(name)
@@ -266,9 +267,19 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
     mesh.name = paint
     if (at !== undefined) mesh.userData.piece = { part: piece, index: Number(at) }
     if (isHardware(mesh.name)) {
-      const metal = mesh.name === "hardware-brass" ? pal.brass : mesh.name === "hardware-rubber" ? pal.rubber : pal.steel
+      const bulb = mesh.name === "hardware-bulb"
+      const metal = mesh.name === "hardware-brass" ? pal.brass : mesh.name === "hardware-rubber" ? pal.rubber : bulb ? pal.bulb : pal.steel
       material.color.setHex(metal)
       material.roughness = mesh.name === "hardware-rubber" ? 0.8 : 0.45
+      // A bulb is a ghost: the shade's gap to it is what matters, so the shade stays readable through it.
+      if (bulb) {
+        material.transparent = true
+        material.opacity = 0.45
+        material.depthWrite = false
+        // Lit from inside, so it reads as a bulb rather than a brown blob on the dark stage.
+        material.emissive.setHex(pal.bulb)
+        material.emissiveIntensity = 0.4
+      }
       mesh.add(
         new LineSegments(
           new EdgesGeometry(geometry, EDGE_ANGLE),

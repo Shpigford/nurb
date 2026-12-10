@@ -37,6 +37,7 @@ from .snaps import snap_arm, snap_ring  # noqa: E402
 from .springs import centering_spring, leaf_spring, serpentine_spring, spiral_spring  # noqa: E402
 from .inplace import print_in_place  # noqa: E402
 from .joints import dovetail, puzzle, sliding_lid  # noqa: E402
+from .lamps import lamp_bulb, lamp_puck, lamp_shade, lamp_socket  # noqa: E402
 from .magnets import magnet, nfc_tag, weight  # noqa: E402
 from .orings import oring_groove  # noqa: E402
 from .pegboards import multiconnect_slots, skadis_pegs  # noqa: E402
@@ -226,6 +227,10 @@ __all__ = [
     "compartment_bins",
     "weight",
     "nfc_tag",
+    "lamp_socket",
+    "lamp_bulb",
+    "lamp_shade",
+    "lamp_puck",
     "print_settings",
     "assembly",
     "use",

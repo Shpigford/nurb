@@ -220,7 +220,8 @@ def build(path, overrides=None, draft=False):
             if held.regions and isinstance(shape, Mesh):
                 raise ValueError("print_settings regions need a solid part, and this one is a mesh: leave out the region settings, or model it as a solid")
             # Like the hardware, the regions are in the part's frame and follow its moves.
-            held.frame = shape.location
+            # A Mesh takes no regions and has no location, so a vase mesh carries no frame.
+            held.frame = getattr(shape, "location", None)
             shape._nurb_print = held
         return shape, params, ms
     finally:
@@ -258,10 +259,12 @@ def placed_hardware(shape):
     out = []
     held = getattr(shape, "_nurb_hardware", None)
     if held is not None:
-        if held.placed:
+        # A Mesh has no location, since a move bakes into its vertices; it keeps the moves as `moved`.
+        moved = shape.location if hasattr(shape, "location") else getattr(shape, "moved", None)
+        if held.placed or moved is None:
             out.extend(held.items)
         else:
-            out.extend((spec, shape.location * at) for spec, at in held.items)
+            out.extend((spec, moved * at) for spec, at in held.items)
     scene = getattr(shape, "_nurb_scene", None)
     if scene is not None:
         # A nested assembly's pieces stay in its own frame; placing it moved only it.
@@ -277,7 +280,7 @@ def hardware_nodes(shape, tolerance, up):
 
     nodes = {}
     for spec, at in placed_hardware(shape):
-        metal = {"board": "context", "insert": "hardware-brass", "oring": "hardware-rubber"}.get(spec["kind"], "hardware-steel")
+        metal = {"board": "context", "insert": "hardware-brass", "oring": "hardware-rubber", "bulb": "hardware-bulb"}.get(spec["kind"], "hardware-steel")
         nodes.setdefault(metal, []).append(to_mesh(at * hardware_solid(spec), tolerance, up))
     return nodes
 
@@ -502,7 +505,7 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
     not an import, so this file stays ignorant of how assemblies work. The node
     names are the contract with every reader: `part`, `text`, and `color-<rrggbb>-<i>`
     for a body in its own color, `context` for scenery, and `hardware-brass`,
-    `hardware-steel` and `hardware-rubber` for the inserts, screws and O-rings placed, which are never printed. An assembly's piece adds
+    `hardware-steel`, `hardware-rubber` and `hardware-bulb` for the inserts, screws, O-rings and bulbs placed, which are never printed. An assembly's piece adds
     `@<part>@<i>` to its nodes, the part it is and its place in the scene, which is
     what lets the viewer open a piece when it is clicked and pull the pieces apart.
     A piece no use() placed has no part, and stays a piece without one.

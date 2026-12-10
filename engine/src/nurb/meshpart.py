@@ -54,6 +54,9 @@ class Mesh:
     def __init__(self, source, sources=()):
         # Pegboard records ride on the mesh itself, because a move bakes into its vertices.
         self.pegboards = ()
+        # The moves made of this mesh since it was made, which a solid keeps as its location:
+        # hardware placed in the part's frame follows them. A boolean starts afresh, as a solid's does.
+        self.moved = None
         if isinstance(source, Mesh):
             self.trimesh, self.sources, self.pegboards = source.trimesh, source.sources, source.pegboards
             return
@@ -103,6 +106,7 @@ class Mesh:
                 matrix[row, column] = trsf.Value(row + 1, column + 1)
         out = Mesh(self.trimesh.copy().apply_transform(matrix), self.sources)
         out.pegboards = tuple({**spec, "at": location * spec["at"]} for spec in self.pegboards)
+        out.moved = location if self.moved is None else location * self.moved
         return out
 
     # --- shape -----------------------------------------------------------------

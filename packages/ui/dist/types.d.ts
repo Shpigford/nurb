@@ -98,10 +98,10 @@ export interface ToolStep {
     output?: string;
 }
 export type BuildStatus = "running" | "passed" | "failed" | "error";
-/** A screw, heat-set insert, nut, magnet, weight, NFC tag, rubber bumper, zip tie, O-ring, circuit board, bearing or steel pin, as fasten(), magnet(), weight(), nfc_tag(), rubber_feet(), the zip-tie helpers, oring_groove(), mount_board(), bearing() and pin() record it and Settings saves it, or the wall screw or adhesive strip a part hangs on. */
+/** A screw, heat-set insert, nut, magnet, weight, NFC tag, rubber bumper, zip tie, O-ring, circuit board, bearing or steel pin, as fasten(), magnet(), weight(), nfc_tag(), rubber_feet(), the zip-tie helpers, oring_groove(), mount_board(), bearing() and pin() record it and Settings saves it, the wall screw or adhesive strip a part hangs on, or a lamp's socket, bulb or LED puck. */
 export interface HardwareItem {
-    kind: "screw" | "insert" | "nut" | "magnet" | "weight" | "nfc_tag" | "bumper" | "zip_tie" | "oring" | "board" | "wall_screw" | "strip" | "bearing" | "pin";
-    /** The thread, like "M4", a magnet's, weight's, NFC tag's or bumper's size as sold, like "6x3", "10x5x2" or "12.7x3.6", a zip tie's width, like "3.6", an O-ring's, like "AS568-030" or "20x2", a board's key, like "pi4", a wall screw's gauge, like "#8", a strip's, like "medium", a bearing's number, like "608", or a pin's diameter in mm, like "3". */
+    kind: "screw" | "insert" | "nut" | "magnet" | "weight" | "nfc_tag" | "bumper" | "zip_tie" | "oring" | "board" | "wall_screw" | "strip" | "bearing" | "pin" | "lamp_socket" | "bulb" | "lamp_puck";
+    /** The thread, like "M4", a magnet's, weight's, NFC tag's or bumper's size as sold, like "6x3", "10x5x2" or "12.7x3.6", a zip tie's width, like "3.6", an O-ring's, like "AS568-030" or "20x2", a board's key, like "pi4", a wall screw's gauge, like "#8", a strip's, like "medium", a bearing's number, like "608", a pin's diameter in mm, like "3", a lamp socket's cap, like "E26", a bulb's name, like "A19", or a puck's key, like "bambu-lamp-kit". */
     size: string;
     /** mm: under the head for a socket head, overall for a flat head, and an insert's or a pin's own. */
     length?: number;
