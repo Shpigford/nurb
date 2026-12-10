@@ -322,7 +322,7 @@ def nut_hexagon(size, slack):
 
 def hardware_solid(spec):
     """The hardware itself as a solid, in the frame of the hole it sits in."""
-    if spec["kind"] in ("magnet", "weight"):
+    if spec["kind"] in ("magnet", "weight", "nfc_tag"):
         from .magnets import magnet_solid
 
         return magnet_solid(spec)
@@ -382,10 +382,10 @@ def hardware_solid(spec):
 def hardware_name(spec):
     """What the hardware is called in a list, built from its numbers so names never drift."""
     size = spec["size"]
-    if spec["kind"] in ("magnet", "weight"):
+    if spec["kind"] in ("magnet", "weight", "nfc_tag"):
         from .magnets import magnet_name
 
-        return magnet_name(size, spec["kind"])
+        return magnet_name(size, "NFC tag" if spec["kind"] == "nfc_tag" else spec["kind"])
     if spec["kind"] == "bumper":
         from .feet import bumper_name
 
@@ -447,7 +447,7 @@ def bill(placed, bed=None):
             note = mount_note([(spec, at) for spec, at in placed if spec["kind"] == "wall_screw" and spec["size"] == row["size"]])
             if note:
                 row["note"] = note
-    order = {"board": -1, "screw": 0, "insert": 1, "nut": 2, "magnet": 3, "weight": 4, "bumper": 5, "zip_tie": 6, "oring": 7, "bearing": 8, "pin": 9, "wall_screw": 10, "strip": 11}
+    order = {"board": -1, "screw": 0, "insert": 1, "nut": 2, "magnet": 3, "weight": 4, "nfc_tag": 4, "bumper": 5, "zip_tie": 6, "oring": 7, "bearing": 8, "pin": 9, "wall_screw": 10, "strip": 11}
     return sorted(rows.values(), key=lambda r: (order[r["kind"]], r["name"]))
 
 

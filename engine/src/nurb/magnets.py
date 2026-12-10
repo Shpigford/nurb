@@ -13,7 +13,7 @@ There are two ways a magnet goes in, and they cut different pockets:
   open, the magnet drops in, and the print closes over it. Nothing to glue and nothing
   to see, at the price of a thin layer of plastic between the magnet and its mate.
 
-A weight goes in the same way an embedded magnet does, and `fasten(kind="nut", embed=True)`
+A weight and an NFC tag go in the same way an embedded magnet does, and `fasten(kind="nut", embed=True)`
 closes a nut in too, so the cavity, its pause height and its wall-check filling here serve
 anything a print closes over.
 """
@@ -35,6 +35,13 @@ EMBED_SLACK = 0.3
 DEPTH_SLACK = 0.2
 # Plastic over an embedded magnet: three layers at 0.2mm. Pull falls off fast with distance.
 COVER = 0.6
+# Plastic over an NFC tag. A phone reads one through a few mm of plastic, so the cover can
+# be thicker than a magnet's: a firmer bridge over a wide cavity and a cleaner face.
+TAG_COVER = 1.0
+# Metal this close to a tag's edge detunes its antenna, and a phone stops reading it.
+TAG_CLEARANCE = 10.0
+# What counts as metal near a tag. A weight is usually steel, washers or coins.
+METAL_KINDS = ("magnet", "weight", "nut", "screw", "insert", "bearing", "pin")
 
 
 def parse(size):
@@ -131,6 +138,54 @@ def weight(at, size, cover=COVER, slack=EMBED_SLACK):
     if placed is not None:
         placed.append((spec, at))
     return at * cavity(spec)
+
+
+def nfc_tag(at, size="25x1", cover=TAG_COVER, slack=EMBED_SLACK):
+    """Cut a closed cavity for an NFC tag at `at`, and record the tag that goes in it.
+
+    `size` is the tag as sold, "25x1" for the common round coin 25mm across and 1mm thick,
+    "30x0.8" for a card-sized disc, or "85x54x0.8" for a card. `at` is the face a phone
+    taps, which way the pocket goes in, the same as magnet(). The print pauses when the
+    cavity is open, the tag drops in, and the print closes over it under `cover` (1.0mm).
+    It has to face straight up or down, and the part's checks warn when a magnet, screw or
+    other metal sits within 10mm of it, because metal stops a phone reading it. Returns
+    the placed cutter to subtract.
+    """
+    from build123d import Location
+
+    if not isinstance(at, Location):
+        at = Pos(*at)
+    _, numbers = parse(size)
+    spec = dict(kind="nfc_tag", size=normal(size), method="embed")
+    embedded(spec, _local_up(at), cover, slack, numbers[-1] + DEPTH_SLACK, "Turn the pocket to face up or down.")
+    placed = HARDWARE.get()
+    if placed is not None:
+        placed.append((spec, at))
+    return at * cavity(spec)
+
+
+def tag_findings(placed):
+    """Each NFC tag with metal close enough to its edge that a phone may not read it."""
+    from .checks import WARN, Finding
+
+    found = []
+    for spec, at in placed:
+        if spec["kind"] != "nfc_tag":
+            continue
+        middle = (at * Pos(0, 0, spec["cover"] + spec["deep"] / 2)).position
+        reach = max(parse(spec["size"])[1][:-1]) / 2 + TAG_CLEARANCE
+        near = [s for s, a in placed if s["kind"] in METAL_KINDS and ((a * Pos(0, 0, 0)).position - middle).length < reach]
+        if not near:
+            continue
+        what = sorted({magnet_name(s["size"], s["kind"]) if s["kind"] in ("magnet", "weight") else s["kind"] for s in near})
+        name = magnet_name(spec["size"], "NFC tag")
+        found.append(Finding(
+            "nfc_metal", WARN,
+            f"The {name} has metal within {TAG_CLEARANCE:g}mm of its edge ({', '.join(what)}), which detunes its antenna, so a phone may not read it. Move the tag or the metal apart.",
+            where=tuple(round(v, 2) for v in middle),
+            plain=f"Metal next to the NFC tag ({', '.join(what)}) can stop a phone reading it. Keep them at least {TAG_CLEARANCE:g}mm apart.",
+        ))
+    return found
 
 
 def embedded(spec, up, cover, slack, deep, otherwise):

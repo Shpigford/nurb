@@ -57,6 +57,7 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "hole",
         "fasten",
         "magnet",
+        "nfc_tag",
         "rubber_feet",
         "zip_tie_slot",
         "zip_tie_anchor",

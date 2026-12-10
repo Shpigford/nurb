@@ -65,6 +65,7 @@ LABELS = {
     "spring_layers": "spring layers",
     "skadis_print": "pegboard hooks",
     "bearing_wall": "bearing wall",
+    "nfc_metal": "tag near metal",
     "vase": "vase outline",
 }
 
@@ -145,7 +146,7 @@ RULES = {}
 
 # Judged across several solids rather than per part, so they are not in RULES: how an
 # assembly moves, how a print-in-place set holds apart, what the material makes of a
-# living hinge, the screws and inserts `fasten` placed, the zip-tie slots, a mounted board, keyholes and strips, how an O-ring groove prints, the snaps, the springs, how pegboard hooks print, bearing pockets, and a vase part's outline. Each still has a label.
+# living hinge, the screws and inserts `fasten` placed, metal beside an NFC tag, the zip-tie slots, a mounted board, keyholes and strips, how an O-ring groove prints, the snaps, the springs, how pegboard hooks print, bearing pockets, and a vase part's outline. Each still has a label.
 ACROSS = (
     "motion",
     "in_place",
@@ -163,6 +164,7 @@ ACROSS = (
     "spring_layers",
     "skadis_print",
     "bearing_wall",
+    "nfc_metal",
     "vase",
 )
 
@@ -287,6 +289,11 @@ def _run(shape, ctx=None, only=None, stop=None):
         from .mounts import findings as mounts
 
         found.extend(f for f in mounts(shape, placed_hardware(shape)) if not only or f.rule in only)
+    if getattr(shape, "_nurb_hardware", None) is not None and (not only or "nfc_metal" in only):
+        from .builder import placed_hardware
+        from .magnets import tag_findings
+
+        found.extend(tag_findings(placed_hardware(shape)))
     if getattr(shape, "_nurb_hardware", None) is not None and (not only or "oring" in only):
         from .builder import placed_hardware
         from .orings import findings as seals
