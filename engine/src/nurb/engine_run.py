@@ -161,6 +161,9 @@ def _build_in_process(
         from . import pegboards as boards
 
         pegboards = boards.placed(shape)
+        from . import channels as cable_channels
+
+        channels = cable_channels.rows(shape)
         shape = pieces.apply(shape, ctx.bed)
         if log:
             shape._nurb_polish = log
@@ -216,6 +219,8 @@ def _build_in_process(
             stats["springs"] = flat_springs.rows(shape, ctx.material)
         if pegboards:
             stats["pegboard"] = boards.rows(shape)
+        if channels:
+            stats["channel"] = channels
         from .printsettings import lines
 
         asked = lines(shape)

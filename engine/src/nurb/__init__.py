@@ -20,6 +20,7 @@ from build123d import *  # noqa: F401,F403  -- geometry vocabulary
 from .drawings import Artwork, add_artwork, artwork  # noqa: E402
 from .bearings import bearing, pin  # noqa: E402
 from .assembly import assembly, cut_from, drive, hinge, obstacle, show_with, use  # noqa: E402
+from .channels import cable_channel, channel_print  # noqa: E402
 from .boards import board_size, mount_board, port_cutout  # noqa: E402
 from .checks import concave_edges, is_convex  # noqa: E402
 from .color import FilamentColor, add_color  # noqa: E402
@@ -115,6 +116,10 @@ from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 # `snap_arm` and `snap_ring` are here because a snap sized by eye strains its root past
 # what the plastic stretches and breaks on the first click. The depth comes from the
 # strain rule, and each snap rides on the part so the checks judge it in the project's material.
+# `cable_channel` and `channel_print` are here because a channel's lid drawn by hand
+# snaps with a skirt that flexes across its layers and lets go. These cut the catches as
+# fingers that bend in the layers, seat the lid with the fits table's gap, and make every
+# piece of a run share one cross-section so any piece butts against any other.
 # `skadis_pegs` and `multiconnect_slots` are here because a pegboard's holes sit at a
 # pitch nobody can see from the part, and hooks drawn by eye land between them. They lay
 # the board's real lattice over the face a person picked, join or cut a connector at the
@@ -201,6 +206,8 @@ __all__ = [
     "zip_tie_slot",
     "zip_tie_anchor",
     "cable_clip",
+    "cable_channel",
+    "channel_print",
     "mount_board",
     "port_cutout",
     "board_size",

@@ -159,6 +159,7 @@ def build(path, overrides=None, draft=False):
     from .gears import TEETH, Teeth
     from .gridfinity import USED
     from .holes import HARDWARE
+    from .channels import CHANNELS
     from .snaps import SNAPS
     from .springs import SPRINGS
     from .pegboards import PEGBOARDS
@@ -179,6 +180,7 @@ def build(path, overrides=None, draft=False):
     teeth = TEETH.set(set())
     hardware = HARDWARE.set([])
     snaps = SNAPS.set([])
+    channels = CHANNELS.set([])
     springs = SPRINGS.set([])
     pegboards = PEGBOARDS.set([])
     grid = USED.set([])
@@ -196,6 +198,8 @@ def build(path, overrides=None, draft=False):
         if SNAPS.get() and shape is not None:
             # Like the hardware, in the part's own frame: a later move of the whole part counts.
             shape._nurb_snaps = list(SNAPS.get())
+        if CHANNELS.get() and shape is not None:
+            shape._nurb_channels = list(CHANNELS.get())
         if SPRINGS.get() and shape is not None:
             shape._nurb_springs = list(SPRINGS.get())
         if PEGBOARDS.get() and shape is not None:
@@ -215,6 +219,7 @@ def build(path, overrides=None, draft=False):
         return shape, params, ms
     finally:
         SNAPS.reset(snaps)
+        CHANNELS.reset(channels)
         SPRINGS.reset(springs)
         PEGBOARDS.reset(pegboards)
         USED.reset(grid)

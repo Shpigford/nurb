@@ -83,6 +83,7 @@ import FitTest from "./FitTest"
 import SnapList from "./SnapList"
 import SpringList from "./SpringList"
 import PegboardList from "./PegboardList"
+import ChannelList, { channelSize } from "./ChannelList"
 import { isFitTest } from "./fits"
 import { joinSpots, measureReadout, measureText, spotText } from "./spot"
 import { verdictOf } from "./verdict"
@@ -348,6 +349,7 @@ export default function PartView({
   const [snapsOpen, setSnapsOpen] = useState(false)
   const [springsOpen, setSpringsOpen] = useState(false)
   const [pegboardOpen, setPegboardOpen] = useState(true)
+  const [channelOpen, setChannelOpen] = useState(true)
   // Once the user has opened or closed a row themselves, the part's own answer stops
   // overruling them.
   const touched = useRef({ checks: false, slice: false })
@@ -426,6 +428,7 @@ export default function PartView({
   const snaps = build?.stats?.snaps ?? []
   const springs = build?.stats?.springs ?? []
   const pegboard = build?.stats?.pegboard ?? []
+  const channels = build?.stats?.channel ?? []
   const printSettings = build?.stats?.print_settings ?? []
   const savedHardware = project?.hardware ?? null
   const runId = build?.id ?? null
@@ -1675,6 +1678,17 @@ export default function PartView({
                   onToggle={() => setHardwareOpen((v) => !v)}
                 >
                   <HardwareList items={hardware} saved={savedHardware} onManage={onManageHardware} />
+                </RailDisclosure>
+              ) : null}
+
+              {channels.length > 0 ? (
+                <RailDisclosure
+                  label="CABLE CHANNEL"
+                  summary={channelSize(channels)}
+                  open={channelOpen}
+                  onToggle={() => setChannelOpen((v) => !v)}
+                >
+                  <ChannelList channels={channels} />
                 </RailDisclosure>
               ) : null}
 

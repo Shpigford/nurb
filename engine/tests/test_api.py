@@ -62,6 +62,8 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "zip_tie_slot",
         "zip_tie_anchor",
         "cable_clip",
+        "cable_channel",
+        "channel_print",
         "mount_board",
         "port_cutout",
         "board_size",
