@@ -10,6 +10,7 @@ Built on build123d (OCCT), so parts are real B-rep solids.
 - Stop and ask only when you are blocked, or before something outside this worktree: `desktop/scripts/release.sh` outside a `/release` run (it publishes a GitHub release), a merge, a force-push, or deleting data.
 - Run the full suite once. After it is green, verify later patches with focused tests. One adversarial review pass per task.
 - Watch processes, not agents. A subagent with no command running is stuck, so stop it.
+- Linux and Windows changes are testable: `ssh linux-dev` (Ubuntu, logged-in GNOME session) and `ssh win-dev` (Windows 11) are real machines with the toolchain installed. Build and run a platform-specific change there before calling it done, and never report it as unverifiable from the Mac. Work in a worktree of your own on the box, not in its `~/code/nurb` checkout.
 - When a run has more than a few steps, keep the checklist in `.context/TASKS.md` and tick items as they land. It survives the context summary; your memory of the plan does not.
 
 ## Work in progress: the iOS app
