@@ -104,14 +104,7 @@ pub fn managed_args(program: String, args: Vec<String>) -> (String, Vec<String>)
     {
         // ACP spawns the child itself and can only add variables, so env(1)
         // strips the AppImage's. PATH is left out: the caller sets its own.
-        let restored: Vec<String> = outside_appimage()
-            .iter()
-            .filter(|(name, _)| name != "PATH")
-            .flat_map(|(name, value)| match value {
-                Some(value) => vec![format!("{name}={value}")],
-                None => vec!["-u".to_owned(), name.clone()],
-            })
-            .collect();
+        let restored = env_args(outside_appimage());
         if restored.is_empty() {
             return (program, args);
         }
@@ -120,6 +113,15 @@ pub fn managed_args(program: String, args: Vec<String>) -> (String, Vec<String>)
         wrapped.extend(args);
         ("/usr/bin/env".to_owned(), wrapped)
     }
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+fn env_args(restored: &[(String, Option<String>)]) -> Vec<String> {
+    // env(1) stops reading options at the first NAME=value, so every -u goes first.
+    let restored = || restored.iter().filter(|(name, _)| name != "PATH");
+    let unset = restored().filter(|(_, value)| value.is_none()).flat_map(|(name, _)| ["-u".to_owned(), name.clone()]);
+    let set = restored().filter_map(|(name, value)| Some(format!("{name}={}", value.as_ref()?)));
+    unset.chain(set).collect()
 }
 
 pub fn signal_tree(pid: i32, signal: i32) {
@@ -316,5 +318,27 @@ mod tests {
         ]
         .map(|(k, v)| (k.to_string(), v.map(str::to_string)));
         assert_eq!(restored, expected);
+    }
+
+    // #643: an unset after a NAME=value was run as the command.
+    #[cfg(unix)]
+    #[test]
+    fn env_runs_the_agent_whatever_order_the_variables_came_in() {
+        let restored = [
+            ("GTK_PATH", None),
+            ("XDG_DATA_DIRS", Some("/usr/share")),
+            ("PATH", Some("/usr/bin")),
+            ("LD_LIBRARY_PATH", None),
+        ]
+        .map(|(k, v)| (k.to_string(), v.map(str::to_string)));
+        let mut args = super::env_args(&restored);
+        args.extend(["/bin/sh", "-c", "echo \"${LD_LIBRARY_PATH-unset} $XDG_DATA_DIRS\""].map(str::to_string));
+        let output = std::process::Command::new("/usr/bin/env")
+            .args(&args)
+            .env("LD_LIBRARY_PATH", "/tmp/.mount_nurbX/usr/lib")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "unset /usr/share");
     }
 }
