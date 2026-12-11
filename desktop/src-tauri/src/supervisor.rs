@@ -488,14 +488,28 @@ fn home_override(_data: PathBuf) -> Option<PathBuf> {
 }
 
 /// Where the serve keeps serve.json, mirroring the engine's own rule.
+///
+/// The engine anchors its state to its config directory, and on Windows that is
+/// `%APPDATA%\nurb`, not `~/.config/nurb` — a hidden directory no Windows user
+/// would open. `default_home` has to agree with it or the supervisor waits for a
+/// serve.json the engine never writes there. `XDG_CONFIG_HOME` is honored on
+/// every OS, the same way the engine honors it, so a test can move the root.
 fn default_home() -> PathBuf {
     if let Some(home) = std::env::var_os("NURB_HOME").filter(|value| !value.is_empty()) {
         return PathBuf::from(home);
     }
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| crate::env::home_dir().unwrap_or_default().join(".config"));
+    let xdg = std::env::var_os("XDG_CONFIG_HOME").filter(|value| !value.is_empty());
+    let config = match xdg {
+        Some(dir) => PathBuf::from(dir),
+        None if cfg!(windows) => {
+            let appdata = std::env::var_os("APPDATA")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| crate::env::home_dir().unwrap_or_default().join("AppData").join("Roaming"));
+            appdata
+        }
+        None => crate::env::home_dir().unwrap_or_default().join(".config"),
+    };
     config.join("nurb")
 }
 
