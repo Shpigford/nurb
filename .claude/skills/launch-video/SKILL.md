@@ -11,6 +11,7 @@ A release's video is one scene list in `video/releases/<version>/video.tsx`, dra
 
 - **It shows the product, not a drawing of it.** Parts are built by the engine from real part files, pages are the engine's own instruction pages, and screens are exported from Paper. If a feature cannot be shown with one of those, name it in the fast list instead of faking a screen.
 - **No voiceover.** Most people watch muted, so the words on screen carry it and the music is there for the people with sound on.
+- **No sound effects.** The music is the only audio: no pop on a swap, no whoosh on a cut, no thunk under the opening words. A pop between features was called distracting.
 - **The music is laid-back lo-fi**: dusty drums, Rhodes chords, around 95 BPM. The prompt is in `video/bin/music.py`. Serious launch-track energy, funk, toybox pop and chiptune were all turned down, so change the tempo before the instruments.
 - **Every scene starts on a bar.** A scene's length is in bars and its timings are in beats (`useB()`), so the same scenes fit whatever tempo the track comes back at.
 - **About 50 seconds.** One bar for the opening claim, two bars a feature, two bars of everything else as a fast list, two and a half for the end card.
@@ -24,7 +25,7 @@ A release's video is one scene list in `video/releases/<version>/video.tsx`, dra
 sh video/bin/setup.sh
 ```
 
-It installs the packages and copies the fonts and brand marks out of `packages/ui`. Everything under `video/public/` except `sfx/` is ignored by git and made again for each release.
+It installs the packages and copies the fonts and brand marks out of `packages/ui`. Everything under `video/public/` is ignored by git and made again for each release.
 
 ## Step 2: Choose what to show
 
