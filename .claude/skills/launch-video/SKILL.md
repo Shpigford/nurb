@@ -14,7 +14,7 @@ A release's video is one scene list in `video/releases/<version>/video.tsx`, dra
 - **No sound effects.** The music is the only audio: no pop on a swap, no whoosh on a cut, no thunk under the opening words. A pop between features was called distracting.
 - **The music is laid-back lo-fi**: dusty drums, Rhodes chords, around 95 BPM. The prompt is in `video/bin/music.py`. Serious launch-track energy, funk, toybox pop and chiptune were all turned down, so change the tempo before the instruments.
 - **Every scene starts on a bar.** A scene's length is in bars and its timings are in beats (`useB()`), so the same scenes fit whatever tempo the track comes back at.
-- **About 50 seconds.** One bar for the opening claim, two bars a feature, two bars of everything else as a fast list, two and a half for the end card.
+- **About 50 seconds.** One bar for the opening claim, two bars a feature, a bar for every four names in the list of everything else plus half a bar, two and a half for the end card.
 - **Grounds take turns**: white, stage blue, ink, accent orange. Never the same one twice in a row, and the accent only once or twice.
 - **The words are for someone with a printer, not a programmer.** A tag (`New · Vents`), a headline of two short lines, one sentence. Say what the person gets. No Python, no file names, no internals, and never that nurb works offline.
 - **You cannot hear it.** Check the picture yourself; say plainly that the music is the user's to judge, and report what `music.py` printed about quiet stretches.
@@ -29,7 +29,7 @@ It installs the packages and copies the fonts and brand marks out of `packages/u
 
 ## Step 2: Choose what to show
 
-Read the entries in `site/changelog.html` since the last video (the newest folder in `video/releases/`). Pick five to eight features someone would stop scrolling for, and lead with the one that moves. Up to sixteen more go in the fast list by name. The opening claim is whatever is true and striking about the release: how many releases in how many days, or the version and one line.
+Read the entries in `site/changelog.html` since the last video (the newest folder in `video/releases/`). Pick five to eight features someone would stop scrolling for, and lead with the one that moves. Up to a dozen more go in the list by name, one a beat: faster than that, nobody can read them. The opening claim is whatever is true and striking about the release: how many releases in how many days, or the version and one line.
 
 ## Step 3: Write the scene list
 
@@ -41,7 +41,7 @@ Copy `video/releases/1.25/video.tsx` to the new version and edit it. The scenes:
 | `Turntable` | One engine-built part beside the copy. Several `models` swap on the beat and their labels become a row of choices; `chips` pop in under the part |
 | `Phone` | A phone whose screen and headline change, one bar a step |
 | `Gears`, `Assembly` | The gearbox example turning, then pulled apart beside its instruction pages. Reuse them only when gears or assemblies are the news |
-| `More` | The fast list, one name every half beat |
+| `More` | Everything else, one name a beat |
 | `End` | The lockup, one line, where to get it |
 
 A feature that needs something else gets a new scene in `scenes.tsx`, built from `Copy`, `Stage3D`, `Part` and the helpers in `kit.tsx`. Then add the release to `RELEASES` in `video/src/Root.tsx`.

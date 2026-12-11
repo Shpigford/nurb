@@ -213,11 +213,11 @@ export const Turntable: React.FC<{
   );
 };
 
-/** Everything else in the release, one name every half beat. Give it 16 for two bars. */
+/** Everything else in the release, one name a beat, slow enough to read. Give it a bar for every four names, plus half a bar to rest on the last. */
 export const More: React.FC<{ items: string[] }> = ({ items: MORE }) => {
   const frame = useCurrentFrame();
   const f = useContext(BeatFrames);
-  const raw = frame / (f / 2);
+  const raw = frame / f;
   const idx = Math.min(MORE.length - 1, Math.floor(raw));
   const within = interpolate(raw - Math.floor(raw), [0, 0.45], [0, 1], { ...clamp, easing: out });
   const pos = Math.min(MORE.length - 1, Math.floor(raw) - 1 + within);
