@@ -12,6 +12,8 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",
     "core:window:allow-set-theme",
+    "core:webview:allow-set-webview-zoom",
+    "core:window:allow-set-min-size",
     "core:event:default",
     "opener:default",
     "opener:allow-reveal-item-in-dir",

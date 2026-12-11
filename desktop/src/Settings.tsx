@@ -39,6 +39,7 @@ import {
 import { connectCommands, maskToken } from "./connect";
 import { readCrashReports, setCrashReports } from "./crashReports";
 import { syncWindowTheme } from "./windowTheme";
+import { setTextSize, TEXT_SIZES, useTextSize } from "./textSize";
 import About from "./About";
 import PhonesSetting from "./PhonesSetting";
 import { onPhones, readPhones, type PhonesState } from "./phones";
@@ -129,6 +130,7 @@ export default function Settings({
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [soundPrefs, setSoundPrefs] = useState(readSoundPrefs);
   const [theme, setTheme] = useState(readThemeChoice);
+  const textSize = useTextSize();
   // Null until the shell answers, so the switch never flashes the wrong way.
   const [crashReports, setCrashReportsShown] = useState<boolean | null>(null);
   // The rail's error line is on another screen, so a failed sign-in reports here.
@@ -592,6 +594,21 @@ export default function Settings({
                           syncWindowTheme();
                           setTheme(value as ThemeChoice);
                         }}
+                        className="shrink-0"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-6 border-b border-line-soft pb-2.5">
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        <span className="font-mono text-[11px] text-ink">Text size</span>
+                        <span className="text-[13.5px] leading-[18px] text-muted">
+                          Makes the chat, menus and labels bigger. Your part is not resized.
+                        </span>
+                      </div>
+                      <SegmentedControl
+                        label="Text size"
+                        options={TEXT_SIZES.map((size) => ({ value: String(size), label: `${Math.round(size * 100)}%` }))}
+                        value={String(textSize)}
+                        onValueChange={(value) => setTextSize(Number(value))}
                         className="shrink-0"
                       />
                     </div>
