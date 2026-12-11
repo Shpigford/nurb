@@ -17,6 +17,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // adb shell am start ... --es screenshot_name "My MacBook Pro", for store screenshots without a real computer's name.
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) intent.getStringExtra("screenshot_name")?.let { app.nurb.android.link.CompanionClient.shownName = it }
         // Three-button navigation gets a white scrim by default; the screens paint that strip themselves.
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         // The model and what is open on screen both outlive a rotation.

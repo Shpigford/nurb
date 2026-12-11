@@ -21,7 +21,7 @@ public final class PairingCode {
             if (fields.length != 4 || !"1".equals(fields[0])) throw new IllegalArgumentException();
             return new PairingCode(decodeKey(fields[1]), decodeKey(fields[2]), decodeKey(fields[3]));
         } catch (URISyntaxException | IllegalArgumentException | NullPointerException e) {
-            throw new IllegalArgumentException("Paste the pairing link from Settings > Phones in nurb on your computer.");
+            throw new IllegalArgumentException("Paste the pairing link from Settings > Devices in nurb on your computer.");
         }
     }
     public String joinToken() { return label("nurb-join-1"); }
