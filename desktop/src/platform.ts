@@ -60,6 +60,10 @@ const SHORTCUTS: Record<string, string> = {
   BracketLeft: "library",
   "Shift+BracketLeft": "previous-tab",
   "Shift+BracketRight": "next-tab",
+  Equal: "text-bigger",
+  "Shift+Equal": "text-bigger",
+  Minus: "text-smaller",
+  Digit0: "text-reset",
 };
 
 export function shortcutAction(e: Keys): string | null {

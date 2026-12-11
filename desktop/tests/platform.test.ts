@@ -28,6 +28,9 @@ test("Windows answers the menu bar's shortcuts from the keyboard", () => {
   assert.equal(key("KeyW", { shiftKey: true }), "close-window");
   assert.equal(key("BracketRight", { shiftKey: true }), "next-tab");
   assert.equal(key("Comma"), "settings");
+  assert.equal(key("Equal", { shiftKey: true }), "text-bigger");
+  assert.equal(key("Minus"), "text-smaller");
+  assert.equal(key("Digit0"), "text-reset");
   // Copy, paste and undo stay the webview's own.
   assert.equal(key("KeyC"), null);
   assert.equal(key("KeyZ"), null);

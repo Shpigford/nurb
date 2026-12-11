@@ -38,6 +38,7 @@ import OwnModel from "./OwnModel";
 import Chat, { AGENT_LABEL } from "./Chat";
 import type { TurnActivity } from "./turns";
 import EngineStarting from "./EngineStarting";
+import { setTextSize, stepTextSize } from "./textSize";
 import { createLatestRequestGate } from "./latestRequest";
 import Library from "./Library";
 import ProjectPanel from "./ProjectPanel";
@@ -596,8 +597,15 @@ function App() {
   // and still act on this render's state.
   const shortcuts = useRef<Record<string, () => void>>({});
   useEffect(() => {
-    const unlisten = ["new-part", "import-folder", "find", "library", "settings", "close-tab", "next-tab", "previous-tab"].map((action) =>
-      listen(`menu:${action}`, () => shortcuts.current[action]?.()),
+    // Text size works on every screen, setup included, so it skips the gated map.
+    const run = (action: string) => {
+      if (action === "text-bigger") stepTextSize(1);
+      else if (action === "text-smaller") stepTextSize(-1);
+      else if (action === "text-reset") setTextSize(1);
+      else shortcuts.current[action]?.();
+    };
+    const unlisten = ["new-part", "import-folder", "find", "library", "settings", "close-tab", "next-tab", "previous-tab", "text-bigger", "text-smaller", "text-reset"].map((action) =>
+      listen(`menu:${action}`, () => run(action)),
     );
     // Windows and Linux have no menu bar to carry the keys, so the window listens for them.
     const onKey = (e: KeyboardEvent) => {
@@ -605,7 +613,7 @@ function App() {
       if (!action) return;
       e.preventDefault();
       if (action === "close-window") void getCurrentWindow().close();
-      else shortcuts.current[action]?.();
+      else run(action);
     };
     window.addEventListener("keydown", onKey);
     return () => {

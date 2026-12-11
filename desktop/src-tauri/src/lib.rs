@@ -372,8 +372,17 @@ fn install_menu(app: &AppHandle) -> tauri::Result<()> {
         ],
         0,
     )?;
-    if view.items()?.len() > 3 {
-        view.insert(&PredefinedMenuItem::separator(app)?, 3)?;
+    view.insert_items(
+        &[
+            &PredefinedMenuItem::separator(app)?,
+            &item("shortcut:text-bigger", "Make Text Bigger", "CmdOrCtrl+=")?,
+            &item("shortcut:text-smaller", "Make Text Smaller", "CmdOrCtrl+-")?,
+            &item("shortcut:text-reset", "Default Text Size", "CmdOrCtrl+0")?,
+        ],
+        3,
+    )?;
+    if view.items()?.len() > 7 {
+        view.insert(&PredefinedMenuItem::separator(app)?, 7)?;
     }
     if let Some(help) = menu.get(HELP_SUBMENU_ID).and_then(|i| i.as_submenu().cloned()) {
         help.append_items(&[
