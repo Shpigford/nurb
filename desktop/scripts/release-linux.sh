@@ -24,8 +24,9 @@ npm ci
 npm run build --workspace packages/workbench
 npm run stage --workspace desktop
 cd "$desktop"
-# tauri.linux.conf.json is merged in here: no updater feed, so these builds never
-# pull a Mac update.
+# tauri.linux.conf.json is merged in here. The AppImage polls the same feed as the
+# Mac and Windows apps and takes its linux-x86_64 entry; createUpdaterArtifacts is
+# off because release.sh signs the AppImage on the Mac that holds the updater key.
 npx tauri build --bundles deb,appimage
 
 bundle="$desktop/src-tauri/target/release/bundle"

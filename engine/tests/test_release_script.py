@@ -431,3 +431,12 @@ def test_installed_apps_poll_the_feed_the_script_writes():
     assert conf["plugins"]["updater"]["endpoints"] == [FEED_URL]
     assert 'REPO="Shpigford/nurb"' in script
     assert 'gh release upload desktop-latest "$1/latest.json"' in script
+
+
+@pytest.mark.parametrize("platform", ["linux", "windows"])
+def test_no_platform_config_drops_the_update_feed(platform):
+    """Tauri merges tauri.<platform>.conf.json over tauri.conf.json, so an
+    updater block there replaces the feed for that platform (issue #642)."""
+    root = pathlib.Path(__file__).parents[2]
+    conf = json.loads((root / "desktop" / "src-tauri" / f"tauri.{platform}.conf.json").read_text(encoding="utf-8"))
+    assert "updater" not in conf.get("plugins", {})
