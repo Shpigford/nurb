@@ -32,9 +32,6 @@ export const Video: React.FC<{ scenes: Scene[]; music: Music }> = ({ scenes, mus
           <Sequence key={i} from={c.from - 7} durationInFrames={14}><Wipe color={cuts[i].wipe ?? C.accent} /></Sequence>
         ))}
         {music.file && <Audio src={staticFile(`music/${music.file}`)} trimBefore={Math.round(music.offset * fps)} volume={(f) => interpolate(f, [0, durationInFrames - 45, durationInFrames - 2], [0.9, 0.9, 0], clamp)} />}
-        {cuts.slice(1).map((c, i) => (
-          <Sequence key={i} from={c.from - 6} durationInFrames={20} layout="none"><Audio src={staticFile("sfx/whoosh.mp3")} volume={0.35} /></Sequence>
-        ))}
       </AbsoluteFill>
     </BeatFrames.Provider>
   );

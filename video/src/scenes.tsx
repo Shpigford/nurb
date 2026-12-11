@@ -1,6 +1,5 @@
 import React, { createContext, useContext } from "react";
 import { AbsoluteFill, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
-import { Audio } from "@remotion/media";
 import { C, DISPLAY, MONO, SANS } from "./theme";
 import { Fade, Rise, Tag, clamp, out, usePop } from "./kit";
 import { Gearbox } from "./Gearbox";
@@ -14,9 +13,6 @@ export const useB = () => {
   return (beats: number) => Math.round(beats * f);
 };
 
-const Sfx: React.FC<{ at: number; name: string; volume?: number }> = ({ at, name, volume = 0.5 }) => (
-  <Sequence from={Math.max(0, at)} durationInFrames={30} layout="none"><Audio src={staticFile(`sfx/${name}.mp3`)} volume={volume} /></Sequence>
-);
 
 const H = { fontFamily: DISPLAY, fontWeight: 700, letterSpacing: "-0.035em", lineHeight: 1.0 } as const;
 const LINE = { flexWrap: "nowrap", whiteSpace: "nowrap" } as const;
@@ -73,7 +69,6 @@ export const Gears: React.FC = () => {
       <AbsoluteFill style={{ left: 760, width: 1300, transform: `scale(${push})` }}>
         <Gearbox width={1300} height={1080} drops={[2, b(1), b(2), b(3)]} spinAt={b(4)} zoom={11.5} />
       </AbsoluteFill>
-      {[2, b(1), b(2), b(3)].map((d) => <Sfx key={d} at={d + 5} name="thunk" volume={0.5} />)}
       <Copy tag="New · Mechanisms" lines={["Gears that", "actually mesh."]} sub="Ask for a gearbox. nurb checks every tooth clears before you print." subAt={b(4)} />
     </AbsoluteFill>
   );
@@ -170,8 +165,7 @@ const useSwap = (starts: number[]) => {
     if (frame >= s) active = i;
   });
   const pop = spring({ frame: frame - starts[active], fps, config: { damping: 11, stiffness: 190, mass: 0.6 } });
-  const sfx = starts.slice(1).map((s) => <Sfx key={s} at={s - 1} name="pop" volume={0.4} />);
-  return { active, pop, sfx };
+  return { active, pop };
 };
 
 export type Shown = { file: string; label?: string; position?: [number, number, number]; rotation?: [number, number, number]; textColor?: string };
@@ -191,7 +185,7 @@ export const Turntable: React.FC<{
   const b = useB();
   const models = useModels(shown.map((m) => m.file));
   const starts = (at ?? [0, 3, 5.5].slice(0, shown.length)).map(b);
-  const { active, pop, sfx } = useSwap(starts);
+  const { active, pop } = useSwap(starts);
   const dark = bg === "ink";
   const m = shown[active];
   const p = m.position ?? [0, 0, 0];
@@ -212,7 +206,6 @@ export const Turntable: React.FC<{
           })}
         </div>
       )}
-      {sfx}
       <Copy tag={tag} lines={lines} sub={sub} width={dark ? 900 : 1100} {...(dark ? { color: C.white, subColor: "#B8C2CF", tagColor: C.white, tagBg: "#2A3442" } : {})}>
         {labels.length > 1 && <Choices items={labels} active={active} at={b(1)} dark={dark} />}
       </Copy>
@@ -220,11 +213,11 @@ export const Turntable: React.FC<{
   );
 };
 
-/** Everything else in the release, one name every half beat. Give it 16 for two bars. */
+/** Everything else in the release, one name a beat, slow enough to read. Give it a bar for every four names, plus half a bar to rest on the last. */
 export const More: React.FC<{ items: string[] }> = ({ items: MORE }) => {
   const frame = useCurrentFrame();
   const f = useContext(BeatFrames);
-  const raw = frame / (f / 2);
+  const raw = frame / f;
   const idx = Math.min(MORE.length - 1, Math.floor(raw));
   const within = interpolate(raw - Math.floor(raw), [0, 0.45], [0, 1], { ...clamp, easing: out });
   const pos = Math.min(MORE.length - 1, Math.floor(raw) - 1 + within);
