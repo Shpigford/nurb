@@ -127,6 +127,7 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "multiconnect_slots",
         "load_mesh",
         "Mesh",
+        "sdf",
     }
 
 

@@ -94,7 +94,7 @@ impl AgentKind {
     /// release weekly, so no ranges. None for the ACP-native CLIs.
     pub fn adapter(self) -> Option<&'static str> {
         match self {
-            Self::Codex => Some("@agentclientprotocol/codex-acp@2.12.1"),
+            Self::Codex => Some("@agentclientprotocol/codex-acp@2.14.0"),
             Self::Claude | Self::Cursor | Self::Grok | Self::Antigravity | Self::Own => None,
         }
     }

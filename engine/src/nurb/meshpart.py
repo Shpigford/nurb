@@ -54,14 +54,25 @@ class Mesh:
     def __init__(self, source, sources=()):
         # Pegboard records ride on the mesh itself, because a move bakes into its vertices.
         self.pegboards = ()
+        # Made from a distance field, or joined with one: a sculpted surface, whose creases
+        # are texture, so the viewer draws it smooth and without edge lines.
+        self.sculpted = False
+        # Which triangles came from a field, once a sculpted mesh is joined with a solid: the
+        # viewer shades the two apart, so a bore's long flat triangles keep their own normals.
+        # None means every triangle is what `sculpted` says.
+        self.fielded = None
         # The moves made of this mesh since it was made, which a solid keeps as its location:
         # hardware placed in the part's frame follows them. A boolean starts afresh, as a solid's does.
         self.moved = None
         if isinstance(source, Mesh):
             self.trimesh, self.sources, self.pegboards = source.trimesh, source.sources, source.pegboards
+            self.sculpted, self.fielded = source.sculpted, source.fielded
             return
         if isinstance(source, trimesh.Trimesh):
             self.trimesh = source
+        elif type(source).__name__ == "Field":  # an sdf field, meshed at its default detail
+            self.trimesh = source.mesh().trimesh
+            self.sculpted = True
         else:
             self.trimesh = _from_solid(source)
         self.sources = tuple(sources)
@@ -76,9 +87,19 @@ class Mesh:
             if operation == "intersection" or (operation == "difference" and not len(self.trimesh.faces)):
                 out = Mesh(trimesh.Trimesh(), sources)
             else:
-                out = Mesh(self.trimesh if len(self.trimesh.faces) else other.trimesh, sources)
+                remaining = self if self.triangles else other
+                out = Mesh(remaining.trimesh, sources)
+                out.fielded = remaining.fielded
+                out.sculpted = remaining.sculpted
         else:
-            out = Mesh(trimesh.boolean.boolean_manifold([self.trimesh, other.trimesh], operation), sources)
+            if self.sculpted or other.sculpted:
+                result, fielded = _tracked(self, other, operation)
+                out = Mesh(result, sources)
+                out.sculpted = bool(fielded.any())
+                if out.sculpted and not fielded.all():
+                    out.fielded = fielded
+            else:
+                out = Mesh(trimesh.boolean.boolean_manifold([self.trimesh, other.trimesh], operation), sources)
         out.pegboards = self.pegboards + other.pegboards
         return out
 
@@ -106,7 +127,10 @@ class Mesh:
                 matrix[row, column] = trsf.Value(row + 1, column + 1)
         out = Mesh(self.trimesh.copy().apply_transform(matrix), self.sources)
         out.pegboards = tuple({**spec, "at": location * spec["at"]} for spec in self.pegboards)
+        if hasattr(self, "_nurb_print"):
+            out._nurb_print = self._nurb_print
         out.moved = location if self.moved is None else location * self.moved
+        out.sculpted, out.fielded = self.sculpted, self.fielded
         return out
 
     # --- shape -----------------------------------------------------------------
@@ -119,6 +143,7 @@ class Mesh:
         matrix = np.diag([*factors, 1.0])
         out = Mesh(self.trimesh.copy().apply_transform(matrix), self.sources)
         out.pegboards = tuple({**spec, "at": location * spec["at"]} for spec in self.pegboards)
+        out.sculpted, out.fielded = self.sculpted, self.fielded
         return out
 
     def bounding_box(self):
@@ -247,7 +272,22 @@ def shaded(mesh):
     tri = mesh.trimesh
     if not len(tri.faces):
         return trimesh.Trimesh()
-    out = tri.smooth_shaded
+    if mesh.sculpted:
+        # A field's triangles split only where they meet at more than 60 degrees: its
+        # creases are texture, and split at the usual 30 they draw as facets. A solid's
+        # triangles joined to it (a bore, a rim, a flat) are shaded on their own, the way a
+        # solid is, because their long thin triangles share corners with the field's and
+        # would smear its normals into streaks. The mark rides to the viewer as glTF extras.
+        fielded = np.ones(len(tri.faces), bool) if mesh.fielded is None else mesh.fielded
+        pieces = []
+        if fielded.any():
+            pieces.append(trimesh.graph.smooth_shade(_faces(tri, fielded), angle=np.radians(60)))
+        if not fielded.all():
+            pieces.append(_faces(tri, ~fielded).smooth_shaded)
+        out = pieces[0] if len(pieces) == 1 else _joined(pieces)
+        out.metadata["sculpted"] = True
+    else:
+        out = tri.smooth_shaded
     out.visual = trimesh.visual.ColorVisuals(out, vertex_colors=np.full((len(out.vertices), 4), 255, dtype=np.uint8))
     return out
 
@@ -273,6 +313,9 @@ def check(mesh, ctx, only=None, filled=None):
         "solids": _pieces, "mesh": _closed, "build_volume": _fits, "overhang": _overhang,
         "min_wall": _thin, "hole_ceiling": _pierced,
     }
+    if filled is not None and hasattr(mesh, "_nurb_print"):
+        # Filling the pockets for the checks is a boolean, which drops build metadata.
+        filled._nurb_print = mesh._nurb_print
     for name, rule in rules.items():
         if only and name not in only:
             continue
@@ -342,13 +385,80 @@ def _fits(mesh, ctx):
     ]
 
 
+def _tracked(a, b, operation):
+    """A boolean of two meshes, at least one sculpted, and which result triangles came
+    from a field. Manifold carries each triangle's source mesh and source triangle
+    through the operation, so the answer is exact rather than guessed from geometry."""
+    import manifold3d
+
+    # Give the two operands disjoint face IDs. as_original() would renumber
+    # these and scramble the solid/field boundary on the next cut.
+    def solid(mesh, offset):
+        tri = mesh.trimesh
+        return manifold3d.Manifold(manifold3d.Mesh(
+            vert_properties=np.asarray(tri.vertices, np.float32),
+            tri_verts=np.asarray(tri.faces, np.uint32),
+            face_id=np.arange(offset, offset + len(tri.faces), dtype=np.uint32),
+        ))
+
+    def fielded(mesh):
+        return np.full(len(mesh.trimesh.faces), mesh.sculpted) if mesh.fielded is None else mesh.fielded
+
+    left, right = solid(a, 0), solid(b, a.triangles)
+    joined = {"union": left + right, "difference": left - right, "intersection": left ^ right}[operation]
+    out = joined.to_mesh()
+    faces = np.asarray(out.tri_verts, np.int64).reshape(-1, 3)
+    source = np.asarray(out.face_id, np.int64)
+    marks = np.concatenate((fielded(a), fielded(b)))[source]
+    tri = trimesh.Trimesh(np.asarray(out.vert_properties, np.float64)[:, :3], faces, process=False)
+    return _without_flakes(tri, marks)
+
+
+def _without_flakes(tri, marks):
+    """A solid's flat cut through a textured surface can leave a flake with no volume
+    where the cut grazes a bump, which would make the part fail as more than one piece.
+    By size, not sign: a closed cavity is a piece too, inside out. `marks` follow the
+    triangles that stay."""
+    labels = trimesh.graph.connected_component_labels(tri.face_adjacency, node_count=len(tri.faces))
+    if labels.max(initial=0) < 1:
+        return tri, marks
+    v = tri.triangles
+    signed = np.einsum("ij,ij->i", v[:, 0], np.cross(v[:, 1], v[:, 2])) / 6.0
+    volumes = np.bincount(labels, weights=signed)
+    keep = np.abs(volumes[labels]) > 0.01
+    if keep.all() or not keep.any():
+        return tri, marks
+    return _faces(tri, keep), marks[keep]
+
+
+def _faces(tri, which):
+    """The triangles `which` picks, with only the vertices they use."""
+    out = trimesh.Trimesh(tri.vertices, tri.faces[which], process=False)
+    out.remove_unreferenced_vertices()
+    return out
+
+
+def _joined(pieces):
+    """Shaded pieces as one mesh, each keeping its own vertex normals."""
+    normals = np.vstack([piece.vertex_normals for piece in pieces])
+    out = trimesh.util.concatenate(pieces)
+    out.vertex_normals = normals
+    return out
+
+
 def _overhang(mesh, ctx):
     """Triangles facing down past the limit, above the bed, by total area.
 
     Per triangle, because a mesh has no faces to name: a curved underside is hundreds of
     triangles, and only their sum says whether a slicer will add support there.
+
+    A sculpted part that asked for supports (`print_settings(supports=True)`) prints its
+    underside on tree supports from the bed, so what those reach is not a finding: only
+    a flat ceiling, which is a solid's cut and may be a fit, and an overhang above the
+    part itself, which supports from the bed cannot reach, still are.
     """
     from .checks import WARN, Finding
+    from .printsettings import carried
 
     tri = mesh.trimesh
     if not len(tri.faces):
@@ -360,21 +470,68 @@ def _overhang(mesh, ctx):
     lowest = heights[tri.faces].max(axis=1)
     downward = -(tri.face_normals @ up)
     steep = (downward > math.cos(math.radians(90 - ctx.overhang_limit))) & (lowest > bed + 0.05)
+    supported = mesh.sculpted and getattr(carried(mesh), "supports", False)
+    if supported:
+        eligible = steep & (downward <= math.cos(math.radians(1)))
+        if mesh.fielded is not None:
+            eligible &= mesh.fielded
+        if eligible.any():
+            steep &= ~_from_the_bed(tri, up, eligible)
     area = float(tri.area_faces[steep].sum())
     if area < OVERHANG_AREA:
         return []
     worst = int(np.argmax(np.where(steep, tri.area_faces, -1)))
+    if supported and eligible[worst]:
+        message = (f"{area:.0f}mm2 faces downward steeper than {ctx.overhang_limit:.0f} degrees over the part itself, "
+                   "where tree supports from the bed cannot reach; turn it so it hangs over the bed, or lift it under a 45 degree slope")
+        plain = "some of this hangs over the part itself, where supports from the bed cannot reach"
+    elif supported:
+        message = (f"{area:.0f}mm2 of overhang remains, including a flat ceiling or a solid surface. "
+                   "Keep those surfaces support-free by turning the part or adding a 45 degree slope underneath")
+        plain = "a flat ceiling or a solid surface still needs support"
+    else:
+        message = (f"{area:.0f}mm2 faces downward steeper than {ctx.overhang_limit:.0f} degrees above "
+                   "the bed and will need support; turning the part over or splitting it can avoid it")
+        if mesh.sculpted:
+            message += ", or a sculpted surface can print on tree supports: print_settings(supports=True)"
+        plain = "some of this hangs over air and will print with support underneath"
     return [
         Finding(
             "overhang",
             WARN,
-            f"{area:.0f}mm2 faces downward steeper than {ctx.overhang_limit:.0f} degrees above "
-            "the bed and will need support; turning the part over or splitting it can avoid it",
-            plain="some of this hangs over air and will print with support underneath",
+            message,
+            plain=plain,
             value=round(area, 1),
             where=tuple(round(float(v), 2) for v in tri.triangles_center[worst]),
         )
     ]
+
+
+def _from_the_bed(tri, up, which, cell=1.0):
+    """Whether each of the `which` triangles is the lowest surface in its column, so a
+    tree support from the bed reaches it rather than landing on the part.
+
+    A height map: every surface sampled no further apart than a cell, and the lowest
+    sample kept per cell of the bed's grid. Triangles are split first, because a flat
+    face cut by a solid is a few triangles as wide as the part.
+    """
+    import trimesh
+
+    side = np.cross(up, [1.0, 0.0, 0.0] if abs(up[0]) < 0.9 else [0.0, 1.0, 0.0])
+    side /= np.linalg.norm(side)
+    frame = np.stack([side, np.cross(up, side), up])
+    vertices, faces = trimesh.remesh.subdivide_to_size(tri.vertices @ frame.T, tri.faces, max_edge=cell)
+    samples = np.vstack([vertices, vertices[faces].mean(axis=1)])
+    origin = samples[:, :2].min(axis=0)
+    cells = np.floor((samples[:, :2] - origin) / cell).astype(int)
+    size = cells.max(axis=0) + 1
+    floor = np.full(size, np.inf)
+    np.minimum.at(floor, (cells[:, 0], cells[:, 1]), samples[:, 2])
+    centres = tri.triangles_center[which] @ frame.T
+    at = np.clip(np.floor((centres[:, :2] - origin) / cell).astype(int), 0, size - 1)
+    reached = np.zeros(len(tri.faces), bool)
+    reached[np.flatnonzero(which)] = centres[:, 2] <= floor[at[:, 0], at[:, 1]] + 1.5 * cell
+    return reached
 
 
 # Probes for the wall rule: every triangle up to this many, an area-weighted sample past it.

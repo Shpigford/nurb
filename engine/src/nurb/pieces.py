@@ -104,13 +104,13 @@ def apply(shape, bed):
     if printing is not None:
         from .printsettings import Print
 
-        # Each piece prints on its own, so it carries the vase mode and the regions, which
+        # Each piece prints on its own, so it carries the vase mode, the supports and the regions, which
         # stand where the part does now and get clipped to each piece in turn.
         moved = shape.location if printing.frame is None else shape.location * printing.frame.inverse()
         regions = [(settings, None if region is None else moved * region) for settings, region in printing.regions]
         out._nurb_print = printing
         for piece in pieces:
-            piece._nurb_print = Print(vase=printing.vase, regions=regions, frame=piece.location)
+            piece._nurb_print = Print(vase=printing.vase, supports=printing.supports, regions=regions, frame=piece.location)
     return out
 
 

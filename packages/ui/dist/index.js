@@ -9116,7 +9116,7 @@ const ib = {
 function rb(e) {
   if (e.source) return e.source;
   const t = e.how.toLowerCase();
-  return /\b(caliper|measured|ruler|tape)\b/.test(t) ? "measured" : /\b(user|stated|asked|said|told)\b/.test(t) ? "asked" : /\b(standard|spec|published|listing|datasheet|nominal)\b/.test(t) ? "standard" : "doctrine";
+  return /\b(calipers?|measured|ruler|tape)\b/.test(t) ? "measured" : /\b(user|stated|asked|said|told)\b/.test(t) ? "asked" : /\b(standard|spec|published|listing|datasheet|nominal)\b/.test(t) ? "standard" : "doctrine";
 }
 function Za({ children: e }) {
   return /* @__PURE__ */ g("div", { className: "flex items-center gap-2", children: [
@@ -9637,7 +9637,10 @@ function kb(e, t, n) {
       a.color.setHex(n.context), a.transparent = !0, a.opacity = 0.3;
     else {
       const h = vb(l.name);
-      l.name === "text" && a.color.setHex(n.text), yb.test(l.name) && a.color.setHex(n.pieceAlt), h !== null && a.color.setHex(h).multiplyScalar(wb);
+      if (l.name === "text" && a.color.setHex(n.text), yb.test(l.name) && a.color.setHex(n.pieceAlt), h !== null && a.color.setHex(h).multiplyScalar(wb), o.userData.sculpted) {
+        r.add(l);
+        continue;
+      }
       const p = new wt(
         new cr(s, Ja),
         new He({
@@ -15042,6 +15045,7 @@ export {
   k2 as currentVariant,
   Fd as decimals,
   qw as diffDefaults,
+  rb as dimensionSource,
   $v as dirtyValues,
   X as duration,
   ie as ease,

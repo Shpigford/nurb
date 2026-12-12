@@ -15,10 +15,10 @@ const SOURCE_LABELS: Record<string, string> = {
 
 // Specs pinned before `source` existed carry only prose provenance; a few
 // words in it are reliable enough to pick a label.
-function sourceOf(dim: SpecDimension) {
+export function sourceOf(dim: SpecDimension) {
   if (dim.source) return dim.source
   const how = dim.how.toLowerCase()
-  if (/\b(caliper|measured|ruler|tape)\b/.test(how)) return "measured"
+  if (/\b(calipers?|measured|ruler|tape)\b/.test(how)) return "measured"
   if (/\b(user|stated|asked|said|told)\b/.test(how)) return "asked"
   if (/\b(standard|spec|published|listing|datasheet|nominal)\b/.test(how)) return "standard"
   return "doctrine"

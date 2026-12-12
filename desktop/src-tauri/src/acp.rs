@@ -1780,7 +1780,12 @@ pub fn chat_config(
     use tauri::Manager;
     let kind = AgentKind::parse(&agent)?;
     if kind == AgentKind::Claude {
-        return Ok(crate::claude::config_rows(&app.state::<PrefStore>()));
+        let prefs = app.state::<PrefStore>();
+        let driver = session_id.and_then(|id| app.state::<crate::claude::Drivers>().get(&id));
+        return Ok(match driver {
+            Some(driver) => crate::claude::session_rows(&prefs, &driver),
+            None => crate::claude::config_rows(&prefs),
+        });
     }
     if let Some(id) = session_id {
         let sessions = app.state::<Chats>();
@@ -1845,12 +1850,16 @@ pub async fn set_chat_config(
     // not in.
     if kind == AgentKind::Claude {
         let driver = session_id.and_then(|id| app.state::<crate::claude::Drivers>().get(&id));
-        match (driver, category.as_str()) {
+        match (&driver, category.as_str()) {
             (Some(driver), "model") => driver.set_model(&value).await?,
             (Some(driver), "fast") => driver.set_fast(value == "on").await?,
             _ => {}
         }
-        return Ok(crate::claude::config_rows(&app.state::<PrefStore>()));
+        let prefs = app.state::<PrefStore>();
+        return Ok(match driver {
+            Some(driver) => crate::claude::session_rows(&prefs, &driver),
+            None => crate::claude::config_rows(&prefs),
+        });
     }
     let live = session_id.and_then(|id| {
         let sessions = app.state::<Chats>();

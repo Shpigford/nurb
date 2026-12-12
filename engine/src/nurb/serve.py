@@ -1000,6 +1000,7 @@ def _project(conn, project_id, part=None):
     files = db.project_files_of(conn, project_id)
     reads = mcp_server._measurement_uses(rows, files)
     measurements = db.measurements_of(conn, project_id)
+    plans = spec.by_part(conn, project_id)
     parts = []
     for entry in rows:
         if entry["kind"] != "part":
@@ -1009,6 +1010,7 @@ def _project(conn, project_id, part=None):
         run = db.latest_run(conn, entry["id"], summary=True) if coupon else None
         parts.append({
             **_part_entry(conn, project_id, entry, grouping),
+            "set_by_plan": spec.locked(plans.get(entry["name"])),
             # The measurements it reads, so the page can tell a fit nobody has printed yet.
             "measures": sorted(reads[entry["id"]]),
             "fit_export_id": fit_tests.export_id(
@@ -1046,7 +1048,7 @@ def _project(conn, project_id, part=None):
         "hardware": workshop.saved_hardware(),
         # The print plate's settings, so a page showing the plate hears the agent change them.
         "plate": db.plate_of(conn, project_id),
-        "spec": spec.current(conn, project_id),
+        "spec": next(iter(plans.values()), None),
         "measurements": [
             {
                 "name": m["name"],

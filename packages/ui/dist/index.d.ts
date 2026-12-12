@@ -13,7 +13,7 @@ export { default as AssistantMarkdown } from './AssistantMarkdown';
 export { ASSISTANT_MARKDOWN_DISALLOWED_ELEMENTS } from './assistantMarkdownPolicy';
 export { stackLabel, clock, rev, elapsedLabel, words } from './format';
 export type * from './types';
-export { default as SpecCard } from './SpecCard';
+export { default as SpecCard, sourceOf as dimensionSource } from './SpecCard';
 export { default as MeasurementCard } from './MeasurementCard';
 export { changedSize } from './MeasurementCard';
 export { default as SizeCard, askedSizes } from './SizeCard';

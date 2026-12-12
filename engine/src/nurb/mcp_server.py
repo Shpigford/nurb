@@ -306,6 +306,19 @@ def _agent_stats(stats):
     return {**stats, "polish": trimmed}
 
 
+def _controls(conn, project_id, part_name, params):
+    """What the person sees beside the part: the sliders they can drag, and the sizes the
+    plan fixed, which show locked. Only a real object's size locks (one measured, or a
+    published standard); a size the person asked for stays a slider. The workbench draws
+    the same split, so a closing message names exactly these."""
+    fixed = spec_module.locked(spec_module.current(conn, project_id, part_name))
+    names = [p["name"] for p in params]
+    return {
+        "sliders": [n for n in names if n not in fixed],
+        "set_by_plan": [n for n in names if n in fixed],
+    }
+
+
 def _build(conn, project_id, part_row, base_url, deadline):
     """Build one part and shape the run into what the model reads back."""
     run_id, result = engine_run.run_build(conn, part_row["id"], deadline=deadline)
@@ -320,6 +333,8 @@ def _build(conn, project_id, part_row, base_url, deadline):
         "inspect": "\n".join(result["inspect"]) if result["inspect"] else None,
         "total_findings": len(findings),
     }
+    if result["params"]:
+        payload.update(_controls(conn, project_id, part_row["name"], result["params"]))
     links, image = [], None
     if result["glb_bytes"] is not None:
         payload.update(_labels_of(conn, part_row["id"], {"id": run_id, "glb": result["glb_bytes"]}))
@@ -2434,7 +2449,10 @@ INSTRUCTIONS = (
     "that topic, because its rules are not in the core. Every "
     "build result carries one composite picture of the part, so look at the picture "
     "before you report. The user is watching the workbench at {base_url}, so after a "
-    "build name the part and say what changed rather than describing the geometry."
+    "build name the part and say what changed rather than describing the geometry. "
+    "When you name the controls, name the build result's `sliders` and `set_by_plan`: "
+    "they are exactly what the person sees, and the checks have already said whether "
+    "the part is one closed piece."
 )
 
 

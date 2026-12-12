@@ -1107,3 +1107,43 @@ def test_one_part_of_a_set_prints_in_its_own_material(conn):
     assert "material" not in payload(call(conn, "get_project", {"project_id": project_id}))["parts"][0]
     assert "one nozzle" in message(call(conn, "set_printer", {"project_id": project_id, "part_name": "cube", "nozzle": "0.6"}))
     assert "no part called" in message(call(conn, "set_printer", {"project_id": project_id, "part_name": "nope", "material": "pla"}))
+
+
+def test_a_build_names_the_controls_the_person_sees(conn):
+    # A size the person asked for stays a slider; only a real object's size shows locked.
+    project_id = new_project(conn)
+    holder = (
+        "from nurb import *\n\n\n@part\ndef holder(height=150.0, phone_width=71.5, wall=2.0):\n"
+        "    return Box(phone_width + 2 * wall, 20.0, height)\n"
+    )
+    dims = [
+        {"name": "height", "value_mm": 150.0, "how": "user stated", "source": "asked", "provisional": False},
+        {"name": "phone_width", "value_mm": 71.5, "how": "calipers", "source": "measured", "provisional": False},
+        {"name": "wall", "value_mm": 2.0, "how": "rule of thumb", "source": "doctrine", "provisional": False},
+    ]
+    payload(call(conn, "pin_spec", {
+        "project_id": project_id, "part_name": "holder", "summary": "a phone holder",
+        "params": [{"name": n, "kind": "float", "default": d["value_mm"], "description": n} for n, d in zip(("height", "phone_width", "wall"), dims)],
+        "dimensions": dims,
+        "acceptance": [{"criterion": "it fits", "check": "min_wall"}],
+        "conventions": {"expose_params": True, "parameter_style": "plain words"},
+    }))
+    body = payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "holder", "source": holder}))
+    assert body["sliders"] == ["height", "wall"]
+    assert body["set_by_plan"] == ["phone_width"]
+
+    from nurb import serve, spec
+
+    plan = spec.current(conn, project_id, "holder")
+    # A saved plan from before the source field, then a sibling using the same names.
+    plan["dimensions"][1].pop("source")
+    plan["dimensions"][2].pop("source")
+    plan["dimensions"][2]["how"] = "published standard"
+    spec.pin(conn, project_id, plan)
+    spec.pin(conn, project_id, {**plan, "part_name": "base", "dimensions": [dims[0]]})
+    rebuilt = payload(call(conn, "run_build", {"project_id": project_id, "part_name": "holder"}))
+    assert rebuilt["set_by_plan"] == ["phone_width", "wall"]
+    assert rebuilt["sliders"] == ["height"]
+    page = serve._project(conn, project_id)
+    assert page["spec"]["part_name"] == "base"
+    assert page["parts"][0]["set_by_plan"] == rebuilt["set_by_plan"]

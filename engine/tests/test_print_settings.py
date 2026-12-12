@@ -197,3 +197,49 @@ def test_a_share_carries_the_part_s_slicer_settings(tmp_path):
     run = {"params": "[]", "findings": "[]", "stats": json.dumps({"print_settings": ["Vase mode: one spiraling wall, no top, no infill"]})}
     said = share.bundle(conn, part, run, {})
     assert said["print_settings"] == ["Vase mode: one spiraling wall, no top, no infill"]
+
+
+def test_supports_are_recorded_said_and_sent_to_the_slicer_from_the_bed_only():
+    body = Box(20, 20, 20)
+    shape, _, held = recorded(lambda: (print_settings(supports=True), body)[1])
+    assert held.supports and not held.regions
+    shape._nurb_print = held
+    assert lines(shape) == ["Tree supports from the bed, under the overhangs"]
+    settings, notes = slicing.tuned(shape)
+    assert settings["enable_support"] == "1" and settings["support_type"] == "tree(auto)"
+    assert settings["support_on_build_plate_only"] == "1" and "tree supports from the bed" in notes
+    with pytest.raises(ValueError, match="no supports"):
+        print_settings(vase=True, supports=True)
+
+
+@pytest.mark.parametrize("first, second", [("supports", "vase"), ("vase", "supports")])
+def test_conflicting_print_settings_are_refused_across_calls(first, second):
+    def make():
+        print_settings(**{first: True})
+        with pytest.raises(ValueError, match="no supports"):
+            print_settings(**{second: True})
+
+    _, _, held = recorded(make)
+    assert getattr(held, first) and not getattr(held, second)
+
+
+def test_plate_layout_and_failed_project_write_preserve_support_instructions(monkeypatch, tmp_path):
+    from nurb import engine_run, sdf
+
+    cap = sdf.sphere(8).mesh()
+    cap._nurb_print = Print(supports=True)
+    placed = builder.plates([("cap", cap)])[0][0][1]
+    assert slicing.tuned([placed])[0]["enable_support"] == "1"
+    machine = checks.Context()
+    monkeypatch.setattr(slicing, "kit", lambda *a: (None, "no slicer"))
+    _, note = engine_run._print_finish(tmp_path, [placed], machine, None)
+    assert "turn on tree supports" in note
+
+    def refuse(*args, **kwargs):
+        raise slicing.Unavailable("slicer failed")
+
+    monkeypatch.setattr(slicing, "kit", lambda *a: (("machine", "process", "filament", "exe"), None))
+    monkeypatch.setattr(slicing, "write_project", refuse)
+    finish, _ = engine_run._print_finish(tmp_path, [placed], machine, None)
+    data, note = engine_run._with_settings(b"bare", "cap.3mf", finish, 1)
+    assert data == b"bare" and "turn on tree supports" in note

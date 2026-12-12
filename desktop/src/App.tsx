@@ -200,6 +200,9 @@ function App() {
   const { activity, start: startActivity, succeed: activityDone, fail: activityFailed, dismiss: dismissActivity } =
     useLiveActivity({ linger: 2000 });
   const activityId = useRef<string | null>(null);
+  // The part whose failed build the pod is showing. A failure stays until dismissed,
+  // but not past a later build of the same part that worked: the agent fixed it.
+  const failedPart = useRef<string | null>(null);
 
   const [update, setUpdate] = useState<Update | null>(null);
   const [updating, setUpdating] = useState(false);
@@ -370,6 +373,7 @@ function App() {
       // A result for work this pod never showed still needs something to patch.
       if (activityId.current !== said.id) {
         activityId.current = said.id;
+        failedPart.current = null;
         startActivity({ title: said.title, detail: said.detail });
       }
       if (said.tone === "done") {
@@ -398,11 +402,16 @@ function App() {
       if (!build?.finished_at) continue;
       const last = before.get(part.id);
       if (last === undefined || last === build.id) continue;
+      const ok = build.status === "ok";
+      if (ok && failedPart.current === part.id) {
+        failedPart.current = null;
+        dismissActivity();
+      }
       // The workspace shows its own project's result in the viewer already.
       if (screen === "workspace" && part.project_id === projectId) continue;
-      const ok = build.status === "ok";
       activityId.current = `build-${build.id}`;
       startActivity({ title: titleCase(part.name), detail: ok ? "Built" : "Did not build" });
+      failedPart.current = ok ? null : part.id;
       if (ok) {
         activityDone();
         cue("success");
@@ -412,7 +421,7 @@ function App() {
       }
       break;
     }
-  }, [allParts, screen, projectId, startActivity, activityDone, activityFailed]);
+  }, [allParts, screen, projectId, startActivity, activityDone, activityFailed, dismissActivity]);
 
   // A tab names its part only inside a folder; a part on its own is its container.
   // Until the lists say which, the name is kept and the tab settles once they do.

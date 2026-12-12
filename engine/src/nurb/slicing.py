@@ -116,8 +116,8 @@ TUNED = {
 # The findings that mean this part needs help holding the bed. Both are the checks'
 # own judgement: a first layer big enough to peel its corners, or a part standing
 # taller than first-layer adhesion holds. The brim is the slicer-side share of both
-# fixes, and these are the only slicer settings a finding drives, because supports
-# never appear here: a part that needs them has a finding to fix in CAD instead.
+# fixes, and these are the only slicer settings a finding drives. Supports are never
+# a finding's fix: only a sculpted part asks for them, itself, with print_settings.
 BRIM_RULES = ("warp_risk", "stability")
 
 
@@ -136,7 +136,7 @@ def tuned(shape, ctx=None, own=None):
     # finding asks for, is laid over it.
     settings = {} if own else dict(TUNED)
     notes = [f'print settings "{own}"'] if own else [f"gyroid {settings['sparse_infill_density']}", f"{settings['wall_loops']} walls"]
-    from .printsettings import VASE, carried
+    from .printsettings import SUPPORTS, VASE, carried
 
     shapes = shape if isinstance(shape, list) else [shape]
     # Vase mode is the whole plate's, so it is on only when every part asked for it.
@@ -146,6 +146,10 @@ def tuned(shape, ctx=None, own=None):
         notes = [*notes[:1 if own else 0], "vase mode"]
     elif any(vases):
         notes.append("vase mode off, since not every part on the plate asked for it")
+    # Supports are the plate's too, and from the bed only they cost the other parts nothing.
+    if not all(vases) and any(getattr(carried(s), "supports", False) for s in shapes):
+        settings.update(SUPPORTS)
+        notes.append("tree supports from the bed")
     # A plate of parts gets a brim when any one of them needs it: the setting is the
     # plate's, and the part that peels takes the print with it.
     found = [f for s in shapes for f in checks.run(s, ctx, only=set(BRIM_RULES))]
@@ -427,6 +431,8 @@ PRUSA_KEYS = {
     "brim_width": "brim_width",
     "spiral_mode": "spiral_vase",
     "top_shell_layers": "top_solid_layers",
+    "enable_support": "support_material",
+    "support_on_build_plate_only": "support_material_buildplate_only",
 }
 
 
@@ -589,6 +595,8 @@ def prusa_run(model, target, exe, presets, settings=None, timeout=None):
                 data["binary_gcode"] = "0"
             if kind == "print" and settings:
                 data.update({PRUSA_KEYS[k]: v for k, v in settings.items() if k in PRUSA_KEYS})
+                if settings.get("enable_support") == "1":
+                    data.update(support_material_auto="1", support_material_style="organic")
             full = out_dir / f"{kind}.ini"
             full.write_text("".join(f"{k} = {v}\n" for k, v in data.items()), encoding="utf-8")
             loads += ["--load", str(full)]

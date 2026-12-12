@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "dependencies": {
-    "@agentclientprotocol/codex-acp": "2.12.1"
+    "@agentclientprotocol/codex-acp": "2.14.0"
+  },
+  "overrides": {
+    "@openai/codex": "0.177.3"
   }
 }

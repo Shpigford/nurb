@@ -359,9 +359,10 @@ def _coarsened(mesh, cell):
     faces = cluster[np.asarray(mesh.faces)]
     keep = (faces[:, 0] != faces[:, 1]) & (faces[:, 1] != faces[:, 2]) & (faces[:, 2] != faces[:, 0])
     out = trimesh.Trimesh(merged, faces[keep], process=False)
-    paint = mesh.metadata.get("paint")
-    if paint is not None and len(paint) == len(mesh.faces):
-        out.metadata["paint"] = paint[keep]
+    for key in ("paint", "sculpted"):
+        per_face = mesh.metadata.get(key)
+        if per_face is not None and len(per_face) == len(mesh.faces):
+            out.metadata[key] = per_face[keep]
     return out
 
 
@@ -617,7 +618,7 @@ def _mesh(glb_bytes):
 def _split(glb_bytes):
     """(the part, the `context` scenery or None), each welded for edge finding."""
     loaded = trimesh.load(io.BytesIO(glb_bytes), file_type="glb", process=False)
-    parts, context, paint = [], [], []
+    parts, context, paint, sculpted = [], [], [], []
     if isinstance(loaded, trimesh.Scene):
         for node in loaded.graph.nodes_geometry:
             transform, geom_name = loaded.graph[node]
@@ -629,6 +630,7 @@ def _split(glb_bytes):
                 continue
             parts.append(geom.copy().apply_transform(transform))
             paint.append(np.tile(_paint_of(geom_name), (len(geom.faces), 1)))
+            sculpted.append(np.full(len(geom.faces), bool(geom.metadata.get("sculpted"))))
     elif isinstance(loaded, trimesh.Trimesh):
         parts.append(loaded)
     if not parts:
@@ -642,6 +644,8 @@ def _split(glb_bytes):
     mesh.merge_vertices()
     if paint and any((p != OWN).any() for p in paint):
         mesh.metadata["paint"] = np.concatenate(paint)
+    if any(s.any() for s in sculpted):
+        mesh.metadata["sculpted"] = np.concatenate(sculpted)
     if ghost is not None:
         ghost.merge_vertices()
     return mesh, ghost
@@ -695,6 +699,10 @@ def _stroked_edges(mesh, visible):
     a_vis = visible[pairs[:, 0]]
     b_vis = visible[pairs[:, 1]]
     sharp = (angles > EDGE_ANGLE_DEG) & a_vis & b_vis
+    # A sculpted surface's creases are texture: stroked, they read as scratches.
+    sculpted = mesh.metadata.get("sculpted")
+    if sculpted is not None and len(sculpted) == len(mesh.faces):
+        sharp &= ~(sculpted[pairs[:, 0]] | sculpted[pairs[:, 1]])
     silhouette = a_vis != b_vis
     return np.unique(np.sort(edges[sharp | silhouette], axis=1), axis=0)
 

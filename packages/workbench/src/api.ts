@@ -62,6 +62,8 @@ export interface Part {
   /** The material this part prints in when it differs from its project's; null when it prints in the project's. */
   material?: string | null
   params: Param[]
+  /** Dimensions fixed by this part’s plan. Older engines send only the newest project plan. */
+  set_by_plan?: string[]
   /** The slider values the newest run was built at; empty when it ran on the defaults. */
   overrides: Params
   /** Named sets of slider values saved on the part. */

@@ -3,6 +3,7 @@
 import copy
 import json
 import pathlib
+import re
 
 import jsonschema
 
@@ -123,17 +124,41 @@ def merge(base, input):
     return merged
 
 
-def current(conn, project_id, part_name=None):
-    """The newest pinned spec for the project, or for one part of it."""
+def _newest_first(conn, project_id):
     rows = conn.execute(
         "SELECT spec FROM pinned_specs WHERE project_id = ? ORDER BY created_at DESC, rowid DESC",
         (project_id,),
-    ).fetchall()
+    )
     for row in rows:
-        spec = json.loads(row["spec"])
-        if part_name is None or spec.get("part_name") == part_name:
-            return spec
-    return None
+        yield json.loads(row["spec"])
+
+
+def current(conn, project_id, part_name=None):
+    """The newest pinned spec for the project, or for one part of it."""
+    return next((s for s in _newest_first(conn, project_id) if part_name is None or s.get("part_name") == part_name), None)
+
+
+def by_part(conn, project_id):
+    plans = {}
+    for plan in _newest_first(conn, project_id):
+        plans.setdefault(plan["part_name"], plan)
+    return plans
+
+
+def _fixed(dimension):
+    if dimension.get("source"):
+        return dimension["source"] in ("measured", "standard")
+    # Old plans recorded only prose. Match the precedence of SpecCard's labels.
+    how = dimension.get("how", "").lower()
+    if re.search(r"\b(calipers?|measured|ruler|tape)\b", how):
+        return True
+    if re.search(r"\b(user|stated|asked|said|told)\b", how):
+        return False
+    return bool(re.search(r"\b(standard|spec|published|listing|datasheet|nominal)\b", how))
+
+
+def locked(plan):
+    return [d["name"] for d in (plan or {}).get("dimensions", []) if _fixed(d)]
 
 
 def pin(conn, project_id, spec):
