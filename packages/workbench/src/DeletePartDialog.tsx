@@ -16,8 +16,10 @@ export default function DeletePartDialog({
   onCancel: () => void
 }) {
   // An assembly that places a missing part stops building, which is news to someone
-  // tidying up a piece they think of as spare.
-  const assembly = part.assembly ? parts.find((p) => p.name === part.assembly) : undefined
+  // tidying up a piece they think of as spare (including an archived piece an active assembly still places).
+  const assembly =
+    (part.assembly ? parts.find((p) => p.name === part.assembly) : undefined) ??
+    parts.find((p) => !p.archived && p.uses?.includes(part.name))
   return (
     <ConfirmDialog title={`Delete ${spokenName(part)}?`} confirmLabel="Delete" hold onConfirm={onConfirm} onCancel={onCancel}>
       Every revision goes with it. There is no undo.

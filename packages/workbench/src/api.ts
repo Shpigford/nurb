@@ -52,6 +52,8 @@ export interface Part {
   /** What the person calls it, exactly as typed; null until they rename it. */
   title?: string | null
   kind: string
+  /** Hidden from active lists and the print plate without deleting it. */
+  archived?: boolean
   /** Null while the part is a draft: described, and not written yet. */
   revision_id: string | null
   revision: number | null
@@ -841,6 +843,21 @@ export async function deleteProject(id: string): Promise<void> {
   const url = `/api/projects/${encodeURIComponent(id)}`
   const res = await fetch(base + url, { method: "DELETE" })
   if (!res.ok) throw await refusal(res, `${url} answered ${res.status}`)
+}
+
+/** Hide a part without deleting it, or bring it back. */
+export async function archivePart(
+  id: string,
+  archived = true,
+): Promise<{ id: string; project_id: string; archived: boolean }> {
+  const url = `/api/parts/${encodeURIComponent(id)}/archive`
+  const res = await fetch(base + url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ archived }),
+  })
+  if (!res.ok) throw await refusal(res, `${url} answered ${res.status}`)
+  return (await res.json()) as { id: string; project_id: string; archived: boolean }
 }
 
 /** Delete a part and its revisions. A part alone in its container takes the container with it. */

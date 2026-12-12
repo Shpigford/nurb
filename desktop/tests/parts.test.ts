@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { folderNamed, folders, libraryCards, matchesSearch, moveTargets, partsIn, sortParts } from "../src/parts.ts";
+import {
+  activeParts,
+  archivedParts,
+  folderNamed,
+  folders,
+  libraryCards,
+  matchesSearch,
+  moveTargets,
+  partsIn,
+  sortParts,
+} from "../src/parts.ts";
 import type { LibraryPart, ProjectSummary } from "@nurb/workbench/api";
 
 const project = (id: string, name: string, folder: boolean, parts = 1): ProjectSummary => ({
@@ -97,4 +107,19 @@ test("Everything shows a project as one card among the loose parts, newest build
   );
   // Without projects to group, as inside one or while searching, every part is a card.
   assert.deepEqual(libraryCards(all, null, all, "built").map((c) => c.kind), ["part", "part", "part", "part"]);
+});
+
+test("archived parts are separated and omitted from project card thumbnails", () => {
+  const mk = (id: string, projectId: string, folder: boolean, archived: boolean) =>
+    ({ id, name: id, project_id: projectId, project_name: projectId, folder, archived, source: "x", build: null }) as LibraryPart;
+  const all = [mk("bin", "shelf", true, false), mk("old_bin", "shelf", true, true), mk("hook", "c1", false, true)];
+  assert.deepEqual(activeParts(all).map((p) => p.id), ["bin"]);
+  assert.deepEqual(archivedParts(all).map((p) => p.id), ["old_bin", "hook"]);
+  const shelf = project("shelf", "Shelf", true, 1);
+  const cards = libraryCards(activeParts(all), [shelf], all, "built");
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].kind, "project");
+  if (cards[0].kind === "project") {
+    assert.deepEqual(cards[0].held.map((p) => p.id), ["bin"]);
+  }
 });

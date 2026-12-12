@@ -254,7 +254,7 @@ def sync(conn, lock=None):
                     part_ids = [
                         row["id"]
                         for row in conn.execute(
-                            "SELECT id FROM parts WHERE project_id = ? AND kind = 'part'"
+                            "SELECT id FROM parts WHERE project_id = ? AND kind = 'part' AND archived = 0"
                             " AND current_revision_id IS NOT NULL"
                             " AND EXISTS (SELECT 1 FROM build_runs WHERE revision_id = parts.current_revision_id)",
                             (project_id,),

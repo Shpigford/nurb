@@ -47,6 +47,7 @@ import DesignWait from "./DesignWait"
 import Starters from "./Starters"
 import {
   addArtwork,
+  archivePart,
   artworkPicture,
   absolute,
   applyParams,
@@ -365,6 +366,7 @@ export default function PartView({
   const paramsPending = useRef(false)
 
   const parts = project?.parts ?? []
+  const activeParts = useMemo(() => parts.filter((p) => !p.archived), [parts])
   // A part the agent adds lands in the project menu, so the menu says so until it is opened.
   const [seenParts, setSeenParts] = useState<{ id: string; ids: Set<string> } | null>(null)
   useEffect(() => {
@@ -381,7 +383,7 @@ export default function PartView({
   const part =
     parts.find((p) => p.name === partName) ??
     (partName ? parts.find((p) => p.id === shownId.current) : undefined) ??
-    (inFolder ? null : parts.find((p) => !p.assembly) ?? parts[0] ?? null)
+    (inFolder ? null : activeParts.find((p) => !p.assembly) ?? activeParts[0] ?? parts[0] ?? null)
   shownId.current = part?.id ?? null
   // Asked only once a part has a choice, since only a choice can be a font picker.
   const [fonts, setFonts] = useState<FontChoice[]>([])
@@ -389,7 +391,7 @@ export default function PartView({
   useEffect(() => {
     if (hasChoice) void fetchFonts().then(setFonts)
   }, [hasChoice])
-  const partAdded = seenParts?.id === project?.id && parts.some((p) => !seenParts?.ids.has(p.id))
+  const partAdded = seenParts?.id === project?.id && activeParts.some((p) => !seenParts?.ids.has(p.id))
   // The folder's own views: its overview, or its print plate. Choosing a part leaves both.
   const [plateOpen, setPlateOpen] = useState(false)
   useEffect(() => {
@@ -409,8 +411,8 @@ export default function PartView({
     setPlateOpen(view.kind === "plate")
     onSelectPart?.(view.kind === "part" ? view.name : null)
   }
-  // Anything a plate was laid out from changes with any part's latest run.
-  const buildKey = parts.map((p) => `${p.id}:${p.build?.finished_at ?? ""}:${p.revision ?? ""}`).join("|")
+  // Anything a plate was laid out from changes with any active part's latest run or archive state.
+  const buildKey = activeParts.map((p) => `${p.id}:${p.build?.finished_at ?? ""}:${p.revision ?? ""}`).join("|")
   // What the plate last came to, for the strip: a count of plates, or that it does not
   // fit yet. Only known once laid out, and cleared when anything rebuilds.
   const [plateLaid, setPlateLaid] = useState<PlateCount | null>(null)
@@ -1121,6 +1123,16 @@ export default function PartView({
                           .catch(stageFail)
                     : undefined
                 }
+                onArchive={
+                  part
+                    ? (next) =>
+                        archivePart(part.id, next)
+                          .then(() => {
+                            if (next) showFolderView({ kind: "overview" })
+                          })
+                          .catch(stageFail)
+                    : undefined
+                }
                 onDelete={
                   part
                     ? () =>
@@ -1267,7 +1279,7 @@ export default function PartView({
             projectId={project.id}
             folder={project.name}
             // An assembly goes on the plate as its parts, so the plate takes the top level.
-            parts={parts.filter((p) => !p.assembly)}
+            parts={activeParts.filter((p) => !p.assembly)}
             buildKey={buildKey}
             settingsKey={JSON.stringify(project.plate ?? null)}
             save={save}
@@ -1278,6 +1290,7 @@ export default function PartView({
         ) : (
           <StageColumn>
             <FolderOverview
+              key={project.id}
               folder={project.name}
               projectId={project.id}
               needsApproval={project.needs_approval}
@@ -1547,13 +1560,34 @@ export default function PartView({
             ) : null}
           </div>
         ) : null}
-        {onSelectPart ? (
+        {onSelectPart && !part?.archived ? (
           <AssemblyStrip
-            group={assemblyOf(part, parts)}
+            group={assemblyOf(part, activeParts)}
             selected={part}
             onSelect={onSelectPart}
             onInstructions={runInstructions}
           />
+        ) : null}
+        {part?.archived && !viewing ? (
+          <div
+            role="status"
+            aria-label="Archived part"
+            className="panel chrome absolute inset-x-0 top-4 z-20 mx-auto flex w-fit max-w-[calc(100%-2rem)] items-center gap-3 rounded-[6px] py-1.5 pr-1.5 pl-3"
+          >
+            <span className="flex min-w-[140px] flex-col">
+              <span className="mono-label whitespace-nowrap text-ink">Archived</span>
+              <span className="mono-caption truncate text-muted">
+                {inFolder ? "Hidden from this project and its print plate" : "Hidden from your library"}
+              </span>
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void archivePart(part.id, false).catch(stageFail)}
+            >
+              Unarchive
+            </Button>
+          </div>
         ) : null}
         <StageBuilding open={building && !!glbUrl && !viewing} expected={seconds} />
         {viewing && part ? (
@@ -1808,14 +1842,14 @@ export default function PartView({
           }
           actions={
             <div className="flex w-full flex-col gap-3">
-              {part && project && !viewing ? (
-                <AssemblyHint siblings={redrawnSiblings(part, parts, project.shared ?? [], findings)} onAsk={ask} />
+              {part && project && !viewing && !part.archived ? (
+                <AssemblyHint siblings={redrawnSiblings(part, activeParts, project.shared ?? [], findings)} onAsk={ask} />
               ) : null}
               {part && projectId && project && !viewing ? (
                 <FitTest
                   key={`fit-${part.id}`}
                   part={part}
-                  parts={parts}
+                  parts={activeParts}
                   measurements={project.measurements}
                   seconds={sliceStatus?.state === "succeeded" ? (sliceStatus.seconds ?? null) : null}
                   atSavedValues={Object.entries(values).every(([name, value]) => part.params.some((p) => p.name === name && p.default === value))}

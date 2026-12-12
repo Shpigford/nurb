@@ -814,13 +814,13 @@ def _revision_view(conn, project_id, part, revision):
 def _projects(conn):
     rows = conn.execute(
         "SELECT p.id, p.name, p.created_at, p.folder,"
-        " (SELECT COUNT(*) FROM parts WHERE project_id = p.id AND kind = 'part') AS parts,"
+        " (SELECT COUNT(*) FROM parts WHERE project_id = p.id AND kind = 'part' AND archived = 0) AS parts,"
         " (SELECT MAX(b.started_at) FROM build_runs b"
         "  JOIN part_revisions r ON r.id = b.revision_id"
-        "  JOIN parts pa ON pa.id = r.part_id WHERE pa.project_id = p.id) AS last_built"
+        "  JOIN parts pa ON pa.id = r.part_id WHERE pa.project_id = p.id AND pa.archived = 0) AS last_built"
         " FROM projects p ORDER BY p.created_at"
     ).fetchall()
-    # Every part, the ones inside assemblies included, so a project of ten assemblies
+    # Every active part, the ones inside assemblies included, so a project of ten assemblies
     # does not read as ten parts.
     return [{**dict(row), "folder": bool(row["folder"])} for row in rows]
 
@@ -829,9 +829,12 @@ def _grouping(conn, project_id, rows=None):
     """Which parts are inside an assembly, and what each assembly places directly."""
     from . import shared
 
-    sources = {r["name"]: r["source"] for r in (rows or db.parts_of(conn, project_id)) if r["kind"] == "part"}
-    placed = {name: [n for n in shared.placed(src) if n in sources and n != name] for name, src in sources.items()}
-    return shared.owners(sources), placed
+    all_parts = [r for r in (rows or db.parts_of(conn, project_id)) if r["kind"] == "part"]
+    # An archived assembly does not hide active parts it placed.
+    active = {r["name"]: r["source"] for r in all_parts if not r["archived"]}
+    all_sources = {r["name"]: r["source"] for r in all_parts}
+    placed = {name: [n for n in shared.placed(src) if n in all_sources and n != name] for name, src in all_sources.items()}
+    return shared.owners(active), placed
 
 
 def _rolled_up(names, owner):
@@ -855,6 +858,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         "name": part["name"],
         "title": part["title"],
         "kind": part["kind"],
+        "archived": bool(part["archived"]),
         "revision_id": part["current_revision_id"],
         "revision": db.revision_ordinal(conn, part["current_revision_id"]),
         "source": part["source"],
@@ -1045,7 +1049,7 @@ def _system(conn, project_id):
     from . import shared
 
     rows = list(db.parts_of(conn, project_id))
-    parts = [row for row in rows if row["kind"] == "part"]
+    parts = [row for row in rows if row["kind"] == "part" and not row["archived"]]
     owner = _grouping(conn, project_id, rows)[0]
     files = []
     for row in rows:
@@ -1766,7 +1770,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 rows = list(db.parts_of(conn, project_id))
                 reads = mcp_server._measurement_uses(rows, db.project_files_of(conn, project_id))
                 engine_run.want_rebuild(
-                    [r["id"] for r in rows if r["kind"] == "part" and name in reads.get(r["id"], [])], project_id
+                    [r["id"] for r in rows if r["kind"] == "part" and not r["archived"] and name in reads.get(r["id"], [])], project_id
                 )
             return _system(conn, project_id)
 
@@ -1840,7 +1844,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 rows = list(db.parts_of(conn, part["project_id"]))
                 reads = mcp_server._measurement_uses(rows, db.project_files_of(conn, part["project_id"]))
                 engine_run.want_rebuild(
-                    [r["id"] for r in rows if r["kind"] == "part" and chosen[0] in reads.get(r["id"], [])], part["project_id"]
+                    [r["id"] for r in rows if r["kind"] == "part" and not r["archived"] and chosen[0] in reads.get(r["id"], [])], part["project_id"]
                 )
             return {"confirmed": True}
 
@@ -1950,6 +1954,36 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 await anyio.to_thread.run_sync(lambda row=row: share.remove(row))
             except share.ShareError as exc:
                 print(f"could not take down {share.url_of(row['share_id'])}: {exc}", flush=True)
+
+    async def part_archive(request):
+        """Hide a part without deleting it, or bring it back."""
+        sent = await body_of(request)
+
+        def work(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            archived = sent.get("archived", True)
+            if not isinstance(archived, bool):
+                raise _Refused(400, "archived must be true or false")
+            was_archived = bool(part["archived"])
+            project_id, flag = db.archive_part(conn, part["id"], archived=archived)
+            # While archived, background rebuilds skip this part; if a shared file or
+            # measurement changed since its last build, queue a rebuild on unarchive.
+            if was_archived and not flag and part["current_revision_id"] is not None:
+                run = db.latest_run(conn, part["id"], revision_id=part["current_revision_id"])
+                if run is not None:
+                    stale = mcp_server._measurement_stale(conn, project_id, part, run["started_at"])
+                    if not stale:
+                        mod_changed = conn.execute(
+                            "SELECT MAX(r.created_at) FROM part_revisions r JOIN parts p ON p.id = r.part_id"
+                            " WHERE p.project_id = ? AND p.kind != 'part'",
+                            (project_id,),
+                        ).fetchone()[0]
+                        stale = bool(mod_changed and mod_changed > run["started_at"])
+                    if stale:
+                        engine_run.want_rebuild([part["id"]], project_id)
+            return {"id": part["id"], "project_id": project_id, "archived": flag}
+
+        return await acted(work)
 
     async def part_delete(request):
         links = []
@@ -3094,6 +3128,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/approve", endpoint=answering(project_approve), methods=["POST"]),
         Route("/api/parts", endpoint=parts),
         Route("/api/parts/{part_id}/project", endpoint=answering(part_move), methods=["POST"]),
+        Route("/api/parts/{part_id}/archive", endpoint=answering(part_archive), methods=["POST"]),
         Route("/api/parts/{part_id}", endpoint=answering(changing_shares(part_delete)), methods=["DELETE"]),
         Route("/api/parts/{part_id}", endpoint=answering(part_rename), methods=["PATCH"]),
         Route("/api/projects/{project_id}/messages", endpoint=answering(project_message), methods=["POST"]),
@@ -3186,7 +3221,7 @@ def next_unbuilt(conn, skip=()):
     row = conn.execute(
         "SELECT parts.id, parts.current_revision_id FROM parts"
         " JOIN projects ON projects.id = parts.project_id"
-        " WHERE parts.kind = 'part' AND parts.current_revision_id IS NOT NULL"
+        " WHERE parts.kind = 'part' AND parts.archived = 0 AND parts.current_revision_id IS NOT NULL"
         " AND NOT EXISTS (SELECT 1 FROM build_runs WHERE build_runs.revision_id = parts.current_revision_id)"
         f" AND parts.current_revision_id NOT IN ({','.join('?' * len(skip))})"
         # Someone else's code waits for the person, unless a sandbox makes asking moot.
@@ -3225,7 +3260,7 @@ def build_unbuilt(wake, stop):
                     part_id = engine_run.take_rebuild()
                     if part_id is None:
                         break
-                    if conn.execute("SELECT 1 FROM parts WHERE id = ?", (part_id,)).fetchone() is None:
+                    if conn.execute("SELECT 1 FROM parts WHERE id = ? AND archived = 0", (part_id,)).fetchone() is None:
                         continue
                 try:
                     engine_run.run_build(conn, part_id)
