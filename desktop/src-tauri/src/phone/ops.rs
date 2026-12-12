@@ -282,7 +282,7 @@ pub fn named_slicer(printers: &Value, wanted: &str) -> Option<String> {
 /// AppImage, a Flatpak's command line, or a user-added custom slicer, which the page never supplies.
 #[cfg(target_os = "linux")]
 pub fn installed_slicer(printers: &Value, wanted: &str) -> Option<String> {
-    let is_builtin = SLICERS.into_iter().any(|(name, _)| *name == wanted);
+    let is_builtin = SLICERS.into_iter().any(|(name, _)| name == wanted);
     printers["slicers"].as_array()?.iter().find_map(|candidate| {
         if candidate["name"].as_str() != Some(wanted) {
             return None;
@@ -725,11 +725,20 @@ mod tests {
     #[test]
     fn a_linux_slicer_is_only_one_the_engine_found() {
         let flatpak = "/usr/bin/flatpak run com.prusa3d.PrusaSlicer";
-        let printers = json!({ "slicers": [{ "name": "PrusaSlicer", "path": flatpak }, { "name": "Other", "path": "/bin/sh" }] });
+        let printers = json!({
+            "slicers": [
+                { "name": "PrusaSlicer", "path": flatpak },
+                { "name": "Other", "path": "/bin/sh" },
+                { "name": "custom_cura", "label": "Cura", "path": "/opt/Cura.AppImage", "custom": true },
+                { "name": "custom_bad", "label": "Bad", "path": "/opt/../bin/sh", "custom": true }
+            ]
+        });
         assert_eq!(installed_slicer(&printers, "PrusaSlicer"), Some(flatpak.into()));
         assert_eq!(installed_slicer(&printers, "OrcaSlicer"), None);
         assert_eq!(installed_slicer(&printers, "Other"), None);
         assert_eq!(installed_slicer(&printers, flatpak), None);
+        assert_eq!(installed_slicer(&printers, "custom_cura"), Some("/opt/Cura.AppImage".into()));
+        assert_eq!(installed_slicer(&printers, "custom_bad"), None);
     }
 
     #[test]
