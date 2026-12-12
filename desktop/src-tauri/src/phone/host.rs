@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
+use std::io::Write;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -368,7 +369,7 @@ impl Phones {
         if phone.alerts.as_ref().is_some_and(|alerts| alerts.token == token) {
             phone.alerts = None;
             if let Err(error) = inner.book.save() {
-                eprintln!("[phones] {error}");
+                let _ = writeln!(std::io::stderr(), "[phones] {error}");
             }
         }
     }
@@ -478,7 +479,7 @@ impl Phones {
         let mut inner = self.inner();
         if std::mem::take(&mut inner.book.owed) {
             if let Err(error) = inner.book.save() {
-                eprintln!("[phones] {error}");
+                let _ = writeln!(std::io::stderr(), "[phones] {error}");
             }
         }
     }
@@ -587,7 +588,7 @@ impl Phones {
             let Some(phone) = inner.book.phones.iter_mut().find(|phone| phone.id == id) else { return };
             phone.last_seen = now();
             if let Err(error) = inner.book.save() {
-                eprintln!("[phones] {error}");
+                let _ = writeln!(std::io::stderr(), "[phones] {error}");
             }
             if online { inner.online.insert(id.into()) } else { inner.online.remove(id) };
         }
@@ -1089,7 +1090,7 @@ impl Line {
         if status == 410 {
             self.phones.unreachable(&alert.phone, &token);
         } else if status != 200 {
-            eprintln!("[phones] an alert was not sent ({status})");
+            let _ = writeln!(std::io::stderr(), "[phones] an alert was not sent ({status})");
         }
     }
 
@@ -1131,7 +1132,7 @@ impl Line {
     }
 
     fn drop_conn(&mut self, conn: u32, why: &str) -> Vec<Put> {
-        eprintln!("[phones] dropped a connection: {why}");
+        let _ = writeln!(std::io::stderr(), "[phones] dropped a connection: {why}");
         self.close(conn);
         vec![Put::Drop(conn)]
     }
@@ -1227,7 +1228,7 @@ impl Line {
             (Ok(Op::Unpair {}), Some(phone)) => {
                 let out = self.say(conn, &reply(id, Ok(json!({}))));
                 if let Err(error) = self.phones.remove(phone) {
-                    eprintln!("[phones] {error}");
+                    let _ = writeln!(std::io::stderr(), "[phones] {error}");
                 }
                 return out;
             }

@@ -1,6 +1,7 @@
 //! The one socket to the relay, open only while a phone is paired or a code is up.
 
 use std::collections::VecDeque;
+use std::io::Write;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -51,7 +52,7 @@ pub async fn run(phones: Arc<Phones>, url: String) {
         let end = match connect(&phones, &url).await {
             Ok((socket, identity)) => serve(&phones, socket, identity).await,
             Err((error, after)) => {
-                eprintln!("[phones] could not reach the relay: {error}");
+                let _ = writeln!(std::io::stderr(), "[phones] could not reach the relay: {error}");
                 asked = after;
                 End::Lost
             }
@@ -160,7 +161,7 @@ async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> 
                             }
                             (Some("open"), Some(conn)) => {
                                 if let Err(error) = line.open(conn, now()) {
-                                    eprintln!("[phones] {error}");
+                                    let _ = writeln!(std::io::stderr(), "[phones] {error}");
                                 }
                             }
                             (Some("close"), Some(conn)) => line.close(conn),
@@ -178,7 +179,7 @@ async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> 
                     }
                     Some(Ok(_)) => Vec::new(),
                     Some(Err(error)) => {
-                        eprintln!("[phones] lost the relay: {error}");
+                        let _ = writeln!(std::io::stderr(), "[phones] lost the relay: {error}");
                         return End::Lost;
                     }
                     None => return End::Lost,

@@ -3,6 +3,7 @@
 //! relay. They reach it at a loopback port here, as if it were this computer's own engine.
 
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::Path;
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use std::time::{Duration, Instant};
@@ -270,7 +271,7 @@ impl Remote {
                 (Some(paired), name, Link::Connecting)
             }
             Err(error) => {
-                eprintln!("[engine] {error}");
+                let _ = writeln!(std::io::stderr(), "[engine] {error}");
                 (None, "Saved computer".into(), Link::Unavailable)
             }
         };
@@ -308,7 +309,9 @@ impl Remote {
         tauri::async_runtime::spawn(async move {
             match TcpListener::from_std(listener) {
                 Ok(listener) => serve(serving, listener).await,
-                Err(error) => eprintln!("[engine] could not listen: {error}"),
+                Err(error) => {
+                    let _ = writeln!(std::io::stderr(), "[engine] could not listen: {error}");
+                }
             }
         });
         Ok(Some((remote, port, token)))
@@ -361,14 +364,14 @@ async fn run(remote: Arc<Remote>, paired: Paired, url: String, mut asks: mpsc::U
             Ok(mut socket) => match greet(&mut socket, &private, &host, &room).await {
                 Ok(channel) => session(&remote, socket, channel, &mut asks).await,
                 Err(error) => {
-                    eprintln!("[engine] no greeting: {error}");
+                    let _ = writeln!(std::io::stderr(), "[engine] no greeting: {error}");
                     End::Lost
                 }
             },
             // The relay refuses a join token the other computer no longer lists.
             Err((error, _)) if error.starts_with("it answered 403") => End::Removed,
             Err((error, after)) => {
-                eprintln!("[engine] could not reach the relay: {error}");
+                let _ = writeln!(std::io::stderr(), "[engine] could not reach the relay: {error}");
                 asked = after;
                 End::Lost
             }
@@ -458,7 +461,7 @@ async fn session(remote: &Remote, mut socket: Socket, mut channel: Channel, asks
                     Ok(Some(heard)) => heard,
                     Ok(None) => continue,
                     Err(error) => {
-                        eprintln!("[engine] {error}");
+                        let _ = writeln!(std::io::stderr(), "[engine] {error}");
                         return End::Lost;
                     }
                 };
@@ -571,7 +574,7 @@ async fn serve(remote: Arc<Remote>, listener: TcpListener) {
         let remote = remote.clone();
         tauri::async_runtime::spawn(async move {
             if let Err(error) = handle(remote, stream).await {
-                eprintln!("[engine] {error}");
+                let _ = writeln!(std::io::stderr(), "[engine] {error}");
             }
         });
     }
