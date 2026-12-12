@@ -196,7 +196,13 @@ export interface Project {
 }
 
 /** One part anywhere in the library, carrying the project it sits in. */
-export interface LibraryPart extends Part {
+export interface CardPart extends Pick<Part, "id" | "name" | "title" | "assembly" | "revision" | "archived"> {
+  /** Only drafts need this field. Older engines send the full source. */
+  source?: string | null
+  build: Pick<PartBuild, "id" | "status" | "started_at" | "finished_at" | "thumbnail_url" | "stats"> | null
+}
+
+export interface LibraryPart extends CardPart {
   project_id: string
   project_name: string
   /** Whether that project is a folder the person named, or a container for this part alone. */
@@ -347,7 +353,7 @@ export function fetchProject(id: string, part?: string): Promise<Project> {
 
 /** Every part in the library, whichever project holds it. */
 export function listParts(): Promise<{ parts: LibraryPart[] }> {
-  return get("/api/parts")
+  return get("/api/parts?view=cards")
 }
 
 export function buildWithParams(

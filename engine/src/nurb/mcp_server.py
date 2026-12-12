@@ -8,6 +8,7 @@ and an HTTP mount without knowing which it is.
 import ast
 import base64
 import collections
+import functools
 import io
 import json
 import math
@@ -1254,16 +1255,20 @@ def _uses(source):
 
 def _module_imports(source, module_names, current_module=None):
     """Project modules imported by one source, without executing user code."""
+    # Cache only literal names. Project membership and ids change independently
+    # of this source, and the caller extends the returned list with siblings.
+    return list(dict.fromkeys(
+        module_names[name] for name in _import_names(source, current_module) if name in module_names
+    ))
+
+
+@functools.lru_cache(maxsize=1024)
+def _import_names(source, current_module):
     try:
         tree = ast.parse(source or "")
     except SyntaxError:
-        return []
+        return ()
     imported = []
-
-    def add(name):
-        dependency = module_names.get(name)
-        if dependency is not None:
-            imported.append(dependency)
 
     def from_name(node):
         if not node.level:
@@ -1281,15 +1286,15 @@ def _module_imports(source, module_names, current_module=None):
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                add(alias.name)
+                imported.append(alias.name)
         elif isinstance(node, ast.ImportFrom):
             module = from_name(node)
             if not module:
                 continue
-            add(module)
+            imported.append(module)
             for alias in node.names:
-                add(f"{module}.{alias.name}")
-    return list(dict.fromkeys(imported))
+                imported.append(f"{module}.{alias.name}")
+    return tuple(imported)
 
 
 def _measurement_uses(rows, project_files=()):
@@ -1958,10 +1963,11 @@ def read_findings(conn, args, base_url):
 
 
 def _render_of(conn, run):
-    """The run's composite, rendered and stored now if the row predates it."""
+    """The run's composite, rendered and stored on demand for slider and older runs."""
     if run["render"] is not None:
         return run["render"]
-    render = raster.composite(run["glb"])
+    with engine_run.store_released():
+        render = raster.composite(run["glb"])
     with db.transaction(conn):
         conn.execute("UPDATE build_runs SET render = ? WHERE id = ?", (render, run["id"]))
     return render

@@ -8,6 +8,7 @@ stays the source of truth.
 import ast
 import contextlib
 import datetime
+import functools
 import json
 import os
 import pathlib
@@ -566,10 +567,15 @@ def now():
 
 def measurement_names(source):
     """Literal names read with `measured()` or `fit_steps()`, in first-use order."""
+    return list(_measurement_names(source))
+
+
+@functools.lru_cache(maxsize=1024)
+def _measurement_names(source):
     try:
         tree = ast.parse(source or "")
     except (SyntaxError, ValueError):
-        return []
+        return ()
 
     found = []
     calls = sorted(
@@ -590,7 +596,7 @@ def measurement_names(source):
             continue
         if value.value not in found:
             found.append(value.value)
-    return found
+    return tuple(found)
 
 
 # A name is a label in a sidebar row, never a paragraph.
@@ -942,10 +948,6 @@ def params_of(conn, part_id):
     fallback one failed edit takes the whole parameter panel away and every later
     slider move is refused with "build it once first" about a part built all day.
     """
-    run = latest_run(conn, part_id)
-    params = json.loads(run["params"]) if run is not None else []
-    if params or run is None:
-        return params
     row = conn.execute(
         "SELECT b.params FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id"
         " WHERE r.part_id = ? AND b.params != '[]' ORDER BY b.started_at DESC LIMIT 1",
@@ -1402,21 +1404,23 @@ def add_message(conn, project_id, role, content, payload, part=None, message_id=
     return message_id
 
 
-def latest_run(conn, part_id, revision_id=None):
+def latest_run(conn, part_id, revision_id=None, *, summary=False):
     """The part's newest build attempt, whatever its status, across every revision.
 
     Pass `revision_id` to ask about one revision only. A reader that reports current
     state needs that: a revision commits before its build runs, so an older revision's
     passing run would otherwise stand in for source that has since changed.
     """
+    columns = RUN_SUMMARY + ", slice, fit_export" if summary else "*"
     if revision_id is not None:
         return conn.execute(
-            "SELECT * FROM build_runs WHERE revision_id = ? ORDER BY started_at DESC LIMIT 1",
+            f"SELECT {columns} FROM build_runs WHERE revision_id = ? ORDER BY started_at DESC LIMIT 1",
             (revision_id,),
         ).fetchone()
     return conn.execute(
-        "SELECT b.* FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id"
-        " WHERE r.part_id = ? ORDER BY b.started_at DESC LIMIT 1",
+        f"SELECT {columns} FROM build_runs WHERE id = ("
+        "SELECT b.id FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id"
+        " WHERE r.part_id = ? ORDER BY b.started_at DESC LIMIT 1)",
         (part_id,),
     ).fetchone()
 

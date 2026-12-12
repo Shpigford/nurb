@@ -106,6 +106,7 @@ def _build_in_process(
     tolerance=0.1,
     database_path=None,
     project_id=None,
+    defer_render=False,
 ):
     """Build one part out of a materialized folder. Never raises for a bad part.
 
@@ -299,6 +300,10 @@ def _build_in_process(
             # The rasterizer is linear in triangles, and a downloaded mesh has far more
             # than a solid's tessellation: drawn whole, the picture is most of a rebuild.
             glb = scan._thinned(shape.trimesh, scan.PICTURED).export(file_type="glb")
+        elif defer_render:
+            # Slider runs display the GLB. The first look or render request makes
+            # and stores the composite. Keep the thinned mesh path above eager.
+            return result
         result["render"] = raster.composite(glb)
     except Exception as exc:
         result["stats"] = {
@@ -874,6 +879,21 @@ def _check_approved(request):
         conn.close()
 
 
+def warm():
+    """Start importing the kernel as the viewer opens a stored part. Never run
+    part code or wait behind an active build just to show existing geometry."""
+    if not _WORKER_LOCK.acquire(blocking=False):
+        return
+    try:
+        if _WORKER.process is None:
+            _WORKER._start()
+    except (OSError, RuntimeError) as exc:
+        # The next build can retry. A failed start must not hide a saved model.
+        print(f"  could not start the build worker early: {exc}", file=sys.stderr, flush=True)
+    finally:
+        _WORKER_LOCK.release()
+
+
 def _on_worker(request, timeout):
     _check_approved(request)
     with store_released(), _WORKER_LOCK:
@@ -1130,6 +1150,7 @@ def _build_project(database_path, project_id, part_name, overrides, profile, tim
         # The store lock is let go while this waits for the worker, and an edit in
         # that window must not become the source this run is filed under.
         "revision_id": revision_id,
+        "defer_render": bool(overrides),
         "part_name": part_name,
         "overrides": overrides,
         "profile": profile,

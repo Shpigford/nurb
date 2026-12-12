@@ -13,8 +13,13 @@ import pathlib
 from dataclasses import dataclass, field, replace
 from math import asin, atan2, cos, degrees, pi, sin, sqrt
 
-from build123d import Axis, CenterOf, GeomType, Plane, Vector
+from build123d import TOLERANCE, Axis, CenterOf, Face, GeomType, Plane, Vector
+from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+from OCP.BRepIntCurveSurface import BRepIntCurveSurface_Inter
+from OCP.Geom import Geom_Line
+from OCP.GeomAdaptor import GeomAdaptor_Curve
 from OCP.Standard import Standard_ConstructionError
+from OCP.TopAbs import TopAbs_IN
 
 FAIL = "fail"  # this will not print, or will not work
 WARN = "warn"  # this needs attention, most often support
@@ -730,6 +735,12 @@ def build_volume(shape, ctx):
 
 
 def _sample_normals(face, grid=5):
+    # IsSame ignores orientation. Opposite sides of a shared face point apart.
+    key = ("normals", face.wrapped.Orientation(), grid)
+    return _remembered(face, key, lambda: _normals(face, grid))
+
+
+def _normals(face, grid):
     """Outward normals across a face.
 
     A planar face has one and it is exact. A curved face does not, and the sampling
@@ -819,6 +830,8 @@ def _measure_span(shape, up):
         box = local.bounding_box()
         return box.min.Z, box.max.Z
     box = _box(shape)
+    if up.X == up.Y == 0 and up.Z == 1:
+        return box.min.Z, box.max.Z
     corners = [
         Vector(x, y, z)
         for x in (box.min.X, box.max.X)
@@ -1062,6 +1075,15 @@ def _standing(shape, up):
     return footprint(across)
 
 
+def _inside(solid, point):
+    # is_inside loads every face for each point. Keep one classifier per oriented
+    # solid for the duration of this check pass, including the probes on its skin.
+    key = ("classifier", solid.wrapped.Orientation())
+    classifier = _remembered(solid, key, lambda: BRepClass3d_SolidClassifier(solid.wrapped))
+    classifier.Perform(point.to_pnt(), 1e-6)
+    return classifier.State() == TopAbs_IN or classifier.IsOnAFace()
+
+
 def _bridged(solid, face, up, ctx):
     """The shortest span this face is supported across, or None if it is cantilevered.
 
@@ -1089,7 +1111,7 @@ def _bridged(solid, face, up, ctx):
             below + axis * (high - here + PROBE),
         ]
         held = [
-            solid.is_inside((p.X, p.Y, p.Z)) or solid.is_inside((q.X, q.Y, q.Z))
+            _inside(solid, p) or _inside(solid, q)
             for p in ends
             for q in [p + over]
         ]
@@ -1217,7 +1239,7 @@ def floating(shape, ctx):
         # either way. A hinge knuckle's end, flush with a notch in its wall, sits there.
         across = [d for d in (Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1)) if abs(d.dot(up)) < 0.9]
         nudges = [Vector(0, 0, 0)] + [d * s for d in across for s in (0.05, -0.05)]
-        if solid and any(solid.is_inside(tuple(below + n)) for n in nudges):
+        if solid and any(_inside(solid, below + n) for n in nudges):
             continue  # sitting on material, which is support however the edges run
         # A bead anchored on both sides at its own layer is a bridge, and a fin's
         # tine is exactly one: it starts in air and prints anyway, walked across
@@ -1226,7 +1248,7 @@ def floating(shape, ctx):
         level = here + up * 0.15
         horiz = [a for a in (Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1)) if abs(a.dot(up)) < 0.9]
         def held(p):
-            return solid.is_inside((p.X, p.Y, p.Z))
+            return _inside(solid, p)
 
         if solid and any(held(level + d * 1.2) and held(level - d * 1.2) for d in horiz):
             continue
@@ -1299,7 +1321,7 @@ def hole_ceiling(shape, ctx):
                         point = edge.position_at(0.5)
                         inward = -_into_face(face, point, edge.tangent_at(0.5))
                         above = point + inward * step + up * 0.02
-                        carried.append(solid.is_inside((above.X, above.Y, above.Z)))
+                        carried.append(_inside(solid, above))
                     except Exception:
                         continue
             if carried and all(carried):
@@ -2201,6 +2223,18 @@ def _sphere_at(shape, point, outward, chord):
     return 2 * r
 
 
+def _wall_hits(intersector, axis):
+    # The same OCCT query as find_intersection_points, with one shape load per
+    # part. Both consumers take a minimum, so no plane transform or sort per hit.
+    intersector.Init(GeomAdaptor_Curve(Geom_Line(axis.wrapped)))
+    hits = []
+    while intersector.More():
+        point = Vector(intersector.Pnt())
+        hits.append((point, Face(intersector.Face()).normal_at(point)))
+        intersector.Next()
+    return hits
+
+
 @rule("min_wall")
 def min_wall(shape, ctx, probe_shape=None):
     """The thinnest section in the solid: a ray cast, corrected by an inscribed sphere
@@ -2232,13 +2266,15 @@ def min_wall(shape, ctx, probe_shape=None):
     """
     thinnest, spot = None, None
     floor = ctx.min_wall * 0.01
+    intersector = BRepIntCurveSurface_Inter()
+    intersector.Load(shape.wrapped, TOLERANCE)
     for face in (probe_shape if probe_shape is not None else shape).faces():
         if face.area < ctx.sliver_area or _tooth(face, ctx):
             continue  # a face this small has no wall to speak of, and a tooth's is gear()'s
         for point, normal in _probes(face):
             inward = -normal
             try:
-                hits = shape.find_intersection_points(Axis(point + inward * PROBE, inward))
+                hits = _wall_hits(intersector, Axis(point + inward * PROBE, inward))
             except Standard_ConstructionError:
                 continue  # the ray struck a cone's tip, which has no normal to judge it by
             # Only count a surface the ray leaves through: its outward normal points

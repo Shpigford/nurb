@@ -51,7 +51,6 @@ import {
   artworkPicture,
   absolute,
   applyParams,
-  buildWithParams,
   deleteLabel,
   deletePart,
   deleteVariant,
@@ -91,10 +90,7 @@ import ChannelList, { channelSize } from "./ChannelList"
 import { isFitTest } from "./fits"
 import { joinSpots, measureReadout, measureText, spotText } from "./spot"
 import { verdictOf } from "./verdict"
-
-// A drag lands many values a second; one rebuild per quarter second is the most a
-// real part can keep up with.
-const DEBOUNCE_MS = 250
+import { useParamBuild } from "./useParamBuild"
 
 // The boards "Hang on a board" offers, and what the chat is asked once the face is picked.
 const BOARDS = {
@@ -339,10 +335,9 @@ export default function PartView({
   const [camera, setCamera] = useState<CameraState | null>(null)
 
   const [values, setValues] = useState<Params>({})
-  const [building, setBuilding] = useState(false)
+  const { building, setBuilding, buildError, setBuildError, sendParams, cancelDrag, flush, pending } = useParamBuild()
   const [applying, setApplying] = useState(false)
   const [note, setNote] = useState<string | null>(null)
-  const [buildError, setBuildError] = useState<string | null>(null)
   const [sliceStatus, setSliceStatus] = useState<ExportStatus | null>(null)
   const [settleKey, setSettleKey] = useState(0)
   const [purge, setPurge] = useState(false)
@@ -357,13 +352,6 @@ export default function PartView({
   // Once the user has opened or closed a row themselves, the part's own answer stops
   // overruling them.
   const touched = useRef({ checks: false, slice: false })
-
-  const paramsSeq = useRef(0)
-  const paramsTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const paramsAbort = useRef<AbortController | null>(null)
-  // A drag the server has not answered yet. While it is out, a run landing is the
-  // drag's own, or older, and must not pull the thumb back under the pointer.
-  const paramsPending = useRef(false)
 
   const parts = project?.parts ?? []
   const activeParts = useMemo(() => parts.filter((p) => !p.archived), [parts])
@@ -549,7 +537,6 @@ export default function PartView({
     // Once: the link names one configuration, not every part switched to after it.
     query.delete("variant")
     window.history.replaceState(null, "", `${location.pathname}?${query}`)
-    paramsPending.current = true
     setValues({ ...found.values })
     void sendParams(part.id, { ...found.values })
   }, [projectId, part?.name])
@@ -558,47 +545,8 @@ export default function PartView({
   // values, so the sliders follow the run on screen. Otherwise a download would
   // send the old numbers onto the new shape, or a parameter that no longer exists.
   useEffect(() => {
-    if (!paramsPending.current) setValues(part?.overrides ?? {})
+    if (!pending()) setValues(part?.overrides ?? {})
   }, [runId])
-
-  // A rebuild queued by the last drag is about a part nobody is looking at any more,
-  // so the timer and the request leave with the view.
-  useEffect(() => {
-    return () => {
-      if (paramsTimer.current) clearTimeout(paramsTimer.current)
-      paramsAbort.current?.abort()
-    }
-  }, [])
-
-  // A drag the server has not answered, or one still settling, is called off.
-  const cancelDrag = useCallback(() => {
-    paramsSeq.current += 1
-    paramsAbort.current?.abort()
-    if (paramsTimer.current) clearTimeout(paramsTimer.current)
-    paramsPending.current = false
-  }, [])
-
-  const sendParams = useCallback(async (partId: string, next: Params) => {
-    const seq = ++paramsSeq.current
-    paramsAbort.current?.abort()
-    const controller = new AbortController()
-    paramsAbort.current = controller
-    setBuilding(true)
-    try {
-      const { build: answer } = await buildWithParams(partId, next, controller.signal)
-      if (seq !== paramsSeq.current) return
-      setBuildError(answer.status === "error" && answer.error ? lastLine(answer.error) : null)
-    } catch (failure) {
-      // A superseded drag cancels its own request; that is not a failure to report.
-      if ((failure as Error | null)?.name === "AbortError" || seq !== paramsSeq.current) return
-      setBuildError(failure instanceof Error ? failure.message : "The rebuild did not finish.")
-    } finally {
-      if (seq === paramsSeq.current) {
-        paramsPending.current = false
-        setBuilding(false)
-      }
-    }
-  }, [])
 
   const onParamsChange = useCallback(
     (next: Params) => {
@@ -608,11 +556,9 @@ export default function PartView({
       const changed = Object.keys({ ...values, ...next }).filter((key) => values[key] !== next[key])
       // Nothing moved, so there is nothing to build or slice.
       if (!partId || changed.length === 0) return
-      paramsPending.current = true
-      if (paramsTimer.current) clearTimeout(paramsTimer.current)
-      // The wait is for a drag settling; a switch is one click, so it builds at once.
-      const flipped = changed.length > 0 && changed.every((key) => typeof (next[key] ?? values[key]) === "boolean")
-      paramsTimer.current = setTimeout(() => void sendParams(partId, next), flipped ? 0 : DEBOUNCE_MS)
+      // Let typing settle longer than a numeric nudge. A switch is one click.
+      const kinds = changed.map((key) => typeof (next[key] ?? values[key]))
+      sendParams(partId, next, kinds.includes("string") ? 250 : kinds.includes("number") ? 75 : 0)
     },
     [part?.id, sendParams, values]
   )
@@ -620,6 +566,10 @@ export default function PartView({
   const onApply = useCallback(
     async (diff: Params) => {
       if (!part) return
+      // Applying already builds these values as a new revision.
+      cancelDrag()
+      wasBuilding.current = false
+      setBuilding(false)
       setApplying(true)
       setNote(null)
       try {
@@ -633,7 +583,7 @@ export default function PartView({
         setApplying(false)
       }
     },
-    [part?.id, part?.params]
+    [part?.id, part?.params, cancelDrag, setBuilding]
   )
 
   const save = useCallback(
@@ -1076,11 +1026,17 @@ export default function PartView({
               <SizeTag
                 param={param}
                 value={(values[param.name] ?? param.default) as number}
+                onRelease={flush}
                 onValue={(v) => onParamsChange({ ...values, [param.name]: v })}
               />
             ),
           })),
-    [handles, sizesHidden, viewing, picking, values, onParamsChange]
+    [handles, sizesHidden, viewing, picking, values, onParamsChange, flush]
+  )
+
+  const visibleFindings = useMemo(
+    () => !markersHidden ? findings : highlight != null && findings[highlight] ? [findings[highlight]] : [],
+    [markersHidden, findings, highlight]
   )
 
   const counts = useMemo(() => {
@@ -1317,7 +1273,8 @@ export default function PartView({
             glbUrl={absolute(glbUrl)}
             gridfinity={!!shownBuild?.stats?.gridfinity}
             // A finding picked in the checks panel still shows its marker while the rest are hidden.
-            findings={!markersHidden ? findings : highlight != null && findings[highlight] ? [findings[highlight]] : []}
+            findings={visibleFindings}
+            instantSwap={!viewing && !!part && Object.keys(part.overrides ?? {}).length > 0}
             highlight={markersHidden && highlight != null ? 0 : highlight}
             sharpEdges={sharpShown ? polished?.sharp : null}
             measure={measurePoints}
@@ -1656,6 +1613,7 @@ export default function PartView({
                 params={draggable}
                 values={values}
                 onChange={onParamsChange}
+                onRelease={flush}
                 onApply={(diff) => void onApply(diff)}
                 building={building}
                 applying={applying}

@@ -507,6 +507,7 @@ def user_presets(exe, kind, machine_path=None):
     {name: path}, only those that fit `machine_path` when it is given. A saved preset
     lists its machines or takes its parent's list, the slicer's own rule."""
     found = {}
+    templates = {}
     for root in _own_roots(_flavor(exe)):
         for path in sorted(root.glob(f"*/{kind}/*.json")):
             data = _readable(path)
@@ -518,7 +519,7 @@ def user_presets(exe, kind, machine_path=None):
                 if not fits and data.get("inherits"):
                     parent = _parent_profile(path, data["inherits"])
                     try:
-                        fits = _flatten(parent).get("compatible_printers") if parent else None
+                        fits = _flatten(parent, templates=templates).get("compatible_printers") if parent else None
                     except Unavailable:
                         continue
                 if fits and machine_path.stem not in fits:
@@ -879,10 +880,11 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
     return target
 
 
-def _flatten(path, seen=None):
+def _flatten(path, seen=None, templates=None):
     """One complete preset: inherited values, what it includes, then its own."""
     path = pathlib.Path(path)
     seen = set() if seen is None else seen
+    templates = {} if templates is None else templates
     if path in seen:
         raise Unavailable(f"profile inheritance loops at {path.name}")
     seen.add(path)
@@ -893,7 +895,7 @@ def _flatten(path, seen=None):
         parent_path = _parent_profile(path, parent)
         if parent_path is None:
             raise Unavailable(f"{path.name} inherits missing profile {parent!r}")
-        full = _flatten(parent_path, seen)
+        full = _flatten(parent_path, seen, templates)
     # OrcaSlicer 2.5 names the presets it layers between the parent and this one's own
     # settings. Bambu instead leaves the same G-code fragments beside the preset, named
     # after it, matched by the glob itself because a vendor folder holds thousands.
@@ -904,10 +906,15 @@ def _flatten(path, seen=None):
             fragment = _parent_profile(path, name)
             if fragment is None:
                 raise Unavailable(f"{path.name} includes missing profile {name!r}")
-            fragments.append(_flatten(fragment, set(seen)))
+            fragments.append(_flatten(fragment, set(seen), templates))
         fragments.append(data)
     else:
-        fragments = [data] + [_read_profile(t) for t in sorted(path.parent.glob(f"{glob.escape(path.stem)} template *.json"))]
+        # One directory scan for an entire inheritance tree or picker refresh.
+        # A later refresh must still see templates the person just saved.
+        if path.parent not in templates:
+            templates[path.parent] = sorted(path.parent.glob("* template *.json"))
+        pattern = f"{glob.escape(path.stem)} template *.json"
+        fragments = [data] + [_read_profile(t) for t in templates[path.parent] if t.match(pattern)]
     for patch in fragments:
         if patch is not data:
             # A fragment's own bookkeeping must not turn the leaf into a template.

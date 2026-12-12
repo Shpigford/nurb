@@ -147,6 +147,7 @@ type Holder = {
   }
   controls: { dispatchEvent: (e: { type: string }) => void; target: { set: (x: number, y: number, z: number) => void }; update: () => boolean }
   plane: { constant: number; normal: Vector3 }
+  writers: Object3D[]
   cap: { visible: boolean }
   root: { children: Object3D[] }
   part: { getWorldPosition: (v: Vector3) => Vector3; children: Object3D[] } | null
@@ -172,6 +173,21 @@ const faded = async () => {
     await new Promise((r) => setTimeout(r, duration.settle * 1000 + 120))
   })
 }
+
+it("swaps slider runs immediately and creates stencil meshes only when cutting", async () => {
+  const view = render(<ViewerIsland glbUrl="/a.glb" />)
+  await settle()
+  const h = viewer(view.container)
+  expect(h.writers).toHaveLength(0)
+  view.rerender(<ViewerIsland glbUrl="/b.glb" instantSwap />)
+  await settle()
+  expect(loads.disposed).toContain("/a.glb")
+  expect(h.writers).toHaveLength(0)
+  view.rerender(<ViewerIsland glbUrl="/b.glb" section={{ axis: "z", t: 0.5 }} />)
+  await settle()
+  expect(h.writers.length).toBeGreaterThan(0)
+  expect(h.writers.every((writer) => writer.visible)).toBe(true)
+})
 
 it("keeps the camera when a rebuild swaps in the same shape", async () => {
   const view = render(<ViewerIsland glbUrl="/a.glb" bed={[256, 256]} />)

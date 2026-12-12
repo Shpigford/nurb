@@ -568,9 +568,13 @@ def test_a_failed_build_keeps_the_last_good_picture(home):
         )
 
     detail = serve._project(conn, project_id)
+    (card,) = serve._all_parts(conn, cards=True)
     conn.close()
 
     build = next(p for p in detail["parts"] if p["name"] == "cube")["build"]
+    assert card["build"]["status"] == "error"
+    assert card["build"]["thumbnail_url"] == build["thumbnail_url"]
+    assert "findings" not in card["build"] and "source" not in card
     assert build["status"] == "error"
     assert build["passed"] is False
     assert build["error"] == "ValueError: boom"
@@ -727,6 +731,17 @@ def test_the_sliders_build_and_then_land_in_the_signature(home):
         assert answer["build"]["status"] == "ok"
         assert answer["build"]["id"] != first["build"]["id"]
         assert answer["build"]["slice"] is None
+
+        # The viewer needs only geometry. A later picture request fills in this exact run.
+        picture = url + answer["build"]["render_url"]
+        with contextlib.closing(db.connect()) as conn:
+            run = db.latest_run(conn, part_id)
+            assert run["render"] is None
+            assert get(url + answer["build"]["glb_url"])[2] == run["glb"]
+            assert db.latest_run(conn, part_id)["render"] is None
+            png = get(picture)[2]
+            assert png.startswith(b"\x89PNG")
+            assert db.latest_run(conn, part_id)["render"] == png
 
         detail = json.loads(get(f"{url}/api/projects/{project_id}")[2])
         part = next(p for p in detail["parts"] if p["name"] == "slab")
@@ -1767,6 +1782,8 @@ def test_the_first_prompt_puts_a_new_part_in_the_library(home):
             ("I want to create a door stopper for…", None, None)
         ]
         assert db.DRAFT_NAMES.match(parts[0]["name"])
+        (card,) = json.loads(get(f"{url}/api/parts?view=cards")[2])["parts"]
+        assert card["source"] is None and card["build"] is None
         detail = json.loads(get(f"{url}/api/projects/{loose}?part={parts[0]['name']}")[2])
         assert detail["parts"][0]["revision"] is None
 

@@ -278,7 +278,7 @@ def _thumbnail_url(project_id, name, run_id):
 THUMBNAILS = {}
 
 
-def _thumbnail_glb(conn, project_id, name, run_id):
+def _run_glb(conn, project_id, name, run_id):
     """The GLB of one successful run of this part, or None."""
     row = conn.execute(
         "SELECT build_runs.glb FROM build_runs"
@@ -372,7 +372,7 @@ def _message_payload(conn, row, payload):
         return {"type": "part_written", "part_id": payload["part_id"]}
     run_id = payload.get("run_id")
     if run_id:
-        run = conn.execute("SELECT * FROM build_runs WHERE id = ?", (run_id,)).fetchone()
+        run = conn.execute(f"SELECT {db.RUN_SUMMARY} FROM build_runs WHERE id = ?", (run_id,)).fetchone()
         if run is not None:
             build = _build_event(
                 conn, run, row["project_id"], payload.get("part_name"), payload.get("summary")
@@ -851,8 +851,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
     """One part as a page draws it: its source, its sliders, and its last build."""
     owner, placed = grouping
     # Without a revision_id: a crashed edit still shows the last picture, stale.
-    run = db.latest_run(conn, part["id"])
-    params = _params_of(conn, part)
+    run = db.latest_run(conn, part["id"], summary=True)
+    params = (json.loads(run["params"]) or _params_of(conn, part)) if run else []
     return {
         "id": part["id"],
         "name": part["name"],
@@ -916,8 +916,33 @@ def _share_of(conn, part_id, run):
     }
 
 
-def _all_parts(conn):
+def _card_entry(conn, project_id, part, grouping):
+    """Only what a library card and the desktop tabs draw on each build event."""
+    run = db.latest_run(conn, part["id"], summary=True)
+    shown = _shown(conn, part, run)
+    build = None
+    if run:
+        build = {
+            **{key: run[key] for key in ("id", "status", "started_at", "finished_at")},
+            "stats": {"bbox": json.loads(run["stats"]).get("bbox")},
+            "thumbnail_url": _thumbnail_url(project_id, part["name"], shown["id"]) if shown else None,
+        }
+    return {
+        "id": part["id"],
+        "name": part["name"],
+        "title": part["title"],
+        "archived": bool(part["archived"]),
+        "revision": db.revision_ordinal(conn, part["current_revision_id"]),
+        "assembly": grouping[0].get(part["name"]),
+        # Preserve the draft marker while omitting the actual source.
+        **({"source": None} if part["source"] is None else {}),
+        "build": build,
+    }
+
+
+def _all_parts(conn, *, cards=False):
     """Every part in the store, which is what the library's one grid draws."""
+    entry = _card_entry if cards else _part_entry
     out = []
     for row in conn.execute("SELECT * FROM projects ORDER BY created_at").fetchall():
         rows = db.parts_of(conn, row["id"])
@@ -927,7 +952,7 @@ def _all_parts(conn):
                 continue
             out.append(
                 {
-                    **_part_entry(conn, row["id"], part, grouping),
+                    **entry(conn, row["id"], part, grouping),
                     "project_id": row["id"],
                     "project_name": row["name"],
                     "folder": bool(row["folder"]),
@@ -952,25 +977,28 @@ def _project(conn, project_id, part=None):
     files = db.project_files_of(conn, project_id)
     reads = mcp_server._measurement_uses(rows, files)
     measurements = db.measurements_of(conn, project_id)
-    parts = [
-        {
+    parts = []
+    for entry in rows:
+        if entry["kind"] != "part":
+            continue
+        spots = db.labels_of(conn, entry["id"])
+        coupon = fit_tests.is_coupon(entry)
+        run = db.latest_run(conn, entry["id"], summary=True) if coupon else None
+        parts.append({
             **_part_entry(conn, project_id, entry, grouping),
             # The measurements it reads, so the page can tell a fit nobody has printed yet.
             "measures": sorted(reads[entry["id"]]),
             "fit_export_id": fit_tests.export_id(
-                entry, db.latest_run(conn, entry["id"]), measurements, reads[entry["id"]]
-            ) if fit_tests.is_coupon(entry) else None,
+                entry, run, measurements, reads[entry["id"]]
+            ) if coupon else None,
             # A stepped fit test's printed values, which the page offers as "Which one fit?".
-            "fit_steps": _fit_steps(db.latest_run(conn, entry["id"])) if fit_tests.is_coupon(entry) else None,
+            "fit_steps": _fit_steps(run),
             # Only the part page draws labels, so the library's read never measures them.
             # Against the geometry on screen, the same run the build's glb_url names.
             "labels": labels.placed(
-                db.labels_of(conn, entry["id"]), _shown(conn, entry, db.latest_run(conn, entry["id"]))
-            ),
-        }
-        for entry in rows
-        if entry["kind"] == "part"
-    ]
+                spots, _shown(conn, entry, db.latest_run(conn, entry["id"]))
+            ) if spots else [],
+        })
     numbers = db.message_numbers(conn, project_id)
     if part is None:
         messages = conn.execute(
@@ -1106,7 +1134,7 @@ def _owned_run(conn, project_id, name, run_id):
 
 
 def _composite(conn, project_id, name, run_id=None):
-    """The named run's picture, or the part's newest, rendered now if the run predates renders."""
+    """The named run's picture, or the part's newest, rendered now if the run has no stored picture."""
     if run_id:
         run = _owned_run(conn, project_id, name, run_id)
     else:
@@ -2968,11 +2996,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
         run_id = request.query_params.get("run")
         if run_id:
             # The history names an older run, and that run's bytes never change.
-            run = await query(lambda conn: _owned_run(conn, request.path_params["project_id"], name, run_id))
-            if run is None:
+            data = await query(lambda conn: _run_glb(conn, request.path_params["project_id"], name, run_id))
+            if data is None:
                 return PlainTextResponse("no geometry", status_code=404)
             return Response(
-                run["glb"],
+                data,
                 media_type="model/gltf-binary",
                 headers={"Cache-Control": "max-age=31536000, immutable"},
             )
@@ -3019,7 +3047,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         key = f"{run_id}:dark" if dark else run_id
         png = THUMBNAILS.get(key)
         if png is None:
-            glb = await query(lambda conn: _thumbnail_glb(conn, project_id, name, run_id))
+            glb = await query(lambda conn: _run_glb(conn, project_id, name, run_id))
             if glb is None:
                 return PlainTextResponse("no thumbnail", status_code=404)
             try:
@@ -3038,12 +3066,22 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return JSONResponse({"projects": await query(_projects)})
 
     async def parts(request):
-        return JSONResponse({"parts": await query(_all_parts)})
+        cards = request.query_params.get("view") == "cards"
+        return JSONResponse({"parts": await query(lambda conn: _all_parts(conn, cards=cards))})
 
     async def project(request):
         project_id = request.path_params["project_id"]
         part = request.query_params.get("part") or None
-        payload = await query(lambda conn: _project(conn, project_id, part))
+
+        def detail(conn):
+            payload = _project(conn, project_id, part)
+            # The GLB may already be in the webview's cache. The project read
+            # still happens, and gives the kernel a head start on the first edit.
+            if payload and any(entry["params"] for entry in payload["parts"]):
+                engine_run.warm()
+            return payload
+
+        payload = await query(detail)
         if payload is None:
             return JSONResponse({"error": "no project"}, status_code=404)
         return JSONResponse(payload)

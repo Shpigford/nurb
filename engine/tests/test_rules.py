@@ -848,3 +848,31 @@ def test_a_message_that_is_already_plain_needs_no_twin():
     f = Finding("floating", FAIL, "a region's first layer sits on air")
     assert f.plain is None
     assert f.said == f.message
+
+
+def test_reused_wall_rays_match_independent_queries_across_a_hole():
+    from build123d import TOLERANCE, Vector
+    from nurb import checks
+
+    part = Box(30, 30, 10) - Cylinder(5, 12)
+    rays = checks.BRepIntCurveSurface_Inter()
+    rays.Load(part.wrapped, TOLERANCE)
+    with checks.shared_spans():
+        solid = part.solids()[0]
+        for y in (0, 4, 8, 20, 0):
+            axis = Axis((0, y, 0), (1, 0, 0))
+            actual = sorted(checks._wall_hits(rays, axis), key=lambda hit: hit[0].X)
+            assert actual == part.find_intersection_points(axis)
+            for x in (0, 15, 20):
+                point = Vector(x, y, 0)
+                assert checks._inside(solid, point) == solid.is_inside(point)
+
+
+def test_shared_normals_keep_opposite_orientations_distinct():
+    from build123d import Face
+    from nurb import checks
+
+    face = Box(2, 2, 2).faces()[0]
+    other = Face(face.wrapped.Reversed())
+    with checks.shared_spans():
+        assert checks._sample_normals(face)[0] == -checks._sample_normals(other)[0]

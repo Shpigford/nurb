@@ -11,7 +11,7 @@ const TICK_MS = 60
  * step (shift for ten), the number is typed into, and the name drags along the edge.
  * Every change goes out through `onValue`, the same path the rail's slider takes.
  */
-export function SizeTag({ param, value, onValue }: { param: Param; value: number; onValue: (value: number) => void }) {
+export function SizeTag({ param, value, onValue, onRelease }: { param: Param; value: number; onValue: (value: number) => void; onRelease?: () => void }) {
   const range = rangeFor(param, false)
   const step = Math.min(range.step, 10 ** -decimals(param.default as number))
   // The rail's range is soft, so only a declared bound or zero stops a size.
@@ -79,6 +79,7 @@ export function SizeTag({ param, value, onValue }: { param: Param; value: number
     }
   }
   const onUp = (e: PointerEvent<HTMLButtonElement>) => {
+    if (drag.current?.moved) onRelease?.()
     drag.current = null
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
   }

@@ -93,6 +93,8 @@ export interface ViewerSize {
 export interface ViewerIslandProps {
   /** The part's GLB. Changing it swaps the geometry and keeps the camera. null clears the part. */
   glbUrl: string | null
+  /** A slider edit shows its new dimensions on the first frame without drawing both models. */
+  instantSwap?: boolean
   /** A gridfinity part: the plate keeps the 42mm grid and its label for as long as it is shown. */
   gridfinity?: boolean
   /** A reference mesh drawn as a translucent ghost, offset by `targetOffset`. */
@@ -605,6 +607,7 @@ function applySection(h: Holder, section: Section | null | undefined) {
     h.render()
     return
   }
+  if (!h.writers.length) attachWriters(h)
   const box = printedBox(h.part)
   const axis = section.axis
   const lo = box.min[axis]
@@ -1089,10 +1092,10 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         syncPlate(h, latest.current.bed)
         tryPurge(h, latest.current.purge, purged)
         appliedCamera.current = latest.current.camera ?? null
-        attachWriters(h)
+        clearWriters(h)
         applySection(h, latest.current.section)
         rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight, latest.current.sharpEdges, latest.current.measure)
-        if (previous && reducedMotion()) {
+        if (previous && (latest.current.instantSwap || reducedMotion())) {
           h.root.remove(previous)
           disposeGroup(previous)
         } else if (previous) {

@@ -1,5 +1,5 @@
 import { words, type PartCardPart } from "@nurb/ui"
-import { absolute, type Part } from "./api"
+import { absolute, type CardPart, type Part } from "./api"
 
 /** rail_bracket is Rail bracket wherever a part is spoken of. */
 export const spokenName = (part: { name: string; title?: string | null }) => part.title ?? words(part.name)
@@ -19,7 +19,7 @@ export function priced(part: Part): { seconds: number; grams: number | null } | 
 }
 
 /** A part's picture on a card: its thumbnail, or its size to draw one from. */
-export function cardPicture(part: Part): { thumbnailUrl: string | null; bbox: number[] | null } {
+export function cardPicture(part: CardPart): { thumbnailUrl: string | null; bbox: number[] | null } {
   const build = part.build
   const bbox = build?.stats?.bbox ?? null
   return {
@@ -30,7 +30,7 @@ export function cardPicture(part: Part): { thumbnailUrl: string | null; bbox: nu
 
 /** A part as a card draws it, in the library and on a folder's overview. */
 export function partCard(
-  part: Part,
+  part: CardPart,
   { folder = null, designing = false, pieces = 0 }: { folder?: string | null; designing?: boolean; pieces?: number } = {}
 ): PartCardPart {
   const build = part.build

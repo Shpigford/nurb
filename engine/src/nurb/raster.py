@@ -282,7 +282,6 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
     if ghost is not None:
         color = _ghost_over(color, ghost, project, view, depth_px, stroke_width, scale)
 
-    under = np.zeros((h, w, 4), dtype=np.uint8)
     # The shadow is an ellipse drawn ON the floor (the part's lowest z) around
     # its footprint, then sent through the same camera, so it lies at the
     # floor's angle under the part instead of hanging flat below its lowest pixel.
@@ -301,10 +300,15 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
             np.full_like(t, lo[2]),
         ], axis=1)
         gpts, _ = project(ground)
+        under = np.zeros_like(color)
         _fill_polygon(under, gpts[:, 0], gpts[:, 1], shadow)
-    image = _over(color, under)
+        if ghost is None:
+            # The solid, its strokes and the shadow are all opaque until the box filter.
+            np.copyto(color, under, where=color[..., 3:4] == 0)
+        else:
+            color = _over(color, under)
 
-    return _halve(image) if ss > 1 else image
+    return _halve(color) if ss > 1 else color
 
 
 def _face_count(mesh, ghost):
@@ -397,10 +401,11 @@ def _halve(image):
     every silhouette pixel and fringe the part with black.
     """
     h, w = image.shape[0] // 2, image.shape[1] // 2
+    # Add the four samples directly instead of reducing two strided axes.
     f = image[: h * 2, : w * 2].astype(np.float64)
     a = f[..., 3:4] / 255.0
     pre = np.concatenate([f[..., :3] * a, f[..., 3:4]], axis=2)
-    mean = pre.reshape(h, 2, w, 2, 4).mean(axis=(1, 3))
+    mean = (pre[::2, ::2] + pre[::2, 1::2] + pre[1::2, ::2] + pre[1::2, 1::2]) * 0.25
     alpha = mean[..., 3:4] / 255.0
     safe = np.where(alpha > 0, alpha, 1.0)
     out = np.empty((h, w, 4), dtype=np.uint8)
@@ -541,7 +546,7 @@ def _rasterize_batch(pts, depth, faces, fis, x0, y0, x1, y1, size, zbuf, fbuf):
     """
     w = zbuf.shape[1]
     tri = faces[fis]
-    x, y, z = pts[tri, 0][:, :, None, None], pts[tri, 1][:, :, None, None], depth[tri][:, :, None, None]
+    x, y, z = pts[tri, 0][:, :, None, None], pts[tri, 1][:, :, None, None], depth[tri]
     step = np.arange(size)
     gx = (x0[:, None, None] + step[None, None, :]) + 0.5
     gy = (y0[:, None, None] + step[None, :, None]) + 0.5
@@ -557,7 +562,10 @@ def _rasterize_batch(pts, depth, faces, fis, x0, y0, x1, y1, size, zbuf, fbuf):
     which, row, col = np.nonzero(inside)
     if not len(which):
         return
-    gz = ((w1 * z[:, 0] + w2 * z[:, 1] + w0 * z[:, 2]) / area)[inside]
+    # Only interpolate covered pixels. Empty tiles include edge-on triangles
+    # with zero area, and their depth is never read.
+    at = (which, row, col)
+    gz = (w1[at] * z[which, 0] + w2[at] * z[which, 1] + w0[at] * z[which, 2]) / area[at]
     pixel = (y0[which] + row) * w + (x0[which] + col)
     face = fis[which]
     # Per pixel, the nearest sample and then the lowest face: sorted, the first of each run.
