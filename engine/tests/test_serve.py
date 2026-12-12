@@ -440,17 +440,84 @@ def test_sigterm_removes_the_state_file(home):
         assert state_of(home) is None
 
 
-def test_published_url_ignores_a_dead_predecessor(monkeypatch):
+def test_published_url_ignores_a_dead_predecessor(home, monkeypatch):
     from nurb import serve
 
     stale = {"url": "http://127.0.0.1:7001", "pid": 1}
     fresh = {"url": "http://127.0.0.1:7002", "pid": 2}
     states = iter((stale, stale, fresh))
+    monkeypatch.setattr(serve, "_take_lock", lambda path: None)
     monkeypatch.setattr(serve, "read_state", lambda: next(states))
     monkeypatch.setattr(serve, "_state_alive", lambda state: state["pid"] == 2)
     monkeypatch.setattr(serve.time, "sleep", lambda seconds: None)
 
-    assert serve._published_url() == fresh["url"]
+    assert serve._acquire_lock_or_url(home) == (None, fresh["url"])
+
+
+def test_serve_takes_lock_after_exiting_predecessor_releases_it(home, monkeypatch):
+    """A serve arriving while a stopping predecessor still holds serve.lock waits for
+    the lock to clear instead of failing once the port is already closed (NURB-DESKTOP-5)."""
+    import uvicorn
+    from nurb import serve
+
+    started = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: started.append(kwargs["port"]))
+
+    holder = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import pathlib, sys, time; "
+                "from nurb.platform_support import take_lock; "
+                "fd = take_lock(pathlib.Path(sys.argv[1])); "
+                "assert fd is not None; "
+                "print('locked', flush=True); "
+                "time.sleep(0.4)"
+            ),
+            str(home / "serve.lock"),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert holder.stdout.readline().strip() == "locked"
+        port = free_port()
+        serve.run(port)
+        assert started == [port]
+    finally:
+        holder.wait(timeout=10)
+
+
+def test_acquire_lock_adopts_slow_starter_and_fails_on_genuine_hung_holder(home, monkeypatch):
+    """A slow starter holding serve.lock past two seconds is adopted once it answers
+    /health, while a holder that never publishes a port still fails honestly without
+    breaking or unlinking the lock (NURB-DESKTOP-5)."""
+    import pytest
+    from nurb import serve
+
+    fresh = {"url": "http://127.0.0.1:7002", "pid": 2}
+    now = [0.0]
+    monkeypatch.setattr(serve.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(serve.time, "sleep", lambda seconds: now.__setitem__(0, now[0] + 0.5))
+    monkeypatch.setattr(serve, "_take_lock", lambda path: None)
+    monkeypatch.setattr(serve, "read_state", lambda: fresh if now[0] >= 3.0 else None)
+    monkeypatch.setattr(serve, "_state_alive", lambda state: state["pid"] == 2)
+
+    fd, url = serve._acquire_lock_or_url(home)
+    assert fd is None and url == fresh["url"]
+
+    # Genuine failure: lock stays held and no port ever becomes healthy.
+    lock_file = home / serve.LOCK
+    lock_file.write_bytes(b"")
+    inode = lock_file.stat().st_ino
+    now[0] = 0.0
+    monkeypatch.setattr(serve, "read_state", lambda: None)
+    with pytest.raises(SystemExit) as exc:
+        serve._acquire_lock_or_url(home)
+    assert "holds" in str(exc.value) and "published no port" in str(exc.value)
+    assert lock_file.exists() and lock_file.stat().st_ino == inode
 
 
 def test_a_message_stored_with_a_null_payload_still_loads(home):

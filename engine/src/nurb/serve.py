@@ -149,31 +149,46 @@ def _take_lock(home):
     return take_lock(home / LOCK)
 
 
-def _published_url():
-    """The lock holder's URL. It writes the file just after taking the lock, so a
-    second serve that arrives in that gap waits rather than reporting nothing. A
-    dead holder's file may still exist while its replacement starts, so only a live
-    pid-matching health response is publishable."""
-    deadline = time.monotonic() + 2.0
+# How long a second serve waits for the lock holder to either publish a live port or
+# finish shutting down and release serve.lock. Matches the desktop supervisor's busy
+# probe window so a slow cold start or final sync does not fail a racing startup.
+LOCK_WAIT_TIMEOUT = 10.0
+
+
+def _acquire_lock_or_url(home, timeout=LOCK_WAIT_TIMEOUT):
+    """Take serve.lock, or wait until the holder publishes a live port or releases it.
+
+    A starting serve can hold the lock for several seconds while opening the database
+    and binding its port, and a stopping serve holds it through its final sync after
+    closing its port. A dead predecessor's serve.json may still exist while its
+    replacement starts, so only a live pid-matching health response is adopted.
+    """
+    fd = _take_lock(home)
+    if fd is not None:
+        return fd, None
+    deadline = time.monotonic() + timeout
     while True:
         state = read_state()
         if state and state.get("url") and _state_alive(state):
-            return state["url"]
+            return None, state["url"]
+        fd = _take_lock(home)
+        if fd is not None:
+            return fd, None
         if time.monotonic() >= deadline:
             raise SystemExit(
-                f"  another process holds {db.home() / LOCK} but published no port.\n"
-                f"  Check {db.home() / 'serve.log'}, or kill it and start again."
+                f"  another process holds {home / LOCK} but published no port.\n"
+                f"  Check {home / 'serve.log'}, or kill it and start again."
             )
         time.sleep(0.05)
 
 
-def _state_alive(state):
+def _state_alive(state, timeout=2.0):
     """Probe the loopback URL without honoring ambient proxy variables."""
     import urllib.request
 
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(f"{state['url']}/health", timeout=0.5) as response:
+        with opener.open(f"{state['url']}/health", timeout=timeout) as response:
             return response.status == 200 and json.load(response).get("pid") == state["pid"]
     except Exception:
         return False
@@ -3435,9 +3450,9 @@ def run(port=None):
     migrate_windows_home()
     home = db.home()
     home.mkdir(parents=True, exist_ok=True)
-    fd = _take_lock(home)
+    fd, existing = _acquire_lock_or_url(home)
     if fd is None:
-        raise AlreadyServing(_published_url())
+        raise AlreadyServing(existing)
     # Holding the lock proves any published state belongs to a dead predecessor.
     # Remove it before initialization so a racing second serve cannot report it.
     (home / STATE).unlink(missing_ok=True)
