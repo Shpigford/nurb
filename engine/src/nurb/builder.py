@@ -1,6 +1,7 @@
 """Load a part file, build it, turn it into something a browser can show."""
 
 import copy
+import functools
 import importlib.util
 import pathlib
 import sys
@@ -35,17 +36,12 @@ class UnknownParams(BuildError):
         super().__init__(f"unknown parameter(s): {', '.join(self.names)}")
 
 
-def _in_project(module, root):
-    """A module the project owns, as opposed to one installed into its venv.
-
-    The venv usually sits inside the project, so location alone would call every
-    installed package a project module and re-import it on every rebuild.
-    """
-    file = getattr(module, "__file__", None)
-    if not file:
-        return False
+@functools.lru_cache(maxsize=8192)
+def _parents(file):
+    # Cache the path, never the ownership decision. A later build can add a root
+    # that owns a module already imported. A project's venv stays loaded.
     path = pathlib.Path(file)
-    return path.is_relative_to(root) and "site-packages" not in path.parts
+    return frozenset() if "site-packages" in path.parts else frozenset(path.parents)
 
 
 # Every project folder a part has loaded from in this process.
@@ -64,7 +60,8 @@ def load(path):
     for name, module in list(sys.modules.items()):
         if name.partition(".")[0] == "nurb" or name.startswith("_nurb_part_"):
             continue
-        if any(_in_project(module, seen) for seen in _roots):
+        file = getattr(module, "__file__", None)
+        if file and not _roots.isdisjoint(_parents(file)):
             del sys.modules[name]
     modname = f"_nurb_part_{path.stem}_{time.time_ns()}"
     spec = importlib.util.spec_from_file_location(modname, path)

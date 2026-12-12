@@ -90,13 +90,35 @@ describe("sliders", { timeout: 15000 }, () => {
     const wall = screen.getByLabelText("wall")
     vi.useFakeTimers()
     fireEvent.change(wall, { target: { value: "3" } })
-    act(() => void vi.advanceTimersByTime(100))
+    act(() => void vi.advanceTimersByTime(40))
     expect(sent("/params")).toHaveLength(0)
 
     act(() => void vi.advanceTimersByTime(200))
     vi.useRealTimers()
     await waitFor(() => expect(sent("/params")).toHaveLength(1), { timeout: 5000 })
     expect(sent("/params")[0].body).toEqual({ values: { ribs: 6, wall: 3 } })
+  })
+
+  it("flushes on release and keeps just the latest drag behind a slow build", async () => {
+    state = withPart({ params: [{ name: "ribs", kind: "int", default: 2, max: 8 }] })
+    let finish!: () => void
+    const slow = new Promise<void>((resolve) => { finish = resolve })
+    install({ "POST /api/parts/part-lid/params": async () => {
+      await slow
+      return { build: base.build }
+    } })
+    render(<App />)
+    const ribs = await screen.findByLabelText("ribs")
+    await act(async () => {})
+    vi.useFakeTimers()
+    for (const value of ["3", "4", "5"]) {
+      fireEvent.change(ribs, { target: { value } })
+      fireEvent.pointerUp(ribs)
+      expect(sent("/params")).toHaveLength(1)
+      act(() => void vi.advanceTimersByTime(300))
+    }
+    await act(async () => finish())
+    expect(sent("/params").map((c) => c.body)).toEqual([{ values: { ribs: 3 } }, { values: { ribs: 5 } }])
   })
 
   it("marks a wall's whole lines for the project's nozzle", async () => {
@@ -187,7 +209,7 @@ describe("sliders", { timeout: 15000 }, () => {
     await act(async () => {})
     vi.useFakeTimers()
     fireEvent.change(wall, { target: { value: "3" } })
-    act(() => void vi.advanceTimersByTime(100))
+    act(() => void vi.advanceTimersByTime(40))
     view.unmount()
     act(() => void vi.advanceTimersByTime(400))
     vi.useRealTimers()

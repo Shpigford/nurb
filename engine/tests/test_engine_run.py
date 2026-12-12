@@ -324,3 +324,22 @@ def test_a_build_records_the_revision_it_was_asked_for(tmp_path, monkeypatch):
     assert run_row(conn, run_id)["revision_id"] == first
     assert [p["default"] for p in result["params"]] == [10.0]
     conn.close()
+
+
+def test_opening_a_model_warms_once_and_never_waits_for_a_build(monkeypatch):
+    from types import SimpleNamespace
+
+    started = []
+
+    def start():
+        started.append(True)
+        worker.process = object()
+
+    worker = SimpleNamespace(process=None, _start=start)
+    monkeypatch.setattr(engine_run, "_WORKER", worker)
+    with engine_run._WORKER_LOCK:
+        engine_run.warm()
+    assert not started
+    engine_run.warm()
+    engine_run.warm()
+    assert started == [True]

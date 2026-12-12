@@ -977,3 +977,22 @@ def test_threads_unpacking_the_same_packs_do_not_trip_over_each_other(tmp_path):
         assert len(set(trees)) == 1
         assert slicing.machine(trees[0], "Bambu Lab A1 mini").stem == A1M
         assert [p.name for p in into.iterdir()] == [trees[0].name]  # no .tmp left behind
+
+
+def test_templates_scanned_once_per_directory_and_fresh_on_next_read(tmp_path, monkeypatch):
+    leaf = tmp_path / "leaf.json"
+    leaf.write_text('{"inherits":"base [A]"}')
+    (tmp_path / "base [A].json").write_text('{}')
+    (tmp_path / "base A template wrong.json").write_text('{"wrong":true}')
+    scans = []
+    glob = pathlib.Path.glob
+
+    def traced(path, pattern):
+        scans.append(path)
+        return glob(path, pattern)
+
+    monkeypatch.setattr(pathlib.Path, "glob", traced)
+    assert slicing._flatten(leaf) == {}
+    assert scans == [tmp_path]
+    (tmp_path / "base [A] template new.json").write_text('{"speed":40}')
+    assert slicing._flatten(leaf) == {"speed": 40}

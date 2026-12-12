@@ -63,6 +63,8 @@ export default function ProjectCard({
               <div key={i} className="min-h-0 bg-ground">
                 {!picture ? null : picture.thumbnailUrl ? (
                   <img
+                    loading="lazy"
+                    decoding="async"
                     src={dark ? `${picture.thumbnailUrl}&theme=dark` : picture.thumbnailUrl}
                     alt=""
                     className="size-full object-contain p-1.5"

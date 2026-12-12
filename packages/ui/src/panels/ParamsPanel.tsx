@@ -57,6 +57,7 @@ export interface ParamsPanelProps {
   /** Session values keyed by parameter name; anything missing reads its default. */
   values: Params
   onChange: (values: Params) => void
+  onRelease?: () => void
   /** The edited values only, keyed by name. An untouched panel never gets here. */
   onApply: (values: Params) => void
   /** A rebuild is in flight for these values. */
@@ -868,6 +869,7 @@ export default function ParamsPanel({
   nozzle,
   values,
   onChange,
+  onRelease,
   onApply,
   building,
   applying,
@@ -970,7 +972,12 @@ export default function ParamsPanel({
           <p className="mt-0.5 text-xs leading-4 text-muted">Showing the last part that built.</p>
         </div>
       ) : null}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-3">
+      <div
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-3"
+        onPointerUp={(event) => {
+          if (event.target instanceof HTMLInputElement && event.target.type === "range") onRelease?.()
+        }}
+      >
         {pinned.length > 0 ? (
           <>
             <SectionRule>Set by the plan</SectionRule>

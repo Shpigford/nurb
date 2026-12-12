@@ -114,12 +114,17 @@ export function libraryCards(
     source: part.source,
     build: part.build,
   }));
-  for (const summary of projects ?? []) {
-    const held = sortParts(
-      allParts.filter((p) => p.project_id === summary.id && !p.assembly && !p.archived),
-      "built",
-    );
-    const newest = held.map((p) => p.build?.finished_at ?? "").sort().at(-1) || null;
+  if (!projects?.length) return sortParts(cards, sort);
+  const byProject = new Map<string, LibraryPart[]>();
+  for (const part of allParts) {
+    if (part.archived || part.assembly || !part.folder) continue;
+    const group = byProject.get(part.project_id);
+    if (group) group.push(part);
+    else byProject.set(part.project_id, [part]);
+  }
+  for (const summary of projects) {
+    const held = sortParts(byProject.get(summary.id) ?? [], "built");
+    const newest = held.reduce((latest, part) => builtAt(part) > latest ? builtAt(part) : latest, "") || null;
     cards.push({ kind: "project", summary, held, name: summary.name, title: summary.name, source: "", build: { finished_at: newest } });
   }
   return sortParts(cards, sort);

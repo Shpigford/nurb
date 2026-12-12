@@ -43,9 +43,10 @@ def test_archive_and_unarchive_route_and_counts(conn, client):
     assert client.get("/api/projects").json()["projects"][0]["parts"] == 1
     assert serve.next_unbuilt(conn)[0] == slab_id
 
-    all_parts = {p["id"]: p for p in client.get("/api/parts").json()["parts"]}
-    assert all_parts[cap_id]["archived"] is True
-    assert all_parts[slab_id]["archived"] is False
+    for path in ("/api/parts", "/api/parts?view=cards"):
+        all_parts = {p["id"]: p for p in client.get(path).json()["parts"]}
+        assert all_parts[cap_id]["archived"] is True
+        assert all_parts[slab_id]["archived"] is False
 
     project_parts = {p["id"]: p for p in client.get(f"/api/projects/{project_id}").json()["parts"]}
     assert project_parts[cap_id]["archived"] is True
