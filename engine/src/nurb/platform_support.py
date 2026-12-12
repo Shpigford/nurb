@@ -52,6 +52,18 @@ def portable_component(name):
     )
 
 
+def is_executable_name(name):
+    """Whether a file this name would be runnable, by name alone.
+
+    True only on Windows, and only for the extensions the shell will execute. On
+    POSIX a name says nothing about runnability — the mode bit does — so this
+    answers False and callers keep reading `st_mode`.
+    """
+    if os.name != "nt":
+        return False
+    return name.lower().endswith((".exe", ".cmd", ".bat", ".com"))
+
+
 def relative_file(value):
     """Parse the portable POSIX spelling stored in a project or share bundle.
 

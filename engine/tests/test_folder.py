@@ -452,6 +452,20 @@ def test_project_file_executable_mode_survives_checkout_and_materialize(conn, tm
         assert not stat.S_IMODE((out / "notes.txt").stat().st_mode) & 0o111
 
 
+def test_a_windows_launcher_is_executable_by_name_without_a_mode_bit(conn, tmp_path, monkeypatch):
+    # Windows has no runnability mode bit, so a `viewer.cmd` a person keeps in
+    # their project imports as a launcher by its extension alone. The mode bit
+    # still decides on POSIX, where a name says nothing.
+    from nurb import platform_support
+
+    monkeypatch.setattr(platform_support.os, "name", "nt")
+    assert platform_support.is_executable_name("viewer.cmd")
+    assert platform_support.is_executable_name("setup.BAT")
+    assert not platform_support.is_executable_name("notes.txt")
+    monkeypatch.setattr(platform_support.os, "name", "posix")
+    assert not platform_support.is_executable_name("viewer.cmd")
+
+
 def test_a_recorded_executable_flag_reaches_the_written_file(conn, tmp_path):
     """The carry path, without depending on the OS having an exec bit to detect.
 

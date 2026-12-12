@@ -9,7 +9,7 @@ import pathlib
 import tomllib
 
 from . import db, materialize
-from .platform_support import check_case_collisions, portable_component, relative_file
+from .platform_support import check_case_collisions, is_executable_name, portable_component, relative_file
 
 
 IGNORED_DIRECTORIES = {
@@ -151,7 +151,11 @@ def _read_into(conn, project_id, root, parts_dir):
                 project_id,
                 relative.as_posix(),
                 path.read_bytes(),
-                executable=bool(path.stat().st_mode & 0o111),
+                # POSIX records runnability as a mode bit. Windows has no such bit
+                # and decides by extension, so a `viewer.cmd` a person keeps in
+                # their project is a launcher whether or not any mode says so.
+                executable=bool(path.stat().st_mode & 0o111)
+                or is_executable_name(filename),
             )
 
     return count
