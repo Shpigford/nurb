@@ -3,6 +3,7 @@ mod agents;
 mod background;
 mod claude;
 mod crash;
+pub mod dialogs;
 mod dictation;
 #[cfg(windows)]
 mod credentials;
@@ -552,6 +553,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             show_snap_layouts,
+            dialogs::open_macos_panel,
             dictation::dictation_kind,
             dictation::dictation_start,
             dictation::dictation_stop,
