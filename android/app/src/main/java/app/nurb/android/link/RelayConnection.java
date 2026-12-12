@@ -117,30 +117,48 @@ final class RelayConnection implements AutoCloseable {
         if (jpeg.length < 3 || jpeg.length > (10 << 20) || (jpeg[0] & 255) != 255 || (jpeg[1] & 255) != 216) {
             result.completeExceptionally(new IOException("Choose a JPEG photo no larger than 10 MB.")); return result;
         }
-        byte[] photo = jpeg.clone();
+        return upload("photo", null, jpeg, "The photo upload did not advance correctly.");
+    }
+    CompletableFuture<String> uploadFile(String name, byte[] bytes) {
+        CompletableFuture<String> result = new CompletableFuture<>();
+        if (name == null || name.trim().isEmpty()) {
+            result.completeExceptionally(new IOException("That file needs a name.")); return result;
+        }
+        if (bytes.length == 0) {
+            result.completeExceptionally(new IOException(name + " is empty.")); return result;
+        }
+        if (bytes.length > (40 << 20)) {
+            result.completeExceptionally(new IOException(name + " is too big to send (over 40 MB).")); return result;
+        }
+        return upload("file", name, bytes, "The file upload did not advance correctly.");
+    }
+    private CompletableFuture<String> upload(String kind, String name, byte[] bytes, String orderError) {
+        CompletableFuture<String> result = new CompletableFuture<>();
         String id = UUID.randomUUID().toString().replace("-", "");
         StringBuilder hash = new StringBuilder(64);
-        for (byte value : Noise.sha256(photo)) hash.append(String.format(Locale.ROOT, "%02x", value & 255));
+        for (byte value : Noise.sha256(bytes)) hash.append(String.format(Locale.ROOT, "%02x", value & 255));
         try {
-            ask("photo.begin", new JSONObject().put("photo", id).put("size", photo.length).put("sha256", hash.toString())).whenComplete((begun, failure) -> {
+            JSONObject args = new JSONObject().put(kind, id).put("size", bytes.length).put("sha256", hash.toString());
+            if (name != null) args.put("name", name);
+            ask(kind + ".begin", args).whenComplete((begun, failure) -> {
                 if (failure != null) { result.completeExceptionally(failure); return; }
                 int offset = begun.optInt("offset", -1);
-                if (offset < 0 || offset > photo.length) result.completeExceptionally(new IOException("The computer sent an invalid upload offset."));
-                else uploadPiece(id, photo, offset, result);
+                if (offset < 0 || offset > bytes.length) result.completeExceptionally(new IOException("The computer sent an invalid upload offset."));
+                else uploadPiece(kind, id, bytes, offset, orderError, result);
             });
         } catch (JSONException e) { result.completeExceptionally(e); }
         return result;
     }
-    private void uploadPiece(String id, byte[] photo, int offset, CompletableFuture<String> result) {
+    private void uploadPiece(String kind, String id, byte[] data, int offset, String orderError, CompletableFuture<String> result) {
         if (result.isDone()) return;
-        if (offset == photo.length) { result.complete(id); return; }
-        int end = Math.min(offset + Channel.PIECE_SIZE, photo.length);
+        if (offset == data.length) { result.complete(id); return; }
+        int end = Math.min(offset + Channel.PIECE_SIZE, data.length);
         try {
-            JSONObject args = new JSONObject().put("photo", id).put("offset", offset);
-            decode(post("photo.put", args, false, Arrays.copyOfRange(photo, offset, end))).whenComplete((answer, failure) -> {
+            JSONObject args = new JSONObject().put(kind, id).put("offset", offset);
+            decode(post(kind + ".put", args, false, Arrays.copyOfRange(data, offset, end))).whenComplete((answer, failure) -> {
                 if (failure != null) { result.completeExceptionally(failure); return; }
-                if (answer.optInt("offset", -1) != end) { result.completeExceptionally(new IOException("The photo upload did not advance correctly.")); return; }
-                uploadPiece(id, photo, end, result);
+                if (answer.optInt("offset", -1) != end) { result.completeExceptionally(new IOException(orderError)); return; }
+                uploadPiece(kind, id, data, end, orderError, result);
             });
         } catch (JSONException e) { result.completeExceptionally(e); }
     }

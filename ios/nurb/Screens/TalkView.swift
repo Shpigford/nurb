@@ -34,7 +34,10 @@ struct TalkView: View {
             VStack(alignment: .leading, spacing: 16) {
                 ForEach(conversation.rows) { row($0) }
                 if let current = now?.current, !rowIDs.contains(current.id) {
-                    Mine(text: current.text, photos: mine(current.id)?.photos ?? [], more: mine(current.id) == nil ? current.photos : 0)
+                    let local = mine(current.id)
+                    Mine(
+                        text: current.text, photos: local?.photos ?? [], more: local == nil ? current.photos : 0,
+                        names: local?.files?.map(\.name) ?? current.files ?? [])
                 }
                 ForEach(conversation.said) { Said(agent: conversation.agent?.label, text: $0.text) }
                 if let text = now?.text, !text.isEmpty { Said(agent: conversation.agent?.label, text: text) }
@@ -146,7 +149,9 @@ struct TalkView: View {
     @ViewBuilder private func waiting(_ message: ChatNow.Message) -> some View {
         let mine = mine(message.id)
         VStack(alignment: .trailing, spacing: 6) {
-            Mine(text: message.text, photos: mine?.photos ?? [], more: mine == nil ? message.photos : 0, dashed: true)
+            Mine(
+                text: message.text, photos: mine?.photos ?? [], more: mine == nil ? message.photos : 0,
+                names: mine?.files?.map(\.name) ?? message.files ?? [], dashed: true)
             if let mine {
                 caption("Goes next, when this is done.")
                 actions(mine)
@@ -158,7 +163,7 @@ struct TalkView: View {
 
     private func pending(_ message: Outgoing) -> some View {
         VStack(alignment: .trailing, spacing: 6) {
-            Mine(text: message.text, photos: message.photos, scans: message.scans?.count ?? 0, dashed: true)
+            Mine(text: message.text, photos: message.photos, names: message.files?.map(\.name) ?? [], scans: message.scans?.count ?? 0, dashed: true)
             switch message.state {
             case .held(let why):
                 caption(why).foregroundStyle(Theme.inkSoft)
@@ -207,6 +212,8 @@ private struct Mine: View {
     var photos: [String] = []
     /// Photos this phone has no picture of.
     var more = 0
+    /// Attached non-image filenames from the outbox or live queue.
+    var names: [String] = []
     /// Scans of the object still on this phone.
     var scans = 0
     var dashed = false
@@ -215,8 +222,9 @@ private struct Mine: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
             let pictures = files.compactMap { $0.picture.flatMap { Data(base64Encoded: $0) } } + photos.compactMap { state.outbox.photo($0)?.data }
-            // A scan arrives as a mesh file, which a person knows as the scan they made.
-            let names = files.filter { $0.picture == nil }.map { $0.name.lowercased().hasSuffix(".stl") ? "Scan of the object" : $0.name }
+            // A scan arrives as scan.stl, which a person knows as the scan they made.
+            let shownNames =
+                files.filter { $0.picture == nil }.map { $0.name.lowercased() == "scan.stl" ? "Scan of the object" : $0.name } + names
             if !pictures.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(Array(pictures.enumerated()), id: \.offset) { Thumb(data: $1) }
@@ -225,7 +233,25 @@ private struct Mine: View {
                 .accessibilityLabel(pictures.count == 1 ? "1 photo" : "\(pictures.count) photos")
                 .accessibilityIdentifier("message-photos")
             }
-            if !names.isEmpty { Text(names.joined(separator: ", ")).font(Theme.text(14, .footnote)).foregroundStyle(Theme.muted) }
+            if !shownNames.isEmpty {
+                VStack(alignment: .trailing, spacing: 4) {
+                    ForEach(Array(shownNames.enumerated()), id: \.offset) { _, name in
+                        HStack(spacing: 6) {
+                            Image(systemName: name == "Scan of the object" ? "cube.transparent" : "doc.text")
+                                .font(.system(size: 13, weight: .medium))
+                            Text(name)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        .font(Theme.text(14, .footnote).weight(.medium))
+                        .foregroundStyle(Theme.inkSoft)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Theme.raised, in: .rect(cornerRadius: 10))
+                    }
+                }
+                .accessibilityIdentifier("message-files")
+            }
             if more > 0 { Text(more == 1 ? "1 photo" : "\(more) photos").font(Theme.text(14, .footnote)).foregroundStyle(Theme.muted) }
             if scans > 0 { Text("Scan of the object").font(Theme.text(14, .footnote)).foregroundStyle(Theme.muted) }
             let (spots, words) = Spot.split(text)

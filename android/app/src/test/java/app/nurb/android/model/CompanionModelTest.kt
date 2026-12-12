@@ -37,6 +37,14 @@ class CompanionModelTest {
         val message = pending().copy(photos = listOf("4".repeat(32), "5".repeat(32)))
         val restored = PendingMessage.from(JSONObject(message.toJson().toString()))
         assertEquals(message.photos, restored.photos); assertEquals(message.id, restored.request().getString("msg"))
+        assertFalse(restored.request().has("files"))
+    }
+    @Test fun fileIdsAndNamesSurviveInterruptedSend() {
+        val message = pending().copy(text = "", files = listOf("6".repeat(32)), fileNames = listOf("spec.md"))
+        val restored = PendingMessage.from(JSONObject(message.toJson().toString()))
+        assertEquals(listOf("6".repeat(32)), restored.files)
+        assertEquals(listOf("spec.md"), restored.fileNames)
+        assertEquals("6".repeat(32), restored.request().getJSONArray("files").getString(0))
     }
     @Test fun desktopWireAndIosDemoDescribeTheSamePart() {
         val source = json("id" to "a", "name" to "Hook", "project" to json("id" to "b", "name" to "One part", "folder" to false),

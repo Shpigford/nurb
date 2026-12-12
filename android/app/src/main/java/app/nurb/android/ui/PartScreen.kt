@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -70,7 +71,10 @@ fun PartScreen(ui: Ui) {
     var share by rememberSaveable { mutableFloatStateOf(stops[1]) }
     var dragging by remember { mutableStateOf(false) }
     val shown by animateFloatAsState(share, label = "sheet")
-    fun leave() { if (model.draft.isNotBlank() || model.photos.isNotEmpty() || model.waitingPhotos > 0) leaving = true else model.showLibrary() }
+    fun leave() {
+        if (model.draft.isNotBlank() || model.photos.isNotEmpty() || model.waitingPhotos > 0 || model.files.isNotEmpty() || model.waitingFiles > 0) leaving = true
+        else model.showLibrary()
+    }
     BackHandler { leave() }
 
     // The whole screen shrinks above the keyboard, so the composer and the newest message stay in view while typing.
@@ -99,7 +103,7 @@ fun PartScreen(ui: Ui) {
         }
     }
     if (leaving) AlertDialog(onDismissRequest = { leaving = false }, containerColor = palette.sheet,
-        title = { Text("Leave this message?") }, text = { Text("The text and photos you have not sent are cleared.") },
+        title = { Text("Leave this message?") }, text = { Text("The text, photos and files you have not sent are cleared.") },
         confirmButton = { TextButton({ leaving = false; model.showLibrary() }) { Text("Leave", color = palette.fail) } },
         dismissButton = { TextButton({ leaving = false }) { Text("Keep writing", color = palette.ink) } })
 }
@@ -215,7 +219,12 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
     val entries = buildList<Pair<String, @Composable () -> Unit>> {
         rows.forEach { row ->
             val key = row.optString("id")
-            row.stringOrNull("text")?.let { text -> add("t$key" to { Message(if (row.optBoolean("mine")) null else (row.stringOrNull("agent") ?: speaker), text) }) }
+            val text = row.stringOrNull("text").orEmpty()
+            val rowFiles = row.optJSONArray("files")?.objects()?.mapNotNull(::rowAttachment) ?: emptyList()
+            if (text.isNotEmpty() || rowFiles.isNotEmpty()) {
+                val who = if (row.optBoolean("mine")) null else (row.stringOrNull("agent") ?: speaker)
+                add("t$key" to { Message(who, text, rowFiles) })
+            }
             row.optJSONObject("plan")?.stringOrNull("summary")?.let { add("p$key" to { Plan(it) }) }
             row.optJSONObject("size")?.let { size -> add("s$key" to { Text("${size.optString("name")}: ${size.optDouble("mm")} mm", style = MaterialTheme.typography.bodySmall) }) }
         }
@@ -236,7 +245,7 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
         if (rows.isEmpty() && pending.isEmpty() && now?.stringOrNull("text") == null) add("empty" to {
             Column(Modifier.padding(top = 8.dp)) {
                 Text(if (model.demo) "No conversation for this part." else "What should it be?", style = MaterialTheme.typography.titleLarge)
-                if (!model.demo) Text("Describe the part, what it should fit, and any sizes you know. You can add a photo too.", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
+                if (!model.demo) Text("Describe the part, what it should fit, and any sizes you know. You can add a photo or file too.", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
             }
         })
     }
@@ -246,11 +255,31 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
     }
 }
 
+private data class RowAttachment(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+
+private fun rowAttachment(entry: JSONObject): RowAttachment? {
+    val name = entry.stringOrNull("name") ?: return null
+    val lower = name.lowercase()
+    val isImage = entry.stringOrNull("picture") != null ||
+        listOf(".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif", ".bmp", ".tif", ".tiff", ".avif").any { lower.endsWith(it) }
+    return when {
+        isImage -> RowAttachment("Photo", Glyph.camera)
+        lower == "scan.stl" -> RowAttachment("Scan of the object", Glyph.scan)
+        else -> RowAttachment(name, Glyph.document)
+    }
+}
+
 @Composable
-private fun Message(who: String?, words: String) {
+private fun Message(who: String?, words: String, files: List<RowAttachment> = emptyList()) {
     val palette = LocalPalette.current
-    if (who == null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        SelectionContainer {
+    if (who == null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        files.forEach { file ->
+            Row(Modifier.clip(RoundedCornerShape(10.dp)).background(palette.raised).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(file.icon, null, Modifier.size(14.dp), tint = palette.inkSoft)
+                Text(file.label, Modifier.padding(start = 6.dp).widthIn(max = 220.dp), style = MaterialTheme.typography.labelMedium.copy(color = palette.inkSoft), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (words.isNotEmpty()) SelectionContainer {
             Text(words, Modifier.padding(start = 48.dp).clip(RoundedCornerShape(18.dp)).background(if (palette == Dark) palette.raised else palette.stage).padding(horizontal = 14.dp, vertical = 10.dp),
                 style = MaterialTheme.typography.bodyLarge)
         }
@@ -274,10 +303,13 @@ private fun Waiting(model: NurbModel, item: PendingMessage) {
     observe()
     val palette = LocalPalette.current
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-        Message(null, item.text)
+        Message(null, item.text, item.fileNames.map { RowAttachment(it, Glyph.document) })
         val state = when { model.isSending(item) -> "Sending…"; item.state == "accepted" -> "Received by your computer"; item.state == "returned" -> "Not sent. Send it again when you are ready."; else -> "Waiting for your computer" }
         Text(state, Modifier.padding(top = 6.dp, end = 4.dp), style = MaterialTheme.typography.bodySmall)
-        if (!model.isSending(item) && item.state != "accepted") TextButton({ model.retry(item) }, enabled = model.ready) { Text("Send again", color = palette.accentInk, style = MaterialTheme.typography.labelMedium) }
+        if (!model.isSending(item) && item.state != "accepted") Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton({ model.retry(item) }, enabled = model.ready) { Text("Send again", color = palette.accentInk, style = MaterialTheme.typography.labelMedium) }
+            TextButton({ model.deletePending(item) }) { Text("Delete", color = palette.fail, style = MaterialTheme.typography.labelMedium) }
+        }
     }
 }
 
@@ -360,14 +392,21 @@ private fun Composer(ui: Ui) {
             if (failure != null) ui.notice = NurbModel.errorText(failure) else if (model.chat == chat) model.attachPhoto(bytes)
         } }
     }
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) fileFrom(context, uri).whenComplete { picked, failure -> android.os.Handler(context.mainLooper).post {
+            if (failure != null) ui.notice = NurbModel.errorText(failure) else if (model.chat == chat) model.attachFile(picked.first, picked.second)
+        } }
+    }
     val agent = model.agent
-    val canSend = model.supports("chat.send") && agent != null && model.waitingPhotos == 0 && text.isNotBlank()
+    val hasContent = text.isNotBlank() || model.photos.isNotEmpty() || model.files.isNotEmpty()
+    val canSend = model.supports("chat.send") && agent != null && model.waitingPhotos == 0 && model.waitingFiles == 0 && hasContent
     fun send() {
         val who = agent ?: return
         if (!model.hasConsent(who)) { consent = who; return }
         model.send(); text = model.draft; keyboard?.hide()
     }
     val attached = model.photos.size + model.waitingPhotos
+    val attachedFiles = model.files.size + model.waitingFiles
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp)) {
         if (attached > 0) Row(Modifier.padding(start = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(when {
@@ -377,16 +416,37 @@ private fun Composer(ui: Ui) {
             }, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
             TextButton({ model.clearPhotos() }) { Text("Remove", color = palette.accentInk, style = MaterialTheme.typography.labelMedium) }
         }
+        if (attachedFiles > 0) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 4.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                model.files.forEach { file ->
+                    Row(Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(12.dp)).background(palette.raised).padding(start = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Glyph.document, null, Modifier.size(16.dp), tint = palette.ink)
+                        Text(file.name, Modifier.padding(start = 6.dp).widthIn(max = 180.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        RoundIcon(Glyph.close, "Remove ${file.name}", fill = Color.Transparent, tint = palette.muted, size = 32.dp) { model.removeFile(file.id) }
+                    }
+                }
+                if (model.waitingFiles > 0) Row(Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(12.dp)).background(palette.raised).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = palette.accent)
+                    Text(if (model.ready) "Adding file…" else "File waits for your computer", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall)
+                    RoundIcon(Glyph.close, "Cancel file upload", fill = Color.Transparent, tint = palette.muted, size = 32.dp) { model.cancelWaitingFiles() }
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(28.dp)).background(palette.sheet).border(BorderStroke(1.dp, palette.edge), RoundedCornerShape(28.dp))
             .padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
             RoundIcon(Glyph.camera, "Add a photo", fill = Color.Transparent, tint = palette.inkSoft, size = 44.dp, enabled = model.supports("photo.begin") && attached < 3) {
                 pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
+            if (model.supports("file.begin")) {
+                RoundIcon(Glyph.paperclip, "Attach a file", fill = Color.Transparent, tint = palette.inkSoft, size = 44.dp, enabled = attachedFiles < 5) {
+                    pickFile.launch(arrayOf("*/*"))
+                }
+            }
             BasicTextField(text, { text = it; model.draft = it }, Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 11.dp).focusRequester(focus),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.ink), cursorBrush = SolidColor(palette.accent), maxLines = 5,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 decorationBox = { field -> Box { if (text.isEmpty()) Text(if (model.selectedPart == null) "What do you want to make?" else "Ask for a change", style = MaterialTheme.typography.bodyLarge.copy(color = palette.muted)); field() } })
-            if (model.busy && model.supports("chat.stop") && text.isBlank()) RoundIcon(Glyph.stop, "Stop", fill = palette.ink, tint = palette.sheet, size = 44.dp) { model.command("chat.stop", json("chat" to (chat ?: return@RoundIcon))) }
+            if (model.busy && model.supports("chat.stop") && !hasContent) RoundIcon(Glyph.stop, "Stop", fill = palette.ink, tint = palette.sheet, size = 44.dp) { model.command("chat.stop", json("chat" to (chat ?: return@RoundIcon))) }
             else RoundIcon(Glyph.send, "Send", fill = if (canSend) palette.accent else palette.raised, tint = if (canSend) palette.onAccent else palette.muted, size = 44.dp, enabled = canSend) { send() }
         }
     }
@@ -394,7 +454,7 @@ private fun Composer(ui: Ui) {
         val name = who.stringOrNull("label") ?: "your AI"
         AlertDialog(onDismissRequest = { consent = null }, containerColor = palette.sheet,
             title = { Text("Send this to $name?") },
-            text = { Text("Your messages, photos and part go through your computer to ${who.stringOrNull("maker") ?: "the AI provider"}. nurb uses the AI account signed in on your computer.") },
+            text = { Text("Your messages, photos, files and part go through your computer to ${who.stringOrNull("maker") ?: "the AI provider"}. nurb uses the AI account signed in on your computer.") },
             confirmButton = { TextButton({ consent = null; model.agree(who); send() }) { Text("Agree and send", color = palette.accentInk) } },
             dismissButton = { TextButton({ consent = null }) { Text("Not now", color = palette.ink) } })
     }

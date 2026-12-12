@@ -5,13 +5,20 @@ import org.json.JSONObject
 import java.util.UUID
 
 data class PendingMessage(val id: String, val chat: String, val text: String, val agent: String,
-    val newPart: Boolean, val part: String?, val photos: List<String> = emptyList(), var state: String = "waiting") {
-    fun toJson(): JSONObject = json("id" to id, "chat" to chat, "text" to text, "agent" to agent, "new" to newPart, "part" to part, "photos" to JSONArray(photos), "state" to state)
-    fun request(): JSONObject = json("msg" to id, "chat" to chat, "text" to text, "agent" to agent, "new" to newPart, "part" to part, "photos" to JSONArray(photos))
+    val newPart: Boolean, val part: String?, val photos: List<String> = emptyList(), val files: List<String> = emptyList(),
+    val fileNames: List<String> = emptyList(), var state: String = "waiting") {
+    fun toJson(): JSONObject = json("id" to id, "chat" to chat, "text" to text, "agent" to agent, "new" to newPart, "part" to part,
+        "photos" to JSONArray(photos), "files" to JSONArray(files), "fileNames" to JSONArray(fileNames), "state" to state)
+    fun request(): JSONObject = json("msg" to id, "chat" to chat, "text" to text, "agent" to agent, "new" to newPart, "part" to part,
+        "photos" to JSONArray(photos)).apply { if (files.isNotEmpty()) put("files", JSONArray(files)) }
     companion object {
         fun id(): String = UUID.randomUUID().toString().replace("-", "")
         fun from(value: JSONObject): PendingMessage = PendingMessage(value.getString("id"), value.getString("chat"), value.getString("text"),
-            value.getString("agent"), value.optBoolean("new"), value.stringOrNull("part"), value.optJSONArray("photos")?.strings() ?: emptyList(), value.optString("state", "waiting"))
+            value.getString("agent"), value.optBoolean("new"), value.stringOrNull("part"),
+            value.optJSONArray("photos")?.strings() ?: emptyList(),
+            value.optJSONArray("files")?.strings() ?: emptyList(),
+            value.optJSONArray("fileNames")?.strings() ?: emptyList(),
+            value.optString("state", "waiting"))
     }
 }
 

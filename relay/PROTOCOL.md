@@ -88,7 +88,7 @@ After that each frame is one Noise message with nonces counted from 0, at most 6
 0x02 || u32 id || bytes         a piece of a blob, at most 65,000 bytes, for request `id`
 ```
 
-The pieces of one JSON message are never mixed with another message going the same way. A `0x02` frame goes to the phone as an answer to `blob.get`, and to the computer right after a `photo.put`. Joined, a message is at most 1 MiB to the computer and 8 MiB to the phone. Any frame that does not open, any unknown kind, and any request without an id ends the connection. That is what makes a replayed, altered, missing or reordered frame visible.
+The pieces of one JSON message are never mixed with another message going the same way. A `0x02` frame goes to the phone as an answer to `blob.get`, and to the computer right after a `photo.put`, `scan.put` or `file.put`. Joined, a message is at most 1 MiB to the computer and 8 MiB to the phone. Any frame that does not open, any unknown kind, and any request without an id ends the connection. That is what makes a replayed, altered, missing or reordered frame visible.
 
 ## Requests
 
@@ -116,7 +116,7 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 | `chat.open` | `chat` | the conversation now, and a `chat` event each time it moves on, until another is opened |
 | `chat.close` | none | empty |
 | `chat.history` | `chat`, `after`, `sent` | `rows` of the transcript past that number, `last`, `sizes`, `planned`, `asks`, and `lost` |
-| `chat.send` | `chat`, `msg`, `text`, `photos`, `scans`, `agent`, `new`, `part` | empty, once the message is in the computer's hands |
+| `chat.send` | `chat`, `msg`, `text`, `photos`, `scans`, `files`, `agent`, `new`, `part` | empty, once the message is in the computer's hands |
 | `chat.stop` | `chat` | empty |
 | `chat.answer` | `chat`, `question`, `option` | empty |
 | `chat.unsend` | `chat`, `msg` | `taken`, true when it will not run, also when it never arrived |
@@ -126,6 +126,8 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 | `photo.put` | `photo`, `offset`, then one `0x02` piece with the same request id | `offset`, how much is here now |
 | `scan.begin` | `scan`, `size`, `sha256` | `offset`, how much of it is here already |
 | `scan.put` | `scan`, `offset`, then one `0x02` piece with the same request id | `offset`, how much is here now |
+| `file.begin` | `file`, `name`, `size`, `sha256` | `offset`, how much of it is here already |
+| `file.put` | `file`, `offset`, then one `0x02` piece with the same request id | `offset`, how much is here now |
 
 `state` is `draft`, `unbuilt`, `building`, `built` or `failed`. `verdict` is `none`, `pass`, `warn` or `fail`. After a failed build the blobs are still those of the last one that worked.
 
@@ -161,6 +163,8 @@ Nothing is recorded while a turn runs, because the agent may be about to ask for
 A photo is a JPEG of at most 10 MB, and a message has at most three. Its last piece is refused with `photo_bad` when the whole does not match its hash. The computer keeps the last 12.
 
 A scan is a 3D scan of the object a part is for, made on the phone: a binary STL in millimetres with Z up, of at most 40 MB, sent the same way under `scan.begin` and `scan.put`, and a message has at most one in `scans`. It is refused with `scan_bad` when it does not match its hash or its length does not match its triangle count. The computer hands it to the turn as a mesh file, and keeps it as the project's object. A phone offers scanning only when `scan.begin` is in `ops`.
+
+A file is any document, drawing, or model chosen on the phone (such as a Markdown spec, PDF, SVG, STL, 3MF or STEP file), of at most 40 MB, sent under `file.begin` and `file.put` with a plain filename (never a path) in `name`. A message has at most five in `files`. Its last piece is refused with `file_bad` when the whole does not match its hash. The computer hands it to the turn like a file attached on the desktop, and enforces the active agent's own format and size checks. A phone offers attaching files only when `file.begin` is in `ops`.
 
 `hello` carries `proto`, the version spoken, and `min`, the oldest still understood. A phone hides what is not in `ops`. Its answer's `how` lists the ways a size may be measured for `chat.size`, and a phone offers the camera only when `camera` is there.
 

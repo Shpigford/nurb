@@ -116,6 +116,18 @@ public final class CompanionClient implements AutoCloseable {
         });
         return result;
     }
+    public CompletableFuture<String> uploadFile(String name, byte[] bytes) {
+        CompletableFuture<String> result = new CompletableFuture<>();
+        worker.execute(() -> {
+            RelayConnection active = connection;
+            if (!ready || active == null) { result.completeExceptionally(new IOException("Connect to your computer before attaching a file.")); return; }
+            if (!operations.contains("file.begin") || !operations.contains("file.put")) {
+                result.completeExceptionally(new IOException("Update nurb on your computer to attach files.")); return;
+            }
+            active.uploadFile(name, bytes).whenComplete((id, error) -> { if (error == null) result.complete(id); else result.completeExceptionally(error); });
+        });
+        return result;
+    }
     public void disconnect() {
         worker.execute(() -> {
             foreground = false; stopConnection("Disconnected.");

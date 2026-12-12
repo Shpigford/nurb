@@ -15,6 +15,8 @@ struct ChatNow: Codable, Equatable, Sendable {
         let id: String
         let text: String
         let photos: Int
+        /// Attached non-image files by name. Missing from computers before file attachments.
+        var files: [String]? = nil
         /// This phone wrote it.
         let mine: Bool
     }
