@@ -53,6 +53,7 @@ from .orient import stand  # noqa: E402
 from .pieces import split_for_bed  # noqa: E402
 from .polish import chamfer, polish  # noqa: E402  -- must win, see below
 from .registry import Group, Main, part, reject  # noqa: E402  -- must win over any build123d name
+from . import sdf  # noqa: E402
 from .text import Font, add_text  # noqa: E402
 from .threads import thread, thread_depth, thread_pitch  # noqa: E402
 from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
@@ -192,6 +193,10 @@ from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 # people want to change are curved and dense, and converting those to a solid costs
 # a minute a save. `Mesh` is here so a solid can start a mesh expression, since
 # build123d's operators raise on a mesh on their right.
+# `sdf` is here because an organic shape (blobs melting together, a stone surface, a
+# wandering vase) is a few lines as a distance field and a fight as a B-rep, where every
+# blend is a fillet that can fail. It is a namespace, `sdf.sphere`, `sdf.noise`, so its
+# lowercase shapes never shadow build123d's `Sphere` and `Box` in a part file.
 __all__ = [
     *getattr(_b3d, "__all__", [n for n in dir(_b3d) if not n.startswith("_")]),
     "part",
@@ -288,6 +293,7 @@ __all__ = [
     "Main",
     "load_mesh",
     "Mesh",
+    "sdf",
 ]
 # The version lives in pyproject.toml and nowhere else; a second copy here would drift.
 try:

@@ -747,7 +747,7 @@
  {
   "name": "run_build",
   "title": "Build the part",
-  "description": "Build the current source again without changing it and run every check. Every write_part_source and edit_part_source already builds, so this is only for a rebuild of unchanged source. Returns status, findings, stats, and inspect (the inspect report: findings resolved to faces, the edges polish left sharp with their midpoints, the largest faces, the concave edges). The build passes when there is no error and no finding with severity \"fail\". A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",
+  "description": "Build the current source again without changing it and run every check. Every write_part_source and edit_part_source already builds, so this is only for a rebuild of unchanged source. Returns status, findings, stats, sliders and set_by_plan (the controls the person sees: the parameters they can drag, and the sizes the plan fixed, which show locked), and inspect (the inspect report: findings resolved to faces, the edges polish left sharp with their midpoints, the largest faces, the concave edges). The build passes when there is no error and no finding with severity \"fail\". A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

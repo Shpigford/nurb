@@ -68,6 +68,7 @@
     { "section": "words", "name": "NFC tags", "line": "A tag sealed inside, so a phone can tap the part. The print pauses for you to drop it in.", "add": "an NFC tag inside", "topic": "nfc-tags", "words": ["nfc", "tag", "tap", "chip", "ntag", "amiibo"] },
     { "section": "words", "name": "Two-color parts", "line": "Inlays and colored text, carried to the slicer.", "add": "a second color", "topic": "colors", "words": ["color", "colour", "colors", "two-color", "multicolor", "ams", "inlay", "contrast"] },
     { "section": "words", "name": "Knurled grips", "line": "Knobs you can turn with wet hands.", "add": "a knurled grip", "topic": "grip-textures", "words": ["knurl", "knurled", "grip", "knob", "twist", "turn", "dial"] },
+    { "section": "words", "name": "Sculpted shapes", "line": "Pebbles, cracked stone, blobby knobs, wavy vases and creatures, with the parts that must fit kept exact.", "add": "a sculpted, organic shape", "topic": "organic-shapes", "words": ["organic", "sculpt", "sculpted", "blob", "stone", "rock", "pebble", "cracked", "texture", "vase", "creature", "figurine", "tentacle", "gyroid", "lumpy", "natural"] },
     { "section": "words", "name": "Grip patterns", "line": "Ribs or hex texture where fingers go.", "add": "a grip pattern", "words": ["grip", "texture", "handle", "ribs", "slip", "hold"] },
     { "section": "words", "name": "Rounded rims", "line": "A smooth bead on the top edge, when sharp feels wrong.", "add": "a rounded rim", "words": ["rounded", "rim", "smooth", "soft", "edge", "cup", "bowl"] },
 

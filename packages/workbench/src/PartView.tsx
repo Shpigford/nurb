@@ -27,6 +27,7 @@ import {
   cue,
   currentVariant,
   dirtyValues,
+  dimensionSource,
   rev,
   type BuildStats,
   type CameraState,
@@ -964,12 +965,16 @@ export default function PartView({
     return { ...raw, size_mm: (raw.size_mm as BuildStats["size_mm"]) ?? raw.bbox }
   }, [shownBuild?.stats])
 
-  // A dimension the spec fixed and the part named is not the user's to drag, so the
-  // rail shows it locked instead of as a slider.
+  // A dimension of a real object the plan fixed (a measured phone, a published screw
+  // size) is not the user's to drag, so the rail shows it locked instead of as a slider.
+  // A size the person asked for or a rule of thumb stays a slider: it is a starting
+  // point, and locking it took away the one control the person most wants.
   const locked = useMemo(() => {
-    const names = new Set((part?.params ?? []).map((p) => p.name))
-    return new Set((project?.spec?.dimensions ?? []).map((d) => d.name).filter((name) => names.has(name)))
-  }, [project?.spec, part?.params])
+    if (part?.set_by_plan) return new Set(part.set_by_plan)
+    const plan = project?.spec
+    if (!plan || plan.part_name !== part?.name) return new Set<string>()
+    return new Set(plan.dimensions.filter((d) => ["measured", "standard"].includes(dimensionSource(d))).map((d) => d.name))
+  }, [project?.spec, part?.name, part?.set_by_plan])
 
   // The spec fixed the name; the part holds the number, so the row reads the part.
   const pinned = useMemo<PinnedParam[]>(

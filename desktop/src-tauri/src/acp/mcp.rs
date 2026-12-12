@@ -237,8 +237,8 @@ fn tool_names() -> &'static [String] {
 
 /// The bare tool name behind whatever spelling an adapter gave it. Agents
 /// namespace MCP tools differently (`mcp__nurb_app__run_build`, `mcp.nurb_app.run_build`,
-/// `nurb_app/run_build`), and some pass the name through untouched, so the
-/// namespace is peeled off a separator at a time.
+/// `nurb_app/run_build`, codex-acp 2.14's `nurb_app: run_build`), and some pass the
+/// name through untouched, so the namespace is peeled off a separator at a time.
 pub(crate) fn nurb_tool(title: &str) -> Option<String> {
     // Antigravity titles a call "Run mcp_nurb_list_projects".
     let mut rest = title.strip_prefix("Run ").unwrap_or(title);
@@ -254,6 +254,7 @@ pub(crate) fn nurb_tool(title: &str) -> Option<String> {
         .unwrap_or(rest);
     for separator in ["__", "/", ".", ":", "_"] {
         if let Some(tool) = rest.strip_prefix(separator) {
+            let tool = tool.trim_start();
             if !tool.is_empty() {
                 return Some(tool.to_string());
             }
@@ -650,6 +651,7 @@ mod tests {
     fn only_a_call_to_a_real_nurb_tool_proves_the_tools_reached() {
         assert!(probe_call("mcp__nurb_app__list_projects"));
         assert!(probe_call("Run mcp_nurb_app_list_projects"));
+        assert!(probe_call("nurb_app: list_projects"));
         assert!(!probe_call("mcp__nurb_app__startup"));
         assert!(!probe_call("mcp__nurb__startup"));
         assert!(!probe_call("Read"));

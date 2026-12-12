@@ -1,4 +1,4 @@
-"""Slicer settings a part carries into its 3MF: vase mode, and regions with more walls or infill.
+"""Slicer settings a part carries into its 3MF: vase mode, tree supports, and regions with more walls or infill.
 
 Only what a slicer actually reads back from a 3MF is worth writing, so each of these was
 checked by slicing a written file with the slicer itself (Bambu Studio 2.9, PrusaSlicer 2.9):
@@ -12,6 +12,8 @@ checked by slicing a written file with the slicer itself (Bambu Studio 2.9, Prus
   object, so it rides the project settings the slicer writes for the export. PrusaSlicer
   reads its own `spiral_vase` only from a full print config, which would replace the
   person's printer, so a bare file says to turn it on instead.
+- Tree supports are whole-plate process settings like vase mode, from the bed only so they
+  never land on the part. PrusaSlicer calls them organic supports.
 - A pause for embedded hardware is in `slicing.pause_files`.
 """
 
@@ -34,19 +36,29 @@ VASE = {
 }
 
 
+# What supports=True turns on: tree supports, standing on the bed only, so they never land
+# on the part, and placed where the slicer finds overhangs.
+SUPPORTS = {
+    "enable_support": "1",
+    "support_type": "tree(auto)",
+    "support_on_build_plate_only": "1",
+}
+
+
 @dataclass
 class Print:
-    """What a part asks of the slicer: vase mode, and (settings, region) pairs in its frame."""
+    """What a part asks of the slicer: vase mode, supports, and (settings, region) pairs in its frame."""
 
     vase: bool = False
+    supports: bool = False
     regions: list = field(default_factory=list)
     # Where the returned body stood when the build ended, since a region is placed in
     # that frame and a body can already carry a move of its own.
     frame: object = None
 
 
-def print_settings(region=None, walls=None, infill=None, vase=False):
-    """Ask the slicer for more walls or infill in part of a part, or to print it as a vase.
+def print_settings(region=None, walls=None, infill=None, vase=False, supports=False):
+    """Ask the slicer for more walls or infill in part of a part, to print it as a vase, or on supports.
 
     Call it anywhere in a part, like fasten(). The settings go into the 3MF the part
     exports, and the part's slice estimate counts them.
@@ -58,21 +70,31 @@ def print_settings(region=None, walls=None, infill=None, vase=False):
     - `vase=True` prints the part as one spiraling wall with no top and no infill, for a
       vase, a pen cup, a lamp shade. Bambu Studio and OrcaSlicer read it from an export
       with print settings; elsewhere the export says to turn it on.
+    - `supports=True` prints it on tree supports from the bed, for the underside of a
+      sculpted shape: a chin, a mushroom cap, a curled tentacle. Only for a surface whose
+      scar nobody minds; never for one that has to fit something.
     """
+    held = PRINT.get()
+    if (supports or (held and held.supports)) and (vase or (held and held.vase)):
+        raise ValueError("vase mode prints one wall with no supports, so it takes no supports=True")
     if vase:
         if region is not None or walls is not None or infill is not None:
             raise ValueError("vase mode prints one wall and no infill, so it takes no region, walls or infill")
+    elif walls is None and infill is None:
+        if not supports:
+            raise ValueError("print_settings() needs walls=, infill=, vase=True or supports=True")
     else:
-        if walls is None and infill is None:
-            raise ValueError("print_settings() needs walls=, infill= or vase=True")
         if walls is not None and (int(walls) != walls or not 1 <= walls <= 20):
             raise ValueError(f"walls is a count from 1 to 20, got {walls!r}")
         if infill is not None and not 0 <= infill <= 100:
             raise ValueError(f"infill is a percent from 0 to 100, got {infill!r}")
         if region is not None and not hasattr(region, "bounding_box"):
             raise ValueError("region is a solid, like Pos(0, 0, 5) * Box(20, 20, 10), placed where the settings apply")
-    held = PRINT.get()
     if held is None:
+        return
+    if supports:
+        held.supports = True
+    if walls is None and infill is None and not vase:
         return
     if vase:
         held.vase = True
@@ -128,6 +150,8 @@ def lines(shape):
     if held is None:
         return []
     out = ["Vase mode: one spiraling wall, no top, no infill"] if held.vase else []
+    if held.supports:
+        out.append("Tree supports from the bed, under the overhangs")
     for settings, region in held.regions:
         out.append(f"{said(settings).capitalize()} {'in the whole part' if region is None else 'in one region'}")
     return out

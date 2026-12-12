@@ -305,6 +305,11 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
       if (mesh.name === "text") material.color.setHex(pal.text)
       if (PIECE_NODE.test(mesh.name)) material.color.setHex(pal.pieceAlt)
       if (own !== null) material.color.setHex(own).multiplyScalar(CHOSEN_EXPOSURE)
+      // A sculpted surface's creases are texture: outlined, they read as scratches.
+      if (src.userData.sculpted) {
+        group.add(mesh)
+        continue
+      }
       const outline = new LineSegments(
         new EdgesGeometry(geometry, EDGE_ANGLE),
         new LineBasicMaterial({

@@ -173,7 +173,7 @@ describe("sliders", { timeout: 15000 }, () => {
     await waitFor(() => expect(heard.filter((c) => c === "ready")).toHaveLength(1), { timeout: 5000 })
   })
 
-  it("locks a dimension the spec pinned instead of offering it as a slider", async () => {
+  it("locks a measured dimension the spec pinned, and leaves a rule of thumb as a slider", async () => {
     state = {
       ...withPart({
         params: [
@@ -185,7 +185,10 @@ describe("sliders", { timeout: 15000 }, () => {
         part_name: "lid",
         summary: "A lid",
         params: [],
-        dimensions: [{ name: "rail_width", value_mm: 25.16, how: "calipers", provisional: false }],
+        dimensions: [
+          { name: "rail_width", value_mm: 25.16, how: "calipers", source: "measured", provisional: false },
+          { name: "wall", value_mm: 2, how: "rule of thumb", source: "doctrine", provisional: false },
+        ],
         acceptance: [],
         conventions: { expose_params: true, parameter_style: "keyword" },
       },
@@ -196,6 +199,49 @@ describe("sliders", { timeout: 15000 }, () => {
     await screen.findByLabelText("wall")
     expect(screen.getByText("Set by the plan")).toBeInTheDocument()
     expect(screen.getByText("25.16 mm")).toBeInTheDocument()
+    expect(screen.queryByLabelText("rail_width")).toBeNull()
+  })
+
+  it("uses the part's own locks instead of the latest sibling plan", async () => {
+    state = {
+      ...withPart({
+        params: [
+          { name: "height", kind: "float", default: 10 },
+          { name: "width", kind: "float", default: 25 },
+        ],
+        set_by_plan: ["width"],
+      }),
+      spec: {
+        part_name: "base",
+        summary: "A base",
+        params: [],
+        dimensions: [{ name: "height", value_mm: 10, how: "standard", source: "standard", provisional: false }],
+        acceptance: [],
+        conventions: { expose_params: true, parameter_style: "keyword" },
+      },
+    }
+    install()
+    render(<App />)
+    await screen.findByLabelText("height")
+    expect(screen.queryByLabelText("width")).toBeNull()
+    expect(screen.getByText("Set by the plan")).toBeInTheDocument()
+  })
+
+  it("keeps legacy measurements locked on an older engine", async () => {
+    state = {
+      ...withPart({ params: [{ name: "rail_width", kind: "float", default: 25.16 }] }),
+      spec: {
+        part_name: "lid",
+        summary: "A lid",
+        params: [],
+        dimensions: [{ name: "rail_width", value_mm: 25.16, how: "calipers", provisional: false }],
+        acceptance: [],
+        conventions: { expose_params: true, parameter_style: "keyword" },
+      },
+    }
+    install()
+    render(<App />)
+    await screen.findByText("Set by the plan")
     expect(screen.queryByLabelText("rail_width")).toBeNull()
   })
 

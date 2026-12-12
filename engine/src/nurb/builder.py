@@ -10,7 +10,7 @@ import time
 import numpy as np
 import trimesh
 
-from . import text
+from . import sdf, text
 
 
 class BuildError(Exception):
@@ -211,7 +211,7 @@ def build(path, overrides=None, draft=False):
         if BUILT.get() and shape is not None:
             shape._nurb_compartments = BUILT.get()
         held = PRINT.get()
-        if (held.vase or held.regions) and shape is not None:
+        if (held.vase or held.supports or held.regions) and shape is not None:
             from .meshpart import Mesh
 
             if held.regions and isinstance(shape, Mesh):
@@ -306,6 +306,8 @@ def _build(path, overrides, draft):
     drafting = DRAFT.set(draft)
     try:
         shape = fn(**call)
+        if isinstance(shape, sdf.Field):
+            shape = shape.mesh()
         # Letters put on pieces that were joined afterwards are still letters: found
         # again here, they keep their color and stay out of the geometry rules.
         if shape is not None and text.lettering(shape) is None and not hasattr(shape, "_nurb_pieces") and not hasattr(shape, "_nurb_scene"):

@@ -299,7 +299,10 @@ def _build_in_process(
         if isinstance(shape, meshpart.Mesh) and shape.triangles > scan.PICTURED:
             # The rasterizer is linear in triangles, and a downloaded mesh has far more
             # than a solid's tessellation: drawn whole, the picture is most of a rebuild.
-            glb = scan._thinned(shape.trimesh, scan.PICTURED).export(file_type="glb")
+            preview = scan._thinned(shape.trimesh, scan.PICTURED)
+            if shape.sculpted:
+                preview.metadata["sculpted"] = True
+            glb = preview.export(file_type="glb")
         elif defer_render:
             # Slider runs display the GLB. The first look or render request makes
             # and stores the composite. Keep the thinned mesh path above eager.
@@ -463,6 +466,9 @@ def _export_in_process(
         return {"bytes": target.read_bytes(), "filename": target.name, "note": note, "finish": finish, "colors": None, "tuned": tuned}
 
 
+TREE_SUPPORT_NOTE = ", turn on tree supports from the build plate only in your slicer"
+
+
 def _print_finish(root, plate, machine, colors, materials=None, pauses=()):
     """(finish, note): the print settings to embed in a 3MF of `plate`, or, when the
     project cannot have them, the note saying why the file is bare. `machine.material`
@@ -497,6 +503,8 @@ def _print_finish(root, plate, machine, colors, materials=None, pauses=()):
         note += ", turn on spiral vase in your slicer"
     elif any(vases):
         note += ", vase mode off, since not every part on the plate asked for it"
+    if not all(vases) and any(getattr(carried(s), "supports", False) for s in plate):
+        note += TREE_SUPPORT_NOTE
     if pauses:
         note += f", {_paused(pauses)}, which only PrusaSlicer reads from this file"
     return None, note
@@ -1125,7 +1133,10 @@ def _with_settings(data, filename, finish, timeout):
                 pauses=finish.get("pauses"),
             )
         except slicing.Unavailable as exc:
-            return data, _fallback_note(exc, finish["colors"])
+            note = _fallback_note(exc, finish["colors"])
+            if finish["settings"].get("enable_support") == "1":
+                note += TREE_SUPPORT_NOTE
+            return data, note
         return target.read_bytes(), ", ".join(finish["notes"])
 
 

@@ -55,6 +55,8 @@ pub struct Drivers {
     sessions: Mutex<HashMap<String, Arc<Session>>>,
 }
 
+type Picks = Vec<(String, String)>;
+
 pub(crate) struct Session {
     pub(crate) project: PathBuf,
     pgid: AtomicI32,
@@ -62,6 +64,10 @@ pub(crate) struct Session {
     turn: Mutex<Option<oneshot::Sender<Result<String, String>>>>,
     /// Set by cancel, so the exit that follows reads as a stop, not a crash.
     stopped: AtomicBool,
+    /// The model and speed this child runs with, by category. The picks are shared
+    /// by every Claude chat and read at spawn, so a pick made in another chat since
+    /// does not reach this one: the picker reads these, not the store.
+    picks: Mutex<Picks>,
 }
 
 /// The child's stdin and the prompt it has not answered yet. One lock, so a
@@ -151,12 +157,24 @@ impl Session {
     /// Switches the running child, so the picker never names a model this
     /// chat is not on. The CLI takes it between turns or mid-turn alike.
     pub(crate) async fn set_model(&self, model: &str) -> Result<(), String> {
-        self.pipe.lock().await.write(&set_model_line(model)).await
+        let mut pipe = self.pipe.lock().await;
+        pipe.write(&set_model_line(model)).await?;
+        self.picked("model", model);
+        Ok(())
     }
 
     /// Fast mode also lands on the running child, from its next request on.
     pub(crate) async fn set_fast(&self, on: bool) -> Result<(), String> {
-        self.pipe.lock().await.write(&set_fast_line(on)).await
+        let mut pipe = self.pipe.lock().await;
+        pipe.write(&set_fast_line(on)).await?;
+        self.picked("fast", if on { "on" } else { "off" });
+        Ok(())
+    }
+
+    fn picked(&self, category: &str, value: &str) {
+        let mut picks = self.picks.lock().unwrap();
+        picks.retain(|(key, _)| key != category);
+        picks.push((category.into(), value.into()));
     }
 
     /// SIGINT: measured on 2.1.272, the CLI answers with an
@@ -637,13 +655,15 @@ pub(crate) async fn start(
                 session,
                 resume,
             );
-            spawn(&bin, args, &project, &engine_root)
+            let child = spawn(&bin, args, &project, &engine_root)?;
+            let picks = chosen.into_iter().filter(|(key, _)| key == "model" || key == "fast").collect();
+            Ok::<_, String>((child, picks))
         }
     };
     let session_id = resume
         .clone()
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let mut child = launch(&session_id, resume.is_some())?;
+    let (mut child, picks) = launch(&session_id, resume.is_some())?;
     let pgid = child.id().unwrap_or_default() as i32;
     let stdin = child.stdin.take().ok_or("Claude has no input pipe")?;
     let stdout = child.stdout.take().ok_or("Claude has no output pipe")?;
@@ -658,6 +678,7 @@ pub(crate) async fn start(
         }),
         turn: Mutex::new(None),
         stopped: AtomicBool::new(false),
+        picks: Mutex::new(picks),
     });
     app.state::<Drivers>()
         .sessions
@@ -687,7 +708,7 @@ async fn read_stream(
     session: &Session,
     session_id: &str,
     resumed: bool,
-    fresh: impl Fn() -> Result<Child, String>,
+    fresh: impl Fn() -> Result<(Child, Picks), String>,
 ) {
     // One session error per session: the column forgets the session on it.
     let mut reported = false;
@@ -801,12 +822,12 @@ async fn read_stream(
 async fn start_over(
     child: &mut Child,
     session: &Session,
-    fresh: &impl Fn() -> Result<Child, String>,
+    fresh: &impl Fn() -> Result<(Child, Picks), String>,
 ) -> Result<tokio::process::ChildStdout, String> {
     let mut pipe = session.pipe.lock().await;
     session.signal(crate::process::TERM);
     let _ = child.wait().await;
-    let mut next = fresh()?;
+    let (mut next, picks) = fresh()?;
     let stdin = next.stdin.take().ok_or("Claude has no input pipe")?;
     let stdout = next.stdout.take().ok_or("Claude has no output pipe")?;
     drain_stderr(next.stderr.take());
@@ -815,6 +836,7 @@ async fn start_over(
         .store(next.id().unwrap_or_default() as i32, Ordering::SeqCst);
     *child = next;
     pipe.stdin = stdin;
+    *session.picks.lock().unwrap() = picks;
     if let Some(line) = pipe.unanswered.take() {
         pipe.write(&line).await?;
     }
@@ -864,7 +886,19 @@ fn drain_stderr(stderr: Option<tokio::process::ChildStderr>) {
 /// passed at spawn. A model or fast pick also switches the running child;
 /// thinking waits for the next session.
 pub(crate) fn config_rows(prefs: &PrefStore) -> Vec<ConfigRow> {
-    let chosen = prefs.chosen(AgentKind::Claude.id());
+    rows_for(prefs.chosen(AgentKind::Claude.id()))
+}
+
+/// The picker's rows for one running chat: what its child runs with, which a pick
+/// made since in another chat has not changed.
+pub(crate) fn session_rows(prefs: &PrefStore, session: &Session) -> Vec<ConfigRow> {
+    let mut chosen = prefs.chosen(AgentKind::Claude.id());
+    chosen.retain(|(key, _)| key == "thought_level");
+    chosen.extend(session.picks.lock().unwrap().iter().cloned());
+    rows_for(chosen)
+}
+
+fn rows_for(chosen: Vec<(String, String)>) -> Vec<ConfigRow> {
     let pick = |category: &str, fallback: &str| {
         chosen
             .iter()
@@ -1117,11 +1151,12 @@ mod tests {
         let launch = {
             let (bin, dir) = (bin.clone(), dir.to_path_buf());
             move |resume: bool| {
-                let args = spawn_args("http://x", "t", "box", None, None, false, "sid", resume);
-                spawn(&bin, args, &dir, &dir)
+                let model = if resume { "opus" } else { "sonnet" };
+                let args = spawn_args("http://x", "t", "box", Some(model), None, false, "sid", resume);
+                spawn(&bin, args, &dir, &dir).map(|child| (child, vec![("model".into(), model.into())]))
             }
         };
-        let mut child = launch(resumed).unwrap();
+        let (mut child, picks) = launch(resumed).unwrap();
         let stdout = child.stdout.take().unwrap();
         let session = Arc::new(Session {
             project: dir.to_path_buf(),
@@ -1132,6 +1167,7 @@ mod tests {
             }),
             turn: Mutex::new(None),
             stopped: AtomicBool::new(false),
+            picks: Mutex::new(picks),
         });
         let seen = Arc::new(Mutex::new(Vec::new()));
         let channel = {
@@ -1145,6 +1181,35 @@ mod tests {
             })
         };
         (session, seen, task)
+    }
+
+    /// A Claude chat's tab named the model last picked in any Claude chat, while
+    /// its own child ran on the one it started with. Each running chat now reads
+    /// its own model and speed; thinking, which lands at the next spawn, reads the store.
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn a_running_chat_names_its_own_model_not_the_last_one_picked() {
+        let dir = std::env::temp_dir().join(format!("nurb-claude-picks-{}", std::process::id()));
+        let (session, _, task) = fake_session(&dir, "#!/bin/sh\ncat > /dev/null\n", false).await;
+        session.picks.lock().unwrap().clear();
+        let prefs = crate::prefs::PrefStore::load(&dir);
+        prefs.remember(crate::agents::AgentKind::Claude.id(), "model", "fable");
+        prefs.remember(crate::agents::AgentKind::Claude.id(), "thought_level", "high");
+        let value = |rows: &[crate::prefs::ConfigRow], category: &str| rows.iter().find(|r| r.category == category).unwrap().value.clone();
+        prefs.remember(crate::agents::AgentKind::Claude.id(), "fast", "on");
+        let defaults = super::session_rows(&prefs, &session);
+        assert_eq!(value(&defaults, "model"), "default");
+        assert_eq!(value(&defaults, "fast"), "off");
+        session.set_model("opus").await.unwrap();
+        let running = super::session_rows(&prefs, &session);
+        assert_eq!(value(&running, "model"), "opus");
+        assert_eq!(value(&running, "thought_level"), "high");
+        assert_eq!(value(&super::config_rows(&prefs), "model"), "fable");
+        session.set_model("sonnet").await.unwrap();
+        assert_eq!(value(&super::session_rows(&prefs, &session), "model"), "sonnet");
+        session.signal(crate::process::TERM);
+        task.await.unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn notes(seen: &Mutex<Vec<Value>>) -> Vec<String> {
@@ -1178,6 +1243,7 @@ mod tests {
         let received = std::fs::read_to_string(dir.join("received")).unwrap();
         assert_eq!(serde_json::from_str::<Value>(&received).unwrap()["message"]["content"], "taller");
         assert_eq!(notes(&seen), vec![super::RESTORE_FAILED.to_string()]);
+        assert_eq!(*session.picks.lock().unwrap(), vec![("model".to_string(), "sonnet".to_string())]);
         assert!(!seen.lock().unwrap().iter().any(|event| event["type"] == "session_error"), "{seen:?}");
         session.signal(crate::process::TERM);
         task.await.unwrap();
