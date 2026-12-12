@@ -6,6 +6,7 @@ import android.os.Looper
 import app.nurb.android.link.CompanionClient
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -18,6 +19,7 @@ class NurbModel(private val context: Context) {
     private val blobWorkers = Executors.newFixedThreadPool(4)
     private val blobRequests = ConcurrentHashMap<String, CompletableFuture<ByteArray>>()
     private val store = LocalStore(context)
+    private val outboxFilesDir = File(context.filesDir, "outbox-files")
     private val preferences = context.getSharedPreferences("companion-ui", Context.MODE_PRIVATE)
     var changed: (() -> Unit)? = null
     var notice: ((String) -> Unit)? = null
@@ -51,6 +53,12 @@ class NurbModel(private val context: Context) {
     private val photoJobs = mutableListOf<PhotoJob>()
     private var uploadingPhoto = false
     val waitingPhotos get() = photoJobs.size
+    data class AttachedFile(val id: String, val name: String)
+    val files = mutableListOf<AttachedFile>()
+    private data class FileJob(val chat: String, val name: String, val bytes: ByteArray, val generation: Int)
+    private val fileJobs = mutableListOf<FileJob>()
+    private var uploadingFile = false
+    val waitingFiles get() = fileJobs.size
     private var newChat = false
     private var readingLibrary = false
     private var libraryAgain = false
@@ -84,7 +92,7 @@ class NurbModel(private val context: Context) {
             defaultAgent = hello.optJSONObject("agent")
             ops = hello.optJSONArray("ops")?.strings()?.toSet() ?: emptySet()
             status = "Connected to ${hello.optString("name", "your computer")}"
-            refreshLibrary(); chat?.let(::openRemoteChat); tryUploadPhoto(); emit()
+            refreshLibrary(); chat?.let(::openRemoteChat); tryUploadPhoto(); tryUploadFile(); emit()
         }
         override fun onEvent(event: JSONObject) {
             if (demo || !alive) return
@@ -127,7 +135,7 @@ class NurbModel(private val context: Context) {
             generation++; parts = emptyList(); outbox.messages.clear(); showLibrary()
             ops = emptySet(); ready = false; status = "Connect your computer"
             preferences.edit().remove("consent").apply()
-            io.execute { store.clear() }; emit()
+            io.execute { store.clear(); outboxFilesDir.deleteRecursively() }; emit()
         } }
     }
     fun startDemo() {
@@ -168,7 +176,7 @@ class NurbModel(private val context: Context) {
     fun showLibrary() {
         if (!demo && ready && chat != null) client.request("chat.close", JSONObject())
         selectedPartId = null; chat = null; chatNow = null; detail = null; history = JSONObject(); historyChat = null
-        newChat = false; draft = ""; photos.clear(); photoJobs.clear(); streamBlocks.clear(); emit()
+        newChat = false; draft = ""; photos.clear(); photoJobs.clear(); clearFiles(); streamBlocks.clear(); emit()
     }
     fun openPart(part: Part) { selectedPartId = part.id; openConversation(part.projectId); refreshDetail() }
     private fun refreshDetail() {
@@ -197,7 +205,7 @@ class NurbModel(private val context: Context) {
         openConversation(message.chat, message.newPart && message.state != "accepted")
     }
     private fun openConversation(id: String, isNew: Boolean = false) {
-        if (chat != id) { draft = ""; photos.clear(); photoJobs.clear() }
+        if (chat != id) { draft = ""; photos.clear(); photoJobs.clear(); clearFiles() }
         chat = id; newChat = isNew; historyChat = id; chatNow = null; detail = null; streamBlocks.clear(); needsWholeHistory = true
         history = if (demo) runCatching { JSONObject(context.assets.open("demo/blobs/chat.$id").bufferedReader().use { it.readText() }) }.getOrDefault(JSONObject())
             else store.read("chat:$id") ?: JSONObject()
@@ -231,7 +239,7 @@ class NurbModel(private val context: Context) {
                     historyChat = id; needsWholeHistory = false
                     streamBlocks.keys.removeAll(rows.map { it.optString("id") }.toSet())
                     chatNow?.put("said", JSONArray(streamBlocks.values.toList()))
-                    outbox.reconcile(id, history); persistOutbox()
+                    outbox.reconcile(id, history); persistOutbox(); pruneOutboxFiles()
                     val snapshot = JSONObject(history.toString()); io.execute { store.write("chat:$id", snapshot) }
                 } else fail(failure)
                 emit()
@@ -254,21 +262,78 @@ class NurbModel(private val context: Context) {
         val id = chat ?: return
         val who = agent ?: return
         val words = draft.trim()
-        if (words.isEmpty() || !supports("chat.send") || !hasConsent(who) || photoJobs.isNotEmpty()) return
-        val message = PendingMessage(PendingMessage.id(), id, words, who.getString("id"), newChat, selectedPartId, photos.toList())
-        outbox.messages.add(message); draft = ""; photos.clear(); saveThenDeliver(message)
+        if ((words.isEmpty() && photos.isEmpty() && files.isEmpty()) || !supports("chat.send") || !hasConsent(who) || photoJobs.isNotEmpty() || fileJobs.isNotEmpty()) return
+        val message = PendingMessage(PendingMessage.id(), id, words, who.getString("id"), newChat, selectedPartId, photos.toList(),
+            files.map { it.id }, files.map { it.name })
+        outbox.messages.add(message); draft = ""; photos.clear(); files.clear(); saveThenDeliver(message)
     }
     fun retry(message: PendingMessage) {
         if (!ready || message.id in busyMessages) return
         if (message.state == "accepted") { requestHistory(); return }
         if (agent?.optString("id") != message.agent) { notice?.invoke("The computer is using a different AI. Copy your message and send it again after agreeing to that AI."); return }
+        fun resend(base: PendingMessage) {
+            if (base.files.isEmpty()) { saveThenDeliver(base); return }
+            val current = generation
+            busyMessages.add(base.id); emit()
+            reuploadFiles(base).whenComplete { freshIds, failure -> main.post {
+                busyMessages.remove(base.id)
+                if (!alive || current != generation) return@post
+                if (failure != null) { fail(failure); emit(); return@post }
+                val idx = outbox.messages.indexOfFirst { it.id == base.id }
+                if (idx < 0) return@post
+                val updated = base.copy(files = freshIds)
+                outbox.messages[idx] = updated
+                saveThenDeliver(updated)
+            } }
+        }
         if (message.state == "returned") client.request("chat.unsend", json("chat" to message.chat, "msg" to message.id)).whenComplete { _, failure -> main.post {
             if (!alive) return@post
             if (failure != null) { fail(failure); return@post }
             outbox.messages.remove(message)
             val replacement = message.copy(id = PendingMessage.id(), state = "waiting")
-            outbox.messages.add(replacement); saveThenDeliver(replacement)
-        } } else saveThenDeliver(message)
+            outbox.messages.add(replacement); resend(replacement)
+        } } else resend(message)
+    }
+    fun deletePending(message: PendingMessage) {
+        if (message.id in busyMessages || message.state == "accepted") return
+        val drop = {
+            outbox.messages.remove(message)
+            persistOutbox()
+            pruneOutboxFiles()
+            emit()
+        }
+        if (message.state == "returned" && ready) {
+            busyMessages.add(message.id); emit()
+            client.request("chat.unsend", json("chat" to message.chat, "msg" to message.id)).whenComplete { _, _ -> main.post {
+                busyMessages.remove(message.id)
+                if (!alive) return@post
+                drop()
+            } }
+        } else drop()
+    }
+    private fun reuploadFiles(message: PendingMessage): CompletableFuture<List<String>> {
+        val pairs = message.files.mapIndexed { i, id -> id to message.fileNames.getOrElse(i) { "file" } }
+        var chain: CompletableFuture<MutableList<String>> = CompletableFuture.completedFuture(mutableListOf())
+        for ((oldId, name) in pairs) {
+            chain = chain.thenCompose { uploaded ->
+                CompletableFuture.supplyAsync({
+                    val cached = File(outboxFilesDir, oldId)
+                    if (cached.exists()) cached.readBytes() else null
+                }, io).thenCompose { bytes ->
+                    if (bytes == null) {
+                        uploaded.add(oldId)
+                        CompletableFuture.completedFuture(uploaded)
+                    } else {
+                        client.uploadFile(name, bytes).thenApply { newId ->
+                            saveOutboxFile(newId, bytes)
+                            uploaded.add(newId)
+                            uploaded
+                        }
+                    }
+                }
+            }
+        }
+        return chain.thenApply { it.toList() }
     }
     fun isSending(message: PendingMessage) = message.id in busyMessages
     private fun saveThenDeliver(message: PendingMessage) {
@@ -335,6 +400,36 @@ class NurbModel(private val context: Context) {
         photoJobs.add(PhotoJob(target, jpeg, generation)); emit(); tryUploadPhoto()
     }
     fun clearPhotos() { photos.clear(); photoJobs.clear(); emit() }
+    fun attachFile(name: String, bytes: ByteArray) {
+        val target = chat ?: return
+        if (files.size + fileJobs.size >= 5) { notice?.invoke("Send up to five files with one message."); return }
+        fileJobs.add(FileJob(target, name, bytes, generation)); emit(); tryUploadFile()
+    }
+    fun removeFile(id: String) {
+        files.removeAll { it.id == id }
+        pruneOutboxFiles()
+        emit()
+    }
+    fun cancelWaitingFiles() { fileJobs.clear(); emit() }
+    fun clearFiles() {
+        files.clear(); fileJobs.clear()
+        pruneOutboxFiles()
+        emit()
+    }
+    private fun saveOutboxFile(id: String, bytes: ByteArray) {
+        io.execute {
+            runCatching {
+                outboxFilesDir.mkdirs()
+                File(outboxFilesDir, id).writeBytes(bytes)
+            }
+        }
+    }
+    private fun pruneOutboxFiles() {
+        val kept = outbox.messages.flatMapTo(mutableSetOf()) { it.files } + files.map { it.id }
+        io.execute {
+            outboxFilesDir.listFiles()?.forEach { file -> if (file.name !in kept) file.delete() }
+        }
+    }
     private fun tryUploadPhoto() {
         if (!ready || uploadingPhoto || demo || photoJobs.isEmpty()) return
         val job = photoJobs.first(); uploadingPhoto = true
@@ -345,6 +440,24 @@ class NurbModel(private val context: Context) {
             photoJobs.remove(job)
             if (wanted) { if (failure != null) fail(failure) else photos.add(id) }
             emit(); tryUploadPhoto()
+        } }
+    }
+    private fun tryUploadFile() {
+        if (!ready || uploadingFile || demo || fileJobs.isEmpty()) return
+        val job = fileJobs.first(); uploadingFile = true
+        client.uploadFile(job.name, job.bytes).whenComplete { id, failure -> main.post {
+            if (!alive) return@post
+            uploadingFile = false
+            val wanted = job.generation == generation && job.chat == chat && job in fileJobs
+            fileJobs.remove(job)
+            if (wanted) {
+                if (failure != null) fail(failure)
+                else {
+                    saveOutboxFile(id, job.bytes)
+                    files.add(AttachedFile(id, job.name))
+                }
+            }
+            emit(); tryUploadFile()
         } }
     }
     private fun persistOutbox(): CompletableFuture<Void> {

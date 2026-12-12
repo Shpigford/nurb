@@ -75,7 +75,8 @@ fun LibraryScreen(ui: Ui) {
                     Text("Waiting to send", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium.copy(color = palette.muted))
                     waiting.forEach { message ->
                         Surface({ model.resumeMessage(message) }, color = palette.tile) {
-                            Text(message.text, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                            val title = message.text.ifBlank { message.fileNames.firstOrNull() ?: "Attachment" }
+                            Text(title, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }

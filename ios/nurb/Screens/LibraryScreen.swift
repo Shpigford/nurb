@@ -17,6 +17,7 @@ struct LibraryScreen: View {
     @State private var showingComputer = false
     @State private var text = ""
     @State private var photos: [Photo] = []
+    @State private var files = FileDraft()
     @State private var asking: Agent?
     @State private var taking = false
     @State private var scan: Scan?
@@ -60,6 +61,7 @@ struct LibraryScreen: View {
         .asks($asking, then: send)
         .fullScreenCover(isPresented: $taking) { CameraScreen(photos: $photos) }
         .fullScreenCover(isPresented: $scanning) { ObjectScanScreen { scan = $0 } }
+        .picksFiles(files)
     }
 
     @ViewBuilder private var composer: some View {
@@ -72,8 +74,8 @@ struct LibraryScreen: View {
                 .frame(maxWidth: .infinity)
         } else if let agent = state.agent, state.reach != .refused {
             Composer(
-                placeholder: "What do you want to make?", text: $text, photos: $photos, scan: $scan, scanning: $scanning, focus: $writing,
-                taking: $taking
+                placeholder: "What do you want to make?", text: $text, photos: $photos, files: files, scan: $scan, scanning: $scanning,
+                focus: $writing, taking: $taking
             ) {
                 if state.mayAsk(agent) { send(to: agent) } else { asking = agent }
             }
@@ -93,6 +95,7 @@ struct LibraryScreen: View {
     private func follow() {
         guard let ref = Alerts.shared.tapped, let place = state.place(of: ref, from: path.last) else { return }
         Alerts.shared.tapped = nil
+        files.picking = false
         (showingComputer, taking, asking) = (false, false, nil)
         if path.last != place { path = [place] }
     }
@@ -102,6 +105,7 @@ struct LibraryScreen: View {
         guard !state.brought.isEmpty, state.reach != .demo else { return }
         photos += state.brought
         state.brought = []
+        files.picking = false
         (showingComputer, taking, scanning) = (false, false, false)
         path = []
         writing = true
@@ -110,7 +114,9 @@ struct LibraryScreen: View {
     /// To the agent the person said yes to, which the computer may have changed since.
     private func send(to agent: Agent) {
         let chat = String.newID()
-        state.send(text.trimmingCharacters(in: .whitespacesAndNewlines), photos: photos, scan: scan, to: agent, chat: chat, part: nil)
+        let taken = files.take()
+        state.send(
+            text.trimmingCharacters(in: .whitespacesAndNewlines), photos: photos, files: taken, scan: scan, to: agent, chat: chat, part: nil)
         (text, photos, scan, writing) = ("", [], nil, false)
         path.append(.new(chat))
     }
@@ -278,7 +284,10 @@ private struct AskedCard: View {
         VStack(alignment: .leading, spacing: 8) {
             Tile { Image(systemName: "cube").font(.system(size: 28, weight: .light)).foregroundStyle(Theme.muted) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(message.text.isEmpty ? "From a photo" : message.text)
+                Text(
+                    message.text.isEmpty
+                        ? (message.files?.first?.name ?? (message.scans?.isEmpty == false ? "From a scan" : "From a photo"))
+                        : message.text)
                     .font(Theme.text(16, .callout).weight(.semibold))
                     .foregroundStyle(Theme.ink)
                     .lineLimit(2)

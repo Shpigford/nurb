@@ -14,12 +14,19 @@ struct Outgoing: Codable, Identifiable, Equatable, Sendable {
         case held(String)
     }
 
+    struct FileRef: Codable, Equatable, Hashable, Sendable {
+        let id: String
+        let name: String
+    }
+
     var id = String.newID()
     let chat: String
     let text: String
     let photos: [String]
     /// A scan of the object the part is for, at most one. Missing from messages kept before scans.
     var scans: [String]? = nil
+    /// Files picked on this phone. Missing from messages kept before file attachments.
+    var files: [FileRef]? = nil
     /// The agent the person agreed to send it to.
     let agent: String
     /// Starts a part of its own.
@@ -46,19 +53,23 @@ final class Outbox {
     private var list: URL { folder.appending(path: "messages.json") }
     private func file(_ photo: String) -> URL { folder.appending(path: photo + ".jpg") }
     private func scanFile(_ scan: String) -> URL { folder.appending(path: scan + ".stl") }
+    private func attachmentFile(_ id: String) -> URL { folder.appending(path: id + ".file") }
 
     func load() {
         guard messages.isEmpty, let data = try? Data(contentsOf: list) else { return }
         messages = (try? JSONDecoder().decode([Outgoing].self, from: data)) ?? []
     }
 
-    func add(_ message: Outgoing, photos: [Photo], scans: [Scan] = []) {
+    func add(_ message: Outgoing, photos: [Photo], scans: [Scan] = [], files: [Attachment] = []) {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for photo in photos {
             try? photo.data.write(to: file(photo.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
         for scan in scans {
             try? scan.data.write(to: scanFile(scan.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+        for attachment in files {
+            try? attachment.data.write(to: attachmentFile(attachment.id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
         messages.append(message)
         save()
@@ -70,6 +81,10 @@ final class Outbox {
 
     func scan(_ id: String) -> Scan? {
         (try? Data(contentsOf: scanFile(id))).map { Scan(id: id, data: $0) }
+    }
+
+    func file(_ ref: Outgoing.FileRef) -> Attachment? {
+        (try? Data(contentsOf: attachmentFile(ref.id))).map { Attachment(id: ref.id, name: ref.name, data: $0) }
     }
 
     func mark(_ id: String, _ state: Outgoing.State) {
@@ -86,6 +101,8 @@ final class Outbox {
         for photo in message.photos where !kept.contains(photo) { try? FileManager.default.removeItem(at: file(photo)) }
         let keptScans = Set(messages.flatMap { $0.scans ?? [] })
         for scan in message.scans ?? [] where !keptScans.contains(scan) { try? FileManager.default.removeItem(at: scanFile(scan)) }
+        let keptFiles = Set(messages.flatMap { $0.files?.map(\.id) ?? [] })
+        for ref in message.files ?? [] where !keptFiles.contains(ref.id) { try? FileManager.default.removeItem(at: attachmentFile(ref.id)) }
         save()
         return message
     }

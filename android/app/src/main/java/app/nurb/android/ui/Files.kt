@@ -8,6 +8,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import app.nurb.android.model.NurbModel
 import app.nurb.android.model.json
@@ -37,6 +38,46 @@ fun jpegFrom(context: Context, uri: Uri): CompletableFuture<ByteArray> = Complet
     }
     if (!transform.isIdentity) { val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, transform, true); if (rotated !== bitmap) bitmap.recycle(); bitmap = rotated }
     ByteArrayOutputStream().use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out); bitmap.recycle(); out.toByteArray() }
+}
+
+private const val MAX_FILE_BYTES = 40 shl 20
+
+/** Reads a picked document (Markdown spec, PDF, SVG, mesh, etc.) with its display name and size cap. */
+fun fileFrom(context: Context, uri: Uri): CompletableFuture<Pair<String, ByteArray>> = CompletableFuture.supplyAsync {
+    val resolver = context.contentResolver
+    var name: String? = null
+    var reportedSize: Long = -1L
+    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            val nameAt = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (nameAt >= 0 && !cursor.isNull(nameAt)) name = cursor.getString(nameAt)
+            val sizeAt = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (sizeAt >= 0 && !cursor.isNull(sizeAt)) reportedSize = cursor.getLong(sizeAt)
+        }
+    }
+    val cleanName = (name ?: uri.lastPathSegment ?: "file")
+        .substringAfterLast('/').substringAfterLast('\\')
+        .filter { !it.isISOControl() }
+        .trim()
+        .trim('.', ' ')
+        .ifEmpty { "file" }
+    require(reportedSize <= MAX_FILE_BYTES) { "$cleanName is too big to send (over 40 MB)." }
+    val initialCapacity = if (reportedSize in 1L..MAX_FILE_BYTES.toLong()) reportedSize.toInt() else 16 * 1024
+    val bytes = resolver.openInputStream(uri)?.use { input ->
+        val out = ByteArrayOutputStream(initialCapacity)
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val read = input.read(buf)
+            if (read <= 0) break
+            total += read
+            require(total <= MAX_FILE_BYTES) { "$cleanName is too big to send (over 40 MB)." }
+            out.write(buf, 0, read)
+        }
+        out.toByteArray()
+    } ?: throw IllegalArgumentException("Could not read $cleanName.")
+    require(bytes.isNotEmpty()) { "$cleanName is empty." }
+    cleanName to bytes
 }
 
 /** A library picture, decoded small enough for a tile. */

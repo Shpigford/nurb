@@ -146,12 +146,14 @@ actor Connection {
 
     private struct BeginArgs: Encodable {
         let kind, id: String
+        let name: String?
         let size: Int
         let sha256: String
 
         func encode(to encoder: Encoder) throws {
             var out = encoder.container(keyedBy: Key.self)
             try out.encode(id, forKey: Key(kind))
+            if let name { try out.encode(name, forKey: Key("name")) }
             try out.encode(size, forKey: Key("size"))
             try out.encode(sha256, forKey: Key("sha256"))
         }
@@ -172,17 +174,22 @@ actor Connection {
 
     /// Sends a photo, from where an earlier try stopped.
     func send(_ photo: Photo) async throws {
-        try await upload("photo", id: photo.id, photo.data, sha256: photo.sha256)
+        try await upload("photo", id: photo.id, name: nil, photo.data, sha256: photo.sha256)
     }
 
     /// Sends a scan of an object the same way, under its own operations.
     func send(_ scan: Scan) async throws {
-        try await upload("scan", id: scan.id, scan.data, sha256: scan.sha256)
+        try await upload("scan", id: scan.id, name: nil, scan.data, sha256: scan.sha256)
     }
 
-    /// `kind` is `photo` or `scan`: it names the operations and the id's field.
-    private func upload(_ kind: String, id: String, _ data: Data, sha256: String) async throws {
-        let begun: PutAnswer = try await ask("\(kind).begin", BeginArgs(kind: kind, id: id, size: data.count, sha256: sha256))
+    /// Sends an attached file the same way, under its own operations.
+    func send(_ file: Attachment) async throws {
+        try await upload("file", id: file.id, name: file.name, file.data, sha256: file.sha256)
+    }
+
+    /// `kind` is `photo`, `scan` or `file`: it names the operations and the id's field.
+    private func upload(_ kind: String, id: String, name: String?, _ data: Data, sha256: String) async throws {
+        let begun: PutAnswer = try await ask("\(kind).begin", BeginArgs(kind: kind, id: id, name: name, size: data.count, sha256: sha256))
         var offset = begun.offset
         while offset < data.count {
             let piece = data.subdata(in: offset..<min(offset + Channel.pieceSize, data.count))

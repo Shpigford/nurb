@@ -12,10 +12,11 @@ use super::book::{hex, Alerts};
 use super::channel::{Say, CHUNK};
 
 pub const PROTO: u32 = 1;
-pub const OPS: [&str; 26] = [
+pub const OPS: [&str; 28] = [
     "pair", "hello", "library.list", "part.get", "blob.get", "unpair", "chat.open", "chat.close", "chat.history",
     "chat.send", "chat.stop", "chat.answer", "chat.unsend", "chat.retry", "chat.size", "photo.begin", "photo.put",
-    "alerts.set", "part.open", "part.file", "part.link", "part.unlink", "scan.begin", "scan.put", "http", "ws.open",
+    "alerts.set", "part.open", "part.file", "part.link", "part.unlink", "scan.begin", "scan.put", "file.begin",
+    "file.put", "http", "ws.open",
 ];
 
 #[derive(Debug, Deserialize, PartialEq)]
@@ -79,6 +80,11 @@ pub enum Op {
     ScanBegin { scan: Id, size: usize, sha256: String },
     #[serde(rename = "scan.put")]
     ScanPut { scan: Id, offset: usize },
+    /// Any file attached from the phone (spec, PDF, SVG, mesh, etc.), sent like a photo.
+    #[serde(rename = "file.begin")]
+    FileBegin { file: Id, name: String, size: usize, sha256: String },
+    #[serde(rename = "file.put")]
+    FilePut { file: Id, offset: usize },
     #[serde(rename = "alerts.set")]
     Alerts {
         /// None when the person turned them off.
@@ -311,6 +317,9 @@ pub struct Sent {
     /// 3D scans sent ahead with `scan.begin`.
     #[serde(default)]
     pub scans: Vec<Id>,
+    /// Files sent ahead with `file.begin`.
+    #[serde(default)]
+    pub files: Vec<Id>,
     /// The agent the person agreed to send it to.
     pub agent: String,
     /// Starts a part of its own.
@@ -561,6 +570,61 @@ pub fn blob_path(blob: &str) -> Option<String> {
     }
 }
 
+/// Truncates `text` to at most `max_bytes` UTF-8 bytes on a character boundary.
+fn take_utf8_bytes(text: &str, max_bytes: usize) -> &str {
+    if text.len() <= max_bytes {
+        return text;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// Validates and cleans a filename supplied by a phone so it can never escape a temp folder
+/// or fail on Windows, macOS or Linux. Paths and empty names are refused.
+pub fn safe_file_name(raw: &str) -> Result<String, Trouble> {
+    const MAX_BYTES: usize = 180;
+    if raw.contains('/') || raw.contains('\\') || raw.contains('\0') {
+        return Err(trouble("bad_request", "That file name can't be used."));
+    }
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| !c.is_control())
+        .map(|c| if matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|') { '_' } else { c })
+        .collect();
+    let trimmed = cleaned.trim().trim_start_matches('.').trim_end_matches(['.', ' ']);
+    if trimmed.is_empty() {
+        return Err(trouble("bad_request", "That file needs a name."));
+    }
+    let bounded = if trimmed.len() <= MAX_BYTES {
+        trimmed.to_string()
+    } else if let Some((stem, ext)) = trimmed.rsplit_once('.') {
+        if !stem.is_empty() && !ext.is_empty() && ext.len() <= 24 {
+            let keep = MAX_BYTES.saturating_sub(ext.len() + 1);
+            let short = take_utf8_bytes(stem, keep).trim_end_matches(['.', ' ']);
+            let short = if short.is_empty() { "file" } else { short };
+            format!("{short}.{ext}")
+        } else {
+            take_utf8_bytes(trimmed, MAX_BYTES).trim_end_matches(['.', ' ']).to_string()
+        }
+    } else {
+        take_utf8_bytes(trimmed, MAX_BYTES).trim_end_matches(['.', ' ']).to_string()
+    };
+    if bounded.is_empty() {
+        return Err(trouble("bad_request", "That file needs a name."));
+    }
+    let stem = bounded.split('.').next().unwrap_or(&bounded).trim_end();
+    let reserved = matches!(
+        stem.to_ascii_uppercase().as_str(),
+        "CON" | "PRN" | "AUX" | "NUL"
+            | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9"
+            | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9"
+    );
+    Ok(if reserved { format!("_{bounded}") } else { bounded })
+}
+
 /// The piece at `offset`. A short one is the last, and one past the end is empty.
 pub fn chunk(id: u32, bytes: &[u8], offset: usize) -> Say {
     let from = offset.min(bytes.len());
@@ -749,5 +813,23 @@ mod tests {
             Say::Json(_) => unreachable!(),
         };
         assert_eq!((size(0), size(CHUNK), size(usize::MAX)), (CHUNK, 0, 0));
+    }
+
+    #[test]
+    fn a_file_name_from_a_phone_stays_a_safe_filename() {
+        assert_eq!(safe_file_name("spec.md").unwrap(), "spec.md");
+        assert_eq!(safe_file_name("Bracket Spec (v2).md").unwrap(), "Bracket Spec (v2).md");
+        assert_eq!(safe_file_name("a:b*c?.md").unwrap(), "a_b_c_.md");
+        assert_eq!(safe_file_name("CON.md").unwrap(), "_CON.md");
+        assert_eq!(safe_file_name("CON .md").unwrap(), "_CON .md");
+        let long = format!("{}.md", "a".repeat(200));
+        let cleaned = safe_file_name(&long).unwrap();
+        assert!(cleaned.ends_with(".md") && cleaned.len() <= 180);
+        let cjk = format!("{}.md", "あ".repeat(90));
+        let cleaned_cjk = safe_file_name(&cjk).unwrap();
+        assert!(cleaned_cjk.ends_with(".md") && cleaned_cjk.len() <= 180);
+        for bad in ["", "   ", ".", "..", "...", "../secret.md", r"a\b.md", "bad\0name.md"] {
+            assert_eq!(safe_file_name(bad).unwrap_err().code, "bad_request", "{bad:?}");
+        }
     }
 }

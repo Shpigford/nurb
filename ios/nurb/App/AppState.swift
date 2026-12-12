@@ -551,18 +551,23 @@ final class AppState {
     }
 
     /// Takes a message. It goes out now, or when the computer is in reach.
-    func send(_ text: String, photos: [Photo], scan: Scan? = nil, to agent: Agent, chat: String, part: Part?) {
+    func send(_ text: String, photos: [Photo], files: [Attachment] = [], scan: Scan? = nil, to agent: Agent, chat: String, part: Part?) {
         let new = library?.parts.contains { $0.project.id == chat } != true
         let part = part.flatMap { $0.project.folder ? $0.slug : nil }
         let scans = scan.map { [$0] } ?? []
+        let refs = files.isEmpty ? nil : files.map { Outgoing.FileRef(id: $0.id, name: $0.name) }
         outbox.add(
-            Outgoing(chat: chat, text: text, photos: photos.map(\.id), scans: scans.isEmpty ? nil : scans.map(\.id), agent: agent.id, new: new, part: part),
-            photos: photos, scans: scans)
+            Outgoing(
+                chat: chat, text: text, photos: photos.map(\.id), scans: scans.isEmpty ? nil : scans.map(\.id), files: refs,
+                agent: agent.id, new: new, part: part),
+            photos: photos, scans: scans, files: files)
         deliver()
     }
 
     /// The computer takes a scan of an object, and this phone can make one.
     var scans: Bool { ops.contains("scan.begin") && ObjectScanScreen.possible }
+    /// The computer takes files picked on this phone.
+    var attaches: Bool { ops.contains("file.begin") }
 
     /// Sends what is waiting, in the order it was written.
     private func deliver() {
@@ -581,6 +586,10 @@ final class AppState {
                         guard let scan = outbox.scan(id) else { continue }
                         try await connection.send(scan)
                     }
+                    for ref in next.files ?? [] {
+                        guard let file = outbox.file(ref) else { continue }
+                        try await connection.send(file)
+                    }
                     outbox.mark(next.id, .handing)
                     _ = try await connection.ask("chat.send", SendArgs(next), as: Connection.Nothing.self)
                     outbox.mark(next.id, .sent)
@@ -590,7 +599,7 @@ final class AppState {
                     switch refusal.code {
                     // Nothing says when the engine is up, so this asks again.
                     case "starting": try? await Task.sleep(for: .seconds(3))
-                    case _ where (refusal.code.hasPrefix("photo_") || refusal.code.hasPrefix("scan_")) && tries < 3: break
+                    case _ where (refusal.code.hasPrefix("photo_") || refusal.code.hasPrefix("scan_") || (refusal.code.hasPrefix("file_") && refusal.code != "file_size")) && tries < 3: break
                     default:
                         tries = 0
                         outbox.mark(next.id, .held(refusal.message))
@@ -610,12 +619,14 @@ final class AppState {
         let photos: [String]
         /// Left out when there is none, so a computer from before scans reads it as it always did.
         let scans: [String]?
+        /// Left out when there is none, so a computer from before file attachments reads it as it always did.
+        let files: [String]?
         let new: Bool
         let part: String?
 
         init(_ message: Outgoing) {
             (chat, msg, text, agent) = (message.chat, message.id, message.text, message.agent)
-            (photos, scans, new, part) = (message.photos, message.scans, message.new, message.part)
+            (photos, scans, files, new, part) = (message.photos, message.scans, message.files?.map(\.id), message.new, message.part)
         }
     }
 
@@ -657,12 +668,14 @@ final class AppState {
     func sendAgain(_ message: Outgoing, to agent: Agent) {
         let photos = message.photos.compactMap(outbox.photo).map { Photo(saved: $0.data, id: .newID()) }
         let scans = (message.scans ?? []).compactMap(outbox.scan).map { Scan(data: $0.data) }
+        let files = (message.files ?? []).compactMap(outbox.file).map { Attachment(name: $0.name, data: $0.data) }
+        let refs = files.isEmpty ? nil : files.map { Outgoing.FileRef(id: $0.id, name: $0.name) }
         outbox.remove(message.id)
         outbox.add(
             Outgoing(
                 chat: message.chat, text: message.text, photos: photos.map(\.id), scans: scans.isEmpty ? nil : scans.map(\.id),
-                agent: agent.id, new: message.new, part: message.part),
-            photos: photos, scans: scans)
+                files: refs, agent: agent.id, new: message.new, part: message.part),
+            photos: photos, scans: scans, files: files)
         deliver()
     }
 

@@ -88,12 +88,37 @@ fn trouble(said: &str, who: &Who, label: &str) -> String {
     said.to_string()
 }
 
+fn is_image(path: &str) -> bool {
+    matches!(
+        std::path::Path::new(path)
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "heif" | "tif" | "tiff" | "bmp" | "avif")
+    )
+}
+
+fn is_scan(path: &str) -> bool {
+    std::path::Path::new(path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case("scan.stl"))
+}
+
 fn message(message: &Message, phone: &str) -> Value {
+    let photos = message.files.iter().filter(|file| is_image(file)).count();
+    let files: Vec<String> = message
+        .files
+        .iter()
+        .filter(|file| !is_image(file) && !is_scan(file))
+        .filter_map(|file| std::path::Path::new(file).file_name().map(|n| n.to_string_lossy().into_owned()))
+        .collect();
     json!({
         "id": message.id,
         "text": message.text,
-        // A scan rides as a file too, and it is not a photo.
-        "photos": message.files.iter().filter(|file| !file.to_lowercase().ends_with(".stl")).count(),
+        "photos": photos,
+        "files": files,
         "mine": message.from.as_deref() == Some(phone),
     })
 }
@@ -364,5 +389,28 @@ mod tests {
         let row = |seq: u32| json!({ "id": seq.to_string(), "sequence_number": seq, "role": "user", "content": "", "files": ["a.jpg"], "thumbnails": [big] });
         let said = history(&json!({ "messages": [row(1), row(2)] }), 0, &[]);
         assert!(said["rows"][0]["files"][0]["picture"].is_null() && said["rows"][1]["files"][0]["picture"].is_string());
+    }
+
+    #[test]
+    fn a_live_message_separates_photos_from_attached_files() {
+        let msg = Message {
+            id: "1".into(),
+            text: "build this".into(),
+            files: vec![
+                "/tmp/a/photo.jpg".into(),
+                "/tmp/b/spec.md".into(),
+                "/tmp/c/scan.stl".into(),
+                "/tmp/d/bracket.stl".into(),
+            ],
+            agent: "claude".into(),
+            new_part: false,
+            whole_project: false,
+            on_stage: None,
+            from: Some("p1".into()),
+        };
+        let shown = message(&msg, "p1");
+        assert_eq!(shown["photos"], 1);
+        assert_eq!(shown["files"], json!(["spec.md", "bracket.stl"]));
+        assert_eq!(shown["mine"], true);
     }
 }

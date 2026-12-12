@@ -480,6 +480,26 @@ impl TestPhone {
             }
         }
     }
+
+    /// Sends a file the way the app does, with its filename.
+    async fn upload_file(&mut self, computer: &mut Computer, id: &str, name: &str, bytes: &[u8], sha256: &str) -> Value {
+        let begun = self
+            .get(computer, "file.begin", json!({ "file": id, "name": name, "size": bytes.len(), "sha256": sha256 }))
+            .await;
+        let Some(start) = begun["ok"]["offset"].as_u64() else { return begun };
+        let mut at = start as usize;
+        loop {
+            assert!(self.send(computer, "file.put", json!({ "file": id, "offset": at }), 0).is_empty());
+            let piece = bytes[at..(at + CHUNK).min(bytes.len())].to_vec();
+            let frame = self.channel.as_mut().unwrap().seal(&Say::Chunk { id: 1, bytes: piece }).unwrap().remove(0);
+            let out = computer.line.frame(self.conn, &frame, 0);
+            let said = self.hear(&out[0]);
+            at = said["ok"]["offset"].as_u64().unwrap_or(bytes.len() as u64) as usize;
+            if at == bytes.len() {
+                return said;
+            }
+        }
+    }
 }
 
 async fn until(what: &str, found: impl Fn() -> bool) {
@@ -560,6 +580,49 @@ async fn a_scan_rides_with_a_message_and_reaches_the_agent_as_a_mesh_file() {
     let asked = agent.asked.lock().unwrap().clone();
     assert!(std::path::Path::new(&asked[0].1[0]).ends_with("scan.stl"), "{:?}", asked[0].1);
     assert_eq!(std::fs::read(&asked[0].1[0]).unwrap(), scan);
+}
+
+#[tokio::test]
+async fn a_file_rides_with_a_message_and_reaches_the_agent_with_its_name() {
+    let mut computer = Computer::new();
+    let mut phone = paired(&mut computer, 1);
+    let agent = computer.desk.agent.clone();
+    let spec = b"# Bracket Spec\n\n- Width: 42 mm\n- Wall: 3 mm\n".to_vec();
+
+    // Missing upload is refused cleanly.
+    let mut message = sent("");
+    message["files"] = json!([PHOTO_ID]);
+    assert_eq!(phone.get(&mut computer, "chat.send", message.clone()).await["err"]["code"], "file_gone");
+
+    // Path traversal, empty files, oversized files, and bad hashes are refused.
+    let bad_path = json!({ "file": PHOTO_ID, "name": "../etc/passwd", "size": spec.len(), "sha256": hex(&Sha256::digest(&spec)) });
+    assert_eq!(phone.get(&mut computer, "file.begin", bad_path).await["err"]["code"], "bad_request");
+    let empty = json!({ "file": PHOTO_ID, "name": "empty.md", "size": 0, "sha256": hex(&Sha256::digest(b"")) });
+    assert_eq!(phone.get(&mut computer, "file.begin", empty).await["err"]["code"], "file_size");
+    let big = json!({ "file": PHOTO_ID, "name": "huge.stl", "size": 41 << 20, "sha256": "0".repeat(64) });
+    assert_eq!(phone.get(&mut computer, "file.begin", big).await["err"]["code"], "file_size");
+    assert_eq!(
+        phone.upload_file(&mut computer, PHOTO_ID, "spec.md", &spec, &"0".repeat(64)).await["err"]["code"],
+        "file_bad"
+    );
+
+    // A valid file uploads and cannot be referenced as a photo.
+    let good = phone.upload_file(&mut computer, PHOTO_ID, "bracket-spec.md", &spec, &hex(&Sha256::digest(&spec))).await;
+    assert_eq!(good["ok"]["offset"], spec.len());
+    let mut as_photo = sent("build this");
+    as_photo["photos"] = json!([PHOTO_ID]);
+    as_photo["msg"] = json!("33333333333333333333333333333333");
+    assert_eq!(phone.get(&mut computer, "chat.send", as_photo).await["err"]["code"], "photo_gone");
+
+    // A file-only message (empty text) sends and hands the file to the agent with its real name.
+    assert_eq!(phone.get(&mut computer, "chat.send", message).await["ok"], json!({}));
+    until("the agent was asked", || !agent.asked.lock().unwrap().is_empty()).await;
+    let asked = agent.asked.lock().unwrap().clone();
+    assert_eq!(std::path::Path::new(&asked[0].1[0]).file_name().unwrap(), "bracket-spec.md");
+    assert_eq!(std::fs::read(&asked[0].1[0]).unwrap(), spec);
+    // And Claude's attachment reader accepts the temp file as a text block.
+    let content = crate::claude::user_content(String::new(), &asked[0].1, &Default::default()).unwrap();
+    assert!(content.to_string().contains("Bracket Spec"));
 }
 
 #[tokio::test]

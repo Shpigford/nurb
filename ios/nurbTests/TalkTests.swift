@@ -73,7 +73,40 @@ import simd
         try Data(old.utf8).write(to: folder.appending(path: "messages.json"))
         let kept = Outbox(folder: folder)
         kept.load()
-        #expect(kept.messages.first?.text == "hi" && kept.messages.first?.scans == nil)
+        #expect(kept.messages.first?.text == "hi" && kept.messages.first?.scans == nil && kept.messages.first?.files == nil)
+    }
+
+    @Test func aPickedFileWaitsWithItsMessageAndReadsCleanly() throws {
+        let folder = folder()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let specURL = folder.appending(path: "bracket-spec.md")
+        let body = Data("# Bracket Spec\n- Width: 42 mm\n".utf8)
+        try body.write(to: specURL)
+
+        let picked = try Attachment.read(from: specURL)
+        #expect(picked.name == "bracket-spec.md" && picked.data == body && picked.sha256.count == 64)
+
+        let emptyURL = folder.appending(path: "empty.md")
+        try Data().write(to: emptyURL)
+        #expect(throws: Attachment.Problem.empty("empty.md")) { _ = try Attachment.read(from: emptyURL) }
+        #expect(throws: Attachment.Problem.unreadable(folder.lastPathComponent)) { _ = try Attachment.read(from: folder) }
+        #expect(Attachment.clean("../secret/spec.md") == "spec.md")
+        #expect(Attachment.clean("spec\\v2.md") == "spec_v2.md")
+        #expect(Attachment.clean("..") == "file")
+        #expect(Attachment.clean("...") == "file")
+
+        let outboxFolder = self.folder()
+        let outbox = Outbox(folder: outboxFolder)
+        let ref = Outgoing.FileRef(id: picked.id, name: picked.name)
+        let message = Outgoing(chat: .newID(), text: "", photos: [], files: [ref], agent: "claude", new: true, part: nil)
+        outbox.add(message, photos: [], files: [picked])
+
+        let again = Outbox(folder: outboxFolder)
+        again.load()
+        #expect(again.messages.first?.files == [ref])
+        #expect(again.file(ref) == picked)
+        again.landed([message.id])
+        #expect(again.file(ref) == nil)
     }
 
     private func now(said: String = "[]", text: String = "") throws -> ChatNow {
