@@ -39,9 +39,11 @@ Your Mac has to be awake with nurb open. While it isn't, you can still look at y
 
 # What's new, from the second version on. Apple takes none for the first.
 whats_new = """
-See what to buy. A part's checks now list the screws, inserts, nuts, magnets and other hardware it needs, with a count for each and the height to pause the print for anything sealed inside. A part that asks the slicer for something, like vase mode, lists that too. Needs nurb 1.29 or later on your computer.
+Attach files. Add a PDF, a drawing, notes or a 3D model from Files to a chat, and your AI reads it the way it does on your computer. Needs nurb 1.33 or later on your computer.
 
-Hardware shows on the part in metal, the way it does on your computer.
+Connecting is easier: scan the code in Settings, Devices on your computer, or type the six letters under it. Needs nurb 1.31 or later.
+
+A lamp's bulb now shows inside its shade.
 """
 
 review_notes = """
@@ -49,7 +51,7 @@ nurb on iPhone and iPad goes with nurb on a Mac, a free download at https://nurb
 
 WITHOUT A MAC: choose "Try a demo" on the first screen. It has three parts to open and turn around, each with the real conversation that made it. The demo has no message field because nothing is there to answer, and we do not make up replies.
 
-WITH A MAC: 1. Install nurb on a Mac with Apple silicon or Intel. 2. Open Settings, Agents, and sign in to an AI tool you have a plan with. 3. Open Settings, Phones, and choose Connect a phone. 4. In this app choose Connect my computer and scan the code, or copy the link on the Mac and press Paste. 5. Type what you want to make. The first message asks for permission to send it to that AI company, by name (5.1.2(i)).
+WITH A MAC: 1. Install nurb on a Mac with Apple silicon or Intel. 2. Open Settings, Agents, and sign in to an AI tool you have a plan with. 3. Open Settings, Devices, and choose Connect a phone or computer. 4. In this app choose Connect my computer and scan the code, or type the six letters shown under it. 5. Type what you want to make. The first message asks for permission to send it to that AI company, by name (5.1.2(i)).
 
 This is not a remote desktop and shows no screen of the Mac. Every screen is native, over the person's own parts and messages. The app downloads no code: it receives text, pictures and 3D meshes.
 
@@ -65,7 +67,7 @@ feedback = "hello@nurb.app"
 about = """
 nurb makes 3D-printable parts from a conversation. This app puts that conversation on your iPhone or iPad. Your Mac does the designing, so you need nurb on it, a free download from nurb.app, and a plan with Claude, Codex, Antigravity, Cursor or Grok.
 
-On the Mac, open Settings, Phones, choose Connect a phone, and scan the code here. If there is no Phones in Settings, update nurb first. No Mac nearby? Choose "Try a demo".
+On the Mac, open Settings, Devices, choose Connect a phone or computer, and scan the code here or type the six letters under it. If there is no Devices in Settings, update nurb first. No Mac nearby? Choose "Try a demo".
 """
 try = """
 Connect your Mac, then ask for a part you really need. Good things to try:
@@ -84,7 +86,7 @@ nurb on iPhone and iPad goes with nurb on a Mac. There are no accounts and no pu
 
 To look at the app without a Mac, choose "Try a demo" on the first screen. It has three parts to open and turn around in 3D, each with the real conversation that made it.
 
-To use it with a Mac, install nurb from https://nurb.app (version 1.18.0 or later), sign in to an AI tool under Settings, Agents, then open Settings, Phones, choose Connect a phone, and scan the code or paste its link in this app. The first message asks for permission to send it to that AI company, by name.
+To use it with a Mac, install nurb from https://nurb.app (version 1.31.0 or later), sign in to an AI tool under Settings, Agents, then open Settings, Devices, choose Connect a phone or computer, and scan the code or type its six letters in this app. The first message asks for permission to send it to that AI company, by name.
 """
 
 [age_rating]
