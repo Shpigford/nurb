@@ -721,6 +721,32 @@ fn kill_tree(child: &ManagedChild) {
     state.stopped = true;
 }
 
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    /// The engine anchors its state to its config directory, and on Windows
+    /// that is `%APPDATA%\nurb`. `default_home` has to agree, or the
+    /// supervisor waits for a serve.json the engine never writes and the app
+    /// sits on "Starting the engine" until the readiness timeout.
+    #[test]
+    fn the_default_home_matches_the_engines_config_dir_on_windows() {
+        // NURB_HOME still wins, on every platform.
+        // SAFETY: a unit test owns its process environment.
+        unsafe { std::env::set_var("NURB_HOME", r"Z:\elsewhere") };
+        assert_eq!(default_home(), PathBuf::from(r"Z:\elsewhere"));
+        // SAFETY: a unit test owns its process environment.
+        unsafe { std::env::remove_var("NURB_HOME") };
+
+        // With nothing set, the home is the engine's: %APPDATA%\nurb.
+        // SAFETY: a unit test owns its process environment.
+        unsafe { std::env::set_var("APPDATA", r"C:\Users\test\AppData\Roaming") };
+        assert_eq!(default_home(), PathBuf::from(r"C:\Users\test\AppData\Roaming\nurb"));
+        // SAFETY: a unit test owns its process environment.
+        unsafe { std::env::remove_var("APPDATA") };
+    }
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     #[test]
