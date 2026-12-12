@@ -942,3 +942,46 @@ async fn a_paired_computer_hears_the_change_bus_until_it_ends() {
     }
     assert_eq!(heard, [json!({ "ev": "ws.ready" }), json!({ "ev": "ws", "data": "one" }), json!({ "ev": "ws", "data": "two" }), json!({ "ev": "ws.end" })]);
 }
+
+#[test]
+fn sweeping_a_connection_survives_a_broken_stderr_pipe() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    const CHILD: &str = "NURB_BROKEN_STDERR_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        // Stderr is intentionally closed in this child, so mirror any panic onto stdout.
+        std::panic::set_hook(Box::new(|info| {
+            let _ = writeln!(std::io::stdout(), "{info}");
+        }));
+        let mut computer = Computer::new();
+        computer.line.open(1, 0).unwrap();
+        assert_eq!(computer.line.sweep(GREETING_MS + 1), [Put::Drop(1)]);
+        return;
+    }
+
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let test_name = std::thread::current()
+        .name()
+        .filter(|name| *name != "main")
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            let module = module_path!().split_once("::").map_or(module_path!(), |(_, rest)| rest);
+            format!("{module}::sweeping_a_connection_survives_a_broken_stderr_pipe")
+        });
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &test_name, "--nocapture"])
+        .env(CHILD, "1")
+        .stdout(Stdio::piped())
+        .stderr(writer)
+        .spawn()
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "child failed ({:?}): {stdout}",
+        output.status
+    );
+}
