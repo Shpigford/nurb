@@ -153,9 +153,12 @@ impl Supervisor {
                                     &self.tail_text(),
                                     probe.err().as_deref(),
                                 ),
-                                ExitOutcome::Clean => eprintln!(
-                                    "the engine was stopped from outside the app; starting another"
-                                ),
+                                ExitOutcome::Clean => {
+                                    let _ = writeln!(
+                                        std::io::stderr(),
+                                        "the engine was stopped from outside the app; starting another"
+                                    );
+                                }
                                 ExitOutcome::SessionTerminated => unreachable!(),
                             }
                         }
@@ -186,9 +189,8 @@ impl Supervisor {
         let result = self.start();
         let mut kill = None;
         let mut state = self.state.lock().unwrap();
-        let shutting_down = state.shutting_down || session_shutting_down();
         let response = match result {
-            Ok(running) if !shutting_down => {
+            Ok(running) if !state.shutting_down => {
                 let info = running.info.clone();
                 state.phase = Phase::Running(running);
                 Ok(info)
@@ -200,7 +202,7 @@ impl Supervisor {
             }
             Err(error) => {
                 state.phase = Phase::Idle;
-                if !shutting_down {
+                if !state.shutting_down {
                     crash::engine_error(
                         "The engine did not start",
                         &format!("{error}\n\n{}", self.tail_text()),
@@ -784,216 +786,6 @@ fn kill_tree(child: &ManagedChild) {
 #[path = "windows_home_tests.rs"]
 mod windows_home_tests;
 
-#[cfg(all(test, windows))]
-mod windows_termination_tests {
-    use super::*;
-    use std::process::Command;
-
-    fn exited_child(code: i32) -> (u32, Arc<ManagedChild>) {
-        let process = Command::new("cmd.exe")
-            .args(["/C", "exit", &code.to_string()])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let pid = process.id();
-        let child = Arc::new(ManagedChild {
-            state: Mutex::new(ChildState {
-                process,
-                stopped: false,
-            }),
-        });
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let status = loop {
-            if let Some(status) = exited(&child) {
-                break status;
-            }
-            assert!(Instant::now() < deadline, "test child never exited");
-            thread::sleep(Duration::from_millis(10));
-        };
-        assert_eq!(status.code(), Some(code));
-        (pid, child)
-    }
-
-    #[test]
-    fn windows_session_termination_is_classified_without_reporting_crash() {
-        assert!(!session_shutting_down());
-        let (_, terminated) = exited_child(WINDOWS_SESSION_TERMINATED);
-        assert_eq!(failure(&terminated), ExitOutcome::SessionTerminated);
-
-        let (_, clean) = exited_child(0);
-        assert_eq!(failure(&clean), ExitOutcome::Clean);
-
-        let (_, crashed) = exited_child(3);
-        assert_eq!(
-            failure(&crashed),
-            ExitOutcome::Unexpected("The engine exited unexpectedly (exit code: 3)".into())
-        );
-    }
-
-    #[test]
-    fn windows_session_termination_skips_immediate_restart_but_recovers_when_session_is_active() {
-        let home = std::env::temp_dir().join(format!(
-            "nurb-win-session-term-{}",
-            uuid::Uuid::new_v4()
-        ));
-        assert!(!home.exists());
-
-        let (pid, child) = exited_child(WINDOWS_SESSION_TERMINATED);
-        let port = TcpListener::bind(("127.0.0.1", 0))
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        let supervisor = Supervisor {
-            home: Some(home.clone()),
-            ..Supervisor::new(
-                crate::env::Launcher::Provisioned {
-                    paths: crate::env::Paths::new(home.join("missing-runtime")),
-                },
-                home.clone(),
-                "1.32.0".into(),
-            )
-        };
-        supervisor.state.lock().unwrap().phase = Phase::Running(Running {
-            info: ServeInfo {
-                url: format!("http://127.0.0.1:{port}"),
-                port,
-                pid,
-                token: "t".into(),
-                remote: false,
-            },
-            child: Some(Arc::clone(&child)),
-        });
-
-        // First ensure() sees 0x40010004: cleans up the dead child, skips the
-        // immediate restart, and does NOT permanently latch shutting_down.
-        let first = supervisor.ensure();
-        let created_on_first = home.exists();
-        assert_eq!(
-            first.err().as_deref(),
-            Some("the engine was terminated by Windows")
-        );
-        assert!(
-            !created_on_first,
-            "supervisor must not attempt to spawn a replacement engine immediately after 0x40010004"
-        );
-        assert!(child.state.lock().unwrap().stopped);
-        {
-            let state = supervisor.state.lock().unwrap();
-            assert!(!state.shutting_down, "0x40010004 alone must not permanently latch shutting_down");
-            assert!(matches!(state.phase, Phase::Idle));
-        }
-
-        // A later ensure() while the Windows desktop session is still active
-        // must still attempt recovery (reaches start()/spawn()).
-        let second = supervisor.ensure();
-        let created_on_second = home.exists();
-        assert_ne!(second.err().as_deref(), Some("app is shutting down"));
-        assert!(
-            created_on_second,
-            "a later ensure() while Windows is still active must attempt to start the engine"
-        );
-
-        // And once a live serve is available, a subsequent ensure() recovers back to Running.
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let recovered_port = listener.local_addr().unwrap().port();
-        let recovered_pid = std::process::id();
-        thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
-                let mut stream = stream;
-                let mut request = Vec::new();
-                let mut byte = [0];
-                while !request.ends_with(b"\r\n\r\n") {
-                    if stream.read_exact(&mut byte).is_err() {
-                        break;
-                    }
-                    request.push(byte[0]);
-                }
-                let body = format!(
-                    "{{\"ok\": true, \"pid\": {recovered_pid}, \"version\": \"1.32.0\"}}"
-                );
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = stream.flush();
-            }
-        });
-        let serve_json = ServeInfo {
-            url: format!("http://127.0.0.1:{recovered_port}"),
-            port: recovered_port,
-            pid: recovered_pid,
-            token: "recovered-token".into(),
-            remote: false,
-        };
-        std::fs::write(
-            home.join("serve.json"),
-            serde_json::to_string(&serve_json).unwrap(),
-        )
-        .unwrap();
-
-        let third = supervisor.ensure();
-        let _ = std::fs::remove_dir_all(&home);
-
-        let recovered = third.expect("supervisor should recover on a later ensure() while Windows is active");
-        assert_eq!(recovered.port, recovered_port);
-        assert_eq!(recovered.pid, recovered_pid);
-        assert!(matches!(
-            supervisor.state.lock().unwrap().phase,
-            Phase::Running(_)
-        ));
-    }
-
-    #[test]
-    fn non_zero_runtime_crash_still_attempts_recovery() {
-        let home = std::env::temp_dir().join(format!(
-            "nurb-win-crash-recover-{}",
-            uuid::Uuid::new_v4()
-        ));
-        assert!(!home.exists());
-
-        let (pid, child) = exited_child(3);
-        let port = TcpListener::bind(("127.0.0.1", 0))
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        let supervisor = Supervisor {
-            home: Some(home.clone()),
-            ..Supervisor::new(
-                crate::env::Launcher::Provisioned {
-                    paths: crate::env::Paths::new(home.join("missing-runtime")),
-                },
-                home.clone(),
-                "1.32.0".into(),
-            )
-        };
-        supervisor.state.lock().unwrap().phase = Phase::Running(Running {
-            info: ServeInfo {
-                url: format!("http://127.0.0.1:{port}"),
-                port,
-                pid,
-                token: "t".into(),
-                remote: false,
-            },
-            child: Some(Arc::clone(&child)),
-        });
-
-        let result = supervisor.ensure();
-        let created_home = home.exists();
-        let _ = std::fs::remove_dir_all(&home);
-
-        assert_ne!(result.err().as_deref(), Some("app is shutting down"));
-        assert!(
-            created_home,
-            "a genuine runtime crash should still attempt to restart the engine"
-        );
-    }
-}
-
 #[cfg(all(test, unix))]
 mod tests {
     #[test]
@@ -1369,5 +1161,215 @@ server.serve_forever()
 
         assert!(started.elapsed() < Duration::from_secs(3));
         assert!(child.state.lock().unwrap().stopped);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_termination_tests {
+    use super::*;
+    use std::process::Command;
+
+    fn exited_child(code: i32) -> (u32, Arc<ManagedChild>) {
+        let process = Command::new("cmd.exe")
+            .args(["/C", "exit", &code.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = process.id();
+        let child = Arc::new(ManagedChild {
+            state: Mutex::new(ChildState {
+                process,
+                stopped: false,
+            }),
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let status = loop {
+            if let Some(status) = exited(&child) {
+                break status;
+            }
+            assert!(Instant::now() < deadline, "test child never exited");
+            thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(status.code(), Some(code));
+        (pid, child)
+    }
+
+    #[test]
+    fn windows_session_termination_is_classified_without_reporting_crash() {
+        assert!(!session_shutting_down());
+        let (_, terminated) = exited_child(WINDOWS_SESSION_TERMINATED);
+        assert_eq!(failure(&terminated), ExitOutcome::SessionTerminated);
+
+        let (_, clean) = exited_child(0);
+        assert_eq!(failure(&clean), ExitOutcome::Clean);
+
+        let (_, crashed) = exited_child(3);
+        assert_eq!(
+            failure(&crashed),
+            ExitOutcome::Unexpected("The engine exited unexpectedly (exit code: 3)".into())
+        );
+    }
+
+    #[test]
+    fn windows_session_termination_skips_immediate_restart_but_recovers_when_session_is_active() {
+        let home = std::env::temp_dir().join(format!(
+            "nurb-win-session-term-{}",
+            uuid::Uuid::new_v4()
+        ));
+        assert!(!home.exists());
+
+        let (pid, child) = exited_child(WINDOWS_SESSION_TERMINATED);
+        let port = TcpListener::bind(("127.0.0.1", 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let supervisor = Supervisor {
+            home: Some(home.clone()),
+            ..Supervisor::new(
+                crate::env::Launcher::Provisioned {
+                    paths: crate::env::Paths::new(home.join("missing-runtime")),
+                },
+                home.clone(),
+                "1.32.0".into(),
+            )
+        };
+        supervisor.state.lock().unwrap().phase = Phase::Running(Running {
+            info: ServeInfo {
+                url: format!("http://127.0.0.1:{port}"),
+                port,
+                pid,
+                token: "t".into(),
+                remote: false,
+            },
+            child: Some(Arc::clone(&child)),
+        });
+
+        // First ensure() sees 0x40010004: cleans up the dead child, skips the
+        // immediate restart, and does NOT permanently latch shutting_down.
+        let first = supervisor.ensure();
+        let created_on_first = home.exists();
+        assert_eq!(
+            first.err().as_deref(),
+            Some("the engine was terminated by Windows")
+        );
+        assert!(
+            !created_on_first,
+            "supervisor must not attempt to spawn a replacement engine immediately after 0x40010004"
+        );
+        assert!(child.state.lock().unwrap().stopped);
+        {
+            let state = supervisor.state.lock().unwrap();
+            assert!(!state.shutting_down, "0x40010004 alone must not permanently latch shutting_down");
+            assert!(matches!(state.phase, Phase::Idle));
+        }
+
+        // A later ensure() while the Windows desktop session is still active
+        // must still attempt recovery (reaches start()/spawn()).
+        let second = supervisor.ensure();
+        let created_on_second = home.exists();
+        assert_ne!(second.err().as_deref(), Some("app is shutting down"));
+        assert!(
+            created_on_second,
+            "a later ensure() while Windows is still active must attempt to start the engine"
+        );
+
+        // And once a live serve is available, a subsequent ensure() recovers back to Running.
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let recovered_port = listener.local_addr().unwrap().port();
+        let recovered_pid = std::process::id();
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut stream = stream;
+                let mut request = Vec::new();
+                let mut byte = [0];
+                while !request.ends_with(b"\r\n\r\n") {
+                    if stream.read_exact(&mut byte).is_err() {
+                        break;
+                    }
+                    request.push(byte[0]);
+                }
+                let body = format!(
+                    "{{\"ok\": true, \"pid\": {recovered_pid}, \"version\": \"1.32.0\"}}"
+                );
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.flush();
+            }
+        });
+        let serve_json = ServeInfo {
+            url: format!("http://127.0.0.1:{recovered_port}"),
+            port: recovered_port,
+            pid: recovered_pid,
+            token: "recovered-token".into(),
+            remote: false,
+        };
+        std::fs::write(
+            home.join("serve.json"),
+            serde_json::to_string(&serve_json).unwrap(),
+        )
+        .unwrap();
+
+        let third = supervisor.ensure();
+        let _ = std::fs::remove_dir_all(&home);
+
+        let recovered = third.expect("supervisor should recover on a later ensure() while Windows is active");
+        assert_eq!(recovered.port, recovered_port);
+        assert_eq!(recovered.pid, recovered_pid);
+        assert!(matches!(
+            supervisor.state.lock().unwrap().phase,
+            Phase::Running(_)
+        ));
+    }
+
+    #[test]
+    fn non_zero_runtime_crash_still_attempts_recovery() {
+        let home = std::env::temp_dir().join(format!(
+            "nurb-win-crash-recover-{}",
+            uuid::Uuid::new_v4()
+        ));
+        assert!(!home.exists());
+
+        let (pid, child) = exited_child(3);
+        let port = TcpListener::bind(("127.0.0.1", 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let supervisor = Supervisor {
+            home: Some(home.clone()),
+            ..Supervisor::new(
+                crate::env::Launcher::Provisioned {
+                    paths: crate::env::Paths::new(home.join("missing-runtime")),
+                },
+                home.clone(),
+                "1.32.0".into(),
+            )
+        };
+        supervisor.state.lock().unwrap().phase = Phase::Running(Running {
+            info: ServeInfo {
+                url: format!("http://127.0.0.1:{port}"),
+                port,
+                pid,
+                token: "t".into(),
+                remote: false,
+            },
+            child: Some(Arc::clone(&child)),
+        });
+
+        let result = supervisor.ensure();
+        let created_home = home.exists();
+        let _ = std::fs::remove_dir_all(&home);
+
+        assert_ne!(result.err().as_deref(), Some("app is shutting down"));
+        assert!(
+            created_home,
+            "a genuine runtime crash should still attempt to restart the engine"
+        );
     }
 }
