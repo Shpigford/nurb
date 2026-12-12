@@ -52,6 +52,30 @@ def portable_component(name):
     )
 
 
+def user_config_dir():
+    """The directory holding nurb's standing answers, `config.toml`, and the
+    engine's own state beside it.
+
+    `$XDG_CONFIG_HOME/nurb`, which on macOS and Linux is `~/.config/nurb`. That
+    is where nurb has always kept it, and the path is an existing-user contract:
+    moving it would orphan every database and printer profile.
+
+    On Windows the default is `%APPDATA%\nurb`, because `%USERPROFILE%\.config`
+    is a hidden directory no Windows user would open in Explorer.
+    `XDG_CONFIG_HOME` is still honored there, so a test can move the root the
+    same way it always has.
+    """
+    if os.name == "nt":
+        override = os.environ.get("XDG_CONFIG_HOME")
+        if override:
+            return pathlib.Path(override).expanduser() / "nurb"
+        appdata = os.environ.get("APPDATA")
+        base = pathlib.Path(appdata) if appdata else pathlib.Path.home() / "AppData" / "Roaming"
+        return base / "nurb"
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return pathlib.Path(base) / "nurb"
+
+
 def relative_file(value):
     """Parse the portable POSIX spelling stored in a project or share bundle.
 

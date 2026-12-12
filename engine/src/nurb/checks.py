@@ -1593,16 +1593,16 @@ PRINTER_FILE = "printer.toml"  # optional, at the project root, like measurement
 
 
 def global_file():
-    """~/.config/nurb/config.toml, the machine's standing answers.
+    """The machine's standing answers, in the platform's config directory.
 
     A printer is a fact about the workshop, not the project, so it is named once
     here instead of in every printer.toml. Same schema as printer.toml, read fresh
-    each call because tests move it with XDG_CONFIG_HOME.
+    each call because tests move it with XDG_CONFIG_HOME, which
+    `platform_support.user_config_dir` honors on every OS.
     """
-    import os
+    from . import platform_support
 
-    base = os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config"
-    return pathlib.Path(base) / "nurb" / "config.toml"
+    return platform_support.user_config_dir() / "config.toml"
 
 
 def _read_toml(file, label):

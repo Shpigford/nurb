@@ -118,6 +118,21 @@ def test_windows_profiles_use_the_current_users_roaming_appdata(tmp_path, monkey
     assert slicing._user_profile_roots("BambuStudio")[0] == tmp_path / "BambuStudio" / "system"
 
 
+@pytest.mark.skipif(os.name != "nt", reason="the Windows branch of user_config_dir")
+def test_the_config_dir_is_appdata_on_windows(tmp_path, monkeypatch):
+    # The engine anchors its state to its config directory. On Windows that has
+    # to be %APPDATA%\nurb, not ~/.config/nurb: a hidden directory no Windows
+    # user would open, and one the desktop supervisor would wait forever for a
+    # serve.json that never lands beside it. XDG_CONFIG_HOME still moves the
+    # root, so a test can relocate it the same way it always has.
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
+    assert platform_support.user_config_dir() == tmp_path / "Roaming" / "nurb"
+    moved = tmp_path / "moved"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(moved))
+    assert platform_support.user_config_dir() == moved / "nurb"
+
+
 def test_slicing_uses_a_windows_console_wrapper_without_changing_the_gui_handoff(tmp_path, monkeypatch):
     monkeypatch.setattr(slicing, "sys", SimpleNamespace(platform="win32"))
     gui = tmp_path / "prusa-slicer.exe"
