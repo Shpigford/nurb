@@ -1,9 +1,10 @@
 import { useState } from "react"
+import clsx from "clsx"
 import { HardwareList, Icon, Menu, PartCard, SegmentedControl, totalHardware, type HardwareItem } from "@nurb/ui"
 import ApproveBuild from "./ApproveBuild"
 import AssembleHint from "./AssembleHint"
 import DeletePartDialog from "./DeletePartDialog"
-import { deletePart, renamePart, type Part } from "./api"
+import { archivePart, deletePart, renamePart, type Part } from "./api"
 import { partTree } from "./AssemblyStrip"
 import { partCard, priced, printTime, spokenName } from "./cards"
 import { verdictOf } from "./verdict"
@@ -62,12 +63,16 @@ export default function FolderOverview({
   saved?: HardwareItem[] | null
   onManageHardware?: () => void
 }) {
+  const active = parts.filter((p) => !p.archived)
+  const archived = parts.filter((p) => p.archived)
   // The top level is what gets made: an assembly prints as its parts, so the totals
   // count it once and never its parts again.
-  const top = parts.filter((p) => !p.assembly)
-  const nested = parts.length > top.length
+  const top = active.filter((p) => !p.assembly)
+  const nested = active.length > top.length
   const [view, setView] = useState<"top" | "all">("top")
   const all = nested && view === "all"
+  const [archivedOpen, setArchivedOpen] = useState(false)
+  const showArchived = archivedOpen || active.length === 0
   const [sort, setSort] = useState<Sort>(readSort)
   const chooseSort = (next: Sort) => {
     setSort(next)
@@ -95,8 +100,13 @@ export default function FolderOverview({
     setFailure(null)
     deletePart(part.id).catch(fail)
   }
+  const toggleArchive = (part: Part, next: boolean) => {
+    setFailure(null)
+    archivePart(part.id, next).catch(fail)
+  }
   // In outline order, so an assembly's parts follow it and each card says whose it is.
-  const sorted = sortParts(parts, sort)
+  const sorted = sortParts(active, sort)
+  const sortedArchived = sortParts(archived, sort)
   const cards = all ? partTree(sorted) : sorted.filter((p) => !p.assembly).map((part) => ({ part, parent: null }))
   const prices = top.map(priced)
   const seconds = prices.reduce((sum, p) => sum + (p?.seconds ?? 0), 0)
@@ -106,7 +116,7 @@ export default function FolderOverview({
   const hardware = totalHardware(top.map((p) => p.build?.stats?.hardware))
   const needs = cards.filter(({ part }) => ["warn", "fail"].includes(verdictOf(part.build))).length
   const summary = [
-    nested ? null : `${parts.length} ${parts.length === 1 ? "part" : "parts"}`,
+    nested ? null : `${active.length} ${active.length === 1 ? "part" : "parts"}`,
     seconds > 0 ? `${printTime(seconds)} to print one of each` : null,
     grams > 0 ? `${Math.round(grams)} g` : null,
     unpriced > 0 && seconds > 0 ? `${unpriced} not sliced yet` : null,
@@ -121,7 +131,7 @@ export default function FolderOverview({
             options={[
               // The cards an assembly stands for are its pieces; this hides them.
               { value: "top", label: `Without assembly pieces · ${top.length}` },
-              { value: "all", label: `All parts · ${parts.length}` },
+              { value: "all", label: `All parts · ${active.length}` },
             ]}
             value={view}
             onValueChange={(next) => setView(next as "top" | "all")}
@@ -134,7 +144,7 @@ export default function FolderOverview({
             {needs} {needs === 1 ? "part needs" : "parts need"} a look
           </span>
         ) : null}
-        {parts.length > 1 ? (
+        {active.length > 1 || archived.length > 1 ? (
           <span className="ml-auto">
             <Menu
               portal
@@ -160,34 +170,81 @@ export default function FolderOverview({
           {failure}
         </p>
       ) : null}
-      {parts.length === 0 ? (
+      {active.length === 0 && archived.length === 0 ? (
         <p className="mono-caption pt-8 text-center text-on-stage-muted">
           Nothing in {folder} yet. Ask for a part in the conversation and it appears here.
         </p>
       ) : (
         <>
           {needsApproval && projectId ? <ApproveBuild projectId={projectId} what={`the parts in ${folder}`} /> : null}
-          <AssembleHint folder={folder} parts={parts} onAsk={onAsk} />
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">
-            {cards.map(({ part, parent }) => (
-              <PartCard
-                key={part.id}
-                part={partCard(part, {
-                  folder: parent ? `In ${spokenName(parent)}` : null,
-                  // An assembly at the top stands for everything inside it, nested ones included.
-                  pieces: part.assembly ? 0 : parts.filter((p) => p.assembly === part.name).length,
-                })}
-                menu={[
-                  { label: "Rename", onSelect: () => setRenaming(part.id) },
-                  { label: "Delete part", tone: "danger", separated: true, onSelect: () => setDeleting(part) },
-                ]}
-                renaming={renaming === part.id}
-                onRename={(name) => endRename(part, name)}
-                onOpen={() => onOpen(part.name)}
-              />
-            ))}
-          </div>
-          {hardware.length > 0 ? <ProjectHardware items={hardware} saved={saved ?? null} onManage={onManageHardware} /> : null}
+          {active.length > 0 ? (
+            <>
+              <AssembleHint folder={folder} parts={active} onAsk={onAsk} />
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">
+                {cards.map(({ part, parent }) => (
+                  <PartCard
+                    key={part.id}
+                    part={partCard(part, {
+                      folder: parent ? `In ${spokenName(parent)}` : null,
+                      // An assembly at the top stands for everything inside it, nested ones included.
+                      pieces: part.assembly ? 0 : active.filter((p) => p.assembly === part.name).length,
+                    })}
+                    menu={[
+                      { label: "Rename", onSelect: () => setRenaming(part.id) },
+                      { label: "Archive", onSelect: () => toggleArchive(part, true) },
+                      { label: "Delete part", tone: "danger", separated: true, onSelect: () => setDeleting(part) },
+                    ]}
+                    renaming={renaming === part.id}
+                    onRename={(name) => endRename(part, name)}
+                    onOpen={() => onOpen(part.name)}
+                  />
+                ))}
+              </div>
+              {hardware.length > 0 ? <ProjectHardware items={hardware} saved={saved ?? null} onManage={onManageHardware} /> : null}
+            </>
+          ) : (
+            <p className="mono-caption pt-2 text-on-stage-muted">
+              All parts in {folder} are archived. Unarchive one below, or ask for a new part in the conversation.
+            </p>
+          )}
+          {archived.length > 0 ? (
+            <section className={clsx("flex flex-col gap-3", active.length > 0 && "border-t border-line-soft pt-4")}>
+              {active.length > 0 ? (
+                <button
+                  type="button"
+                  aria-expanded={showArchived}
+                  onClick={() => setArchivedOpen((open) => !open)}
+                  className="mono-caption flex w-fit items-center gap-1.5 rounded-control px-1 py-0.5 text-on-stage-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                >
+                  <span className={clsx("transition-transform", !showArchived && "-rotate-90")}>
+                    <Icon name="chevron-down" />
+                  </span>
+                  Archived · {archived.length}
+                </button>
+              ) : (
+                <h3 className="mono-caption text-on-stage-muted">Archived · {archived.length}</h3>
+              )}
+              {showArchived ? (
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">
+                  {sortedArchived.map((part) => (
+                    <div key={part.id} className="opacity-75 transition-opacity hover:opacity-100 focus-within:opacity-100">
+                      <PartCard
+                        part={partCard(part)}
+                        menu={[
+                          { label: "Unarchive", onSelect: () => toggleArchive(part, false) },
+                          { label: "Rename", onSelect: () => setRenaming(part.id) },
+                          { label: "Delete part", tone: "danger", separated: true, onSelect: () => setDeleting(part) },
+                        ]}
+                        renaming={renaming === part.id}
+                        onRename={(name) => endRename(part, name)}
+                        onOpen={() => onOpen(part.name)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </section>
+          ) : null}
         </>
       )}
       {deleting ? (

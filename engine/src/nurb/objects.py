@@ -179,7 +179,7 @@ def keep(conn, project_id, name, mesh):
     readers = [
         row["id"]
         for row in db.parts_of(conn, project_id)
-        if row["kind"] == "part" and row["source"] and reads.search(row["source"])
+        if row["kind"] == "part" and not row["archived"] and row["source"] and reads.search(row["source"])
     ]
     engine_run.want_rebuild(readers, project_id)
     db.changed("project", project_id, project_id)

@@ -305,7 +305,13 @@ pub fn library_path() -> String {
 }
 
 pub fn library(read: &Value) -> Value {
-    json!({ "parts": parts(read).iter().map(entry).collect::<Vec<_>>() })
+    json!({
+        "parts": parts(read)
+            .iter()
+            .filter(|part| !part["archived"].as_bool().unwrap_or(false))
+            .map(entry)
+            .collect::<Vec<_>>()
+    })
 }
 
 /// One part, with what the checks said in the words the desktop shows.
@@ -368,7 +374,10 @@ pub fn ended(read: &Value, project: &str, since: &str, on_stage: Option<&str>) -
     let built = turn.iter().rev().find(|row| row["payload"]["type"] == "build").and_then(|row| row["payload"]["build"]["part_name"].as_str());
     let part = match built.or(on_stage) {
         Some(slug) => all.iter().find(|part| part["name"] == slug),
-        None => all.first().filter(|_| all.len() == 1),
+        None => {
+            let active: Vec<&Value> = all.iter().filter(|part| !part["archived"].as_bool().unwrap_or(false)).collect();
+            active.first().copied().filter(|_| active.len() == 1)
+        }
     };
     let asks = rows.iter().any(|row| row["payload"]["type"] == "ask" && row["payload"]["ask"]["state"] == "open");
     let ready = part.map(entry).is_some_and(|part| part["state"] == "built" && part["verdict"] != "fail");
@@ -492,6 +501,15 @@ mod tests {
         let failed = &said["parts"][2];
         assert_eq!((&failed["state"], &failed["verdict"], &failed["glb"]), (&json!("failed"), &json!("fail"), &json!("glb.b3.lid.r1")));
         assert!(!said.to_string().contains("secret source"));
+    }
+
+    #[test]
+    fn archived_parts_stay_out_of_the_phone_library() {
+        let mut raw = read();
+        raw["parts"].as_array_mut().unwrap()[1]["archived"] = json!(true);
+        let said = library(&raw);
+        let ids: Vec<&str> = said["parts"].as_array().unwrap().iter().filter_map(|p| p["id"].as_str()).collect();
+        assert_eq!(ids, vec!["p1", "p3"]);
     }
 
     #[test]

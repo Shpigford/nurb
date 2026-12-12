@@ -19,6 +19,7 @@ export default function ProjectNav({
   view,
   onView,
   onRename,
+  onArchive,
   onDelete,
   plate,
   onNewPart,
@@ -34,6 +35,8 @@ export default function ProjectNav({
   onView: (view: FolderView) => void
   /** Renames the part on screen, from the menu's Rename part. */
   onRename?: (name: string) => void
+  /** Archives or unarchives the part on screen, from the menu. */
+  onArchive?: (archived: boolean) => void
   /** Deletes the part on screen, once the menu's Delete part has been confirmed. */
   onDelete?: () => void
   /** What the print plate last came to, once laid out: "3 plates", or that it does not fit. */
@@ -48,6 +51,7 @@ export default function ProjectNav({
 }) {
   const [renaming, setRenaming] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const activeParts = parts.filter((p) => !p.archived)
   const current = view.kind === "part" ? parts.find((p) => p.name === view.name) : undefined
   const plateNote = plate ? <span className={plate.warn ? "text-warn" : undefined}>{plate.text}</span> : undefined
   // Clicking the name opens the menu, so what can be done to the part on screen is in
@@ -55,6 +59,9 @@ export default function ProjectNav({
   // menu's going would blur it shut.
   const actions: MenuItem[] = [
     ...(current && onRename ? [{ label: "Rename part…", onSelect: () => setTimeout(() => setRenaming(true)) }] : []),
+    ...(current && onArchive
+      ? [{ label: current.archived ? "Unarchive part" : "Archive part", onSelect: () => onArchive(!current.archived) }]
+      : []),
     ...(current && onDelete ? [{ label: "Delete part…", tone: "danger" as const, onSelect: () => setDeleting(true) }] : []),
   ]
   const items: MenuItem[] = [
@@ -62,14 +69,22 @@ export default function ProjectNav({
     { label: "Overview", icon: "folder", separated: actions.length > 0, checked: view.kind === "overview", onSelect: () => onView({ kind: "overview" }) },
     { label: "Print plate", icon: "box", checked: view.kind === "plate", trailing: plateNote, onSelect: () => onView({ kind: "plate" }) },
     ...(onNewPart ? [{ label: "New part", icon: "plus" as const, separated: true, checked: view.kind === "new", onSelect: onNewPart }] : []),
-    ...partTree(parts).map(({ part, depth }, i) => ({
+    ...partTree(activeParts).map(({ part, depth }, i) => ({
       label: spokenName(part),
       depth,
-      section: i === 0 ? `${parts.length} ${parts.length === 1 ? "part" : "parts"}` : undefined,
+      section: i === 0 ? `${activeParts.length} ${activeParts.length === 1 ? "part" : "parts"}` : undefined,
       separated: !onNewPart && i === 0,
       checked: view.kind === "part" && view.name === part.name,
       onSelect: () => onView({ kind: "part", name: part.name }),
     })),
+    ...(current?.archived
+      ? [{
+          label: spokenName(current),
+          section: "Archived",
+          checked: true,
+          onSelect: () => onView({ kind: "part", name: current.name }),
+        }]
+      : []),
     ...(onSettings ? [{ label: "Project settings", separated: true, onSelect: onSettings }] : []),
   ]
   const here = view.kind === "overview"
@@ -115,7 +130,7 @@ export default function ProjectNav({
             label={`Everything in ${project}`}
             portal
             align="left"
-            filter={parts.length > 8 ? "Find a part" : undefined}
+            filter={activeParts.length > 8 ? "Find a part" : undefined}
             menuClassName="w-[260px] max-h-[min(460px,70vh)] overflow-y-auto!"
             className="h-full"
             triggerClassName="h-full rounded-none px-4 hover:bg-raised"
@@ -126,6 +141,7 @@ export default function ProjectNav({
                   <span className="mono-label text-[9px] leading-[10px] text-faint">{view.kind === "part" || view.kind === "new" ? "PART" : "VIEW"}</span>
                   <span className="mono-value flex items-center gap-1 text-ink">
                     {current ? spokenName(current) : view.kind === "new" ? "New part" : view.kind === "plate" ? "Print plate" : "Overview"}
+                    {current?.archived ? <span className="text-muted">· Archived</span> : null}
                     {view.kind === "plate" && plateNote ? <span className="text-muted">· {plateNote}</span> : null}
                   </span>
                 </span>

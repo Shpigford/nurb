@@ -130,6 +130,7 @@ function App() {
   // The library opens on every part at once; a folder narrows it.
   const [allParts, setAllParts] = useState<LibraryPart[]>([]);
   const [showAll, setShowAll] = useState(true);
+  const [showArchived, setShowArchived] = useState(false);
   // Bumped by Find Parts, which focuses the library's search.
   const [findKey, setFindKey] = useState(0);
   // The part waiting for a project, and what the picker has to say about it. A
@@ -434,6 +435,7 @@ function App() {
     setProjectId(id);
     setPartName(null);
     setShowAll(false);
+    setShowArchived(false);
     setLibraryError(null);
   }, []);
 
@@ -719,6 +721,7 @@ function App() {
         openPart(folderId, null);
         setNewPartIn(folderId);
         setShowAll(false);
+        setShowArchived(false);
         setChatHidden(false);
         return folderId;
       }
@@ -726,6 +729,7 @@ function App() {
       await loadProjects();
       openPart(created.id, null);
       setShowAll(true);
+      setShowArchived(false);
       return created.id;
     } catch (e) {
       setLibraryError(e instanceof Error ? e.message : String(e));
@@ -796,6 +800,7 @@ function App() {
         setProjectId(projectTarget);
         setPartName(part.id ? part.name : null);
         setShowAll(false);
+        setShowArchived(false);
       } catch (e) {
         setMoveError(e instanceof Error ? e.message : String(e));
       } finally {
@@ -991,6 +996,7 @@ function App() {
     setProjectId(tab.projectId);
     setPartName(tab.part);
     setShowAll(false);
+    setShowArchived(false);
     setScreen("workspace");
   };
 
@@ -1043,7 +1049,7 @@ function App() {
   const openFolder =
     screen === "workspace"
       ? project?.folder ? project.id : undefined
-      : !showAll && projects.find((summary) => summary.id === projectId)?.folder ? projectId ?? undefined : undefined;
+      : !showAll && !showArchived && projects.find((summary) => summary.id === projectId)?.folder ? projectId ?? undefined : undefined;
   shortcuts.current =
     gate !== "app"
       ? {}
@@ -1248,6 +1254,7 @@ function App() {
           allParts={allParts}
           designing={designing}
           showAll={showAll}
+          showArchived={showArchived}
           findKey={findKey}
           projectId={projectId}
           updateReady={Boolean(update)}
@@ -1256,7 +1263,11 @@ function App() {
           importing={importing}
           error={libraryError ?? error}
           onSelectProject={selectProject}
-          onSelectAll={() => setShowAll(true)}
+          onSelectAll={() => {
+            setShowAll(true);
+            setShowArchived(false);
+          }}
+          onSelectArchived={() => setShowArchived(true)}
           onOpenPart={openPart}
           onNewPart={(folderId) => void newPart(folderId)}
           onStartFrom={startFromStarter}

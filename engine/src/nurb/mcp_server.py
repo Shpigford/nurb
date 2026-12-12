@@ -628,7 +628,7 @@ def part_repeats(conn, project_id, name):
     sources = {
         row["name"]: row["source"]
         for row in db.parts_of(conn, project_id)
-        if row["kind"] == "part" and row["source"] is not None
+        if row["kind"] == "part" and row["source"] is not None and (not row["archived"] or row["name"] == name)
     }
     if len(sources) < 2 or name not in sources:
         return []
@@ -651,10 +651,10 @@ def part_repeats(conn, project_id, name):
 def list_projects(conn, args, base_url):
     rows = conn.execute(
         "SELECT p.id, p.name, p.created_at, p.folder,"
-        " (SELECT COUNT(*) FROM parts WHERE project_id = p.id AND kind = 'part') AS parts,"
+        " (SELECT COUNT(*) FROM parts WHERE project_id = p.id AND kind = 'part' AND archived = 0) AS parts,"
         " (SELECT MAX(b.started_at) FROM build_runs b"
         "  JOIN part_revisions r ON r.id = b.revision_id"
-        "  JOIN parts pa ON pa.id = r.part_id WHERE pa.project_id = p.id) AS last_built_at"
+        "  JOIN parts pa ON pa.id = r.part_id WHERE pa.project_id = p.id AND pa.archived = 0) AS last_built_at"
         " FROM projects p ORDER BY p.created_at"
     ).fetchall()
     return _ok({"projects": [{**dict(row), "folder": bool(row["folder"])} for row in rows]})
@@ -721,7 +721,7 @@ def choose_printer(conn, project_id, changes):
     db.set_printer(conn, project_id, printer_toml)
     # min_wall follows the nozzle, so findings judged against the old one clear by building again.
     if "nozzle" in changes and printer_toml != project["printer_toml"]:
-        engine_run.want_rebuild([row["id"] for row in db.parts_of(conn, project_id) if row["kind"] == "part"], project_id)
+        engine_run.want_rebuild([row["id"] for row in db.parts_of(conn, project_id) if row["kind"] == "part" and not row["archived"]], project_id)
     return printer_toml
 
 
@@ -1114,10 +1114,13 @@ def get_project(conn, args, base_url):
     rows = list(db.parts_of(conn, project["id"]))
     part_name = args.get("part_name")
     pinned = spec_module.current(conn, project["id"], part_name)
+    archived_names = [row["name"] for row in rows if row["kind"] == "part" and row["archived"]]
     if part_name is not None:
         rows = [row for row in rows if row["name"] == part_name]
         if not rows:
             raise Refused(f"no part or module called {part_name} in this project")
+    else:
+        rows = [row for row in rows if row["kind"] != "part" or not row["archived"]]
 
     parts = [
         {
@@ -1125,6 +1128,7 @@ def get_project(conn, args, base_url):
             # What the person calls it, when they named it; say this one to them.
             "title": row["title"],
             "kind": row["kind"],
+            **({"archived": True} if row["kind"] == "part" and row["archived"] else {}),
             "source": row["source"],
             "last_build": _last_build(conn, row),
             # Only when it differs from the project's: the bracket in ASA, the rest in PETG.
@@ -1152,6 +1156,8 @@ def get_project(conn, args, base_url):
         "meshes": db.mesh_paths(conn, project["id"]),
         "parts": parts,
     }
+    if part_name is None and archived_names:
+        payload["archived_parts"] = archived_names
     found = objects.listed(conn, project["id"])
     if found:
         payload["objects"] = found
@@ -1353,7 +1359,7 @@ def read_measurements(conn, args, base_url):
             "parts": [
                 {"name": row["name"], "uses": uses[row["id"]]}
                 for row in rows
-                if row["kind"] == "part"
+                if row["kind"] == "part" and not row["archived"]
             ],
         }
     )
@@ -1372,7 +1378,7 @@ def _stale_parts(conn, project_id, name, changed_at):
     rows = list(db.parts_of(conn, project_id))
     uses = _measurement_uses(rows, db.project_files_of(conn, project_id))
     for row in rows:
-        if row["kind"] != "part" or name not in uses[row["id"]]:
+        if row["kind"] != "part" or row["archived"] or name not in uses[row["id"]]:
             continue
         run = db.latest_run(conn, row["id"])
         if run is not None and run["started_at"] < changed_at:
@@ -1540,7 +1546,12 @@ def _retire_old_asks(conn, project_id):
     ).fetchone()[0]
     # A size the source reads and nobody has given is still needed, whatever was said since.
     known = {row["name"] for row in db.measurements_of(conn, project_id)}
-    needed = {name for row in db.parts_of(conn, project_id) for name in _uses(row["source"])} - known
+    needed = {
+        name
+        for row in db.parts_of(conn, project_id)
+        if row["kind"] != "part" or not row["archived"]
+        for name in _uses(row["source"])
+    } - known
     return _retire_asks(conn, project_id, lambda ask, at: at < said and ask["name"] not in needed)
 
 
@@ -1648,7 +1659,7 @@ def answer_ask(conn, project_id, ask_id, answer_id, size=None, unit="mm", how=No
             _settle_ask(conn, ask_id, say=say)
     if stale:
         names = set(stale)
-        engine_run.want_rebuild([row["id"] for row in db.parts_of(conn, project_id) if row["kind"] == "part" and row["name"] in names], project_id)
+        engine_run.want_rebuild([row["id"] for row in db.parts_of(conn, project_id) if row["kind"] == "part" and not row["archived"] and row["name"] in names], project_id)
     return {"say": say}
 
 
@@ -1658,6 +1669,8 @@ def write_part_source(conn, args, base_url, deadline=None):
     project = _project(conn, args["project_id"])
     name, source = args["part_name"], args["source"]
     row = _part(conn, project["id"], name)
+    if row is not None and row["archived"]:
+        raise Refused(f"{name} is archived; pick another name or ask the person to unarchive it first")
     if row is not None and row["source"] is None and db.DRAFT_NAMES.match(name):
         raise Refused(f"{name} is a placeholder; write the part under a name that says what it is")
     if row is None:
@@ -1703,6 +1716,8 @@ def edit_part_source(conn, args, base_url, deadline=None):
     row = _part(conn, project["id"], name)
     if row is None or row["source"] is None:
         raise Refused(f"no source yet for {name}; call write_part_source first")
+    if row["archived"]:
+        raise Refused(f"{name} is archived; ask the person to unarchive it before editing it")
     if not old:
         raise Refused("old_string is required")
     count = row["source"].count(old)
@@ -1764,7 +1779,7 @@ def importers(conn, project_id, module_id):
                 using.append(row)
                 names.add(row["name"])
                 grew = True
-    return using
+    return [row for row in using if not row["archived"]]
 
 
 def _shared(conn, project_id, name):
@@ -1978,7 +1993,7 @@ def list_render_resources(conn):
     resources = []
     for project in conn.execute("SELECT id FROM projects ORDER BY created_at").fetchall():
         for row in db.parts_of(conn, project["id"]):
-            if row["kind"] != "part" or db.latest_ok_run(conn, row["id"]) is None:
+            if row["kind"] != "part" or row["archived"] or db.latest_ok_run(conn, row["id"]) is None:
                 continue
             for view in raster.VIEWS:
                 resources.append(
@@ -2212,6 +2227,8 @@ def list_revisions(conn, args, base_url):
     row = _part(conn, project["id"], args["part_name"])
     if row is None:
         raise Refused(f"no part called {args['part_name']} in this project; call write_part_source first")
+    if row["archived"]:
+        raise Refused(f"{row['name']} is archived; ask the person to unarchive it before restoring a revision")
     rows = db.list_revisions(conn, row["id"])
     limit = min(int(args.get("limit") or 20), 50)
     payload = {
@@ -2242,6 +2259,8 @@ def restore_revision(conn, args, base_url, deadline=None):
     row = _part(conn, project["id"], args["part_name"])
     if row is None:
         raise Refused(f"no part called {args['part_name']} in this project; call write_part_source first")
+    if row["archived"]:
+        raise Refused(f"{row['name']} is archived; ask the person to unarchive it before restoring a revision")
     chosen = _revision_by_number(db.list_revisions(conn, row["id"]), args["revision"], row["name"])
     try:
         db.restore_revision(conn, row["id"], chosen["id"])
@@ -2269,7 +2288,7 @@ def rewind(conn, project_id, message_id, number):
         raise Refused(str(exc)) from None
     rows = {row["id"]: row for row in db.parts_of(conn, project_id)}
     names = sorted(rows[i]["name"] for i in restored)
-    rebuild = {i for i in restored if rows[i]["kind"] == "part"}
+    rebuild = {i for i in restored if rows[i]["kind"] == "part" and not rows[i]["archived"]}
     for i in restored:
         if rows[i]["kind"] != "part":
             rebuild.update(user["id"] for user in importers(conn, project_id, i))

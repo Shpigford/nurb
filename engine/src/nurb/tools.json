@@ -17,7 +17,7 @@
  {
   "name": "get_project",
   "title": "Read a project",
-  "description": "Read a project: its pinned spec, measurements with provenance, meshes attached in chat and kept (a part opens one with load_mesh), the printer, material and nozzle it prints with, the hardware the person saved in Settings, screws to bearings (kept for the whole computer), and parts with current source and last build summary. A build the app or slice_part has priced carries print: the print time in seconds and in words, the filament in grams, and the settings it was sliced with. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
+  "description": "Read a project: its pinned spec, measurements with provenance, meshes attached in chat and kept (a part opens one with load_mesh), the printer, material and nozzle it prints with, the hardware the person saved in Settings, screws to bearings (kept for the whole computer), and active parts with current source and last build summary. Archived parts are listed by name under archived_parts and can still be read with part_name. A build the app or slice_part has priced carries print: the print time in seconds and in words, the filament in grams, and the settings it was sliced with. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

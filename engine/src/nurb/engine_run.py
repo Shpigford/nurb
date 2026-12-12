@@ -901,7 +901,7 @@ def rebuild_fastened(conn):
     pockets were cut for the old sizes, and a result that outlived them is worse than none."""
     rows = conn.execute(
         "SELECT DISTINCT p.id, p.project_id FROM parts p JOIN part_revisions r ON r.part_id = p.id"
-        " JOIN build_runs b ON b.revision_id = r.id WHERE b.stats LIKE '%\"hardware\"%'"
+        " JOIN build_runs b ON b.revision_id = r.id WHERE p.archived = 0 AND b.stats LIKE '%\"hardware\"%'"
     ).fetchall()
     for project_id in {row["project_id"] for row in rows}:
         want_rebuild([row["id"] for row in rows if row["project_id"] == project_id], project_id)
@@ -1266,7 +1266,7 @@ def _rebuild_cut_from(conn, row):
     users = [
         other["id"]
         for other in db.parts_of(conn, row["project_id"])
-        if other["kind"] == "part" and other["id"] != row["id"] and row["name"] in shared.cut(other["source"])
+        if other["kind"] == "part" and not other["archived"] and other["id"] != row["id"] and row["name"] in shared.cut(other["source"])
         and conn.execute(
             "SELECT 1 FROM build_runs WHERE revision_id = ?", (other["current_revision_id"],)
         ).fetchone()

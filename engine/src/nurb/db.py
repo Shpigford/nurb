@@ -248,6 +248,9 @@ MIGRATIONS = [
     # imported folder, until the person says to build it. Only a build worker with no
     # sandbox around it asks (see engine_run.needs_approval).
     lambda conn: _add_needs_approval(conn),
+    # A part the person hid without deleting it: kept in the database and materialized so
+    # assemblies that place it still build, while hidden from active lists and the plate.
+    lambda conn: _add_archived(conn),
 ]
 
 # The tables a library is made of, parents before children so a merged row finds its
@@ -344,6 +347,11 @@ def _updated_trigger(conn, table):
 def _add_needs_approval(conn):
     conn.execute("ALTER TABLE projects ADD COLUMN needs_approval INTEGER NOT NULL DEFAULT 0")
     _updated_trigger(conn, "projects")
+
+
+def _add_archived(conn):
+    conn.execute("ALTER TABLE parts ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+    _updated_trigger(conn, "parts")
 
 
 # What a run can carry besides its geometry: it is measured from one build, so it
@@ -655,12 +663,13 @@ def move_part(conn, part_id, project_id):
         if was == project_id:
             return was
         taken = conn.execute(
-            "SELECT 1 FROM parts WHERE project_id = ? AND name = ? AND kind = ?",
+            "SELECT archived FROM parts WHERE project_id = ? AND name = ? AND kind = ?",
             (project_id, part["name"], part["kind"]),
         ).fetchone()
         if taken is not None:
+            what = "an archived part" if taken["archived"] else "a part"
             raise ValueError(
-                f"that project already has a part called {part['name']}; rename one of them first"
+                f"that project already has {what} called {part['name']}; rename one of them first"
             )
         _carry_meshes(conn, was, project_id, part["source"], everything=not part["folder"])
         conn.execute("UPDATE parts SET project_id = ? WHERE id = ?", (project_id, part_id))
@@ -872,7 +881,7 @@ def draft_of(conn, project_id):
     """The project's newest part with no source yet, or None. An older draft is one the
     person walked away from; the newest is the one being described now."""
     return conn.execute(
-        "SELECT * FROM parts WHERE project_id = ? AND kind = 'part' AND current_revision_id IS NULL"
+        "SELECT * FROM parts WHERE project_id = ? AND kind = 'part' AND archived = 0 AND current_revision_id IS NULL"
         " ORDER BY created_at DESC LIMIT 1",
         (project_id,),
     ).fetchone()
@@ -994,6 +1003,23 @@ def delete_project(conn, project_id):
     changed("project", project_id, project_id)
 
 
+def archive_part(conn, part_id, archived=True):
+    """Hide a part without deleting it, or bring it back. Returns (project_id, archived)."""
+    flag = bool(archived)
+    with transaction(conn):
+        row = conn.execute(
+            "SELECT project_id FROM parts WHERE id = ? AND kind = 'part'",
+            (part_id,),
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"no part {part_id!r}")
+        project_id = row["project_id"]
+        conn.execute("UPDATE parts SET archived = ? WHERE id = ?", (int(flag), part_id))
+    changed("part", part_id, project_id)
+    changed("project", project_id, project_id)
+    return project_id, flag
+
+
 def delete_part(conn, part_id):
     """Remove a part and every revision under it. The last part in a hidden container
     takes the container with it, because an empty container has nothing left to show.
@@ -1079,11 +1105,13 @@ def rename_part(conn, part_id, name, title=None):
         if old == name:
             changed("part", part_id, part["project_id"])
             return name
-        if conn.execute(
-            "SELECT 1 FROM parts WHERE project_id = ? AND name = ? AND kind = ?",
+        taken = conn.execute(
+            "SELECT archived FROM parts WHERE project_id = ? AND name = ? AND kind = ?",
             (part["project_id"], name, part["kind"]),
-        ).fetchone():
-            raise ValueError(f"this project already has a part called {name}")
+        ).fetchone()
+        if taken:
+            what = "an archived part" if taken["archived"] else "a part"
+            raise ValueError(f"this project already has {what} called {name}")
         conn.execute("UPDATE parts SET name = ? WHERE id = ?", (name, part_id))
         conn.execute(
             "UPDATE messages SET part = ? WHERE project_id = ? AND part = ?", (name, part["project_id"], old)

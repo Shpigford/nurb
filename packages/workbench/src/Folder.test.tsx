@@ -181,6 +181,75 @@ describe("a folder", () => {
     expect(screen.getByTestId("viewer")).toHaveAttribute("data-glb", expect.stringContaining("/glb/bin.glb"))
     expect(screen.queryByRole("navigation", { name: "Parts in Shelf" })).toBeNull()
   })
+
+  it("archives a part from the overview card menu and reveals archived parts in a disclosure", async () => {
+    const calls: Array<{ url: string; body: unknown }> = []
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/archive") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as { archived: boolean }
+        calls.push({ url, body })
+        return new Response(JSON.stringify({ id: "part-lid", project_id: "p1", archived: body.archived }))
+      }
+      return new Response("{}", { status: 404 })
+    })
+    const { rerender } = render(<PartView project={shelf} partName={null} onSelectPart={() => {}} />)
+    fireEvent.click(screen.getByRole("button", { name: "More for Lid" }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Archive" }))
+    await waitFor(() => expect(calls).toEqual([{ url: "/api/parts/part-lid/archive", body: { archived: true } }]))
+
+    const withArchived = project("p1", "Shelf", [bin, { ...lid, archived: true }])
+    rerender(<PartView project={withArchived} partName={null} onSelectPart={() => {}} />)
+    expect(screen.getByText("1 part")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Open Bin" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Open Lid" })).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Archived · 1" }))
+    expect(screen.getByRole("button", { name: "Open Lid" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "More for Lid" }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Unarchive" }))
+    await waitFor(() => expect(calls.at(-1)).toEqual({ url: "/api/parts/part-lid/archive", body: { archived: false } }))
+  })
+
+  it("archives from the project header menu, returns to overview, and offers unarchive on an archived part stage", async () => {
+    const calls: Array<{ url: string; body: unknown }> = []
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/archive") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as { archived: boolean }
+        calls.push({ url, body })
+        return new Response(JSON.stringify({ id: "part-lid", project_id: "p1", archived: body.archived }))
+      }
+      return new Response("{}", { status: 404 })
+    })
+    const onSelectPart = vi.fn()
+    const { rerender } = render(<PartView project={shelf} partName="lid" onSelectPart={onSelectPart} />)
+    fireEvent.click(screen.getByRole("button", { name: "Everything in Shelf" }))
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Archive part" }))
+    await waitFor(() => expect(calls).toEqual([{ url: "/api/parts/part-lid/archive", body: { archived: true } }]))
+    await waitFor(() => expect(onSelectPart).toHaveBeenCalledWith(null))
+
+    const withArchived = project("p1", "Shelf", [bin, { ...lid, archived: true }])
+    rerender(<PartView project={withArchived} partName="lid" onSelectPart={onSelectPart} />)
+    expect(screen.getByRole("status", { name: "Archived part" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Unarchive" }))
+    await waitFor(() => expect(calls.at(-1)).toEqual({ url: "/api/parts/part-lid/archive", body: { archived: false } }))
+  })
+
+  it("warns when deleting an archived part that an active assembly still uses, and renders a static heading when all parts are archived", async () => {
+    const drawer = { ...part("drawer", "/glb/d.glb"), id: "part-drawer", uses: ["handle"] }
+    const handle = { ...part("handle", "/glb/h.glb"), id: "part-handle", archived: true }
+    const wall = project("p1", "Wall", [drawer, handle])
+    const { rerender } = render(<PartView project={wall} partName={null} onSelectPart={() => {}} />)
+    fireEvent.click(screen.getByRole("button", { name: "Archived · 1" }))
+    fireEvent.click(screen.getByRole("button", { name: "More for Handle" }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete part" }))
+    const dialog = screen.getByRole("dialog", { name: "Delete Handle?" })
+    expect(dialog).toHaveTextContent("Drawer uses this part and will stop building without it.")
+
+    const allArchived = project("p1", "Wall", [{ ...drawer, archived: true }, handle])
+    rerender(<PartView project={allArchived} partName={null} onSelectPart={() => {}} />)
+    expect(screen.getByRole("heading", { name: "Archived · 2" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Archived · 2" })).toBeNull()
+  })
 })
 
 // The print plate is one pick in the header's menu.

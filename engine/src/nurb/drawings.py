@@ -347,7 +347,7 @@ def keep(conn, project_id, name, kind, data):
     readers = [
         row["id"]
         for row in db.parts_of(conn, project_id)
-        if row["kind"] == "part" and name in names_read(row["source"])
+        if row["kind"] == "part" and not row["archived"] and name in names_read(row["source"])
     ]
     engine_run.want_rebuild(readers, project_id)
     db.changed("project", project_id, project_id)

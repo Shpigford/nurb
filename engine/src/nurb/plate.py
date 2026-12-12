@@ -29,11 +29,12 @@ def items(conn, project_id):
         raise PlateError(404, "no project")
     settings = db.plate_of(conn, project_id)
     parts = db.parts_of(conn, project_id)
-    owner = shared.owners({r["name"]: r["source"] for r in parts if r["kind"] == "part"})
-    rows = [r for r in parts if r["kind"] == "part" and r["source"] and r["name"] not in owner]
+    active = [r for r in parts if r["kind"] == "part" and not r["archived"]]
+    owner = shared.owners({r["name"]: r["source"] for r in active})
+    rows = [r for r in active if r["source"] and r["name"] not in owner]
     # The order people read names in, numbers by value: bin_30x30 before bin_100x50.
     rows.sort(key=lambda r: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", r["name"])])
-    return settings, rows, [r["name"] for r in parts if r["kind"] == "part"]
+    return settings, rows, [r["name"] for r in active]
 
 
 def key(part_id, variant=None):

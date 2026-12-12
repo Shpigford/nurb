@@ -27,6 +27,16 @@ export function folderNamed(projects: ProjectSummary[], name: string): ProjectSu
   );
 }
 
+/** Parts that are not archived. */
+export function activeParts<T extends { archived?: boolean }>(parts: T[]): T[] {
+  return parts.filter((part) => !part.archived);
+}
+
+/** Parts that are archived. */
+export function archivedParts<T extends { archived?: boolean }>(parts: T[]): T[] {
+  return parts.filter((part) => Boolean(part.archived));
+}
+
 /**
  * One folder's cards, from the list the library already holds. Reading the project
  * instead would wait out a running build, and the shelf would look empty meanwhile.
@@ -105,7 +115,10 @@ export function libraryCards(
     build: part.build,
   }));
   for (const summary of projects ?? []) {
-    const held = sortParts(allParts.filter((p) => p.project_id === summary.id && !p.assembly), "built");
+    const held = sortParts(
+      allParts.filter((p) => p.project_id === summary.id && !p.assembly && !p.archived),
+      "built",
+    );
     const newest = held.map((p) => p.build?.finished_at ?? "").sort().at(-1) || null;
     cards.push({ kind: "project", summary, held, name: summary.name, title: summary.name, source: "", build: { finished_at: newest } });
   }
