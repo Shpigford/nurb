@@ -1,9 +1,6 @@
 """The printers standing in the workshop.
 
-A printer is a fact about the workshop, not about one project, so the list lives in
-`~/.config/nurb/config.toml` beside the `profile` line that names the default. A
-project with no printer.toml of its own already falls back to that line, so adding a
-machine here is the only step most people ever take.
+The list lives in the workshop's `config.toml` beside the `profile` line that names the default. Projects without their own printer.toml use that default.
 """
 
 import pathlib

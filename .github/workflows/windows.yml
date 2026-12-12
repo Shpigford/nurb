@@ -89,6 +89,9 @@ jobs:
       - name: Test the native Rust desktop core
         working-directory: desktop/src-tauri
         run: cargo test --locked --target x86_64-pc-windows-msvc
+      - name: Check fresh and upgraded Windows libraries with the real engine
+        working-directory: desktop/src-tauri
+        run: cargo test --locked --target x86_64-pc-windows-msvc supervisor::windows_home_tests::windows_library_startup -- --ignored --exact
       - name: Test an isolated Windows Credential Manager entry
         working-directory: desktop/src-tauri
         run: cargo test --locked --target x86_64-pc-windows-msvc credentials::tests::windows_credentials_round_trip_and_delete -- --ignored --exact

@@ -26,7 +26,7 @@ import urllib.parse
 import uuid
 
 from . import __version__, db, edit, engine_run, fit_tests, labels, materialize, mcp_server, og, plate, sandbox, share, spec, sync, turntable, variants, workshop
-from .platform_support import take_lock
+from .platform_support import migrate_windows_home, take_lock
 
 STATE = "serve.json"
 LOCK = "serve.lock"
@@ -3320,6 +3320,7 @@ def run(port=None):
     from starlette.middleware.cors import CORSMiddleware
     from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+    migrate_windows_home()
     home = db.home()
     home.mkdir(parents=True, exist_ok=True)
     fd = _take_lock(home)
