@@ -22,6 +22,7 @@ import json
 import math
 import os
 import pathlib
+import plistlib
 import re
 import shutil
 import subprocess
@@ -33,18 +34,55 @@ APPLICATIONS = pathlib.Path("/Applications")
 
 # Slicers that share the one CLI grammar this module speaks: `--load-settings`,
 # `--load-filaments`, `--slice`, `--outputdir`, and a bundled tree of vendor profiles
-# under Resources/profiles. They are a fork and its parent, which is why one adapter
-# covers both. Orca leads because it carries profiles for more machines.
-SLICERS = ("OrcaSlicer", "BambuStudio")
+# under Resources/profiles. Orca leads because it carries profiles for the most machines,
+# followed by Bambu Studio and popular OrcaSlicer vendor forks.
+SLICERS = (
+    "OrcaSlicer",
+    "BambuStudio",
+    "ElegooSlicer",
+    "SnapmakerOrca",
+    "CrealityPrint",
+    "AnycubicSlicerNext",
+    "QIDIStudio",
+)
+DISPLAY_NAMES = {
+    "OrcaSlicer": "OrcaSlicer",
+    "BambuStudio": "Bambu Studio",
+    "PrusaSlicer": "PrusaSlicer",
+    "ElegooSlicer": "Elegoo Slicer",
+    "SnapmakerOrca": "Snapmaker Orca",
+    "CrealityPrint": "Creality Print",
+    "AnycubicSlicerNext": "Anycubic Slicer Next",
+    "QIDIStudio": "QIDI Studio",
+}
+MAC_BUNDLES = {
+    "OrcaSlicer": ("OrcaSlicer.app",),
+    "BambuStudio": ("BambuStudio.app",),
+    "ElegooSlicer": ("ElegooSlicer.app", "Elegoo Slicer.app"),
+    "SnapmakerOrca": ("Snapmaker Orca.app", "SnapmakerOrca.app"),
+    "CrealityPrint": ("Creality Print.app", "CrealityPrint.app"),
+    "AnycubicSlicerNext": ("AnycubicSlicerNext.app", "Anycubic Slicer Next.app"),
+    "QIDIStudio": ("QIDIStudio.app", "QIDI Studio.app"),
+}
 COMMANDS = {
     "OrcaSlicer": ("OrcaSlicer", "orcaslicer", "orca-slicer"),
     "BambuStudio": ("BambuStudio", "bambustudio", "bambu-studio", "bambu-studio.exe"),
     "PrusaSlicer": ("prusa-slicer", "PrusaSlicer", "prusaslicer"),
+    "ElegooSlicer": ("ElegooSlicer", "elegoo-slicer", "elegooslicer"),
+    "SnapmakerOrca": ("SnapmakerOrca", "snapmaker-orca"),
+    "CrealityPrint": ("CrealityPrint", "creality-print"),
+    "AnycubicSlicerNext": ("AnycubicSlicerNext", "anycubic-slicer-next"),
+    "QIDIStudio": ("QIDIStudio", "qidi-studio"),
 }
 WINDOWS_INSTALLS = {
     "OrcaSlicer": (("OrcaSlicer", "orca-slicer.exe"), ("OrcaSlicer", "OrcaSlicer.exe")),
     "BambuStudio": (("Bambu Studio", "bambu-studio.exe"), ("Bambu Studio", "BambuStudio.exe"), ("BambuStudio", "bambu-studio.exe")),
     "PrusaSlicer": (("Prusa3D", "PrusaSlicer", "prusa-slicer.exe"), ("PrusaSlicer", "prusa-slicer.exe")),
+    "ElegooSlicer": (("ElegooSlicer", "elegoo-slicer.exe"), ("Elegoo Slicer", "elegoo-slicer.exe"), ("ElegooSlicer", "ElegooSlicer.exe")),
+    "SnapmakerOrca": (("Snapmaker Orca", "snapmaker-orca.exe"), ("Snapmaker Orca", "SnapmakerOrca.exe"), ("SnapmakerOrca", "snapmaker-orca.exe")),
+    "CrealityPrint": (("Creality", "Creality Print", "CrealityPrint.exe"), ("Creality Print", "CrealityPrint.exe")),
+    "AnycubicSlicerNext": (("AnycubicSlicerNext", "AnycubicSlicerNext.exe"), ("Anycubic Slicer Next", "AnycubicSlicerNext.exe")),
+    "QIDIStudio": (("QIDIStudio", "qidi-studio.exe"), ("QIDI Studio", "qidi-studio.exe"), ("QIDIStudio", "QIDIStudio.exe")),
 }
 FLATPAKS = {
     "OrcaSlicer": "com.orcaslicer.OrcaSlicer",
@@ -118,7 +156,106 @@ def tuned(shape, ctx=None, own=None):
     return settings, notes
 
 
-def app(search=None, printer=None, nozzle=NOZZLE):
+def _bundle_executable(bundle):
+    """The Mach-O binary inside a macOS .app bundle, or None."""
+    bundle = pathlib.Path(bundle)
+    macos = bundle / "Contents" / "MacOS"
+    if not macos.is_dir():
+        return None
+    plist = bundle / "Contents" / "Info.plist"
+    if plist.is_file():
+        try:
+            exe_name = plistlib.loads(plist.read_bytes()).get("CFBundleExecutable")
+            if exe_name and (macos / exe_name).is_file():
+                return macos / exe_name
+        except Exception:
+            pass
+    stem = macos / bundle.stem
+    if stem.is_file():
+        return stem
+    compact = macos / bundle.stem.replace(" ", "")
+    if compact.is_file():
+        return compact
+    candidates = [p for p in sorted(macos.iterdir()) if p.is_file() and os.access(p, os.X_OK)]
+    return candidates[0] if candidates else None
+
+
+def _custom_exe(path_str):
+    """The runnable executable for a user-added slicer path, or None if missing."""
+    path = pathlib.Path(path_str)
+    if not path.exists():
+        return None
+    if path.is_dir() and path.suffix.lower() == ".app":
+        return _bundle_executable(path)
+    return path if path.is_file() else None
+
+
+def _detect_custom_kind(exe, requested="auto"):
+    """What CLI grammar a custom slicer speaks: 'orca', 'prusa', or 'open_only'."""
+    if requested in ("orca", "prusa", "open_only"):
+        return requested
+    if exe is None:
+        return "open_only"
+    if _prusa_bundle(exe) is not None:
+        return "prusa"
+    bundle = vendors(exe)
+    if bundle is not None and any(_machine_files(bundle)):
+        return "orca"
+    return "open_only"
+
+
+def _custom_entries():
+    """User-added slicers from slicers.toml with resolved executable and capability."""
+    if not __package__:
+        return []
+    from . import workshop
+
+    out = []
+    for key, info in workshop.custom_slicers().items():
+        raw_path = pathlib.Path(info["path"])
+        exists = raw_path.exists()
+        exe = _custom_exe(info["path"]) if exists else None
+        kind = _detect_custom_kind(exe, info.get("kind", "auto")) if exists else info.get("kind", "auto")
+        if kind == "auto":
+            kind = "open_only"
+        out.append({
+            "name": key,
+            "label": info["label"],
+            "path": raw_path,
+            "exe": exe,
+            "kind": kind,
+            "custom": True,
+            "exists": exists,
+        })
+    return out
+
+
+def slicers_info():
+    """Every auto-detected and custom slicer, for /api/printers and Settings."""
+    out = [
+        {
+            "name": name,
+            "label": DISPLAY_NAMES.get(name, name),
+            "path": " ".join(path) if isinstance(path, tuple) else str(path),
+            "custom": False,
+            "slices": True,
+        }
+        for name, path in installed()
+    ]
+    for entry in _custom_entries():
+        out.append({
+            "name": entry["name"],
+            "label": entry["label"],
+            "path": str(entry["path"]),
+            "custom": True,
+            "slices": entry["exists"] and entry["kind"] in ("orca", "prusa"),
+            "kind": entry["kind"],
+            "missing": not entry["exists"],
+        })
+    return out
+
+
+def app(search=None, printer=None, nozzle=NOZZLE, preferred=None):
     """The installed slicer's executable, or None.
 
     With `printer`, the first installed slicer whose bundle carries that machine,
@@ -127,11 +264,24 @@ def app(search=None, printer=None, nozzle=NOZZLE):
     have sliced. When none carries it, the first one found, so the error it raises
     names the machine rather than claiming no slicer exists.
     """
-    found = [exe for name in search or SLICERS if (exe := _installed(name))]
+    candidates = []
+    for name in search or SLICERS:
+        exe = _installed(name)
+        if exe is not None:
+            candidates.append((name, exe))
+    if search is None:
+        for entry in _custom_entries():
+            if entry["exists"] and entry["exe"] is not None and entry["kind"] == "orca":
+                candidates.append((entry["name"], entry["exe"]))
+    if preferred:
+        match = next((i for i, (name, _) in enumerate(candidates) if name == preferred), None)
+        if match is not None:
+            candidates.insert(0, candidates.pop(match))
+    found = [exe for _, exe in candidates]
     if printer:
         for exe in found:
             bundle = vendors(exe)
-            if bundle and any(bundle.glob(f"*/machine/{printer} {nozzle} nozzle.json")):
+            if bundle and _find_machine(bundle, printer, nozzle) is not None:
                 return exe
     return found[0] if found else None
 
@@ -143,9 +293,16 @@ def _installed(name):
     command prefix; `run` appends the slicing arguments in exactly the same way it does
     for an executable.
     """
-    bundle = APPLICATIONS / f"{name}.app" / "Contents" / "MacOS" / name
-    if sys.platform == "darwin" and bundle.is_file():
-        return bundle
+    if sys.platform == "darwin":
+        for bundle_name in MAC_BUNDLES.get(name, (f"{name}.app",)):
+            bundle_dir = APPLICATIONS / bundle_name
+            direct = bundle_dir / "Contents" / "MacOS" / name
+            if direct.is_file():
+                return direct
+            if bundle_dir.is_dir():
+                exe = _bundle_executable(bundle_dir)
+                if exe is not None:
+                    return exe
     for command in COMMANDS.get(name, (name, name.lower())):
         found = shutil.which(command)
         if found:
@@ -213,28 +370,51 @@ def installed():
     return found
 
 
-def opener(printer=None, brand=None):
+def opener(printer=None, brand=None, preferred=None):
     """The slicer app a part for this machine should open in, as (name, path), or None.
 
-    A Prusa opens in PrusaSlicer when it is here, which is the brand's own slicer and
-    the one its owner has tuned. Anything else opens in the slicer that carries the
-    machine, so the settings the 3MF embeds came from the same slicer reading it.
+    When the printer has an explicit preferred slicer, use it if it is installed.
+    Otherwise a Prusa opens in PrusaSlicer when it is here, and anything else opens in
+    the slicer that carries the machine, so the settings the 3MF embeds came from the
+    same slicer reading it.
     """
     have = installed()
+    custom = [e for e in _custom_entries() if e["exists"]]
+    if preferred:
+        picked = next((entry for entry in have if entry[0] == preferred), None)
+        if picked:
+            return picked
+        picked_custom = next(((e["name"], e["path"]) for e in custom if e["name"] == preferred), None)
+        if picked_custom:
+            return picked_custom
     prusa = next((entry for entry in have if entry[0] == "PrusaSlicer"), None)
     if brand == "Prusa" and prusa:
         return prusa
-    engine = app(printer=printer)
-    return next((entry for entry in have if entry[1] == engine), None) or prusa
+    engine = app(printer=printer, preferred=preferred) if preferred else app(printer=printer)
+    if engine is not None:
+        matched = next((entry for entry in have if entry[1] == engine), None)
+        if matched:
+            return matched
+        matched_custom = next(((e["name"], e["path"]) for e in custom if e["exe"] == engine), None)
+        if matched_custom:
+            return matched_custom
+    return prusa or ((custom[0]["name"], custom[0]["path"]) if custom else None)
 
 
-def prusaslicer():
+def prusaslicer(preferred=None):
     """PrusaSlicer's executable (or Flatpak command prefix), or None."""
+    if preferred:
+        for entry in _custom_entries():
+            if entry["name"] == preferred and entry["exists"] and entry["exe"] is not None and entry["kind"] == "prusa":
+                return entry["exe"]
     for name, path in installed():
         if name == "PrusaSlicer":
             if isinstance(path, tuple) or path.suffix != ".app":
                 return path
             return path / "Contents" / "MacOS" / "PrusaSlicer"
+    for entry in _custom_entries():
+        if entry["exists"] and entry["exe"] is not None and entry["kind"] == "prusa":
+            return entry["exe"]
     return None
 
 
@@ -333,10 +513,19 @@ def nozzle_sizes(slicer, prusa=None):
             hit = sizes.fullmatch(name) if kind == "printer" else None
             if hit:
                 found.add(hit[1] or NOZZLE)
-    for _, path in installed():
-        bundle = vendors(path)
-        for machine_path in bundle.glob(f"*/machine/{slicer} * nozzle.json") if bundle and slicer else ():
-            found.add(machine_path.stem[len(slicer) + 1 : -len(" nozzle")])
+    slicer_paths = [path for _, path in installed()] + [
+        e["exe"] for e in _custom_entries() if e["exists"] and e["exe"] is not None and e["kind"] == "orca"
+    ]
+    if slicer:
+        pattern = _machine_pattern(slicer)
+        for path in slicer_paths:
+            bundle = vendors(path)
+            if not bundle:
+                continue
+            for machine_path in _machine_files(bundle):
+                hit = pattern.fullmatch(machine_path.stem)
+                if hit:
+                    found.add(hit.group(1) or hit.group(2))
     return sorted(found) or None
 
 
@@ -452,7 +641,7 @@ def vendors(exe):
     found = [root for root in candidates if root.is_dir()]
     # OrcaSlicer 2.5 caches only the vendors a person installed, as packs, so a folder
     # that holds no machine at all is passed over for one that does.
-    root = next((r for r in found if any(r.glob("*/machine/*.json")) or any(r.glob("*.opc"))), found[0] if found else None)
+    root = next((r for r in found if any(r.glob("*/machine/**/*.json")) or any(r.glob("*.opc"))), found[0] if found else None)
     return _tree(root) if root else None
 
 
@@ -473,7 +662,20 @@ def label(exe):
 def _flavor(exe):
     """The application family, from a path or Flatpak command."""
     said = " ".join(str(v) for v in exe) if isinstance(exe, tuple) else str(exe)
-    return "OrcaSlicer" if "orca" in said.lower() else "BambuStudio"
+    low = said.lower()
+    if "elegoo" in low:
+        return "ElegooSlicer"
+    if "snapmaker" in low:
+        return "SnapmakerOrca"
+    if "creality" in low:
+        return "CrealityPrint"
+    if "anycubic" in low:
+        return "AnycubicSlicerNext"
+    if "qidi" in low:
+        return "QIDIStudio"
+    if "orca" in low:
+        return "OrcaSlicer"
+    return "BambuStudio"
 
 
 def _resource_names(flavor):
@@ -495,11 +697,13 @@ def _own_roots(flavor):
     home = pathlib.Path.home()
     config = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
     windows = [pathlib.Path(os.environ["APPDATA"]) / flavor / "user"] if sys.platform == "win32" and os.environ.get("APPDATA") else []
-    return windows + [
+    roots = windows + [
         home / "Library" / "Application Support" / flavor / "user",
         config / flavor / "user",
-        home / ".var" / "app" / FLATPAKS[flavor] / "config" / flavor / "user",
     ]
+    if flavor in FLATPAKS:
+        roots.append(home / ".var" / "app" / FLATPAKS[flavor] / "config" / flavor / "user")
+    return roots
 
 
 def user_presets(exe, kind, machine_path=None):
@@ -552,12 +756,14 @@ def _user_profile_roots(flavor):
     """Profile caches written after an AppImage or Flatpak has run once."""
     home = pathlib.Path.home()
     config = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
-    app_id = FLATPAKS[flavor]
     windows = [pathlib.Path(os.environ["APPDATA"]) / flavor / "system"] if sys.platform == "win32" and os.environ.get("APPDATA") else []
-    return windows + [
+    roots = windows + [
+        home / "Library" / "Application Support" / flavor / "system",
         config / flavor / "system",
-        home / ".var" / "app" / app_id / "config" / flavor / "system",
     ]
+    if flavor in FLATPAKS:
+        roots.append(home / ".var" / "app" / FLATPAKS[flavor] / "config" / flavor / "system")
+    return roots
 
 
 def _readable(path):
@@ -567,18 +773,53 @@ def _readable(path):
         return {}  # a template fragment or a file this version writes differently
 
 
+_ANY_MACHINE = re.compile(r"^(.+?) (?:\((\d+(?:\.\d+)?) nozzle\)|(\d+(?:\.\d+)?) nozzle)$", re.IGNORECASE)
+
+
+def _machine_pattern(name, nozzle=None):
+    """Match OrcaSlicer/Bambu machine filenames across vendor naming quirks:
+    `Name 0.4 nozzle`, `Name 0.4 Nozzle`, and `Name (0.4 nozzle)`."""
+    if nozzle is not None:
+        n = re.escape(nozzle)
+        return re.compile(rf"^{re.escape(name)} (?:\({n} nozzle\)|{n} nozzle)$", re.IGNORECASE)
+    return re.compile(rf"^{re.escape(name)} (?:\((\d+(?:\.\d+)?) nozzle\)|(\d+(?:\.\d+)?) nozzle)$", re.IGNORECASE)
+
+
+def _machine_files(profiles):
+    """All machine JSON files in a profile bundle, including nested vendor folders (Elegoo)."""
+    return sorted(profiles.glob("*/machine/**/*.json"))
+
+
+def _vendor_parts(path):
+    """(profiles_root, vendor_dir, kind_dir, kind) for a preset anywhere under machine/process/filament."""
+    path = pathlib.Path(path)
+    for parent in path.parents:
+        if parent.name in ("machine", "process", "filament"):
+            vendor = parent.parent
+            return vendor.parent, vendor, parent, parent.name
+    return path.parents[2], path.parents[1], path.parent, path.parent.name
+
+
+def _find_machine(profiles, name, nozzle=NOZZLE):
+    exact = _machine_pattern(name, nozzle)
+    for candidate in _machine_files(profiles):
+        if exact.fullmatch(candidate.stem):
+            return candidate
+    return None
+
+
 def machine(profiles, name, nozzle=NOZZLE):
     """The vendor profile for a machine, by the name a slicer knows it under."""
-    want = f"{name} {nozzle} nozzle"
-    for candidate in sorted(profiles.glob(f"*/machine/{want}.json")):
-        return candidate
-    all_machines = sorted(profiles.glob("*/machine/* nozzle.json"))
-    prefix, suffix = f"{name} ", " nozzle"
+    found = _find_machine(profiles, name, nozzle)
+    if found is not None:
+        return found
+    all_machines = [p for p in _machine_files(profiles) if _ANY_MACHINE.fullmatch(p.stem)]
+    any_nozzle = _machine_pattern(name)
     nozzles = sorted(
         {
-            path.stem[len(prefix) : -len(suffix)]
+            hit.group(1) or hit.group(2)
             for path in all_machines
-            if path.stem.startswith(prefix) and path.stem.endswith(suffix)
+            if (hit := any_nozzle.fullmatch(path.stem))
         }
     )
     if nozzles:
@@ -586,7 +827,7 @@ def machine(profiles, name, nozzle=NOZZLE):
             f"this slicer has no {nozzle}mm profile for {name!r}.\n"
             f"  For this machine it has: {', '.join(f'{size}mm' for size in nozzles)} nozzle."
         )
-    have = sorted({p.stem.rsplit(" ", 2)[0] for p in all_machines})
+    have = sorted({_ANY_MACHINE.fullmatch(p.stem).group(1) for p in all_machines})
     # Its neighbours, not the first six alphabetically: someone whose MK4S is missing
     # needs to know which Prusas are here, and a list starting at Anker tells them
     # nothing except that the list is long.
@@ -611,7 +852,9 @@ def _compatible(folder, printer, prefer, fallback=True, whole=False):
     which differ per vendor and change between releases.
     """
     usable = []
-    for path in sorted(folder.glob("*.json")):
+    if not folder.is_dir():
+        return None
+    for path in sorted(folder.rglob("*.json")):
         data = _readable(path)
         if data.get("instantiation") != "true":
             continue
@@ -638,7 +881,7 @@ def profiles_for(machine_path, layer="0.20", filament="PLA"):
     prediction is only worth reading next to the settings that produced it.
     """
     printer = machine_path.stem
-    vendor = machine_path.parent.parent
+    _, vendor, _, _ = _vendor_parts(machine_path)
     process = _compatible(vendor / "process", printer, [f"{layer}mm Standard", f"{layer}mm", "Standard"])
     stock = _compatible(
         vendor / "filament",
@@ -761,7 +1004,10 @@ def kit(root, material=None):
         if not wanted:
             return None, "no printer named in printer.toml to tune settings for"
         size = checks.nozzle(root)
-        exe = app(printer=wanted, nozzle=size)
+        preferred = checks.slicer_app(root)
+        exe = app(printer=wanted, nozzle=size, preferred=preferred) if preferred else app(printer=wanted, nozzle=size)
+        if exe is None:
+            return None, "no slicer installed to write print settings"
         bundle = vendors(exe)
         if bundle is None:
             return None, f"found {label(exe)} but not its profile bundle"
@@ -940,8 +1186,10 @@ def _parent_profile(path, name):
     direct = path.parent / f"{name}.json"
     if direct.is_file():
         return direct
-    profiles = path.parents[2]
-    kind = path.parent.name
+    profiles, _vendor, kind_dir, kind = _vendor_parts(path)
+    top = kind_dir / f"{name}.json"
+    if top.is_file():
+        return top
     # Each vendor's own folder first: a system preset is nearly always there, and the
     # walk below reads every file in the tree, thousands of them.
     system = _tree(profiles.parent / "system") if profiles.name == "user" and (profiles.parent / "system").is_dir() else None

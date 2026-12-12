@@ -782,7 +782,7 @@ impl Phones {
     }
 
     /// The slicer this part's printer opens in. A Prusa's is not a Bambu's.
-    async fn slicer(&self, project: &str) -> Option<(String, &'static str)> {
+    async fn slicer(&self, project: &str) -> Option<(String, String)> {
         let read = self.json(format!("/api/projects/{project}")).await.ok()?;
         let printer = read["printer"]["name"].as_str().filter(|name| name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'));
         let path = printer.map_or("/api/printers".into(), |name| format!("/api/printers?printer={name}"));

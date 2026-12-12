@@ -481,3 +481,117 @@ def test_a_written_min_wall_beats_the_nozzle(tmp_path):
     part = project(tmp_path, 'nozzle = "0.2"\nmin_wall = 0.8\n', card="```toml\n[part]\nmin_wall = 0.3\n```\n")
     assert printer(tmp_path).min_wall == 0.8  # the project's
     assert from_card(part).min_wall == 0.3  # the part's
+
+
+def test_december_2026_printers_are_shipped():
+    """Issue #658: Elegoo Centauri Carbon, Snapmaker U1 and the broad 2026 FDM lineup."""
+    have = profiles()
+    assert have["elegoo_centauri_carbon"] == {
+        "bed": [256.0, 256.0, 256.0],
+        "slicer": "Elegoo Centauri Carbon",
+        "label": "Elegoo Centauri Carbon",
+        "brand": "Elegoo",
+    }
+    assert have["snapmaker_u1"] == {
+        "bed": [270.0, 270.0, 270.0],
+        "slicer": "Snapmaker U1",
+        "label": "Snapmaker U1",
+        "brand": "Snapmaker",
+    }
+    expected = {
+        "elegoo_centauri_carbon_2": [256.0, 256.0, 256.0],
+        "elegoo_neptune_4_max": [420.0, 420.0, 480.0],
+        "creality_k2_pro": [300.0, 300.0, 300.0],
+        "creality_k1c": [220.0, 220.0, 250.0],
+        "creality_hi": [260.0, 260.0, 300.0],
+        "anycubic_kobra_s1": [250.0, 250.0, 250.0],
+        "anycubic_kobra_3": [250.0, 250.0, 260.0],
+        "qidi_q2": [270.0, 270.0, 256.0],
+        "qidi_plus_4": [305.0, 305.0, 280.0],
+        "qidi_plus_5": [320.0, 320.0, 300.0],
+        "flashforge_adventurer_5m_pro": [220.0, 220.0, 220.0],
+        "flashforge_ad5x": [220.0, 220.0, 220.0],
+        "sovol_sv08": [350.0, 350.0, 345.0],
+        "sovol_sv08_max": [500.0, 500.0, 500.0],
+        "ratrig_v_core_4_400": [400.0, 400.0, 400.0],
+        "flsun_s1": [320.0, 320.0, 430.0],
+    }
+    for key, bed in expected.items():
+        assert have[key]["bed"] == bed, key
+    brands = {p["brand"] for p in have.values()}
+    assert {"Bambu Lab", "Prusa", "Elegoo", "Snapmaker", "Creality", "Anycubic", "QIDI Tech", "Flashforge", "Sovol", "Voron", "RatRig", "FLSUN"} <= brands
+
+
+def test_custom_printer_and_shipped_bed_override_crud(tmp_path):
+    """Issue #658: users can create, edit and delete custom printers and override a shipped bed."""
+    from nurb import workshop
+
+    key = workshop.save_custom_printer({
+        "label": "My CoreXY 270",
+        "bed": [270, 270, 275],
+        "slicer": "Snapmaker U1",
+    })
+    assert key == "custom_my_corexy_270"
+    assert key in workshop.workshop_printers()
+    assert workshop.default_printer() == key
+
+    # Checks read the custom printer's build volume automatically.
+    part = project(tmp_path)
+    assert printer(part.parents[1]).bed == (270.0, 270.0, 275.0)
+
+    # Editing updates the custom printer in place.
+    workshop.save_custom_printer({"label": "My CoreXY 280", "bed": [280, 280, 300], "slicer": ""}, key=key)
+    have = profiles()
+    assert have[key]["label"] == "My CoreXY 280"
+    assert have[key]["bed"] == [280.0, 280.0, 300.0]
+    assert "slicer" not in have[key]
+    assert printer(part.parents[1]).bed == (280.0, 280.0, 300.0)
+
+    # Removing a custom printer cleans up its definition from printers.toml too.
+    workshop.remove_workshop_printer(key)
+    assert key not in profiles()
+    assert not workshop.custom_printers_file().exists()
+
+    # Built-in printer build plate can be customized and reset cleanly.
+    workshop.add_workshop_printer("voron_2_4_300")
+    workshop.save_custom_printer({"bed": [300, 300, 290], "slicer_app": "OrcaSlicer"}, key="voron_2_4_300")
+    assert profiles()["voron_2_4_300"]["bed"] == [300.0, 300.0, 290.0]
+    assert profiles()["voron_2_4_300"]["slicer_app"] == "OrcaSlicer"
+    assert printer(part.parents[1]).bed == (300.0, 300.0, 290.0)
+
+    workshop.reset_printer("voron_2_4_300")
+    assert profiles()["voron_2_4_300"]["bed"] == [300.0, 300.0, 260.0]
+    assert "slicer_app" not in profiles()["voron_2_4_300"]
+    assert not workshop.custom_printers_file().exists()
+
+    with pytest.raises(ValueError, match="between 10 and 2000"):
+        workshop.save_custom_printer({"label": "Tiny", "bed": [5, 100, 100]})
+    with pytest.raises(ValueError, match="cannot be empty"):
+        workshop.save_custom_printer({"label": "   ", "bed": [200, 200, 200]})
+
+
+def test_custom_slicer_crud_clears_printer_references(tmp_path):
+    """Adding, editing and deleting a custom slicer keeps printer references consistent."""
+    from nurb import workshop
+
+    fake_app = tmp_path / "ElegooSlicer.app"
+    fake_app.mkdir()
+    key = workshop.save_custom_slicer({"label": "Elegoo Slicer", "path": str(fake_app)})
+    assert key == "custom_elegoo_slicer"
+    assert workshop.custom_slicers()[key]["path"] == str(fake_app)
+
+    workshop.add_workshop_printer("elegoo_centauri_carbon")
+    workshop.save_custom_printer({"slicer_app": key}, key="elegoo_centauri_carbon")
+    assert profiles()["elegoo_centauri_carbon"]["slicer_app"] == key
+
+    workshop.save_custom_slicer({"label": "Elegoo Slicer 2"}, key=key)
+    assert workshop.custom_slicers()[key]["label"] == "Elegoo Slicer 2"
+
+    workshop.remove_custom_slicer(key)
+    assert workshop.custom_slicers() == {}
+    assert "slicer_app" not in profiles()["elegoo_centauri_carbon"]
+
+    with pytest.raises(ValueError, match="full path"):
+        workshop.save_custom_slicer({"label": "Bad", "path": "relative/slicer"})
+    with pytest.raises(ValueError, match="no application or executable"):
+        workshop.save_custom_slicer({"label": "Missing", "path": str(tmp_path / "nope.app")})

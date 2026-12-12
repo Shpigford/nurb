@@ -189,7 +189,7 @@ def read(path):
 def packs(root):
     """The vendors in a profile folder that are packed, with no JSON folder of their own."""
     root = pathlib.Path(root)
-    return [p for p in sorted(root.glob("*.opc")) if not any((root / p.stem).glob("machine/*.json"))]
+    return [p for p in sorted(root.glob("*.opc")) if not any((root / p.stem).glob("machine/**/*.json"))]
 
 
 def unpacked(root, into):

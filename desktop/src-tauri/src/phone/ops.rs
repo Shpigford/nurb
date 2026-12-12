@@ -145,59 +145,158 @@ pub fn alert_ref(id: &str) -> String {
     hex(&Sha256::new().chain_update("nurb-alert-1").chain_update(id).finalize()[..16])
 }
 
-/// The supported slicers, with stable names for the phone's labels.
-pub const SLICERS: [(&str, &str); 3] = [("BambuStudio", "Bambu Studio"), ("OrcaSlicer", "OrcaSlicer"), ("PrusaSlicer", "PrusaSlicer")];
+/// The supported built-in slicers, with stable names for the phone's labels.
+pub const SLICERS: [(&str, &str); 8] = [
+    ("BambuStudio", "Bambu Studio"),
+    ("OrcaSlicer", "OrcaSlicer"),
+    ("PrusaSlicer", "PrusaSlicer"),
+    ("ElegooSlicer", "Elegoo Slicer"),
+    ("SnapmakerOrca", "Snapmaker Orca"),
+    ("CrealityPrint", "Creality Print"),
+    ("AnycubicSlicerNext", "Anycubic Slicer Next"),
+    ("QIDIStudio", "QIDI Studio"),
+];
 
-/// The engine discovers local applications. The phone never supplies an executable
-/// path. Windows needs the discovered absolute executable, including spaces;
-/// macOS opens a supported app by its bundle name.
-pub fn slicer(printers: &Value) -> Option<(String, &'static str)> {
-    let path = printers["opener"]["path"].as_str()?;
-    if path.contains('\0') { return None; }
-    if path.starts_with('/') && !path.contains('\\') {
-        let bundle = SLICERS.into_iter()
-            .find(|(app, _)| path.split('/').any(|piece| piece.strip_suffix(".app") == Some(app)))
-            .map(|(app, label)| (app.to_string(), label));
-        if bundle.is_some() || !cfg!(target_os = "linux") { return bundle; }
-        // On Linux: a command, an AppImage or a Flatpak's command line, named by the engine.
-        let name = printers["opener"]["name"].as_str()?;
-        return SLICERS.into_iter().find(|(app, _)| *app == name).map(|(_, label)| (path.to_string(), label));
+fn mac_bundle_path(path: &str) -> Option<String> {
+    if !path.starts_with('/') || path.contains('\0') || path.contains('\\') {
+        return None;
     }
+    let parts: Vec<&str> = path.split('/').collect();
+    if parts.iter().any(|p| *p == ".." || *p == ".") {
+        return None;
+    }
+    let idx = parts.iter().position(|p| p.ends_with(".app") && p.len() > 4)?;
+    Some(parts[..=idx].join("/"))
+}
+
+fn builtin_mac_slicer(path: &str) -> Option<(String, &'static str)> {
+    let bundle_path = mac_bundle_path(path)?;
+    let bundle_name = bundle_path.rsplit('/').next()?.strip_suffix(".app")?;
+    let compact = bundle_name.replace(' ', "");
+    SLICERS
+        .into_iter()
+        .find(|(app, _)| *app == bundle_name || *app == compact)
+        .map(|(_, label)| (bundle_name.to_string(), label))
+}
+
+fn valid_windows_exe(path: &str) -> Option<String> {
     let drive_path = path.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
         && path.as_bytes().get(1) == Some(&b':')
         && matches!(path.as_bytes().get(2), Some(b'\\' | b'/'));
-    if !drive_path { return None; }
+    if !drive_path || path.contains('\0') {
+        return None;
+    }
     let normalized = path.replace('\\', "/");
-    if normalized.split('/').any(|piece| piece == ".." || piece == ".") { return None; }
+    if normalized.split('/').any(|piece| piece == ".." || piece == ".") {
+        return None;
+    }
     let executable = normalized.rsplit('/').next()?.to_ascii_lowercase();
+    if !executable.ends_with(".exe") || executable.len() <= 4 {
+        return None;
+    }
+    Some(executable)
+}
+
+fn custom_slicer_target(path: &str) -> Option<String> {
+    if path.is_empty() || path.contains('\0') {
+        return None;
+    }
+    if path.starts_with('/') && !path.contains('\\') {
+        if let Some(bundle) = mac_bundle_path(path) {
+            return Some(bundle);
+        }
+        if cfg!(target_os = "linux") {
+            let parts: Vec<&str> = path.split('/').collect();
+            if parts.iter().any(|p| *p == ".." || *p == ".") {
+                return None;
+            }
+            return Some(path.to_string());
+        }
+        return None;
+    }
+    if valid_windows_exe(path).is_some() {
+        return Some(path.to_string());
+    }
+    None
+}
+
+/// The engine discovers local applications (and reads user-added custom slicers from
+/// local config). The phone never supplies an executable path. Windows needs the
+/// discovered absolute executable, including spaces; macOS opens a supported app by
+/// its bundle name or validated .app path.
+pub fn slicer(printers: &Value) -> Option<(String, String)> {
+    let opener = &printers["opener"];
+    let path = opener["path"].as_str()?;
+    if path.contains('\0') { return None; }
+    let is_custom = opener["custom"].as_bool() == Some(true);
+    if is_custom {
+        let target = custom_slicer_target(path)?;
+        let label = opener["label"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| opener["name"].as_str())?
+            .to_string();
+        return Some((target, label));
+    }
+    if path.starts_with('/') && !path.contains('\\') {
+        let bundle = builtin_mac_slicer(path).map(|(app, label)| (app, label.to_string()));
+        if bundle.is_some() || !cfg!(target_os = "linux") { return bundle; }
+        // On Linux: a command, an AppImage or a Flatpak's command line, named by the engine.
+        let name = opener["name"].as_str()?;
+        return SLICERS.into_iter().find(|(app, _)| *app == name).map(|(_, label)| (path.to_string(), label.to_string()));
+    }
+    let executable = valid_windows_exe(path)?;
     let label = match executable.as_str() {
         "bambu-studio.exe" | "bambustudio.exe" => "Bambu Studio",
         "orca-slicer.exe" | "orcaslicer.exe" => "OrcaSlicer",
         "prusa-slicer.exe" | "prusaslicer.exe" => "PrusaSlicer",
+        "elegoo-slicer.exe" | "elegooslicer.exe" => "Elegoo Slicer",
+        "snapmaker-orca.exe" | "snapmakerorca.exe" => "Snapmaker Orca",
+        "crealityprint.exe" | "creality-print.exe" => "Creality Print",
+        "anycubicslicernext.exe" | "anycubic-slicer-next.exe" => "Anycubic Slicer Next",
+        "qidi-studio.exe" | "qidistudio.exe" => "QIDI Studio",
         _ => return None,
     };
-    Some((path.to_string(), label))
+    Some((path.to_string(), label.to_string()))
 }
 
-/// Resolve a stable desktop choice only from the engine's installed slicers.
+/// Resolve a stable desktop choice only from the engine's installed or user-added slicers.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn named_slicer(printers: &Value, wanted: &str) -> Option<String> {
-    let (_, expected_label) = SLICERS.into_iter().find(|(name, _)| *name == wanted)?;
+    if let Some((_, expected_label)) = SLICERS.into_iter().find(|(name, _)| *name == wanted) {
+        return printers["slicers"].as_array()?.iter().find_map(|candidate| {
+            if candidate["name"].as_str() != Some(wanted) { return None; }
+            let (path, label) = slicer(&json!({ "opener": candidate }))?;
+            (label == expected_label).then_some(path)
+        });
+    }
     printers["slicers"].as_array()?.iter().find_map(|candidate| {
-        if candidate["name"].as_str() != Some(wanted) { return None; }
-        let (path, label) = slicer(&json!({ "opener": candidate }))?;
-        (label == expected_label).then_some(path)
+        if candidate["name"].as_str() != Some(wanted) || candidate["custom"].as_bool() != Some(true) {
+            return None;
+        }
+        custom_slicer_target(candidate["path"].as_str()?)
     })
 }
 
 /// On Linux the engine's own entry for a stable slicer name: a command, an
-/// AppImage or a Flatpak's command line, which the page never supplies.
+/// AppImage, a Flatpak's command line, or a user-added custom slicer, which the page never supplies.
 #[cfg(target_os = "linux")]
 pub fn installed_slicer(printers: &Value, wanted: &str) -> Option<String> {
-    SLICERS.into_iter().find(|(name, _)| *name == wanted)?;
-    printers["slicers"].as_array()?.iter()
-        .find(|candidate| candidate["name"].as_str() == Some(wanted))?["path"]
-        .as_str().filter(|path| path.starts_with('/') && !path.contains('\0')).map(str::to_string)
+    let is_builtin = SLICERS.into_iter().any(|(name, _)| name == wanted);
+    printers["slicers"].as_array()?.iter().find_map(|candidate| {
+        if candidate["name"].as_str() != Some(wanted) {
+            return None;
+        }
+        let allowed = is_builtin || candidate["custom"].as_bool() == Some(true);
+        if !allowed {
+            return None;
+        }
+        let path = candidate["path"].as_str()?;
+        if !path.starts_with('/') || path.contains('\0') || path.split('/').any(|p| p == ".." || p == ".") {
+            return None;
+        }
+        Some(path.to_string())
+    })
 }
 
 /// A message from a phone. `msg` and, for a new part, `chat` are made there, so the same
@@ -565,16 +664,40 @@ mod tests {
     #[test]
     fn only_a_slicer_we_know_is_ever_opened() {
         let at = |path: &str| slicer(&json!({ "opener": { "name": "x", "path": path } }));
-        assert_eq!(at("/Applications/BambuStudio.app/Contents/MacOS/BambuStudio"), Some(("BambuStudio".into(), "Bambu Studio")));
-        assert_eq!(at("/Users/sam/Applications/PrusaSlicer.app"), Some(("PrusaSlicer".into(), "PrusaSlicer")));
+        assert_eq!(at("/Applications/BambuStudio.app/Contents/MacOS/BambuStudio"), Some(("BambuStudio".into(), "Bambu Studio".into())));
+        assert_eq!(at("/Users/sam/Applications/PrusaSlicer.app"), Some(("PrusaSlicer".into(), "PrusaSlicer".into())));
+        assert_eq!(at("/Applications/Snapmaker Orca.app/Contents/MacOS/SnapmakerOrca"), Some(("Snapmaker Orca".into(), "Snapmaker Orca".into())));
+        assert_eq!(at("/Applications/ElegooSlicer.app"), Some(("ElegooSlicer".into(), "Elegoo Slicer".into())));
         let windows = r"C:\Program Files\Bambu Studio\bambu-studio.exe";
-        assert_eq!(at(windows), Some((windows.into(), "Bambu Studio")));
+        assert_eq!(at(windows), Some((windows.into(), "Bambu Studio".into())));
         let orca = "D:/Applications/OrcaSlicer/ORCA-SLICER.EXE";
-        assert_eq!(at(orca), Some((orca.into(), "OrcaSlicer")));
+        assert_eq!(at(orca), Some((orca.into(), "OrcaSlicer".into())));
         for other in ["/usr/local/bin/orca-slicer", "/Applications/Calculator.app", "", "orca-slicer.exe", r"C:orca-slicer.exe", r"C:\Apps\..\orca-slicer.exe", r"C:\Windows\cmd.exe", r"C:\Apps\orca-slicer.exe.bat"] {
             assert_eq!(at(other), None, "{other}");
         }
         assert_eq!(slicer(&json!({ "opener": null })), None);
+    }
+
+    #[test]
+    fn a_custom_slicer_from_local_config_is_validated_and_opened() {
+        let custom_mac = json!({
+            "opener": { "name": "custom_cura", "label": "UltiMaker Cura", "path": "/Applications/UltiMaker Cura.app", "custom": true }
+        });
+        assert_eq!(slicer(&custom_mac), Some(("/Applications/UltiMaker Cura.app".into(), "UltiMaker Cura".into())));
+
+        let custom_win = r"C:\Program Files\UltiMaker Cura\UltiMaker-Cura.exe";
+        let printers = json!({
+            "slicers": [
+                { "name": "custom_cura", "label": "UltiMaker Cura", "path": custom_win, "custom": true },
+                { "name": "custom_bad", "label": "Bad", "path": r"C:\Apps\..\evil.exe", "custom": true },
+                { "name": "custom_bat", "label": "Bat", "path": r"C:\Apps\run.bat", "custom": true },
+                { "name": "untrusted", "label": "Untrusted", "path": "/Applications/Calculator.app" }
+            ]
+        });
+        assert_eq!(named_slicer(&printers, "custom_cura"), Some(custom_win.into()));
+        assert_eq!(named_slicer(&printers, "custom_bad"), None);
+        assert_eq!(named_slicer(&printers, "custom_bat"), None);
+        assert_eq!(named_slicer(&printers, "untrusted"), None);
     }
 
     #[test]
@@ -593,7 +716,7 @@ mod tests {
     #[test]
     fn a_phone_opens_the_linux_slicer_the_engine_named() {
         let opener = |name: &str, path: &str| json!({ "opener": { "name": name, "path": path } });
-        assert_eq!(slicer(&opener("OrcaSlicer", "/usr/bin/orca-slicer")), Some(("/usr/bin/orca-slicer".into(), "OrcaSlicer")));
+        assert_eq!(slicer(&opener("OrcaSlicer", "/usr/bin/orca-slicer")), Some(("/usr/bin/orca-slicer".into(), "OrcaSlicer".into())));
         assert_eq!(slicer(&opener("Other", "/bin/sh")), None);
         assert_eq!(slicer(&opener("OrcaSlicer", "orca-slicer")), None);
     }
@@ -602,11 +725,20 @@ mod tests {
     #[test]
     fn a_linux_slicer_is_only_one_the_engine_found() {
         let flatpak = "/usr/bin/flatpak run com.prusa3d.PrusaSlicer";
-        let printers = json!({ "slicers": [{ "name": "PrusaSlicer", "path": flatpak }, { "name": "Other", "path": "/bin/sh" }] });
+        let printers = json!({
+            "slicers": [
+                { "name": "PrusaSlicer", "path": flatpak },
+                { "name": "Other", "path": "/bin/sh" },
+                { "name": "custom_cura", "label": "Cura", "path": "/opt/Cura.AppImage", "custom": true },
+                { "name": "custom_bad", "label": "Bad", "path": "/opt/../bin/sh", "custom": true }
+            ]
+        });
         assert_eq!(installed_slicer(&printers, "PrusaSlicer"), Some(flatpak.into()));
         assert_eq!(installed_slicer(&printers, "OrcaSlicer"), None);
         assert_eq!(installed_slicer(&printers, "Other"), None);
         assert_eq!(installed_slicer(&printers, flatpak), None);
+        assert_eq!(installed_slicer(&printers, "custom_cura"), Some("/opt/Cura.AppImage".into()));
+        assert_eq!(installed_slicer(&printers, "custom_bad"), None);
     }
 
     #[test]

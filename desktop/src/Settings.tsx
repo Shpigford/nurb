@@ -1,8 +1,9 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { applicationFolder as folderOf, isMac } from "./platform";
+import { applicationFolder as folderOf, desktopPlatform, isMac } from "./platform";
 import WindowControls, { drawsWindowControls } from "./WindowControls";
 import ExecutionPermissions from "./ExecutionPermissions";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { open as pickFile } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   Button,
@@ -15,6 +16,7 @@ import {
   PanelStrip,
   Stage,
   AddPrinterDialog,
+  EditPrinterDialog,
   bedLine,
   cue,
   readSoundPrefs,
@@ -23,16 +25,25 @@ import {
   setSoundEnabled,
   setSoundVolume,
   setThemeChoice,
+  type CustomPrinterInput,
   type ThemeChoice,
   Lockup,
 } from "@nurb/ui";
 import {
+  addCustomSlicer,
   addPrinter,
+  createCustomPrinter,
   fetchHardware,
   fetchPrinters,
+  removeCustomSlicer,
   removePrinter,
+  resetPrinter,
   setDefaultPrinter,
   slicerName,
+  updateCustomSlicer,
+  updatePrinter,
+  type PrinterProfile,
+  type Slicer,
   type SyncStatus,
   type Workshop,
 } from "@nurb/workbench/api";
@@ -143,8 +154,12 @@ export default function Settings({
   // The bench. Every mutation answers with the whole list, so the rows update in place.
   const [workshop, setWorkshop] = useState<Workshop | null>(null);
   const [addingPrinter, setAddingPrinter] = useState(false);
+  const [editingPrinter, setEditingPrinter] = useState<PrinterProfile | null>(null);
   const [printerBusy, setPrinterBusy] = useState(false);
   const [printerError, setPrinterError] = useState<string | null>(null);
+  const [slicerForm, setSlicerForm] = useState<{ id: string | null; label: string; path: string } | null>(null);
+  const [slicerBusy, setSlicerBusy] = useState(false);
+  const [slicerError, setSlicerError] = useState<string | null>(null);
   const [hardwareCount, setHardwareCount] = useState<number | null>(null);
   // Null until the shell has read its list, which leaves the section out of the nav.
   const [phones, setPhones] = useState<PhonesState | null>(null);
@@ -186,11 +201,53 @@ export default function Settings({
     try {
       setWorkshop(await run());
       setAddingPrinter(false);
+      setEditingPrinter(null);
     } catch (e) {
       setPrinterError(e instanceof Error ? e.message : String(e));
     } finally {
       setPrinterBusy(false);
     }
+  };
+
+  const slicerAction = async (run: () => Promise<Workshop>) => {
+    setSlicerBusy(true);
+    setSlicerError(null);
+    try {
+      setWorkshop(await run());
+      setSlicerForm(null);
+    } catch (e) {
+      setSlicerError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSlicerBusy(false);
+    }
+  };
+
+  const chooseSlicerApp = async () => {
+    const picked = await pickFile({
+      title: "Choose a slicer application",
+      defaultPath: isMac ? "/Applications" : undefined,
+      filters: isMac
+        ? [{ name: "Applications", extensions: ["app"] }]
+        : desktopPlatform === "windows"
+          ? [{ name: "Executables", extensions: ["exe"] }]
+          : undefined,
+    });
+    if (typeof picked !== "string" || !picked) return;
+    const base = picked.split(/[\\/]/).filter(Boolean).pop() ?? "";
+    const inferred = base.replace(/\.(app|exe|appimage)$/i, "");
+    setSlicerForm((prev) =>
+      prev ? { ...prev, path: picked, label: prev.label.trim() ? prev.label : inferred } : prev
+    );
+  };
+
+  const slicerChoices = (workshop?.slicers ?? [])
+    .filter((s) => !s.missing)
+    .map((s) => ({ name: s.name, label: slicerName(s.name, s.label) }));
+
+  const slicerLabelOf = (id?: string | null) => {
+    if (!id) return null;
+    const found = workshop?.slicers.find((s) => s.name === id);
+    return slicerName(id, found?.label);
   };
 
   const copy = (key: string, text: string) => {
@@ -458,48 +515,75 @@ export default function Settings({
                     note="The machines on your bench. Checks use the bed size; slicing uses the slicer's own profile for it."
                   />
                   <div className="flex flex-col">
-                    {(workshop?.printers ?? []).map((printer, index) => (
-                      <div
-                        className={`flex h-12 shrink-0 items-center gap-3 ${
-                          index === (workshop?.printers.length ?? 0) - 1 ? "" : "border-b border-line-soft"
-                        }`}
-                        key={printer.name}
-                      >
-                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                          <span className="truncate font-mono text-[11px] leading-4 text-ink">{printer.label}</span>
-                          <span className="truncate font-mono text-[10px] leading-4 tracking-[0.08em] text-muted uppercase">
-                            {bedLine(printer.bed)} MM · 0.4 nozzle
-                          </span>
-                        </div>
-                        <div className="flex w-28 shrink-0 justify-end">
-                          {printer.default ? (
-                            <span className="flex items-center gap-1 rounded-[2px] border border-line px-1.5 py-0.5 font-mono text-[9px] leading-3 tracking-[0.08em] text-muted uppercase">
-                              <Icon name="check" />
-                              Default
+                    {(workshop?.printers ?? []).map((printer, index) => {
+                      const preferred = slicerLabelOf(printer.slicer_app);
+                      return (
+                        <div
+                          className={`flex h-12 shrink-0 items-center gap-3 ${
+                            index === (workshop?.printers.length ?? 0) - 1 ? "" : "border-b border-line-soft"
+                          }`}
+                          key={printer.name}
+                        >
+                          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                            <span className="flex items-center gap-2">
+                              <span className="truncate font-mono text-[11px] leading-4 text-ink">{printer.label}</span>
+                              {printer.custom ? (
+                                <span className="shrink-0 rounded-[2px] border border-line px-1 font-mono text-[8.5px] leading-[14px] tracking-[0.08em] text-muted uppercase">
+                                  Custom
+                                </span>
+                              ) : printer.customized ? (
+                                <span className="shrink-0 rounded-[2px] border border-line px-1 font-mono text-[8.5px] leading-[14px] tracking-[0.08em] text-muted uppercase">
+                                  Customized
+                                </span>
+                              ) : null}
                             </span>
-                          ) : (
+                            <span className="truncate font-mono text-[10px] leading-4 tracking-[0.08em] text-muted uppercase tabular-nums">
+                              {bedLine(printer.bed)} MM · 0.4 nozzle{preferred ? ` · ${preferred}` : ""}
+                            </span>
+                          </div>
+                          <div className="flex w-28 shrink-0 justify-end">
+                            {printer.default ? (
+                              <span className="flex items-center gap-1 rounded-[2px] border border-line px-1.5 py-0.5 font-mono text-[9px] leading-3 tracking-[0.08em] text-muted uppercase">
+                                <Icon name="check" />
+                                Default
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={printerBusy}
+                                onClick={() => void printerAction(() => setDefaultPrinter(printer.name))}
+                                className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-muted uppercase transition-colors hover:text-ink disabled:opacity-50"
+                              >
+                                Make default
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex w-10 shrink-0 justify-end">
                             <button
                               type="button"
                               disabled={printerBusy}
-                              onClick={() => void printerAction(() => setDefaultPrinter(printer.name))}
+                              onClick={() => {
+                                setPrinterError(null);
+                                setEditingPrinter(printer);
+                              }}
                               className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-muted uppercase transition-colors hover:text-ink disabled:opacity-50"
                             >
-                              Make default
+                              Edit
                             </button>
-                          )}
+                          </div>
+                          <div className="flex w-14 shrink-0 justify-end">
+                            <button
+                              type="button"
+                              disabled={printerBusy}
+                              onClick={() => void printerAction(() => removePrinter(printer.name))}
+                              className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-faint uppercase transition-colors hover:text-fail disabled:opacity-50"
+                            >
+                              Remove
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex w-14 shrink-0 justify-end">
-                          <button
-                            type="button"
-                            disabled={printerBusy}
-                            onClick={() => void printerAction(() => removePrinter(printer.name))}
-                            className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-faint uppercase transition-colors hover:text-fail disabled:opacity-50"
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                     {workshop && workshop.printers.length === 0 ? (
                       <p className="text-[13.5px] leading-[18px] text-muted">No printers yet.</p>
                     ) : null}
@@ -507,11 +591,14 @@ export default function Settings({
                   <button
                     type="button"
                     className="chrome mono-label self-start text-accent-ink transition-colors hover:text-accent"
-                    onClick={() => setAddingPrinter(true)}
+                    onClick={() => {
+                      setPrinterError(null);
+                      setAddingPrinter(true);
+                    }}
                   >
                     + Add a printer
                   </button>
-                  {printerError ? (
+                  {printerError && !addingPrinter && !editingPrinter ? (
                     <p className="mono-label text-fail" role="alert">
                       {printerError}
                     </p>
@@ -519,48 +606,172 @@ export default function Settings({
 
                   <div className="h-px bg-line-soft" />
 
-                  <div className="flex items-start justify-between gap-6">
-                    <div className="flex min-w-0 flex-col gap-1">
-                      <span className="font-mono text-[10px] leading-4 tracking-[0.08em] text-muted uppercase">
-                        Slicers
-                      </span>
-                      {workshop?.slicers.length ? (
-                        workshop.slicers.map((found) => (
-                          <span
-                            key={found.path}
-                            className="flex items-center gap-1.5 font-mono text-[11px] leading-4 text-ink"
-                          >
-                            <span className="text-pass">
-                              <Icon name="check" />
-                            </span>
-                            {slicerName(found.name)} · in {folderOf(found.path)}
-                          </span>
-                        ))
-                      ) : (
-                        <span className="flex items-center gap-1.5 font-mono text-[11px] leading-4 text-ink">
-                          <span className="text-warn">
-                            <Icon name="warning" />
-                          </span>
-                          No slicer found
+                  <div className="flex flex-col gap-3">
+                    <div className="flex items-start justify-between gap-6">
+                      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                        <span className="font-mono text-[10px] leading-4 tracking-[0.08em] text-muted uppercase">
+                          Slicers
                         </span>
+                        {workshop?.slicers.length ? (
+                          workshop.slicers.map((found: Slicer) => (
+                            <div key={found.name + found.path} className="flex items-center justify-between gap-3">
+                              <span className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] leading-4 text-ink">
+                                <span className={found.missing ? "text-warn" : "text-pass"}>
+                                  <Icon name={found.missing ? "warning" : "check"} />
+                                </span>
+                                <span className="truncate">
+                                  {slicerName(found.name, found.label)} · in {folderOf(found.path)}
+                                </span>
+                                {found.custom ? (
+                                  <span className="shrink-0 rounded-[2px] border border-line px-1 font-mono text-[8.5px] leading-[14px] tracking-[0.08em] text-muted uppercase">
+                                    {found.missing ? "Not found" : found.slices ? "Custom" : "Opens 3MF"}
+                                  </span>
+                                ) : null}
+                              </span>
+                              {found.custom ? (
+                                <span className="flex shrink-0 items-center gap-3">
+                                  <button
+                                    type="button"
+                                    disabled={slicerBusy}
+                                    onClick={() => {
+                                      setSlicerError(null);
+                                      setSlicerForm({
+                                        id: found.name,
+                                        label: slicerName(found.name, found.label),
+                                        path: found.path,
+                                      });
+                                    }}
+                                    className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-muted uppercase transition-colors hover:text-ink disabled:opacity-50"
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={slicerBusy}
+                                    onClick={() => void slicerAction(() => removeCustomSlicer(found.name))}
+                                    className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-faint uppercase transition-colors hover:text-fail disabled:opacity-50"
+                                  >
+                                    Remove
+                                  </button>
+                                </span>
+                              ) : null}
+                            </div>
+                          ))
+                        ) : (
+                          <span className="flex items-center gap-1.5 font-mono text-[11px] leading-4 text-ink">
+                            <span className="text-warn">
+                              <Icon name="warning" />
+                            </span>
+                            No slicer found
+                          </span>
+                        )}
+                      </div>
+                      {workshop?.slicers.length ? (
+                        <p className="w-[220px] shrink-0 text-right text-[12px] leading-4 text-muted">
+                          Each printer uses its preferred slicer, or the one that has its profile. Prusa printers use
+                          PrusaSlicer.
+                        </p>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openUrl("https://github.com/SoftFever/OrcaSlicer/releases").catch(() => {})
+                          }
+                          className="chrome w-[220px] shrink-0 text-right text-[12px] leading-4 text-muted underline underline-offset-2 transition-colors hover:text-ink"
+                        >
+                          Install OrcaSlicer, or PrusaSlicer for a Prusa, and weight and print time appear. Downloads work either way.
+                        </button>
                       )}
                     </div>
-                    {workshop?.slicers.length ? (
-                      <p className="w-[240px] shrink-0 text-right text-[12px] leading-4 text-muted">
-                        Each printer uses the slicer that has its profile, for weight, print time and Open in
-                        slicer. Prusa printers use PrusaSlicer.
-                      </p>
+
+                    {slicerForm ? (
+                      <form
+                        className="flex flex-col gap-2.5 rounded-[4px] border border-line p-3.5"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          const payload = { label: slicerForm.label.trim(), path: slicerForm.path.trim() };
+                          void slicerAction(() =>
+                            slicerForm.id
+                              ? updateCustomSlicer(slicerForm.id, payload)
+                              : addCustomSlicer(payload)
+                          );
+                        }}
+                      >
+                        <div className="flex flex-wrap items-end gap-2">
+                          <label className="flex w-40 shrink-0 flex-col gap-1">
+                            <span className="font-mono text-[10px] leading-3 tracking-[0.08em] text-muted uppercase">
+                              Name
+                            </span>
+                            <input
+                              className="h-8 w-full rounded-[3px] border border-line bg-ground px-2 text-[13px] text-ink outline-none focus:border-accent"
+                              placeholder="e.g. Elegoo Slicer"
+                              value={slicerForm.label}
+                              onChange={(e) => setSlicerForm({ ...slicerForm, label: e.target.value })}
+                              autoFocus
+                            />
+                          </label>
+                          <label className="flex min-w-0 flex-1 flex-col gap-1">
+                            <span className="font-mono text-[10px] leading-3 tracking-[0.08em] text-muted uppercase">
+                              Application path
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                className="h-8 min-w-0 flex-1 rounded-[3px] border border-line bg-ground px-2 font-mono text-[11px] text-ink outline-none focus:border-accent"
+                                placeholder={isMac ? "/Applications/ElegooSlicer.app" : "Path to slicer executable"}
+                                value={slicerForm.path}
+                                onChange={(e) => setSlicerForm({ ...slicerForm, path: e.target.value })}
+                              />
+                              <Button
+                                type="button"
+                                onClick={() => void chooseSlicerApp().catch(() => {})}
+                              >
+                                Choose…
+                              </Button>
+                            </div>
+                          </label>
+                        </div>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="text-[12px] leading-4 text-muted">
+                            OrcaSlicer forks also report weight and print time; any slicer app opens 3MF exports.
+                          </span>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <button
+                              type="button"
+                              className="chrome mono-label h-8 px-2 text-muted transition-colors hover:text-ink"
+                              onClick={() => {
+                                setSlicerForm(null);
+                                setSlicerError(null);
+                              }}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={slicerBusy || !slicerForm.label.trim() || !slicerForm.path.trim()}
+                              className="chrome mono-label h-8 rounded-[3px] bg-accent px-3.5 text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
+                            >
+                              {slicerForm.id ? "Save" : "Add"}
+                            </button>
+                          </div>
+                        </div>
+                      </form>
                     ) : (
                       <button
                         type="button"
-                        onClick={() =>
-                          openUrl("https://github.com/SoftFever/OrcaSlicer/releases").catch(() => {})
-                        }
-                        className="chrome w-[240px] shrink-0 text-right text-[12px] leading-4 text-muted underline underline-offset-2 transition-colors hover:text-ink"
+                        className="chrome mono-label self-start text-accent-ink transition-colors hover:text-accent"
+                        onClick={() => {
+                          setSlicerError(null);
+                          setSlicerForm({ id: null, label: "", path: "" });
+                        }}
                       >
-                        Install OrcaSlicer, or PrusaSlicer for a Prusa, and weight and print time appear. Downloads work either way.
+                        + Add a custom slicer
                       </button>
                     )}
+                    {slicerError ? (
+                      <p className="mono-label text-fail" role="alert">
+                        {slicerError}
+                      </p>
+                    ) : null}
                   </div>
                 </section>
               ) : null}
@@ -738,11 +949,41 @@ export default function Settings({
         <AddPrinterDialog
           catalogue={workshop.catalogue}
           owned={workshop.printers.map((printer) => printer.name)}
+          slicers={slicerChoices}
           busy={printerBusy}
           error={printerError}
           onAdd={(name) => void printerAction(() => addPrinter(name))}
+          onCreateCustom={(input: CustomPrinterInput) => {
+            if (!input.label) return;
+            void printerAction(() =>
+              createCustomPrinter({
+                label: input.label!,
+                bed: input.bed,
+                slicer: input.slicer,
+                slicer_app: input.slicer_app,
+              })
+            );
+          }}
           onClose={() => {
             setAddingPrinter(false);
+            setPrinterError(null);
+          }}
+        />
+      ) : null}
+      {editingPrinter && workshop ? (
+        <EditPrinterDialog
+          printer={editingPrinter}
+          slicers={slicerChoices}
+          busy={printerBusy}
+          error={printerError}
+          onSave={(input) => void printerAction(() => updatePrinter(editingPrinter.name, input))}
+          onReset={
+            !editingPrinter.custom && editingPrinter.customized
+              ? () => void printerAction(() => resetPrinter(editingPrinter.name))
+              : undefined
+          }
+          onClose={() => {
+            setEditingPrinter(null);
             setPrinterError(null);
           }}
         />

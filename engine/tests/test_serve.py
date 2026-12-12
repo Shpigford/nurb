@@ -2302,6 +2302,75 @@ def test_the_workshop_holds_the_printers_and_names_the_default(home):
         assert "Add it first" in json.loads(unowned.value.read())["error"]
 
 
+def test_custom_printers_bed_overrides_and_custom_slicers_over_http(home, tmp_path):
+    """Issue #658: full CRUD for custom printers, customized built-in beds and custom slicers."""
+    with serving(home, free_port()) as url:
+        # Create a custom printer via HTTP
+        created = json.loads(
+            post(f"{url}/api/printers/custom", {"label": "Bench CoreXY", "bed": [270, 270, 270]})[2]
+        )
+        key = created["profile"]
+        assert key == "custom_bench_corexy"
+        assert created["printers"][0]["name"] == key
+        assert created["printers"][0]["custom"] is True
+        assert created["printers"][0]["bed"] == [270.0, 270.0, 270.0]
+
+        # Edit the custom printer's bed and label via PATCH
+        req = urllib.request.Request(
+            f"{url}/api/printers/{key}",
+            data=json.dumps({"label": "Bench CoreXY XL", "bed": [280, 280, 300]}).encode(),
+            headers={"Content-Type": "application/json", "Origin": url},
+            method="PATCH",
+        )
+        with urllib.request.urlopen(req) as resp:
+            edited = json.loads(resp.read())
+        assert edited["printers"][0]["label"] == "Bench CoreXY XL"
+        assert edited["printers"][0]["bed"] == [280.0, 280.0, 300.0]
+
+        # Add a custom slicer and assign it to a built-in printer with a custom bed
+        fake_slicer = tmp_path / "MySlicer.app"
+        fake_slicer.mkdir()
+        added_slicer = json.loads(
+            post(f"{url}/api/slicers", {"label": "My Slicer", "path": str(fake_slicer)})[2]
+        )
+        slicer_id = added_slicer["slicer"]
+        assert any(s["name"] == slicer_id and s["custom"] for s in added_slicer["slicers"])
+
+        post(f"{url}/api/printers", {"profile": "snapmaker_u1"})
+        req = urllib.request.Request(
+            f"{url}/api/printers/snapmaker_u1",
+            data=json.dumps({"bed": [275, 275, 270], "slicer_app": slicer_id}).encode(),
+            headers={"Content-Type": "application/json", "Origin": url},
+            method="PATCH",
+        )
+        with urllib.request.urlopen(req) as resp:
+            customized = json.loads(resp.read())
+        u1 = next(p for p in customized["printers"] if p["name"] == "snapmaker_u1")
+        assert u1["customized"] is True
+        assert u1["bed"] == [275.0, 275.0, 270.0]
+        assert u1["default_bed"] == [270.0, 270.0, 270.0]
+        assert u1["slicer_app"] == slicer_id
+
+        # Opener for snapmaker_u1 resolves to the custom slicer
+        asked = json.loads(get(f"{url}/api/printers?printer=snapmaker_u1")[2])
+        assert asked["opener"]["name"] == slicer_id
+        assert asked["opener"]["label"] == "My Slicer"
+        assert asked["opener"]["custom"] is True
+
+        # Reset returns snapmaker_u1 to shipped defaults
+        reset = json.loads(post(f"{url}/api/printers/snapmaker_u1/reset", {})[2])
+        u1_reset = next(p for p in reset["printers"] if p["name"] == "snapmaker_u1")
+        assert u1_reset["customized"] is False
+        assert u1_reset["bed"] == [270.0, 270.0, 270.0]
+        assert u1_reset["slicer_app"] is None
+
+        # Delete custom slicer and custom printer
+        gone_slicer = json.loads(delete(f"{url}/api/slicers/{slicer_id}")[2])
+        assert not any(s["name"] == slicer_id for s in gone_slicer["slicers"])
+        gone_printer = json.loads(delete(f"{url}/api/printers/{key}")[2])
+        assert not any(p["name"] == key for p in gone_printer["printers"])
+
+
 def test_unbuilt_parts_build_in_the_background_after_an_import(tmp_path, monkeypatch):
     """A library an import just filled gets its pictures without anyone opening a part."""
     import threading

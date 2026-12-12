@@ -28,7 +28,9 @@ export type { ExportMenuProps, ExportFormat, ExportStatus } from './panels/Expor
 export { default as PrinterMenu } from './panels/PrinterMenu';
 export type { PrinterMenuProps, PrinterOption } from './panels/PrinterMenu';
 export { default as AddPrinterDialog, bedLine } from './AddPrinterDialog';
-export type { AddPrinterDialogProps, PrinterCatalogueEntry } from './AddPrinterDialog';
+export type { AddPrinterDialogProps, CustomPrinterInput, PrinterCatalogueEntry, SlicerChoice } from './AddPrinterDialog';
+export { default as EditPrinterDialog } from './EditPrinterDialog';
+export type { EditPrinterDialogProps, EditablePrinter } from './EditPrinterDialog';
 export { sliderRange, rangeFor, decimals, tidy, adjustable, dirtyValues, currentVariant } from './panels/paramsState';
 export { brand } from './brand';
 export { default as Button, IconButton } from './Button';

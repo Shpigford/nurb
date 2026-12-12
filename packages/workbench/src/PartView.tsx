@@ -70,6 +70,7 @@ import {
 } from "./api"
 import { HistoryMenu, RevisionBanner, RevisionParams, useRevisionHistory } from "./History"
 import { ShareMenu } from "./Share"
+import { useLive } from "./live"
 import { activity } from "./activity"
 import { loadCamera, saveCamera } from "./camera"
 import { LabelEditor, LabelTag } from "./Labels"
@@ -909,24 +910,27 @@ export default function PartView({
   }, [partId, part?.labels, draft, labelsHidden, viewing, measurePoints, onPointAt, setChatHidden])
 
   // Pass a stable slicer name to the desktop. Its native command resolves the
-  // installed executable, including Windows paths with spaces.
+  // installed or user-configured executable, including Windows paths with spaces.
   const printerName = project?.printer?.name ?? null
   const [slicer, setSlicer] = useState<{ name: string; app: string } | null>(null)
-  useEffect(() => {
+  const loadSlicer = useCallback(() => {
     if (!onOpenInSlicer) return
     let live = true
     fetchPrinters(printerName)
       .then((workshop) => {
         if (!live) return
-        const name = workshop.opener?.name
-        const app = name && ["BambuStudio", "OrcaSlicer", "PrusaSlicer"].includes(name) ? name : null
-        setSlicer(workshop.opener && app ? { name: slicerName(workshop.opener.name), app } : null)
+        const opener = workshop.opener
+        setSlicer(opener?.name ? { name: slicerName(opener.name, opener.label), app: opener.name } : null)
       })
       .catch(() => {})
     return () => {
       live = false
     }
   }, [onOpenInSlicer, printerName])
+  useEffect(() => loadSlicer(), [loadSlicer])
+  useLive((event) => {
+    if (event.kind === "workshop") loadSlicer()
+  })
 
   const openInSlicer = useCallback(async () => {
     if (!part || !slicer || !onOpenInSlicer) return

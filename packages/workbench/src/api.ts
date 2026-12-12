@@ -138,6 +138,16 @@ export interface PrinterProfile {
   brand: string
   bed: number[]
   default: boolean
+  /** True for a printer created by the user rather than shipped in nurb. */
+  custom?: boolean
+  /** True when a shipped printer has custom build-plate or slicer overrides. */
+  customized?: boolean
+  /** Original shipped build volume, for resetting a customized built-in printer. */
+  default_bed?: number[]
+  /** Slicer machine profile name, or null when unset. */
+  slicer?: string | null
+  /** Preferred slicer id, or null for automatic. */
+  slicer_app?: string | null
 }
 
 /** A shipped profile nobody has added yet. */
@@ -148,25 +158,41 @@ export interface PrinterCatalogueEntry {
   bed: number[]
 }
 
-/** An installed slicer, which is where weight and print time come from. */
+/** An installed or user-added slicer, which is where weight, print time and Open in slicer come from. */
 export interface Slicer {
   name: string
+  label?: string
   path: string
+  custom?: boolean
+  slices?: boolean
+  kind?: string
+  missing?: boolean
 }
 
 /** Everything the printer surfaces read: the bench, the catalogue, the slicers. */
 export interface Workshop {
   printers: PrinterProfile[]
   catalogue: PrinterCatalogueEntry[]
-  /** Every slicer app found, including ones that only open files. */
+  /** Every slicer app found or added, including ones that only open files. */
   slicers: Slicer[]
   /** The slicer app a part for the asked-about printer opens in. */
   opener: Slicer | null
 }
 
+const SLICER_LABELS: Record<string, string> = {
+  BambuStudio: "Bambu Studio",
+  OrcaSlicer: "OrcaSlicer",
+  PrusaSlicer: "PrusaSlicer",
+  ElegooSlicer: "Elegoo Slicer",
+  SnapmakerOrca: "Snapmaker Orca",
+  CrealityPrint: "Creality Print",
+  AnycubicSlicerNext: "Anycubic Slicer Next",
+  QIDIStudio: "QIDI Studio",
+}
+
 /** A slicer's name as people write it. */
-export function slicerName(name: string): string {
-  return name === "BambuStudio" ? "Bambu Studio" : name
+export function slicerName(name: string, label?: string): string {
+  return label || SLICER_LABELS[name] || name
 }
 
 export interface Project {
@@ -554,6 +580,40 @@ export function addPrinter(profile: string): Promise<Workshop> {
   return post("/api/printers", { profile })
 }
 
+export function createCustomPrinter(input: {
+  label: string
+  bed: [number, number, number]
+  brand?: string
+  slicer?: string
+  slicer_app?: string
+}): Promise<Workshop & { profile: string }> {
+  return post("/api/printers/custom", input)
+}
+
+export async function updatePrinter(
+  profile: string,
+  input: {
+    label?: string
+    bed?: [number, number, number]
+    brand?: string
+    slicer?: string
+    slicer_app?: string
+  }
+): Promise<Workshop> {
+  const url = `/api/printers/${encodeURIComponent(profile)}`
+  const res = await fetch(base + url, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  })
+  if (!res.ok) throw await refusal(res, "Those printer settings did not save.")
+  return (await res.json()) as Workshop
+}
+
+export function resetPrinter(profile: string): Promise<Workshop> {
+  return post(`/api/printers/${encodeURIComponent(profile)}/reset`, {})
+}
+
 export function setDefaultPrinter(profile: string): Promise<Workshop> {
   return post("/api/printers/default", { profile })
 }
@@ -562,6 +622,35 @@ export async function removePrinter(profile: string): Promise<Workshop> {
   const url = `/api/printers/${encodeURIComponent(profile)}`
   const res = await fetch(base + url, { method: "DELETE" })
   if (!res.ok) throw await refusal(res, "That printer did not come off the list.")
+  return (await res.json()) as Workshop
+}
+
+export function addCustomSlicer(input: {
+  label: string
+  path: string
+  kind?: string
+}): Promise<Workshop & { slicer: string }> {
+  return post("/api/slicers", input)
+}
+
+export async function updateCustomSlicer(
+  slicerId: string,
+  input: { label?: string; path?: string; kind?: string }
+): Promise<Workshop> {
+  const url = `/api/slicers/${encodeURIComponent(slicerId)}`
+  const res = await fetch(base + url, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  })
+  if (!res.ok) throw await refusal(res, "Those slicer settings did not save.")
+  return (await res.json()) as Workshop
+}
+
+export async function removeCustomSlicer(slicerId: string): Promise<Workshop> {
+  const url = `/api/slicers/${encodeURIComponent(slicerId)}`
+  const res = await fetch(base + url, { method: "DELETE" })
+  if (!res.ok) throw await refusal(res, "That slicer did not come off the list.")
   return (await res.json()) as Workshop
 }
 
