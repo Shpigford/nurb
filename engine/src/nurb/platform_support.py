@@ -9,6 +9,42 @@ import struct
 import sys
 
 
+def _windows_homes():
+    profile = pathlib.Path.home()
+    roaming = pathlib.Path(os.environ.get("APPDATA") or profile / "AppData" / "Roaming")
+    return profile / ".config" / "nurb", roaming / "nurb"
+
+
+def user_config_dir():
+    """The workshop settings and, unless NURB_HOME overrides it, the library."""
+    if base := os.environ.get("XDG_CONFIG_HOME"):
+        return pathlib.Path(base) / "nurb"
+    if os.name != "nt":
+        return pathlib.Path.home() / ".config" / "nurb"
+    legacy, roaming = _windows_homes()
+    # The supervisor uses the same rule before spawning us to recover the saved port.
+    if legacy.is_dir() and not (roaming / "nurb.db").is_file():
+        return legacy
+    return roaming
+
+
+def migrate_windows_home():
+    """Move the entire closed library before the serve takes its lock."""
+    if os.name != "nt" or os.environ.get("NURB_HOME") or os.environ.get("XDG_CONFIG_HOME"):
+        return
+    legacy, roaming = _windows_homes()
+    if roaming.exists() or not legacy.is_dir() or legacy.is_symlink() or legacy.is_junction():
+        return
+    try:
+        roaming.parent.mkdir(parents=True, exist_ok=True)
+        # Windows rename refuses an existing destination or open serve.lock. Never
+        # copy a live database or separate it from its WAL, settings and tokens.
+        legacy.rename(roaming)
+    except OSError as exc:
+        # A busy folder or redirected AppData on another drive can stay in place.
+        print(f"Could not move the nurb library to {roaming}: {exc}", file=sys.stderr, flush=True)
+
+
 def take_lock(path):
     """Hold one non-inherited descriptor until the owning serve exits.
 

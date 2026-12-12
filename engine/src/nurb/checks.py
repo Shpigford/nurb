@@ -1615,16 +1615,10 @@ PRINTER_FILE = "printer.toml"  # optional, at the project root, like measurement
 
 
 def global_file():
-    """~/.config/nurb/config.toml, the machine's standing answers.
+    """The machine's standing answers, shared by all its projects."""
+    from .platform_support import user_config_dir
 
-    A printer is a fact about the workshop, not the project, so it is named once
-    here instead of in every printer.toml. Same schema as printer.toml, read fresh
-    each call because tests move it with XDG_CONFIG_HOME.
-    """
-    import os
-
-    base = os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config"
-    return pathlib.Path(base) / "nurb" / "config.toml"
+    return user_config_dir() / "config.toml"
 
 
 def _read_toml(file, label):
@@ -1725,12 +1719,7 @@ def _write_profile_line(target, name):
 def choose_profile(root, name):
     """Name the machine, and say which file landed the `profile` line.
 
-    A printer is a workshop fact, so the first pick on a machine with no workshop
-    profile writes `~/.config/nurb/config.toml`. A project that already named a
-    machine in printer.toml stays an exception: that line is rewritten. A later
-    pick that disagrees with the workshop file writes printer.toml for this
-    project only. The same insert-above-table rewrite is used on whichever file,
-    so an existing `[export]` table is not replaced and does not swallow `profile`.
+    The first pick writes the workshop's config.toml. A project that already named a machine in printer.toml stays an exception. A later pick that disagrees with the workshop writes printer.toml for this project only. In either file, insert above any existing tables so they cannot swallow `profile`.
     """
     have = profiles()
     if name not in have:
@@ -1752,7 +1741,7 @@ def _bed_mm(bed):
 
 
 _UNNAMED = (
-    "Ask once which machine they print on; write ~/.config/nurb/config.toml "
+    "Ask once which machine they print on and set the workshop profile in config.toml "
     "so every project uses that bed. printer.toml is the exception for a different machine."
 )
 

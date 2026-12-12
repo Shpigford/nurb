@@ -51,7 +51,7 @@ pub struct Supervisor {
     /// This app's version, which the bundled engine shares.
     version: String,
     /// Set only for a debug test run, which gets its own home so it never
-    /// touches the developer's ~/.config/nurb.
+    /// touches the developer's library.
     home: Option<PathBuf>,
     /// The last lines our serves wrote to stderr, across restarts, for a crash
     /// report to say what the engine said before it died.
@@ -492,11 +492,25 @@ fn default_home() -> PathBuf {
     if let Some(home) = std::env::var_os("NURB_HOME").filter(|value| !value.is_empty()) {
         return PathBuf::from(home);
     }
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| crate::env::home_dir().unwrap_or_default().join(".config"));
-    config.join("nurb")
+    if let Some(base) = std::env::var_os("XDG_CONFIG_HOME").filter(|value| !value.is_empty()) {
+        return PathBuf::from(base).join("nurb");
+    }
+    let profile = crate::env::home_dir().unwrap_or_default();
+    let legacy = profile.join(".config").join("nurb");
+    #[cfg(windows)]
+    {
+        // Read connect.json before the engine moves the library, then follow
+        // it to serve.json. Keep in sync with platform_support.user_config_dir.
+        let roaming = std::env::var_os("APPDATA")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| profile.join("AppData").join("Roaming"))
+            .join("nurb");
+        if !legacy.is_dir() || roaming.join("nurb.db").is_file() {
+            return roaming;
+        }
+    }
+    legacy
 }
 
 /// A killed serve leaves serve.json behind, and another home's serve can take
@@ -706,6 +720,10 @@ fn kill_tree(child: &ManagedChild) {
     let _ = state.process.wait();
     state.stopped = true;
 }
+
+#[cfg(all(test, windows))]
+#[path = "windows_home_tests.rs"]
+mod windows_home_tests;
 
 #[cfg(all(test, unix))]
 mod tests {
