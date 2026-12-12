@@ -801,7 +801,7 @@
     },
     "profile": {
      "type": "string",
-     "description": "A shipped printer profile name, such as bambu_p1s."
+     "description": "A printer profile name (built-in or custom), such as bambu_p1s or elegoo_centauri_carbon."
     },
     "material": {
      "type": [

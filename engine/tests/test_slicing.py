@@ -996,3 +996,85 @@ def test_templates_scanned_once_per_directory_and_fresh_on_next_read(tmp_path, m
     assert scans == [tmp_path]
     (tmp_path / "base [A] template new.json").write_text('{"speed":40}')
     assert slicing._flatten(leaf) == {"speed": 40}
+
+
+def test_nested_parenthesized_and_capitalized_vendor_profiles_are_found(tmp_path):
+    """OrcaSlicer puts Elegoo in nested folders, Snapmaker/K1 in parentheses, and
+    Flashforge 5M with capitalized `Nozzle` — all three resolve and flatten cleanly."""
+    # Elegoo nested machine + process + filament + top-level parent in machine/
+    ecc_dir = tmp_path / "Elegoo" / "machine" / "ECC"
+    ecc_dir.mkdir(parents=True)
+    (tmp_path / "Elegoo" / "machine" / "fdm_elegoo_common.json").write_text(
+        json.dumps({"name": "fdm_elegoo_common", "printable_height": "256"})
+    )
+    (ecc_dir / "Elegoo Centauri Carbon 0.4 nozzle.json").write_text(
+        json.dumps({"name": "Elegoo Centauri Carbon 0.4 nozzle", "inherits": "fdm_elegoo_common", "instantiation": "true"})
+    )
+    proc_dir = tmp_path / "Elegoo" / "process" / "ECC"
+    proc_dir.mkdir(parents=True)
+    (proc_dir / "0.20mm Standard @Elegoo CC.json").write_text(
+        json.dumps({"name": "0.20mm Standard @Elegoo CC", "instantiation": "true", "compatible_printers": ["Elegoo Centauri Carbon 0.4 nozzle"]})
+    )
+    fil_dir = tmp_path / "Elegoo" / "filament" / "ECC"
+    fil_dir.mkdir(parents=True)
+    (fil_dir / "Elegoo PLA @ECC.json").write_text(
+        json.dumps({"name": "Elegoo PLA @ECC", "instantiation": "true", "compatible_printers": ["Elegoo Centauri Carbon 0.4 nozzle"]})
+    )
+
+    found = slicing.machine(tmp_path, "Elegoo Centauri Carbon")
+    assert found.name == "Elegoo Centauri Carbon 0.4 nozzle.json"
+    assert slicing._flatten(found)["printable_height"] == "256"
+    proc, fil = slicing.profiles_for(found)
+    assert proc.stem == "0.20mm Standard @Elegoo CC"
+    assert fil.stem == "Elegoo PLA @ECC"
+
+    # Snapmaker parenthesized nozzle
+    snap_dir = tmp_path / "Snapmaker" / "machine"
+    snap_dir.mkdir(parents=True)
+    (snap_dir / "Snapmaker U1 (0.4 nozzle).json").write_text(json.dumps({"name": "Snapmaker U1 (0.4 nozzle)", "instantiation": "true"}))
+    (snap_dir / "Snapmaker U1 (0.6 nozzle).json").write_text(json.dumps({"name": "Snapmaker U1 (0.6 nozzle)", "instantiation": "true"}))
+    assert slicing.machine(tmp_path, "Snapmaker U1", "0.4").stem == "Snapmaker U1 (0.4 nozzle)"
+    assert slicing.machine(tmp_path, "Snapmaker U1", "0.6").stem == "Snapmaker U1 (0.6 nozzle)"
+
+    # Flashforge capitalized Nozzle
+    ff_dir = tmp_path / "Flashforge" / "machine"
+    ff_dir.mkdir(parents=True)
+    (ff_dir / "Flashforge Adventurer 5M 0.4 Nozzle.json").write_text(json.dumps({"name": "Flashforge Adventurer 5M 0.4 Nozzle", "instantiation": "true"}))
+    assert slicing.machine(tmp_path, "Flashforge Adventurer 5M", "0.4").stem == "Flashforge Adventurer 5M 0.4 Nozzle"
+
+
+def test_custom_slicer_is_preferred_by_opener_and_slices_when_orca_compatible(tmp_path, monkeypatch):
+    from nurb import workshop
+
+    home(monkeypatch, tmp_path / "home")
+    monkeypatch.setattr(slicing, "APPLICATIONS", tmp_path / "empty_apps")
+    monkeypatch.setattr(slicing, "SLICERS", ())
+    monkeypatch.setattr(slicing, "PRUSA", ())
+
+    # Fake macOS-style custom Orca fork with bundled Snapmaker profile
+    app_bundle = tmp_path / "Snapmaker Orca.app"
+    exe = app_bundle / "Contents" / "MacOS" / "Snapmaker Orca"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("#!/bin/sh\n")
+    exe.chmod(0o755)
+    snap_m = app_bundle / "Contents" / "Resources" / "profiles" / "Snapmaker" / "machine"
+    snap_m.mkdir(parents=True)
+    (snap_m / "Snapmaker U1 (0.4 nozzle).json").write_text(json.dumps({"name": "Snapmaker U1 (0.4 nozzle)", "instantiation": "true"}))
+
+    # Also a plain open-only custom slicer (no profiles)
+    cura_app = tmp_path / "UltiMaker Cura.app"
+    cura_exe = cura_app / "Contents" / "MacOS" / "UltiMaker Cura"
+    cura_exe.parent.mkdir(parents=True)
+    cura_exe.write_text("#!/bin/sh\n")
+    cura_exe.chmod(0o755)
+
+    snap_id = workshop.save_custom_slicer({"label": "Snapmaker Orca", "path": str(app_bundle)})
+    cura_id = workshop.save_custom_slicer({"label": "UltiMaker Cura", "path": str(cura_app)})
+
+    info = {s["name"]: s for s in slicing.slicers_info()}
+    assert info[snap_id]["custom"] is True and info[snap_id]["slices"] is True
+    assert info[cura_id]["custom"] is True and info[cura_id]["slices"] is False
+
+    assert slicing.app(printer="Snapmaker U1", preferred=snap_id) == exe
+    assert slicing.opener("Snapmaker U1", "Snapmaker", preferred=cura_id) == (cura_id, cura_app)
+    assert slicing.opener("Snapmaker U1", "Snapmaker", preferred=snap_id) == (snap_id, app_bundle)

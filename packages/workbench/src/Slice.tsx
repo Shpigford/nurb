@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { AddPrinterDialog, Button, ProgressBar, PrinterMenu, ValueFlash, cue, type ExportStatus } from "@nurb/ui"
+import { AddPrinterDialog, Button, ProgressBar, PrinterMenu, ValueFlash, cue, type CustomPrinterInput, type ExportStatus } from "@nurb/ui"
 import {
   addPrinter,
+  createCustomPrinter,
   fetchPrinters,
   setPartMaterial,
   setPrintChoice,
   setPrinter,
   slicePart,
+  slicerName,
   type PrintChoice,
   type Printer,
   type SliceResult,
@@ -274,6 +276,36 @@ export default function Slice({
     await ask()
   }
 
+  const addCustom = async (input: CustomPrinterInput) => {
+    if (!input.label) return
+    setBusy(true)
+    setAddError(null)
+    let added: Workshop & { profile: string }
+    try {
+      added = await createCustomPrinter({
+        label: input.label,
+        bed: input.bed,
+        slicer: input.slicer,
+        slicer_app: input.slicer_app,
+      })
+    } catch (failure) {
+      setAddError(failure instanceof Error ? failure.message : "That printer did not save.")
+      setBusy(false)
+      return
+    }
+    setWorkshop(added)
+    setBenchError(null)
+    setBusy(false)
+    setAdding(false)
+    try {
+      await setPrinter(projectId, added.profile)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "That printer did not stick.")
+      return
+    }
+    await ask()
+  }
+
   const bench = workshop?.printers ?? []
   const labelOf = useCallback(
     (name: string) =>
@@ -432,9 +464,13 @@ export default function Slice({
     <AddPrinterDialog
       catalogue={workshop.catalogue}
       owned={bench.map((p) => p.name)}
+      slicers={workshop.slicers
+        .filter((s) => !s.missing)
+        .map((s) => ({ name: s.name, label: slicerName(s.name, s.label) }))}
       busy={busy}
       error={addError}
       onAdd={(name) => void add(name)}
+      onCreateCustom={(input) => void addCustom(input)}
       onClose={() => {
         setAdding(false)
         setAddError(null)

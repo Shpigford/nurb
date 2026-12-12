@@ -6,7 +6,11 @@ project with no printer.toml of its own already falls back to that line, so addi
 machine here is the only step most people ever take.
 """
 
+import json
+import os
 import pathlib
+import re
+import tempfile
 
 from . import checks
 
@@ -82,7 +86,14 @@ def remove_workshop_printer(key):
     default = default_printer()
     if default == key or default not in keys:
         default = keys[0] if keys else None
-    return _write(keys, default)
+    result = _write(keys, default)
+    # Remove any custom printer definition or per-printer override so deleting a
+    # custom printer leaves no orphan behind and re-adding a built-in starts fresh.
+    saved = _read_tables(custom_printers_file())
+    if key in saved:
+        saved.pop(key, None)
+        _write_toml_tables(custom_printers_file(), saved)
+    return result
 
 
 def set_default_printer(key):
@@ -93,6 +104,300 @@ def set_default_printer(key):
             f"{key!r} is not in the workshop. Add it first, then make it the default."
         )
     return _write(keys, key)
+
+
+# --- custom printers, build plate overrides and custom slicers ----------------
+
+
+def _read_tables(file):
+    if not file.is_file():
+        return {}
+    raw = checks._read_toml(file, str(file))
+    return {k: dict(v) for k, v in raw.items() if isinstance(v, dict)}
+
+
+def _toml_value(value):
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return f"{float(value):g}"
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(_toml_value(v) for v in value) + "]"
+    return json.dumps(str(value), ensure_ascii=False)
+
+
+def _write_toml_tables(target, tables):
+    """Atomically write `{table_key: {field: value}}` as TOML tables, or remove if empty."""
+    if not tables:
+        target.unlink(missing_ok=True)
+        return target
+    target.parent.mkdir(parents=True, exist_ok=True)
+    chunks = []
+    for key, block in tables.items():
+        if not block:
+            continue
+        lines = [f"[{key}]"]
+        for field, value in block.items():
+            if value is None:
+                continue
+            lines.append(f"{field} = {_toml_value(value)}")
+        chunks.append("\n".join(lines))
+    text = "\n\n".join(chunks) + ("\n" if chunks else "")
+    handle, scratch = tempfile.mkstemp(dir=target.parent, prefix=target.name, suffix=".tmp")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as sink:
+            sink.write(text)
+        os.replace(scratch, target)
+    except BaseException:
+        pathlib.Path(scratch).unlink(missing_ok=True)
+        raise
+    return target
+
+
+def _slug(label, taken, prefix="custom_"):
+    base = re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_") or "item"
+    base = base[:40].rstrip("_") or "item"
+    key = f"{prefix}{base}"
+    if key not in taken:
+        return key
+    n = 2
+    while f"{key}_{n}" in taken:
+        n += 1
+    return f"{key}_{n}"
+
+
+def _clean_bed(raw):
+    if not isinstance(raw, (list, tuple)) or len(raw) != 3:
+        raise ValueError("build volume must be three numbers in mm: width, depth and height")
+    out = []
+    for axis, value in zip(("width", "depth", "height"), raw):
+        try:
+            num = float(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"build volume {axis} must be a number in mm") from None
+        if not 10 <= num <= 2000:
+            raise ValueError(f"build volume {axis} must be between 10 and 2000 mm, got {num:g}")
+        out.append(round(num, 1))
+    return out
+
+
+def _clean_label(raw, what="name"):
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError(f"{what} cannot be empty")
+    text = raw.strip()
+    if len(text) > 80:
+        raise ValueError(f"{what} must be 80 characters or fewer")
+    return text
+
+
+def custom_printers_file():
+    """~/.config/nurb/printers.toml, user-defined printers and build-plate overrides."""
+    return checks.user_printers_file()
+
+
+def save_custom_printer(raw, key=None):
+    """Create a custom printer, or edit a custom or shipped printer's settings.
+
+    Creating (`key=None`) adds the printer to the workshop immediately and returns its key.
+    Editing a shipped printer stores only the fields that differ from the shipped profile
+    so resetting returns cleanly to the defaults.
+    """
+    if not isinstance(raw, dict):
+        raise ValueError("printer details must be an object")
+    shipped = checks.shipped_profiles()
+    tables = _read_tables(custom_printers_file())
+
+    if key is None:
+        label = _clean_label(raw.get("label"), "printer name")
+        bed = _clean_bed(raw.get("bed"))
+        brand = str(raw.get("brand") or "Custom").strip()[:40] or "Custom"
+        entry = {"label": label, "brand": brand, "bed": bed}
+        slicer = str(raw.get("slicer") or "").strip()
+        if slicer:
+            entry["slicer"] = slicer
+        slicer_app = str(raw.get("slicer_app") or "").strip()
+        if slicer_app:
+            entry["slicer_app"] = slicer_app
+        taken = set(shipped) | set(tables)
+        key = _slug(label, taken)
+        tables[key] = entry
+        _write_toml_tables(custom_printers_file(), tables)
+        add_workshop_printer(key)
+        return key
+
+    if key in shipped:
+        base = shipped[key]
+        current = dict(tables.get(key, {}))
+        if "bed" in raw and raw["bed"] is not None:
+            bed = _clean_bed(raw["bed"])
+            if bed == [round(float(v), 1) for v in base["bed"]]:
+                current.pop("bed", None)
+            else:
+                current["bed"] = bed
+        if "label" in raw and raw["label"] is not None:
+            label = _clean_label(raw["label"], "printer name")
+            if label == base.get("label"):
+                current.pop("label", None)
+            else:
+                current["label"] = label
+        if "slicer" in raw:
+            slicer = str(raw["slicer"] or "").strip()
+            if slicer == (base.get("slicer") or ""):
+                current.pop("slicer", None)
+            else:
+                current["slicer"] = slicer
+        if "slicer_app" in raw:
+            slicer_app = str(raw["slicer_app"] or "").strip()
+            if not slicer_app:
+                current.pop("slicer_app", None)
+            else:
+                current["slicer_app"] = slicer_app
+        if current:
+            tables[key] = current
+        else:
+            tables.pop(key, None)
+        _write_toml_tables(custom_printers_file(), tables)
+        return key
+
+    if key not in tables:
+        raise ValueError(f"no custom printer called {key!r}")
+    entry = dict(tables[key])
+    if "label" in raw and raw["label"] is not None:
+        entry["label"] = _clean_label(raw["label"], "printer name")
+    if "bed" in raw and raw["bed"] is not None:
+        entry["bed"] = _clean_bed(raw["bed"])
+    if "brand" in raw and raw["brand"] is not None:
+        entry["brand"] = str(raw["brand"]).strip()[:40] or "Custom"
+    if "slicer" in raw:
+        slicer = str(raw["slicer"] or "").strip()
+        if slicer:
+            entry["slicer"] = slicer
+        else:
+            entry.pop("slicer", None)
+    if "slicer_app" in raw:
+        slicer_app = str(raw["slicer_app"] or "").strip()
+        if slicer_app:
+            entry["slicer_app"] = slicer_app
+        else:
+            entry.pop("slicer_app", None)
+    tables[key] = entry
+    _write_toml_tables(custom_printers_file(), tables)
+    return key
+
+
+def reset_printer(key):
+    """Clear any bed, label or slicer overrides on a shipped printer."""
+    if key not in checks.shipped_profiles():
+        raise ValueError(f"{key!r} is not a built-in printer")
+    tables = _read_tables(custom_printers_file())
+    if key in tables:
+        tables.pop(key, None)
+        _write_toml_tables(custom_printers_file(), tables)
+    return key
+
+
+SLICER_KINDS = ("auto", "orca", "prusa", "open_only")
+
+
+def custom_slicers_file():
+    """~/.config/nurb/slicers.toml, user-configured slicer applications."""
+    return _config().parent / "slicers.toml"
+
+
+def custom_slicers():
+    """User-added slicers, keyed by id."""
+    out = {}
+    for key, raw in _read_tables(custom_slicers_file()).items():
+        path = raw.get("path")
+        label = raw.get("label")
+        if not isinstance(path, str) or not path.strip():
+            continue
+        kind = str(raw.get("kind") or "auto").strip().lower()
+        if kind not in SLICER_KINDS:
+            kind = "auto"
+        out[key] = {
+            "label": str(label).strip() if isinstance(label, str) and label.strip() else key,
+            "path": path.strip(),
+            "kind": kind,
+        }
+    return out
+
+
+def _clean_slicer_path(raw):
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError("slicer path cannot be empty")
+    text = raw.strip()
+    if "\0" in text:
+        raise ValueError("slicer path is not valid")
+    path = pathlib.Path(text).expanduser()
+    if not path.is_absolute():
+        raise ValueError("slicer path must be a full path to the application or executable")
+    if ".." in path.parts:
+        raise ValueError("slicer path cannot contain '..'")
+    if not path.exists():
+        raise ValueError(f"no application or executable found at {path}")
+    if path.is_dir() and path.suffix.lower() != ".app":
+        raise ValueError(f"{path} is a folder; choose the slicer app or executable")
+    return str(path)
+
+
+def save_custom_slicer(raw, key=None):
+    """Add or update a custom slicer application."""
+    from . import slicing
+
+    if not isinstance(raw, dict):
+        raise ValueError("slicer details must be an object")
+    tables = _read_tables(custom_slicers_file())
+    if key is None:
+        label = _clean_label(raw.get("label"), "slicer name")
+        path = _clean_slicer_path(raw.get("path"))
+        kind = str(raw.get("kind") or "auto").strip().lower()
+        if kind not in SLICER_KINDS:
+            raise ValueError(f"slicer kind must be one of {', '.join(SLICER_KINDS)}")
+        reserved = set(slicing.SLICERS) | {"PrusaSlicer"} | set(tables)
+        key = _slug(label, reserved)
+        tables[key] = {"label": label, "path": path, "kind": kind}
+    else:
+        if key not in tables:
+            raise ValueError(f"no custom slicer called {key!r}")
+        entry = dict(tables[key])
+        if "label" in raw and raw["label"] is not None:
+            entry["label"] = _clean_label(raw["label"], "slicer name")
+        if "path" in raw and raw["path"] is not None:
+            entry["path"] = _clean_slicer_path(raw["path"])
+        if "kind" in raw and raw["kind"] is not None:
+            kind = str(raw["kind"]).strip().lower()
+            if kind not in SLICER_KINDS:
+                raise ValueError(f"slicer kind must be one of {', '.join(SLICER_KINDS)}")
+            entry["kind"] = kind
+        tables[key] = entry
+    _write_toml_tables(custom_slicers_file(), tables)
+    slicing.nozzle_sizes.cache_clear()
+    return key
+
+
+def remove_custom_slicer(key):
+    """Remove a custom slicer and clear any printer pointing at it."""
+    from . import slicing
+
+    tables = _read_tables(custom_slicers_file())
+    if key not in tables:
+        raise ValueError(f"no custom slicer called {key!r}")
+    tables.pop(key, None)
+    _write_toml_tables(custom_slicers_file(), tables)
+    # Clear references from any printer overrides or custom printers.
+    printers = _read_tables(custom_printers_file())
+    changed = False
+    for pkey in list(printers):
+        if printers[pkey].get("slicer_app") == key:
+            printers[pkey].pop("slicer_app", None)
+            if not printers[pkey] and pkey in checks.shipped_profiles():
+                printers.pop(pkey, None)
+            changed = True
+    if changed:
+        _write_toml_tables(custom_printers_file(), printers)
+    slicing.nozzle_sizes.cache_clear()
+    return key
 
 
 # The hardware in the person's drawer, kept in hardware.toml beside config.toml as one

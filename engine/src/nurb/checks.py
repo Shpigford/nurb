@@ -1650,11 +1650,77 @@ def profile_choice(root):
     return None, None
 
 
-def profiles():
+def shipped_profiles():
     """The shipped printer profiles: machine facts, keyed by name."""
     import tomllib
 
     return tomllib.loads(PRINTERS.read_text(encoding="utf-8"))
+
+
+def user_printers_file():
+    """~/.config/nurb/printers.toml, custom printers and build-plate overrides."""
+    return global_file().parent / "printers.toml"
+
+
+def user_printers():
+    """Custom printers and per-printer overrides saved beside config.toml."""
+    file = user_printers_file()
+    if not file.is_file():
+        return {}
+    try:
+        raw = _read_toml(file, str(file))
+    except ValueError:
+        return {}
+    return {k: v for k, v in raw.items() if isinstance(v, dict)}
+
+
+def _valid_bed(bed):
+    if not isinstance(bed, (list, tuple)) or len(bed) != 3:
+        return None
+    try:
+        nums = [float(v) for v in bed]
+    except (TypeError, ValueError):
+        return None
+    if not all(0 < v <= 5000 for v in nums):
+        return None
+    return nums
+
+
+def profiles():
+    """Every printer profile: shipped profiles merged with the user's custom ones."""
+    merged = {k: dict(v) for k, v in shipped_profiles().items()}
+    for key, raw in user_printers().items():
+        bed = _valid_bed(raw.get("bed"))
+        if key in merged:
+            entry = merged[key]
+            if bed is not None:
+                entry["bed"] = bed
+            if isinstance(raw.get("label"), str) and raw["label"].strip():
+                entry["label"] = raw["label"].strip()
+            if isinstance(raw.get("brand"), str) and raw["brand"].strip():
+                entry["brand"] = raw["brand"].strip()
+            if "slicer" in raw and isinstance(raw["slicer"], str):
+                if raw["slicer"].strip():
+                    entry["slicer"] = raw["slicer"].strip()
+                else:
+                    entry.pop("slicer", None)
+            if "slicer_app" in raw and isinstance(raw["slicer_app"], str):
+                if raw["slicer_app"].strip():
+                    entry["slicer_app"] = raw["slicer_app"].strip()
+                else:
+                    entry.pop("slicer_app", None)
+        elif bed is not None:
+            entry = {
+                "bed": bed,
+                "label": str(raw.get("label") or key).strip() or key,
+                "brand": str(raw.get("brand") or "Custom").strip() or "Custom",
+            }
+            if isinstance(raw.get("slicer"), str) and raw["slicer"].strip():
+                entry["slicer"] = raw["slicer"].strip()
+            if isinstance(raw.get("slicer_app"), str) and raw["slicer_app"].strip():
+                entry["slicer_app"] = raw["slicer_app"].strip()
+            merged[key] = entry
+    return merged
 
 
 def _value_end(text, at):
@@ -1779,7 +1845,7 @@ def printer_line(root, name=None):
 # a rule reads. Named once because `_apply` deliberately refuses a key the Context does
 # not have, which is what catches a typo, and an exclusion spelled in two places is how
 # that protection quietly stops covering one of them.
-NOT_SETTINGS = ("slicer", "prusaslicer", "label", "brand")
+NOT_SETTINGS = ("slicer", "prusaslicer", "label", "brand", "slicer_app")
 
 
 def machine_only(block):
@@ -1836,6 +1902,14 @@ def slicer_name(root, name=None):
     if name not in have:
         raise ValueError(f"no printer profile called {name!r}. have: {', '.join(sorted(have))}")
     return have[name].get("slicer"), name
+
+
+def slicer_app(root, name=None):
+    """The preferred slicer id configured for this machine, or None for automatic."""
+    name = name or profile_choice(root)[0]
+    if not name:
+        return None
+    return profiles().get(name, {}).get("slicer_app") or None
 
 
 def _project_root(part_path):

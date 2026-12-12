@@ -606,13 +606,26 @@ def _catalogue_entry(name, block):
     }
 
 
-def _opener(printer):
+def _opener(printer, slicers=None):
     """The slicer app a part for this nurb printer opens in, or None."""
     from . import checks, slicing
 
     block = checks.profiles().get(printer or "", {})
-    found = slicing.opener(block.get("slicer"), block.get("brand"))
-    return {"name": found[0], "path": _slicer_path(found[1])} if found else None
+    preferred = block.get("slicer_app") or None
+    found = slicing.opener(block.get("slicer"), block.get("brand"), preferred=preferred)
+    if not found:
+        return None
+    name, path = found
+    slicer_map = {s["name"]: s for s in (slicers if slicers is not None else slicing.slicers_info())}
+    info = slicer_map.get(name)
+    out = {"name": name, "path": _slicer_path(path)}
+    if info:
+        out["label"] = info["label"]
+        if info.get("custom"):
+            out["custom"] = True
+    else:
+        out["label"] = slicing.DISPLAY_NAMES.get(name, name)
+    return out
 
 
 def _slicer_path(found):
@@ -628,6 +641,8 @@ def _workshop(printer=None):
     """
     from . import checks, slicing, workshop
 
+    shipped = checks.shipped_profiles()
+    overrides = checks.user_printers()
     have = checks.profiles()
     default = workshop.default_printer()
     mine = []
@@ -635,15 +650,23 @@ def _workshop(printer=None):
         # Same reason as _printers(): an unknown key would draw a printer with no bed.
         if name not in have:
             continue
-        entry = _catalogue_entry(name, have[name])
+        block = have[name]
+        entry = _catalogue_entry(name, block)
         entry["default"] = name == default
+        entry["custom"] = name not in shipped
+        entry["customized"] = name in shipped and name in overrides
+        if name in shipped:
+            entry["default_bed"] = shipped[name].get("bed")
+        entry["slicer"] = block.get("slicer") or None
+        entry["slicer_app"] = block.get("slicer_app") or None
         mine.append(entry)
+    slicers = slicing.slicers_info()
     return {
         "printers": mine,
-        # File order, which is grouped by brand, because the picker reads that way.
-        "catalogue": [_catalogue_entry(name, block) for name, block in have.items()],
-        "slicers": [{"name": name, "path": _slicer_path(path)} for name, path in slicing.installed()],
-        "opener": _opener(printer or default),
+        # Shipped profiles in file order, grouped by brand, because the picker reads that way.
+        "catalogue": [_catalogue_entry(name, block) for name, block in shipped.items()],
+        "slicers": slicers,
+        "opener": _opener(printer or default, slicers=slicers),
     }
 
 
@@ -2548,7 +2571,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 return {
                     "kind": "slicer",
                     "error": "no slicer found. print time comes out of "
-                    f"{' or '.join(slicing.SLICERS)}, both free, or PrusaSlicer for a Prusa.",
+                    "OrcaSlicer or Bambu Studio, both free, or PrusaSlicer for a Prusa.",
                 }
             # Its own folder: the shared scratch copy is the build worker's, and the
             # background builder can be writing it at this moment.
@@ -2556,6 +2579,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 root = materialize.materialize(conn, part["project_id"], into=own)
                 try:
                     wanted, profile = checks.slicer_name(root)
+                    preferred = checks.slicer_app(root)
                     path = root / "parts" / f"{part['name']}.py"
                     project_material = (checks.printer(root).material or "PLA").upper()
                     material = (checks.part_material(path) or project_material).upper()
@@ -2566,13 +2590,19 @@ def _routes(conn, lock, server, token, pid, lent=None):
                         own_filament = None
                 except ValueError as exc:
                     return {"kind": "printer", "error": str(exc), "profiles": _printers()}
-            if not wanted:
+            if not profile:
                 return {"kind": "choose", "profiles": _printers()}
+            if not wanted:
+                return {
+                    "kind": "profile",
+                    "error": "No slicer profile is set for this printer. Checks use its bed size; add a slicer profile in Settings → Printers for print time and weight.",
+                    "profiles": _printers(),
+                }
             # A Prusa slices in PrusaSlicer when it is here, the same slicer it opens in,
             # because Prusa's own profiles are the ones its owner prints with.
             preset = checks.profiles().get(profile, {}).get("prusaslicer")
             # A saved preset lives in Bambu Studio or OrcaSlicer, so naming one slices there.
-            prusa = slicing.prusaslicer() if preset and not (own_process or own_filament) else None
+            prusa = (slicing.prusaslicer(preferred=preferred) if preferred else slicing.prusaslicer()) if preset and not (own_process or own_filament) else None
             try:
                 if prusa:
                     preset = slicing.prusa_nozzle(preset, nozzle)
@@ -2584,11 +2614,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     settings = f"{profile} {nozzle} nozzle / {presets[1][0]} / {presets[2][0]}"
                     layer = presets[1][1].get("layer_height")
                 else:
-                    exe = slicing.app(printer=wanted, nozzle=nozzle)
+                    exe = slicing.app(printer=wanted, nozzle=nozzle, preferred=preferred) if preferred else slicing.app(printer=wanted, nozzle=nozzle)
                     if exe is None:
                         raise slicing.Unavailable(
                             f"PrusaSlicer only slices Prusa printers here. Print time for {wanted} "
-                            f"comes out of {' or '.join(slicing.SLICERS)}, both free."
+                            "comes out of OrcaSlicer or Bambu Studio, both free."
                         )
                     bundle = slicing.vendors(exe)
                     if bundle is None:
@@ -2774,6 +2804,80 @@ def _routes(conn, lock, server, token, pid, lent=None):
             workshop.set_default_printer(word(sent, "profile", "profile must be a printer key"))
         except ValueError as exc:
             raise _Refused(400, str(exc)) from None
+        db.changed("workshop", "workshop", None)
+        return JSONResponse(_workshop())
+
+    async def printers_create_custom(request):
+        """Create a custom printer with its own build volume and optional slicer."""
+        sent = await body_of(request)
+        from . import workshop
+
+        try:
+            key = workshop.save_custom_printer(sent if isinstance(sent, dict) else {})
+        except ValueError as exc:
+            raise _Refused(400, str(exc)) from None
+        db.changed("workshop", "workshop", None)
+        return JSONResponse({**_workshop(), "profile": key})
+
+    async def printers_update(request):
+        """Update a custom printer or customize a built-in printer's bed or slicer."""
+        sent = await body_of(request)
+        from . import workshop
+
+        name = request.path_params["profile"]
+        try:
+            workshop.save_custom_printer(sent if isinstance(sent, dict) else {}, key=name)
+        except ValueError as exc:
+            raise _Refused(400, str(exc)) from None
+        db.changed("workshop", "workshop", None)
+        return JSONResponse(_workshop())
+
+    async def printers_reset(request):
+        """Reset any custom build-plate or slicer overrides on a built-in printer."""
+        from . import workshop
+
+        name = request.path_params["profile"]
+        try:
+            workshop.reset_printer(name)
+        except ValueError as exc:
+            raise _Refused(400, str(exc)) from None
+        db.changed("workshop", "workshop", None)
+        return JSONResponse(_workshop())
+
+    async def slicers_add(request):
+        """Add a custom slicer application."""
+        sent = await body_of(request)
+        from . import workshop
+
+        try:
+            key = workshop.save_custom_slicer(sent if isinstance(sent, dict) else {})
+        except ValueError as exc:
+            raise _Refused(400, str(exc)) from None
+        db.changed("workshop", "workshop", None)
+        return JSONResponse({**_workshop(), "slicer": key})
+
+    async def slicers_update(request):
+        """Update a custom slicer application."""
+        sent = await body_of(request)
+        from . import workshop
+
+        name = request.path_params["slicer_id"]
+        try:
+            workshop.save_custom_slicer(sent if isinstance(sent, dict) else {}, key=name)
+        except ValueError as exc:
+            raise _Refused(400, str(exc)) from None
+        db.changed("workshop", "workshop", None)
+        return JSONResponse(_workshop())
+
+    async def slicers_remove(request):
+        """Remove a custom slicer application."""
+        from . import workshop
+
+        name = request.path_params["slicer_id"]
+        try:
+            workshop.remove_custom_slicer(name)
+        except ValueError as exc:
+            raise _Refused(404, str(exc)) from None
         db.changed("workshop", "workshop", None)
         return JSONResponse(_workshop())
 
@@ -3195,8 +3299,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/sync/folder", endpoint=answering(sync_folder), methods=["POST"]),
         Route("/api/printers", endpoint=answering(printers_read)),
         Route("/api/printers", endpoint=answering(printers_add), methods=["POST"]),
+        Route("/api/printers/custom", endpoint=answering(printers_create_custom), methods=["POST"]),
         Route("/api/printers/default", endpoint=answering(printers_default), methods=["POST"]),
+        Route("/api/printers/{profile}/reset", endpoint=answering(printers_reset), methods=["POST"]),
+        Route("/api/printers/{profile}", endpoint=answering(printers_update), methods=["PATCH"]),
         Route("/api/printers/{profile}", endpoint=answering(printers_remove), methods=["DELETE"]),
+        Route("/api/slicers", endpoint=answering(slicers_add), methods=["POST"]),
+        Route("/api/slicers/{slicer_id}", endpoint=answering(slicers_update), methods=["PATCH"]),
+        Route("/api/slicers/{slicer_id}", endpoint=answering(slicers_remove), methods=["DELETE"]),
         Route("/api/fonts", endpoint=answering(fonts_read)),
         Route("/api/fonts/{name}/file", endpoint=font_file),
         Route("/api/hardware", endpoint=answering(hardware_read)),

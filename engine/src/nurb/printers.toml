@@ -166,17 +166,431 @@ slicer = "Creality Ender-3 V3"
 label = "Creality Ender-3 V3"
 brand = "Creality"
 
+[creality_ender_3_v3_se]
+bed = [220.0, 220.0, 250.0]
+slicer = "Creality Ender-3 V3 SE"
+label = "Creality Ender-3 V3 SE"
+brand = "Creality"
+
+[creality_ender_3_v3_ke]
+bed = [220.0, 220.0, 240.0]
+slicer = "Creality Ender-3 V3 KE"
+label = "Creality Ender-3 V3 KE"
+brand = "Creality"
+
+[creality_ender_3_v3_plus]
+bed = [300.0, 300.0, 330.0]
+slicer = "Creality Ender-3 V3 Plus"
+label = "Creality Ender-3 V3 Plus"
+brand = "Creality"
+
+[creality_ender_3_v4]
+bed = [220.0, 220.0, 235.0]
+slicer = "Creality Ender-3 V4"
+label = "Creality Ender-3 V4"
+brand = "Creality"
+
+[creality_ender_3_s1]
+bed = [220.0, 220.0, 270.0]
+slicer = "Creality Ender-3 S1"
+label = "Creality Ender-3 S1 / S1 Pro"
+brand = "Creality"
+
+[creality_ender_3_v2]
+bed = [220.0, 220.0, 250.0]
+slicer = "Creality Ender-3 V2"
+label = "Creality Ender-3 V2"
+brand = "Creality"
+
+[creality_ender_5_max]
+bed = [400.0, 400.0, 400.0]
+slicer = "Creality Ender-5 Max"
+label = "Creality Ender-5 Max"
+brand = "Creality"
+
+[creality_cr_10_se]
+bed = [220.0, 220.0, 265.0]
+slicer = "Creality CR-10 SE"
+label = "Creality CR-10 SE"
+brand = "Creality"
+
+[creality_hi]
+bed = [260.0, 260.0, 300.0]
+slicer = "Creality Hi"
+label = "Creality Hi"
+brand = "Creality"
+
+[creality_sparkx_i7]
+bed = [260.0, 260.0, 255.0]
+slicer = "Creality SPARKX i7"
+label = "Creality SPARKX i7"
+brand = "Creality"
+
+[creality_k1]
+bed = [220.0, 220.0, 250.0]
+slicer = "Creality K1"
+label = "Creality K1"
+brand = "Creality"
+
+[creality_k1c]
+bed = [220.0, 220.0, 250.0]
+slicer = "Creality K1C"
+label = "Creality K1C"
+brand = "Creality"
+
+[creality_k1_se]
+bed = [220.0, 220.0, 250.0]
+slicer = "Creality K1 SE"
+label = "Creality K1 SE"
+brand = "Creality"
+
+[creality_k1_max]
+bed = [300.0, 300.0, 300.0]
+slicer = "Creality K1 Max"
+label = "Creality K1 Max"
+brand = "Creality"
+
+[creality_k2]
+bed = [260.0, 260.0, 260.0]
+slicer = "Creality K2"
+label = "Creality K2"
+brand = "Creality"
+
+[creality_k2_se]
+bed = [220.0, 215.0, 245.0]
+slicer = "Creality K2 SE"
+label = "Creality K2 SE"
+brand = "Creality"
+
+[creality_k2_pro]
+bed = [300.0, 300.0, 300.0]
+slicer = "Creality K2 Pro"
+label = "Creality K2 Pro"
+brand = "Creality"
+
 [creality_k2_plus]
 bed = [350.0, 350.0, 350.0]
 slicer = "Creality K2 Plus"
 label = "Creality K2 Plus"
 brand = "Creality"
 
+[elegoo_centauri_carbon]
+bed = [256.0, 256.0, 256.0]
+slicer = "Elegoo Centauri Carbon"
+label = "Elegoo Centauri Carbon"
+brand = "Elegoo"
+
+[elegoo_centauri_carbon_2]
+bed = [256.0, 256.0, 256.0]
+slicer = "Elegoo Centauri Carbon 2"
+label = "Elegoo Centauri Carbon 2"
+brand = "Elegoo"
+
+[elegoo_centauri]
+bed = [256.0, 256.0, 256.0]
+slicer = "Elegoo Centauri"
+label = "Elegoo Centauri"
+brand = "Elegoo"
+
+[elegoo_centauri_2]
+bed = [256.0, 256.0, 256.0]
+slicer = "Elegoo Centauri 2"
+label = "Elegoo Centauri 2"
+brand = "Elegoo"
+
+[elegoo_neptune_4]
+bed = [225.0, 225.0, 265.0]
+slicer = "Elegoo Neptune 4"
+label = "Elegoo Neptune 4"
+brand = "Elegoo"
+
+[elegoo_neptune_4_pro]
+bed = [225.0, 225.0, 265.0]
+slicer = "Elegoo Neptune 4 Pro"
+label = "Elegoo Neptune 4 Pro"
+brand = "Elegoo"
+
+[elegoo_neptune_4_plus]
+bed = [320.0, 320.0, 385.0]
+slicer = "Elegoo Neptune 4 Plus"
+label = "Elegoo Neptune 4 Plus"
+brand = "Elegoo"
+
+[elegoo_neptune_4_max]
+bed = [420.0, 420.0, 480.0]
+slicer = "Elegoo Neptune 4 Max"
+label = "Elegoo Neptune 4 Max"
+brand = "Elegoo"
+
+[elegoo_neptune_3_pro]
+bed = [225.0, 225.0, 280.0]
+slicer = "Elegoo Neptune 3 Pro"
+label = "Elegoo Neptune 3 Pro"
+brand = "Elegoo"
+
+[elegoo_neptune_3_plus]
+bed = [320.0, 320.0, 400.0]
+slicer = "Elegoo Neptune 3 Plus"
+label = "Elegoo Neptune 3 Plus"
+brand = "Elegoo"
+
+[elegoo_neptune_3_max]
+bed = [420.0, 420.0, 500.0]
+slicer = "Elegoo Neptune 3 Max"
+label = "Elegoo Neptune 3 Max"
+brand = "Elegoo"
+
+[elegoo_orangestorm_giga]
+bed = [800.0, 800.0, 1000.0]
+slicer = "Elegoo OrangeStorm Giga"
+label = "Elegoo OrangeStorm Giga"
+brand = "Elegoo"
+
+[snapmaker_u1]
+bed = [270.0, 270.0, 270.0]
+slicer = "Snapmaker U1"
+label = "Snapmaker U1"
+brand = "Snapmaker"
+
+[snapmaker_j1]
+bed = [300.0, 200.0, 200.0]
+slicer = "Snapmaker J1"
+label = "Snapmaker J1 / J1s"
+brand = "Snapmaker"
+
+[snapmaker_artisan]
+bed = [400.0, 400.0, 400.0]
+slicer = "Snapmaker Artisan"
+label = "Snapmaker Artisan"
+brand = "Snapmaker"
+
+[snapmaker_a250]
+bed = [230.0, 250.0, 235.0]
+slicer = "Snapmaker A250"
+label = "Snapmaker A250 / A250T"
+brand = "Snapmaker"
+
+[snapmaker_a350]
+bed = [320.0, 350.0, 330.0]
+slicer = "Snapmaker A350"
+label = "Snapmaker A350 / A350T"
+brand = "Snapmaker"
+
+[anycubic_kobra_s1]
+bed = [250.0, 250.0, 250.0]
+slicer = "Anycubic Kobra S1"
+label = "Anycubic Kobra S1"
+brand = "Anycubic"
+
+[anycubic_kobra_s1_max]
+bed = [350.0, 350.0, 350.0]
+slicer = "Anycubic Kobra S1 Max"
+label = "Anycubic Kobra S1 Max"
+brand = "Anycubic"
+
+[anycubic_kobra_x]
+bed = [260.0, 260.0, 260.0]
+slicer = "Anycubic Kobra X"
+label = "Anycubic Kobra X"
+brand = "Anycubic"
+
+[anycubic_kobra_3]
+bed = [250.0, 250.0, 260.0]
+slicer = "Anycubic Kobra 3"
+label = "Anycubic Kobra 3"
+brand = "Anycubic"
+
+[anycubic_kobra_3_v2]
+bed = [250.0, 250.0, 260.0]
+slicer = "Anycubic Kobra 3 V2"
+label = "Anycubic Kobra 3 V2"
+brand = "Anycubic"
+
+[anycubic_kobra_3_max]
+bed = [420.0, 420.0, 500.0]
+slicer = "Anycubic Kobra 3 Max"
+label = "Anycubic Kobra 3 Max"
+brand = "Anycubic"
+
 [anycubic_kobra_2]
 bed = [220.0, 220.0, 250.0]
 slicer = "Anycubic Kobra 2"
 label = "Anycubic Kobra 2"
 brand = "Anycubic"
+
+[anycubic_kobra_2_pro]
+bed = [220.0, 220.0, 250.0]
+slicer = "Anycubic Kobra 2 Pro"
+label = "Anycubic Kobra 2 Pro"
+brand = "Anycubic"
+
+[anycubic_kobra_2_plus]
+bed = [320.0, 320.0, 400.0]
+slicer = "Anycubic Kobra 2 Plus"
+label = "Anycubic Kobra 2 Plus"
+brand = "Anycubic"
+
+[anycubic_kobra_2_max]
+bed = [420.0, 420.0, 500.0]
+slicer = "Anycubic Kobra 2 Max"
+label = "Anycubic Kobra 2 Max"
+brand = "Anycubic"
+
+[qidi_q1_pro]
+bed = [245.0, 245.0, 240.0]
+slicer = "Qidi Q1 Pro"
+label = "QIDI Q1 Pro"
+brand = "QIDI Tech"
+
+[qidi_q2]
+bed = [270.0, 270.0, 256.0]
+slicer = "Qidi Q2"
+label = "QIDI Q2"
+brand = "QIDI Tech"
+
+[qidi_q2c]
+bed = [270.0, 270.0, 256.0]
+slicer = "Qidi Q2C"
+label = "QIDI Q2C"
+brand = "QIDI Tech"
+
+[qidi_plus_4]
+bed = [305.0, 305.0, 280.0]
+slicer = "Qidi X-Plus 4"
+label = "QIDI Plus4"
+brand = "QIDI Tech"
+
+[qidi_plus_5]
+bed = [320.0, 320.0, 300.0]
+slicer = "Qidi X-Plus 5"
+label = "QIDI Plus5"
+brand = "QIDI Tech"
+
+[qidi_max_4]
+bed = [390.0, 390.0, 340.0]
+slicer = "Qidi X-Max 4"
+label = "QIDI Max4"
+brand = "QIDI Tech"
+
+[qidi_x_max_3]
+bed = [325.0, 325.0, 315.0]
+slicer = "Qidi X-Max 3"
+label = "QIDI X-Max 3"
+brand = "QIDI Tech"
+
+[qidi_x_plus_3]
+bed = [280.0, 280.0, 270.0]
+slicer = "Qidi X-Plus 3"
+label = "QIDI X-Plus 3"
+brand = "QIDI Tech"
+
+[qidi_x_smart_3]
+bed = [175.0, 180.0, 170.0]
+slicer = "Qidi X-Smart 3"
+label = "QIDI X-Smart 3"
+brand = "QIDI Tech"
+
+[qidi_x_smart_5]
+bed = [180.0, 180.0, 180.0]
+slicer = "Qidi X-Smart 5"
+label = "QIDI Smart 5"
+brand = "QIDI Tech"
+
+[flashforge_adventurer_5m]
+bed = [220.0, 220.0, 220.0]
+slicer = "Flashforge Adventurer 5M"
+label = "Flashforge Adventurer 5M"
+brand = "Flashforge"
+
+[flashforge_adventurer_5m_pro]
+bed = [220.0, 220.0, 220.0]
+slicer = "Flashforge Adventurer 5M Pro"
+label = "Flashforge Adventurer 5M Pro"
+brand = "Flashforge"
+
+[flashforge_ad5x]
+bed = [220.0, 220.0, 220.0]
+slicer = "Flashforge AD5X"
+label = "Flashforge AD5X"
+brand = "Flashforge"
+
+[flashforge_creator_5]
+bed = [256.0, 256.0, 256.0]
+slicer = "Flashforge Creator 5"
+label = "Flashforge Creator 5"
+brand = "Flashforge"
+
+[flashforge_creator_5_pro]
+bed = [256.0, 256.0, 256.0]
+slicer = "Flashforge Creator 5 Pro"
+label = "Flashforge Creator 5 Pro"
+brand = "Flashforge"
+
+[flashforge_guider_4]
+bed = [300.0, 300.0, 300.0]
+slicer = "Flashforge Guider4"
+label = "Flashforge Guider 4"
+brand = "Flashforge"
+
+[flashforge_guider_4_pro]
+bed = [300.0, 300.0, 300.0]
+slicer = "Flashforge Guider4 Pro"
+label = "Flashforge Guider 4 Pro"
+brand = "Flashforge"
+
+[sovol_sv08]
+bed = [350.0, 350.0, 345.0]
+slicer = "Sovol SV08"
+label = "Sovol SV08"
+brand = "Sovol"
+
+[sovol_sv08_max]
+bed = [500.0, 500.0, 500.0]
+slicer = "Sovol SV08 MAX"
+label = "Sovol SV08 Max"
+brand = "Sovol"
+
+[sovol_zero]
+bed = [152.4, 152.4, 152.4]
+slicer = "Sovol Zero"
+label = "Sovol Zero"
+brand = "Sovol"
+
+[sovol_sv06_ace]
+bed = [220.0, 220.0, 250.0]
+slicer = "Sovol SV06 ACE"
+label = "Sovol SV06 ACE"
+brand = "Sovol"
+
+[sovol_sv06_plus_ace]
+bed = [300.0, 300.0, 350.0]
+slicer = "Sovol SV06 Plus ACE"
+label = "Sovol SV06 Plus ACE"
+brand = "Sovol"
+
+[sovol_sv06]
+bed = [220.0, 220.0, 250.0]
+slicer = "Sovol SV06"
+label = "Sovol SV06"
+brand = "Sovol"
+
+[sovol_sv06_plus]
+bed = [300.0, 300.0, 340.0]
+slicer = "Sovol SV06 Plus"
+label = "Sovol SV06 Plus"
+brand = "Sovol"
+
+[sovol_sv07]
+bed = [220.0, 220.0, 250.0]
+slicer = "Sovol SV07"
+label = "Sovol SV07"
+brand = "Sovol"
+
+[sovol_sv07_plus]
+bed = [300.0, 300.0, 350.0]
+slicer = "Sovol SV07 Plus"
+label = "Sovol SV07 Plus"
+brand = "Sovol"
 
 # Voron publishes the V0.2's and the Trident's volumes in their repositories' READMEs.
 # The V0.1 and V0.2 share a volume, and OrcaSlicer slices both as "Voron 0.1".
@@ -232,3 +646,142 @@ bed = [250.0, 210.0, 230.0]
 slicer = "Voron Switchwire 250"
 label = "Voron Switchwire"
 brand = "Voron"
+
+[ratrig_v_core_4_300]
+bed = [300.0, 300.0, 300.0]
+slicer = "RatRig V-Core 4 300"
+label = "RatRig V-Core 4 300"
+brand = "RatRig"
+
+[ratrig_v_core_4_400]
+bed = [400.0, 400.0, 400.0]
+slicer = "RatRig V-Core 4 400"
+label = "RatRig V-Core 4 400"
+brand = "RatRig"
+
+[ratrig_v_core_4_500]
+bed = [500.0, 500.0, 500.0]
+slicer = "RatRig V-Core 4 500"
+label = "RatRig V-Core 4 500"
+brand = "RatRig"
+
+[ratrig_v_core_3_300]
+bed = [300.0, 300.0, 300.0]
+slicer = "RatRig V-Core 3 300"
+label = "RatRig V-Core 3 300"
+brand = "RatRig"
+
+[ratrig_v_core_3_400]
+bed = [400.0, 400.0, 400.0]
+slicer = "RatRig V-Core 3 400"
+label = "RatRig V-Core 3 400"
+brand = "RatRig"
+
+[ratrig_v_core_3_500]
+bed = [500.0, 500.0, 500.0]
+slicer = "RatRig V-Core 3 500"
+label = "RatRig V-Core 3 500"
+brand = "RatRig"
+
+[ratrig_v_minion]
+bed = [180.0, 180.0, 180.0]
+slicer = "RatRig V-Minion"
+label = "RatRig V-Minion"
+brand = "RatRig"
+
+# Delta printers with round beds; X and Y are the published bed diameter.
+[flsun_s1]
+bed = [320.0, 320.0, 430.0]
+slicer = "FLSun S1"
+label = "FLSUN S1 / S1 Pro"
+brand = "FLSUN"
+
+[flsun_t1]
+bed = [260.0, 260.0, 330.0]
+slicer = "FLSun T1"
+label = "FLSUN T1 / T1 Pro"
+brand = "FLSUN"
+
+[flsun_v400]
+bed = [300.0, 300.0, 410.0]
+slicer = "FLSun V400"
+label = "FLSUN V400"
+brand = "FLSUN"
+
+[flsun_sr]
+bed = [260.0, 260.0, 330.0]
+slicer = "FLSun SR"
+label = "FLSUN Super Racer"
+brand = "FLSUN"
+
+[artillery_m1_pro]
+bed = [260.0, 260.0, 260.0]
+slicer = "Artillery M1 Pro"
+label = "Artillery M1 Pro"
+brand = "Artillery"
+
+[artillery_sidewinder_x4_pro]
+bed = [240.0, 250.0, 260.0]
+slicer = "Artillery Sidewinder X4 Pro"
+label = "Artillery Sidewinder X4 Pro"
+brand = "Artillery"
+
+[artillery_sidewinder_x4_plus]
+bed = [300.0, 310.0, 400.0]
+slicer = "Artillery Sidewinder X4 Plus"
+label = "Artillery Sidewinder X4 Plus"
+brand = "Artillery"
+
+[ankermake_m5]
+bed = [235.0, 235.0, 250.0]
+slicer = "Anker M5"
+label = "AnkerMake M5"
+brand = "AnkerMake"
+
+[ankermake_m5c]
+bed = [220.0, 220.0, 250.0]
+slicer = "Anker M5C"
+label = "AnkerMake M5C"
+brand = "AnkerMake"
+
+[vzbot_235]
+bed = [235.0, 235.0, 200.0]
+slicer = "Vzbot 235 AWD"
+label = "VzBot 235 AWD"
+brand = "VzBot"
+
+[vzbot_330]
+bed = [330.0, 330.0, 400.0]
+slicer = "Vzbot 330 AWD"
+label = "VzBot 330 AWD"
+brand = "VzBot"
+
+[phrozen_arco]
+bed = [300.0, 300.0, 300.0]
+slicer = "Phrozen Arco"
+label = "Phrozen Arco"
+brand = "Phrozen"
+
+[twotrees_sk1]
+bed = [256.0, 256.0, 256.0]
+slicer = "TwoTrees SK1"
+label = "TwoTrees SK1"
+brand = "TwoTrees"
+
+[positron]
+bed = [180.0, 180.0, 165.0]
+slicer = "The Positron"
+label = "The Positron"
+brand = "Positron3D"
+
+[ultimaker_s5]
+bed = [330.0, 240.0, 300.0]
+slicer = "UltiMaker S5"
+label = "UltiMaker S5"
+brand = "UltiMaker"
+
+[ultimaker_2_plus]
+bed = [223.0, 223.0, 205.0]
+slicer = "UltiMaker 2+"
+label = "UltiMaker 2+"
+brand = "UltiMaker"

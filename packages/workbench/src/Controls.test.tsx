@@ -680,6 +680,41 @@ describe("print time", () => {
     FakeSocket.instances[0].emit({ kind: "workshop", id: "prusa_mk4", project_id: "" })
     await waitFor(() => expect(calls.filter((c) => c.url === "/api/printers").length).toBeGreaterThan(1))
   })
+
+  it("creates a custom printer with custom build volume from the add dialog", async () => {
+    state = { ...withPart({ build: { ...base.build!, slice: null } }), printer: null, printers: [] }
+    install({
+      "GET /api/printers": () => ({ ...BENCH, printers: [] }),
+      "POST /api/printers/custom": () => ({
+        ...BENCH,
+        profile: "custom_my_270",
+        printers: [{ name: "custom_my_270", label: "My 270", brand: "Custom", bed: [270, 270, 270], default: true, custom: true }],
+      }),
+      "POST /api/projects/p2/printer": () => ({ printer: printer("custom_my_270", [270, 270, 270]) }),
+      "POST /api/parts/part-lid/slice": () => ({ kind: "profile", error: "No slicer profile is set for this printer." }),
+    })
+    render(<App />)
+
+    await userEvent.click(await screen.findByRole("button", { name: /SLICE/ }))
+    await userEvent.click(await screen.findByRole("button", { name: "Add a printer" }))
+    await userEvent.click(screen.getByRole("button", { name: "Add a custom printer" }))
+    await userEvent.type(screen.getByPlaceholderText(/Custom CoreXY/i), "My 270")
+    const x = screen.getByLabelText("Width (X)")
+    const y = screen.getByLabelText("Depth (Y)")
+    const z = screen.getByLabelText("Height (Z)")
+    await userEvent.clear(x)
+    await userEvent.type(x, "270")
+    await userEvent.clear(y)
+    await userEvent.type(y, "270")
+    await userEvent.clear(z)
+    await userEvent.type(z, "270")
+    await userEvent.click(screen.getByRole("button", { name: "Add printer" }))
+
+    await waitFor(() => expect(sent("/api/printers/custom")).toHaveLength(1))
+    expect(sent("/api/printers/custom")[0].body).toEqual({ label: "My 270", bed: [270, 270, 270] })
+    await waitFor(() => expect(sent("/api/projects/p2/printer")).toHaveLength(1))
+    expect(sent("/api/projects/p2/printer")[0].body).toEqual({ profile: "custom_my_270" })
+  })
 })
 
 describe("download", () => {
