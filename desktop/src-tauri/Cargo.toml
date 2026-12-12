@@ -51,7 +51,13 @@ qrcode = { version = "0.15", default-features = false }
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3.7"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString", "NSObject", "NSError"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSError", "NSObject", "NSProcessInfo", "NSString", "NSURL"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSApplication", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSWindow"] }
+block2 = "0.6"
+
+[[test]]
+name = "macos_dialogs"
+harness = false
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 tauri-plugin-deep-link = "2"

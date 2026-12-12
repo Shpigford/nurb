@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { open as pickFolder } from "@tauri-apps/plugin-dialog";
+import { openFileDialog } from "./dialogs";
 import { Button } from "@nurb/ui";
 import { setSyncFolder, syncNow, type SyncStatus } from "@nurb/workbench/api";
 
@@ -33,8 +33,13 @@ export default function SyncSetting({ status, onChange }: Props) {
   };
 
   const pick = async () => {
-    const picked = await pickFolder({ directory: true, title: "Choose a folder your other computers also sync" });
-    if (typeof picked === "string") await run("change", () => setSyncFolder(picked));
+    setError(null);
+    try {
+      const picked = await openFileDialog({ directory: true, title: "Choose a folder your other computers also sync" });
+      if (typeof picked === "string") await run("change", () => setSyncFolder(picked));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
   };
 
   const folder = status?.folder ?? null;

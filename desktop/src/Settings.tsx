@@ -3,7 +3,7 @@ import { applicationFolder as folderOf, desktopPlatform, isMac } from "./platfor
 import WindowControls, { drawsWindowControls } from "./WindowControls";
 import ExecutionPermissions from "./ExecutionPermissions";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { open as pickFile } from "@tauri-apps/plugin-dialog";
+import { openFileDialog } from "./dialogs";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   Button,
@@ -223,21 +223,26 @@ export default function Settings({
   };
 
   const chooseSlicerApp = async () => {
-    const picked = await pickFile({
-      title: "Choose a slicer application",
-      defaultPath: isMac ? "/Applications" : undefined,
-      filters: isMac
-        ? [{ name: "Applications", extensions: ["app"] }]
-        : desktopPlatform === "windows"
-          ? [{ name: "Executables", extensions: ["exe"] }]
-          : undefined,
-    });
-    if (typeof picked !== "string" || !picked) return;
-    const base = picked.split(/[\\/]/).filter(Boolean).pop() ?? "";
-    const inferred = base.replace(/\.(app|exe|appimage)$/i, "");
-    setSlicerForm((prev) =>
-      prev ? { ...prev, path: picked, label: prev.label.trim() ? prev.label : inferred } : prev
-    );
+    setSlicerError(null);
+    try {
+      const picked = await openFileDialog({
+        title: "Choose a slicer application",
+        defaultPath: isMac ? "/Applications" : undefined,
+        filters: isMac
+          ? [{ name: "Applications", extensions: ["app"] }]
+          : desktopPlatform === "windows"
+            ? [{ name: "Executables", extensions: ["exe"] }]
+            : undefined,
+      });
+      if (typeof picked !== "string" || !picked) return;
+      const base = picked.split(/[\\/]/).filter(Boolean).pop() ?? "";
+      const inferred = base.replace(/\.(app|exe|appimage)$/i, "");
+      setSlicerForm((prev) =>
+        prev ? { ...prev, path: picked, label: prev.label.trim() ? prev.label : inferred } : prev
+      );
+    } catch (e) {
+      setSlicerError(e instanceof Error ? e.message : String(e));
+    }
   };
 
   const slicerChoices = (workshop?.slicers ?? [])

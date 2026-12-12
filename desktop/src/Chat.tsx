@@ -14,7 +14,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { open } from "@tauri-apps/plugin-dialog";
+import { openFileDialog } from "./dialogs";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import clsx from "clsx";
 import {
@@ -821,22 +821,30 @@ function Chat({
   };
 
   const attach = async () => {
-    const picked = await open({ multiple: true, title: "Attach files" });
-    if (!picked) return;
-    const paths = Array.isArray(picked) ? picked : [picked];
-    attachmentDraft.add(paths);
+    try {
+      const picked = await openFileDialog({ multiple: true, title: "Attach files" });
+      if (!picked) return;
+      const paths = Array.isArray(picked) ? picked : [picked];
+      attachmentDraft.add(paths);
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : String(e));
+    }
   };
 
   // A photo in place of a size is an ordinary message, with its first words written.
   const photoOfSize = async (ask: AskedSize) => {
-    const picked = await open({ multiple: true, title: "Choose a photo", filters: [{ name: "Photos", extensions: ["jpg", "jpeg", "png", "heic", "webp"] }] });
-    if (!picked) return;
-    attachmentDraft.add(Array.isArray(picked) ? picked : [picked]);
-    const box = inputRef.current;
-    if (!box) return;
-    box.value = restoreDraftText(`I can't measure the ${words(ask.name).toLowerCase()}. Here is a photo.`, box.value);
-    grow();
-    box.focus();
+    try {
+      const picked = await openFileDialog({ multiple: true, title: "Choose a photo", filters: [{ name: "Photos", extensions: ["jpg", "jpeg", "png", "heic", "webp"] }] });
+      if (!picked) return;
+      attachmentDraft.add(Array.isArray(picked) ? picked : [picked]);
+      const box = inputRef.current;
+      if (!box) return;
+      box.value = restoreDraftText(`I can't measure the ${words(ask.name).toLowerCase()}. Here is a photo.`, box.value);
+      grow();
+      box.focus();
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : String(e));
+    }
   };
 
   // A pasted image (a screenshot, or an image copied from another app) has no

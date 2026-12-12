@@ -5,7 +5,8 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ask, message, open as pickFolder } from "@tauri-apps/plugin-dialog";
+import { ask, message } from "@tauri-apps/plugin-dialog";
+import { openFileDialog } from "./dialogs";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -847,8 +848,13 @@ function App() {
   );
 
   const pickAndImport = useCallback(async () => {
-    const picked = await pickFolder({ directory: true, title: "Choose a folder to import" });
-    if (typeof picked === "string") await runImport(picked);
+    setLibraryError(null);
+    try {
+      const picked = await openFileDialog({ directory: true, title: "Choose a folder to import" });
+      if (typeof picked === "string") await runImport(picked);
+    } catch (e) {
+      setLibraryError(e instanceof Error ? e.message : String(e));
+    }
   }, [runImport]);
 
   // "Open in nurb" on a share page arrives as nurb://open/<id>. Rust holds the link
