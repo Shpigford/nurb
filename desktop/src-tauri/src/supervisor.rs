@@ -123,7 +123,7 @@ impl Supervisor {
         }
         loop {
             let mut state = self.state.lock().unwrap();
-            if state.shutting_down {
+            if state.shutting_down || session_shutting_down() {
                 return Err("app is shutting down".into());
             }
             let probe = match &state.phase {
@@ -143,17 +143,26 @@ impl Supervisor {
                     };
                     drop(state);
                     if let Some(child) = dead.child {
-                        match failure(&child) {
-                            Some(title) => crash::engine_error(
-                                &title,
-                                &self.tail_text(),
-                                probe.err().as_deref(),
-                            ),
-                            None => eprintln!(
-                                "the engine was stopped from outside the app; starting another"
-                            ),
+                        let outcome = failure(&child);
+                        let stop = self.is_shutting_down()
+                            || outcome == ExitOutcome::SessionTerminated;
+                        if !stop {
+                            match outcome {
+                                ExitOutcome::Unexpected(title) => crash::engine_error(
+                                    &title,
+                                    &self.tail_text(),
+                                    probe.err().as_deref(),
+                                ),
+                                ExitOutcome::Clean => eprintln!(
+                                    "the engine was stopped from outside the app; starting another"
+                                ),
+                                ExitOutcome::SessionTerminated => unreachable!(),
+                            }
                         }
                         kill_tree(&child);
+                        if stop {
+                            return Err("app is shutting down".into());
+                        }
                     }
                 }
                 Phase::Starting(_) => {
@@ -170,8 +179,9 @@ impl Supervisor {
         let result = self.start();
         let mut kill = None;
         let mut state = self.state.lock().unwrap();
+        let shutting_down = state.shutting_down || session_shutting_down();
         let response = match result {
-            Ok(running) if !state.shutting_down => {
+            Ok(running) if !shutting_down => {
                 let info = running.info.clone();
                 state.phase = Phase::Running(running);
                 Ok(info)
@@ -183,7 +193,7 @@ impl Supervisor {
             }
             Err(error) => {
                 state.phase = Phase::Idle;
-                if !state.shutting_down {
+                if !shutting_down {
                     crash::engine_error(
                         "The engine did not start",
                         &format!("{error}\n\n{}", self.tail_text()),
@@ -342,7 +352,7 @@ impl Supervisor {
     }
 
     fn is_shutting_down(&self) -> bool {
-        self.state.lock().unwrap().shutting_down
+        self.state.lock().unwrap().shutting_down || session_shutting_down()
     }
 
     /// The serve if one is already answering, without starting one. For
@@ -683,19 +693,58 @@ fn exited(child: &ManagedChild) -> Option<ExitStatus> {
     child.state.lock().unwrap().process.try_wait().ok().flatten()
 }
 
-/// What to report for a serve of ours that failed its probe, or `None` when it
-/// exited cleanly. A serve told to stop (macOS logging out, a `kill`) closes its
-/// port first and exits under a second later, so a probe in that gap finds it
-/// running with nothing listening. It gets that second to finish exiting, and a
-/// clean exit was asked for by someone, not a failure (NURB-DESKTOP-3).
-fn failure(child: &ManagedChild) -> Option<String> {
+/// Windows terminates background and console processes with
+/// DBG_TERMINATE_PROCESS (0x40010004 / 1073807364) during user logoff and OS
+/// shutdown, before a GUI app's WM_ENDSESSION arrives (NURB-DESKTOP-N).
+const WINDOWS_SESSION_TERMINATED: i32 = 0x4001_0004;
+
+#[derive(Debug, PartialEq, Eq)]
+enum ExitOutcome {
+    Clean,
+    SessionTerminated,
+    Unexpected(String),
+}
+
+fn classify_exit(status: ExitStatus) -> ExitOutcome {
+    classify_exit_code(status.success(), status.code(), &status.to_string())
+}
+
+fn classify_exit_code(success: bool, code: Option<i32>, display: &str) -> ExitOutcome {
+    if success {
+        return ExitOutcome::Clean;
+    }
+    if code == Some(WINDOWS_SESSION_TERMINATED) {
+        return ExitOutcome::SessionTerminated;
+    }
+    ExitOutcome::Unexpected(format!("The engine exited unexpectedly ({display})"))
+}
+
+#[cfg(windows)]
+fn session_shutting_down() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
+    unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
+}
+
+#[cfg(not(windows))]
+fn session_shutting_down() -> bool {
+    false
+}
+
+/// What happened to a serve of ours that failed its probe. A serve told to stop
+/// (macOS logging out, a `kill`) closes its port first and exits under a second
+/// later, so a probe in that gap finds it running with nothing listening. It
+/// gets that second to finish exiting, and a clean exit was asked for by
+/// someone, not a failure (NURB-DESKTOP-3). On Windows, user logoff and OS
+/// shutdown terminate the engine with DBG_TERMINATE_PROCESS (0x40010004 /
+/// 1073807364) before WM_ENDSESSION reaches the app, which is neither a crash
+/// nor safe to restart into (NURB-DESKTOP-N).
+fn failure(child: &ManagedChild) -> ExitOutcome {
     let deadline = Instant::now() + EXIT_GRACE;
     loop {
         match exited(child) {
-            Some(status) if status.success() => return None,
-            Some(status) => return Some(format!("The engine exited unexpectedly ({status})")),
+            Some(status) => return classify_exit(status),
             None if Instant::now() >= deadline => {
-                return Some("The engine stopped answering".into())
+                return ExitOutcome::Unexpected("The engine stopped answering".into())
             }
             None => thread::sleep(Duration::from_millis(50)),
         }
@@ -724,6 +773,149 @@ fn kill_tree(child: &ManagedChild) {
 #[cfg(all(test, windows))]
 #[path = "windows_home_tests.rs"]
 mod windows_home_tests;
+
+#[cfg(all(test, windows))]
+mod windows_termination_tests {
+    use super::*;
+    use std::process::Command;
+
+    fn exited_child(code: i32) -> (u32, Arc<ManagedChild>) {
+        let process = Command::new("cmd.exe")
+            .args(["/C", "exit", &code.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = process.id();
+        let child = Arc::new(ManagedChild {
+            state: Mutex::new(ChildState {
+                process,
+                stopped: false,
+            }),
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let status = loop {
+            if let Some(status) = exited(&child) {
+                break status;
+            }
+            assert!(Instant::now() < deadline, "test child never exited");
+            thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(status.code(), Some(code));
+        (pid, child)
+    }
+
+    #[test]
+    fn windows_session_termination_is_classified_without_reporting_crash() {
+        assert!(!session_shutting_down());
+        let (_, terminated) = exited_child(WINDOWS_SESSION_TERMINATED);
+        assert_eq!(failure(&terminated), ExitOutcome::SessionTerminated);
+
+        let (_, clean) = exited_child(0);
+        assert_eq!(failure(&clean), ExitOutcome::Clean);
+
+        let (_, crashed) = exited_child(3);
+        assert_eq!(
+            failure(&crashed),
+            ExitOutcome::Unexpected("The engine exited unexpectedly (exit code: 3)".into())
+        );
+    }
+
+    #[test]
+    fn windows_session_termination_does_not_restart_engine() {
+        let home = std::env::temp_dir().join(format!(
+            "nurb-win-session-term-{}",
+            uuid::Uuid::new_v4()
+        ));
+        assert!(!home.exists());
+
+        let (pid, child) = exited_child(0x4001_0004);
+        let port = TcpListener::bind(("127.0.0.1", 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let supervisor = Supervisor {
+            home: Some(home.clone()),
+            ..Supervisor::new(
+                crate::env::Launcher::Provisioned {
+                    paths: crate::env::Paths::new(home.join("missing-runtime")),
+                },
+                home.clone(),
+                "1.32.0".into(),
+            )
+        };
+        supervisor.state.lock().unwrap().phase = Phase::Running(Running {
+            info: ServeInfo {
+                url: format!("http://127.0.0.1:{port}"),
+                port,
+                pid,
+                token: "t".into(),
+                remote: false,
+            },
+            child: Some(Arc::clone(&child)),
+        });
+
+        let result = supervisor.ensure();
+        let created_home = home.exists();
+        let _ = std::fs::remove_dir_all(&home);
+
+        assert_eq!(result.err().as_deref(), Some("app is shutting down"));
+        assert!(
+            !created_home,
+            "supervisor must not attempt to spawn a replacement engine after Windows session termination 0x40010004"
+        );
+        assert!(child.state.lock().unwrap().stopped);
+        assert!(matches!(supervisor.state.lock().unwrap().phase, Phase::Idle));
+    }
+
+    #[test]
+    fn non_zero_runtime_crash_still_attempts_recovery() {
+        let home = std::env::temp_dir().join(format!(
+            "nurb-win-crash-recover-{}",
+            uuid::Uuid::new_v4()
+        ));
+        assert!(!home.exists());
+
+        let (pid, child) = exited_child(3);
+        let port = TcpListener::bind(("127.0.0.1", 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let supervisor = Supervisor {
+            home: Some(home.clone()),
+            ..Supervisor::new(
+                crate::env::Launcher::Provisioned {
+                    paths: crate::env::Paths::new(home.join("missing-runtime")),
+                },
+                home.clone(),
+                "1.32.0".into(),
+            )
+        };
+        supervisor.state.lock().unwrap().phase = Phase::Running(Running {
+            info: ServeInfo {
+                url: format!("http://127.0.0.1:{port}"),
+                port,
+                pid,
+                token: "t".into(),
+                remote: false,
+            },
+            child: Some(Arc::clone(&child)),
+        });
+
+        let result = supervisor.ensure();
+        let created_home = home.exists();
+        let _ = std::fs::remove_dir_all(&home);
+
+        assert_ne!(result.err().as_deref(), Some("app is shutting down"));
+        assert!(
+            created_home,
+            "a genuine runtime crash should still attempt to restart the engine"
+        );
+    }
+}
 
 #[cfg(all(test, unix))]
 mod tests {
@@ -1044,17 +1236,37 @@ server.serve_forever()
         // A serve told to stop closes its port first and exits a moment later, so
         // a probe in between finds it running with nothing listening
         // (NURB-DESKTOP-3). A clean exit was asked for by someone, not a failure.
-        assert_eq!(failure(&managed("sleep 0.5; exit 0")), None);
+        assert_eq!(failure(&managed("sleep 0.5; exit 0")), ExitOutcome::Clean);
         assert_eq!(
-            failure(&managed("sleep 0.5; exit 3")).as_deref(),
-            Some("The engine exited unexpectedly (exit status: 3)")
+            failure(&managed("sleep 0.5; exit 3")),
+            ExitOutcome::Unexpected("The engine exited unexpectedly (exit status: 3)".into())
         );
         let wedged = managed("sleep 60");
         assert_eq!(
-            failure(&wedged).as_deref(),
-            Some("The engine stopped answering")
+            failure(&wedged),
+            ExitOutcome::Unexpected("The engine stopped answering".into())
         );
         kill_tree(&wedged);
+    }
+
+    #[test]
+    fn windows_session_termination_code_is_classified_without_crash_report() {
+        assert_eq!(
+            classify_exit_code(false, Some(WINDOWS_SESSION_TERMINATED), "exit code: 1073807364"),
+            ExitOutcome::SessionTerminated
+        );
+        assert_eq!(
+            classify_exit_code(true, Some(0), "exit code: 0"),
+            ExitOutcome::Clean
+        );
+        assert_eq!(
+            classify_exit_code(false, Some(3), "exit code: 3"),
+            ExitOutcome::Unexpected("The engine exited unexpectedly (exit code: 3)".into())
+        );
+        assert_eq!(
+            classify_exit_code(false, None, "signal: 9 (SIGKILL)"),
+            ExitOutcome::Unexpected("The engine exited unexpectedly (signal: 9 (SIGKILL))".into())
+        );
     }
 
     #[test]
