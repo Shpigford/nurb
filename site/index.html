@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>nurb · describe a part, watch it build, print it</title>
+<title>AI CAD for 3D printing: describe a part, print it · nurb</title>
 <meta name="description" content="Tell the AI you already use what you need. nurb models the 3D-printable part in front of you, checks it will print, and hands you the file. No CAD software.">
-<meta property="og:title" content="nurb · describe a part, watch it build, print it">
+<meta property="og:title" content="AI CAD for 3D printing: describe a part, print it · nurb">
 <meta property="og:description" content="You talk to your AI. It designs the 3D-printable part while you watch. Drag sliders, download, print. No CAD software.">
 <meta property="og:url" content="https://nurb.app">
 <meta property="og:image" content="https://nurb.app/og.png">
@@ -27,11 +27,9 @@
   .hero .copy > div:first-child { display: flex; flex-direction: column; gap: 24px; }
   .hero .side { display: flex; flex-direction: column; gap: 24px; width: 400px; flex: none; padding-bottom: 4px; }
   .hero .side .lede { font-size: 19px; }
-  .hero .cta { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
-  .hero .cta .alts { display: flex; gap: 20px; }
-  .hero .cta .link { font-size: 15px; color: var(--ink-soft); white-space: nowrap; }
-  .hero .fine { margin-top: -12px; color: var(--on-stage-muted); }
-  .hero .phone-new { font-size: 15px; font-weight: 500; color: var(--accent-ink); }
+  .hero .side .btn { align-self: flex-start; }
+  .hero .elsewhere { margin-top: -4px; font-size: 15px; line-height: 24px; color: var(--on-stage-muted); text-wrap: pretty; }
+  .hero .elsewhere .link { color: var(--ink-soft); white-space: nowrap; }
   .window {
     aspect-ratio: 1440 / 830; overflow: hidden;
     border: 1px solid var(--panel-edge); border-bottom: 0; border-radius: 14px 14px 0 0;
@@ -167,12 +165,19 @@
   .track .knob { position: absolute; left: calc(91.6% - 7px); top: 1px; width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 2px solid var(--accent); }
 
   /* ---- get started ---- */
-  .start { display: flex; gap: 24px; padding-top: 64px; padding-bottom: 128px; }
+  .start { display: flex; gap: 24px; padding-top: 64px; }
+  .download .btn { align-self: flex-start; }
+  .platforms { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 24px 0 128px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .platforms > div { display: flex; flex-direction: column; gap: 6px; padding: 24px; border-right: 1px solid var(--line); }
+  .platforms > div:first-child { padding-left: 0; }
+  .platforms > div:last-child { padding-right: 0; border-right: 0; }
+  .platforms h4 { font: 700 20px/26px var(--display); letter-spacing: -.015em; }
+  .platforms h4 small { font: 500 14px var(--sans); letter-spacing: 0; color: var(--muted); }
+  .platforms p { flex: 1; margin-bottom: 6px; font-size: 15px; line-height: 22px; color: var(--ink-soft); }
+  .platforms .link { font-size: 15px; line-height: 22px; }
   .download { flex: 1.4; display: flex; flex-direction: column; justify-content: space-between; gap: 56px; padding: 48px; border-radius: 10px; background: var(--accent); color: #fff; }
   .download h2 { color: #fff; }
   .download p { margin-top: 16px; max-width: 480px; font-size: 18px; line-height: 28px; }
-  .download .cta { display: flex; align-items: center; gap: 20px; }
-  .download .link { font-size: 15px; text-decoration-color: rgba(255, 255, 255, .6); white-space: nowrap; }
   .bring { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 40px; padding: 48px; border: 1px solid var(--line); border-radius: 10px; }
   .bring > div { display: flex; flex-direction: column; gap: 16px; }
   .bring h3 { font-size: 28px; line-height: 32px; letter-spacing: -.022em; }
@@ -281,11 +286,7 @@
     .hero .copy { flex-direction: column; align-items: stretch; gap: 20px; padding: 48px 0 40px; }
     .hero .side { width: auto; gap: 20px; }
     .hero .side .lede { font-size: 17px; }
-    .hero .cta { flex-direction: column; align-items: stretch; gap: 12px; }
-    .hero .cta .btn { justify-content: center; }
-    .hero .cta .alts { justify-content: center; }
-    .hero .fine { margin-top: 0; text-align: center; font-size: 10px; }
-    .hero .phone-new { text-align: center; }
+    .hero .side .btn { align-self: stretch; justify-content: center; }
     /* On a phone the whole window is too small to read; show the part. */
     .window { aspect-ratio: 350 / 260; border-radius: 12px 12px 0 0; }
     .window img { width: 230%; max-width: none; left: var(--mx, -72%); top: var(--my, -32%); }
@@ -315,11 +316,12 @@
     .grid8 > div:nth-child(n) { padding: 16px 0; gap: 6px; border-right: 0; border-bottom: 1px solid var(--ink-line); }
     .pair, .start { flex-direction: column; gap: 16px; }
     .pair { padding-top: 56px; padding-bottom: 0; }
-    .start { padding-top: 16px; padding-bottom: 56px; }
+    .start { padding-top: 16px; }
+    .download .btn { align-self: stretch; justify-content: center; }
+    .platforms { grid-template-columns: minmax(0, 1fr); margin: 16px 0 56px; }
+    .platforms > div:nth-child(n) { padding: 20px 0; border-right: 0; border-bottom: 1px solid var(--line); }
+    .platforms > div:last-child { border-bottom: 0; }
     .card, .download, .bring { padding: 28px; gap: 28px; }
-    .download .cta { flex-direction: column; align-items: stretch; gap: 14px; }
-    .download .cta .btn { justify-content: center; }
-    .download .cta .link { text-align: center; }
     .download p { font-size: 16px; line-height: 25px; }
     .hinge .row:last-child { flex-direction: column; gap: 8px; }
     .hinge .row .now { text-align: left; }
@@ -356,14 +358,11 @@
         <svg class="x" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 5l12 12M17 5 5 17"/></svg>
       </button>
       <nav>
-        <a href="#how">How it works</a>
-        <a href="#details">Features</a>
+        <a href="/#how">How it works</a>
         <a href="/can-do">What it can do</a>
-        <a href="#phone">iPhone</a>
         <a href="/changelog">What's new</a>
         <a href="https://github.com/Shpigford/nurb">GitHub</a>
-        <a class="btn ink sm on-mac" href="#start"><svg><use href="#i-apple"/></svg>Download</a>
-        <a class="btn ink sm on-win" href="#start"><svg class="win"><use href="#i-windows"/></svg>Download</a>
+        <a class="btn ink sm" href="/#start">Download</a>
       </nav>
     </div>
   </header>
@@ -376,14 +375,10 @@
       </div>
       <div class="side">
         <p class="lede">Tell the AI you already use what you need. nurb models it in front of you, checks it will print, and hands you the file.</p>
-        <div class="cta">
-          <a class="btn on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg"><svg><use href="#i-apple"/></svg>Download for Mac</a>
-          <span class="alts on-mac"><a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">Intel Mac?</a><a class="link" href="/windows">Windows (beta)</a><a class="link" href="/linux">Linux (beta)</a></span>
-          <a class="btn on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe"><svg class="win"><use href="#i-windows"/></svg>Download for Windows</a>
-          <span class="alts on-win"><a class="link" href="#start">On a Mac?</a><a class="link" href="/windows">About the beta</a></span>
-        </div>
-        <span class="mono-cap fine">Free · Mac · Windows and Linux beta</span>
-        <a class="link phone-new" href="#phone">New: nurb for iPhone and iPad</a>
+        <a class="btn on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg"><svg><use href="#i-apple"/></svg>Download for Mac</a>
+        <a class="btn on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe"><svg class="win"><use href="#i-windows"/></svg>Download for Windows</a>
+        <p class="elsewhere on-mac">Free. Also for <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">Intel Macs</a>, <a class="link" href="/windows">Windows</a>, <a class="link" href="/linux">Linux</a>, and <a class="link" href="/ios">iPhone and iPad</a>.</p>
+        <p class="elsewhere on-win">Free. Also for <a class="link" href="#start">Mac</a>, <a class="link" href="/linux">Linux</a>, and <a class="link" href="/ios">iPhone and iPad</a>. Windows is in beta: <a class="link" href="/windows">what that means</a>.</p>
       </div>
     </div>
     <div class="shots">
@@ -442,24 +437,24 @@
 <section class="phone" id="phone">
   <div class="wrap">
     <div class="copy">
-      <span class="label">New · iPhone and iPad</span>
+      <span class="label">iPhone and iPad</span>
       <h2>Make a part<br>from your phone.</h2>
-      <p class="lede">Say what you need or photograph what it has to fit. nurb on your Mac designs it, and your phone tells you when it's ready.</p>
+      <p class="lede">Say what you need or photograph what it has to fit. nurb on your computer designs it, and your phone tells you when it's ready.</p>
       <div class="facts">
         <div><b>Ask from anywhere</b><span>Type, dictate or send a photo. Your phone tells you when the part is ready.</span></div>
         <div><b>Turn it around</b><span>See the real part in 3D. Touch a spot and say what should change there.</span></div>
         <div><b>Measure when it asks</b><span>Answer in millimeters or inches, or measure with the camera on an iPhone with LiDAR.</span></div>
-        <div><b>Send it to the slicer</b><span>Open it in Bambu Studio, OrcaSlicer or PrusaSlicer on your Mac, from anywhere.</span></div>
+        <div><b>Send it to the slicer</b><span>Open it in Bambu Studio, OrcaSlicer or PrusaSlicer on your computer, from anywhere.</span></div>
       </div>
       <div class="cta">
         <a class="btn ink" href="https://apps.apple.com/app/id6842592369"><svg><use href="#i-apple"/></svg>Get it on the App Store</a>
-        <a class="link" href="/ios">How it works with your Mac</a>
+        <a class="link" href="/ios">How it works with your computer</a>
       </div>
-      <span class="mono-cap">Free · iOS 18 or later · works with nurb on your Mac</span>
+      <span class="mono-cap">Free · iOS 18 or later · works with nurb on Mac, Windows or Linux</span>
     </div>
     <div class="phones stage">
       <div class="device"><img src="ios-app/ask.jpg" width="598" height="1300" loading="lazy" alt="The nurb library on an iPhone, with a box that asks what you want to make"></div>
-      <div class="device"><img src="ios-app/hook.jpg" width="598" height="1300" loading="lazy" alt="A headphone hook in the nurb app on an iPhone, marked ready to print, with a button that opens it in Bambu Studio on the Mac"></div>
+      <div class="device"><img src="ios-app/hook.jpg" width="598" height="1300" loading="lazy" alt="A headphone hook in the nurb app on an iPhone, marked ready to print, with a button that opens it in Bambu Studio on the computer"></div>
     </div>
   </div>
 </section>
@@ -720,27 +715,48 @@
   </div>
 </section>
 
-<section class="wrap start" id="start">
-  <div class="download">
-    <div>
-      <h2>One download<br class="wide"> and a sentence.</h2>
-      <p>The app is the whole thing in one window. It sets itself up the first time you open it and keeps itself up to date.</p>
-    </div>
-    <div class="cta">
+<section class="wrap" id="start">
+  <div class="start">
+    <div class="download">
+      <div>
+        <h2>One download<br class="wide"> and a sentence.</h2>
+        <p>The app is the whole thing in one window. It sets itself up the first time you open it and keeps itself up to date.</p>
+      </div>
       <a class="btn ink on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg"><svg><use href="#i-apple"/></svg>Download for Mac</a>
-      <a class="link on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">Intel Mac?</a>
-      <a class="link on-mac" href="/windows">Windows (beta)</a>
-      <a class="link on-mac" href="/linux">Linux (beta)</a>
       <a class="btn ink on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe"><svg class="win"><use href="#i-windows"/></svg>Download for Windows</a>
-      <a class="link on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">For Mac</a>
-      <a class="link on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">For Intel Mac</a>
+    </div>
+    <div class="bring">
+      <div>
+        <span class="label">Bring your own AI</span>
+        <h3>Use the AI you already pay for.</h3>
+        <p>The chat runs Claude, Codex, Antigravity, Cursor or Grok on your own subscription. Prefer your own terminal? Settings has one command to connect Claude Code, Codex, Antigravity or Cursor to the same parts.</p>
+      </div>
     </div>
   </div>
-  <div class="bring">
+  <div class="platforms">
     <div>
-      <span class="label">Bring your own AI</span>
-      <h3>Use the AI you already pay for.</h3>
-      <p>The chat runs Claude, Codex, Antigravity, Cursor or Grok on your own subscription. Prefer your own terminal? Settings has one command to connect Claude Code, Codex, Antigravity or Cursor to the same parts.</p>
+      <h4>Mac</h4>
+      <p>Apple silicon and Intel.</p>
+      <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Download for Mac</a>
+      <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">Intel version</a>
+    </div>
+    <div>
+      <h4><a href="/windows">Windows</a> <small>beta</small></h4>
+      <p>64-bit Windows 10 and 11.</p>
+      <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Download for Windows</a>
+      <a class="link" href="/windows">About the beta</a>
+    </div>
+    <div>
+      <h4><a href="/linux">Linux</a> <small>beta</small></h4>
+      <p>Ubuntu 22.04 or newer.</p>
+      <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage">Download for Linux</a>
+      <a class="link" href="/linux">About the beta</a>
+    </div>
+    <div>
+      <h4><a href="/ios">iPhone and iPad</a></h4>
+      <p>iOS 18 or later. Works with nurb on Mac, Windows or Linux.</p>
+      <a class="link" href="https://apps.apple.com/app/id6842592369">Get it on the App Store</a>
+      <a class="link" href="/ios">How it works</a>
     </div>
   </div>
 </section>

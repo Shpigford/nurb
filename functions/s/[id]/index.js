@@ -5,7 +5,8 @@ import { ID } from "../../_shares.js";
 // share page", minus what needs an account or a hosted engine (live sliders, downloads
 // counter, the sharer's name).
 
-const DMG = "https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg";
+// Every platform nurb runs on is listed here, so a visitor on any computer or phone finds theirs.
+const GET = "/#start";
 const THREE = "https://cdn.jsdelivr.net/npm/three@0.185.1";
 
 const esc = (value) =>
@@ -128,7 +129,7 @@ const BAR = `<header class="card bar">
   <a href="/" aria-label="nurb home"><img src="/vendor/brand/nurb-lockup.svg" alt="nurb"></a>
   <nav class="mono">
     <a class="quiet" href="/">WHAT IS NURB</a>
-    <a class="btn accent" href="${DMG}">GET NURB FOR MAC</a>
+    <a class="btn accent" href="${GET}">GET NURB</a>
   </nav>
 </header>`;
 
@@ -203,7 +204,7 @@ function page(id, meta, sharedAt, origin) {
         <svg width="14" height="14" viewBox="0 0 15 15" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 2.5H12.5V6.5M12.5 2.5L7 8M11 9V12H3V4H6"/></svg>
         OPEN IN NURB
       </a>
-      <p class="missing" id="missing" role="status">Nothing happened? <a href="${DMG}">Get nurb for Mac</a>, then try again.</p>
+      <p class="missing" id="missing" role="status">Nothing happened? <a href="${GET}">Get nurb</a>, then try again.</p>
       <div class="row">
         <a class="btn line" href="${files}/part.3mf" download>DOWNLOAD 3MF</a>
         <a class="btn line" href="${files}/part.stl" download>DOWNLOAD STL</a>

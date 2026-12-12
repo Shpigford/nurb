@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>nurb · privacy</title>
+<title>Privacy · nurb</title>
 <meta name="description" content="What nurb keeps, what leaves your computer, and who gets it.">
-<meta property="og:title" content="nurb · privacy">
+<meta property="og:title" content="Privacy · nurb">
 <meta property="og:description" content="What nurb keeps, what leaves your computer, and who gets it.">
 <meta property="og:url" content="https://nurb.app/privacy">
 <meta property="og:image" content="https://nurb.app/og.png">
@@ -35,10 +35,6 @@
 </style>
 </head>
 <body>
-<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
-  <symbol id="i-apple" viewBox="0 0 17 20"><path d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9C3.6 4.8 2 5.8 1 7.4c-1.9 3.3-.5 8.2 1.4 10.9.9 1.3 2 2.8 3.4 2.7 1.4-.1 1.9-.9 3.5-.9s2.1.9 3.5.9c1.5 0 2.4-1.3 3.3-2.7 1-1.5 1.5-3 1.5-3.1-.1 0-2.9-1.1-3-4.6zM11.5 2.9c.7-.9 1.2-2.1 1.1-3.3-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.2 1.2.1 2.3-.6 3-1.5z"/></symbol>
-</svg>
-
 <div class="page-head stage">
   <header class="site-head">
     <div class="wrap masthead">
@@ -52,7 +48,7 @@
         <a href="/can-do">What it can do</a>
         <a href="/changelog">What's new</a>
         <a href="https://github.com/Shpigford/nurb">GitHub</a>
-        <a class="btn ink sm" href="/#start"><svg><use href="#i-apple"/></svg>Download</a>
+        <a class="btn ink sm" href="/#start">Download</a>
       </nav>
     </div>
   </header>
@@ -75,8 +71,8 @@
   <section>
     <h2>Your AI</h2>
     <div>
-      <p>nurb runs the AI tool you chose on your own Mac: Claude from Anthropic, Codex from OpenAI, Antigravity from Google, Cursor, or Grok from xAI. Your messages, the files and photos you add, and the design and sizes of the part go from your Mac to that company, through your own account with them. Their privacy policy covers what happens there. None of it passes through us in a form we can read.</p>
-      <p>A photo you add on the Mac is sent as it is, which can include where it was taken. The phone app makes a smaller copy first, without that.</p>
+      <p>nurb runs the AI tool you chose on your own computer: Claude from Anthropic, Codex from OpenAI, Antigravity from Google, Cursor, or Grok from xAI. Your messages, the files and photos you add, and the design and sizes of the part go from your computer to that company, through your own account with them. Their privacy policy covers what happens there. None of it passes through us in a form we can read.</p>
+      <p>A photo you add on the computer is sent as it is, which can include where it was taken. The phone app makes a smaller copy first, without that.</p>
     </div>
   </section>
   <section>
@@ -89,7 +85,7 @@
         <li>how much passed through that day, and how many alerts were sent, so nobody can misuse it</li>
       </ul>
       <p>That is deleted 180 days after the computer last connected, and Cloudflare, which runs the relay for us, can keep a recovery copy for up to 30 days more. The relay also sees the internet address of whoever connects, which it uses to slow down somebody who tries too often and does not store. It can see when a phone and a computer are connected, and how much they send.</p>
-      <p>If you ask your iPhone to tell you when a part is ready, your Mac keeps the address Apple gave your phone for alerts. It hands that to the relay with each alert, and the relay passes it to Apple and forgets it. The alert says something like "Your part is ready" and carries a scrambled reference that only your phone and your Mac can match to a part. If Apple refuses one, we log Apple's reason and nothing about you.</p>
+      <p>If you ask your iPhone to tell you when a part is ready, your computer keeps the address Apple gave your phone for alerts. It hands that to the relay with each alert, and the relay passes it to Apple and forgets it. The alert says something like "Your part is ready" and carries a scrambled reference that only your phone and your computer can match to a part. If Apple refuses one, we log Apple's reason and nothing about you.</p>
       <p>The phone keeps a copy of the parts and conversations you opened there, and messages it has not sent yet. Disconnecting the computer in the app deletes them. Your computer keeps the phone's name, which iOS gives as "iPhone" or "iPad" and Android as the phone's model, like "SM-A546U1". The camera is used to read the code on your computer and to take photos for a part. Neither app has analytics.</p>
       <p>On iPhone and iPad the app has nobody else's code in it. On Android it uses open-source libraries from Google and from Bouncy Castle, and reads the code on your computer with Google's code scanner, which runs in Google Play services on the phone. Google says the picture is read on the phone and neither the picture nor the code goes to Google, and the app itself never sees the camera. Google's scanner does send Google numbers about how well and how often it works, under <a href="https://policies.google.com/privacy">Google's privacy policy</a>.</p>
     </div>
@@ -97,14 +93,14 @@
   <section>
     <h2>Public links</h2>
     <div>
-      <p>When you choose to make a link, your Mac sends the part to nurb.app: its shape, pictures, files to print, the recipe it is made from, the sizes and notes it uses, and the files in its project. Conversations are not included. Anyone with the link can see and download it.</p>
+      <p>When you choose to make a link, your computer sends the part to nurb.app: its shape, pictures, files to print, the recipe it is made from, the sizes and notes it uses, and the files in its project. Conversations are not included. Anyone with the link can see and download it.</p>
       <p>It stays until you turn the link off, which deletes it from our storage at Cloudflare. Turn the link off before you delete the part. If you deleted the part first and the link still works, write to us and we will take it down.</p>
     </div>
   </section>
   <section>
     <h2>Crash reports</h2>
     <div>
-      <p>When the Mac app itself breaks, it sends us a report through Sentry, a service for that. The report has the error, the last lines the engine wrote, the versions of nurb and macOS, the kind of Mac, and how much memory was free. Your home folder's name and your Mac's name are taken out. Parts and chats are not attached, but an error's own words can name a part.</p>
+      <p>When the desktop app itself breaks, on Mac, Windows or Linux, it sends us a report through Sentry, a service for that. The report has the error, the last lines the engine wrote, the versions of nurb and your operating system, the kind of computer, and, on Mac and Linux, how much memory was free. Your home folder's name and your computer's name are taken out. Parts and chats are not attached, but an error's own words can name a part.</p>
       <p>Turn this off in Settings, General. Versions up to 1.17 also told Sentry each time the app was opened, and sent the time zone and language with a report. Later versions do neither.</p>
       <p>The phone app sends no reports. Apple may share crash data from phones whose owners agreed to that with Apple.</p>
     </div>
@@ -112,7 +108,7 @@
   <section>
     <h2>Updates and setup</h2>
     <div>
-      <p>The Mac app asks GitHub whether there is a new version when it opens and every six hours. The first time it opens, it downloads what it needs from GitHub, PyPI, npm and nodejs.org. An AI tool you add comes from the company that makes it. Those services see your internet address, as any website does.</p>
+      <p>The desktop app asks GitHub whether there is a new version when it opens and every six hours. The first time it opens, it downloads what it needs from GitHub, PyPI, npm and nodejs.org. An AI tool you add comes from the company that makes it. Those services see your internet address, as any website does.</p>
     </div>
   </section>
   <section>
@@ -142,6 +138,7 @@
     <div class="left"><img src="vendor/brand/nurb-lockup.svg" alt="nurb"><span>© 2026 Ordinary Systems LLC</span></div>
     <nav>
       <a href="/can-do">What it can do</a>
+      <a href="/changelog">What's new</a>
       <a href="/ios">iPhone and iPad</a>
       <a href="/windows">Windows</a>
       <a href="/linux">Linux</a>
