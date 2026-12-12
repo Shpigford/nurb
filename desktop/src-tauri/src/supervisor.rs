@@ -144,9 +144,9 @@ impl Supervisor {
                     drop(state);
                     if let Some(child) = dead.child {
                         let outcome = failure(&child);
-                        let stop = self.is_shutting_down()
-                            || outcome == ExitOutcome::SessionTerminated;
-                        if !stop {
+                        let shutting_down = self.is_shutting_down();
+                        let session_terminated = outcome == ExitOutcome::SessionTerminated;
+                        if !shutting_down && !session_terminated {
                             match outcome {
                                 ExitOutcome::Unexpected(title) => crash::engine_error(
                                     &title,
@@ -160,8 +160,15 @@ impl Supervisor {
                             }
                         }
                         kill_tree(&child);
-                        if stop {
+                        if shutting_down {
                             return Err("app is shutting down".into());
+                        }
+                        if session_terminated {
+                            // Do not latch state.shutting_down from 0x40010004 alone:
+                            // Microsoft also documents it for debugger termination while
+                            // the desktop session stays active, so a later ensure() must
+                            // still be able to recover once Windows is not shutting down.
+                            return Err("the engine was terminated by Windows".into());
                         }
                     }
                 }
@@ -696,6 +703,9 @@ fn exited(child: &ManagedChild) -> Option<ExitStatus> {
 /// Windows terminates background and console processes with
 /// DBG_TERMINATE_PROCESS (0x40010004 / 1073807364) during user logoff and OS
 /// shutdown, before a GUI app's WM_ENDSESSION arrives (NURB-DESKTOP-N).
+/// Microsoft also documents this code for debugger termination while the
+/// desktop session stays active, so seeing it skips the crash report and
+/// immediate restart without latching `shutting_down`.
 const WINDOWS_SESSION_TERMINATED: i32 = 0x4001_0004;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -823,14 +833,14 @@ mod windows_termination_tests {
     }
 
     #[test]
-    fn windows_session_termination_does_not_restart_engine() {
+    fn windows_session_termination_skips_immediate_restart_but_recovers_when_session_is_active() {
         let home = std::env::temp_dir().join(format!(
             "nurb-win-session-term-{}",
             uuid::Uuid::new_v4()
         ));
         assert!(!home.exists());
 
-        let (pid, child) = exited_child(0x4001_0004);
+        let (pid, child) = exited_child(WINDOWS_SESSION_TERMINATED);
         let port = TcpListener::bind(("127.0.0.1", 0))
             .unwrap()
             .local_addr()
@@ -857,17 +867,84 @@ mod windows_termination_tests {
             child: Some(Arc::clone(&child)),
         });
 
-        let result = supervisor.ensure();
-        let created_home = home.exists();
-        let _ = std::fs::remove_dir_all(&home);
-
-        assert_eq!(result.err().as_deref(), Some("app is shutting down"));
+        // First ensure() sees 0x40010004: cleans up the dead child, skips the
+        // immediate restart, and does NOT permanently latch shutting_down.
+        let first = supervisor.ensure();
+        let created_on_first = home.exists();
+        assert_eq!(
+            first.err().as_deref(),
+            Some("the engine was terminated by Windows")
+        );
         assert!(
-            !created_home,
-            "supervisor must not attempt to spawn a replacement engine after Windows session termination 0x40010004"
+            !created_on_first,
+            "supervisor must not attempt to spawn a replacement engine immediately after 0x40010004"
         );
         assert!(child.state.lock().unwrap().stopped);
-        assert!(matches!(supervisor.state.lock().unwrap().phase, Phase::Idle));
+        {
+            let state = supervisor.state.lock().unwrap();
+            assert!(!state.shutting_down, "0x40010004 alone must not permanently latch shutting_down");
+            assert!(matches!(state.phase, Phase::Idle));
+        }
+
+        // A later ensure() while the Windows desktop session is still active
+        // must still attempt recovery (reaches start()/spawn()).
+        let second = supervisor.ensure();
+        let created_on_second = home.exists();
+        assert_ne!(second.err().as_deref(), Some("app is shutting down"));
+        assert!(
+            created_on_second,
+            "a later ensure() while Windows is still active must attempt to start the engine"
+        );
+
+        // And once a live serve is available, a subsequent ensure() recovers back to Running.
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let recovered_port = listener.local_addr().unwrap().port();
+        let recovered_pid = std::process::id();
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut stream = stream;
+                let mut request = Vec::new();
+                let mut byte = [0];
+                while !request.ends_with(b"\r\n\r\n") {
+                    if stream.read_exact(&mut byte).is_err() {
+                        break;
+                    }
+                    request.push(byte[0]);
+                }
+                let body = format!(
+                    "{{\"ok\": true, \"pid\": {recovered_pid}, \"version\": \"1.32.0\"}}"
+                );
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.flush();
+            }
+        });
+        let serve_json = ServeInfo {
+            url: format!("http://127.0.0.1:{recovered_port}"),
+            port: recovered_port,
+            pid: recovered_pid,
+            token: "recovered-token".into(),
+            remote: false,
+        };
+        std::fs::write(
+            home.join("serve.json"),
+            serde_json::to_string(&serve_json).unwrap(),
+        )
+        .unwrap();
+
+        let third = supervisor.ensure();
+        let _ = std::fs::remove_dir_all(&home);
+
+        let recovered = third.expect("supervisor should recover on a later ensure() while Windows is active");
+        assert_eq!(recovered.port, recovered_port);
+        assert_eq!(recovered.pid, recovered_pid);
+        assert!(matches!(
+            supervisor.state.lock().unwrap().phase,
+            Phase::Running(_)
+        ));
     }
 
     #[test]
