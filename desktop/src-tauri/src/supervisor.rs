@@ -183,14 +183,16 @@ impl Supervisor {
             }
             Err(error) => {
                 state.phase = Phase::Idle;
-                if !state.shutting_down {
+                let report = !state.shutting_down && error.should_report();
+                let message = error.message();
+                if report {
                     crash::engine_error(
                         "The engine did not start",
-                        &format!("{error}\n\n{}", self.tail_text()),
+                        &format!("{message}\n\n{}", self.tail_text()),
                         None,
                     );
                 }
-                Err(error)
+                Err(message)
             }
         };
         self.changed.notify_all();
@@ -201,7 +203,7 @@ impl Supervisor {
         response
     }
 
-    fn start(&self) -> Result<Running, String> {
+    fn start(&self) -> Result<Running, NotReady> {
         // Whatever already holds this home's lock wins, including a serve
         // another process started against the same home. The exception is one
         // a crashed app left behind on another version: nothing else will ever
@@ -219,20 +221,22 @@ impl Supervisor {
             Ok(running) => return Ok(running),
             // A timed-out serve is almost always a slow one, not a dead one
             // (issue #202), so starting over just pays the same cost again.
-            Err(error @ NotReady::TimedOut) => return Err(error.message()),
+            // A logoff or app shutdown kills any retry the same way (NURB-DESKTOP-5).
+            Err(error @ (NotReady::TimedOut | NotReady::ShuttingDown)) => return Err(error),
             Err(NotReady::Exited(reason)) => reason,
         };
         if self.is_shutting_down() {
-            return Err("app is shutting down".into());
+            return Err(NotReady::ShuttingDown);
         }
         // A port taken between our probe and the serve's bind is a hard exit,
         // so one retry on a fresh port covers the race.
         match self.attempt() {
             Ok(running) => Ok(running),
+            Err(NotReady::ShuttingDown) => Err(NotReady::ShuttingDown),
             Err(second) => match second.message() {
                 // The same reason twice is one reason.
-                second if second == first => Err(first),
-                second => Err(format!("{first}; retry: {second}")),
+                second if second == first => Err(NotReady::Exited(first)),
+                second => Err(NotReady::Exited(format!("{first}; retry: {second}"))),
             },
         }
     }
@@ -263,6 +267,9 @@ impl Supervisor {
                             child: None,
                         });
                     }
+                }
+                if self.is_shutting_down() || is_logoff_startup_exit(status) {
+                    return Err(NotReady::ShuttingDown);
                 }
                 // The engine says why on its way out, and that sentence is what
                 // the person should read. The reader thread may still be draining
@@ -660,14 +667,45 @@ fn free_port() -> Result<u16, String> {
     Err("no free port between 7373 and 7412".into())
 }
 
+/// Windows NTSTATUS `STATUS_DLL_INIT_FAILED_LOGOFF` (0xc000026b): a newly
+/// spawned child failed DLL initialization because the window station is
+/// shutting down (NURB-DESKTOP-5).
+#[cfg(windows)]
+const STATUS_DLL_INIT_FAILED_LOGOFF: u32 = 0xC000_026B;
+
+#[cfg(windows)]
+fn windows_logoff_startup_exit_code(code: i32) -> bool {
+    code as u32 == STATUS_DLL_INIT_FAILED_LOGOFF
+}
+
+fn is_logoff_startup_exit(status: ExitStatus) -> bool {
+    #[cfg(windows)]
+    {
+        status.code().is_some_and(windows_logoff_startup_exit_code)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = status;
+        false
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
 enum NotReady {
     /// The child died before publishing serve.json: a port race or a broken env.
     Exited(String),
     /// Still alive, just not ready yet.
     TimedOut,
+    /// The app is shutting down or Windows rejected child DLL init during logoff,
+    /// so starting a serve must not be retried or reported.
+    ShuttingDown,
 }
 
 impl NotReady {
+    fn should_report(&self) -> bool {
+        !matches!(self, Self::ShuttingDown)
+    }
+
     fn message(&self) -> String {
         match self {
             Self::Exited(reason) => reason.clone(),
@@ -675,6 +713,7 @@ impl NotReady {
                 "the serve did not become ready within {}s",
                 READY_TIMEOUT.as_secs()
             ),
+            Self::ShuttingDown => "app is shutting down".into(),
         }
     }
 }
