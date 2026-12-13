@@ -3094,6 +3094,27 @@ def _routes(conn, lock, server, token, pid, lent=None):
         except ValueError as exc:
             raise _Refused(409, str(exc)) from None
 
+    async def check_export_settings(request):
+        """Validate a one-off model reply without creating a turn or changing project settings."""
+        from . import project_export as batch
+
+        project_id = request.path_params["project_id"]
+        args = {**await body_of(request), "project_id": project_id}
+        problem = mcp_server._schema_error(mcp_server.BY_NAME["propose_export"], args)
+        if problem or "settings" not in args:
+            raise _Refused(400, "The reply did not contain valid print settings. Try a shorter description.")
+
+        def read(conn):
+            project = db.get_project(conn, project_id)
+            if not project:
+                raise _Refused(404, "No project.")
+            try:
+                return batch.propose(conn, project, args)
+            except ValueError as exc:
+                raise _Refused(400, str(exc)) from None
+
+        return JSONResponse(await query(read))
+
     async def export_presets(request):
         from . import checks
 
@@ -3382,6 +3403,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/artwork", endpoint=answering(project_artwork), methods=["POST"]),
         Route("/api/projects/{project_id}/artwork/{name}.png", endpoint=artwork_picture, methods=["GET"]),
         Route("/api/projects/{project_id}/export", endpoint=answering(project_export), methods=["GET", "POST"]),
+        Route("/api/projects/{project_id}/export/check", endpoint=answering(check_export_settings), methods=["POST"]),
         Route("/api/export-presets", endpoint=answering(export_presets)),
         Route("/api/projects/{project_id}/printer", endpoint=answering(project_printer), methods=["POST"]),
         Route("/api/projects/{project_id}/plate", endpoint=answering(project_plate)),

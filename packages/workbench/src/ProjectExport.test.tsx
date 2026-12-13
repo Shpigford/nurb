@@ -1,3 +1,4 @@
+import userEvent from "@testing-library/user-event"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { part, project } from "./fixtures"
@@ -26,17 +27,25 @@ const write = vi.fn()
 const finish = vi.fn(async () => "Saved")
 const choose = vi.fn(async () => ({ write, finish }))
 const ask = vi.fn()
+const suggest = vi.fn<(input: unknown) => Promise<unknown>>()
+const inline = { ...options.proposal!, summary: "Switched to PETG", settings: { ...settings, material: "petg", walls: 5 }, overrides: {} }
 const click = (label: string) => fireEvent.click(screen.getByRole("button", { name: label }))
 
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   requests.length = 0
+  suggest.mockReset().mockResolvedValue(inline)
   const storage = new Map()
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value),
   })
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url.startsWith("/api/export-presets")) return Response.json({ processes: [], filaments: [] })
+    if (url === "/api/projects/storage/export/check") {
+      const reply = JSON.parse(String(init?.body))
+      if (!reply.settings) return Response.json({ error: "Invalid print settings." }, { status: 400 })
+      return Response.json(reply)
+    }
     if (url !== "/api/projects/storage/export") return new Response("{}", { status: 404 })
     if (!init?.method) return Response.json(options)
     const file = JSON.parse(String(init.body))
@@ -52,14 +61,14 @@ afterEach(() => {
 })
 
 async function open() {
-  render(<PartView project={home} partName={null} onPointAt={ask} onChooseExportFolder={choose} onSelectPart={() => {}} />)
+  render(<PartView project={home} partName={null} onPointAt={ask} onSuggestExportSettings={suggest} onChooseExportFolder={choose} onSelectPart={() => {}} />)
   click("Export")
-  await screen.findByText("Stronger bins")
+  await screen.findByLabelText("Describe print settings")
 }
 
 it("exports the reviewed machines and variants once each without changing the plate", async () => {
   await open()
-  click("Review on individual files")
+  click("Use chat suggestion · Stronger bins")
   fireEvent.click(screen.getByLabelText("Include saved variants"))
   click("Export 3 files")
   await screen.findByText("Saved")
@@ -76,17 +85,61 @@ it("exports the reviewed machines and variants once each without changing the pl
   expect(screen.getByRole("button", { name: "Export 1 file" })).toBeTruthy()
 })
 
-it("invalidates estimates when settings change and asks in project chat without submitting an export", async () => {
+it("applies inline with Enter, leaves the sidebar closed and undoes to the previous manual settings", async () => {
   await open()
+  expect(screen.getByLabelText("Describe print settings")).toHaveFocus()
   click("Estimate")
   await screen.findByText(/10 min · 20 g/)
   fireEvent.change(screen.getByLabelText("Walls"), { target: { value: 5 } })
   expect(screen.queryByText(/10 min · 20 g/)).toBeNull()
   const input = screen.getByLabelText("Describe print settings")
-  fireEvent.change(input, { target: { value: "Use PETG" } })
-  fireEvent.keyDown(input, { key: "Enter" })
-  expect(ask).toHaveBeenCalledWith(expect.stringContaining("Use PETG"))
+  await userEvent.type(input, "Use PETG{Enter}")
+  await screen.findByText("Switched to PETG")
+  expect(suggest).toHaveBeenCalledWith(expect.objectContaining({ request: "Use PETG", settings: { ...settings, walls: 5 } }))
+  expect(screen.getByLabelText("Material")).toHaveValue("petg")
+  expect(screen.getByRole("dialog")).toBeVisible()
+  expect(ask).not.toHaveBeenCalled()
   expect(choose).not.toHaveBeenCalled()
+  click("Undo")
+  expect(screen.getByLabelText("Material")).toHaveValue("pla")
+  expect(screen.getByLabelText("Walls")).toHaveValue(5)
+})
+
+it("keeps invalid and cancelled answers out of the export", async () => {
+  await open()
+  suggest.mockResolvedValueOnce({})
+  const input = screen.getByLabelText("Describe print settings")
+  fireEvent.change(input, { target: { value: "Use PETG" } })
+  click("Apply")
+  await screen.findByText("Invalid print settings.")
+  expect(input).toHaveValue("Use PETG")
+  let resolve!: (proposal: unknown) => void
+  suggest.mockReturnValueOnce(new Promise(done => { resolve = done }))
+  click("Apply")
+  expect(screen.getByRole("button", { name: "Export 2 files" })).toBeDisabled()
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }))
+  expect(suggest).toHaveBeenCalledTimes(2)
+  resolve(inline)
+  await Promise.resolve()
+  expect(screen.getByLabelText("Material")).toHaveValue("pla")
+  expect(screen.getByRole("button", { name: "Export 2 files" })).toBeEnabled()
+})
+
+it("applies per-part replies to the selected files only", async () => {
+  await open()
+  fireEvent.click(screen.getByRole("checkbox", { name: "Lid" }))
+  suggest.mockResolvedValueOnce({ ...inline, overrides: { lid: { walls: 8 } } })
+  fireEvent.change(screen.getByLabelText("Describe print settings"), { target: { value: "Heavy bins" } })
+  click("Apply")
+  await screen.findByText(/outside the selection/)
+  expect(screen.getByLabelText("Material")).toHaveValue("pla")
+  suggest.mockResolvedValueOnce(options.proposal)
+  click("Apply")
+  await screen.findByText("Stronger bins")
+  click("Export 1 file")
+  await screen.findByText("Saved")
+  expect(requests[0].settings).toMatchObject({ printer: "h", walls: 6 })
+  expect(requests[0].parts.map(p => p.id)).toEqual(["part-bin"])
 })
 
 it("combines the selection only when requested and respects cancellation", async () => {

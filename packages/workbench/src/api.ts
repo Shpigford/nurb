@@ -1016,6 +1016,12 @@ export interface ExportOptions {
   }
 }
 
+export type ExportProposal = NonNullable<ExportOptions["proposal"]>
+
+export function checkExportSettings(id: string, reply: unknown, signal: AbortSignal): Promise<ExportProposal> {
+  return post(projectUrl(id, "export/check"), reply, signal)
+}
+
 export function exportOptions(id: string): Promise<ExportOptions> {
   return get(projectUrl(id, "export"))
 }

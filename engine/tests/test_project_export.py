@@ -101,3 +101,24 @@ def test_slicer_writes_requested_settings(project, monkeypatch):
             assert config["sparse_infill_density"] == "22%"
             assert config["layer_height"] == "0.16"
     assert db.get_project(conn, pid)["printer_toml"] is None
+
+
+def test_inline_settings_change_no_project_state(project):
+    conn, client, pid, url, _ = project
+    def count():
+        return conn.execute("SELECT count(*) FROM messages WHERE project_id = ?", (pid,)).fetchone()[0]
+
+    before = count()
+    settings = {"printer": "bambu_x1c", "nozzle": "0.4", "material": "petg", "walls": 4}
+    plan = {"summary": "PETG and four walls", "settings": settings,
+            "overrides": [{"part": "long_tile", "settings": {"printer": "bambu_h2c"}}]}
+    reply = client.post(url + "/check", json=plan)
+    assert reply.status_code == 200
+    assert reply.json()["settings"] == settings
+    assert reply.json()["overrides"] == {"long_tile": {"printer": "bambu_h2c"}}
+    for bad in ({"walls": 0}, {"printer": "missing"}, {"layer": 1}, {"nozzle": "7"}, {"path": "file"}):
+        assert client.post(url + "/check", json={**plan, "settings": {**settings, **bad}}).status_code == 400
+    assert client.post(url + "/check", json={}).status_code == 400
+    assert count() == before
+    assert db.get_project(conn, pid)["printer_toml"] is None
+    assert client.get(url).json()["proposal"] is None

@@ -177,7 +177,7 @@ export default function FolderOverview({
             <>
               <Button size="md" icon="download" onClick={() => setExporting(true)}>Export</Button>
               {exporting && <ProjectExport {...exportProps} id={projectId} folder={folder} parts={active}
-                ask={onAsk} includePieces={all} close={() => setExporting(false)} />}
+                includePieces={all} close={() => setExporting(false)} />}
             </>
           ) : null}
           {onNewPart ? (

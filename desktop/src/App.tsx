@@ -1194,6 +1194,7 @@ function App() {
           onManageHardware={() => setSettingsSection("hardware")}
           onSaveFile={saveToDownloads}
           onChooseExportFolder={chooseExportFolder}
+          onSuggestExportSettings={(input) => invoke("suggest_export_settings", { agent: defaultAgent, input })}
           onOpenInSlicer={ownEngine ? openInSlicer : undefined}
           onCopyText={writeText}
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
