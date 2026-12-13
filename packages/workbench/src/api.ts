@@ -220,7 +220,7 @@ export interface Project {
   artwork?: { name: string; version: string }[]
   /** The family's shared files (system.py and the like) and the parts that import each. */
   shared?: { name: string; used_by: string[] }[]
-  messages: Message[]
+  messages: (Message & { project_chat?: boolean })[]
 }
 
 /** One part anywhere in the library, carrying the project it sits in. */

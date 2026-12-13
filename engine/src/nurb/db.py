@@ -927,7 +927,8 @@ def adopt_draft(conn, part_id, name, source, note=None):
             # pinning the plan) carry no part name, and in a folder an unnamed row is
             # the folder's own conversation. They are this part's, from its first prompt on.
             conn.execute(
-                "UPDATE messages SET part = ? WHERE project_id = ? AND part IS NULL AND sequence_number >"
+                "UPDATE messages SET part = ? WHERE project_id = ? AND part IS NULL"
+                " AND json_extract(payload, '$.scoped') IS NOT 1 AND sequence_number >"
                 " (SELECT MIN(sequence_number) FROM messages WHERE project_id = ? AND part = ?)",
                 (row["name"], row["project_id"], row["project_id"], row["name"]),
             )

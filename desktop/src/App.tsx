@@ -36,6 +36,7 @@ import AddAgent from "./AddAgent";
 import ConnectAI, { needsConnect } from "./ConnectAI";
 import OwnModel from "./OwnModel";
 import Chat, { AGENT_LABEL } from "./Chat";
+import { spokenName } from "@nurb/workbench/cards";
 import { projectChat } from "@nurb/workbench/projectChat";
 import type { TurnActivity } from "./turns";
 import EngineStarting from "./EngineStarting";
@@ -56,7 +57,7 @@ import { broughtOver, importV1Folders, notBroughtOver } from "./v1Import";
 import { readEngine } from "./phones";
 
 /** What the picker needs to know about the part it is placing. */
-type PickTarget = { id: string | null; name: string; project_id: string; folder: boolean };
+type PickTarget = { id: string | null; name: string; title?: string | null; project_id: string; folder: boolean };
 
 
 type ServeInfo = {
@@ -128,9 +129,7 @@ function App() {
   const [screen, setScreen] = useState<"library" | "workspace">("library");
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  // The library opens on every part at once; a folder narrows it.
   const [allParts, setAllParts] = useState<LibraryPart[]>([]);
-  const [showAll, setShowAll] = useState(true);
   const [showArchived, setShowArchived] = useState(false);
   // Bumped by Find Parts, which focuses the library's search.
   const [findKey, setFindKey] = useState(0);
@@ -192,7 +191,8 @@ function App() {
     setPartName(name);
   }, []);
   const [composerSeed, setComposerSeed] = useState<{ projectId: string; text: string } | null>(null);
-  const [chatHidden, setChatHidden] = useState(conversationHidden);
+  const [partChatHidden, setPartChatHidden] = useState(conversationHidden);
+  const [projectChatHidden, setProjectChatHidden] = useState(true);
   const [showAddAgent, setShowAddAgent] = useState(false);
   const ownModelResolver = useRef<((saved: boolean) => void) | null>(null);
   const [showOwnModel, setShowOwnModel] = useState(false);
@@ -442,17 +442,8 @@ function App() {
     setTabs((open) => settleActive(open, tabFor(projectId, partName)));
   }, [screen, projectId, partName, tabFor, projects, allParts]);
 
-  const selectProject = useCallback((id: string) => {
-    setPartChat(null);
-    setProjectId(id);
-    setPartName(null);
-    setShowAll(false);
-    setShowArchived(false);
-    setLibraryError(null);
-  }, []);
-
-  // A part card is the door into the workspace, wherever the card was shown.
   const openPart = useCallback((id: string, name: string | null) => {
+    setLibraryError(null);
     setTabs((open) => openTab(open, tabFor(id, name)));
     setPartChat(null);
     setProjectId(id);
@@ -491,7 +482,7 @@ function App() {
     if (!project || project.id !== projectId) return null;
     if (!project.folder) return { id: null, messages: project.messages };
     if (startingPart) return { id: draftId, messages: NO_MESSAGES };
-    return projectChat(project.parts, project.messages, partName, draftId);
+    return projectChat(project.id, project.parts, project.messages, partName, draftId);
   }, [project, projectId, startingPart, draftId, partName]);
   const chatParts = useMemo(
     () =>
@@ -504,6 +495,8 @@ function App() {
       })),
     [project?.parts],
   );
+  const overview = project?.folder && !partName && !startingPart;
+  const chatHidden = overview ? projectChatHidden : partChatHidden;
   const chatVisible = screen === "workspace" && !chatHidden;
 
   // Who is at work on the part on screen, for the stage of a part with no design yet.
@@ -739,15 +732,14 @@ function App() {
       if (folderId) {
         openPart(folderId, null);
         setPartChat({ project: folderId, id: crypto.randomUUID().replace(/-/g, "") });
-        setShowAll(false);
         setShowArchived(false);
-        setChatHidden(false);
+        setPartChatHidden(false);
         return folderId;
       }
       const created = await createProject(undefined, false);
       await loadProjects();
       openPart(created.id, null);
-      setShowAll(true);
+      setPartChatHidden(false);
       setShowArchived(false);
       return created.id;
     } catch (e) {
@@ -815,9 +807,7 @@ function App() {
         }
         await loadProjects();
         setPicking(null);
-        setProjectId(projectTarget);
-        setPartName(part.id ? part.name : null);
-        setShowAll(false);
+        if (projectTarget) openPart(projectTarget, part.id ? part.name : null);
         setShowArchived(false);
       } catch (e) {
         setMoveError(e instanceof Error ? e.message : String(e));
@@ -825,7 +815,7 @@ function App() {
         setMoving(false);
       }
     },
-    [loadProjects],
+    [loadProjects, openPart],
   );
 
   // A named project is a folder; a part's own container is never named.
@@ -833,9 +823,9 @@ function App() {
     async (name: string) => {
       const created = await createProject(name, true);
       await loadProjects();
-      selectProject(created.id);
+      openPart(created.id, null);
     },
-    [loadProjects, selectProject],
+    [loadProjects, openPart],
   );
 
   const runImport = useCallback(
@@ -845,14 +835,14 @@ function App() {
       try {
         const imported = await importFolder(path);
         await loadProjects();
-        selectProject(imported.id);
+        openPart(imported.id, null);
       } catch (e) {
         setLibraryError(e instanceof Error ? e.message : String(e));
       } finally {
         setImporting(false);
       }
     },
-    [loadProjects, selectProject],
+    [loadProjects, openPart],
   );
 
   const pickAndImport = useCallback(async () => {
@@ -897,7 +887,7 @@ function App() {
       const id = await newPart();
       if (!id) return;
       setProjectPanel(null);
-      setChatHidden(false);
+      setPartChatHidden(false);
       setComposerSeed({ projectId: id, text });
     },
     [newPart],
@@ -972,7 +962,7 @@ function App() {
       }),
       listen<string>("test-open", (event) => {
         const found = projectsRef.current.find((p) => p.name === event.payload);
-        if (found) selectProject(found.id);
+        if (found) openPart(found.id, null);
       }),
       listen<string>("test-import", (event) => void runImport(event.payload)),
       listen<string>("test-part", (event) => {
@@ -1008,7 +998,7 @@ function App() {
       // page must not carry an unhandled rejection for a teardown that worked.
       offs.forEach((off) => off.then((fn) => fn()).catch(() => {}));
     };
-  }, [served, selectProject, runImport, openPart, createFolder]);
+  }, [served, runImport, openPart, createFolder]);
 
   // Shows whichever tab the change left active, or the library when none is left.
   const showTabs = (next: Tabs) => {
@@ -1018,7 +1008,6 @@ function App() {
     setPartChat(null);
     setProjectId(tab.projectId);
     setPartName(tab.part);
-    setShowAll(false);
     setShowArchived(false);
     setScreen("workspace");
   };
@@ -1058,8 +1047,6 @@ function App() {
     ready === true && !connected && (agentStatusState === "ready" ? needsConnect(agentStatuses) : picked !== null);
   const gate = ready === false ? "setup" : connecting ? "connect" : !served ? "engine" : "app";
 
-  // Each shortcut goes where its button would: a new part lands in the open
-  // folder, the same one the library's button names.
   const leaveOverlays = () => {
     setSettingsSection(null);
     setProjectPanel(null);
@@ -1069,10 +1056,7 @@ function App() {
     leaveOverlays();
     showTabs(stepTab(screen === "workspace" ? tabs : { ...tabs, active: null }, by));
   };
-  const openFolder =
-    screen === "workspace"
-      ? project?.folder ? project.id : undefined
-      : !showAll && !showArchived && projects.find((summary) => summary.id === projectId)?.folder ? projectId ?? undefined : undefined;
+  const openFolder = screen === "workspace" && project?.folder ? project.id : undefined;
   shortcuts.current =
     gate !== "app"
       ? {}
@@ -1179,8 +1163,14 @@ function App() {
         ) : null}
         <PartView
           project={project}
+          earlierChats={conversation && "history" in conversation ? conversation.history : undefined}
+          libraryOpen={screen === "library"}
           chatHidden={chatHidden}
-          onChatHiddenChange={setChatHidden}
+          onMovePart={project?.folder ? (part) => {
+            setMoveError(null);
+            setPicking({ ...part, project_id: project.id, folder: true });
+          } : undefined}
+          onChatHiddenChange={overview ? setProjectChatHidden : setPartChatHidden}
           opening={Boolean(projectId) && !project}
           partName={partName}
           designer={designer}
@@ -1233,7 +1223,7 @@ function App() {
           chat={
             projectId && activeDir && conversation ? (
               <Chat
-                key={conversation.id ?? projectId}
+                key={conversation.id ?? `standalone-${projectId}`}
                 chatId={conversation.id}
                 projectId={projectId}
                 path={activeDir}
@@ -1270,20 +1260,14 @@ function App() {
           projects={projects}
           allParts={allParts}
           designing={designing}
-          showAll={showAll}
           showArchived={showArchived}
           findKey={findKey}
-          projectId={projectId}
           updateReady={Boolean(update)}
           updateCard={updateCard}
           onShowUpdate={() => setUpdateDismissed(false)}
           importing={importing}
           error={libraryError ?? error}
-          onSelectProject={selectProject}
-          onSelectAll={() => {
-            setShowAll(true);
-            setShowArchived(false);
-          }}
+          onSelectAll={() => setShowArchived(false)}
           onSelectArchived={() => setShowArchived(true)}
           onOpenPart={openPart}
           onNewPart={(folderId) => void newPart(folderId)}
@@ -1313,7 +1297,8 @@ function App() {
             name={projectPanel.name}
             onClose={() => setProjectPanel(null)}
             onAsk={(part, text) => {
-              setChatHidden(false);
+              if (part) setPartChatHidden(false);
+              else setProjectChatHidden(false);
               setComposerSeed({ projectId: projectPanel.id, text });
               setProjectPanel(null);
               openPart(projectPanel.id, part);
@@ -1356,7 +1341,7 @@ function App() {
 
       {picking ? (
         <ProjectPicker
-          partName={picking.name}
+          title={picking.folder ? `Move ${spokenName(picking)} to another project` : `Add ${spokenName(picking)} to a project`}
           targets={moveTargets(projects, picking)}
           busy={moving}
           error={moveError}

@@ -46,8 +46,6 @@ import {
   folders,
   libraryCards,
   matchesSearch,
-  partsIn,
-  sortParts,
   titleCase,
   type LibrarySort,
 } from "./parts";
@@ -81,13 +79,10 @@ type Props = {
   allParts: LibraryPart[];
   /** The ids of the parts, and of the projects, whose conversation has a turn running. */
   designing: Set<string>;
-  /** Whether the rail is on Everything or on the selected project. */
-  showAll: boolean;
   /** Whether the rail is on Archived. */
   showArchived: boolean;
   /** Bumped by Find Parts in the menu bar, which focuses the search. */
   findKey: number;
-  projectId: string | null;
   updateReady: boolean;
   /** The sheet-28 card, anchored over the rail footer by this screen. */
   updateCard?: ReactNode;
@@ -95,7 +90,6 @@ type Props = {
   onShowUpdate: () => void;
   importing: boolean;
   error: string | null;
-  onSelectProject: (id: string) => void;
   onSelectAll: () => void;
   onSelectArchived: () => void;
   /** Opens a part, or with no name a project on its overview. */
@@ -122,22 +116,17 @@ type Props = {
   onSettings: () => void;
 };
 
-/// Sheet 21: the screen the app opens on. Every project on the left, the
-/// selected project's parts as cards, and one card away from the workspace.
 export default function Library({
   projects,
   allParts,
   designing,
-  showAll,
   showArchived,
   findKey,
-  projectId,
   updateReady,
   updateCard,
   onShowUpdate,
   importing,
   error,
-  onSelectProject,
   onSelectAll,
   onSelectArchived,
   onOpenPart,
@@ -154,8 +143,6 @@ export default function Library({
   onSettings,
 }: Props) {
   const [query, setQuery] = useState("");
-  const [projectArchivedOpen, setProjectArchivedOpen] = useState(false);
-  useEffect(() => setProjectArchivedOpen(false), [projectId, showAll, showArchived]);
   const [confirm, setConfirm] = useState<Removal | null>(null);
   const context = useContextMenu();
   const [failure, setFailure] = useState<string | null>(null);
@@ -203,21 +190,11 @@ export default function Library({
     if (landed && !error) cue("ready");
   }, [importing, error]);
 
-  const selectAll = () => onSelectAll();
-  const selectProject = (id: string) => onSelectProject(id);
+  const selectProject = (id: string) => onOpenPart(id, null);
 
-  // One shape for both views, so a card in a folder and a card in All parts are
-  // the same card and lead to the same place.
   const activeAll = useMemo(() => activeParts(allParts), [allParts]);
   const archivedAll = useMemo(() => archivedParts(allParts), [allParts]);
-  const parts = useMemo(
-    () => (showArchived ? archivedAll : showAll ? activeAll : partsIn(activeAll, projectId)),
-    [showArchived, showAll, archivedAll, activeAll, projectId],
-  );
-  const projectArchived = useMemo(
-    () => (!showArchived && !showAll && projectId ? partsIn(archivedAll, projectId) : []),
-    [showArchived, showAll, archivedAll, projectId],
-  );
+  const parts = showArchived ? archivedAll : activeAll;
 
   const [sort, setSort] = useState<LibrarySort>(readSort);
   const chooseSort = (next: LibrarySort) => {
@@ -240,10 +217,8 @@ export default function Library({
     return counts;
   }, [activeAll]);
 
-  // Everything shows a project as one card, the way an assembly's card stands for its
-  // pieces: the loose parts beside one card per project. Inside a project, and while
-  // searching, every part is its own card, so a part in a project is still found.
-  const grouped = !showArchived && showAll && !query.trim();
+  // A search also finds parts inside projects and assemblies.
+  const grouped = !showArchived && !query.trim();
   const shown = useMemo(() => {
     // A part inside an assembly lives in the assembly's card, but a search still finds it.
     const found = query.trim()
@@ -253,10 +228,6 @@ export default function Library({
         : parts.filter((p) => !p.assembly);
     return libraryCards(found, grouped ? rail : null, activeAll, sort);
   }, [parts, activeAll, rail, grouped, query, sort, showArchived]);
-  const shownProjectArchived = useMemo(() => {
-    const found = query.trim() ? projectArchived.filter((p) => matchesSearch(p, query)) : projectArchived;
-    return sortParts(found, sort);
-  }, [projectArchived, query, sort]);
   const projectCount = shown.filter((item) => item.kind === "project").length;
   const partCount = shown.length - projectCount;
 
@@ -331,8 +302,7 @@ export default function Library({
   };
 
   const projectMenu = (summary: ProjectSummary): MenuItem[] => [
-    { label: "Open with chat", onSelect: () => onOpenPart(summary.id, null) },
-    { label: "New part in this project", separated: true, onSelect: () => onNewPart(summary.id) },
+    { label: "New part in this project", onSelect: () => onNewPart(summary.id) },
     { label: "Project settings", onSelect: () => onOpenProject(summary.id, summary.name) },
     { label: "Rename", onSelect: () => startRename(summary) },
     ...(onImportFolder ? [{ label: "Export as folder…", onSelect: () => void exportFolder(summary) }] : []),
@@ -376,10 +346,6 @@ export default function Library({
     }
   };
 
-  // The open folder is where a new part goes, so the button says so.
-  const selected = projects.find((summary) => summary.id === projectId);
-  const folder = !showArchived && !showAll && selected?.folder ? selected : null;
-
   const header = (
     <FloatingHeader
       dragRegion
@@ -418,11 +384,11 @@ export default function Library({
             variant="accent"
             size="md"
             icon="plus"
-            onClick={() => onNewPart(folder?.id)}
+            onClick={() => onNewPart()}
             title={`New part (${shortcut("N")})`}
             className="max-w-[260px]"
           >
-            <span className="min-w-0 truncate">{folder ? `New part in ${folder.name}` : "New part"}</span>
+            <span className="min-w-0 truncate">New part</span>
           </Button>
           </div>
           <WindowControls />
@@ -439,12 +405,12 @@ export default function Library({
         <div className="shrink-0 p-1.5">
           <button
             type="button"
-            aria-pressed={!showArchived && showAll}
-            onClick={selectAll}
+            aria-pressed={!showArchived}
+            onClick={onSelectAll}
             className={clsx(
               "flex h-[30px] w-full cursor-default items-center gap-2 rounded-[3px] px-2.5",
               "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
-              !showArchived && showAll ? "bg-raised" : "hover:bg-raised/60",
+              !showArchived ? "bg-raised" : "hover:bg-raised/60",
             )}
           >
             <span className="mono-value min-w-0 flex-1 truncate text-left uppercase text-ink">
@@ -476,16 +442,13 @@ export default function Library({
         <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
           <ul ref={listRef} role="tree" aria-label="Projects">
             {rail.map((summary, index) => {
-              const selected = !showArchived && !showAll && summary.id === projectId;
               return (
-                <li key={summary.id} role="treeitem" aria-selected={selected}>
+                <li key={summary.id} role="treeitem">
                   <div
                     data-row
                     role="button"
-                    tabIndex={selected || ((showAll || showArchived) && index === 0) ? 0 : -1}
+                    tabIndex={index === 0 ? 0 : -1}
                     onClick={() => selectProject(summary.id)}
-                    // A second click goes in: the project's own tab.
-                    onDoubleClick={() => onOpenPart(summary.id, null)}
                     onContextMenu={(e) => context.open(e, renaming === summary.id ? undefined : projectMenu(summary))}
                     onKeyDown={(e) => {
                       // The actions menu is a button inside this row. Its own keys
@@ -498,19 +461,12 @@ export default function Library({
                       } else if (e.key === "ArrowUp") {
                         e.preventDefault();
                         move(e.currentTarget, -1);
-                      } else if (e.key === "Enter" && selected) {
-                        e.preventDefault();
-                        onOpenPart(summary.id, null);
                       } else if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
                         selectProject(summary.id);
                       }
                     }}
-                    className={clsx(
-                      "group flex h-[30px] cursor-default items-center gap-2 rounded-[3px] px-2.5",
-                      "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
-                      selected ? "bg-raised" : "hover:bg-raised/60",
-                    )}
+                    className="group flex h-[30px] cursor-default items-center gap-2 rounded-[3px] px-2.5 hover:bg-raised/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
                   >
                     {renaming === summary.id ? (
                       <input
@@ -630,7 +586,7 @@ export default function Library({
         className="-mr-4 -mb-4"
         onContextMenu={(e) =>
           context.open(e, [
-            { label: folder ? `New part in ${folder.name}` : "New part", onSelect: () => onNewPart(folder?.id) },
+            { label: "New part", onSelect: () => onNewPart() },
             { label: "New project", onSelect: startCreate },
             ...(onImportFolder ? [{ label: "Import folder…", disabled: importing, onSelect: onImportFolder }] : []),
           ])
@@ -645,10 +601,10 @@ export default function Library({
           <div className="flex min-h-0 flex-1 flex-col pr-4 pb-4">
             <EmptyShelf
               caption="No archived parts. Archive a part from its menu to hide it without deleting it."
-              primary={{ label: "Everything", onClick: selectAll }}
+              primary={{ label: "Everything", onClick: onSelectAll }}
             />
           </div>
-        ) : !showArchived && parts.length === 0 && showAll && rail.length === 0 ? (
+        ) : !showArchived && parts.length === 0 && rail.length === 0 ? (
           <div className="flex min-h-0 flex-1 flex-col pr-4 pb-4">
             <EmptyShelf
               firstRun={firstRun}
@@ -671,48 +627,21 @@ export default function Library({
               {archivedAll.length === 0 ? <Starters onPick={onStartFrom} /> : null}
             </EmptyShelf>
           </div>
-        ) : !showArchived && !showAll && parts.length === 0 && projectArchived.length === 0 ? (
-          <div className="flex min-h-0 flex-1 flex-col pr-4 pb-4">
-            <EmptyShelf
-              caption={`No parts in ${selected?.name ?? "this project"} yet. Start one here.`}
-              primary={{ label: "New part", icon: "plus", onClick: () => onNewPart(projectId ?? undefined) }}
-              secondary={{ label: "Everything", onClick: selectAll }}
-            />
-          </div>
         ) : (
           <>
-            {/* A project chosen in the rail is a step from its own tab: its overview,
-                its print plate and its conversations. */}
             {showArchived ? (
               <div className="flex shrink-0 items-center gap-3 pr-4 pb-1">
                 <h1 className="min-w-0 truncate text-[20px] leading-7 font-semibold tracking-[-0.01em] text-ink">Archived</h1>
-              </div>
-            ) : !showAll && selected ? (
-              <div className="flex shrink-0 items-center gap-3 pr-4 pb-1">
-                <h1 className="min-w-0 truncate text-[20px] leading-7 font-semibold tracking-[-0.01em] text-ink">{selected.name}</h1>
-                <span className="flex-1" />
-                <Button
-                  size="md"
-                  icon="folder"
-                  onClick={() => onOpenPart(selected.id, null)}
-                  title="Its conversation, its parts and the print plate, in one tab"
-                >
-                  Open with chat
-                </Button>
               </div>
             ) : null}
             <div className="chrome flex h-[30px] shrink-0 items-center justify-between pr-4">
               <span className="mono-caption text-on-stage-muted">
                 {showArchived
                   ? `${shown.length} archived ${shown.length === 1 ? "part" : "parts"}`
-                  : !showAll && shown.length === 0 && shownProjectArchived.length > 0
-                    ? `${shownProjectArchived.length} archived ${shownProjectArchived.length === 1 ? "part" : "parts"}`
-                    : grouped && projectCount
-                      ? `${projectCount} ${projectCount === 1 ? "project" : "projects"}` +
-                        (partCount ? ` · ${partCount} ${partCount === 1 ? "part" : "parts"} on their own` : "")
-                      : `${shown.length} ${shown.length === 1 ? "part" : "parts"}` +
-                        // An assembly's card stands for its parts, so the project's own count is larger.
-                        (selected && !showAll && !query.trim() && selected.parts > shown.length ? ` · ${selected.parts} in all` : "")}
+                  : grouped && projectCount
+                    ? `${projectCount} ${projectCount === 1 ? "project" : "projects"}` +
+                      (partCount ? ` · ${partCount} ${partCount === 1 ? "part" : "parts"} on their own` : "")
+                    : `${shown.length} ${shown.length === 1 ? "part" : "parts"}`}
               </span>
               <Menu
                 portal
@@ -740,98 +669,53 @@ export default function Library({
                 scrolled && "[mask-image:linear-gradient(to_bottom,transparent,black_20px)]",
               )}
             >
-              {shown.length === 0 && shownProjectArchived.length === 0 ? (
+              {shown.length === 0 ? (
                 <p className="mono-caption pt-8 text-center text-on-stage-muted">
                   Nothing here matches {query.trim()}
                 </p>
               ) : (
-                <div className="flex flex-col gap-5">
-                  {shown.length > 0 ? (
-                    <div className="grid grid-cols-4 gap-4">
-                      {/* A deleted card leaves a hole its neighbours close, so the grid
-                          is the same grid before and after rather than a new one. */}
-                      <AnimatePresence initial={false}>
-                        {shown.map((item) => (
-                          <motion.div
-                            key={item.kind === "part" ? item.part.id : item.summary.id}
-                            layout
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            transition={{ duration: reduced ? 0 : duration.settle, ease: OUT }}
-                          >
-                            {item.kind === "project" ? (
-                              <ProjectCard
-                                project={{
-                                  id: item.summary.id,
-                                  name: item.summary.name,
-                                  parts: item.summary.parts,
-                                  builtAt: item.build?.finished_at,
-                                  pictures: item.held.map(cardPicture),
-                                  designing: designing.has(item.summary.id),
-                                }}
-                                menu={projectMenu(item.summary)}
-                                onOpen={() => onOpenPart(item.summary.id, null)}
-                              />
-                            ) : (
-                              <PartCard
-                                part={partCard(item.part, {
-                                  // Inside its own project the name would repeat on every card.
-                                  folder: (showAll || showArchived) && item.part.folder ? item.part.project_name : null,
-                                  designing: designing.has(item.part.id),
-                                  pieces: showArchived ? undefined : inside.get(`${item.part.project_id}/${item.part.name}`),
-                                })}
-                                menu={partMenu(item.part)}
-                                renaming={renamingPart === item.part.id}
-                                onRename={(name) => endPartRename(item.part, name)}
-                                onOpen={() => onOpenPart(item.part.project_id, item.part.name)}
-                              />
-                            )}
-                          </motion.div>
-                        ))}
-                      </AnimatePresence>
-                    </div>
-                  ) : !showArchived && !showAll && selected && !query.trim() ? (
-                    <p className="mono-caption pt-2 text-on-stage-muted">
-                      All parts in {selected.name} are archived.
-                    </p>
-                  ) : null}
-                  {shownProjectArchived.length > 0 ? (
-                    <section className={clsx("flex flex-col gap-3", shown.length > 0 && "border-t border-line-soft pt-4")}>
-                      {shown.length > 0 ? (
-                        <button
-                          type="button"
-                          aria-expanded={projectArchivedOpen}
-                          onClick={() => setProjectArchivedOpen((open) => !open)}
-                          className="mono-caption flex w-fit items-center gap-1.5 rounded-control px-1 py-0.5 text-on-stage-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-                        >
-                          <span className={clsx("transition-transform", !projectArchivedOpen && "-rotate-90")}>
-                            <Icon name="chevron-down" />
-                          </span>
-                          Archived · {shownProjectArchived.length}
-                        </button>
-                      ) : (
-                        <h3 className="mono-caption text-on-stage-muted">Archived · {shownProjectArchived.length}</h3>
-                      )}
-                      {projectArchivedOpen || shown.length === 0 ? (
-                        <div className="grid grid-cols-4 gap-4">
-                          {shownProjectArchived.map((part) => (
-                            <div key={part.id} className="opacity-75 transition-opacity hover:opacity-100 focus-within:opacity-100">
-                              <PartCard
-                                part={partCard(part, {
-                                  designing: designing.has(part.id),
-                                })}
-                                menu={partMenu(part)}
-                                renaming={renamingPart === part.id}
-                                onRename={(name) => endPartRename(part, name)}
-                                onOpen={() => onOpenPart(part.project_id, part.name)}
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      ) : null}
-                    </section>
-                  ) : null}
+                <div className="grid grid-cols-4 gap-4">
+                  {/* A deleted card leaves a hole its neighbours close, so the grid
+                      is the same grid before and after rather than a new one. */}
+                  <AnimatePresence initial={false}>
+                    {shown.map((item) => (
+                      <motion.div
+                        key={item.kind === "part" ? item.part.id : item.summary.id}
+                        layout
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: reduced ? 0 : duration.settle, ease: OUT }}
+                      >
+                        {item.kind === "project" ? (
+                          <ProjectCard
+                            project={{
+                              id: item.summary.id,
+                              name: item.summary.name,
+                              parts: item.summary.parts,
+                              builtAt: item.build?.finished_at,
+                              pictures: item.held.map(cardPicture),
+                              designing: designing.has(item.summary.id),
+                            }}
+                            menu={projectMenu(item.summary)}
+                            onOpen={() => onOpenPart(item.summary.id, null)}
+                          />
+                        ) : (
+                          <PartCard
+                            part={partCard(item.part, {
+                              folder: item.part.folder ? item.part.project_name : null,
+                              designing: designing.has(item.part.id),
+                              pieces: showArchived ? undefined : inside.get(`${item.part.project_id}/${item.part.name}`),
+                            })}
+                            menu={partMenu(item.part)}
+                            renaming={renamingPart === item.part.id}
+                            onRename={(name) => endPartRename(item.part, name)}
+                            onOpen={() => onOpenPart(item.part.project_id, item.part.name)}
+                          />
+                        )}
+                      </motion.div>
+                    ))}
+                  </AnimatePresence>
                 </div>
               )}
             </div>

@@ -46,6 +46,7 @@ export default function FolderOverview({
   parts,
   onOpen,
   onNewPart,
+  onMovePart,
   onAsk,
   onRenamed,
   saved,
@@ -59,6 +60,7 @@ export default function FolderOverview({
   parts: Part[]
   onOpen: (name: string) => void
   onNewPart?: () => void
+  onMovePart?: (part: Part) => void
   onAsk?: (text: string) => void
   onRenamed?: (was: string, name: string) => void
   /** The hardware saved in Settings, so the list marks what the person has none of. */
@@ -200,6 +202,7 @@ export default function FolderOverview({
                     })}
                     menu={[
                       { label: "Rename", onSelect: () => setRenaming(part.id) },
+                      ...(onMovePart ? [{ label: "Move to another project", onSelect: () => onMovePart(part) }] : []),
                       { label: "Archive", onSelect: () => toggleArchive(part, true) },
                       { label: "Delete part", tone: "danger", separated: true, onSelect: () => setDeleting(part) },
                     ]}
@@ -242,6 +245,7 @@ export default function FolderOverview({
                         menu={[
                           { label: "Unarchive", onSelect: () => toggleArchive(part, false) },
                           { label: "Rename", onSelect: () => setRenaming(part.id) },
+                          ...(onMovePart ? [{ label: "Move to another project", onSelect: () => onMovePart(part) }] : []),
                           { label: "Delete part", tone: "danger", separated: true, onSelect: () => setDeleting(part) },
                         ]}
                         renaming={renaming === part.id}

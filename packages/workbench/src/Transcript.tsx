@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react"
-import { AssistantMarkdown, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, type Message } from "@nurb/ui"
+import { useEffect, useRef, useState } from "react"
+import { AssistantMarkdown, IconButton, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, type Message } from "@nurb/ui"
 
 // Tool calls, the builds they ran, and sizes first written down (the plan lists those)
 // are how the part got made; the page shows what was said and what changed.
@@ -51,12 +51,51 @@ export default function Transcript({ messages }: { messages: Message[] }) {
             )
           ) : null}
           {message.files?.length ? (
-            <p className="mono-id ml-8 text-muted">{message.files.join(", ")}</p>
+            <div className="ml-8 flex flex-wrap gap-2">
+              {message.files.map((name, i) => message.thumbnails?.[i]
+                ? <img key={i} src={message.thumbnails[i]!} alt={name} className="size-20 rounded-control object-cover" />
+                : <span key={i} className="mono-id text-muted">{name}</span>)}
+            </div>
           ) : null}
           <Payload message={message} />
         </div>
       ))}
       <SizeCard asks={askedSizes(messages)} />
     </div>
+  )
+}
+
+export function EarlierChats({ messages }: { messages: Message[] }) {
+  const [open, setOpen] = useState(false)
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => { if (open) dialog.current?.showModal() }, [open])
+  if (!messages.some(shown) && !askedSizes(messages).length) return null
+  return (
+    <>
+      <button
+        type="button"
+        className="chrome mono-label h-[50px] border-l border-line px-3.5 text-muted transition-colors hover:text-ink"
+        onClick={() => setOpen(true)}
+      >
+        Earlier chats
+      </button>
+      {open && (
+        <dialog
+          ref={dialog}
+          aria-labelledby="earlier-chats-title"
+          onCancel={() => setOpen(false)}
+          className="panel m-auto flex max-h-[80vh] w-[560px] flex-col p-0 text-ink backdrop:bg-scrim/30"
+        >
+          <div className="border-b border-line-soft p-4">
+            <div className="flex items-center justify-between">
+              <h2 id="earlier-chats-title" className="font-display text-[16px] font-bold">Earlier chats</h2>
+              <IconButton icon="xmark" label="Close" onClick={() => setOpen(false)} />
+            </div>
+            <p className="text-chat text-muted">These messages predate separate chats or belong to parts no longer in this project. You can read them here.</p>
+          </div>
+          <Transcript messages={messages} />
+        </dialog>
+      )}
+    </>
   )
 }

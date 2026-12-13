@@ -5,7 +5,7 @@ import type { MoveTarget } from "./parts";
 // Where a part goes. The folders the library already has, and the way to make
 // one when none of them fit, in the same place so the choice never dead-ends.
 export default function ProjectPicker({
-  partName,
+  title,
   targets,
   busy,
   error,
@@ -13,7 +13,7 @@ export default function ProjectPicker({
   onCreate,
   onCancel,
 }: {
-  partName: string;
+  title: string;
   targets: MoveTarget[];
   busy: boolean;
   error: string | null;
@@ -46,7 +46,7 @@ export default function ProjectPicker({
           id="picker-title"
           className="font-display text-[16px] leading-5 font-bold tracking-[-0.02em] text-ink"
         >
-          Add {partName} to a project
+          {title}
         </h2>
         <p className="text-xs leading-4 text-muted">
           A project keeps related parts together. The part stays where it is until you pick one.

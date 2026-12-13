@@ -75,6 +75,23 @@ afterEach(() => {
 })
 
 describe("a folder", () => {
+  it("toggles project chat and offers to move parts directly from Overview", async () => {
+    const move = vi.fn()
+    const { rerender } = render(<PartView project={shelf} partName={null} chat={<div>Transcript</div>} onMovePart={move} />)
+    const toggle = screen.getByRole("button", { name: "Project chat" })
+    fireEvent.click(toggle)
+    expect(screen.getByText("Transcript")).not.toBeVisible()
+    expect(toggle).toHaveAttribute("aria-pressed", "false")
+    fireEvent.click(toggle)
+    expect(screen.getByText("Transcript")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "More for Lid" }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Move to another project" }))
+    expect(move).toHaveBeenCalledWith(lid)
+    fireEvent.click(toggle)
+    rerender(<PartView project={shelf} partName="lid" chat={<div>Part conversation</div>} />)
+    expect(screen.getByText("Part conversation")).toBeVisible()
+  })
+
   it("offers New part directly on the overview when the host can start one", () => {
     const onNewPart = vi.fn()
     const { rerender } = render(<PartView project={shelf} partName={null} onNewPart={onNewPart} />)

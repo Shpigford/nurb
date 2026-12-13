@@ -1161,3 +1161,8 @@ def test_a_part_chat_names_only_its_own_draft_and_keeps_its_tool_steps(conn):
     call(conn, "write_part_source", {"project_id": project, "part_name": "base", "source": CUBE.replace("cube", "base")})
     parts = {p["id"]: p["name"] for p in db.parts_of(conn, project)}
     assert parts[first] == "cube" and parts[second] == other and "base" in parts.values()
+    from nurb import serve
+
+    rows = serve._project(conn, project)["messages"]
+    assert rows[-1]["project_chat"]
+    assert not rows[0]["project_chat"]

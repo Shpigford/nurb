@@ -3222,9 +3222,11 @@ def test_part_chats_follow_renames_and_never_cross_projects(home):
             assert status == 201, body
             return json.loads(body)["part"]
 
+        db.add_message(conn, project, "user", "older conversation", {})
         draft = say(hook, "hook", new_part=True)
         second = say(bin_id, "bin", new_part=True)
         assert say(None, "all mounts") is None
+        assert say(None, "done", role="assistant") is None
         assert say(hook, "taller") == draft
         db.adopt_draft(conn, hook, "slab", SLAB)
         assert say(hook, "done", role="assistant") == "slab"
@@ -3236,5 +3238,10 @@ def test_part_chats_follow_renames_and_never_cross_projects(home):
             post(route, {"role": "user", "content": "duplicate", "new_part": True, "chat_id": hook})
         assert refused.value.code == 409
         messages = json.loads(get(f"{url}/api/projects/{project}")[2])["messages"]
-        assert [m["part"] for m in messages] == ["slab", second, None, "slab", "slab", second]
+        assert [m["part"] for m in messages] == [None, "slab", second, None, None, "slab", "slab", second]
+        assert [m["content"] for m in messages if m["project_chat"]] == ["all mounts", "done"]
+        link = f"{url}/api/projects/{project}/part-links"
+        assert post(link, {"part_name": "slab", "turn_id": messages[3]["id"]})[0] == 200
+        linked = json.loads(get(f"{url}/api/projects/{project}")[2])["messages"][-1]
+        assert linked["project_chat"] and linked["payload"]["part_id"] == hook
     conn.close()

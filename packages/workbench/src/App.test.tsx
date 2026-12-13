@@ -11,6 +11,11 @@ vi.mock("@nurb/ui", async (importOriginal) => {
   return { ...actual, ViewerIsland: () => <div data-testid="viewer" /> }
 })
 
+// jsdom has no native dialog top layer.
+HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+  this.open = true
+}
+
 let glb = "/glb/p2/lid.glb?run=1"
 let listed = summaries
 
@@ -20,7 +25,8 @@ function stubFetch() {
     if (url === "/api/projects/p2") {
       const history = [
         ...messages.map((message) => ({ ...message, part: "lid" })),
-        { id: "project", role: "user" as const, content: "Change all mounts", created_at: "" },
+        { id: "old", role: "user" as const, content: "Original mount", created_at: "" },
+        { id: "project", project_chat: true, role: "user" as const, content: "Change all mounts", created_at: "" },
       ]
       return new Response(JSON.stringify(project("p2", "Second", [part("body", "/glb/p2/body.glb?run=1"), part("lid", glb)], history)))
     }
@@ -110,6 +116,10 @@ describe("workbench", () => {
     fireEvent.click(screen.getByRole("button", { name: "Everything in Second" }))
     fireEvent.click(await screen.findByRole("menuitemradio", { name: "Overview" }))
     expect(await screen.findByText("Change all mounts")).toBeInTheDocument()
+    expect(screen.queryByText("Original mount")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Earlier chats" }))
+    expect(await screen.findByText("Original mount")).toBeVisible()
+    expect(screen.getByRole("dialog", { name: "Earlier chats" })).toBeVisible()
     expect(screen.queryByText("Built the bracket.")).toBeNull()
   })
 

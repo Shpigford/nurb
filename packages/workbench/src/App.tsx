@@ -50,7 +50,7 @@ export default function App() {
   const parts = project?.parts ?? []
   // A folder with no part named opens on the folder itself.
   const part = parts.find((p) => p.name === partName) ?? (project?.folder ? null : parts[0] ?? null)
-  const chat = project?.folder ? projectChat(parts, project.messages, partName) : null
+  const chat = project?.folder ? projectChat(project.id, parts, project.messages, partName) : null
   const messages = project?.folder ? chat?.messages ?? [] : project?.messages ?? []
   const label = !project?.folder ? "Conversation" : !partName ? "Project chat"
     : part?.assembly || part?.uses?.length ? "Assembly chat" : "Part chat"
@@ -78,6 +78,7 @@ export default function App() {
   return (
     <PartView
       project={project}
+      earlierChats={chat?.history}
       opening={Boolean(projectId) && !project}
       partName={partName}
       onSelectPart={setPartName}
