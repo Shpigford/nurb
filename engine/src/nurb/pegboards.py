@@ -74,13 +74,25 @@ def _flat_face(shape, point):
         mesh = shape.trimesh
         if not len(mesh.faces):
             raise ValueError("the part is empty, so there is no face to put pegs on")
-        corners = np.asarray(mesh.triangles)
-        closest = trimesh.triangles.closest_point(corners, np.broadcast_to(point, (len(corners), 3)))
+        corners = np.asarray(mesh.triangles, dtype=float)
+        normals = np.asarray(mesh.face_normals, dtype=float)
+        area2 = np.linalg.norm(
+            np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1
+        )
+        normal_len = np.linalg.norm(normals, axis=1)
+        keep = np.isfinite(area2) & (area2 > 0) & np.isfinite(normal_len) & (normal_len > 0)
+        corners, normals = corners[keep], normals[keep]
+        if not len(corners):
+            raise ValueError("the part is empty, so there is no face to put pegs on")
+        with np.errstate(divide="ignore", invalid="ignore"):
+            closest = trimesh.triangles.closest_point(corners, np.broadcast_to(point, (len(corners), 3)))
         distances = np.linalg.norm(closest - point, axis=1)
-        triangle = int(distances.argmin())
+        valid = np.isfinite(distances) & np.all(np.isfinite(closest), axis=1)
+        if not valid.any():
+            raise ValueError("the part is empty, so there is no face to put pegs on")
+        triangle = int(np.where(valid, distances, np.inf).argmin())
         if distances[triangle] > NEAR:
             raise ValueError(f"({_mm(point)}) is {distances[triangle]:.1f}mm from the part: name a point on the face that goes against the board")
-        normals = np.asarray(mesh.face_normals)
         normal = normals[triangle]
         # Every triangle in the same plane facing the same way is the flat face; a
         # connector reaching across a gap between two such regions fails the fit anyway.

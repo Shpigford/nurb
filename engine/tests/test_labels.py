@@ -153,3 +153,101 @@ def test_the_library_read_does_not_measure_labels(conn, monkeypatch):
     payload(call(conn, "set_label", {"project_id": project_id, "part_name": "cube", "name": "lid", "point": [0, 0, 10]}))
     monkeypatch.setattr(labels, "placed", lambda *a: pytest.fail("the library read measured labels"))
     serve._all_parts(conn)
+
+
+def _cube_glb_with(extra_triangles):
+    import numpy as np
+    import trimesh
+
+    box = trimesh.creation.box(extents=[20, 20, 20])
+    verts = box.vertices
+    faces = box.faces
+    for tri in extra_triangles:
+        n = len(verts)
+        verts = np.vstack([verts, np.asarray(tri, dtype=float)])
+        faces = np.vstack([faces, [[n, n + 1, n + 2]]])
+    return trimesh.Scene([trimesh.Trimesh(vertices=verts, faces=faces, process=False)]).export(file_type="glb")
+
+
+def test_a_degenerate_triangle_in_the_glb_does_not_break_labelling(conn):
+    from starlette.applications import Starlette
+    from starlette.testclient import TestClient
+
+    from nurb import labels, serve
+
+    project_id = a_cube(conn)
+    part_id = db.parts_of(conn, project_id)[0]["id"]
+    run = db.latest_ok_run(conn, part_id)
+    # Two vertices collapsed to one (as float32 GLB quantization does to tiny edges) makes
+    # trimesh.triangles.closest_point divide 0/0 to NaN, which argmin picks over real faces.
+    glb = _cube_glb_with([[[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 10.0, 0.0]]])
+    conn.execute("UPDATE build_runs SET glb = ? WHERE id = ?", (glb, run["id"]))
+    labels._LOADED.pop(run["id"], None)
+
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    client = TestClient(Starlette(routes=[r for r in routes if getattr(r, "path", "").startswith("/api/")]))
+
+    placed = client.post(f"/api/parts/{part_id}/labels", json={"name": "Top", "point": [0.0, 5.0, 10.0]})
+    assert placed.status_code == 200
+    [label] = client.get(f"/api/projects/{project_id}").json()["parts"][0]["labels"]
+    assert label["name"] == "Top"
+    assert label["point"] == [0.0, 5.0, 10.0]
+    assert label["facing"] == "up"
+    assert (label["on_part"], label["off_mm"]) == (True, 0.0)
+
+
+def test_a_numerical_sliver_triangle_does_not_produce_nan_in_snap():
+    import numpy as np
+
+    from nurb import labels
+
+    # Positive area, yet ab is 1e-15 so d1 - d3 cancels to 0 in closest_point at x=50,
+    # returning [inf, nan, nan] even though the triangle survives a zero-area filter.
+    triangles = np.array(
+        [
+            [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]],
+            [[0.0, 0.0, 0.0], [1e-15, 0.0, 0.0], [0.0, 10.0, 0.0]],
+        ],
+        dtype=float,
+    )
+    at, normal, dist = labels._nearest(triangles, [50.0, 5.0, 0.0])
+    assert at == pytest.approx([10.0, 0.0, 0.0], abs=1e-6)
+    assert normal == pytest.approx([0.0, 0.0, 1.0], abs=1e-6)
+    assert dist == pytest.approx(np.hypot(40.0, 5.0), abs=1e-6)
+
+
+def test_a_mesh_with_only_degenerate_triangles_is_refused_for_labelling(conn):
+    import numpy as np
+    import trimesh
+    from starlette.applications import Starlette
+    from starlette.testclient import TestClient
+
+    from nurb import labels, serve
+
+    project_id = a_cube(conn)
+    part_id = db.parts_of(conn, project_id)[0]["id"]
+    run = db.latest_ok_run(conn, part_id)
+    only_degen = trimesh.Trimesh(
+        vertices=np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 10.0, 0.0]]),
+        faces=np.array([[0, 1, 2]]),
+        process=False,
+    )
+    glb = trimesh.Scene([only_degen]).export(file_type="glb")
+    conn.execute("UPDATE build_runs SET glb = ? WHERE id = ?", (glb, run["id"]))
+    labels._LOADED.pop(run["id"], None)
+
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    client = TestClient(Starlette(routes=[r for r in routes if getattr(r, "path", "").startswith("/api/")]))
+
+    refused = client.post(f"/api/parts/{part_id}/labels", json={"name": "Top", "point": [0.0, 5.0, 10.0]})
+    assert refused.status_code == 400
+
+
+def test_non_finite_label_coordinates_are_refused(conn):
+    project_id = a_cube(conn)
+    part_id = db.parts_of(conn, project_id)[0]["id"]
+    for bad in ([float("nan"), 0.0, 0.0], [float("inf"), 0.0, 0.0], [0.0, float("-inf"), 0.0]):
+        result = call(conn, "set_label", {"project_id": project_id, "part_name": "cube", "name": "lid", "point": bad})
+        assert result.is_error
+        with pytest.raises(ValueError):
+            db.set_label(conn, part_id, "lid", bad, [0.0, 0.0, 1.0])

@@ -55,6 +55,22 @@ def test_a_translated_target_is_centered_before_measuring():
     assert metrics["offset"] == [-100.0, 50.0, -25.0]
 
 
+def test_compare_ignores_degenerate_triangles_in_the_target_mesh():
+    import numpy as np
+
+    box = trimesh.creation.box(extents=[40, 30, 10])
+    n = len(box.vertices)
+    # Degenerate triangle within MAX_EDGE of the query point on the top face (z=5).
+    verts = np.vstack([box.vertices, [[0.0, 4.0, 5.0], [0.0, 4.0, 5.0], [0.0, 6.0, 5.0]]])
+    faces = np.vstack([box.faces, [[n, n + 1, n + 2]]])
+    dirty = trimesh.Trimesh(vertices=verts, faces=faces, process=False)
+    distance, closest, facing = compare.nearest(np.array([[0.0, 5.0, 5.0]]), dirty)
+    assert np.all(np.isfinite(distance))
+    assert np.all(np.isfinite(closest))
+    assert np.all(np.isfinite(facing))
+    assert distance[0] == pytest.approx(0.0, abs=1e-6)
+
+
 def project(tmp_path):
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts" / "thing.py").write_text(PART)

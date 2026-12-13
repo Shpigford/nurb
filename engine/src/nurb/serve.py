@@ -1925,7 +1925,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             point = sent.get("point")
-            if not (isinstance(point, list) and len(point) == 3 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in point)):
+            if not (
+                isinstance(point, list)
+                and len(point) == 3
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in point)
+            ):
                 raise _Refused(400, "point must be three numbers in mm")
             name = word(sent, "name", "a label needs a name", db.NAME_LIMIT)
             try:

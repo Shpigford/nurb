@@ -161,7 +161,12 @@ def nearest(points, mesh):
     triangles = vertices[faces]
     normals = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
     lengths = np.linalg.norm(normals, axis=1)
-    normals = normals / np.where(lengths == 0, 1, lengths)[:, None]
+    keep = np.isfinite(lengths) & (lengths > 0)
+    if keep.any():
+        triangles = triangles[keep]
+        normals = normals[keep] / lengths[keep, None]
+    else:
+        normals = normals / np.where(lengths == 0, 1, lengths)[:, None]
     corners = triangles.reshape(-1, 3)
     tree = cKDTree(corners)
     reach, _ = tree.query(points)
@@ -173,8 +178,16 @@ def nearest(points, mesh):
     ):
         which = np.unique(np.asarray(ball) // 3)
         near = triangles[which]
-        on = trimesh.triangles.closest_point(near, np.broadcast_to(point, near.shape[:1] + (3,)))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            on = trimesh.triangles.closest_point(near, np.broadcast_to(point, near.shape[:1] + (3,)))
         gaps = np.linalg.norm(on - point, axis=1)
-        best = int(gaps.argmin())
-        distance[i], closest[i], facing[i] = gaps[best], on[best], normals[which[best]]
+        valid = np.isfinite(gaps) & np.all(np.isfinite(on), axis=1)
+        if valid.any():
+            best = int(np.where(valid, gaps, np.inf).argmin())
+            distance[i], closest[i], facing[i] = gaps[best], on[best], normals[which[best]]
+        else:
+            flat = near.reshape(-1, 3)
+            c_gaps = np.linalg.norm(flat - point, axis=1)
+            j = int(c_gaps.argmin())
+            distance[i], closest[i], facing[i] = c_gaps[j], flat[j], normals[which[j // 3]]
     return distance, closest, facing
