@@ -18,6 +18,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -249,8 +250,14 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
             }
         })
     }
-    // Reversed, so the list rests on its newest entry and stays there as replies stream in.
-    LazyColumn(modifier.fillMaxWidth(), reverseLayout = true, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom)) {
+    val list = rememberLazyListState()
+    val outgoing = pending.lastOrNull()?.id
+    LaunchedEffect(outgoing) {
+        if (outgoing != null) list.scrollToItem(0)
+    }
+    LazyColumn(modifier.fillMaxWidth(), state = list, reverseLayout = true, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom)) {
+        // Anchor the bottom to a permanent item. Otherwise Compose keeps the previous last message in place as replies arrive.
+        item(key = "bottom") { Spacer(Modifier.height(1.dp)) }
         items(entries.asReversed(), key = { it.first }) { it.second() }
     }
 }
