@@ -18,6 +18,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -231,7 +232,6 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
         val known = rows.map { it.optString("id") }.toSet()
         now?.optJSONArray("said")?.objects()?.filter { it.optString("id") !in known }?.forEach { block -> add("said" + block.optString("id") to { Message(speaker, block.optString("text")) }) }
         now?.stringOrNull("text")?.let { add("now" to { Message(speaker, it) }) }
-        pending.forEach { item -> add("out" + item.id to { Waiting(model, item) }) }
         now?.stringOrNull("trouble")?.let { trouble -> add("trouble" to {
             observe()
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -242,6 +242,8 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
         if (model.busy) add("busy" to { Working(speaker, now?.stringOrNull("doing")) })
         now?.optJSONArray("questions")?.objects()?.forEach { question -> add("q" + question.optInt("id") to { Question(model, id, question) }) }
         model.history.optJSONArray("asks")?.objects()?.filter { it.optBoolean("open") }?.forEach { ask -> add("ask" + ask.optString("id") to { SizeCard(model, ask) }) }
+        // Keep delivery status next to the composer even when questions fill the sheet.
+        pending.forEach { item -> add("out" + item.id to { Waiting(model, item) }) }
         if (rows.isEmpty() && pending.isEmpty() && now?.stringOrNull("text") == null) add("empty" to {
             Column(Modifier.padding(top = 8.dp)) {
                 Text(if (model.demo) "No conversation for this part." else "What should it be?", style = MaterialTheme.typography.titleLarge)
@@ -249,8 +251,19 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
             }
         })
     }
-    // Reversed, so the list rests on its newest entry and stays there as replies stream in.
-    LazyColumn(modifier.fillMaxWidth(), reverseLayout = true, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom)) {
+    val list = rememberLazyListState()
+    val pendingIds = pending.map { it.id }
+    var previousIds by remember { mutableStateOf(pendingIds) }
+    LaunchedEffect(pendingIds) {
+        // Reconciliation can expose an older message at the end of the outbox.
+        val newest = pendingIds.lastOrNull()
+        val sent = newest != null && newest !in previousIds
+        previousIds = pendingIds
+        if (sent) list.scrollToItem(0)
+    }
+    LazyColumn(modifier.fillMaxWidth(), state = list, reverseLayout = true, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom)) {
+        // Anchor the bottom to a permanent item. Otherwise Compose keeps the previous last message in place as replies arrive.
+        item(key = "bottom") { Spacer(Modifier.height(1.dp)) }
         items(entries.asReversed(), key = { it.first }) { it.second() }
     }
 }
