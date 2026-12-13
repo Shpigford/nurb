@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Button } from "@nurb/ui"
+import { Button, Icon } from "@nurb/ui"
 import { checkExportSettings, type ExportOptions, type ExportProposal, type ExportSettings, type Part } from "./api"
 import { control } from "./ExportSetup"
 
@@ -84,7 +84,10 @@ export default function ExportPrompt({
       }}>Cancel</Button> :
         <Button type="submit" disabled={!text.trim() || !available || busy || !parts.length}>Apply</Button>}
     </div>
-    {pending && <p role="status" className="mt-2 text-xs text-muted">Adjusting settings…</p>}
+    {pending && <p role="status" className="mt-2 flex items-center gap-2 text-xs text-muted">
+      <Icon name="loader" className="text-accent motion-safe:animate-spin" />
+      Adjusting settings…
+    </p>}
     {error && <p role="alert" className="mt-2 text-xs text-fail">{error}</p>}
   </form>
 }

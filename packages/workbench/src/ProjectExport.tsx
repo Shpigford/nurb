@@ -258,8 +258,8 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
       <p className="max-h-28 min-w-0 flex-1 overflow-auto whitespace-pre-line break-words text-xs text-muted" role="status">
         {status || (estimate?.key === estimateKey && estimate.text) || (choose ? "Choose a destination next. Existing files stay intact." : jobs.length > 1 ? "One ZIP download with separate files." : "One file download.")}
       </p>
-      {printing && !busy && <Button disabled={pending || !jobs.length || invalid} onClick={() => void start(true)}>Estimate</Button>}
-      {busy ? <Button onClick={() => controller.current?.abort()}>Stop</Button> :
+      {printing && !busy && <Button size="md" disabled={pending || !jobs.length || invalid} onClick={() => void start(true)}>Estimate</Button>}
+      {busy ? <Button size="md" onClick={() => controller.current?.abort()}>Stop</Button> :
         <Button type="submit" variant="accent" size="md" icon="download" disabled={pending || !jobs.length || invalid || (combined && !printing)}>
           Export {jobs.length} {jobs.length === 1 ? "file" : "files"}
         </Button>}
