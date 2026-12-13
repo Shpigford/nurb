@@ -901,10 +901,11 @@ def write_3mf(shape, target, colors=None, pauses=None):
         )
         attachment.ReadFromBuffer(list(xml.encode()))
     if pauses:
-        from .slicing import PRUSA_PAUSES, prusa_pauses
+        from .slicing import prusa_pause_files
 
-        attachment = model.AddAttachment(PRUSA_PAUSES, "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel")
-        attachment.ReadFromBuffer(list(prusa_pauses(pauses).encode()))
+        for path, content in prusa_pause_files(pauses):
+            attachment = model.AddAttachment(path, "https://nurb.app/3mf/print-settings")
+            attachment.ReadFromBuffer(list(content.encode()))
     mesher.write(str(target))
 
 

@@ -94,10 +94,22 @@ def test_a_region_becomes_a_modifier_part_clipped_to_the_part(tmp_path):
     assert 'print_z="3.810"' in archive.read(slicing.PRUSA_PAUSES).decode()
 
 
+def test_prusaslicer_opens_a_pause_as_a_project_without_replacing_presets(tmp_path):
+    target = tmp_path / "tag.3mf"
+    builder.write_3mf(Box(20, 20, 8.2), target, pauses=[6.93])
+    with zipfile.ZipFile(target) as archive:
+        assert b'print_z="6.940" type="1"' in archive.read(slicing.PRUSA_PAUSES)
+        assert "Metadata/Slic3r_PE.config" in archive.namelist()
+        assert not archive.read("Metadata/Slic3r_PE.config").strip()
+        # Bambu Studio tries to parse a 3dmodel relationship as another mesh.
+        assert b'/3dmodel"' not in archive.read("3D/_rels/3dmodel.model.rels")
+
+
 def test_a_part_without_settings_writes_a_plain_3mf(tmp_path):
     builder.write_3mf([Box(10, 10, 10)], tmp_path / "plain.3mf")
     names = zipfile.ZipFile(tmp_path / "plain.3mf").namelist()
     assert "Metadata/model_settings.config" not in names and slicing.PRUSA_PAUSES not in names
+    assert "Metadata/Slic3r_PE.config" not in names
 
 
 @pytest.mark.parametrize(
