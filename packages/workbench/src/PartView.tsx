@@ -1451,6 +1451,7 @@ export default function PartView({
             {/* What is drawn on the stage, beside the other stage tools. Most people keep it all on. */}
             <Menu
               label="View"
+              align="left"
               above
               trigger={() => (
                 <span className="btn-label flex items-center gap-2">
