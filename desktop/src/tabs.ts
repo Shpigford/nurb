@@ -1,6 +1,6 @@
 // What is open in the window, one tab per project. A part on its own is its project,
-// so its tab is the part. A folder is designed in one conversation, so it has one tab
-// too, and `part` is whichever of its parts is on screen, or null for the folder's
+// so its tab is the part. A folder keeps its conversations in the same tab,
+// and `part` is whichever of its parts is on screen, or null for the folder's
 // own overview. A part on its own has no name to give, so `part` is null there.
 export type Tab = { projectId: string; part: string | null };
 

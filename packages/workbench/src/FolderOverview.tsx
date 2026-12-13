@@ -1,6 +1,6 @@
 import { useState } from "react"
 import clsx from "clsx"
-import { HardwareList, Icon, Menu, PartCard, SegmentedControl, totalHardware, type HardwareItem } from "@nurb/ui"
+import { Button, HardwareList, Icon, Menu, PartCard, SegmentedControl, totalHardware, type HardwareItem } from "@nurb/ui"
 import ApproveBuild from "./ApproveBuild"
 import AssembleHint from "./AssembleHint"
 import DeletePartDialog from "./DeletePartDialog"
@@ -45,6 +45,7 @@ export default function FolderOverview({
   needsApproval,
   parts,
   onOpen,
+  onNewPart,
   onAsk,
   onRenamed,
   saved,
@@ -57,6 +58,7 @@ export default function FolderOverview({
   /** Every part in the project, the ones inside assemblies included. */
   parts: Part[]
   onOpen: (name: string) => void
+  onNewPart?: () => void
   onAsk?: (text: string) => void
   onRenamed?: (was: string, name: string) => void
   /** The hardware saved in Settings, so the list marks what the person has none of. */
@@ -124,28 +126,30 @@ export default function FolderOverview({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pt-6 pb-6">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <h2 className="text-[20px] leading-7 font-semibold text-ink">{folder}</h2>
-        {nested ? (
-          <SegmentedControl
-            label="Which parts to show"
-            options={[
-              // The cards an assembly stands for are its pieces; this hides them.
-              { value: "top", label: `Without assembly pieces · ${top.length}` },
-              { value: "all", label: `All parts · ${active.length}` },
-            ]}
-            value={view}
-            onValueChange={(next) => setView(next as "top" | "all")}
-          />
-        ) : null}
-        {summary.length ? <span className="mono-caption text-on-stage-muted">{summary.join(" · ")}</span> : null}
-        {needs > 0 ? (
-          <span className="mono-caption flex items-center gap-1.5 text-ink-soft">
-            <span className="size-1.5 rounded-full bg-warn" />
-            {needs} {needs === 1 ? "part needs" : "parts need"} a look
-          </span>
-        ) : null}
-        {active.length > 1 || archived.length > 1 ? (
-          <span className="ml-auto">
+        <div className="flex grow basis-56 flex-wrap items-center gap-x-6 gap-y-1">
+          <h2 className="text-[20px] leading-7 font-semibold text-ink">{folder}</h2>
+          {nested ? (
+            <SegmentedControl
+              label="Which parts to show"
+              options={[
+                // The cards an assembly stands for are its pieces; this hides them.
+                { value: "top", label: `Without assembly pieces · ${top.length}` },
+                { value: "all", label: `All parts · ${active.length}` },
+              ]}
+              value={view}
+              onValueChange={(next) => setView(next as "top" | "all")}
+            />
+          ) : null}
+          {summary.length ? <span className="mono-caption text-on-stage-muted">{summary.join(" · ")}</span> : null}
+          {needs > 0 ? (
+            <span className="mono-caption flex items-center gap-1.5 text-ink-soft">
+              <span className="size-1.5 rounded-full bg-warn" />
+              {needs} {needs === 1 ? "part needs" : "parts need"} a look
+            </span>
+          ) : null}
+        </div>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-3 empty:hidden">
+          {active.length > 1 || archived.length > 1 ? (
             <Menu
               portal
               label="Sort parts"
@@ -162,8 +166,13 @@ export default function FolderOverview({
                 onSelect: () => chooseSort(key),
               }))}
             />
-          </span>
-        ) : null}
+          ) : null}
+          {onNewPart ? (
+            <Button variant="accent" size="md" icon="plus" onClick={onNewPart}>
+              New part
+            </Button>
+          ) : null}
+        </div>
       </div>
       {failure ? (
         <p className="mono-caption text-fail" role="alert">
@@ -172,7 +181,7 @@ export default function FolderOverview({
       ) : null}
       {active.length === 0 && archived.length === 0 ? (
         <p className="mono-caption pt-8 text-center text-on-stage-muted">
-          Nothing in {folder} yet. Ask for a part in the conversation and it appears here.
+          Nothing in {folder} yet. {onNewPart ? "Choose New part to get started." : "Ask for a part in the conversation and it appears here."}
         </p>
       ) : (
         <>

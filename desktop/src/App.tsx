@@ -36,6 +36,7 @@ import AddAgent from "./AddAgent";
 import ConnectAI, { needsConnect } from "./ConnectAI";
 import OwnModel from "./OwnModel";
 import Chat, { AGENT_LABEL } from "./Chat";
+import { projectChat } from "@nurb/workbench/projectChat";
 import type { TurnActivity } from "./turns";
 import EngineStarting from "./EngineStarting";
 import { setTextSize, stepTextSize } from "./textSize";
@@ -155,7 +156,7 @@ function App() {
 
   // The agent at work in each project that has a turn running. Turns run in the app
   // itself (src-tauri/src/turns.rs), so this holds whether or not one is on screen.
-  const [busyChats, setBusyChats] = useState<Record<string, string>>({});
+  const [busyChats, setBusyChats] = useState<Record<string, TurnActivity>>({});
   const busyRef = useRef(busyChats);
   busyRef.current = busyChats;
   // Projects whose turn ended while nobody was looking.
@@ -181,12 +182,13 @@ function App() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   // The project panel (sheet 31), opened over whatever screen asked for it.
   const [projectPanel, setProjectPanel] = useState<{ id: string; name: string } | null>(null);
-  // A request waiting in a part's composer, put there by the project panel and never sent for the person.
-  // The project whose next message starts a new part, from New part until that part exists.
-  const [newPartIn, setNewPartIn] = useState<string | null>(null);
+  // Keep the same composer through draft creation and the agent's first rename.
+  const [partChat, setPartChat] = useState<{ project: string; id: string } | null>(null);
+  const draftId = partChat?.project === projectId ? partChat.id : null;
+  const startingPart = draftId !== null && partName === null;
   // Anywhere else in the project leaves the new part unstarted.
   const showPart = useCallback((name: string | null) => {
-    setNewPartIn(null);
+    setPartChat(null);
     setPartName(name);
   }, []);
   const [composerSeed, setComposerSeed] = useState<{ projectId: string; text: string } | null>(null);
@@ -348,7 +350,7 @@ function App() {
     void loadProjects();
   }, [missing, loadProjects]);
 
-  // A rename carries the selection and the tab. The conversation is the project's.
+  // A rename carries the selection and the tab. The chat keeps the same part id.
   const partRenamed = (renamedIn: string, was: string, name: string) => {
     if (renamedIn === projectId) setPartName((open) => (open === was ? name : open));
     setTabs((open) => renameInTabs(open, renamedIn, was, name));
@@ -441,6 +443,7 @@ function App() {
   }, [screen, projectId, partName, tabFor, projects, allParts]);
 
   const selectProject = useCallback((id: string) => {
+    setPartChat(null);
     setProjectId(id);
     setPartName(null);
     setShowAll(false);
@@ -451,7 +454,7 @@ function App() {
   // A part card is the door into the workspace, wherever the card was shown.
   const openPart = useCallback((id: string, name: string | null) => {
     setTabs((open) => openTab(open, tabFor(id, name)));
-    setNewPartIn(null);
+    setPartChat(null);
     setProjectId(id);
     setPartName(name);
     setScreen("workspace");
@@ -484,12 +487,19 @@ function App() {
   // The part on screen, the way the workbench picks it when none is named.
   // A folder with no part chosen has the whole folder on screen.
   const stagePart = project?.folder ? partName : partName ?? project?.parts.find((p) => !p.assembly)?.name ?? null;
+  const conversation = useMemo(() => {
+    if (!project || project.id !== projectId) return null;
+    if (!project.folder) return { id: null, messages: project.messages };
+    if (startingPart) return { id: draftId, messages: NO_MESSAGES };
+    return projectChat(project.parts, project.messages, partName, draftId);
+  }, [project, projectId, startingPart, draftId, partName]);
   const chatParts = useMemo(
     () =>
       (project?.parts ?? []).map((p) => ({
         id: p.id,
         name: p.name,
         title: p.title,
+        assembly: Boolean(p.uses?.length),
         thumbnail: p.build?.thumbnail_url ? absolute(p.build.thumbnail_url) : null,
       })),
     [project?.parts],
@@ -497,16 +507,18 @@ function App() {
   const chatVisible = screen === "workspace" && !chatHidden;
 
   // Who is at work on the part on screen, for the stage of a part with no design yet.
-  const designer = projectId ? AGENT_LABEL[busyChats[projectId] ?? ""] ?? null : null;
+  const working = projectId && busyChats[projectId];
+  const designer = working && working.chatId === conversation?.id ? AGENT_LABEL[working.agent] ?? null : null;
 
   // What a turn's end means for this window, read when it ends.
   const watchedChat = useRef<string | null>(null);
   watchedChat.current = chatVisible ? projectId : null;
   useEffect(() => {
-    const heard = listen<TurnActivity>("turn-activity", ({ payload: { projectId: id, agent, busy, completed } }) => {
+    const heard = listen<TurnActivity>("turn-activity", ({ payload }) => {
+      const { projectId: id, busy, completed } = payload;
       setBusyChats((map) => {
         const { [id]: _, ...rest } = map;
-        return busy ? { ...rest, [id]: agent } : rest;
+        return busy ? { ...rest, [id]: payload } : rest;
       });
       if (busy) return;
       if (watchedChat.current !== id) setUnseenChats((seen) => new Set(seen).add(id));
@@ -515,7 +527,7 @@ function App() {
       if (completed) cue(document.hasFocus() ? "ready" : "arrival");
     });
     void invoke<TurnActivity[]>("turn_list")
-      .then((list) => setBusyChats((map) => ({ ...Object.fromEntries(list.map((a) => [a.projectId, a.agent])), ...map })))
+      .then((list) => setBusyChats((map) => ({ ...Object.fromEntries(list.map((a) => [a.projectId, a])), ...map })))
       .catch(() => {});
     return () => {
       heard.then((off) => off()).catch(() => {});
@@ -721,14 +733,12 @@ function App() {
 
   // A new part is its own container until the person puts it in a project, so
   // the library never shows an empty shelf waiting to be filled.
-  // Inside a folder the part is asked for in the folder's conversation, so the agent
-  // works beside its siblings and their shared sizes.
   const newPart = useCallback(async (folderId?: string) => {
     setLibraryError(null);
     try {
       if (folderId) {
         openPart(folderId, null);
-        setNewPartIn(folderId);
+        setPartChat({ project: folderId, id: crypto.randomUUID().replace(/-/g, "") });
         setShowAll(false);
         setShowArchived(false);
         setChatHidden(false);
@@ -773,8 +783,7 @@ function App() {
     }
   }, [allParts]);
 
-  // A card says its part is being designed while that part's conversation has a turn
-  // running. A project's conversation covers all its parts, so its own card says so.
+  // A project card shows activity from any conversation in the project.
   const designing = useMemo(() => {
     const busy = (projectId: string) => projectId in busyChats;
     return new Set([
@@ -793,7 +802,7 @@ function App() {
         let projectTarget = "id" in target ? target.id : null;
         if (!projectTarget && "name" in target) {
           if (!part.folder) {
-            // The part's conversation stays where it is and becomes the folder's.
+            // The engine files the existing transcript under the part on promotion.
             const folder = await promoteToFolder(part.project_id, target.name);
             projectTarget = folder.id;
           } else {
@@ -1006,7 +1015,7 @@ function App() {
     setTabs(next);
     const tab = next.active === null ? null : next.open[next.active];
     if (!tab) return setScreen("library");
-    setNewPartIn(null);
+    setPartChat(null);
     setProjectId(tab.projectId);
     setPartName(tab.part);
     setShowAll(false);
@@ -1154,9 +1163,6 @@ function App() {
     />
   );
 
-  // Every screen stays mounted. A conversation lives in its Chat component, and
-  // unmounting one ends the turn it is running, so leaving the workspace hides
-  // it rather than tearing it down.
   const app = (
     <>
       <div data-screen="workspace" hidden={screen !== "workspace"}>
@@ -1179,7 +1185,7 @@ function App() {
           partName={partName}
           designer={designer}
           onSelectPart={showPart}
-          newPart={newPartIn === projectId}
+          newPart={startingPart}
           onOpenProject={project && projectId ? () => setProjectPanel({ id: projectId, name: project.name }) : undefined}
           onNewPart={project?.folder ? () => void newPart(project.id) : undefined}
           onStartFrom={projectId ? (name) => startFromStarter(name, projectId) : undefined}
@@ -1225,14 +1231,13 @@ function App() {
             ),
           }}
           chat={
-            projectId && activeDir ? (
+            projectId && activeDir && conversation ? (
               <Chat
-                key={projectId}
+                key={conversation.id ?? projectId}
+                chatId={conversation.id}
                 projectId={projectId}
                 path={activeDir}
-                // A folder's conversation speaks of the folder; a part on its own
-                // is spoken of by name, and a draft's name is a placeholder the
-                // agent replaces, so it is "this part".
+                // The project name gives part chats a way to point back to Overview.
                 wholeProject={Boolean(project?.folder)}
                 subject={
                   project?.folder
@@ -1241,9 +1246,7 @@ function App() {
                     ? project.parts[0].name
                     : "this part"
                 }
-                // A folder's conversation is every line in it, including turns
-                // filed under one part from before a folder had one conversation.
-                messages={project?.id === projectId ? project.messages : NO_MESSAGES}
+                messages={conversation.messages}
                 defaultAgent={defaultAgent}
                 agents={chatAgents}
                 hidden={!chatVisible}
@@ -1254,8 +1257,8 @@ function App() {
                 parts={chatParts}
                 onStage={stagePart}
                 onOpenPart={showPart}
-                newPart={chatVisible && newPartIn === projectId}
-                onPartStarted={showPart}
+                newPart={startingPart}
+                onPartStarted={startingPart ? setPartName : undefined}
               />
             ) : null
           }

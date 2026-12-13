@@ -1147,3 +1147,17 @@ def test_a_build_names_the_controls_the_person_sees(conn):
     page = serve._project(conn, project_id)
     assert page["spec"]["part_name"] == "base"
     assert page["parts"][0]["set_by_plan"] == rebuilt["set_by_plan"]
+
+
+def test_a_part_chat_names_only_its_own_draft_and_keeps_its_tool_steps(conn):
+    project = db.create_project(conn, "desk", folder=True)
+    first, draft = db.create_draft_part(conn, project, "a cube")
+    second, other = db.create_draft_part(conn, project, "a bin")
+    db.add_message(conn, project, "user", "cube", {"scoped": True}, part=draft)
+    call(conn, "get_project", {"project_id": project})
+    call(conn, "write_part_source", {"project_id": project, "part_name": "cube", "source": CUBE})
+    assert {row["part"] for row in conn.execute("SELECT part FROM messages")} == {"cube"}
+    db.add_message(conn, project, "user", "change the set", {"scoped": True})
+    call(conn, "write_part_source", {"project_id": project, "part_name": "base", "source": CUBE.replace("cube", "base")})
+    parts = {p["id"]: p["name"] for p in db.parts_of(conn, project)}
+    assert parts[first] == "cube" and parts[second] == other and "base" in parts.values()

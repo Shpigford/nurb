@@ -65,10 +65,10 @@ impl turns::Host for FakeHost {
         self.1.lock().unwrap().push((path, body));
         Box::pin(async move { Ok(json!({ "say": say })) })
     }
-    fn saved(&self, _: &str) -> Option<(String, String)> {
+    fn saved(&self, _: &str, _: &str) -> Option<(String, String)> {
         None
     }
-    fn select(&self, _: &str, _: Option<String>) {}
+    fn select(&self, _: &str, _: &str, _: Option<String>) {}
     fn is_stored(&self, _: &str) -> bool {
         true
     }
@@ -688,7 +688,7 @@ async fn a_phone_follows_a_turn_and_stops_it() {
     assert_eq!(*agent.stopped.lock().unwrap(), 1);
     let project = computer.desk.project(CHAT);
     until("it stopped", || project.now().0.phase == turns::Phase::Idle).await;
-    assert!(project.reclaim().is_empty(), "the window does not take a phone's words");
+    assert!(project.reclaim(None).is_empty(), "the window does not take a phone's words");
     let taken = phone.get(&mut computer, "chat.unsend", json!({ "chat": CHAT, "msg": next })).await;
     assert_eq!(taken["ok"]["taken"], true);
     let again = phone.get(&mut computer, "chat.unsend", json!({ "chat": CHAT, "msg": next })).await;
@@ -795,7 +795,7 @@ async fn a_phone_that_shows_the_conversation_is_not_told_and_one_that_went_quiet
     assert_eq!(computer.line.alerts(at + 1 + LOOKING_MS).len(), 1);
     // One that only watched a turn from the computer is waiting too, once it went quiet.
     computer.desk.project(CHAT).send(Message { id: "d".into(), text: "from the desk".into(), files: vec![], agent: "codex".into(),
-        new_part: false, whole_project: false, on_stage: None, from: None });
+        new_part: false, chat_id: None, whole_project: false, on_stage: None, from: None });
     computer.line.sweep(at + 2);
     assert!(computer.phones.inner().waiting.is_empty());
     computer.line.sweep(at + 1 + LOOKING_MS);
@@ -829,7 +829,7 @@ async fn looking_at_a_turn_and_then_away_is_enough_to_be_told() {
     let mut phone = paired(&mut computer, 1);
     phone.get(&mut computer, "alerts.set", json!({ "token": TOKEN, "env": "sandbox" })).await;
     computer.desk.project(CHAT).send(Message { id: "d".into(), text: "from the desk".into(), files: vec![], agent: "codex".into(),
-        new_part: false, whole_project: false, on_stage: None, from: None });
+        new_part: false, chat_id: None, whole_project: false, on_stage: None, from: None });
     until("the turn", || !computer.desk.agent.waiting.lock().unwrap().is_empty()).await;
     assert!(told(&mut computer, News::Asked).await.is_empty(), "it never looked");
     phone.send(&mut computer, "chat.open", json!({ "chat": CHAT }), now());

@@ -18,7 +18,11 @@ function stubFetch() {
   vi.stubGlobal("fetch", async (url: string) => {
     if (url === "/api/projects") return new Response(JSON.stringify({ projects: listed }))
     if (url === "/api/projects/p2") {
-      return new Response(JSON.stringify(project("p2", "Second", [part("body", "/glb/p2/body.glb?run=1"), part("lid", glb)], messages)))
+      const history = [
+        ...messages.map((message) => ({ ...message, part: "lid" })),
+        { id: "project", role: "user" as const, content: "Change all mounts", created_at: "" },
+      ]
+      return new Response(JSON.stringify(project("p2", "Second", [part("body", "/glb/p2/body.glb?run=1"), part("lid", glb)], history)))
     }
     return new Response("{}", { status: 404 })
   })
@@ -102,6 +106,11 @@ describe("workbench", () => {
     expect(screen.getByText("A bracket")).toBeInTheDocument()
     // The plan lists sizes; a size first written down is not news in the transcript.
     expect(screen.queryByText("Measurement recorded")).toBeNull()
+    expect(screen.queryByText("Change all mounts")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Everything in Second" }))
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Overview" }))
+    expect(await screen.findByText("Change all mounts")).toBeInTheDocument()
+    expect(screen.queryByText("Built the bracket.")).toBeNull()
   })
 
   // A delete names a project the list already holds, which is the whole point of it.

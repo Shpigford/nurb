@@ -75,6 +75,16 @@ afterEach(() => {
 })
 
 describe("a folder", () => {
+  it("offers New part directly on the overview when the host can start one", () => {
+    const onNewPart = vi.fn()
+    const { rerender } = render(<PartView project={shelf} partName={null} onNewPart={onNewPart} />)
+    fireEvent.click(screen.getByRole("button", { name: "New part" }))
+    expect(onNewPart).toHaveBeenCalledOnce()
+
+    rerender(<PartView project={shelf} partName={null} />)
+    expect(screen.queryByRole("button", { name: "New part" })).toBeNull()
+  })
+
   it("sorts its overview by name, and a card's menu asks before deleting that part", async () => {
     const built = (p: typeof bin, at: string) => ({ ...p, build: { ...p.build!, finished_at: at } })
     const sorted = project("p1", "Shelf", [built(bin, "2026-01-01"), built(lid, "2026-02-01")])

@@ -244,7 +244,7 @@ function Attached({ names, thumbnails }: { names: string[]; thumbnails?: (string
   );
 }
 
-export type ChatPart = { id: string; name: string; title?: string | null; thumbnail?: string | null };
+export type ChatPart = { assembly?: boolean; id: string; name: string; title?: string | null; thumbnail?: string | null };
 
 // Another part the agent wrote during this conversation. Without it the new part
 // sits in the project menu where nobody thinks to look.
@@ -387,6 +387,7 @@ function Chat({
   subject,
   wholeProject,
   messages,
+  chatId,
   defaultAgent,
   agents,
   hidden,
@@ -405,11 +406,11 @@ function Chat({
   // What the copy calls this conversation: the part, or the folder when the
   // conversation is about every part in it.
   subject: string;
-  // True only for a folder's own conversation. A project holding one part has a
-  // single conversation, and it is that part's.
+  // In a project the agent also gets the part currently on screen.
   wholeProject: boolean;
-  // Everything the project has stored, which outlives any one conversation.
+  // Only the messages belonging to this chat.
   messages: Message[];
+  chatId: string | null;
   // Who answers a project with no conversation yet. One that has spoken keeps the
   // agent that ran it.
   defaultAgent: string;
@@ -432,14 +433,16 @@ function Chat({
   newPart?: boolean;
   onPartStarted?: (name: string) => void;
 }) {
-  const turn = useTurn(projectId, onPartStarted);
+  const runner = useTurn(projectId, chatId, onPartStarted);
+  const turn = (runner?.status.chatId ?? null) === chatId ? runner : null;
+  const elsewhere = runner && !turn && runner.status.phase !== "idle";
   const status = turn?.status;
   const agent = status?.agent ?? defaultAgent;
   const phase = status?.phase ?? "idle";
   const restoring = phase === "restoring";
   const busy = phase !== "idle" && !restoring;
   const permissions = status?.permissions ?? [];
-  const queued = status?.queue ?? [];
+  const queued = runner?.status.queue.filter((message) => (message.chatId ?? null) === chatId) ?? [];
   // In a sentence, "Your own model will model it" reads badly; "your model" does not.
   const label = AGENT_LABEL[agent] ?? agent;
   const named = agent === "own" ? "your model" : label;
@@ -460,11 +463,8 @@ function Chat({
   const trouble = status?.trouble ?? null;
   const signInNeeded = Boolean(trouble?.includes("auth_required") || trouble?.includes("claude_missing"));
   const troubleNote = !trouble || signInNeeded ? null : (isClaude && claudeNote(trouble)) || trouble;
-  // New part asks once: a second message before the part is up is about the same one.
-  const newPartSent = useRef(false);
-  useEffect(() => {
-    if (!newPart) newPartSent.current = false;
-  }, [newPart]);
+  const opening = useRef<string | null>(null);
+  const draftKey = chatId ?? projectId;
   const [signingIn, setSigningIn] = useState(false);
   // Absolute paths; the Rust side reads them at send time.
   const [attachments, setAttachments] = useState<string[]>([]);
@@ -520,7 +520,8 @@ function Chat({
   const live = turn?.items;
   const items = useMemo(() => pruneLanded(live ?? [], messages), [live, messages]);
   // The message being answered, until its row is in the transcript.
-  const current = status?.current && !messages.some((m) => m.id === status.current?.id) ? status.current : null;
+  const current = status?.current && (status.current.chatId ?? null) === chatId &&
+    !messages.some((m) => m.id === status.current?.id) ? status.current : null;
   const said = messages.length > 0 || items.length > 0 || current !== null;
   const pieces = said || piecesClosed ? [] : piecesFor(canDo, draft);
   // When the agent last said anything, so a long silent think shows its length.
@@ -600,7 +601,7 @@ function Chat({
   const answerSize = async (ask: AskedSize, size: SizeAnswer) => {
     const id = answerIds.current.get(ask.id) ?? crypto.randomUUID().replace(/-/g, "");
     answerIds.current.set(ask.id, id);
-    const message = { id, text: "", files: [], agent, wholeProject, onStage: onStage ?? null };
+    const message = { id, text: "", files: [], agent, chatId, wholeProject, onStage: onStage ?? null };
     await invoke("turn_size", { projectId, ask: ask.id, size, message });
   };
 
@@ -627,22 +628,27 @@ function Chat({
 
   useEffect(() => {
     const box = inputRef.current;
-    returnToComposer(unstashDraft(projectId));
-    return () =>
-      stashDraft(projectId, {
+    returnToComposer(unstashDraft(draftKey));
+    return () => {
+      stashDraft(draftKey, {
         text: joinSpots(spotsRef.current, box?.value ?? ""),
         files: attachmentDraft.current,
       });
-  }, [projectId, attachmentDraft, addSpots]);
+      // A development remount can reuse the same textarea. Restore the draft once.
+      if (box) box.value = "";
+    };
+  }, [draftKey, attachmentDraft, addSpots]);
 
   // Unsent messages become a draft again. One that was starting a new part still is,
   // and one that lands after this column has gone waits with its project's draft.
   const takeBack = (back: TurnMessage[]) => {
     if (back.length === 0) return;
-    if (back.some((message) => message.newPart)) newPartSent.current = false;
+    if (back.some((message) => message.id === opening.current)) {
+      opening.current = null;
+    }
     const draft = foldDrafts(back);
     if (inputRef.current) returnToComposer(draft);
-    else stashDraft(projectId, foldDrafts([draft, unstashDraft(projectId)]));
+    else stashDraft(draftKey, foldDrafts([draft, unstashDraft(draftKey)]));
   };
 
   // A stopped or failed turn is the person's move: what it left unsent comes back
@@ -650,10 +656,10 @@ function Chat({
   const unsent = Boolean(status?.paused) && phase === "idle" && !hidden;
   useEffect(() => {
     if (!unsent) return;
-    invoke<TurnMessage[]>("turn_reclaim", { projectId })
+    invoke<TurnMessage[]>("turn_reclaim", { projectId, chatId })
       .then(takeBack)
       .catch(() => {});
-  }, [unsent, projectId]);
+  }, [unsent, projectId, chatId]);
 
   useEffect(() => {
     // Dev-only test hook: the Rust side forwards loopback-socket text here so
@@ -795,13 +801,10 @@ function Chat({
       grow();
     }
     const files = attachmentDraft.take();
-    const startsPart = Boolean(newPart) && !newPartSent.current;
-    if (startsPart) newPartSent.current = true;
     const message = {
       id: crypto.randomUUID().replace(/-/g, ""),
       text,
       agent,
-      newPart: startsPart,
       wholeProject,
       onStage: onStage ?? null,
     };
@@ -819,10 +822,13 @@ function Chat({
       const taken = await files;
       // A photo that failed to save leaves nothing to send.
       if (!text && taken.length === 0) return;
+      const starts = Boolean(newPart) && !opening.current;
+      if (starts) opening.current = message.id;
+      const outgoing = { ...message, files: taken, chatId, newPart: starts };
       try {
-        await invoke("turn_send", { projectId, message: { ...message, files: taken } });
+        await invoke("turn_send", { projectId, message: outgoing });
       } catch (e) {
-        takeBack([{ ...message, files: taken }]);
+        takeBack([outgoing]);
         setNote(String(e));
       }
     });
@@ -924,7 +930,7 @@ function Chat({
 
   // A different agent cannot read this one's conversation, so either way it is new.
   const startFresh = (next: string | null) =>
-    invoke("turn_fresh", { projectId, agent: next }).catch((e) => setNote(String(e)));
+    invoke("turn_fresh", { projectId, agent: next, chatId }).catch((e) => setNote(String(e)));
 
   // One menu: which agent, then that agent's own settings (its model, and how
   // hard it thinks). Picking an agent only turns the menu to it, because the
@@ -1123,7 +1129,7 @@ function Chat({
   };
 
   // First run, an idle composer, nothing typed: the examples have the floor.
-  const priming = !primed && !busy && !restoring && empty;
+  const priming = !wholeProject && !primed && !busy && !restoring && empty;
 
   const answerPermission = (permission: Permission, option: string) => {
     invoke("turn_answer", { projectId, request: permission.id, option }).catch(() => {});
@@ -1170,6 +1176,8 @@ function Chat({
 
   // A tool write owns its card's place in the transcript. Prose can link parts
   // the agent referred to without writing.
+  const assembly = parts?.find((part) => part.id === chatId && part.assembly);
+  const chatLabel = !wholeProject ? "Conversation" : assembly ? "Assembly chat" : chatId ? "Part chat" : "Project chat";
   const offered = (parts ?? []).filter((p) => p.name !== onStage);
   const cardsAt = new Map<number, string[]>();
   if (onOpenPart && offered.length > 0) {
@@ -1266,11 +1274,11 @@ function Chat({
     <ChatPanel
       hidden={hidden}
       dragRegion
-      strip={{ label: "Conversation" }}
+      strip={{ label: chatLabel }}
       picker={
         <Menu
           label={config.length > 0 ? `${label} is set to ${summarize(config)}` : "switch agents"}
-          disabled={busy || restoring}
+          disabled={!turn || busy || restoring}
           triggerClassName="mono-caption h-[22px] max-w-[212px] gap-1.5 border border-line pr-1.5 pl-2 font-medium text-ink [letter-spacing:0.1em] hover:border-panel-edge disabled:opacity-40"
           trigger={() => (
             <>
@@ -1315,7 +1323,9 @@ function Chat({
                   entry={entry}
                   label={at === 0 ? "next" : "queued"}
                   onEdit={() => void editQueued(entry.id)}
-                  onRemove={() => void invoke("turn_unqueue", { projectId, id: entry.id }).catch(() => {})}
+                  onRemove={() => void invoke<TurnMessage | null>("turn_unqueue", { projectId, id: entry.id }).then((back) => {
+                    if (back?.id === opening.current) opening.current = null;
+                  }).catch(() => {})}
                 />
               ))}
             </ol>
@@ -1378,7 +1388,7 @@ function Chat({
                     : newPart
                       ? `Describe the new part for ${subject}…`
                       : wholeProject && onStage
-                        ? `Change ${parts?.find((p) => p.name === onStage)?.title ?? titleCase(onStage)}, or anything in ${subject}…`
+                        ? `Change ${parts?.find((p) => p.name === onStage)?.title ?? titleCase(onStage)}…`
                         : `Describe or change ${subject}…`
               }
               rows={2}
@@ -1430,7 +1440,7 @@ function Chat({
               </div>
             ) : (
               <Button type="submit" variant="ink" trailingIcon="arrow-up">
-                send
+                {elsewhere ? "queue" : "send"}
               </Button>
             )}
           </div>
@@ -1440,8 +1450,14 @@ function Chat({
       <div ref={scrollRef} className="flex flex-col gap-4 px-4 pt-3.5 pb-3">
         {!said && !busy && (
           <p className="text-chat text-muted">
-            {wholeProject
-              ? `This conversation covers every part in ${subject}. Ask ${named} for a new part, or for a change they should all share.`
+            {newPart
+              ? `Describe the new part. ${named} can use the other parts in ${subject} for reference.`
+              : assembly
+              ? `This chat covers ${assembly.title ?? titleCase(assembly.name)} and its pieces. Open Overview for changes across ${subject}.`
+              : wholeProject && onStage
+              ? `Ask ${named} about ${parts?.find((p) => p.name === onStage)?.title ?? titleCase(onStage)}. For changes across ${subject}, open Overview.`
+              : wholeProject
+              ? `Ask ${named} for a change across ${subject}. Open a part for its own chat.`
               : `You're chatting with ${subject}. Describe it or ask for changes, and ${named} will model it in the viewer.`}
           </p>
         )}
