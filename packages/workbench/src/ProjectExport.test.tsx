@@ -61,10 +61,20 @@ afterEach(() => {
 })
 
 async function open() {
-  render(<PartView project={home} partName={null} onPointAt={ask} onSuggestExportSettings={suggest} onChooseExportFolder={choose} onSelectPart={() => {}} />)
+  render(<PartView dragRegion project={home} partName={null} onPointAt={ask} onSuggestExportSettings={suggest} onChooseExportFolder={choose} onSelectPart={() => {}} />)
   click("Export")
   await screen.findByLabelText("Describe print settings")
 }
+
+it("lets the desktop drag from the backdrop and title without making the form draggable", async () => {
+  await open()
+  const dialog = screen.getByRole("dialog")
+  expect(dialog).toHaveAttribute("data-tauri-drag-region", "true")
+  expect(dialog.querySelector("header")).toHaveAttribute("data-tauri-drag-region", "deep")
+  expect(screen.getByLabelText("Describe print settings").closest('[data-tauri-drag-region="deep"]')).toBeNull()
+  click("Close")
+  expect(screen.queryByRole("dialog")).toBeNull()
+})
 
 it("exports the reviewed machines and variants once each without changing the plate", async () => {
   await open()

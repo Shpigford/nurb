@@ -1284,6 +1284,7 @@ export default function PartView({
               key={project.id}
               folder={project.name}
               exportProps={{
+                dragRegion,
                 suggest: onSuggestExportSettings, choose: onChooseExportFolder, save, manage: onManagePrinters,
                 plate: () => showFolderView({ kind: "plate" }),
               }}

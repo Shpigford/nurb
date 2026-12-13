@@ -7,6 +7,7 @@ import ExportSetup, { control, forPrinter, readLocal, summary } from "./ExportSe
 import { browserDestination, filesFor, fileStem, runExport, signature, type ChooseDestination } from "./projectFiles"
 
 export interface ExportActions {
+  dragRegion?: boolean
   suggest?: (input: unknown) => Promise<unknown>
   choose?: ChooseDestination
   save: (name: string, blob: Blob) => Promise<unknown>
@@ -32,11 +33,12 @@ export default function ProjectExport(props: Props) {
     exportOptions(props.id).then(setOptions).catch(e => setError(e.message))
   }, [props.id])
 
-  return <dialog ref={dialog} aria-label="Export project" onCancel={e => {
+  // The modal backdrop takes hits over the window bar and targets the dialog itself.
+  return <dialog ref={dialog} data-tauri-drag-region={props.dragRegion} aria-label="Export project" onCancel={e => {
     e.preventDefault()
     if (!busy) props.close()
   }} className="panel m-auto max-h-[92vh] flex-col open:flex w-[790px] max-w-[94vw] overflow-auto p-0 text-ink backdrop:bg-scrim/50">
-    <header className="flex items-center gap-3 border-b border-line-soft px-5 py-4">
+    <header data-tauri-drag-region={props.dragRegion ? "deep" : undefined} className="flex items-center gap-3 border-b border-line-soft px-5 py-4">
       <h2 className="min-w-0 flex-1 truncate font-display text-lg font-bold">Export {props.folder}</h2>
       <Button variant="ghost" disabled={busy} onClick={props.plate}>Print plate</Button>
       <Button variant="outline" disabled={busy} onClick={props.close}>Close</Button>
