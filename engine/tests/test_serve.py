@@ -3204,3 +3204,37 @@ def _blank_png():
     out = io.BytesIO()
     Image.new("RGB", (64, 64), "white").save(out, "PNG")
     return out.getvalue()
+
+
+def test_part_chats_follow_renames_and_never_cross_projects(home):
+    from nurb import db
+
+    conn = db.connect()
+    project = db.create_project(conn, "shelves", folder=True)
+    other = db.create_project(conn, "other", folder=True)
+    foreign = db.create_part(conn, other, "slab", SLAB)
+    hook, bin_id = db.new_id(), db.new_id()
+    with serving(home, free_port()) as url:
+        route = f"{url}/api/projects/{project}/messages"
+
+        def say(chat, text, **fields):
+            status, _, body = post(route, {"role": "user", "content": text, "chat_id": chat, **fields})
+            assert status == 201, body
+            return json.loads(body)["part"]
+
+        draft = say(hook, "hook", new_part=True)
+        second = say(bin_id, "bin", new_part=True)
+        assert say(None, "all mounts") is None
+        assert say(hook, "taller") == draft
+        db.adopt_draft(conn, hook, "slab", SLAB)
+        assert say(hook, "done", role="assistant") == "slab"
+        assert say(bin_id, "wider") == second
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            post(route, {"role": "user", "content": "wrong", "chat_id": foreign})
+        assert refused.value.code == 404
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            post(route, {"role": "user", "content": "duplicate", "new_part": True, "chat_id": hook})
+        assert refused.value.code == 409
+        messages = json.loads(get(f"{url}/api/projects/{project}")[2])["messages"]
+        assert [m["part"] for m in messages] == ["slab", second, None, "slab", "slab", second]
+    conn.close()

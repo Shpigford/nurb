@@ -12,6 +12,7 @@ export type TurnMessage = {
   files: string[];
   agent: string;
   newPart?: boolean;
+  chatId?: string | null;
   wholeProject?: boolean;
   onStage?: string | null;
   /** The phone that sent it. Absent for this window's own. */
@@ -19,6 +20,7 @@ export type TurnMessage = {
 };
 
 export type TurnStatus = {
+  chatId?: string | null;
   agent: string | null;
   session: string | null;
   phase: "idle" | "restoring" | "starting" | "running" | "stopping";
@@ -37,9 +39,9 @@ export type TurnUpdate =
   | { type: "snapshot"; status: TurnStatus; entries: Entry[] }
   | { type: "status"; status: TurnStatus }
   | { type: "event"; entry: Entry }
-  | { type: "part_started"; name: string };
+  | { type: "part_started"; name: string; chat_id: string | null };
 
-export type TurnActivity = { projectId: string; agent: string; busy: boolean; completed: boolean };
+export type TurnActivity = { projectId: string; chatId: string | null; agent: string; busy: boolean; completed: boolean };
 
 /** `heard` is when the agent last said anything, so a long silence shows its length. */
 export type Turn = { status: TurnStatus; items: Item[]; heard: number };
@@ -64,7 +66,7 @@ export function applyUpdate(turn: Turn | null, update: TurnUpdate): Turn | null 
 }
 
 /** The project's conversation, live for as long as the caller is mounted. */
-export function useTurn(projectId: string, onPartStarted?: (name: string) => void): Turn | null {
+export function useTurn(projectId: string, chatId: string | null, onPartStarted?: (name: string) => void): Turn | null {
   const [turn, setTurn] = useState<Turn | null>(null);
   const started = useRef(onPartStarted);
   started.current = onPartStarted;
@@ -73,14 +75,23 @@ export function useTurn(projectId: string, onPartStarted?: (name: string) => voi
     const onUpdate = new Channel<TurnUpdate>();
     onUpdate.onmessage = (update) => {
       if (gone) return;
-      if (update.type === "part_started") started.current?.(update.name);
-      else setTurn((now) => applyUpdate(now, update));
+      if (update.type === "part_started") {
+        if (update.chat_id === chatId) started.current?.(update.name);
+      } else setTurn((now) => applyUpdate(now, update));
     };
     const watching = invoke<number>("turn_watch", { projectId, onUpdate });
     return () => {
       gone = true;
       watching.then((watcher) => invoke("turn_unwatch", { projectId, watcher })).catch(() => {});
     };
-  }, [projectId]);
+  }, [projectId, chatId]);
+  // A chat can be opened while a sibling finishes. Never interrupt that turn.
+  const active = turn?.status.chatId ?? null;
+  const phase = turn?.status.phase;
+  useEffect(() => {
+    if (phase === "idle" && active !== chatId) {
+      void invoke("turn_focus", { projectId, chatId });
+    }
+  }, [projectId, chatId, phase, active]);
   return turn;
 }

@@ -404,6 +404,7 @@ mod tests {
             ],
             agent: "claude".into(),
             new_part: false,
+            chat_id: None,
             whole_project: false,
             on_stage: None,
             from: Some("p1".into()),

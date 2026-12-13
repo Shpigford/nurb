@@ -9,6 +9,7 @@ struct Asked {
 #[derive(Default)]
 struct Fake {
     saved: Mutex<Option<(String, String)>>,
+    parts: Mutex<HashMap<String, (String, String)>>,
     stored: Mutex<HashSet<String>>,
     /// What the next starts answer. Empty means a new session each time.
     starts: Mutex<VecDeque<Result<String, String>>>,
@@ -99,10 +100,21 @@ impl Host for FakeHost {
             Ok(if user { fake.answer.lock().unwrap().clone() } else { json!({}) })
         })
     }
-    fn saved(&self, _: &str) -> Option<(String, String)> {
+    fn saved(&self, _: &str, chat: &str) -> Option<(String, String)> {
+        if chat != PROJECT_CHAT { return self.0.parts.lock().unwrap().get(chat).cloned(); }
         self.0.saved.lock().unwrap().clone()
     }
-    fn select(&self, _: &str, session: Option<String>) {
+    fn select(&self, _: &str, chat: &str, session: Option<String>) {
+        if chat != PROJECT_CHAT {
+            let mut parts = self.0.parts.lock().unwrap();
+            if let Some(id) = &session {
+                let agent = self.0.started.lock().unwrap().last().unwrap().0.clone();
+                parts.insert(chat.into(), (id.clone(), agent));
+                self.0.stored.lock().unwrap().insert(id.clone());
+            } else {
+                parts.remove(chat);
+            }
+        }
         self.0.selected.lock().unwrap().push(session);
     }
     fn is_stored(&self, session: &str) -> bool {
@@ -132,6 +144,7 @@ fn said(text: &str, agent: &str) -> Message {
         files: Vec::new(),
         agent: agent.into(),
         new_part: false,
+        chat_id: None,
         whole_project: false,
         on_stage: None,
         from: None,
@@ -279,10 +292,10 @@ async fn a_signed_out_agent_leaves_no_message_and_no_part() {
     until("the refusal", || project.live().status.trouble.clone()).await;
     idle(&project).await;
     assert!(fake.posts.lock().unwrap().is_empty());
-    let back = project.reclaim();
+    let back = project.reclaim(None);
     assert_eq!(back.len(), 1);
     assert_eq!(back[0].text, "a hook");
-    assert!(project.reclaim().is_empty());
+    assert!(project.reclaim(None).is_empty());
 }
 
 #[tokio::test]
@@ -302,7 +315,7 @@ async fn a_failed_turn_holds_the_queue() {
         assert_eq!(live.status.trouble.as_deref(), Some("You have hit your limit."));
         assert!(live.status.paused);
     }
-    let back: Vec<_> = project.reclaim().into_iter().map(|m| m.text).collect();
+    let back: Vec<_> = project.reclaim(None).into_iter().map(|m| m.text).collect();
     assert_eq!(back, ["two", "three"]);
     assert_eq!(fake.rows(), [pair("user", "one")]);
 }
@@ -320,7 +333,7 @@ async fn stop_returns_the_queue_and_starts_nothing() {
     // An agent can finish cleanly in the moment it is stopped.
     asked.done.send(Ok("end_turn".into())).unwrap();
     idle(&project).await;
-    let back: Vec<_> = project.reclaim().into_iter().map(|m| m.text).collect();
+    let back: Vec<_> = project.reclaim(None).into_iter().map(|m| m.text).collect();
     assert_eq!(back, ["two", "three"]);
     assert!(fake.asked.lock().unwrap().is_empty());
 }
@@ -338,7 +351,7 @@ async fn stop_before_the_agent_is_up_sends_nothing() {
     idle(&project).await;
     assert!(fake.posts.lock().unwrap().is_empty());
     assert!(fake.asked.lock().unwrap().is_empty());
-    assert_eq!(project.reclaim()[0].text, "one");
+    assert_eq!(project.reclaim(None)[0].text, "one");
 }
 
 #[tokio::test]
@@ -542,7 +555,7 @@ async fn a_new_part_is_named_and_shown() {
     let shown = Arc::new(Mutex::new(Vec::new()));
     let hear = shown.clone();
     project.watch(Box::new(move |update| {
-        if let Update::PartStarted { name } = update {
+        if let Update::PartStarted { name, .. } = update {
             hear.lock().unwrap().push(name);
         }
     }));
@@ -579,7 +592,7 @@ async fn a_refused_file_goes_back_with_its_message() {
     until("the refusal", || project.live().status.trouble.clone()).await;
     idle(&project).await;
     assert!(fake.started.lock().unwrap().is_empty());
-    assert_eq!(project.reclaim()[0].files, ["/tmp/huge.png"]);
+    assert_eq!(project.reclaim(None)[0].files, ["/tmp/huge.png"]);
     *fake.bad_file.lock().unwrap() = None;
     project.send(Message { files: vec!["/tmp/hook.png".into()], ..said("this", "claude") });
     fake.next().await;
@@ -615,10 +628,10 @@ async fn a_fresh_conversation_forgets_the_agent_and_waits_for_the_turn() {
     let project = turns.project("p1");
     project.send(said("one", "codex"));
     let asked = fake.next().await;
-    assert!(project.fresh(None).is_err());
+    assert!(project.fresh(None, None).is_err());
     asked.done.send(Ok("end_turn".into())).unwrap();
     idle(&project).await;
-    project.fresh(Some("claude".into())).unwrap();
+    project.fresh(Some("claude".into()), None).unwrap();
     assert_eq!(*fake.closed.lock().unwrap(), ["session-1"]);
     assert_eq!(fake.selected.lock().unwrap().last(), Some(&None));
     project.send(said("two", "codex"));
@@ -833,7 +846,7 @@ async fn switching_agents_mid_chat_warns_the_user_and_briefs_the_new_agent_once(
     let hear = seen.clone();
     project.watch(Box::new(move |update| hear.lock().unwrap().push(serde_json::to_value(update).unwrap())));
 
-    project.fresh(Some("claude".into())).unwrap();
+    project.fresh(Some("claude".into()), None).unwrap();
     let snapshot = seen.lock().unwrap().last().cloned().unwrap();
     assert_eq!(snapshot["type"], "snapshot");
     assert_eq!(snapshot["entries"][0]["event"]["type"], "note");
@@ -872,8 +885,8 @@ async fn switching_agents_mid_chat_warns_the_user_and_briefs_the_new_agent_once(
 async fn switching_agents_before_any_turn_emits_no_handoff() {
     let (fake, turns) = bench();
     let project = turns.project("p1");
-    project.fresh(Some("codex".into())).unwrap();
-    project.fresh(Some("claude".into())).unwrap();
+    project.fresh(Some("codex".into()), None).unwrap();
+    project.fresh(Some("claude".into()), None).unwrap();
     assert!(project.live().entries.is_empty());
 
     project.send(said("a hook", "claude"));
@@ -888,7 +901,7 @@ async fn a_switch_handoff_survives_signing_in_to_the_new_agent() {
     fake.stored.lock().unwrap().insert("old".into());
     let project = turns.project("p1");
 
-    project.fresh(Some("claude".into())).unwrap();
+    project.fresh(Some("claude".into()), None).unwrap();
     project.send(said("keep going", "claude"));
     fake.next()
         .await
@@ -934,7 +947,7 @@ async fn a_phones_message_never_reaches_an_agent_it_was_not_written_for() {
     let (status, _) = project.now();
     assert!(!status.paused && status.trouble.is_some(), "nothing of this window's to take back");
     assert_eq!(project.returned("phone"), [id.clone()]);
-    assert!(project.reclaim().is_empty() && !project.take_back(&id, "another phone"));
+    assert!(project.reclaim(None).is_empty() && !project.take_back(&id, "another phone"));
     assert!(!project.has(&id) && project.take_back(&id, "phone") && project.take_back(&id, "phone"));
 
     // What nobody took back never runs, whoever sends next and to whatever agent.
@@ -946,7 +959,7 @@ async fn a_phones_message_never_reaches_an_agent_it_was_not_written_for() {
     project.stop();
     second.done.send(Ok("cancelled".into())).unwrap();
     idle(&project).await;
-    project.fresh(Some("claude".into())).unwrap();
+    project.fresh(Some("claude".into()), None).unwrap();
     project.send(said("start over", "claude"));
     let third = fake.next().await;
     assert!(third.text.starts_with("start over\n\n"), "the switch from Codex briefs Claude");
@@ -1038,4 +1051,87 @@ async fn what_became_of_a_turn_is_said_once_and_a_stop_is_not_news() {
         News::Failed { since: three.id, part: None },
         News::Stopped,
     ]);
+}
+
+#[tokio::test]
+async fn a_queued_new_part_starts_a_clean_session_only_when_its_turn_arrives() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("change the clip", "claude"));
+    let prior = fake.next().await;
+    fake.say(text("Clip adjusted."));
+    project.send(Message { new_part: true, chat_id: Some("hook-id".into()), whole_project: true, ..said("make a hook", "claude") });
+    assert!(fake.closed.lock().unwrap().is_empty());
+    *fake.answer.lock().unwrap() = json!({ "part": "new_part", "drafted": true });
+    prior.done.send(Ok("end_turn".into())).unwrap();
+    let first = fake.next().await;
+    assert!(first.text.contains("filed as \"new_part\""));
+    assert_eq!(fake.activity.lock().unwrap().last().unwrap().chat_id.as_deref(), Some("hook-id"));
+    assert_eq!(*fake.closed.lock().unwrap(), ["session-1"]);
+    assert_eq!(fake.started.lock().unwrap()[1], ("claude".into(), None));
+    assert!(project.now().1.is_empty());
+    assert!(fake.rows().contains(&pair("assistant", "Clip adjusted.")));
+    project.send(Message { chat_id: Some("hook-id".into()), ..said("make it taller", "claude") });
+    first.done.send(Ok("end_turn".into())).unwrap();
+    let next = fake.next().await;
+    assert_eq!(next.text, "make it taller");
+    assert_eq!(fake.started.lock().unwrap().len(), 2);
+    next.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+}
+
+#[tokio::test]
+async fn a_starter_skips_the_saved_session_without_creating_a_second_part() {
+    let (fake, turns) = bench();
+    *fake.saved.lock().unwrap() = Some(("old".into(), "codex".into()));
+    let project = turns.project("p1");
+    project.send(Message {
+        chat_id: Some("bin-id".into()), whole_project: true, on_stage: Some("bin".into()), ..said("taller", "codex")
+    });
+    let first = fake.next().await;
+    assert!(first.text.contains("On screen: the \"bin\" part"));
+    assert_eq!(fake.started.lock().unwrap()[0].1, None);
+    assert!(fake.posts.lock().unwrap()[0].1.get("new_part").is_none());
+    first.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+}
+
+#[tokio::test]
+async fn reopening_a_part_resumes_its_agent_and_files_both_sides_together() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    for (id, agent) in [("hook", "claude"), ("bin", "codex"), ("hook", "codex")] {
+        project.send(Message { chat_id: Some(id.into()), ..said("adjust", agent) });
+        let turn = fake.next().await;
+        project.focus(Some("other"), false);
+        assert_eq!(project.now().0.chat_id.as_deref(), Some(id));
+        fake.say(text("Done."));
+        turn.done.send(Ok("end_turn".into())).unwrap();
+        idle(&project).await;
+        project.flush().await;
+        let posts = fake.posts.lock().unwrap();
+        assert!(posts.iter().rev().take(2).all(|(_, body)| body["chat_id"] == id));
+    }
+    assert_eq!(fake.started.lock().unwrap()[2], ("claude".into(), Some("session-1".into())));
+    assert!(project.fresh(None, Some("bin")).is_err());
+    project.fresh(None, Some("hook")).unwrap();
+    assert!(fake.parts.lock().unwrap().contains_key("bin"));
+    assert!(!fake.parts.lock().unwrap().contains_key("hook"));
+}
+
+#[tokio::test]
+async fn stopping_one_part_returns_each_draft_to_its_own_composer() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("mounts", "codex"));
+    let turn = fake.next().await;
+    project.send(Message { chat_id: Some("hook".into()), ..said("taller", "codex") });
+    project.send(said("change spacing", "codex"));
+    project.stop();
+    turn.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    assert_eq!(project.reclaim(None)[0].text, "change spacing");
+    assert!(project.now().0.paused);
+    assert_eq!(project.reclaim(Some("hook"))[0].text, "taller");
+    assert!(!project.now().0.paused);
 }

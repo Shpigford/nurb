@@ -202,3 +202,32 @@ def test_a_size_from_the_camera_is_provisional_and_says_so(conn, project):
     said = mcp_server.answer_ask(conn, project, ask_id, "a", size="86.6", unit="mm", how="camera")
     assert said["say"] == "Rail width: 86.6 mm, measured with the phone's camera, so give or take 2 mm."
     assert kept(conn, project)["rail_width"] == (86.6, "mm", "the phone's camera, give or take 2 mm", True)
+
+
+def test_a_part_gets_its_answers_without_waiting_for_a_sibling(conn):
+    project = db.create_project(conn, "Hardware", folder=True)
+    db.add_message(conn, project, "user", "a hook", {"scoped": True}, part="hook")
+    hook = ask(conn, project)
+    db.add_message(conn, project, "user", "a bin", {"scoped": True}, part="bin")
+    bin_ = ask(conn, project, "lip_height")
+    assert mcp_server._retire_old_asks(conn, project) == []
+    assert mcp_server.answer_ask(conn, project, hook, "a1", "12")["say"] == "Rail width: 12 mm, measured."
+    assert mcp_server.answer_ask(conn, project, bin_, "a2", "8")["say"] == "Lip height: 8 mm, measured."
+
+
+def test_starting_over_only_closes_questions_in_that_chat(tmp_path, monkeypatch):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    conn = db.connect(check_same_thread=False)
+    project = db.create_project(conn, "Workshop", folder=True)
+    part = db.create_part(conn, project, "hook", HOOK)
+    db.add_message(conn, project, "user", "mounts", {"scoped": True})
+    ask(conn, project)
+    db.add_message(conn, project, "user", "a hook", {"scoped": True}, part="hook")
+    ask(conn, project, "lip_height")
+    assert call(conn, "read_measurements", project_id=project)["waiting_for_the_person"] == ["lip_height"]
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    with TestClient(Starlette(routes=routes)) as client:
+        url = f"/api/projects/{project}/asks"
+        assert client.post(url, json={"chat_id": part}).json() == {"closed": ["lip_height"]}
+        assert client.post(url, json={"chat_id": None}).json() == {"closed": ["rail_width"]}
+    conn.close()

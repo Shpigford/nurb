@@ -430,7 +430,7 @@ def _shaped(conn, row, payload):
     return shaped
 
 
-def _start_part(conn, project, content, asked):
+def _start_part(conn, project, content, asked, chat_id=None):
     """A part is in the library from the first thing said about it, not from the
     agent's first write, which can be many minutes later or never. A folder's new
     part is asked for; a part's own container starts one when it has none. Returns
@@ -443,7 +443,7 @@ def _start_part(conn, project, content, asked):
         "SELECT 1 FROM parts WHERE project_id = ? AND kind = 'part'", (project["id"],)
     ).fetchone():
         return False, None
-    _, name = db.create_draft_part(conn, project["id"], db.draft_title(content))
+    _, name = db.create_draft_part(conn, project["id"], db.draft_title(content), part_id=chat_id)
     return True, name if project["folder"] else None
 
 
@@ -1391,6 +1391,20 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     return JSONResponse({**_message(conn, row), "drafted": False, "repeated": True})
             agent = word(sent, "agent", "agent must name who is answering", 64) or None
             part = word(sent, "part", "part must be the name of a part in this project") or None
+            chat_id = word(sent, "chat_id", "chat_id must identify a part") or None
+            if chat_id:
+                if not re.fullmatch("[a-f0-9]{32}", chat_id) or not project["folder"]:
+                    raise _Refused(400, "chat_id must identify a part in a project")
+                owner = conn.execute(
+                    "SELECT project_id, name, kind FROM parts WHERE id = ?", (chat_id,)
+                ).fetchone()
+                if role == "user" and sent.get("new_part") is True:
+                    if owner or part:
+                        raise _Refused(409, "this part already exists")
+                elif not owner or owner["project_id"] != project_id or owner["kind"] != "part":
+                    raise _Refused(404, "this part is no longer in this project")
+                else:
+                    part = owner["name"]
             if part is not None and conn.execute(
                 "SELECT 1 FROM parts WHERE project_id = ? AND name = ? AND kind = 'part'",
                 (project_id, part),
@@ -1414,10 +1428,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 payload["thumbnails"] = thumbnails
             if agent:
                 payload["agent"] = agent
+            if "chat_id" in sent and project["folder"]:
+                payload["scoped"] = True
             drafted = False
             with db.transaction(conn):
                 if role == "user" and part is None:
-                    drafted, part = _start_part(conn, project, content, sent.get("new_part") is True)
+                    drafted, part = _start_part(conn, project, content, sent.get("new_part") is True, chat_id)
                 message_id = db.add_message(conn, project_id, role, content, payload, part=part, message_id=message_id)
             row = conn.execute("SELECT * FROM messages WHERE id = ?", (message_id,)).fetchone()
             # drafted: this turn started a part, which the app then gives a short name.
@@ -1873,8 +1889,22 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def project_close_asks(request):
         """A new conversation starts, and the one that asked for these is over."""
 
+        sent = await body_of(request)
+
         def work(conn):
-            return {"closed": mcp_server._retire_asks(conn, request.path_params["project_id"], lambda ask, at: True)}
+            project_id = request.path_params["project_id"]
+            part = mcp_server.ALL_CHATS
+            if "chat_id" in sent:
+                part = None
+                chat_id = word(sent, "chat_id", "chat_id must identify a part")
+                if chat_id:
+                    row = conn.execute(
+                        "SELECT name FROM parts WHERE project_id = ? AND id = ?", (project_id, chat_id)
+                    ).fetchone()
+                    if not row:
+                        return {"closed": []}
+                    part = row["name"]
+            return {"closed": mcp_server._retire_asks(conn, project_id, lambda ask, at: True, part)}
 
         return await acted(work)
 
@@ -2517,16 +2547,16 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             project_id = request.path_params["project_id"]
-            if db.get_project(conn, project_id) is None:
+            project = db.get_project(conn, project_id)
+            if project is None:
                 raise _Refused(404, "no project")
             taken = {row["name"] for row in db.parts_of(conn, project_id)}
             part_name = name
             n = 2
             while part_name in taken:
                 part_name, n = f"{name}_{n}", n + 1
-            # The person chose it, so it is written the way the agent's first write is
-            # (a draft waiting for words becomes this part) without a line in the agent's name.
-            draft = db.draft_of(conn, project_id)
+            # In a folder an unfinished part belongs to its own conversation.
+            draft = None if project["folder"] else db.draft_of(conn, project_id)
             if draft is not None:
                 db.adopt_draft(conn, draft["id"], part_name, starters.source(name))
                 part_id = draft["id"]

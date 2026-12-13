@@ -95,8 +95,7 @@ use crate::prefs::{ConfigChoice, ConfigRow, PrefStore};
 pub(crate) use events::{ChatEvent, PartWrite, PermissionChoice, Sink};
 use events::{forward, permission_choice, permission_title, wire_string};
 
-/// A project has one conversation. It is filed under a name no part can have,
-/// beside the per-part ones older versions kept.
+/// Overview and standalone parts use the project's original conversation.
 pub(crate) const PROJECT_CHAT: &str = "//project";
 
 /// Every agent plans a new design in silence for minutes, so the first words of
@@ -697,7 +696,7 @@ pub(crate) async fn prompt(
             &session_id,
             AgentKind::Claude.id(),
             &project_key(&driver.project),
-            Some(PROJECT_CHAT.into()),
+            None, // The runner already selected the session under its chat id.
         );
         app.state::<crate::sessions::SessionStore>().mark_stored(&session_id);
         // The part and the audience live in the CLI's system prompt, set when
@@ -727,7 +726,7 @@ pub(crate) async fn prompt(
         &session_id,
         kind.id(),
         &project_key(&project),
-        Some(PROJECT_CHAT.into()),
+        None, // The runner already selected the session under its chat id.
     );
     app.state::<crate::sessions::SessionStore>().mark_stored(&session_id);
     // The audience line shapes the replies: the app's users are hobbyists, and an

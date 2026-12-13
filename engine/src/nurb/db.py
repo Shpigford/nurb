@@ -832,10 +832,10 @@ def draft_title(text):
     return title[:NAME_LIMIT]
 
 
-def create_draft_part(conn, project_id, title=None):
+def create_draft_part(conn, project_id, title=None, *, part_id=None):
     """A part with no revision yet, so it is in the library from the first prompt.
     Returns (part_id, name)."""
-    part_id = new_id()
+    part_id = part_id or new_id()
     with transaction(conn):
         # A deleted part's turns stay behind under its name, and a draft that took
         # the name would open on someone else's conversation.
@@ -884,6 +884,16 @@ def title_draft(conn, project_id, part, title):
     return True
 
 
+def active_chat(conn, project_id):
+    """One desktop turn runs at a time per project. Its tools belong to the chat that asked, even when they write a sibling."""
+    row = conn.execute(
+        "SELECT part, json_extract(payload, '$.scoped') AS scoped FROM messages"
+        " WHERE project_id = ? AND role = 'user' ORDER BY sequence_number DESC LIMIT 1",
+        (project_id,),
+    ).fetchone()
+    return row if row and row["scoped"] else None
+
+
 def draft_of(conn, project_id):
     """The project's newest part with no source yet, or None. An older draft is one the
     person walked away from; the newest is the one being described now."""
@@ -909,7 +919,10 @@ def adopt_draft(conn, part_id, name, source, note=None):
             raise ValueError(f"no part {part_id!r}")
         if DRAFT_NAMES.match(row["name"]):
             conn.execute("UPDATE parts SET title = NULL WHERE id = ?", (part_id,))
-        if row["folder"]:
+        if row["folder"] and not conn.execute(
+            "SELECT 1 FROM messages WHERE project_id = ? AND part = ? AND json_extract(payload, '$.scoped') = 1",
+            (row["project_id"], row["name"]),
+        ).fetchone():
             # The steps the agent took before it named the part (reading the guide,
             # pinning the plan) carry no part name, and in a folder an unnamed row is
             # the folder's own conversation. They are this part's, from its first prompt on.

@@ -1261,6 +1261,7 @@ export default function PartView({
               needsApproval={project.needs_approval}
               parts={parts}
               onOpen={(name) => onSelectPart?.(name)}
+              onNewPart={onNewPart}
               onAsk={ask}
               onRenamed={onPartRenamed}
               saved={project.hardware ?? null}

@@ -5,6 +5,7 @@ import { useLive } from "./live"
 import { readSelection, writeSelection } from "./selection"
 import PartView from "./PartView"
 import Transcript from "./Transcript"
+import { projectChat } from "./projectChat"
 import { useProject } from "./useProject"
 
 export default function App() {
@@ -49,7 +50,10 @@ export default function App() {
   const parts = project?.parts ?? []
   // A folder with no part named opens on the folder itself.
   const part = parts.find((p) => p.name === partName) ?? (project?.folder ? null : parts[0] ?? null)
-  const messages = project?.messages ?? []
+  const chat = project?.folder ? projectChat(parts, project.messages, partName) : null
+  const messages = project?.folder ? chat?.messages ?? [] : project?.messages ?? []
+  const label = !project?.folder ? "Conversation" : !partName ? "Project chat"
+    : part?.assembly || part?.uses?.length ? "Assembly chat" : "Part chat"
 
   useEffect(() => {
     // Until the project has loaded there is no resolved part, and writing then
@@ -105,7 +109,8 @@ export default function App() {
       }}
       chat={
         <ChatPanel
-          strip={{ label: "Conversation", trailing: `${messages.length} turns` }}
+          key={chat?.id ?? projectId}
+          strip={{ label, trailing: `${messages.length} turns` }}
           composer={
             <p className="mono-caption text-muted">The agent talks here through the nurb connection.</p>
           }

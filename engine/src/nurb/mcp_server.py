@@ -266,9 +266,8 @@ def _record(conn, project_id, tool, note, summary, extra=None):
     """One line in the transcript. `extra` is what the page needs to draw the card and
     the model never sees, so it stays out of the tool result."""
     payload = {"tool": tool, "summary": summary, **(extra or {})}
-    # Tagged with the part it acted on, so that part's conversation shows the step in
-    # the order it happened rather than never.
-    db.add_message(conn, project_id, "assistant", note, payload, part=payload.get("part_name"))
+    chat = db.active_chat(conn, project_id)
+    db.add_message(conn, project_id, "assistant", note, payload, part=chat["part"] if chat else payload.get("part_name"))
 
 
 RENDER_URI = re.compile(r"^nurb://render/([0-9a-f]{32})/([a-z][a-z0-9_]*)/(iso|back|top|under)$")
@@ -1523,17 +1522,29 @@ HOW = {
 SETTLING = {"write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source"}
 
 
-def _asks(conn, project_id):
+# None is Overview. Older callers did not distinguish chats.
+ALL_CHATS = object()
+
+
+def _ask_part(conn, project_id):
+    chat = db.active_chat(conn, project_id)
+    return chat["part"] if chat else ALL_CHATS
+
+
+def _asks(conn, project_id, part=ALL_CHATS):
     rows = conn.execute(
-        "SELECT id, payload, sequence_number FROM messages WHERE project_id = ? AND content IS NULL"
+        "SELECT id, payload, sequence_number, part FROM messages WHERE project_id = ? AND content IS NULL"
         " AND json_extract(payload, '$.type') = 'ask' ORDER BY sequence_number, created_at",
         (project_id,),
     ).fetchall()
-    return [(row["id"], json.loads(row["payload"])["ask"], row["sequence_number"]) for row in rows]
+    return [
+        (row["id"], json.loads(row["payload"])["ask"], row["sequence_number"])
+        for row in rows if part is ALL_CHATS or row["part"] == part
+    ]
 
 
 def _open_asks(conn, project_id):
-    return [entry for entry in _asks(conn, project_id) if entry[1]["state"] == "open"]
+    return [entry for entry in _asks(conn, project_id, _ask_part(conn, project_id)) if entry[1]["state"] == "open"]
 
 
 def _settle_ask(conn, ask_id, **fields):
@@ -1545,11 +1556,11 @@ def _settle_ask(conn, ask_id, **fields):
     db.changed("message", ask_id, row["project_id"])
 
 
-def _retire_asks(conn, project_id, which):
+def _retire_asks(conn, project_id, which, part=ALL_CHATS):
     """Close the open cards `which` picks, and stop the answered ones among them from being
     told later, when they may no longer be true. Returns the names of the ones closed."""
     closed = []
-    for ask_id, ask, at in _asks(conn, project_id):
+    for ask_id, ask, at in _asks(conn, project_id, part):
         if ask["state"] == "dropped" or ask.get("told") or not which(ask, at):
             continue
         if ask["state"] == "open":
@@ -1572,7 +1583,8 @@ def _retire_old_asks(conn, project_id):
         if row["kind"] != "part" or not row["archived"]
         for name in _uses(row["source"])
     } - known
-    return _retire_asks(conn, project_id, lambda ask, at: at < said and ask["name"] not in needed)
+    part = _ask_part(conn, project_id)
+    return _retire_asks(conn, project_id, lambda ask, at: at < said and ask["name"] not in needed, part)
 
 
 def ask_measurement(conn, args, base_url):
@@ -1591,7 +1603,7 @@ def ask_measurement(conn, args, base_url):
         "state": "open",
     }
     with db.transaction(conn):
-        _retire_asks(conn, project["id"], lambda other, at: other["name"] == name)
+        _retire_asks(conn, project["id"], lambda other, at: other["name"] == name, _ask_part(conn, project["id"]))
         # No content: the card is the question, and the agent's own words go around it.
         _record(conn, project["id"], "ask_measurement", None, f"asked for {name}", {"type": "ask", "ask": ask})
     return _ok({"asked": name, "note": ASK_NOTE})
@@ -1670,7 +1682,8 @@ def answer_ask(conn, project_id, ask_id, answer_id, size=None, unit="mm", how=No
             stale = _keep_measurement(conn, project_id, ask["name"], value, kept, how == "camera")["stale_parts"]
         _settle_ask(conn, ask_id, state=state, value_mm=value, line=line, answer_id=answer_id)
         say = None
-        asks = _asks(conn, project_id)
+        part = conn.execute("SELECT part FROM messages WHERE id = ?", (ask_id,)).fetchone()[0]
+        asks = _asks(conn, project_id, part)
         if not any(other["state"] == "open" for _, other, _ in asks):
             waiting = [(other_id, other) for other_id, other, _ in asks if other.get("line") and not other.get("told")]
             say = "\n".join(other["line"] for _, other in waiting) or None
@@ -1698,7 +1711,13 @@ def write_part_source(conn, args, base_url, deadline=None):
             raise Refused(f"{name} is a module in this project; pick another name")
         # The part the person started describing is already in the library, so the
         # first write names it rather than adding a second card beside it.
-        draft = db.draft_of(conn, project["id"])
+        chat = db.active_chat(conn, project["id"]) if project["folder"] else None
+        if chat:
+            draft = _part(conn, project["id"], chat["part"])
+            if draft and (draft["source"] is not None or draft["archived"]):
+                draft = None
+        else:
+            draft = db.draft_of(conn, project["id"])
         if draft is not None:
             db.adopt_draft(conn, draft["id"], name, source, note=args.get("note"))
         else:
@@ -2085,6 +2104,7 @@ def _reject(problems):
 
 def _pin(conn, project_id, tool, args, spec, summary, note):
     spec_module.pin(conn, project_id, spec)
+    chat = db.active_chat(conn, project_id)
     db.add_message(
         conn,
         project_id,
@@ -2097,6 +2117,7 @@ def _pin(conn, project_id, tool, args, spec, summary, note):
             "spec": spec,
             "input": _spec_input(args),
         },
+        part=chat["part"] if chat else None,
     )
     return _ok({"ok": True, "part_name": spec["part_name"], "spec": spec, "note": note})
 
@@ -2423,6 +2444,7 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
     # A lent call let go of the lock, so another line may have landed meanwhile; it
     # never writes its own, so it always gets one.
     if project_id and (lent_call or _sequence(conn, project_id) == before):
+        chat = db.active_chat(conn, project_id)
         db.add_message(
             conn,
             project_id,
@@ -2436,6 +2458,7 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
                 # A refusal is the one thing a failed step has to keep.
                 "summary": _text_of(result)[:300] if result.is_error else None,
             },
+            part=chat["part"] if chat else None,
         )
     return result
 

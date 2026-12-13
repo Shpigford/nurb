@@ -579,6 +579,7 @@ pub fn run() {
             debug_log,
             acp::list_sessions,
             acp::attachment_thumbnail,
+            turns::turn_focus,
             turns::turn_watch,
             turns::turn_unwatch,
             turns::turn_send,
