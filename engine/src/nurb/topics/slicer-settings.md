@@ -1,6 +1,8 @@
-functions: print_settings
-covers: slicer settings carried in the 3MF: stronger regions with more walls or infill, and vase mode
+functions: print_settings, pause_at
+covers: slicer settings carried in the 3MF: hardware pauses, stronger regions with more walls or infill, and vase mode
 
 ## Slicer settings
 
 **`print_settings` asks the slicer for what geometry cannot say.** `print_settings(region, walls=6, infill=40)` strengthens a region, placed in the returned part's frame, or the whole part with no region. `print_settings(vase=True)` prints one spiraling wall with no top or infill: model it solid, one outline per layer, which the `vase` rule checks. Bambu Studio and OrcaSlicer read both, PrusaSlicer only the pauses. Split pieces carry them, and vase mode stays off on a plate where not every part asks for it.
+
+**For a hand-cut pocket, call `pause_at(7.45)` inside the part** if the pocket closes 7.45 mm above the bed. Derive the height from the pocket dimensions so it follows edits. The 3MF requests a pause before the first layer above that height. PrusaSlicer reads it from a plain 3MF. Bambu Studio needs a project with print settings. Export one plate at a time and verify the pause in the slicer preview before printing. If missing, add it there. STL carries no pauses.

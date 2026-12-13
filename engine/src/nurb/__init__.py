@@ -44,7 +44,7 @@ from .orings import oring_groove  # noqa: E402
 from .pegboards import multiconnect_slots, skadis_pegs  # noqa: E402
 from .measurements import fit_steps, measured  # noqa: E402
 from .mounts import french_cleat, keyhole, strip_pad, strip_recess, wall_screw_hole  # noqa: E402
-from .printsettings import print_settings  # noqa: E402
+from .printsettings import pause_at, print_settings  # noqa: E402
 from .qr import add_qr  # noqa: E402
 from .mesh import import_stl  # noqa: E402  -- must win, see below
 from .meshpart import Mesh, load_mesh  # noqa: E402
@@ -242,6 +242,7 @@ __all__ = [
     "lamp_bulb",
     "lamp_shade",
     "lamp_puck",
+    "pause_at",
     "print_settings",
     "assembly",
     "use",

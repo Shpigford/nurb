@@ -1006,7 +1006,7 @@ def kit(root, material=None):
     from . import checks
 
     if app() is None:
-        return None, "no slicer installed to write print settings"
+        return None, "no slicer found that can write these print settings"
     try:
         wanted, _ = checks.slicer_name(root)
         if not wanted:
@@ -1015,7 +1015,7 @@ def kit(root, material=None):
         preferred = checks.slicer_app(root)
         exe = app(printer=wanted, nozzle=size, preferred=preferred) if preferred else app(printer=wanted, nozzle=size)
         if exe is None:
-            return None, "no slicer installed to write print settings"
+            return None, "no slicer found that can write these print settings"
         bundle = vendors(exe)
         if bundle is None:
             return None, f"found {label(exe)} but not its profile bundle"
@@ -1121,9 +1121,11 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
             raise Unavailable(f"the slicer refused this model: {_why(done, out_dir)}")
         import zipfile
 
-        # The pause file names one plate, so a set the slicer spread over several gets none.
-        if pauses and zipfile.ZipFile(written).read("Metadata/model_settings.config").decode().count("<plate>") <= 1:
+        if pauses:
             with zipfile.ZipFile(written, "a", zipfile.ZIP_DEFLATED) as archive:
+                # The pause file names one plate. Never lose a pause to the slicer's arrangement.
+                if archive.read("Metadata/model_settings.config").count(b"<plate>") > 1:
+                    raise ValueError("Hardware pauses need a single plate. Export one plate at a time to keep the pauses.")
                 archive.writestr(BAMBU_PAUSES, bambu_pauses(pauses, _flatten(process)))
                 archive.writestr(PRUSA_PAUSES, prusa_pauses(pauses))
         os.replace(written, target)

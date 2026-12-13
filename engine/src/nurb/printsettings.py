@@ -14,11 +14,12 @@ checked by slicing a written file with the slicer itself (Bambu Studio 2.9, Prus
   person's printer, so a bare file says to turn it on instead.
 - Tree supports are whole-plate process settings like vase mode, from the bed only so they
   never land on the part. PrusaSlicer calls them organic supports.
-- A pause for embedded hardware is in `slicing.pause_files`.
+- A pause for embedded hardware is in `slicing.prusa_pauses` and `slicing.bambu_pauses`.
 """
 
 import contextvars
 import copy
+import math
 from dataclasses import dataclass, field
 
 # What print_settings() recorded during the build running now. builder.build opens it.
@@ -47,14 +48,28 @@ SUPPORTS = {
 
 @dataclass
 class Print:
-    """What a part asks of the slicer: vase mode, supports, and (settings, region) pairs in its frame."""
+    """What a part asks of the slicer: vase mode, supports, pauses above the bed and regions in its frame."""
 
     vase: bool = False
     supports: bool = False
     regions: list = field(default_factory=list)
+    pauses: set[float] = field(default_factory=set)
     # Where the returned body stood when the build ended, since a region is placed in
     # that frame and a body can already carry a move of its own.
     frame: object = None
+
+
+def pause_at(height):
+    """Pause before printing over a hand-cut pocket. Give its roof height in mm above the print bed.
+
+    Call inside the part, e.g. `pause_at(7.45)`. This adds a 3MF pause without cutting
+    geometry or recording hardware. Check the pause in the slicer's layer preview.
+    """
+    if isinstance(height, bool) or not isinstance(height, (int, float)) or not math.isfinite(height) or round(height, 2) <= 0:
+        raise ValueError("pause_at needs a positive height in mm above the bed")
+    held = PRINT.get()
+    if held is not None:
+        held.pauses.add(round(float(height), 2))
 
 
 def print_settings(region=None, walls=None, infill=None, vase=False, supports=False):
@@ -150,6 +165,8 @@ def lines(shape):
     if held is None:
         return []
     out = ["Vase mode: one spiraling wall, no top, no infill"] if held.vase else []
+    for height in sorted(held.pauses):
+        out.append(f"Pause at {height:g} mm to insert hardware. Check the pause in your slicer.")
     if held.supports:
         out.append("Tree supports from the bed, under the overhangs")
     for settings, region in held.regions:

@@ -85,6 +85,7 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "compartments",
         "compartment_bins",
         "weight",
+        "pause_at",
         "print_settings",
         "assembly",
         "use",
