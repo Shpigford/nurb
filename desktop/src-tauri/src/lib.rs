@@ -19,6 +19,7 @@ mod images;
 mod linux;
 mod login;
 mod naming;
+mod export_settings;
 mod own_model;
 mod phone;
 mod prefs;
@@ -558,6 +559,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            export_settings::suggest_export_settings,
             show_snap_layouts,
             dialogs::open_macos_panel,
             dictation::dictation_kind,

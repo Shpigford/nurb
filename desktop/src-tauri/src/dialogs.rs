@@ -20,6 +20,8 @@ pub struct OpenPanelOptions {
     pub multiple: bool,
     #[serde(default)]
     pub directory: bool,
+    #[serde(default)]
+    pub recursive: bool,
     pub default_path: Option<PathBuf>,
 }
 
@@ -47,7 +49,7 @@ pub async fn open_macos_panel<R: Runtime>(
             for path in paths {
                 if options.directory {
                     if let Some(fs_scope) = window.try_fs_scope() {
-                        fs_scope.allow_directory(path, false).map_err(|e| e.to_string())?;
+                        fs_scope.allow_directory(path, options.recursive).map_err(|e| e.to_string())?;
                     }
                     tauri_scope.allow_directory(path, true).map_err(|e| e.to_string())?;
                 } else {

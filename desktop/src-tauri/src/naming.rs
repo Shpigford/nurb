@@ -70,7 +70,12 @@ pub(crate) async fn name_part(app: tauri::AppHandle, agent: String, text: String
         return None;
     }
     let launcher = app.state::<crate::env::Launcher>().inner().clone();
-    let (program, args) = command(&launcher, kind, format!("{ASK}{}", text.chars().take(2000).collect::<String>()))?;
+    let prompt = format!("{ASK}{}", text.chars().take(2000).collect::<String>());
+    title_from(&single_answer(&launcher, kind, prompt).await?)
+}
+
+pub(crate) async fn single_answer(launcher: &crate::env::Launcher, kind: AgentKind, prompt: String) -> Option<String> {
+    let (program, args) = command(launcher, kind, prompt)?;
     // A scratch folder to stand in, under the same sandbox every agent runs in.
     let cwd = std::env::temp_dir().join("nurb-naming");
     std::fs::create_dir_all(&cwd).ok()?;
@@ -88,7 +93,7 @@ pub(crate) async fn name_part(app: tauri::AppHandle, agent: String, text: String
     if !output.status.success() {
         return None;
     }
-    title_from(&String::from_utf8_lossy(&output.stdout))
+    String::from_utf8(output.stdout).ok()
 }
 
 #[cfg(test)]

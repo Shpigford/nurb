@@ -266,9 +266,29 @@ async fn probe_tools(
     data: &Path,
     serve: &crate::supervisor::ServeInfo,
 ) -> Option<mcp::Verdict> {
-    // Its own cwd, so this session never lands in the project's history:
-    // codex's session list is filtered by working directory.
     let cwd = data.join("probe").join(kind.id());
+    let (reply, transport, called) = single_answer(launcher, kind, cwd, Some(serve.clone()), mcp::PROBE_PROMPT.into()).await?;
+    let tools = mcp::tools_reached(&reply, called);
+    eprintln!(
+        "[probe] {} over {transport}: tools={tools} called={} reply={reply:?}",
+        kind.id(),
+        called
+    );
+    Some(mcp::Verdict {
+        tools,
+        transport,
+        checked_at: mcp::now(),
+    })
+}
+
+/// A fresh session outside the project. Only the tool probe gets an MCP server or permissions.
+pub(crate) async fn single_answer(
+    launcher: &crate::env::Launcher,
+    kind: AgentKind,
+    cwd: PathBuf,
+    serve: Option<crate::supervisor::ServeInfo>,
+    prompt: String,
+) -> Option<(String, String, bool)> {
     std::fs::create_dir_all(&cwd).ok()?;
     let (program, args) = launcher.adapter(kind);
     let (program, args) = sandbox::wrap(program, args, &cwd, &launcher.engine_root());
@@ -284,7 +304,7 @@ async fn probe_tools(
     let saw_call = Arc::clone(&called);
     let transport = Arc::new(Mutex::new(String::new()));
     let chosen = Arc::clone(&transport);
-    let serve = serve.clone();
+    let probing = serve.is_some();
     let asked = tokio::time::timeout(
         Duration::from_secs(60),
         Client
@@ -312,7 +332,7 @@ async fn probe_tools(
             // waits out its timeout and the chat falls back to a folder copy.
             .on_receive_request(
                 async move |request: RequestPermissionRequest, responder, _cx| {
-                    let outcome = match policy::auto_allow(&request) {
+                    let outcome = match policy::auto_allow(&request).filter(|_| probing) {
                         Some(option) => RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(option)),
                         None => RequestPermissionOutcome::Cancelled,
                     };
@@ -329,7 +349,7 @@ async fn probe_tools(
                         .await?;
                     let caps = &init.agent_capabilities.mcp_capabilities;
                     *chosen.lock().unwrap() = if mcp::speaks_http(kind, caps) { "http" } else { "none" }.to_string();
-                    let entry = mcp::nurb_mcp_server(kind, caps, &serve);
+                    let entry = serve.as_ref().and_then(|s| mcp::nurb_mcp_server(kind, caps, s));
                     let mut opening = NewSessionRequest::new(cwd);
                     if let Some(entry) = entry {
                         opening = opening.mcp_servers(vec![entry]);
@@ -337,7 +357,7 @@ async fn probe_tools(
                     let session = cx.send_request(opening).block_task().await?;
                     cx.send_request(PromptRequest::new(
                         session.session_id,
-                        vec![ContentBlock::Text(TextContent::new(mcp::PROBE_PROMPT))],
+                        vec![ContentBlock::Text(TextContent::new(prompt))],
                     ))
                     .block_task()
                     .await?;
@@ -352,17 +372,7 @@ async fn probe_tools(
     asked.ok()?.ok()?;
     let reply = said.lock().unwrap().clone();
     let transport = transport.lock().unwrap().clone();
-    let tools = mcp::tools_reached(&reply, called.load(Ordering::Relaxed));
-    eprintln!(
-        "[probe] {} over {transport}: tools={tools} called={} reply={reply:?}",
-        kind.id(),
-        called.load(Ordering::Relaxed)
-    );
-    Some(mcp::Verdict {
-        tools,
-        transport,
-        checked_at: mcp::now(),
-    })
+    Some((reply, transport, called.load(Ordering::Relaxed)))
 }
 
 type Pending = Arc<Mutex<HashMap<u32, oneshot::Sender<RequestPermissionOutcome>>>>;

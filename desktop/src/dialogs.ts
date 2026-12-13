@@ -18,6 +18,7 @@ export function openFileDialog(
       extensions,
       multiple: Boolean(options.multiple),
       directory: Boolean(options.directory),
+      recursive: Boolean(options.recursive),
       defaultPath: options.defaultPath,
     },
   });

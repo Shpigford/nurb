@@ -1,6 +1,7 @@
 import { useState } from "react"
 import clsx from "clsx"
 import { Button, HardwareList, Icon, Menu, PartCard, SegmentedControl, totalHardware, type HardwareItem } from "@nurb/ui"
+import ProjectExport, { type ExportActions } from "./ProjectExport"
 import ApproveBuild from "./ApproveBuild"
 import AssembleHint from "./AssembleHint"
 import DeletePartDialog from "./DeletePartDialog"
@@ -41,6 +42,7 @@ function sortParts(parts: Part[], sort: Sort): Part[] {
 // yet is counted as such, never guessed at.
 export default function FolderOverview({
   folder,
+  exportProps,
   projectId,
   needsApproval,
   parts,
@@ -53,6 +55,7 @@ export default function FolderOverview({
   onManageHardware,
 }: {
   folder: string
+  exportProps?: ExportActions
   projectId?: string
   /** Someone else's code waiting for a yes before anything builds. */
   needsApproval?: boolean
@@ -67,6 +70,7 @@ export default function FolderOverview({
   saved?: HardwareItem[] | null
   onManageHardware?: () => void
 }) {
+  const [exporting, setExporting] = useState(false)
   const active = parts.filter((p) => !p.archived)
   const archived = parts.filter((p) => p.archived)
   // The top level is what gets made: an assembly prints as its parts, so the totals
@@ -168,6 +172,13 @@ export default function FolderOverview({
                 onSelect: () => chooseSort(key),
               }))}
             />
+          ) : null}
+          {exportProps && projectId && !needsApproval && active.some(p => p.revision_id) ? (
+            <>
+              <Button size="md" icon="download" onClick={() => setExporting(true)}>Export</Button>
+              {exporting && <ProjectExport {...exportProps} id={projectId} folder={folder} parts={active}
+                includePieces={all} close={() => setExporting(false)} />}
+            </>
           ) : null}
           {onNewPart ? (
             <Button variant="accent" size="md" icon="plus" onClick={onNewPart}>

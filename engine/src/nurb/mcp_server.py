@@ -979,6 +979,20 @@ def export_part(conn, args, base_url, lent):
     return Later(work)
 
 
+def propose_export(conn, args, base_url):
+    from . import project_export
+
+    project = _project(conn, args["project_id"])
+    if "settings" not in args:
+        return _ok(project_export.planning_context(conn, project))
+    try:
+        proposal = project_export.propose(conn, project, args)
+    except ValueError as exc:
+        raise Refused(str(exc)) from None
+    _record(conn, project["id"], "propose_export", None, proposal["summary"], {"proposal": proposal})
+    return _ok({"review": "Open Export in the project overview and review the suggestion. No files written."})
+
+
 def export_plate(conn, args, base_url, lent):
     project = _project(conn, args["project_id"])
     folder = _export_folder(args.get("folder"))
@@ -2392,6 +2406,7 @@ HANDLERS = {
     "delete_label": delete_label,
     "slice_part": slice_part,
     "export_part": export_part,
+    "propose_export": propose_export,
     "export_plate": export_plate,
     "export_document": export_document,
     "list_variants": list_variants,

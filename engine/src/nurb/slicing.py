@@ -1129,7 +1129,7 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
                 # The pause file names one plate. Never lose a pause to the slicer's arrangement.
                 if archive.read("Metadata/model_settings.config").count(b"<plate>") > 1:
                     raise ValueError("Hardware pauses need a single plate. Export one plate at a time to keep the pauses.")
-                archive.writestr(BAMBU_PAUSES, bambu_pauses(pauses, _flatten(process)))
+                archive.writestr(BAMBU_PAUSES, bambu_pauses(pauses, {**_flatten(process), **(settings or {})}))
                 for name, content in prusa_pause_files(pauses):
                     archive.writestr(name, content)
         os.replace(written, target)

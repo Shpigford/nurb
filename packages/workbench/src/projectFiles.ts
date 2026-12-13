@@ -1,0 +1,104 @@
+import { exportProjectFile, type ExportSettings, type Part, type ProjectFile } from "./api"
+import { spokenName } from "./cards"
+
+export type Destination = {
+  write: (filename: string, data: Blob, printer?: string) => Promise<void>
+  finish: () => Promise<string>
+}
+
+export type ChooseDestination = (project: string) => Promise<Destination | null>
+export type Job = { name: string; printer?: string; file: ProjectFile; history: Record<string, string> }
+
+export function fileStem(name: string) {
+  const clean = Array.from(name.normalize("NFC").replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " "))
+  // Keep a part plus a variant and any duplicate suffix under a 255-byte component.
+  const encoder = new TextEncoder()
+  let prefix = ""
+  for (const char of clean) {
+    if (encoder.encode(prefix + char).length > 115) break
+    prefix += char
+  }
+  const stem = prefix.trim().replace(/^[. ]+|[. ]+$/g, "") || "Part"
+  return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(stem) ? "_" + stem : stem
+}
+
+export function signature(part: Part, parts: Part[], settings?: ExportSettings) {
+  const seen = new Set<Part>()
+  function add(item: Part) {
+    if (seen.has(item)) return
+    seen.add(item)
+    for (const name of item.uses ?? []) {
+      const child = parts.find(p => p.name === name)
+      if (child) add(child)
+    }
+  }
+  add(part)
+  return JSON.stringify([Array.from(seen, p => [p.revision_id, p.title, p.build?.stats.glb_hash]), settings])
+}
+
+export function filesFor(
+  rows: { part: Part; variant?: string; settings?: ExportSettings; stamp: string }[],
+  format: ProjectFile["format"], combined: boolean, folder: string, printers: Record<string, { name: string }>
+): Job[] {
+  const picks = rows.map(({ part, variant }) => ({ id: part.id, revision: part.revision_id, variant }))
+  if (combined && rows.length) return [{
+    name: fileStem(folder) + ".3mf", file: { format: "3mf", settings: rows[0].settings, parts: picks }, history: {},
+  }]
+  const used = new Set<string>()
+  const multi = new Set(rows.map(row => row.settings?.printer)).size > 1
+  return rows.map(({ part, settings, variant, stamp }, i) => {
+    const stem = fileStem(spokenName(part)) + (variant ? " - " + fileStem(variant) : "")
+    let name = stem + "." + format
+    for (let n = 2; used.has(name.toLowerCase()); n++) name = stem + " " + n + "." + format
+    used.add(name.toLowerCase())
+    return {
+      name, printer: multi && settings ? fileStem(printers[settings.printer]?.name ?? settings.printer) : undefined,
+      file: { format, settings, parts: [picks[i]] },
+      history: { [JSON.stringify([part.id, variant, format])]: stamp },
+    }
+  })
+}
+
+export function browserDestination(folder: string, save: (filename: string, blob: Blob) => Promise<unknown>): Destination {
+  const files: Record<string, Uint8Array> = {}
+  return {
+    async write(name, blob, printer) {
+      files[printer ? printer + "/" + name : name] = new Uint8Array(await blob.arrayBuffer())
+    },
+    async finish() {
+      const names = Object.keys(files)
+      if (names.length === 1) await save(names[0], new Blob([new Uint8Array(files[names[0]])]))
+      else {
+        const { zipSync } = await import("three/addons/libs/fflate.module.js")
+        await save(fileStem(folder) + ".zip", new Blob([new Uint8Array(zipSync(files, { level: 0 }))], { type: "application/zip" }))
+      }
+      return "Download started"
+    },
+  }
+}
+
+export async function runExport(id: string, jobs: Job[], destination: Destination, signal: AbortSignal,
+  progress: (text: string) => void, remember: (history: Record<string, string>) => void, desktop: boolean) {
+  const history = {}
+  const errors: string[] = []
+  for (const [i, job] of jobs.entries()) {
+    if (signal.aborted) break
+    progress(`${i + 1} / ${jobs.length} · ${job.name}`)
+    try {
+      const blob = await exportProjectFile(id, job.file, signal)
+      if (signal.aborted) break
+      await destination.write(job.name, blob, job.printer)
+      if (desktop) remember(job.history)
+      else Object.assign(history, job.history)
+    } catch (error) {
+      if (!signal.aborted) errors.push(job.name + " · " + String(error instanceof Error ? error.message : error))
+    }
+  }
+  if (signal.aborted) return desktop ? "Stopped. Files already saved are in your folder." : "Stopped before download."
+  let result = ""
+  if (errors.length < jobs.length) {
+    result = await destination.finish()
+    if (!desktop) remember(history)
+  }
+  return [result, ...errors].filter(Boolean).join("\n")
+}
