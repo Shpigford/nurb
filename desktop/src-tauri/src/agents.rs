@@ -1464,7 +1464,12 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(dir).unwrap();
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        // A `cp` child writes the executable, never this process: another test
+        // thread forking while we hold a write handle would pass it to its child,
+        // and on Linux exec then fails with "Text file busy".
+        let source = dir.join(format!("{name}.src"));
+        std::fs::write(&source, format!("#!/bin/sh\n{body}\n")).unwrap();
+        assert!(std::process::Command::new("cp").arg(&source).arg(&path).status().unwrap().success());
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         path
     }
