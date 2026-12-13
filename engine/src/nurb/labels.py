@@ -29,7 +29,17 @@ def _triangles(run):
         scene = trimesh.load(io.BytesIO(run["glb"]), file_type="glb", force="scene")
         # A name belongs on the printed part, never on a screw head the viewer draws.
         scene.delete_geometry([name for name in scene.geometry if name.startswith("hardware-")])
-        found = _LOADED[run["id"]] = np.asarray(scene.to_mesh().triangles)
+        triangles = np.asarray(scene.to_mesh().triangles, dtype=float)
+        if len(triangles):
+            # A zero-area triangle (e.g. two corners that collapsed to one float32 vertex in
+            # the GLB) has no surface or normal, and makes trimesh.triangles.closest_point
+            # divide 0/0 to NaN — which numpy's argmin then picks over every real triangle.
+            area2 = np.linalg.norm(
+                np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0]),
+                axis=1,
+            )
+            triangles = triangles[np.isfinite(area2) & (area2 > 0)]
+        found = _LOADED[run["id"]] = triangles
         while len(_LOADED) > 32:
             _LOADED.popitem(last=False)
     return found
@@ -40,13 +50,19 @@ def _nearest(triangles, point):
     import trimesh
 
     point = np.asarray(point, dtype=float)
-    closest = trimesh.triangles.closest_point(triangles, np.broadcast_to(point, (len(triangles), 3)))
+    if point.shape != (3,) or not np.all(np.isfinite(point)):
+        raise ValueError("point must be three numbers in mm")
+    with np.errstate(divide="ignore", invalid="ignore"):
+        closest = trimesh.triangles.closest_point(triangles, np.broadcast_to(point, (len(triangles), 3)))
     distance = np.linalg.norm(closest - point, axis=1)
-    i = int(distance.argmin())
+    valid = np.isfinite(distance) & np.all(np.isfinite(closest), axis=1)
+    if not valid.any():
+        raise ValueError("the part has no surface to label")
+    i = int(np.where(valid, distance, np.inf).argmin())
     a, b, c = triangles[i]
     normal = np.cross(b - a, c - a)
     length = np.linalg.norm(normal)
-    return closest[i], normal / length if length else np.array([0.0, 0.0, 1.0]), float(distance[i])
+    return closest[i], normal / length if length and np.isfinite(length) else np.array([0.0, 0.0, 1.0]), float(distance[i])
 
 
 def snap(run, point):
@@ -86,8 +102,12 @@ def placed(rows, run):
         normal = [row["nx"], row["ny"], row["nz"]]
         entry = {"name": row["name"], "point": point, "normal": normal, "facing": facing(normal)}
         if triangles is not None and len(triangles):
-            off = _nearest(triangles, point)[2]
-            entry["off_mm"] = round(off, 2)
-            entry["on_part"] = off <= OFF_MM
+            try:
+                off = _nearest(triangles, point)[2]
+            except ValueError:
+                pass
+            else:
+                entry["off_mm"] = round(off, 2)
+                entry["on_part"] = off <= OFF_MM
         out.append(entry)
     return out

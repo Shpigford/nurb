@@ -10,6 +10,7 @@ import contextlib
 import datetime
 import functools
 import json
+import math
 import os
 import pathlib
 import random
@@ -1233,6 +1234,10 @@ def set_label(conn, part_id, name, point, normal):
         raise ValueError("a label needs a name")
     if len(name) > NAME_LIMIT:
         raise ValueError(f"a label's name is at most {NAME_LIMIT} characters")
+    point = [float(v) for v in point]
+    normal = [float(v) for v in normal]
+    if len(point) != 3 or len(normal) != 3 or not all(math.isfinite(v) for v in (*point, *normal)):
+        raise ValueError("a label needs a finite point and normal")
     with transaction(conn):
         part = conn.execute("SELECT project_id FROM parts WHERE id = ?", (part_id,)).fetchone()
         if part is None:
@@ -1243,7 +1248,7 @@ def set_label(conn, part_id, name, point, normal):
             " ON CONFLICT (part_id, name) DO UPDATE SET"
             " x = excluded.x, y = excluded.y, z = excluded.z,"
             " nx = excluded.nx, ny = excluded.ny, nz = excluded.nz",
-            (new_id(), part_id, name, *map(float, point), *map(float, normal), now()),
+            (new_id(), part_id, name, *point, *normal, now()),
         )
     changed("part", part_id, part["project_id"])
     return name

@@ -232,6 +232,22 @@ def test_the_print_warning_reaches_a_mesh_part(recorded):
     assert "skadis_print" in [f.rule for f in checks.run(part, checks.Context())]
 
 
+def test_pegs_on_a_mesh_ignore_degenerate_triangles():
+    import numpy as np
+    import trimesh
+
+    from nurb.pegboards import _flat_face
+
+    raw = Mesh(back()).trimesh
+    n = len(raw.vertices)
+    verts = np.vstack([raw.vertices, [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 120.0]]])
+    faces = np.vstack([raw.faces, [[n, n + 1, n + 2]]])
+    dirty = Mesh(trimesh.Trimesh(vertices=verts, faces=faces, process=False))
+    triangles, normal = _flat_face(dirty, np.array([0.0, 0.0, 60.0]))
+    assert len(triangles) > 0
+    assert normal == pytest.approx([0.0, -1.0, 0.0], abs=1e-6)
+
+
 @pytest.mark.parametrize("name", ["skadis_rack", "skadis_rack_fit_test", "multiconnect_shelf"])
 def test_the_examples_build_as_one_piece_with_their_connectors(name):
     shape, _, _ = builder.build(PARTS / f"{name}.py")
