@@ -232,7 +232,6 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
         val known = rows.map { it.optString("id") }.toSet()
         now?.optJSONArray("said")?.objects()?.filter { it.optString("id") !in known }?.forEach { block -> add("said" + block.optString("id") to { Message(speaker, block.optString("text")) }) }
         now?.stringOrNull("text")?.let { add("now" to { Message(speaker, it) }) }
-        pending.forEach { item -> add("out" + item.id to { Waiting(model, item) }) }
         now?.stringOrNull("trouble")?.let { trouble -> add("trouble" to {
             observe()
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -243,6 +242,8 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
         if (model.busy) add("busy" to { Working(speaker, now?.stringOrNull("doing")) })
         now?.optJSONArray("questions")?.objects()?.forEach { question -> add("q" + question.optInt("id") to { Question(model, id, question) }) }
         model.history.optJSONArray("asks")?.objects()?.filter { it.optBoolean("open") }?.forEach { ask -> add("ask" + ask.optString("id") to { SizeCard(model, ask) }) }
+        // Keep delivery status next to the composer even when questions fill the sheet.
+        pending.forEach { item -> add("out" + item.id to { Waiting(model, item) }) }
         if (rows.isEmpty() && pending.isEmpty() && now?.stringOrNull("text") == null) add("empty" to {
             Column(Modifier.padding(top = 8.dp)) {
                 Text(if (model.demo) "No conversation for this part." else "What should it be?", style = MaterialTheme.typography.titleLarge)
@@ -251,9 +252,14 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
         })
     }
     val list = rememberLazyListState()
-    val outgoing = pending.lastOrNull()?.id
-    LaunchedEffect(outgoing) {
-        if (outgoing != null) list.scrollToItem(0)
+    val pendingIds = pending.map { it.id }
+    var previousIds by remember { mutableStateOf(pendingIds) }
+    LaunchedEffect(pendingIds) {
+        // Reconciliation can expose an older message at the end of the outbox.
+        val newest = pendingIds.lastOrNull()
+        val sent = newest != null && newest !in previousIds
+        previousIds = pendingIds
+        if (sent) list.scrollToItem(0)
     }
     LazyColumn(modifier.fillMaxWidth(), state = list, reverseLayout = true, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom)) {
         // Anchor the bottom to a permanent item. Otherwise Compose keeps the previous last message in place as replies arrive.
