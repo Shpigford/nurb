@@ -495,7 +495,7 @@ def _print_finish(root, plate, machine, colors, materials=None, pauses=()):
     if "printer.toml" in why:
         # The CLI's reason names a file; here the picker is on the page.
         why = "choose a printer to embed tuned settings"
-    note = _fallback_note(why, colors)
+    note = _fallback_note(why, colors, pauses)
     if materials:
         note += f", {' and '.join(m.upper() for m in dict.fromkeys(materials))} on their own filaments"
     vases = [getattr(carried(s), "vase", False) for s in plate]
@@ -505,8 +505,6 @@ def _print_finish(root, plate, machine, colors, materials=None, pauses=()):
         note += ", vase mode off, since not every part on the plate asked for it"
     if not all(vases) and any(getattr(carried(s), "supports", False) for s in plate):
         note += TREE_SUPPORT_NOTE
-    if pauses:
-        note += f", {_paused(pauses)}, which only PrusaSlicer reads from this file"
     return None, note
 
 
@@ -674,8 +672,7 @@ def _plate_in_process(
     plate_machine = replace(machine, material=max(kinds, key=lambda m: checks.SHRINK[m]))
     from .magnets import pauses
 
-    # A pause is written for the first plate, so a set the slicer spreads over several gets none.
-    heights = [] if plate == "all" else pauses(chosen)
+    heights = pauses(chosen)
     with tempfile.TemporaryDirectory() as scratch:
         target = pathlib.Path(scratch) / f"{name}.3mf"
         builder.write_3mf(by_filament, target, colors, heights)
@@ -1107,8 +1104,10 @@ def _geometry_result(
     return result
 
 
-def _fallback_note(reason, colors):
+def _fallback_note(reason, colors, pauses):
     note = f"geometry only: {reason}"
+    if pauses:
+        note = f"geometry with {_paused(pauses)} (PrusaSlicer only): {reason}"
     if colors:
         note += ", set the filament colors in your slicer"
     return note
@@ -1133,7 +1132,7 @@ def _with_settings(data, filename, finish, timeout):
                 pauses=finish.get("pauses"),
             )
         except slicing.Unavailable as exc:
-            note = _fallback_note(exc, finish["colors"])
+            note = _fallback_note(exc, finish["colors"], finish.get("pauses"))
             if finish["settings"].get("enable_support") == "1":
                 note += TREE_SUPPORT_NOTE
             return data, note

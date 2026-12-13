@@ -102,15 +102,23 @@ def apply(shape, bed):
                 piece._nurb_hardware = Hardware(held)
     printing = getattr(shape, "_nurb_print", None)
     if printing is not None:
-        from .printsettings import Print
+        from dataclasses import replace
 
         # Each piece prints on its own, so it carries the vase mode, the supports and the regions, which
         # stand where the part does now and get clipped to each piece in turn.
         moved = shape.location if printing.frame is None else shape.location * printing.frame.inverse()
         regions = [(settings, None if region is None else moved * region) for settings, region in printing.regions]
-        out._nurb_print = printing
+        out._nurb_print = replace(printing, pauses=set())
+        bottom = shape.bounding_box().min.Z if printing.pauses else None
         for piece in pieces:
-            piece._nurb_print = Print(vase=printing.vase, supports=printing.supports, regions=regions, frame=piece.location)
+            # A cut can leave a piece with a different bottom. Keep the same model plane.
+            heights = set()
+            if bottom is not None:
+                box = piece.bounding_box()
+                offset = box.min.Z - bottom
+                heights = {round(h - offset, 2) for h in printing.pauses if 0 < h - offset < box.size.Z}
+                out._nurb_print.pauses.update(heights)
+            piece._nurb_print = replace(printing, regions=regions, frame=piece.location, pauses=heights)
     return out
 
 

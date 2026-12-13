@@ -147,6 +147,7 @@ def test_a_split_part_carries_its_settings_and_pauses_onto_the_plate(tmp_path):
         "    body -= magnet(Pos(150, 0, 0), \"6x3\", method=\"embed\")\n"
         "    print_settings(Pos(-150, 0, 5) * Box(20, 20, 10), walls=6)\n"
         "    print_settings(walls=4)\n"
+        "    pause_at(7.45)\n"
         "    return split_for_bed(body, pins=False)\n"
     )
     from nurb import pieces
@@ -158,7 +159,7 @@ def test_a_split_part_carries_its_settings_and_pauses_onto_the_plate(tmp_path):
     found = sorted(len(regions(p)) for p in laid)
     assert found == [1, 2]
     # Laid out apart, the piece holding the magnet still pauses for it.
-    assert pauses(laid) == [3.8]
+    assert pauses(laid) == [3.8, 7.45]
 
 
 def test_a_plate_with_one_vase_part_says_vase_mode_is_off():
@@ -243,3 +244,99 @@ def test_plate_layout_and_failed_project_write_preserve_support_instructions(mon
     finish, _ = engine_run._print_finish(tmp_path, [placed], machine, None)
     data, note = engine_run._with_settings(b"bare", "cap.3mf", finish, 1)
     assert data == b"bare" and "turn on tree supports" in note
+
+
+def test_sealed_cavity_needs_a_pause_at_its_roof():
+    body = Box(40, 40, 10)
+    slot = Pos(0, 0, 3.4) * Box(25.6, 6.6, 1.2)
+    shape = body - slot
+    shape._nurb_print = Print()
+    found = checks.run(shape, only=["sealed_cavity"])
+    assert len(found) == 1 and found[0].severity == checks.WARN
+    assert "pause_at(9)" in found[0].message
+    assert not checks.run(body - Pos(0, 0, 1.2) * slot, only=["sealed_cavity"])
+    shape._nurb_print.pauses = {8.0}
+    assert checks.run(shape, only=["sealed_cavity"])
+    shape._nurb_print.pauses = {9.0}
+    assert not checks.run(shape, only=["sealed_cavity"])
+
+
+def test_hand_cut_pause_reaches_the_download_without_fake_hardware(tmp_path, monkeypatch):
+    from io import BytesIO
+
+    from nurb import engine_run
+
+    (tmp_path / "parts").mkdir()
+    path = tmp_path / "parts" / "tag.py"
+    path.write_text(
+        "from nurb import *\n@part\ndef tag():\n"
+        "    pause_at(9)\n"
+        "    return Box(40, 40, 10) - Pos(0, 0, 3.4) * Box(25.6, 6.6, 1.2)\n"
+    )
+    shape = builder.build(path)[0]
+    assert not builder.placed_hardware(shape)
+    assert pauses([shape, shape]) == [9.0]
+    assert "9 mm" in lines(shape)[0]
+    monkeypatch.setattr(slicing, "app", lambda: None)
+    result = engine_run._export_in_process(tmp_path, "tag", "3mf")
+    with zipfile.ZipFile(BytesIO(result["bytes"])) as archive:
+        assert archive.read(slicing.PRUSA_PAUSES).count(b'print_z="9.010"') == 1
+    assert "PrusaSlicer" in result["note"] and "9 mm" in result["note"]
+    assert "geometry only" not in result["note"]
+
+
+@pytest.mark.parametrize("height", ["0", "-2", "10", "float('nan')", "float('inf')"])
+def test_pause_must_be_inside_the_print(tmp_path, height):
+    path = tmp_path / "tag.py"
+    path.write_text(f"from nurb import *\n@part\ndef tag():\n    pause_at({height})\n    return Box(40, 40, 10)\n")
+    with pytest.raises(ValueError, match="pause_at"):
+        builder.build(path)
+
+
+def test_slicer_arrangement_cannot_silently_drop_pauses(tmp_path, monkeypatch):
+    import subprocess
+
+    from nurb import engine_run
+
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "ring.py").write_text(
+        "from nurb import *\n@part\ndef ring():\n"
+        "    pause_at(7.45)\n"
+        "    return Cylinder(20, 10) - Cylinder(14, 12)\n"
+    )
+    monkeypatch.setattr(slicing, "kit", lambda *a: (("machine", "process", "filament", "exe"), None))
+    result = engine_run._plate_in_process(tmp_path, [("ring", 2)], fmt="3mf", plate="all")
+    assert result["finish"]["pauses"] == [7.45]
+
+    def arrange(args, **kwargs):
+        out = pathlib.Path(args[args.index("--outputdir") + 1])
+        with zipfile.ZipFile(out / "project.3mf", "w") as archive:
+            archive.writestr("Metadata/model_settings.config", "<plate></plate>" * plates)
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(slicing, "_preset_args", lambda *args: [])
+    monkeypatch.setattr(slicing, "_flatten", lambda path: {})
+    monkeypatch.setattr(subprocess, "run", arrange)
+    target = tmp_path / "ring.3mf"
+    plates = 1
+    slicing.write_project(target, target, *result["finish"]["kit"], pauses=result["finish"]["pauses"])
+    with zipfile.ZipFile(target) as archive:
+        assert archive.read(slicing.BAMBU_PAUSES).count(b'top_z="7.6"') == 1
+        assert archive.read(slicing.PRUSA_PAUSES).count(b'print_z="7.460"') == 1
+    plates = 2
+    with pytest.raises(ValueError, match="one plate at a time"):
+        slicing.write_project(target, target, *result["finish"]["kit"], pauses=result["finish"]["pauses"])
+
+
+def test_one_pause_covers_the_whole_print_in_place(tmp_path):
+    path = tmp_path / "pair.py"
+    path.write_text(
+        "from nurb import *\n@part\ndef pair():\n"
+        "    pause_at(6)\n"
+        "    left = Box(10, 10, 10) - Box(5, 5, 2)\n"
+        "    right = Box(10, 10, 10) - Box(5, 5, 4)\n"
+        "    return print_in_place(left, Pos(20, 0, 0) * right)\n"
+    )
+    shape = builder.build(path)[0]
+    found = checks.run(shape, only=["sealed_cavity"])
+    assert len(found) == 1 and "pause_at(7)" in found[0].message

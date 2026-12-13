@@ -211,9 +211,13 @@ def build(path, overrides=None, draft=False):
         if BUILT.get() and shape is not None:
             shape._nurb_compartments = BUILT.get()
         held = PRINT.get()
-        if (held.vase or held.supports or held.regions) and shape is not None:
+        if (held.vase or held.supports or held.regions or held.pauses) and shape is not None:
             from .meshpart import Mesh
 
+            if held.pauses and (getattr(shape, "_nurb_scene", None) is not None or getattr(shape, "_nurb_pieces", None)):
+                raise ValueError("Call pause_at inside the individual part that holds the pocket")
+            if held.pauses and max(held.pauses) >= shape.bounding_box().size.Z:
+                raise ValueError("pause_at needs a height below the top of the print, measured from the bed")
             if held.regions and isinstance(shape, Mesh):
                 raise ValueError("print_settings regions need a solid part, and this one is a mesh: leave out the region settings, or model it as a solid")
             # Like the hardware, the regions are in the part's frame and follow its moves.

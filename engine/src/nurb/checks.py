@@ -14,7 +14,7 @@ from dataclasses import dataclass, field, replace
 from math import asin, atan2, cos, degrees, pi, sin, sqrt
 
 from build123d import TOLERANCE, Axis, CenterOf, Face, GeomType, Plane, Vector
-from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+from OCP.BRepClass3d import BRepClass3d, BRepClass3d_SolidClassifier
 from OCP.BRepIntCurveSurface import BRepIntCurveSurface_Inter
 from OCP.Geom import Geom_Line
 from OCP.GeomAdaptor import GeomAdaptor_Curve
@@ -74,6 +74,7 @@ LABELS = {
     "nfc_metal": "tag near metal",
     "bulb_clearance": "bulb too close",
     "vase": "vase outline",
+    "sealed_cavity": "sealed pocket",
 }
 
 
@@ -186,7 +187,7 @@ def rule(name):
 
 
 # The rules that read the part with its text on; every other rule reads `judged`.
-WHOLE = ("solids", "mesh", "text", "build_volume", "object")
+WHOLE = ("solids", "mesh", "text", "build_volume", "object", "sealed_cavity")
 
 
 def judged(shape, *, cosmetic=False):
@@ -244,11 +245,12 @@ def _run(shape, ctx=None, only=None, stop=None):
         from .inplace import findings as in_place
 
         found = in_place(shape, ctx) if not only or "in_place" in only else []
-        # The bed and what the part is made for are questions about the whole set.
-        for name in ("build_volume", "object"):
+        # All bodies share the bed and the same pause schedule.
+        whole = ("build_volume", "object", "sealed_cavity")
+        for name in whole:
             if not only or name in only:
                 found.extend(RULES[name](shape, ctx))
-        per_body = [r for r in (only or RULES) if r not in ("object", "in_place", "build_volume")]
+        per_body = [r for r in (only or RULES) if r not in whole and r != "in_place"]
         for i, body in enumerate(bodies(shape) if per_body else [], 1):
             for f in run(body, ctx, per_body, stop):
                 found.append(replace(f, message=f"body {i}: {f.message}", plain=f"piece {i}: {f.said}"))
@@ -485,6 +487,37 @@ def concave_edges(shape):
 
 
 # --- rules -------------------------------------------------------------------
+
+
+@rule("sealed_cavity")
+def sealed_cavity(shape, ctx):
+    """Each inner shell bounds a sealed void. Open pockets share the outside shell."""
+    from .magnets import pauses
+
+    pockets = []
+    for solid in shape.solids():
+        shells = solid.shells()
+        if len(shells) > 1:
+            outer = BRepClass3d.OuterShell_s(solid.wrapped)
+            pockets.extend(shell for shell in shells if not shell.wrapped.IsSame(outer))
+    if not pockets:
+        return []
+
+    scheduled = set(pauses([shape]))
+    bed = shape.bounding_box().min.Z
+    found = []
+    for shell in pockets:
+        box = shell.bounding_box()
+        height = round(box.max.Z - bed, 2)
+        if height in scheduled:
+            continue
+        found.append(Finding(
+            "sealed_cavity", WARN,
+            f"Enclosed cavity closes at {height:g} mm above the bed without a pause. For embedded hardware, call pause_at({height:g}) or add a pause in the slicer.",
+            where=tuple(box.center()),
+            plain=f"This pocket seals at {height:g} mm without a pause. To put something inside, add a pause in your slicer before it closes.",
+        ))
+    return found
 
 
 @rule("solids")
