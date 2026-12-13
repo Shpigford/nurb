@@ -116,7 +116,10 @@ it("keeps invalid and cancelled answers out of the export", async () => {
   let resolve!: (proposal: unknown) => void
   suggest.mockReturnValueOnce(new Promise(done => { resolve = done }))
   click("Apply")
-  expect(screen.getByText("Adjusting settings…")).toBeVisible()
+  const label = screen.getByText("Adjusting settings…")
+  expect(label).toBeVisible()
+  expect(label).toHaveClass("export-shimmer")
+  expect(label.closest('[role="status"]')?.querySelectorAll(".export-pixel")).toHaveLength(9)
   expect(screen.getByRole("button", { name: "Export 2 files" })).toBeDisabled()
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }))
   expect(screen.queryByText("Adjusting settings…")).toBeNull()

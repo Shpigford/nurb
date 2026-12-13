@@ -1,0 +1,24 @@
+@keyframes export-pixel {
+  0%, 62%, 100% { opacity: 0.15; }
+  18%, 42% { opacity: 1; }
+}
+
+@keyframes export-shimmer {
+  from { background-position: 150% center; }
+  to { background-position: -50% center; }
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .export-pixel {
+    animation: export-pixel 650ms ease-in-out infinite backwards;
+  }
+
+  .export-shimmer {
+    background-image: linear-gradient(90deg, var(--color-muted) 35%, var(--color-ink) 50%, var(--color-muted) 65%);
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: export-shimmer 1.8s linear infinite;
+  }
+}
