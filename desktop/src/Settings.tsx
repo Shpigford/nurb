@@ -109,6 +109,7 @@ type Props = {
   onSignIn: (id: string) => Promise<boolean>;
   onSignOut: (id: string) => Promise<void>;
   onMoreAgents: () => void;
+  onHome: () => void;
   onClose: () => void;
 };
 
@@ -136,6 +137,7 @@ export default function Settings({
   onSignIn,
   onSignOut,
   onMoreAgents,
+  onHome,
   onClose,
 }: Props) {
   const [section, setSection] = useState<SettingsSection>(initialSection);
@@ -317,7 +319,7 @@ export default function Settings({
               {isMac && <div className="h-full w-[92px] shrink-0" data-tauri-drag-region />}
               <HeaderDivider />
               <HeaderCell>
-                <Lockup />
+                <Lockup onNavigate={onHome} />
               </HeaderCell>
               <HeaderDivider />
               <button
