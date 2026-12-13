@@ -104,7 +104,7 @@ pub(crate) const PROJECT_CHAT: &str = "//project";
 pub(crate) const FIRST_WORD: &str = " When the part has no design yet, planning it takes minutes and the user sees nothing until you write, so before you plan, send one short sentence saying what you are about to make.";
 
 /// How every hosted agent is spawned for a session: the provisioned PATH,
-/// and your own model's isolated home and key.
+/// your own model's isolated home and key, and OpenCode's per-session tool policy.
 fn agent_config(launcher: &crate::env::Launcher, kind: AgentKind, program: String, args: Vec<String>) -> AcpAgentConfig {
     let mut config = AcpAgentConfig::new(program).args(args);
     if let Some(path) = launcher.adapter_path() {
@@ -112,6 +112,10 @@ fn agent_config(launcher: &crate::env::Launcher, kind: AgentKind, program: Strin
     }
     if kind == AgentKind::Own {
         for (name, value) in crate::own_model::env(launcher) {
+            config = config.env(name, value);
+        }
+    } else if kind == AgentKind::Opencode {
+        for (name, value) in crate::own_model::opencode_session_env() {
             config = config.env(name, value);
         }
     }

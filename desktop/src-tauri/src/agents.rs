@@ -4,10 +4,10 @@
 //!
 //! Codex runs through an npm adapter the app provisions, and that adapter
 //! bundles its agent's real CLI (codex-acp carries @openai/codex), so nothing
-//! has to be on the user's PATH except node/npx. Cursor, Grok and Antigravity ship CLIs that speak ACP natively, and Claude's CLI is driven directly in stream-json (see claude.rs), so the app never installs those four: it finds the binary the
+//! has to be on the user's PATH except node/npx. Cursor, Grok, Antigravity and OpenCode ship CLIs that speak ACP natively, and Claude's CLI is driven directly in stream-json (see claude.rs), so the app never installs those five: it finds the binary the
 //! vendor's own installer put on the machine. Signing in through the app
 //! shares credentials with any terminal install either way, because every
-//! agent reads its own store (~/.claude, ~/.codex, Cursor's, ~/.grok, and Antigravity's Keychain entry).
+//! agent reads its own store (~/.claude, ~/.codex, Cursor's, ~/.grok, Antigravity's Keychain entry, and OpenCode's XDG data store).
 
 #[cfg_attr(target_os = "linux", allow(unused_imports))]
 use std::io::Write;
@@ -26,18 +26,22 @@ pub enum AgentKind {
     Grok,
     /// Google's Antigravity CLI, `agy`, which signs in with a Google account.
     Antigravity,
+    /// The user's own OpenCode CLI, `opencode acp`, reusing their configured
+    /// providers and credentials.
+    Opencode,
     /// An open model the person picks (on this computer, through OpenRouter,
     /// or on their own server), run by opencode. Neither adapter-hosted nor
     /// found: the app downloads it on first setup (see own_model.rs).
     Own,
 }
 
-pub const ALL: [AgentKind; 6] = [
+pub const ALL: [AgentKind; 7] = [
     AgentKind::Claude,
     AgentKind::Codex,
     AgentKind::Antigravity,
     AgentKind::Cursor,
     AgentKind::Grok,
+    AgentKind::Opencode,
     AgentKind::Own,
 ];
 
@@ -49,6 +53,7 @@ impl AgentKind {
             "cursor" => Ok(Self::Cursor),
             "grok" => Ok(Self::Grok),
             "antigravity" => Ok(Self::Antigravity),
+            "opencode" => Ok(Self::Opencode),
             "own" => Ok(Self::Own),
             other => Err(format!("unknown agent: {other}")),
         }
@@ -61,6 +66,7 @@ impl AgentKind {
             Self::Cursor => "cursor",
             Self::Grok => "grok",
             Self::Antigravity => "antigravity",
+            Self::Opencode => "opencode",
             Self::Own => "own",
         }
     }
@@ -74,6 +80,7 @@ impl AgentKind {
             Self::Cursor => "Cursor",
             Self::Grok => "Grok",
             Self::Antigravity => "Antigravity",
+            Self::Opencode => "OpenCode",
             Self::Own => "Your own model",
         }
     }
@@ -86,6 +93,7 @@ impl AgentKind {
             Self::Cursor => "Cursor",
             Self::Grok => "xAI",
             Self::Antigravity => "Google",
+            Self::Opencode => "OpenCode",
             Self::Own => "the model you chose",
         }
     }
@@ -95,7 +103,7 @@ impl AgentKind {
     pub fn adapter(self) -> Option<&'static str> {
         match self {
             Self::Codex => Some("@agentclientprotocol/codex-acp@2.14.0"),
-            Self::Claude | Self::Cursor | Self::Grok | Self::Antigravity | Self::Own => None,
+            Self::Claude | Self::Cursor | Self::Grok | Self::Antigravity | Self::Opencode | Self::Own => None,
         }
     }
 
@@ -104,7 +112,7 @@ impl AgentKind {
     pub fn adapter_bin(self) -> Option<&'static str> {
         match self {
             Self::Codex => Some("codex-acp"),
-            Self::Claude | Self::Cursor | Self::Grok | Self::Antigravity | Self::Own => None,
+            Self::Claude | Self::Cursor | Self::Grok | Self::Antigravity | Self::Opencode | Self::Own => None,
         }
     }
 
@@ -121,6 +129,7 @@ impl AgentKind {
             Self::Cursor => Some(("cursor-agent", &["acp"])),
             Self::Grok => Some(("grok", &["agent", "stdio"])),
             Self::Antigravity => Some(("agy", &["acp"])),
+            Self::Opencode => Some(("opencode", &["acp"])),
             Self::Codex | Self::Own => None,
         }
     }
@@ -139,6 +148,7 @@ impl AgentKind {
             Self::Cursor => if cfg!(windows) { &["AppData/Local/cursor-agent"] } else { &[".local/bin"] },
             Self::Grok => &[".grok/bin"],
             Self::Antigravity => if cfg!(windows) { &["AppData/Local/agy/bin"] } else { &[".local/bin"] },
+            Self::Opencode => &[".opencode/bin", ".local/bin"],
             Self::Codex | Self::Own => return None,
         };
         let home = crate::env::home_dir()?;
@@ -153,6 +163,7 @@ impl AgentKind {
             Self::Cursor => "works with a Cursor subscription (Pro, from $20/month)",
             Self::Grok => "works with an xAI subscription (SuperGrok, from $30/month)",
             Self::Antigravity => "works with a Google account, free or with Google AI Pro for more use",
+            Self::Opencode => "uses your OpenCode providers and models",
             Self::Own => "works with an open model on this computer, through OpenRouter, or on your own server",
         }
     }
@@ -171,6 +182,7 @@ impl AgentKind {
                 Self::Cursor => Some("irm 'https://cursor.com/install?win32=true' | iex"),
                 Self::Grok => Some("irm https://x.ai/cli/install.ps1 | iex"),
                 Self::Antigravity => Some("irm https://antigravity.google/cli/install.ps1 | iex"),
+                Self::Opencode => Some("npm install -g @opencode/cli"),
                 Self::Codex | Self::Own => None,
             };
         }
@@ -179,6 +191,7 @@ impl AgentKind {
             Self::Cursor => Some("curl https://cursor.com/install -fsSL | bash"),
             Self::Grok => Some("curl -fsSL https://x.ai/cli/install.sh | bash"),
             Self::Antigravity => Some("curl -fsSL https://antigravity.google/cli/install.sh | bash"),
+            Self::Opencode => Some("curl -fsSL https://opencode.ai/v2/install | bash"),
             Self::Codex | Self::Own => None,
         }
     }
@@ -246,6 +259,7 @@ pub async fn agent_statuses(app: tauri::AppHandle) -> Vec<AgentStatus> {
                     AgentKind::Cursor => cursor_auth_status(agent),
                     AgentKind::Grok => grok_auth_status(),
                     AgentKind::Antigravity => antigravity_auth_status(),
+                    AgentKind::Opencode => opencode_auth_status(),
                     AgentKind::Own => own_model_auth_status(&launcher),
                 }
             } else {
@@ -736,6 +750,141 @@ fn antigravity_auth_status_with(bin: &std::path::Path) -> AuthCheck {
     parse_antigravity_models_status(&text, output.status.success())
 }
 
+fn summarize_providers(names: &[String]) -> Option<String> {
+    let mut unique: Vec<&str> = Vec::new();
+    for name in names {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() && !unique.contains(&trimmed) {
+            unique.push(trimmed);
+        }
+    }
+    match unique.len() {
+        0 => None,
+        1 => Some(unique[0].to_string()),
+        2 => Some(format!("{}, {}", unique[0], unique[1])),
+        n => Some(format!("{}, {} + {} more", unique[0], unique[1], n - 2)),
+    }
+}
+
+/// Parses `opencode auth list --format json --standalone`. Returns `None` when
+/// the output is not a JSON array (such as older v1 builds without `--format`).
+fn parse_opencode_auth_json(stdout: &[u8]) -> Option<AuthCheck> {
+    let list: Vec<serde_json::Value> = serde_json::from_slice(stdout).ok()?;
+    if list.is_empty() {
+        return Some(AuthCheck {
+            logged_in: Some(false),
+            ..Default::default()
+        });
+    }
+    let names: Vec<String> = list
+        .iter()
+        .filter_map(|item| {
+            non_empty_str(item.get("name")).or_else(|| non_empty_str(item.get("id")))
+        })
+        .collect();
+    Some(AuthCheck {
+        logged_in: Some(true),
+        account: summarize_providers(&names),
+        detail: None,
+    })
+}
+
+/// Parses plain-text `opencode auth list` output from both v2 (`Provider ...`)
+/// and v1 (`●  Provider oauth` / `0 credentials`).
+fn parse_opencode_auth_text(text: &str, success: bool) -> AuthCheck {
+    let cleaned = strip_ansi(text);
+    let lower = cleaned.to_ascii_lowercase();
+    if lower.contains("no authenticated integrations") || lower.contains("0 credentials") {
+        return AuthCheck {
+            logged_in: Some(false),
+            ..Default::default()
+        };
+    }
+    if !success {
+        return AuthCheck::default();
+    }
+    let mut providers = Vec::new();
+    for raw_line in cleaned.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        // v1 bullet lines: "●  Anthropic oauth" or "•  GitHub Copilot api"
+        if let Some(rest) = line.strip_prefix('●').or_else(|| line.strip_prefix('•')) {
+            let words: Vec<&str> = rest.split_whitespace().collect();
+            let provider = match words.as_slice() {
+                [head @ .., kind]
+                    if !head.is_empty() && matches!(kind.to_ascii_lowercase().as_str(), "oauth" | "api" | "wellknown" | "env") =>
+                {
+                    head.join(" ")
+                }
+                _ => words.join(" "),
+            };
+            if !provider.is_empty() {
+                providers.push(provider);
+            }
+            continue;
+        }
+        // Skip clack box-drawing / header / summary lines.
+        if line.starts_with(['┌', '│', '└', '◇', '■', '├', '─'])
+            || line.to_ascii_lowercase().starts_with("credentials")
+        {
+            continue;
+        }
+        // v2 table row: "OpenRouter  OPENROUTER_API_KEY          environment"
+        if let Some(first) = line.split("  ").next().map(str::trim).filter(|s| !s.is_empty()) {
+            providers.push(first.to_string());
+        }
+    }
+    if !providers.is_empty() || lower.contains("credential") {
+        AuthCheck {
+            logged_in: Some(true),
+            account: summarize_providers(&providers),
+            detail: None,
+        }
+    } else {
+        AuthCheck::default()
+    }
+}
+
+/// OpenCode v2 supports `opencode auth list --format json --standalone`, which
+/// reads the user's shared credential store without spawning a background
+/// daemon. Older installs fall back to plain `opencode auth list`.
+fn opencode_auth_status() -> AuthCheck {
+    let Some(bin) = AgentKind::Opencode.native_bin() else {
+        return AuthCheck::default();
+    };
+    opencode_auth_status_with(&bin)
+}
+
+fn opencode_auth_status_with(bin: &std::path::Path) -> AuthCheck {
+    if let Ok(output) = crate::process::command(bin)
+        .args(["auth", "list", "--format", "json", "--standalone"])
+        .env("PATH", crate::env::user_path())
+        .stdin(Stdio::null())
+        .output()
+    {
+        if output.status.success() {
+            if let Some(check) = parse_opencode_auth_json(&output.stdout) {
+                return check;
+            }
+        }
+    }
+    let Ok(output) = crate::process::command(bin)
+        .args(["auth", "list"])
+        .env("PATH", crate::env::user_path())
+        .stdin(Stdio::null())
+        .output() else {
+        return AuthCheck::default();
+    };
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    parse_opencode_auth_text(&text, output.status.success())
+}
+
 /// Login children still running at app exit, killed by process group like
 /// every other child the app spawns.
 pub struct Logins(Mutex<Vec<i32>>);
@@ -781,6 +930,9 @@ pub async fn agent_login(
     if kind == AgentKind::Own {
         return Err("Set up your model in Settings, under Agents.".into());
     }
+    if kind == AgentKind::Opencode {
+        return Err("Connect a provider in your terminal with `opencode auth login`, then return to nurb.".into());
+    }
     install_if_missing(kind).await?;
     // Antigravity's ACP `authenticate` works across all ACP-capable agy
     // versions, opening Google's sign-in in the browser and answering once it
@@ -809,7 +961,7 @@ pub async fn agent_login(
         // callback with no terminal attached.
         AgentKind::Claude => args = vec!["auth".into(), "login".into()],
         AgentKind::Cursor | AgentKind::Grok => args = vec!["login".into()],
-        AgentKind::Antigravity | AgentKind::Own => unreachable!(),
+        AgentKind::Antigravity | AgentKind::Opencode | AgentKind::Own => unreachable!(),
     }
     let (pgid_tx, pgid_rx) = std::sync::mpsc::channel::<i32>();
     let done = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
@@ -926,6 +1078,9 @@ fn logout(kind: AgentKind) -> Result<(), String> {
             _ => Ok(()),
         },
         AgentKind::Own => crate::own_model::remove(),
+        AgentKind::Opencode => Err(
+            "Sign out of OpenCode providers in your terminal with `opencode auth logout`.".into(),
+        ),
         AgentKind::Claude | AgentKind::Cursor | AgentKind::Grok => {
             let bin = kind.native_bin().ok_or_else(failed)?;
             let args: &[&str] = if kind == AgentKind::Claude { &["auth", "logout"] } else { &["logout"] };
@@ -1006,7 +1161,7 @@ mod tests {
             for windows in [false, true] {
                 let command = agent.install_command_for(windows);
                 assert!(command.is_some(), "{} has no installer (windows: {windows})", agent.id());
-                assert_eq!(command.unwrap().contains("| iex"), windows);
+                assert_eq!(command.unwrap().contains("| bash"), !windows);
             }
         }
     }
@@ -1452,6 +1607,194 @@ exit 1"#,
         assert_eq!(
             super::antigravity_logout_with(&fail_bin),
             Err("Could not sign out of Antigravity. Try again.".into())
+        );
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn opencode_is_found_in_opencode_bin_and_local_bin() {
+        let home = std::env::temp_dir().join(format!("nurb-opencode-bin-{}", std::process::id()));
+        let (name, args) = AgentKind::Opencode.native_command().unwrap();
+        assert_eq!(name, "opencode");
+        assert_eq!(args, &["acp"]);
+
+        let local_bin = home.join(".local/bin");
+        std::fs::create_dir_all(&local_bin).unwrap();
+        std::fs::write(local_bin.join("opencode"), b"").unwrap();
+        assert_eq!(
+            super::find_bin(name, &home, &[".opencode/bin", ".local/bin"], None),
+            Some(local_bin.join("opencode"))
+        );
+
+        let opencode_bin = home.join(".opencode/bin");
+        std::fs::create_dir_all(&opencode_bin).unwrap();
+        std::fs::write(opencode_bin.join("opencode"), b"").unwrap();
+        assert_eq!(
+            super::find_bin(name, &home, &[".opencode/bin", ".local/bin"], None),
+            Some(opencode_bin.join("opencode"))
+        );
+
+        std::fs::remove_dir_all(home).ok();
+    }
+
+    #[test]
+    fn opencode_auth_json_parses_empty_and_connected_providers() {
+        assert_eq!(
+            super::parse_opencode_auth_json(b"[]"),
+            Some(super::AuthCheck {
+                logged_in: Some(false),
+                account: None,
+                detail: None,
+            })
+        );
+        let one = br#"[{"id":"openrouter","name":"OpenRouter","connections":[{"type":"env"}]}]"#;
+        assert_eq!(
+            super::parse_opencode_auth_json(one),
+            Some(super::AuthCheck {
+                logged_in: Some(true),
+                account: Some("OpenRouter".into()),
+                detail: None,
+            })
+        );
+        let many = br#"[{"id":"anthropic","name":"Anthropic"},{"id":"openai","name":"OpenAI"},{"id":"openrouter","name":"OpenRouter"}]"#;
+        assert_eq!(
+            super::parse_opencode_auth_json(many),
+            Some(super::AuthCheck {
+                logged_in: Some(true),
+                account: Some("Anthropic, OpenAI + 1 more".into()),
+                detail: None,
+            })
+        );
+        assert_eq!(super::parse_opencode_auth_json(b"not json"), None);
+    }
+
+    #[test]
+    fn opencode_auth_text_parses_v1_and_v2_output() {
+        assert_eq!(
+            super::parse_opencode_auth_text("No authenticated integrations\n", true),
+            super::AuthCheck {
+                logged_in: Some(false),
+                account: None,
+                detail: None,
+            }
+        );
+        assert_eq!(
+            super::parse_opencode_auth_text(
+                "┌  Credentials ~/.local/share/opencode/auth.json\n│\n└  0 credentials\n",
+                true,
+            ),
+            super::AuthCheck {
+                logged_in: Some(false),
+                account: None,
+                detail: None,
+            }
+        );
+        assert_eq!(
+            super::parse_opencode_auth_text(
+                "\x1b[32m●\x1b[0m  GitHub Copilot oauth\n●  OpenAI api\n└  2 credentials\n",
+                true,
+            ),
+            super::AuthCheck {
+                logged_in: Some(true),
+                account: Some("GitHub Copilot, OpenAI".into()),
+                detail: None,
+            }
+        );
+        assert_eq!(
+            super::parse_opencode_auth_text("OpenRouter  OPENROUTER_API_KEY          environment\n", true),
+            super::AuthCheck {
+                logged_in: Some(true),
+                account: Some("OpenRouter".into()),
+                detail: None,
+            }
+        );
+        assert_eq!(
+            super::parse_opencode_auth_text("Error: database locked\n", false),
+            super::AuthCheck::default()
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn opencode_auth_status_prefers_json_standalone_and_falls_back_to_plain_list() {
+        let dir = std::env::temp_dir().join(format!("nurb-opencode-status-{}", std::process::id()));
+        let call_log = dir.join("calls.log");
+
+        // Modern v2 opencode: `auth list --format json --standalone` answers directly.
+        let v2_in = write_fake_agy(
+            &dir,
+            "opencode-v2-in",
+            &format!(
+                r#"echo "$*" >> '{log}'
+if [ "$1" = "auth" ] && [ "$2" = "list" ] && [ "$3" = "--format" ]; then
+  echo '[{{"id":"anthropic","name":"Anthropic"}}]'
+  exit 0
+fi
+exit 99"#,
+                log = call_log.display()
+            ),
+        );
+        assert_eq!(
+            super::opencode_auth_status_with(&v2_in),
+            super::AuthCheck {
+                logged_in: Some(true),
+                account: Some("Anthropic".into()),
+                detail: None,
+            }
+        );
+        assert_eq!(
+            std::fs::read_to_string(&call_log).unwrap().trim(),
+            "auth list --format json --standalone"
+        );
+
+        let v2_out = write_fake_agy(
+            &dir,
+            "opencode-v2-out",
+            r#"if [ "$1" = "auth" ] && [ "$2" = "list" ] && [ "$3" = "--format" ]; then
+  echo '[]'
+  exit 0
+fi
+exit 99"#,
+        );
+        assert_eq!(
+            super::opencode_auth_status_with(&v2_out),
+            super::AuthCheck {
+                logged_in: Some(false),
+                account: None,
+                detail: None,
+            }
+        );
+
+        // Older v1 opencode: rejects --format/--standalone and falls back to plain `auth list`.
+        let v1_log = dir.join("v1.log");
+        let v1_in = write_fake_agy(
+            &dir,
+            "opencode-v1-in",
+            &format!(
+                r#"echo "$*" >> '{log}'
+if [ "$3" = "--format" ]; then
+  echo "Unknown flag: --format" >&2
+  exit 1
+fi
+echo "┌  Credentials ~/.local/share/opencode/auth.json"
+echo "●  Anthropic oauth"
+echo "└  1 credential"
+exit 0"#,
+                log = v1_log.display()
+            ),
+        );
+        assert_eq!(
+            super::opencode_auth_status_with(&v1_in),
+            super::AuthCheck {
+                logged_in: Some(true),
+                account: Some("Anthropic".into()),
+                detail: None,
+            }
+        );
+        assert_eq!(
+            std::fs::read_to_string(&v1_log).unwrap().lines().collect::<Vec<_>>(),
+            vec!["auth list --format json --standalone", "auth list"]
         );
 
         std::fs::remove_dir_all(&dir).ok();

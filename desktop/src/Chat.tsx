@@ -84,6 +84,7 @@ export const AGENT_LABEL: Record<string, string> = {
   antigravity: "Antigravity",
   cursor: "Cursor",
   grok: "Grok",
+  opencode: "OpenCode",
   own: "Your own model",
 };
 
@@ -110,7 +111,12 @@ function summarize(config: ConfigRow[]): string {
   const fast = config.some((row) => row.category === "fast" && row.value === "on");
   const rest = config
     .filter((row) => row.category !== "fast")
-    .map((row) => row.options.find((o) => o.value === row.value)?.name ?? row.value);
+    .map((row) => {
+      const name = row.options.find((o) => o.value === row.value)?.name ?? row.value;
+      // OpenCode prefixes every model with "Provider / Vendor / Model"; the compact
+      // pill only has room for the model name itself.
+      return row.category === "model" && name.includes(" / ") ? name.split(" / ").at(-1) ?? name : name;
+    });
   return (fast ? ["Fast", ...rest] : rest).join(" · ");
 }
 
@@ -443,6 +449,8 @@ function Chat({
   const signedOut = agentStatus ? agentStatus.loggedIn === false : agents.length > 0 && agent !== "own";
   const isClaude = agent === "claude";
   const isOwn = agent === "own";
+  const isOpencode = agent === "opencode";
+  const [copiedLogin, setCopiedLogin] = useState(false);
   // Something went wrong in this window rather than in the turn: a photo that would
   // not save, a sign-in that failed. The next send clears it.
   const [note, setNote] = useState<string | null>(null);
@@ -976,6 +984,11 @@ function Chat({
     },
     [focus, pick],
   );
+  // When an agent exposes a long model catalog (such as OpenCode with many
+  // providers), keep Thinking above Models so it isn't buried at the bottom.
+  const orderedRows = shownRows.some((row) => row.category === "model" && row.options.length > 12)
+    ? [...shownRows.filter((row) => row.category !== "model"), ...shownRows.filter((row) => row.category === "model")]
+    : shownRows;
   const pickerItems: MenuItem[] = [
     // Starting over belongs beside the agent, because switching agents starts a
     // fresh conversation too.
@@ -1010,27 +1023,39 @@ function Chat({
           onSelect: () => setFocus(option.id === agent ? null : option.id),
         }))
       : []),
-    ...shownRows.flatMap((row) => [
+    ...orderedRows.flatMap((row) => {
       // Your own model lists every model its runner knows; the setup dialog is where it changes.
-      ...(looking === "own" && row.category === "model" ? row.options.filter((option) => option.value === row.value) : row.options).map((option) => {
-        // A word fits beside the name; Codex's sentences go on hover.
-        const short = option.description && option.description.length <= 16;
-        return {
-          section: SECTION_LABEL[row.category] ?? row.name,
-          label: option.name,
-          checked: option.value === row.value,
-          keepOpen: true,
-          trailing: short ? (
-            <span className="mono-caption text-faint">{option.description}</span>
-          ) : undefined,
-          title: short ? undefined : option.description,
-          onSelect: () => pickFor(row.category, option.value),
-        };
-      }),
-      ...(looking === "own" && row.category === "model"
-        ? [{ section: SECTION_LABEL.model, label: "Change model…", onSelect: () => void onSignIn("own").catch(() => {}) }]
-        : []),
-    ]),
+      // For a long model catalog, float the active model to the top so it is visible immediately.
+      const options =
+        looking === "own" && row.category === "model"
+          ? row.options.filter((option) => option.value === row.value)
+          : row.category === "model" && row.options.length > 12
+            ? [
+                ...row.options.filter((option) => option.value === row.value),
+                ...row.options.filter((option) => option.value !== row.value),
+              ]
+            : row.options;
+      return [
+        ...options.map((option) => {
+          // A word fits beside the name; Codex's sentences go on hover.
+          const short = option.description && option.description.length <= 16;
+          return {
+            section: SECTION_LABEL[row.category] ?? row.name,
+            label: option.name,
+            checked: option.value === row.value,
+            keepOpen: true,
+            trailing: short ? (
+              <span className="mono-caption text-faint">{option.description}</span>
+            ) : undefined,
+            title: short ? undefined : option.description,
+            onSelect: () => pickFor(row.category, option.value),
+          };
+        }),
+        ...(looking === "own" && row.category === "model"
+          ? [{ section: SECTION_LABEL.model, label: "Change model…", onSelect: () => void onSignIn("own").catch(() => {}) }]
+          : []),
+      ];
+    }),
     ...(focus && focusState === "loading"
       ? [
           {
@@ -1067,7 +1092,7 @@ function Chat({
       ? said
         ? `${lookingLabel} starts a fresh conversation`
         : `Switches to ${lookingLabel} when this closes`
-      : shownRows.length > 0 && looking !== "own"
+      : shownRows.length > 0 && looking !== "own" && looking !== "opencode"
         ? "Bigger models use up your plan"
         : undefined;
 
@@ -1256,7 +1281,12 @@ function Chat({
               <Icon name="chevron-down" className="shrink-0 text-muted" />
             </>
           )}
-          menuClassName="w-[240px] normal-case"
+          filter={pickerItems.length > 14 ? "Find a model" : undefined}
+          menuClassName={
+            pickerItems.length > 14
+              ? "w-[272px] max-h-[min(600px,calc(100vh-120px))] overflow-y-auto! normal-case"
+              : "w-[240px] max-h-[min(480px,70vh)] overflow-y-auto! normal-case"
+          }
           items={pickerItems}
           footer={footer}
           onOpenChange={(open) => {
@@ -1464,11 +1494,29 @@ function Chat({
         {!said && !busy && !restoring && !trouble && signedOut && (
           <div className="flex flex-col items-start gap-2 rounded-[6px] bg-raised p-3">
             <p className="text-chat text-muted">
-              {isOwn ? "Choose which model to use to start." : `Sign in to ${label} to start.`}
+              {isOwn
+                ? "Choose which model to use to start."
+                : isOpencode
+                  ? "Connect a provider in OpenCode with opencode auth login in your terminal, then come back here."
+                  : `Sign in to ${label} to start.`}
             </p>
-            <Button variant="accent" disabled={signingIn} onClick={signIn}>
-              {isOwn ? "set up" : signingIn ? "signing in…" : "sign in"}
-            </Button>
+            {isOpencode ? (
+              <Button
+                variant="accent"
+                onClick={() => {
+                  void writeText("opencode auth login").then(() => {
+                    setCopiedLogin(true);
+                    setTimeout(() => setCopiedLogin(false), 1500);
+                  });
+                }}
+              >
+                {copiedLogin ? "copied" : "copy command"}
+              </Button>
+            ) : (
+              <Button variant="accent" disabled={signingIn} onClick={signIn}>
+                {isOwn ? "set up" : signingIn ? "signing in…" : "sign in"}
+              </Button>
+            )}
           </div>
         )}
         {flow.map((entry, at) => (
@@ -1503,10 +1551,40 @@ function Chat({
         {[troubleNote, note].map((text) => text && <p key={text} className="text-chat text-muted">{text}</p>)}
         {signInNeeded && (
           <div className="flex flex-col items-start gap-2 rounded-[6px] bg-raised p-3">
-            <p className="text-chat text-muted">{isOwn ? "Your own model isn't set up on this computer." : `${label} isn't signed in on this computer.`}</p>
-            <Button variant="accent" disabled={signingIn} onClick={signIn}>
-              {isOwn ? "set up" : signingIn ? "signing in…" : "sign in"}
-            </Button>
+            <p className="text-chat text-muted">
+              {isOwn
+                ? "Your own model isn't set up on this computer."
+                : isOpencode
+                  ? "OpenCode has no provider signed in on this computer. Run opencode auth login in your terminal, then come back here."
+                  : `${label} isn't signed in on this computer.`}
+            </p>
+            {isOpencode ? (
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="accent"
+                  onClick={() => {
+                    void writeText("opencode auth login").then(() => {
+                      setCopiedLogin(true);
+                      setTimeout(() => setCopiedLogin(false), 1500);
+                    });
+                  }}
+                >
+                  {copiedLogin ? "copied" : "copy command"}
+                </Button>
+                <Button
+                  onClick={() => {
+                    setNote(null);
+                    void invoke("turn_signed_in", { projectId }).catch((e) => setNote(String(e)));
+                  }}
+                >
+                  try again
+                </Button>
+              </div>
+            ) : (
+              <Button variant="accent" disabled={signingIn} onClick={signIn}>
+                {isOwn ? "set up" : signingIn ? "signing in…" : "sign in"}
+              </Button>
+            )}
           </div>
         )}
         <ApprovalCard
