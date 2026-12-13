@@ -351,10 +351,8 @@ mod tests {
     use std::time::{Duration, Instant};
 
     fn fake_shell(name: &str, body: &str) -> std::path::PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let path = std::env::temp_dir().join(format!("nurb-shell-{name}-{}", std::process::id()));
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::process::write_script(&path, format!("#!/bin/sh\n{body}\n"));
         path
     }
 
