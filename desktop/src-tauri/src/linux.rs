@@ -3,7 +3,7 @@
 //! engine's Python. Adapted from #499.
 
 use std::path::Path;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 /// Starts a slicer the engine found on an exported file. On Linux a slicer is a
 /// command or a Flatpak rather than an app the opener can name, so `command` is
@@ -59,6 +59,57 @@ pub fn forget_appimage_interpreters() {
         for name in ["PYTHONHOME", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "PERLLIB"] {
             std::env::remove_var(name);
         }
+    }
+}
+
+/// Starts the AppImage again without this mount's environment or working
+/// directory. Tauri's own `restart` inherits both, so the new AppImage's AppRun
+/// prepends onto the old mount's `LD_LIBRARY_PATH`/`PATH`, and its FUSE daemon
+/// inherits `cwd = $APPDIR/usr` and open mount/pipe fds from the old runtime,
+/// pinning the old mount open (#670).
+pub fn relaunch_appimage(app: &AppHandle) {
+    use std::os::unix::process::CommandExt;
+
+    let env = app.env();
+    let Ok(path) = tauri::process::current_binary(&env) else {
+        eprintln!("nurb: could not locate the AppImage to relaunch");
+        return;
+    };
+    let mut command = crate::process::command(&path);
+    command
+        .args(env.args_os.iter().skip(1))
+        .current_dir(crate::process::relaunch_cwd_now())
+        .stdin(std::process::Stdio::null());
+    for name in ["APPDIR", "APPIMAGE", "ARGV0", "OWD"] {
+        command.env_remove(name);
+    }
+    // SAFETY: only async-signal-safe syscalls run in the forked child before exec.
+    unsafe {
+        command.pre_exec(|| {
+            // AppImage's runtime leaves an open fd on the mount directory (1023)
+            // and a keepalive pipe (3) without FD_CLOEXEC. Mark all fds >= 3
+            // close-on-exec so Rust's own exec-error pipe stays open until exec
+            // succeeds, and the new AppImage never pins the previous mount open.
+            const CLOSE_RANGE_CLOEXEC: libc::c_uint = 1 << 2;
+            if libc::syscall(
+                libc::SYS_close_range,
+                3 as libc::c_uint,
+                libc::c_uint::MAX,
+                CLOSE_RANGE_CLOEXEC,
+            ) != 0
+            {
+                let mut lim = libc::rlimit { rlim_cur: 4096, rlim_max: 4096 };
+                let _ = libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim);
+                let max = lim.rlim_cur.clamp(1025, 65536) as i32;
+                for fd in 3..max {
+                    libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+                }
+            }
+            Ok(())
+        });
+    }
+    if let Err(error) = command.spawn() {
+        eprintln!("nurb: could not relaunch the AppImage: {error}");
     }
 }
 

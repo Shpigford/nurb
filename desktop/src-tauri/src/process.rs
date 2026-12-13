@@ -72,12 +72,83 @@ pub fn outside_appimage() -> &'static [(String, Option<String>)] {
 }
 
 #[cfg_attr(windows, allow(dead_code))]
+fn is_mount_under(parent: &str, entry: &str) -> bool {
+    let parent = parent.trim_end_matches('/');
+    let Some(rest) = entry
+        .strip_prefix(parent)
+        .and_then(|s| s.strip_prefix('/'))
+        .map(|s| s.trim_start_matches('/'))
+    else {
+        return false;
+    };
+    let tail = rest
+        .strip_prefix(".mount_")
+        .or_else(|| rest.strip_prefix("appimage_extracted_"));
+    matches!(tail, Some(t) if t.starts_with(|c| c != '/'))
+}
+
+/// True when `entry` points inside the running AppImage (`appdir`) or a
+/// leftover sibling AppImage mount from an earlier launch (#670).
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) fn is_appimage_mount_path(appdir: &str, entry: &str) -> bool {
+    let appdir = appdir.trim_end_matches('/');
+    if appdir.is_empty() {
+        return false;
+    }
+    if entry == appdir || entry.starts_with(&format!("{appdir}/")) {
+        return true;
+    }
+    let Some((parent, name)) = appdir.rsplit_once('/') else {
+        return false;
+    };
+    if !(name.starts_with(".mount_") || name.starts_with("appimage_extracted_")) {
+        return false;
+    }
+    is_mount_under(parent, entry) || (parent != "/tmp" && is_mount_under("/tmp", entry))
+}
+
+/// A working directory outside any AppImage mount, so a relaunched AppImage's
+/// FUSE daemon never inherits `cwd = $APPDIR/usr` and pins the old mount open
+/// (#670).
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+pub(crate) fn relaunch_cwd(
+    appdir: Option<&str>,
+    owd: Option<&std::path::Path>,
+    home: Option<&std::path::Path>,
+) -> std::path::PathBuf {
+    let outside_mount = |dir: &std::path::Path| {
+        if dir.as_os_str().is_empty() || !dir.is_dir() {
+            return false;
+        }
+        match (appdir, dir.to_str()) {
+            (Some(appdir), Some(path)) => !is_appimage_mount_path(appdir, path),
+            _ => true,
+        }
+    };
+    if let Some(owd) = owd.filter(|dir| outside_mount(dir)) {
+        return owd.to_path_buf();
+    }
+    if let Some(home) = home.filter(|dir| outside_mount(dir)) {
+        return home.to_path_buf();
+    }
+    std::path::PathBuf::from("/")
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn relaunch_cwd_now() -> std::path::PathBuf {
+    let appdir = std::env::var("APPDIR").ok();
+    let owd = std::env::var_os("OWD").map(std::path::PathBuf::from);
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    relaunch_cwd(appdir.as_deref(), owd.as_deref(), home.as_deref())
+}
+
+#[cfg_attr(windows, allow(dead_code))]
 fn restored(appdir: &str, vars: impl Iterator<Item = (String, String)>) -> Vec<(String, Option<String>)> {
     let appdir = appdir.trim_end_matches('/');
     if appdir.is_empty() {
         return Vec::new();
     }
-    let inside = |entry: &str| entry == appdir || entry.starts_with(&format!("{appdir}/"));
+    let inside = |entry: &str| is_appimage_mount_path(appdir, entry);
     vars.filter(|(name, value)| name != "APPDIR" && value.split(':').any(inside))
         .map(|(name, value)| {
             let kept: Vec<&str> = value.split(':').filter(|e| !e.is_empty() && !inside(e)).collect();
@@ -305,7 +376,7 @@ mod tests {
             ("GDK_PIXBUF_MODULE_FILE", "/tmp/.mount_nurbX/usr/lib/gdk-pixbuf/loaders.cache"),
             ("XDG_DATA_DIRS", "/tmp/.mount_nurbX/usr/share/:/usr/local/share:/usr/share"),
             ("HOME", "/home/ada"),
-            ("OTHER", "/tmp/.mount_nurbXY/usr/lib"),
+            ("OTHER", "/tmp/nurbXY/usr/lib"),
         ]
         .map(|(k, v)| (k.to_string(), v.to_string()));
         let mut restored = super::restored("/tmp/.mount_nurbX/", vars.into_iter());
@@ -318,6 +389,95 @@ mod tests {
         ]
         .map(|(k, v)| (k.to_string(), v.map(str::to_string)));
         assert_eq!(restored, expected);
+
+        // Manually extracted (non-.mount_) APPDIR still respects path boundaries.
+        let extracted = [
+            ("LD_LIBRARY_PATH", "/opt/nurb/usr/lib:/opt/nurb2/usr/lib"),
+            ("OTHER", "/opt/nurb2/usr/lib"),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()));
+        assert_eq!(
+            super::restored("/opt/nurb", extracted.into_iter()),
+            vec![("LD_LIBRARY_PATH".to_string(), Some("/opt/nurb2/usr/lib".to_string()))]
+        );
+    }
+
+    // #670: an in-app update from an older AppImage leaves the earlier mount in
+    // LD_LIBRARY_PATH and PATH alongside the new APPDIR.
+    #[test]
+    fn a_child_drops_leftover_mounts_from_an_earlier_appimage() {
+        let vars = [
+            ("APPDIR", "/tmp/.mount_nurb-lXXXXXX"),
+            (
+                "LD_LIBRARY_PATH",
+                "/tmp/.mount_nurb-lXXXXXX/usr/lib/:/tmp/.mount_nurb-lYYYYYY/usr/lib/:/tmp/.mount_nurb.ZZZZZZ/usr/lib/:",
+            ),
+            (
+                "PATH",
+                "/tmp/.mount_nurb-lXXXXXX/usr/bin/:/tmp/.mount_nurb-lYYYYYY/usr/bin/:/usr/local/bin:/usr/bin",
+            ),
+            (
+                "XDG_DATA_DIRS",
+                "/tmp/.mount_nurb-lXXXXXX/usr/share/:/usr/share:/tmp/.mount_nurb-lYYYYYY/usr/share/:/usr/local/share",
+            ),
+            (
+                "QT_PLUGIN_PATH",
+                "/tmp/.mount_nurb-lXXXXXX/usr/lib/qt5/plugins/:/tmp/appimage_extracted_abcdef/usr/lib/qt5/plugins/",
+            ),
+            ("OTHER", "/tmp/nurb-data/usr/lib"),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()));
+        let mut restored = super::restored("/tmp/.mount_nurb-lXXXXXX", vars.into_iter());
+        restored.sort();
+        let expected = [
+            ("LD_LIBRARY_PATH", None),
+            ("PATH", Some("/usr/local/bin:/usr/bin")),
+            ("QT_PLUGIN_PATH", None),
+            ("XDG_DATA_DIRS", Some("/usr/share:/usr/local/share")),
+        ]
+        .map(|(k, v)| (k.to_string(), v.map(str::to_string)));
+        assert_eq!(restored, expected);
+
+        // Custom TMPDIR mounts are stripped too, without touching sibling non-mounts.
+        let custom_vars = [
+            (
+                "LD_LIBRARY_PATH",
+                "/run/user/1000/tmp/.mount_cad.Ap111111/usr/lib:/run/user/1000/tmp/.mount_cad.Ap222222/usr/lib:/opt/custom/lib",
+            ),
+            ("KEEP", "/run/user/1000/tmp/not_a_mount/usr/lib"),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()));
+        let restored_custom = super::restored("/run/user/1000/tmp/.mount_cad.Ap111111", custom_vars.into_iter());
+        assert_eq!(
+            restored_custom,
+            vec![("LD_LIBRARY_PATH".to_string(), Some("/opt/custom/lib".to_string()))]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn relaunch_cwd_avoids_appimage_mounts() {
+        let base = std::env::temp_dir().join(format!("nurb-relaunch-cwd-{}", std::process::id()));
+        let old_mount = base.join(".mount_nurb-lOLD000").join("usr");
+        let cur_mount = base.join(".mount_nurb-lNEW000");
+        let home = base.join("home");
+        std::fs::create_dir_all(&old_mount).unwrap();
+        std::fs::create_dir_all(&cur_mount).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+
+        let appdir = cur_mount.to_str();
+        // OWD inside an earlier AppImage mount falls back to HOME.
+        assert_eq!(super::relaunch_cwd(appdir, Some(&old_mount), Some(&home)), home);
+        // OWD outside any mount is preserved.
+        assert_eq!(super::relaunch_cwd(appdir, Some(&home), Some(&base)), home);
+        // Missing OWD and HOME fall back to /.
+        let missing = base.join("missing");
+        assert_eq!(
+            super::relaunch_cwd(appdir, Some(&missing), Some(&missing)),
+            std::path::PathBuf::from("/")
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     // #643: an unset after a NAME=value was run as the command.

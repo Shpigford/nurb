@@ -8,7 +8,6 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ask, message } from "@tauri-apps/plugin-dialog";
 import { openFileDialog } from "./dialogs";
 import { check, Update } from "@tauri-apps/plugin-updater";
-import { relaunch } from "@tauri-apps/plugin-process";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { cue, duration, ease, HeaderDivider, IconButton, LiveActivity, UpdateCard, useLiveActivity, type Message } from "@nurb/ui";
 import {
@@ -570,7 +569,7 @@ function App() {
       const pending = found.current;
       if (await pending.ready) await pending.update.install();
       else await pending.update.downloadAndInstall();
-      await relaunch();
+      await invoke("relaunch_app");
     } catch (e) {
       setError(String(e));
       setUpdating(false);

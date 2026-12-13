@@ -5,7 +5,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 /// What the keyring said. `Absent` means there is no Secret Service to ask at all,
@@ -78,7 +78,7 @@ fn file(service: &str, account: &str) -> Result<PathBuf, String> {
 /// A locked keyring can leave `secret-tool` waiting on an unlock prompt, and the
 /// agent list asks on every window focus, so it gets five seconds.
 fn secret_tool(args: &[&str], input: Option<&str>) -> Keyring {
-    let spawned = Command::new("secret-tool")
+    let spawned = crate::process::command("secret-tool")
         .args(args)
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())

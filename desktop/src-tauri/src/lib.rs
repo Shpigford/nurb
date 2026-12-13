@@ -58,6 +58,10 @@ pub(crate) struct AppData(pub(crate) PathBuf);
 #[derive(Default)]
 struct OpenedLinks(std::sync::Mutex<Vec<String>>);
 
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+struct RelaunchAppImage(std::sync::atomic::AtomicBool);
+
 #[tauri::command]
 fn take_open_links(links: State<OpenedLinks>) -> Vec<String> {
     std::mem::take(&mut *links.0.lock().unwrap())
@@ -466,6 +470,8 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| background::show(app)))
         .plugin(tauri_plugin_deep_link::init());
+    #[cfg(target_os = "linux")]
+    let builder = builder.manage(RelaunchAppImage::default());
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -559,6 +565,7 @@ pub fn run() {
             dictation::dictation_stop,
             dictation::system_dictation,
             platform_info,
+            relaunch_app,
             serve_info,
             serve_log,
             phone::open_in_slicer,
@@ -623,6 +630,16 @@ pub fn run() {
             }
             if let RunEvent::Exit = event {
                 shut_down(app);
+                #[cfg(target_os = "linux")]
+                if app
+                    .state::<RelaunchAppImage>()
+                    .0
+                    .swap(false, std::sync::atomic::Ordering::SeqCst)
+                {
+                    app.cleanup_before_exit();
+                    linux::relaunch_appimage(app);
+                    std::process::exit(0);
+                }
             }
         });
 }
@@ -636,9 +653,34 @@ fn shut_down(app: &AppHandle) {
     crash::flush();
 }
 
+/// Restarts the app after an update. On Linux inside an AppImage, Tauri's own
+/// restart inherits the mounted image's environment and working directory (#670),
+/// so we exit through `RunEvent::Exit` (after single-instance releases D-Bus)
+/// and spawn the AppImage with a clean environment.
+#[tauri::command]
+fn relaunch_app(app: AppHandle) {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("APPIMAGE").is_some() {
+        app.state::<RelaunchAppImage>()
+            .0
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        app.exit(0);
+        return;
+    }
+    app.request_restart();
+}
+
 /// Opens the app again, for a change that every part of it has to start from: which
 /// computer's engine it uses.
 pub(crate) fn relaunch(app: &AppHandle) {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("APPIMAGE").is_some() {
+        app.state::<RelaunchAppImage>()
+            .0
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        app.exit(0);
+        return;
+    }
     shut_down(app);
     app.restart();
 }
