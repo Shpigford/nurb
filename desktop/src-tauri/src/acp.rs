@@ -95,7 +95,7 @@ use crate::prefs::{ConfigChoice, ConfigRow, PrefStore};
 pub(crate) use events::{ChatEvent, PartWrite, PermissionChoice, Sink};
 use events::{forward, permission_choice, permission_title, wire_string};
 
-/// Overview and standalone parts use the project's original conversation.
+/// Standalone parts and legacy chats use the original conversation.
 pub(crate) const PROJECT_CHAT: &str = "//project";
 
 /// Every agent plans a new design in silence for minutes, so the first words of

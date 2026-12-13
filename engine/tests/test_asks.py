@@ -215,6 +215,15 @@ def test_a_part_gets_its_answers_without_waiting_for_a_sibling(conn):
     assert mcp_server.answer_ask(conn, project, bin_, "a2", "8")["say"] == "Lip height: 8 mm, measured."
 
 
+def test_old_unassigned_questions_do_not_block_project_chat(conn):
+    project = db.create_project(conn, "Workshop", folder=True)
+    ask(conn, project, "lip_height")
+    db.add_message(conn, project, "user", "mounts", {"scoped": True})
+    width = ask(conn, project)
+    assert call(conn, "read_measurements", project_id=project)["waiting_for_the_person"] == ["rail_width"]
+    assert mcp_server.answer_ask(conn, project, width, "a1", "12")["say"] == "Rail width: 12 mm, measured."
+
+
 def test_starting_over_only_closes_questions_in_that_chat(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
     conn = db.connect(check_same_thread=False)

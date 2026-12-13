@@ -1097,6 +1097,24 @@ async fn a_starter_skips_the_saved_session_without_creating_a_second_part() {
 }
 
 #[tokio::test]
+async fn overview_starts_apart_from_legacy_chat_and_posts_without_a_part() {
+    let (fake, turns) = bench();
+    *fake.saved.lock().unwrap() = Some(("legacy".into(), "claude".into()));
+    let project = turns.project("p1");
+    for resume in [None, Some("session-1".to_string())] {
+        project.send(Message { chat_id: Some("p1".into()), whole_project: true, ..said("all parts", "codex") });
+        let turn = fake.next().await;
+        assert_eq!(fake.started.lock().unwrap().last().unwrap(), &("codex".into(), resume));
+        fake.say(text("Done."));
+        turn.done.send(Ok("end_turn".into())).unwrap();
+        idle(&project).await;
+        project.flush().await;
+        assert!(fake.posts.lock().unwrap().iter().rev().take(2).all(|(_, body)| body.get("chat_id") == Some(&Value::Null)));
+        project.focus(Some("hook"), false);
+    }
+}
+
+#[tokio::test]
 async fn reopening_a_part_resumes_its_agent_and_files_both_sides_together() {
     let (fake, turns) = bench();
     let project = turns.project("p1");

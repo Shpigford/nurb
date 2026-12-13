@@ -459,6 +459,7 @@ def _message(conn, row, number=None):
         "sequence_number": row["sequence_number"],
         "created_at": row["created_at"],
         "part": row["part"],
+        "project_chat": row["part"] is None and bool(payload.get("scoped")),
         "agent": payload.get("agent"),
         "files": payload.get("files") or [],
         "thumbnails": payload.get("thumbnails") or [],
@@ -1494,14 +1495,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if part is None:
                 raise _Refused(404, f"no part called {name} in this project")
             origin = None
+            payload = {"type": "part_written", "part_id": part["id"]}
             if turn_id:
                 turn = conn.execute(
-                    "SELECT part FROM messages WHERE id = ? AND project_id = ? AND role = 'user'",
+                    "SELECT part, json_extract(payload, '$.scoped') AS scoped FROM messages"
+                    " WHERE id = ? AND project_id = ? AND role = 'user'",
                     (turn_id, project_id),
                 ).fetchone()
                 if turn is None:
                     raise _Refused(404, "the originating turn is no longer in the project")
                 origin = turn["part"]
+                if turn["scoped"]:
+                    payload["scoped"] = True
             elif origin_id:
                 row = conn.execute(
                     "SELECT name FROM parts WHERE id = ? AND project_id = ? AND kind = 'part'",
@@ -1511,7 +1516,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     raise _Refused(404, "the originating part is no longer in the project")
                 origin = row["name"]
             if origin != part["name"]:
-                db.add_message(conn, project_id, "event", None, {"type": "part_written", "part_id": part["id"]}, part=origin)
+                db.add_message(conn, project_id, "event", None, payload, part=origin)
             return {"part_id": part["id"]}
 
         return await acted(work)
@@ -1895,7 +1900,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
             project_id = request.path_params["project_id"]
             part = mcp_server.ALL_CHATS
             if "chat_id" in sent:
-                part = None
+                project = db.get_project(conn, project_id)
+                if project is None:
+                    return {"closed": []}
+                part = None if project["folder"] else mcp_server.EARLIER_CHAT
                 chat_id = word(sent, "chat_id", "chat_id must identify a part")
                 if chat_id:
                     row = conn.execute(

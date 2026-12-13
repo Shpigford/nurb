@@ -731,6 +731,19 @@ def test_a_draft_part_has_no_revision_and_a_free_name(tmp_path):
     conn.close()
 
 
+def test_adopting_an_old_draft_leaves_project_chat_alone(tmp_path):
+    conn = db.connect(tmp_path / "x.db")
+    project = db.create_project(conn, "shelves", folder=True)
+    draft, name = db.create_draft_part(conn, project, "a bin")
+    db.add_message(conn, project, "user", "a bin", {}, part=name)
+    db.add_message(conn, project, "assistant", "making a bin", {})
+    db.add_message(conn, project, "user", "change the whole set", {"scoped": True})
+    db.adopt_draft(conn, draft, "bin", "from nurb import *")
+    rows = conn.execute("SELECT part FROM messages ORDER BY sequence_number")
+    assert [row["part"] for row in rows] == ["bin", "bin", None]
+    conn.close()
+
+
 def test_a_draft_never_takes_a_deleted_parts_name(tmp_path, monkeypatch):
     conn = db.connect(tmp_path / "x.db")
     project_id = db.create_project(conn, "shelves", folder=True)

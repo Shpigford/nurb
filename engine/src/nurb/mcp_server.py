@@ -267,6 +267,8 @@ def _record(conn, project_id, tool, note, summary, extra=None):
     the model never sees, so it stays out of the tool result."""
     payload = {"tool": tool, "summary": summary, **(extra or {})}
     chat = db.active_chat(conn, project_id)
+    if chat:
+        payload["scoped"] = True
     db.add_message(conn, project_id, "assistant", note, payload, part=chat["part"] if chat else payload.get("part_name"))
 
 
@@ -1522,13 +1524,20 @@ HOW = {
 SETTLING = {"write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source"}
 
 
-# None is Overview. Older callers did not distinguish chats.
+# Older questions had no owner. They must not hold up a new project answer.
 ALL_CHATS = object()
+EARLIER_CHAT = object()
 
 
 def _ask_part(conn, project_id):
     chat = db.active_chat(conn, project_id)
     return chat["part"] if chat else ALL_CHATS
+
+
+def _question_owner(row):
+    if row["part"] is None and not json.loads(row["payload"]).get("scoped"):
+        return EARLIER_CHAT
+    return row["part"]
 
 
 def _asks(conn, project_id, part=ALL_CHATS):
@@ -1539,7 +1548,7 @@ def _asks(conn, project_id, part=ALL_CHATS):
     ).fetchall()
     return [
         (row["id"], json.loads(row["payload"])["ask"], row["sequence_number"])
-        for row in rows if part is ALL_CHATS or row["part"] == part
+        for row in rows if part is ALL_CHATS or _question_owner(row) == part
     ]
 
 
@@ -1682,7 +1691,7 @@ def answer_ask(conn, project_id, ask_id, answer_id, size=None, unit="mm", how=No
             stale = _keep_measurement(conn, project_id, ask["name"], value, kept, how == "camera")["stale_parts"]
         _settle_ask(conn, ask_id, state=state, value_mm=value, line=line, answer_id=answer_id)
         say = None
-        part = conn.execute("SELECT part FROM messages WHERE id = ?", (ask_id,)).fetchone()[0]
+        part = _question_owner(conn.execute("SELECT part, payload FROM messages WHERE id = ?", (ask_id,)).fetchone())
         asks = _asks(conn, project_id, part)
         if not any(other["state"] == "open" for _, other, _ in asks):
             waiting = [(other_id, other) for other_id, other, _ in asks if other.get("line") and not other.get("told")]
@@ -2114,6 +2123,7 @@ def _pin(conn, project_id, tool, args, spec, summary, note):
             "tool": tool,
             "summary": summary,
             "type": "spec_pinned",
+            "scoped": bool(chat),
             "spec": spec,
             "input": _spec_input(args),
         },
@@ -2453,6 +2463,7 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
             {
                 "tool": name,
                 "status": "failed" if result.is_error else "done",
+                "scoped": bool(chat),
                 "elapsed_s": round(time.monotonic() - started, 2),
                 "subject": arguments.get("part_name") or arguments.get("name"),
                 # A refusal is the one thing a failed step has to keep.

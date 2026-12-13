@@ -626,6 +626,29 @@ async fn a_file_rides_with_a_message_and_reaches_the_agent_with_its_name() {
 }
 
 #[tokio::test]
+async fn phone_part_names_and_ids_route_to_the_same_assembly_chat() {
+    for key in ["lid", PART] {
+        let mut computer = Computer::new();
+        let mut phone = paired(&mut computer, 1);
+        let library = json!({ "parts": [
+            { "id": "other", "project_id": "another", "name": "lid", "folder": true },
+            { "id": PART, "project_id": CHAT, "name": "lid", "folder": true, "assembly": "box" },
+            { "id": PHOTO_ID, "project_id": CHAT, "name": "box", "folder": true }
+        ] });
+        computer.desk.reads.lock().unwrap().insert("/api/parts?view=cards".into(), library.to_string().into_bytes());
+        let mut message = sent("make it deeper");
+        message["new"] = json!(false);
+        message["part"] = json!(key);
+        assert_eq!(phone.get(&mut computer, "chat.send", message).await["ok"], json!({}));
+        let agent = &computer.desk.agent;
+        until("the agent was asked", || !agent.asked.lock().unwrap().is_empty()).await;
+        assert!(agent.asked.lock().unwrap()[0].0.contains("the \"lid\" part"));
+        assert_eq!(computer.desk.posts.lock().unwrap()[0].1["chat_id"], PHOTO_ID);
+        agent.waiting.lock().unwrap().remove(0).send(()).unwrap();
+    }
+}
+
+#[tokio::test]
 async fn nothing_goes_to_an_agent_the_person_did_not_agree_to() {
     let mut computer = Computer::new();
     let mut phone = paired(&mut computer, 1);

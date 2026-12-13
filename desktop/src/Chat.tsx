@@ -464,7 +464,7 @@ function Chat({
   const signInNeeded = Boolean(trouble?.includes("auth_required") || trouble?.includes("claude_missing"));
   const troubleNote = !trouble || signInNeeded ? null : (isClaude && claudeNote(trouble)) || trouble;
   const opening = useRef<string | null>(null);
-  const draftKey = chatId ?? projectId;
+  const draftKey = chatId ?? `standalone-${projectId}`;
   const [signingIn, setSigningIn] = useState(false);
   // Absolute paths; the Rust side reads them at send time.
   const [attachments, setAttachments] = useState<string[]>([]);
@@ -1177,7 +1177,7 @@ function Chat({
   // A tool write owns its card's place in the transcript. Prose can link parts
   // the agent referred to without writing.
   const assembly = parts?.find((part) => part.id === chatId && part.assembly);
-  const chatLabel = !wholeProject ? "Conversation" : assembly ? "Assembly chat" : chatId ? "Part chat" : "Project chat";
+  const chatLabel = !wholeProject ? "Conversation" : assembly ? "Assembly chat" : chatId === projectId ? "Project chat" : "Part chat";
   const offered = (parts ?? []).filter((p) => p.name !== onStage);
   const cardsAt = new Map<number, string[]>();
   if (onOpenPart && offered.length > 0) {

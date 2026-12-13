@@ -1,3 +1,4 @@
+import clsx from "clsx"
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import {
   BuildFailedBanner,
@@ -43,6 +44,7 @@ import {
   type ViewerAnchor,
   type ViewerSize,
 } from "@nurb/ui"
+import { EarlierChats } from "./Transcript"
 import ApproveBuild, { APPROVAL_CAPTION } from "./ApproveBuild"
 import DesignWait from "./DesignWait"
 import Starters from "./Starters"
@@ -65,6 +67,7 @@ import {
   setLabel,
   slicerName,
   type ApplyResult,
+  type Part,
   type PartBuild,
   type Project,
   type SliceResult,
@@ -232,6 +235,9 @@ export default function PartView({
   onPartRenamed,
   onOpenProject,
   onNewPart,
+  onMovePart,
+  libraryOpen,
+  earlierChats,
   onAddToProject,
   header,
   chat,
@@ -266,6 +272,9 @@ export default function PartView({
   onOpenProject?: () => void
   /** Starts another part in this part's folder. The switcher offers it when the host can. */
   onNewPart?: () => void
+  onMovePart?: (part: Part) => void
+  libraryOpen?: boolean
+  earlierChats?: Project["messages"]
   /** Opens a starter as this project's new part. The empty stage offers the starters when the host can. */
   onStartFrom?: (name: string) => Promise<void>
   /** Puts a part that is in no folder into one. Shown where the folder cell would be. */
@@ -305,12 +314,11 @@ export default function PartView({
   onOpenLink?: (url: string) => void
 }) {
   const projectId = project?.id ?? null
-  const [localChatHidden, setLocalChatHidden] = useState(conversationHidden)
-  const chatHidden = hostChatHidden ?? localChatHidden
-  const setChatHidden = useCallback((hidden: boolean) => {
-    setLocalChatHidden(hidden)
-    onChatHiddenChange?.(hidden)
-  }, [onChatHiddenChange])
+  const [localPartHidden, setLocalPartHidden] = useState(conversationHidden)
+  const [localProjectHidden, setLocalProjectHidden] = useState(false)
+  const overview = project?.folder && !partName && !newPart
+  const chatHidden = hostChatHidden ?? (overview ? localProjectHidden : localPartHidden)
+  const setChatHidden = onChatHiddenChange ?? (overview ? setLocalProjectHidden : setLocalPartHidden)
   // A card's request goes in the chat for the person to send, so the chat opens with it.
   const ask = onPointAt
     ? (text: string) => {
@@ -318,7 +326,9 @@ export default function PartView({
         onPointAt(text)
       }
     : undefined
-  useEffect(() => saveHidden(CONVERSATION_HIDDEN_KEY, chatHidden), [chatHidden])
+  useEffect(() => {
+    if (projectId && !overview) saveHidden(CONVERSATION_HIDDEN_KEY, chatHidden)
+  }, [chatHidden, projectId, overview])
   const [labelsHidden, setLabelsHidden] = useHidden(LABELS_HIDDEN_KEY)
   const [markersHidden, setMarkersHidden] = useHidden(MARKERS_HIDDEN_KEY)
   const [sceneryHidden, setSceneryHidden] = useHidden(SCENERY_HIDDEN_KEY)
@@ -385,8 +395,8 @@ export default function PartView({
   // The folder's own views: its overview, or its print plate. Choosing a part leaves both.
   const [plateOpen, setPlateOpen] = useState(false)
   useEffect(() => {
-    if (partName) setPlateOpen(false)
-  }, [partName])
+    if (partName || libraryOpen || newPart) setPlateOpen(false)
+  }, [partName, libraryOpen, newPart])
   useEffect(() => setPlateOpen(false), [projectId])
   const drafting = inFolder && !part && newPart
   const folderBoard = inFolder && !part && !opening && !drafting
@@ -1224,6 +1234,18 @@ export default function PartView({
               <span className="mono-label">Add to project</span>
             </button>
           ) : null}
+          {folderBoard && !libraryOpen && earlierChats ? <EarlierChats key={projectId} messages={earlierChats} /> : null}
+          {chat && folderBoard ? (
+            <button
+              type="button"
+              aria-pressed={!chatHidden}
+              onClick={() => setChatHidden(!chatHidden)}
+              className={clsx("chrome mono-label flex h-[50px] items-center gap-2 border-l border-line px-3.5 transition-colors hover:text-ink", chatHidden ? "text-muted" : "bg-raised text-ink")}
+            >
+              <Icon name="chat" />
+              Project chat
+            </button>
+          ) : null}
           {header?.end ? <HeaderIcons className="border-l border-line">{header.end}</HeaderIcons> : null}
         </>
       }
@@ -1262,6 +1284,7 @@ export default function PartView({
               parts={parts}
               onOpen={(name) => onSelectPart?.(name)}
               onNewPart={onNewPart}
+              onMovePart={onMovePart}
               onAsk={ask}
               onRenamed={onPartRenamed}
               saved={project.hardware ?? null}

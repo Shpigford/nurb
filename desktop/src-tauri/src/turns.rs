@@ -68,7 +68,7 @@ pub(crate) struct Message {
     /// Starts a new part in a folder.
     #[serde(default)]
     pub(crate) new_part: bool,
-    /// Stable id of the part or assembly. None for Overview and standalone projects.
+    /// Stable part or assembly id, the project id for Overview, or None for standalone and legacy chats.
     #[serde(default)]
     pub(crate) chat_id: Option<String>,
     /// In a folder, tell the agent which part is visible, including assembly pieces.
@@ -573,6 +573,11 @@ impl Project {
         }
     }
 
+    // Overview has its own session, but the engine files project messages without a part.
+    fn part_chat<'a>(&self, chat: Option<&'a str>) -> Option<&'a str> {
+        chat.filter(|id| *id != self.id)
+    }
+
     /// Writes the prose so far into the transcript. A screen keeps showing it until
     /// the row it names arrives, so the words never blink out between the two.
     fn settle(&self, live: &mut Live) {
@@ -585,7 +590,7 @@ impl Project {
         live.log(ChatEvent::Prose { text: text.clone() }, Some(row.clone()));
         let body = json!({
             "id": row, "role": "assistant", "content": text,
-            "agent": live.status.agent, "chat_id": live.status.chat_id,
+            "agent": live.status.agent, "chat_id": self.part_chat(live.status.chat_id.as_deref()),
         });
         let _ = self.jobs.send(Job::Post { path: self.path("messages"), body });
     }
@@ -856,7 +861,7 @@ impl Project {
         let mut body = json!({
             "id": message.id,
             "role": "user",
-            "chat_id": message.chat_id,
+            "chat_id": self.part_chat(message.chat_id.as_deref()),
             "content": message.text,
             "agent": agent,
         });
@@ -1117,7 +1122,7 @@ impl Project {
         }
         self.host.select(&self.id, chat.unwrap_or(PROJECT_CHAT), None);
         // Whoever asked for these sizes is not the one who would hear them.
-        let _ = self.jobs.send(Job::Post { path: self.path("asks"), body: json!({ "chat_id": chat }) });
+        let _ = self.jobs.send(Job::Post { path: self.path("asks"), body: json!({ "chat_id": self.part_chat(chat) }) });
         let live = self.live();
         live.tell(live.snapshot());
         Ok(())

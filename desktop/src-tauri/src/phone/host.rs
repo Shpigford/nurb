@@ -721,9 +721,28 @@ impl Phones {
         Err(trouble("agent_changed", &format!("{label} answers here now.")))
     }
 
+    // iOS sends the part name and Android sends its id. The desktop resumes
+    // the same session either way, including the shared chat of an assembly.
+    async fn part_chat(&self, project: &Id, part: Option<&str>) -> Result<(Option<String>, Option<String>), Trouble> {
+        let Some(part) = part else { return Ok((None, None)) };
+        let library = self.json("/api/parts?view=cards".into()).await?;
+        let mut members = library["parts"].as_array().into_iter().flatten().filter(|p| p["project_id"] == project.as_str());
+        let gone = || trouble("gone", "That part is no longer in this project.");
+        let row = members.clone().find(|p| p["id"] == part).or_else(|| members.clone().find(|p| p["name"] == part)).ok_or_else(gone)?;
+        if row["folder"] != true {
+            return Ok((None, None));
+        }
+        let owner = match row["assembly"].as_str() {
+            Some(name) => members.find(|p| p["name"] == name).ok_or_else(gone)?,
+            None => row,
+        };
+        Ok((Some(owner["id"].as_str().ok_or_else(gone)?.into()), Some(row["name"].as_str().ok_or_else(gone)?.into())))
+    }
+
     /// Records a size. `say` is what goes to the agent, when this was the last one missing.
     async fn size(&self, phone: &str, size: Size) -> Result<Value, Trouble> {
         let project = self.desk.project(size.chat.as_str());
+        let (chat_id, on_stage) = self.part_chat(&size.chat, size.part.as_deref()).await?;
         self.agreed(&project, &size.agent)?;
         let answer = json!({ "size": size.size, "unit": size.unit, "how": size.how, "guess": size.size.is_none() && !size.skip, "skip": size.skip });
         let message = Message {
@@ -732,9 +751,9 @@ impl Phones {
             files: Vec::new(),
             agent: size.agent,
             new_part: false,
-            chat_id: None,
-            whole_project: size.part.is_some(),
-            on_stage: size.part,
+            chat_id,
+            whole_project: on_stage.is_some(),
+            on_stage,
             from: Some(phone.into()),
         };
         self.await_end(phone, size.chat.as_str());
@@ -760,6 +779,7 @@ impl Phones {
         {
             return Err(trouble("bad_request", "That message can't be sent as it is. Make it shorter."));
         }
+        let (chat_id, on_stage) = self.part_chat(&sent.chat, sent.part.as_deref()).await?;
         self.agreed(&project, &sent.agent)?;
         let photos: Option<Vec<Vec<u8>>> = {
             let inner = self.inner();
@@ -811,9 +831,9 @@ impl Phones {
             files,
             agent: sent.agent,
             new_part: false,
-            chat_id: None,
-            whole_project: sent.part.is_some(),
-            on_stage: sent.part,
+            chat_id,
+            whole_project: on_stage.is_some(),
+            on_stage,
             from: Some(phone.into()),
         });
         self.inner().uploads.retain(|upload| {
