@@ -2734,11 +2734,9 @@ mod tests {
 
     #[cfg(unix)]
     fn write_fake_acp(dir: &std::path::Path, name: &str, body: &str) -> String {
-        use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(dir).unwrap();
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::process::write_script(&path, format!("#!/bin/sh\n{body}\n"));
         path.to_string_lossy().into_owned()
     }
 

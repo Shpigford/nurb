@@ -949,7 +949,6 @@ mod tests {
     }
     use serde_json::Value;
     #[cfg(unix)]
-    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, AtomicI32};
     use std::sync::{Arc, Mutex};
@@ -1146,8 +1145,7 @@ mod tests {
     ) -> (Arc<Session>, Arc<Mutex<Vec<Value>>>, tokio::task::JoinHandle<()>) {
         std::fs::create_dir_all(dir).unwrap();
         let bin = dir.join("claude");
-        std::fs::write(&bin, script).unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::process::write_script(&bin, script);
         let launch = {
             let (bin, dir) = (bin.clone(), dir.to_path_buf());
             move |resume: bool| {
@@ -1318,18 +1316,14 @@ mod tests {
         let fixture = dir.join("stream.jsonl");
         std::fs::write(&fixture, STREAM).unwrap();
         let script = dir.join("claude");
-        std::fs::write(
-            &script,
-            format!(
-                "#!/bin/sh\ncase \"$1\" in\n--version) echo '2.1.272 (Claude Code)';;\nauth) exit 0;;\n*) read line; cat {};;\nesac\n",
-                fixture.display()
-            ),
-        )
-        .unwrap();
+        let body = format!(
+            "#!/bin/sh\ncase \"$1\" in\n--version) echo '2.1.272 (Claude Code)';;\nauth) exit 0;;\n*) read line; cat {};;\nesac\n",
+            fixture.display()
+        );
         #[cfg(unix)]
-        {
-            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        crate::process::write_script(&script, body);
+        #[cfg(not(unix))]
+        std::fs::write(&script, body).unwrap();
         let args = spawn_args("http://127.0.0.1:7373", "t", "box", None, None, false, "sid", false);
         let mut child = spawn(&script, args, &dir, &dir).unwrap();
         let mut stdin = child.stdin.take().unwrap();

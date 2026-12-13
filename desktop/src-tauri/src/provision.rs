@@ -949,7 +949,6 @@ mod windows_tests {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
     use std::time::Duration;
 
@@ -1100,16 +1099,13 @@ mod tests {
         ));
         let paths = Paths::new(dir);
         std::fs::create_dir_all(paths.venv_python().parent().unwrap()).unwrap();
-        std::fs::write(
-            paths.venv_python(),
+        crate::process::write_script(
+            &paths.venv_python(),
             format!(
                 "#!/bin/sh\nPYTHONPATH='{}' exec python3 \"$@\"\n",
                 site.display()
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(paths.venv_python(), std::fs::Permissions::from_mode(0o755))
-            .unwrap();
+        );
         paths
     }
 
@@ -1304,9 +1300,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
             let script = format!(
                 "#!/bin/sh\nPYTHONPATH= exec python3 -c 'import sys; v=\"{version}\"; sys.exit(v != \"{PYTHON_VERSION}\")'\n"
             );
-            std::fs::write(paths.venv_python(), script).unwrap();
-            std::fs::set_permissions(paths.venv_python(), std::fs::Permissions::from_mode(0o755))
-                .unwrap();
+            crate::process::write_script(&paths.venv_python(), script);
         };
         let (res, stamp) = resources_and_stamp();
         let newer_wheel = Stamp {
@@ -1375,7 +1369,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
         std::fs::create_dir_all(paths.adapters().join("node_modules/.bin")).unwrap();
 
         let node = paths.node_bin();
-        std::fs::write(
+        crate::process::write_script(
             &node,
             format!(
                 r#"#!/bin/sh
@@ -1391,9 +1385,7 @@ case "$*" in
 esac
 "#
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         for agent in ["codex-acp", "codex"] {
             std::fs::write(paths.adapters().join("node_modules/.bin").join(agent), b"").unwrap();
         }

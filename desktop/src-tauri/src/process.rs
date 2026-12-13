@@ -502,3 +502,15 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "unset /usr/share");
     }
 }
+
+/// Writes an executable a test runs at once. A `cp` child writes it, never this
+/// process: another test thread forking while we held a write handle would pass
+/// the handle to its child, and on Linux exec then fails with "Text file busy".
+#[cfg(all(test, unix))]
+pub(crate) fn write_script(path: &std::path::Path, contents: impl AsRef<[u8]>) {
+    use std::os::unix::fs::PermissionsExt;
+    let source = path.with_extension("src");
+    std::fs::write(&source, contents).unwrap();
+    assert!(std::process::Command::new("cp").arg(&source).arg(path).status().unwrap().success());
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
