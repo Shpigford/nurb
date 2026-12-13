@@ -63,3 +63,16 @@ it("pulls the pieces apart from a slider, which only an assembly the viewer can 
   render(<PartView project={home} partName="chore_chart" onSelectPart={() => {}} />)
   expect(screen.queryByRole("slider", { name: "Pull apart" })).toBeNull()
 })
+
+it("keeps View and Measure on one row when the measurement prompt grows", () => {
+  seen.pieces = 2
+  render(<PartView project={home} partName="chore_chart" onPointAt={() => {}} />)
+  fireEvent.click(screen.getByRole("button", { name: "Measure" }))
+  const row = screen.getByRole("button", { name: "Click first spot" }).parentElement!
+  expect(row).toHaveClass("flex")
+  expect(row).not.toHaveClass("flex-wrap")
+  const view = screen.getByRole("button", { name: "View" })
+  expect(row).toContainElement(view)
+  fireEvent.click(view)
+  expect(screen.getByRole("menu")).toHaveClass("left-0")
+})

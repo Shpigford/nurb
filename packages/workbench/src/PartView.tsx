@@ -1448,38 +1448,42 @@ export default function PartView({
                 />
               </label>
             ) : null}
-            {/* What is drawn on the stage, beside the other stage tools. Most people keep it all on. */}
-            <Menu
-              label="View"
-              above
-              trigger={() => (
-                <span className="btn-label flex items-center gap-2">
-                  <Icon name="eye" />
-                  View
-                </span>
-              )}
-              triggerClassName="h-9 rounded-[3px] border border-line bg-ground pr-3 pl-2.5 text-ink-soft hover:border-panel-edge hover:text-ink"
-              items={[
-                ...(chat
-                  ? [{ label: "Conversation", checkbox: true, checked: !chatHidden, keepOpen: true, trailing: <Shortcut keys={"⌘\\"} />, onSelect: () => setChatHidden(!chatHidden) }]
-                  : []),
-                { label: "Spot labels", checkbox: true, checked: !labelsHidden, keepOpen: true, onSelect: () => setLabelsHidden((v) => !v) },
-                { label: "Check markers", checkbox: true, checked: !markersHidden, keepOpen: true, onSelect: () => setMarkersHidden((v) => !v) },
-                { label: "Stand-in objects", checkbox: true, checked: !sceneryHidden, keepOpen: true, onSelect: () => setSceneryHidden((v) => !v) },
-                { label: "Size handles", checkbox: true, checked: !sizesHidden, keepOpen: true, onSelect: () => setSizesHidden((v) => !v) },
-                { label: "Hardware", checkbox: true, checked: !hardwareHidden, keepOpen: true, onSelect: () => setHardwareHidden((v) => !v) },
-                { label: "Section cut", checkbox: true, checked: section !== null, trailing: <Shortcut keys="S" />, onSelect: toggleSection },
-              ]}
-            />
-            <Button
-              variant={measuring ? "accent" : "outline"}
-              size="md"
-              icon="ruler"
-              title="Measure between two spots (M)"
-              onClick={toggleMeasuring}
-            >
-              {!measuring ? "Measure" : measurePoints?.length === 1 ? "Click second spot" : measurePoints?.length === 2 ? "Measure" : "Click first spot"}
-            </Button>
+            {/* Wrap View with Measure so the menu always has room to open to the right. */}
+            <div className="flex items-center gap-2">
+              <Menu
+                label="View"
+                align="left"
+                above
+                trigger={() => (
+                  <span className="btn-label flex items-center gap-2">
+                    <Icon name="eye" />
+                    View
+                  </span>
+                )}
+                triggerClassName="h-9 rounded-[3px] border border-line bg-ground pr-3 pl-2.5 text-ink-soft hover:border-panel-edge hover:text-ink"
+                items={[
+                  ...(chat
+                    ? [{ label: "Conversation", checkbox: true, checked: !chatHidden, keepOpen: true, trailing: <Shortcut keys={"⌘\\"} />, onSelect: () => setChatHidden(!chatHidden) }]
+                    : []),
+                  { label: "Spot labels", checkbox: true, checked: !labelsHidden, keepOpen: true, onSelect: () => setLabelsHidden((v) => !v) },
+                  { label: "Check markers", checkbox: true, checked: !markersHidden, keepOpen: true, onSelect: () => setMarkersHidden((v) => !v) },
+                  { label: "Stand-in objects", checkbox: true, checked: !sceneryHidden, keepOpen: true, onSelect: () => setSceneryHidden((v) => !v) },
+                  { label: "Size handles", checkbox: true, checked: !sizesHidden, keepOpen: true, onSelect: () => setSizesHidden((v) => !v) },
+                  { label: "Hardware", checkbox: true, checked: !hardwareHidden, keepOpen: true, onSelect: () => setHardwareHidden((v) => !v) },
+                  { label: "Section cut", checkbox: true, checked: section !== null, trailing: <Shortcut keys="S" />, onSelect: toggleSection },
+                ]}
+              />
+              <Button
+                variant={measuring ? "accent" : "outline"}
+                size="md"
+                icon="ruler"
+                className="shrink!"
+                title="Measure between two spots (M)"
+                onClick={toggleMeasuring}
+              >
+                {!measuring ? "Measure" : measurePoints?.length === 1 ? "Click second spot" : measurePoints?.length === 2 ? "Measure" : "Click first spot"}
+              </Button>
+            </div>
             {viewing ? null : (
             <Button
               variant={labelling ? "accent" : "outline"}
