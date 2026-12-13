@@ -87,7 +87,9 @@ export default function AddAgent({ missing, onClose }: Props) {
               {agent.install && shown === agent.id ? (
                 <div className="flex flex-col gap-2 px-4">
                   <p className="text-[12px] leading-4 text-muted">
-                    Install it from {desktopPlatform === "windows" ? "PowerShell" : "the terminal"}, then come back here and sign in.
+                    {agent.id === "opencode"
+                      ? `Install it from ${desktopPlatform === "windows" ? "PowerShell" : "the terminal"}, connect a provider with opencode auth login, then come back here.`
+                      : `Install it from ${desktopPlatform === "windows" ? "PowerShell" : "the terminal"}, then come back here and sign in.`}
                   </p>
                   <code className="rounded-[6px] bg-raised px-3.5 py-2.5 font-mono text-[11px] leading-4 break-all text-ink-soft">
                     {agent.install}

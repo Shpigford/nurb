@@ -128,18 +128,40 @@ pub fn bin(launcher: &crate::env::Launcher) -> PathBuf {
         .join(if cfg!(windows) { "bin/opencode.exe" } else { "bin/opencode" })
 }
 
+/// Every built-in opencode tool denied during a nurb session, Code Mode
+/// included, so the model sees nurb's tools directly and nothing else.
+pub(crate) fn denied_permissions() -> Vec<serde_json::Value> {
+    let denied = ["shell", "edit", "glob", "grep", "subagent", "skill", "webfetch", "websearch", "question", "execute", "generate_image"];
+    denied
+        .iter()
+        .map(|action| serde_json::json!({ "action": action, "resource": "*", "effect": "deny" }))
+        .collect()
+}
+
+/// Environment overrides for the user's own `opencode` install: layers nurb's
+/// tool policy on top of their config without touching `~/.config/opencode` or
+/// hiding their configured providers and default model.
+pub(crate) fn opencode_session_env() -> Vec<(String, String)> {
+    let overlay = serde_json::json!({
+        "autoupdate": false,
+        "permissions": denied_permissions(),
+    });
+    vec![
+        ("OPENCODE_CONFIG_CONTENT".into(), overlay.to_string()),
+        ("OPENCODE_DISABLE_AUTOUPDATE".into(), "1".into()),
+        ("OPENCODE_DISABLE_CLAUDE_CODE_SKILLS".into(), "1".into()),
+        ("OPENCODE_DISABLE_CLAUDE_CODE_PROMPT".into(), "1".into()),
+    ]
+}
+
 /// The whole opencode config for one choice. Every built-in tool is denied,
 /// Code Mode included, so the model sees nurb's tools directly and nothing else.
 fn config(choice: &Choice) -> serde_json::Value {
-    let denied = ["shell", "edit", "glob", "grep", "subagent", "skill", "webfetch", "websearch", "question", "execute", "generate_image"];
     let mut config = serde_json::json!({
         "$schema": "https://opencode.ai/config.json",
         "model": choice.reference(),
         "autoupdate": false,
-        "permissions": denied
-            .iter()
-            .map(|action| serde_json::json!({ "action": action, "resource": "*", "effect": "deny" }))
-            .collect::<Vec<_>>(),
+        "permissions": denied_permissions(),
     });
     if choice.source == Source::Server {
         let mut settings = serde_json::json!({ "baseURL": choice.url });
@@ -555,5 +577,30 @@ mod tests {
         assert_eq!(choice(Source::Openrouter, "x").place(), "OpenRouter");
         let server = Choice { url: Some("http://studio.local:8000/v1".into()), ..choice(Source::Server, "x") };
         assert_eq!(server.place(), "studio.local:8000");
+    }
+
+    #[test]
+    fn opencode_session_env_denies_built_in_tools_without_overriding_providers_or_model() {
+        let vars = opencode_session_env();
+        let raw = vars
+            .iter()
+            .find(|(name, _)| name == "OPENCODE_CONFIG_CONTENT")
+            .map(|(_, value)| value.as_str())
+            .expect("OPENCODE_CONFIG_CONTENT is set");
+        let overlay: serde_json::Value = serde_json::from_str(raw).unwrap();
+        assert_eq!(overlay["autoupdate"], false);
+        assert!(overlay.get("model").is_none());
+        assert!(overlay.get("providers").is_none());
+        let denied: Vec<&str> = overlay["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .inspect(|rule| assert_eq!(rule["effect"], "deny"))
+            .map(|rule| rule["action"].as_str().unwrap())
+            .collect();
+        for action in ["shell", "edit", "skill", "execute", "webfetch"] {
+            assert!(denied.contains(&action), "{action} is not denied");
+        }
+        assert!(vars.iter().any(|(name, _)| name == "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS"));
     }
 }

@@ -393,7 +393,9 @@ export default function Settings({
                         {agents.map((agent, index) => {
                           const identity = agent.loggedIn
                             ? [agent.account, agent.detail].filter(Boolean).join(" · ") || null
-                            : null;
+                            : agent.id === "opencode" && agent.loggedIn === false
+                              ? "Run opencode auth login in your terminal"
+                              : null;
                           return (
                             <div
                               className={`flex h-12 shrink-0 items-center justify-between gap-4 ${
@@ -415,27 +417,37 @@ export default function Settings({
                                 ) : null}
                               </div>
                               {agent.loggedIn === false ? (
-                                <LoadingButton
-                                  label={agent.id === "own" ? "Set up" : "Sign in"}
-                                  pendingLabel={agent.id === "own" ? "Setting up" : "Signing in"}
-                                  successLabel={agent.id === "own" ? "Ready" : "Signed in"}
-                                  errorLabel="Try again"
-                                  disabled={signingIn !== null && signingIn !== agent.id}
-                                  onAction={async () => {
-                                    setSignInError(null);
-                                    let signed: boolean;
-                                    try {
-                                      signed = await onSignIn(agent.id);
-                                    } catch (e) {
-                                      setSignInError(String(e));
-                                      throw e;
-                                    }
-                                    // The key prompt was closed without a key, so
-                                    // nothing was signed in and the button says so.
-                                    if (!signed) throw new Error("No key");
-                                    cue("success");
-                                  }}
-                                />
+                                agent.id === "opencode" ? (
+                                  <Button
+                                    aria-live="polite"
+                                    className="min-w-[100px] justify-center"
+                                    onClick={() => copy("opencode-login", "opencode auth login")}
+                                  >
+                                    {copied === "opencode-login" ? "Copied" : "Copy command"}
+                                  </Button>
+                                ) : (
+                                  <LoadingButton
+                                    label={agent.id === "own" ? "Set up" : "Sign in"}
+                                    pendingLabel={agent.id === "own" ? "Setting up" : "Signing in"}
+                                    successLabel={agent.id === "own" ? "Ready" : "Signed in"}
+                                    errorLabel="Try again"
+                                    disabled={signingIn !== null && signingIn !== agent.id}
+                                    onAction={async () => {
+                                      setSignInError(null);
+                                      let signed: boolean;
+                                      try {
+                                        signed = await onSignIn(agent.id);
+                                      } catch (e) {
+                                        setSignInError(String(e));
+                                        throw e;
+                                      }
+                                      // The key prompt was closed without a key, so
+                                      // nothing was signed in and the button says so.
+                                      if (!signed) throw new Error("No key");
+                                      cue("success");
+                                    }}
+                                  />
+                                )
                               ) : agent.loggedIn ? (
                                 <span className="flex shrink-0 items-center gap-4">
                                   {agent.id === "own" ? (
@@ -453,29 +465,32 @@ export default function Settings({
                                       Signed in
                                     </span>
                                   )}
-                                  {/* Signing out is how a different account gets in. */}
-                                  <button
-                                    type="button"
-                                    disabled={signingOut !== null || signingIn !== null}
-                                    onClick={async () => {
-                                      setSignInError(null);
-                                      setSigningOut(agent.id);
-                                      try {
-                                        await onSignOut(agent.id);
-                                      } catch (e) {
-                                        setSignInError(String(e));
-                                      } finally {
-                                        setSigningOut(null);
-                                      }
-                                    }}
-                                    className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-faint uppercase transition-colors hover:text-fail disabled:opacity-50"
-                                  >
-                                    {signingOut === agent.id
-                                      ? agent.id === "own" ? "Removing" : "Signing out"
-                                      : agent.id === "own"
-                                        ? "Remove"
-                                        : "Sign out"}
-                                  </button>
+                                  {/* Signing out is how a different account gets in. OpenCode manages
+                                      multiple providers interactively, so sign-out stays in its CLI. */}
+                                  {agent.id !== "opencode" ? (
+                                    <button
+                                      type="button"
+                                      disabled={signingOut !== null || signingIn !== null}
+                                      onClick={async () => {
+                                        setSignInError(null);
+                                        setSigningOut(agent.id);
+                                        try {
+                                          await onSignOut(agent.id);
+                                        } catch (e) {
+                                          setSignInError(String(e));
+                                        } finally {
+                                          setSigningOut(null);
+                                        }
+                                      }}
+                                      className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-faint uppercase transition-colors hover:text-fail disabled:opacity-50"
+                                    >
+                                      {signingOut === agent.id
+                                        ? agent.id === "own" ? "Removing" : "Signing out"
+                                        : agent.id === "own"
+                                          ? "Remove"
+                                          : "Sign out"}
+                                    </button>
+                                  ) : null}
                                 </span>
                               ) : (
                                 <span className="btn-label shrink-0 text-muted" title={agent.detail ?? undefined}>

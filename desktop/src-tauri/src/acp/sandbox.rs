@@ -71,6 +71,20 @@ fn profile(project: &Path, engine_root: &Path) -> String {
                 regex_escaped(&home.display().to_string())
             ));
         }
+        // OpenCode keeps its SQLite database, logs and OAuth tokens under XDG
+        // data/state/cache rather than a single dotdir; config stays read-only.
+        for dir in [".local/share/opencode", ".local/state/opencode", ".cache/opencode"] {
+            rules.push_str(&format!("  (subpath {})\n", quoted(&home.join(dir))));
+        }
+    }
+    // Respect custom XDG data/state/cache roots for OpenCode when set, even
+    // before the `opencode/` subfolder exists.
+    for var in ["XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"] {
+        if let Some(dir) = std::env::var_os(var).filter(|value| !value.is_empty()) {
+            let base = PathBuf::from(dir);
+            let resolved = base.canonicalize().unwrap_or(base).join("opencode");
+            rules.push_str(&format!("  (subpath {})\n", quoted(&resolved)));
+        }
     }
     format!(
         "(version 1)\n\
@@ -239,6 +253,25 @@ mod tests {
                     std::fs::remove_dir(h.join(dot)).ok();
                 }
             }
+        }
+        // OpenCode's XDG data/state dirs are writable, while its config stays read-only.
+        for dir in [".local/share/opencode", ".local/state/opencode"] {
+            let Some(h) = home() else { continue };
+            let target = h.join(dir);
+            if target.exists() {
+                assert!(sh(
+                    &profile,
+                    &format!("mkdir -p \"$HOME/{dir}/nurb-sbx-test\" && rmdir \"$HOME/{dir}/nurb-sbx-test\"")
+                ));
+            }
+        }
+        if let Some(h) = home() {
+            if h.join(".config/opencode").exists() {
+                assert!(!sh(&profile, "touch \"$HOME/.config/opencode/nurb-sbx-canary\" && rm \"$HOME/.config/opencode/nurb-sbx-canary\""));
+            }
+            assert!(profile.contains(&quoted(&h.join(".local/share/opencode"))));
+            assert!(profile.contains(&quoted(&h.join(".local/state/opencode"))));
+            assert!(!profile.contains(&quoted(&h.join(".config/opencode"))));
         }
         std::fs::remove_dir_all(&project).ok();
     }
