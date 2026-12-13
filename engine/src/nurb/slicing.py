@@ -1039,7 +1039,7 @@ def filaments(machine_path, materials):
 
 
 # Where each slicer reads a pause from a 3MF, both checked by slicing a written file.
-# PrusaSlicer reads its own from any 3MF. Bambu Studio reads its own only from a project
+# PrusaSlicer's GUI reads pauses when opening a project. Bambu Studio reads its own only from a project
 # it wrote, so `write_project` adds it to one. Both pause at the start of the layer they
 # name, before printing it; PrusaSlicer takes the first layer at or above the height,
 # while Bambu Studio snaps to the nearest, so it is given the exact layer.
@@ -1048,13 +1048,16 @@ BAMBU_PAUSES = "Metadata/custom_gcode_per_layer.xml"
 PAUSE_MESSAGE = "Drop the hardware in"
 
 
-def prusa_pauses(heights):
+def prusa_pause_files(heights):
     """PrusaSlicer's pauses at `heights`, where embedded hardware closes over."""
+    # On launch PrusaSlicer imports only geometry without this entry (#677).
+    # A blank config offers Open as project without replacing the user's presets.
+    yield "Metadata/Slic3r_PE.config", "\n"
     codes = "".join(
         f'<code print_z="{h + 0.01:.3f}" type="1" extruder="1" color="" extra="{PAUSE_MESSAGE}" gcode="M601"/>\n'
         for h in heights
     )
-    return f'<?xml version="1.0" encoding="utf-8"?>\n<custom_gcodes_per_print_z>\n{codes}<mode value="SingleExtruder"/>\n</custom_gcodes_per_print_z>\n'
+    yield PRUSA_PAUSES, f'<?xml version="1.0" encoding="utf-8"?>\n<custom_gcodes_per_print_z>\n{codes}<mode value="SingleExtruder"/>\n</custom_gcodes_per_print_z>\n'
 
 
 def first_layer_over(height, layer, first):
@@ -1127,7 +1130,8 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
                 if archive.read("Metadata/model_settings.config").count(b"<plate>") > 1:
                     raise ValueError("Hardware pauses need a single plate. Export one plate at a time to keep the pauses.")
                 archive.writestr(BAMBU_PAUSES, bambu_pauses(pauses, _flatten(process)))
-                archive.writestr(PRUSA_PAUSES, prusa_pauses(pauses))
+                for name, content in prusa_pause_files(pauses):
+                    archive.writestr(name, content)
         os.replace(written, target)
     except subprocess.TimeoutExpired:
         raise Unavailable(f"the slicer took longer than {timeout:g} seconds") from None
