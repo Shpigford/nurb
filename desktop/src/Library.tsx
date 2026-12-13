@@ -81,6 +81,9 @@ type Props = {
   designing: Set<string>;
   /** Whether the rail is on Archived. */
   showArchived: boolean;
+  query: string;
+  onQueryChange: (query: string) => void;
+  onHome: () => void;
   /** Bumped by Find Parts in the menu bar, which focuses the search. */
   findKey: number;
   updateReady: boolean;
@@ -121,6 +124,9 @@ export default function Library({
   allParts,
   designing,
   showArchived,
+  query,
+  onQueryChange,
+  onHome,
   findKey,
   updateReady,
   updateCard,
@@ -142,7 +148,6 @@ export default function Library({
   syncProblem = false,
   onSettings,
 }: Props) {
-  const [query, setQuery] = useState("");
   const [confirm, setConfirm] = useState<Removal | null>(null);
   const context = useContextMenu();
   const [failure, setFailure] = useState<string | null>(null);
@@ -353,7 +358,7 @@ export default function Library({
         <>
           {isMac ? <><div className="h-full w-[92px] shrink-0" data-tauri-drag-region /><HeaderDivider /></> : null}
           <HeaderCell>
-            <Lockup />
+            <Lockup onNavigate={onHome} />
           </HeaderCell>
           <HeaderDivider />
           {tabs}
@@ -371,7 +376,7 @@ export default function Library({
               title={`Search parts (${shortcut("F")})`}
               placeholder="Search parts"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => onQueryChange(e.target.value)}
               className="mono-label min-w-0 flex-1 bg-transparent text-ink uppercase placeholder:text-faint focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
             />
           </label>

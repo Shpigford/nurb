@@ -285,6 +285,7 @@ export default function PartView({
    * after it (the served page's project picker). */
   header?: {
     before?: ReactNode
+    onHome?: () => void
     nav?: ReactNode
     start?: ReactNode
     end?: ReactNode
@@ -1073,7 +1074,7 @@ export default function PartView({
         <>
           {header?.before}
           <div className="flex h-full items-center px-4">
-            <Lockup />
+            <Lockup onNavigate={header?.onHome} />
           </div>
           <HeaderDivider />
         </>

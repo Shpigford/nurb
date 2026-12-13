@@ -130,6 +130,7 @@ function App() {
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [allParts, setAllParts] = useState<LibraryPart[]>([]);
+  const [libraryQuery, setLibraryQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   // Bumped by Find Parts, which focuses the library's search.
   const [findKey, setFindKey] = useState(0);
@@ -1051,6 +1052,12 @@ function App() {
     setSettingsSection(null);
     setProjectPanel(null);
   };
+  const goHome = () => {
+    leaveOverlays();
+    setScreen("library");
+    setShowArchived(false);
+    setLibraryQuery("");
+  };
   // From the library, stepping starts at the first tab or the last.
   const stepTabs = (by: 1 | -1) => {
     leaveOverlays();
@@ -1202,6 +1209,7 @@ function App() {
                 {isMac ? <><div className="h-full w-[92px] shrink-0" data-tauri-drag-region /><HeaderDivider /></> : null}
               </>
             ),
+            onHome: goHome,
             nav: headerTabs,
             end: (
               <>
@@ -1260,6 +1268,9 @@ function App() {
           projects={projects}
           allParts={allParts}
           designing={designing}
+          onHome={goHome}
+          query={libraryQuery}
+          onQueryChange={setLibraryQuery}
           showArchived={showArchived}
           findKey={findKey}
           updateReady={Boolean(update)}
@@ -1293,6 +1304,7 @@ function App() {
       {projectPanel ? (
         <div data-screen="project" className="fixed inset-0 z-30">
           <ProjectPanel
+            onHome={goHome}
             projectId={projectPanel.id}
             name={projectPanel.name}
             onClose={() => setProjectPanel(null)}
@@ -1310,6 +1322,7 @@ function App() {
       {settingsSection ? (
         <div data-screen="settings" className="fixed inset-0 z-30">
           <Settings
+            onHome={goHome}
             agents={agentStatuses.filter((status) => status.installed)}
             agentStatusState={agentStatusState}
             signingIn={signingIn}

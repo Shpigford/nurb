@@ -45,11 +45,13 @@ function partsLabel(count: number) {
 export default function ProjectPanel({
   projectId,
   name,
+  onHome,
   onClose,
   onAsk,
 }: {
   projectId: string;
   name: string;
+  onHome: () => void;
   onClose: () => void;
   /** Opens `part` with `text` waiting in its chat's composer, never sent for the person. */
   onAsk: (part: string, text: string) => void;
@@ -128,7 +130,7 @@ export default function ProjectPanel({
             <>
               {isMac ? <><div className="h-full w-[92px] shrink-0" data-tauri-drag-region /><HeaderDivider /></> : null}
               <HeaderCell>
-                <Lockup />
+                <Lockup onNavigate={onHome} />
               </HeaderCell>
               <HeaderDivider />
               <button

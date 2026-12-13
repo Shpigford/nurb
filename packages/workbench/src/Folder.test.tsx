@@ -75,6 +75,17 @@ afterEach(() => {
 })
 
 describe("a folder", () => {
+  it("opens the host library from the logo on Overview and individual parts", () => {
+    const onHome = vi.fn()
+    const { rerender } = render(<PartView project={shelf} partName={null} header={{ onHome }} />)
+    fireEvent.click(screen.getByRole("button", { name: "nurb" }))
+    expect(onHome).toHaveBeenCalledOnce()
+
+    rerender(<PartView project={shelf} partName="lid" header={{ onHome }} />)
+    fireEvent.click(screen.getByRole("button", { name: "nurb" }))
+    expect(onHome).toHaveBeenCalledTimes(2)
+  })
+
   it("toggles project chat and offers to move parts directly from Overview", async () => {
     const move = vi.fn()
     const { rerender } = render(<PartView project={shelf} partName={null} chat={<div>Transcript</div>} onMovePart={move} />)
