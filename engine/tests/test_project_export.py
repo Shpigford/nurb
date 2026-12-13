@@ -1,0 +1,103 @@
+import io
+import json
+import pathlib
+import threading
+import zipfile
+
+import pytest
+import trimesh
+from starlette.applications import Starlette
+from starlette.testclient import TestClient
+
+from nurb import db, engine_run, mcp_server, serve, slicing, variants, workshop
+
+TILE = """from nurb import *
+
+@part
+def tile(size=40.0):
+    return Box(size, size, 3)
+"""
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    # The long-lived build worker inherits the workshop at spawn. Isolate these printers.
+    worker = engine_run._EngineWorker()
+    monkeypatch.setattr(engine_run, "_WORKER", worker)
+    conn = db.connect(tmp_path / "x.db", check_same_thread=False)
+    pid = db.create_project(conn, "Tiles", folder=True)
+    workshop.add_workshop_printer("bambu_x1c")
+    workshop.add_workshop_printer("bambu_h2c")
+    for name, size in (("tile", 40), ("long_tile", 300)):
+        result = mcp_server.dispatch(conn, "write_part_source", {
+            "project_id": pid, "part_name": name, "source": TILE.replace("tile", name).replace("40.0", str(float(size))),
+        }, "http://localhost")
+        assert not result.is_error, result.content
+    rows = {row["name"]: row for row in db.parts_of(conn, pid)}
+    db.add_revision(conn, rows["tile"]["id"], TILE, variants.save("", "Small", {"size": 16.0}))
+    picks = {r["name"]: {"id": r["id"], "revision": r["current_revision_id"]} for r in db.parts_of(conn, pid)}
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    with TestClient(Starlette(routes=[r for r in routes if getattr(r, "path", "").startswith("/api/")])) as client:
+        yield conn, client, pid, f"/api/projects/{pid}/export", picks
+    worker._stop()
+    conn.close()
+
+
+def test_variants_and_stale_selections(project):
+    conn, client, pid, url, picks = project
+    data = {"format": "stl", "parts": [{**picks["tile"], "variant": "Small"}]}
+    result = client.post(url, json=data)
+    assert result.status_code == 200, result.text[:300] if result.status_code != 200 else ""
+    assert list(trimesh.load(io.BytesIO(result.content), file_type="stl").extents) == [16, 16, 3]
+    data["parts"][0]["variant"] = "Gone"
+    assert client.post(url, json=data).status_code == 409
+    data["parts"] = [picks["tile"]]
+    data["format"] = "step"
+    assert b"ISO-10303" in client.post(url, json=data).content
+    data["format"] = "3mf"
+    with zipfile.ZipFile(io.BytesIO(client.post(url, json=data).content)) as archive:
+        assert "Metadata/project_settings.config" not in archive.namelist()
+    db.add_revision(conn, picks["tile"]["id"], TILE.replace("40", "50"))
+    assert client.post(url, json=data).status_code == 409
+
+
+def test_proposal_and_machine_limits(project):
+    conn, client, pid, url, picks = project
+    def call(**args):
+        return mcp_server.dispatch(conn, "propose_export", {"project_id": pid, **args}, "http://localhost")
+
+    choices = json.loads(call().content[0].text)
+    assert "bambu_x1c" in choices["printers"]
+    assert choices["default_dimensions_mm"]["long_tile"] == [300, 300, 3]
+    assert choices["default_dimensions_mm"]["tile"] is None
+    settings = {"printer": "bambu_x1c", "material": "pla", "nozzle": "0.4", "walls": 5, "infill": 22, "layer": 0.16}
+    data = {"format": "3mf", "settings": settings, "parts": [picks["long_tile"]]}
+    assert call(settings={**settings, "walls": 45}, summary="Heavy").is_error
+    assert call(settings=settings, summary="Heavy", overrides=[{"part": "gone", "settings": {}}]).is_error
+    assert not call(settings=settings, summary="Heavy", overrides=[{"part": "long_tile", "settings": {"printer": "bambu_h2c"}}]).is_error
+    assert client.get(url).json()["proposal"]["overrides"]["long_tile"]["printer"] == "bambu_h2c"
+    assert "build volume" in client.post(url, json=data).text
+    data["parts"].append(picks["tile"])
+    assert "long_tile" in client.post(url, json=data).text
+    assert db.get_project(conn, pid)["printer_toml"] is None
+
+
+def test_slicer_writes_requested_settings(project, monkeypatch):
+    monkeypatch.setattr(slicing, "APPLICATIONS", pathlib.Path("/Applications"))
+    conn, client, pid, url, picks = project
+    if not slicing.app(printer="Bambu Lab X1 Carbon", nozzle="0.4"):
+        pytest.skip("Needs Bambu Studio or OrcaSlicer")
+    settings = {"printer": "bambu_x1c", "material": "pla", "nozzle": "0.4", "walls": 5, "infill": 22, "layer": 0.16}
+    estimate = client.post(url, json={"format": "3mf", "settings": settings, "parts": [picks["tile"]], "estimate": True})
+    assert estimate.status_code == 200, estimate.text
+    assert estimate.json()["seconds"] > 0 and estimate.json()["grams"] > 0
+    for parts in ([picks["tile"]], [picks["tile"], {**picks["tile"], "variant": "Small"}]):
+        result = client.post(url, json={"format": "3mf", "settings": settings, "parts": parts})
+        assert result.status_code == 200, result.text[:300] if result.status_code != 200 else ""
+        with zipfile.ZipFile(io.BytesIO(result.content)) as archive:
+            config = json.loads(archive.read("Metadata/project_settings.config"))
+            assert config["wall_loops"] == "5"
+            assert config["sparse_infill_density"] == "22%"
+            assert config["layer_height"] == "0.16"
+    assert db.get_project(conn, pid)["printer_toml"] is None

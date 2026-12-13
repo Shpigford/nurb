@@ -368,6 +368,8 @@ def _export_in_process(
     database_path=None,
     project_id=None,
     for_slice=False,
+    batch=False,
+    strict=False,
 ):
     """One downloadable file, as (bytes, filename, note).
 
@@ -387,6 +389,8 @@ def _export_in_process(
     note = finish = colors = None
     # STEP is for CAD and keeps an assembly assembled; the print formats get the parts.
     plate = builder.print_set(shape, ctx.bed) if fmt in ("3mf", "stl") else [shape]
+    if strict and any(a > b + 1e-6 for p in plate for a, b in zip(p.bounding_box().size, ctx.bed)):
+        raise ValueError(f"{part_name} exceeds the selected build volume. Choose another printer or export geometry only.")
     laid_out = f"{len(plate)} parts laid out to print" if len(plate) > 1 else None
     off = builder.off_plate(plate, ctx.bed) if len(plate) > 1 else 0
     # Only a bare file keeps them there: with print settings the slicer arranges the
@@ -442,7 +446,8 @@ def _export_in_process(
                     # One filament and no AMS still makes two colors: pause where the
                     # letters start and load the second one.
                     text_note += f" (with one filament, pause at {lettered.swap_mm:g}mm and swap)"
-            finish, note = _print_finish(root, plate, ctx, colors, pauses=heights)
+            if not batch or strict:
+                finish, note = _print_finish(root, plate, ctx, colors, pauses=heights)
             note = ", ".join(n for n in (laid_out, None if finish else spill, text_note, note) if n)
         elif fmt == "stl":
             builder.write_stl(plate[0] if len(plate) == 1 else Compound(children=plate), target)
@@ -576,6 +581,7 @@ def _plate_in_process(
     tolerance=0.1,
     database_path=None,
     project_id=None,
+    strict=False,
 ):
     """A folder's print plate. `items` is (part name, how many, overrides, label) for
     each row on it, the overrides being a variant's values or None and the label what
@@ -614,6 +620,9 @@ def _plate_in_process(
             broken.append({"name": row, "error": built})
             continue
         shapes[row] = built
+        if strict and any(p.bounding_box().size.Z > bed[2] + 1e-6 for p in built):
+            too_big.append(row)
+            continue
         # Splitting onto more plates cannot help a piece bigger than the bed itself;
         # its own checks already say so, so it stays off, and an assembly with such a
         # piece stays off whole rather than going on as a partial set.
@@ -621,6 +630,8 @@ def _plate_in_process(
             too_big.append(row)
             continue
         pieces += [(row, p) for _ in range(count) for p in built]
+    if strict and (broken or too_big):
+        raise ValueError("Cannot include " + ", ".join(too_big + [b["name"] for b in broken]) + ". Check the build and printer size.")
     # The whole set goes to the slicer unsplit, for it to arrange onto its own plates.
     laid = builder.plates(pieces, bed, split=split and plate != "all")
     if fmt == "glb":
@@ -662,7 +673,8 @@ def _plate_in_process(
     # gets its own filament slots, the way colors do, and whether two plastics can share
     # a bed stays the slicer's call. The brim is the plate's, so the one that shrinks
     # most decides.
-    materials = [_part_material(root, part_name, machine) for part_name, _ in placed]
+    sources = {item[3]: item[0] for item in items if len(item) > 3}
+    materials = [_part_material(root, sources.get(part_name, part_name), machine) for part_name, _ in placed]
     kinds = list(dict.fromkeys(materials))
     slot_materials = None
     if len(kinds) > 1:
@@ -693,7 +705,13 @@ def _last_line(exc):
     return lines[-1] if lines else type(exc).__name__
 
 
-OPS = {"build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process}
+def _project_file(**request):
+    from . import project_export
+
+    return project_export.build(**request)
+
+
+OPS = {"project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process}
 
 
 def _worker_main(connection, walls=None):
@@ -775,6 +793,10 @@ class _EngineWorker:
                 request["scratch_root"] = str(
                     _root_for(None, request.pop("database_path"), request["project_id"], revision_id)
                 )
+                # Override only this fresh scratch copy. The worker may have read-only access.
+                config = request.pop("export_config", None)
+                if config is not None:
+                    (pathlib.Path(request["scratch_root"]) / "printer.toml").write_text(config, encoding="utf-8")
             except Exception as exc:
                 return _empty_result(str(exc) if isinstance(exc, ValueError) else f"{type(exc).__name__}: {exc}")
         if self.process is None or not self.process.is_alive():
@@ -1113,7 +1135,7 @@ def _fallback_note(reason, colors, pauses):
     return note
 
 
-def _with_settings(data, filename, finish, timeout):
+def _with_settings(data, filename, finish, timeout, *, required=False):
     """A bare 3MF rewritten by the slicer to carry its print settings, and the note to
     show. Here rather than in the worker: the slicer cannot start inside the walls,
     and it only ever reads the file, never the part's code."""
@@ -1132,6 +1154,8 @@ def _with_settings(data, filename, finish, timeout):
                 pauses=finish.get("pauses"),
             )
         except slicing.Unavailable as exc:
+            if required:
+                raise ValueError(f"Could not embed print settings. {exc}") from None
             note = _fallback_note(exc, finish["colors"], finish.get("pauses"))
             if finish["settings"].get("enable_support") == "1":
                 note += TREE_SUPPORT_NOTE

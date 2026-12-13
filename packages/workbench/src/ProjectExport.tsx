@@ -1,0 +1,263 @@
+import { useEffect, useRef, useState } from "react"
+import { Button } from "@nurb/ui"
+import { addPrinter, estimateProjectFile, exportOptions, fetchPrinters, type ExportOptions, type ExportSettings, type Part, type ProjectFile, type Workshop } from "./api"
+import { spokenName } from "./cards"
+import ExportSetup, { control, forPrinter, readLocal, summary } from "./ExportSetup"
+import { browserDestination, filesFor, fileStem, runExport, signature, type ChooseDestination } from "./projectFiles"
+
+export interface ExportActions {
+  choose?: ChooseDestination
+  save: (name: string, blob: Blob) => Promise<unknown>
+  manage?: () => void
+  plate: () => void
+}
+
+type Props = ExportActions & {
+  id: string
+  folder: string
+  parts: Part[]
+  ask?: (prompt: string) => void
+  includePieces: boolean
+  close: () => void
+}
+
+export default function ProjectExport(props: Props) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [options, setOptions] = useState<ExportOptions>()
+  const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    dialog.current?.showModal()
+    exportOptions(props.id).then(setOptions).catch(e => setError(e.message))
+  }, [props.id])
+
+  return <dialog ref={dialog} aria-label="Export project" onCancel={e => {
+    e.preventDefault()
+    if (!busy) props.close()
+  }} className="panel m-auto max-h-[92vh] w-[790px] max-w-[94vw] overflow-auto p-0 text-ink backdrop:bg-scrim/50">
+    <header className="flex items-center gap-3 border-b border-line-soft px-5 py-4">
+      <h2 className="min-w-0 flex-1 truncate font-display text-lg font-bold">Export {props.folder}</h2>
+      <Button variant="ghost" disabled={busy} onClick={props.plate}>Print plate</Button>
+      <Button variant="outline" disabled={busy} onClick={props.close}>Close</Button>
+    </header>
+    {options ? <Editor {...props} options={options} refresh={setOptions} busy={busy} setBusy={setBusy} />
+      : <p className="p-5" role="status">{error || "Loading printers…"}</p>}
+  </dialog>
+}
+
+function Editor({ id, folder, parts, includePieces, options, refresh, ask, manage, choose, save, close, busy, setBusy }: Props & {
+  options: ExportOptions; refresh: (o: ExportOptions) => void; busy: boolean; setBusy: (busy: boolean) => void
+}) {
+  const [format, setFormat] = useState<ProjectFile["format"]>("3mf")
+  const [combine, setCombine] = useState(false)
+  const [pieces, setPieces] = useState(includePieces)
+  const [variants, setVariants] = useState(false)
+  const [changed, setChanged] = useState(false)
+  const [excluded, setExcluded] = useState<string[]>([])
+  const [settings, setSettings] = useState(() => forPrinter(options, options.defaults.printer))
+  const [overrides, setOverrides] = useState<Record<string, Partial<ExportSettings>>>({})
+  const [reviewing, setReviewing] = useState(false)
+  const [editing, setEditing] = useState("")
+  const [workshop, setWorkshop] = useState<Workshop>()
+  const [status, setStatus] = useState("")
+  const [estimate, setEstimate] = useState<{ key: string; text: string }>()
+  const [prompt, setPrompt] = useState("")
+  const controller = useRef<AbortController | null>(null)
+  useEffect(() => () => controller.current?.abort(), [])
+  const historyKey = "nurb.export.history." + id
+  const [history, setHistory] = useState(() => readLocal<Record<string, string>>(historyKey, {}))
+  const is3mf = format === "3mf"
+  const combined = is3mf && combine
+  const printing = is3mf && !!settings.printer
+  const written = parts.filter(p => p.revision_id)
+  const visible = written.filter(p => pieces || !p.assembly)
+  const setup = (part: Part) => {
+    if (!printing) return undefined
+    const override = combined ? undefined : overrides[part.name]
+    if (!override) return settings
+    const next = { ...settings, ...override }
+    const machineChanged = next.printer !== settings.printer || next.nozzle !== settings.nozzle
+    if (machineChanged) next.process = override.process
+    if (machineChanged || next.material !== settings.material) next.filament = override.filament
+    return next
+  }
+  const rows = visible.flatMap(part => {
+    const effective = setup(part)
+    const stamp = signature(part, parts, effective)
+    const names = [undefined, ...(variants ? (part.variants ?? []).map(v => v.name) : [])]
+    return names.map(variant => ({
+      part, variant, settings: effective, stamp, key: JSON.stringify([part.id, variant, format]),
+    }))
+  }).filter(row => combined || !changed || history[row.key] !== row.stamp)
+  const selected = rows.filter(row => !excluded.includes(row.key))
+  const jobs = filesFor(selected, format, combined, folder, options.printers)
+  const proposal = options.proposal
+  const stale = proposal && (written.length !== Object.keys(proposal.revisions).length ||
+    written.some(p => proposal.revisions[p.name] !== p.revision_id))
+  const edit = printing && !combined && visible.find(p => p.id === editing)
+  const invalid = (printing && reviewing && stale) || selected.some(({ settings: s }) => s && !options.printers[s.printer]?.nozzles.includes(s.nozzle))
+  const toggle = (key: string, checked: boolean) =>
+    setExcluded(previous => checked ? previous.filter(k => k !== key) : [...previous, key])
+
+  const askForPlan = () => {
+    ask?.("Suggest print settings for individual 3MFs in this project. Check my printers and use propose_export so I can review the suggestion in Export. Leave designs and project defaults unchanged. " + prompt)
+    close()
+  }
+  const estimateKey = JSON.stringify([jobs, selected.map(row => row.part.build?.id)])
+  const start = async (price = false) => {
+    const abort = new AbortController()
+    controller.current = abort
+    setBusy(true)
+    setStatus("")
+    try {
+      if (price) {
+        let seconds = 0, grams = 0
+        for (const [i, job] of jobs.entries()) {
+          setStatus(`Estimating ${i + 1} / ${jobs.length} · ${job.name}`)
+          const result = await estimateProjectFile(id, job.file, abort.signal)
+          seconds += result.seconds
+          grams += result.grams
+        }
+        const minutes = Math.ceil(seconds / 60)
+        setEstimate({ key: estimateKey, text: `Estimated print time · ${Math.floor(minutes / 60)} h ${minutes % 60} min · ${Math.ceil(grams)} g` })
+        setStatus("")
+        return
+      }
+      const destination = choose ? await choose(fileStem(folder)) : browserDestination(folder, save)
+      if (!destination) return
+      const next = { ...history }
+      setStatus(await runExport(id, jobs, destination, abort.signal, setStatus, saved => {
+        Object.assign(next, saved)
+        setHistory({ ...next })
+        try { localStorage.setItem(historyKey, JSON.stringify(next)) } catch { /* Session only. */ }
+      }, !!choose))
+    } catch (e) {
+      setStatus(abort.signal.aborted ? "Stopped." : String(e))
+    } finally {
+      setBusy(false)
+      controller.current = null
+    }
+  }
+
+  return <form onSubmit={e => { e.preventDefault(); if (!busy && jobs.length && !invalid && (!combined || printing)) void start() }}>
+    <fieldset disabled={busy} className="grid max-h-[calc(92vh-131px)] min-w-0 overflow-y-auto text-xs accent-accent sm:grid-cols-[1.1fr_1fr]">
+      <section className="flex min-w-0 flex-col gap-3 border-r border-line-soft p-5">
+        <div className="flex items-center justify-between">
+          <span className="mono-label text-muted">Parts · {selected.length} of {rows.length}</span>
+          <button type="button" className="text-accent" onClick={() => setExcluded(selected.length ? rows.map(r => r.key) : [])}>
+            {selected.length ? "Clear selection" : "Select all"}
+          </button>
+        </div>
+        {written.some(p => p.assembly) && <label><input type="checkbox" checked={pieces} onChange={e => setPieces(e.target.checked)} /> Include assembly pieces separately</label>}
+        {written.some(p => p.variants?.length) && <label><input type="checkbox" checked={variants} onChange={e => setVariants(e.target.checked)} /> Include saved variants</label>}
+        {!combined && <label><input type="checkbox" checked={changed} onChange={e => setChanged(e.target.checked)} /> Only new or changed since last export</label>}
+        {written.length < parts.length && <p className="text-muted">{parts.length - written.length} drafts omitted</p>}
+        <div className="max-h-[43vh] min-h-24 flex-1 overflow-auto border-y border-line-soft">
+          {!rows.length && <p className="py-4 text-muted">No matching parts.</p>}
+          {rows.map(({ key, part, variant, settings: s }) => {
+            const machine = s && options.printers[s.printer]
+            const box = !variant && !part.uses?.length && !Object.keys(part.overrides).length && !part.build?.stale && part.build?.stats.bbox
+            const big = machine && box && box.some((n, i) => n > machine.bed[i] + 0.001)
+            const override = printing && !combined && overrides[part.name]
+            return <div key={key} className="flex items-center gap-2 border-b border-line-soft py-2 last:border-0">
+              <label className="flex min-w-0 flex-1 items-center gap-2">
+                <input type="checkbox" checked={!excluded.includes(key)} onChange={e => toggle(key, e.target.checked)} />
+                <span className="min-w-0 break-words">
+                  {spokenName(part)}{variant && " · " + variant}
+                  {override && <span className="block text-accent">{summary(override, options)}</span>}
+                  {part.material && s && part.material !== s.material && <span className="block text-warn">Design uses {part.material.toUpperCase()}</span>}
+                  {big && <span className="block text-warn">Check fit on {machine.name}</span>}
+                </span>
+              </label>
+              {printing && !combined && <button type="button" className="shrink-0 text-muted hover:text-accent"
+                aria-label={"Settings for " + spokenName(part)} onClick={() => setEditing(part.id)}>Settings</button>}
+            </div>
+          })}
+        </div>
+        <p className="text-muted">Default dimensions for each part. Saved variants get their own files unless combined.</p>
+      </section>
+      <section className="flex min-w-0 flex-col gap-3 p-5">
+        <div className="flex items-center justify-between">
+          <span className="mono-label text-muted">{edit ? spokenName(edit) : "Files"}</span>
+          {edit && <button type="button" className="text-accent" onClick={() => setEditing("")}>All parts</button>}
+        </div>
+        {!edit && <div className="flex gap-2">
+          <select className={control} aria-label="File format" value={format} onChange={e => setFormat(e.target.value as ProjectFile["format"])}>
+            <option value="3mf">3MF</option><option value="stl">STL</option><option value="step">STEP</option>
+          </select>
+          {is3mf && <select className={control} aria-label="File grouping" value={combined ? "one" : "each"} onChange={e => setCombine(e.target.value === "one")}>
+            <option value="each">One per part</option><option value="one">Combined</option>
+          </select>}
+        </div>}
+        {is3mf ? <>
+          {combined && <p className="text-muted">One setup for all parts. Bambu Studio or OrcaSlicer arranges the file. Individual overrides are off.</p>}
+          {edit && <button type="button" className="text-left text-accent" onClick={() => {
+            const next = { ...overrides }
+            delete next[edit.name]
+            setOverrides(next)
+            setEditing("")
+          }}>Use shared settings for this part and its variants</button>}
+          <div className="grid grid-cols-2 gap-2 text-muted">
+            <ExportSetup options={options} individual={!!edit} key={edit ? edit.id : "all"}
+              value={edit ? setup(edit)! : settings} change={next => {
+                if (edit) setOverrides({ ...overrides, [edit.name]: next })
+                else setSettings(next)
+              }} />
+          </div>
+          {!edit && <div className="flex justify-between">
+            <button type="button" className="text-accent" onClick={() => fetchPrinters().then(setWorkshop).catch(e => setStatus(e.message))}>+ Add printer</button>
+            {manage && <button type="button" onClick={() => { close(); manage() }}>Manage printers</button>}
+          </div>}
+          {workshop && <select aria-label="Add printer" className={control} value="" onChange={async e => {
+            try {
+              await addPrinter(e.target.value)
+              const next = await exportOptions(id)
+              refresh(next)
+              setSettings(forPrinter(next, Object.keys(next.printers).find(k => !options.printers[k]) ?? next.defaults.printer))
+              setWorkshop(undefined)
+            } catch (e) { setStatus(String(e)) }
+          }}>
+            <option value="" disabled>Choose a printer to add</option>
+            {workshop.catalogue.filter(m => !options.printers[m.name]).map(m => <option key={m.name} value={m.name}>{m.label}</option>)}
+          </select>}
+          {!edit && proposal && <div className="rounded-control bg-raised p-3">
+            <p className="mb-1 font-bold">Project chat suggestion</p>
+            <p>{proposal.summary}</p>
+            {Object.entries(proposal.overrides).map(([part, override]) => <p key={part} className="mt-1 text-muted">{spokenName({ name: part })} · {summary(override, options)}</p>)}
+            <p className="my-2 text-muted">{summary(proposal.settings, options)}</p>
+            {stale ? <p className="text-warn">Parts changed. Ask for a new suggestion.</p> :
+              <button type="button" className="text-accent" onClick={() => {
+                setReviewing(true)
+                setSettings(proposal.settings)
+                setOverrides(proposal.overrides)
+                setCombine(false)
+              }}>{reviewing ? "Restore suggestion" : "Review on individual files"}</button>
+            }
+            {reviewing && <button type="button" className="ml-3 text-accent" onClick={() => {
+              setReviewing(false)
+              setSettings(forPrinter(options, options.defaults.printer))
+              setOverrides({})
+            }}>Discard</button>}
+          </div>}
+          {!edit && ask && <div className="flex gap-2">
+            <input className={control} aria-label="Describe print settings" placeholder="Describe print settings…"
+              onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); askForPlan() } }}
+              value={prompt} onChange={e => setPrompt(e.target.value)} />
+            <Button onClick={askForPlan}>Ask in chat</Button>
+          </div>}
+          {invalid && !(reviewing && stale) && <p role="alert" className="text-fail">Review the selected printers and nozzles.</p>}
+        </> : <p className="text-muted">{format === "step" ? "CAD solids only. Mesh parts need STL or 3MF." : "Each STL contains geometry only."}</p>}
+      </section>
+    </fieldset>
+    <footer className="flex items-center gap-3 border-t border-line-soft px-5 py-3">
+      <p className="max-h-28 min-w-0 flex-1 overflow-auto whitespace-pre-line break-words text-xs text-muted" role="status">
+        {status || (estimate?.key === estimateKey && estimate.text) || (choose ? "Choose a destination next. Existing files stay intact." : jobs.length > 1 ? "One ZIP download with separate files." : "One file download.")}
+      </p>
+      {printing && !busy && <Button disabled={!jobs.length || invalid} onClick={() => void start(true)}>Estimate</Button>}
+      {busy ? <Button onClick={() => controller.current?.abort()}>Stop</Button> :
+        <Button type="submit" variant="accent" size="md" icon="download" disabled={!jobs.length || invalid || (combined && !printing)}>
+          Export {jobs.length} {jobs.length === 1 ? "file" : "files"}
+        </Button>}
+    </footer>
+  </form>
+}

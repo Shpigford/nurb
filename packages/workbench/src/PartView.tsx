@@ -248,6 +248,7 @@ export default function PartView({
   onManagePrinters,
   onManageHardware,
   onSaveFile,
+  onChooseExportFolder,
   onPointAt,
   onOpenInSlicer,
   onCopyText,
@@ -304,6 +305,7 @@ export default function PartView({
   onManageHardware?: () => void
   /** Puts a downloaded file somewhere and says where. The desktop writes it to
    * Downloads and shows it in Finder; without one the browser downloads it. */
+  onChooseExportFolder?: import("./projectFiles").ChooseDestination
   onSaveFile?: (filename: string, blob: Blob) => Promise<string | void>
   /** Puts a sentence naming a clicked spot on the part into this part's chat. */
   onPointAt?: (text: string) => void
@@ -1279,6 +1281,10 @@ export default function PartView({
             <FolderOverview
               key={project.id}
               folder={project.name}
+              exportProps={{
+                choose: onChooseExportFolder, save, manage: onManagePrinters,
+                plate: () => showFolderView({ kind: "plate" }),
+              }}
               projectId={project.id}
               needsApproval={project.needs_approval}
               parts={parts}

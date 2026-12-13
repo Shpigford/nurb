@@ -1039,6 +1039,128 @@
   }
  },
  {
+  "name": "propose_export",
+  "title": "Plan project exports",
+  "description": "Call with just project_id to list available printer IDs, beds, nozzles and materials. Then propose settings for review in Overview > Export. Use printer IDs, layer in mm, walls as a count and infill in percent. Omit supports to respect the design, true for tree supports from the bed. Use only known preset names. Override settings for named parts, including assigning a different printer and its nozzle. Use get_project to check parts. No files are written, no project defaults or designs change. Tell the person to review the suggestion in Export.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string"
+    },
+    "summary": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 500
+    },
+    "settings": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "printer",
+      "material",
+      "nozzle"
+     ],
+     "properties": {
+      "printer": {
+       "type": "string"
+      },
+      "material": {
+       "type": "string"
+      },
+      "nozzle": {
+       "type": "string"
+      },
+      "process": {
+       "type": "string"
+      },
+      "filament": {
+       "type": "string"
+      },
+      "walls": {
+       "type": "integer"
+      },
+      "infill": {
+       "type": "integer"
+      },
+      "layer": {
+       "type": "number"
+      },
+      "supports": {
+       "type": "boolean"
+      }
+     }
+    },
+    "overrides": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "part",
+       "settings"
+      ],
+      "properties": {
+       "part": {
+        "type": "string"
+       },
+       "settings": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+         "printer": {
+          "type": "string"
+         },
+         "material": {
+          "type": "string"
+         },
+         "nozzle": {
+          "type": "string"
+         },
+         "process": {
+          "type": "string"
+         },
+         "filament": {
+          "type": "string"
+         },
+         "walls": {
+          "type": "integer"
+         },
+         "infill": {
+          "type": "integer"
+         },
+         "layer": {
+          "type": "number"
+         },
+         "supports": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "dependentRequired": {
+    "settings": [
+     "summary"
+    ],
+    "overrides": [
+     "settings"
+    ]
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
   "name": "export_part",
   "title": "Export the part as a file",
   "description": "Write the part's latest passing build to a 3MF or STL file on the person's computer, the same file the app's download menu gives them, and return its path and the print settings it carries. A 3MF carries the project's printer, filament and the part's colors for the slicer when it can, and what the part asked for with print_settings and the pauses its embedded hardware needs; an STL is geometry only. A GIF is the part turning once on a loop, in its colors, for the person to post where they show their prints. Never overwrites: a second export of the same name gets a number, so if a call times out, look in the folder before exporting again, the way Finder names copies. Export only when the person asks for the file, and tell them where it is.",

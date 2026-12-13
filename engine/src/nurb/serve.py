@@ -3064,6 +3064,46 @@ def _routes(conn, lock, server, token, pid, lent=None):
             return JSONResponse({"error": "that plate is out of date"}, status_code=404)
         return Response(glbs[index], media_type="model/gltf-binary", headers={"Cache-Control": "no-store"})
 
+    async def project_export(request):
+        from . import project_export as batch
+
+        project_id = request.path_params["project_id"]
+        sent = await body_of(request) if request.method == "POST" else None
+
+        def read(conn):
+            project = db.get_project(conn, project_id)
+            if not project:
+                raise _Refused(404, "No project.")
+            if sent is None:
+                return batch.options(conn, project)
+            return batch.prepare(conn, project, sent)
+
+        try:
+            plan = await query(read)
+            if sent is None:
+                return JSONResponse(plan, headers={"Cache-Control": "no-store"})
+            estimate = sent.get("estimate") is True
+            if estimate and not plan["settings"]:
+                raise _Refused(400, "Choose a printer for an estimate.")
+            data = await anyio.to_thread.run_sync(lambda: batch.render(plan, estimate))
+            if await query(read) != plan:
+                raise ValueError("The project changed during export. Review the parts and export again.")
+            if estimate:
+                return JSONResponse(data)
+            return Response(data, media_type=EXPORTS[plan["fmt"]], headers={"Cache-Control": "no-store"})
+        except ValueError as exc:
+            raise _Refused(409, str(exc)) from None
+
+    async def export_presets(request):
+        from . import checks
+
+        query_params = request.query_params
+        profile = checks.profiles().get(query_params.get("profile"))
+        nozzle = query_params.get("nozzle")
+        if not profile or nozzle not in checks.NOZZLES:
+            raise _Refused(400, "Choose a printer and nozzle.")
+        return JSONResponse(await anyio.to_thread.run_sync(lambda: _own_presets(profile.get("slicer"), nozzle)))
+
     async def project_plate_export(request):
         """One plate as a 3MF, with print settings when the project can have them."""
         sent = await body_of(request)
@@ -3341,6 +3381,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/objects", endpoint=answering(project_object), methods=["POST"]),
         Route("/api/projects/{project_id}/artwork", endpoint=answering(project_artwork), methods=["POST"]),
         Route("/api/projects/{project_id}/artwork/{name}.png", endpoint=artwork_picture, methods=["GET"]),
+        Route("/api/projects/{project_id}/export", endpoint=answering(project_export), methods=["GET", "POST"]),
+        Route("/api/export-presets", endpoint=answering(export_presets)),
         Route("/api/projects/{project_id}/printer", endpoint=answering(project_printer), methods=["POST"]),
         Route("/api/projects/{project_id}/plate", endpoint=answering(project_plate)),
         Route("/api/projects/{project_id}/plate", endpoint=answering(project_plate_set), methods=["POST"]),

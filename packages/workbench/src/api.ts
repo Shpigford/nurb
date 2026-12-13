@@ -991,3 +991,53 @@ export async function deleteLabel(partId: string, name: string): Promise<void> {
   const res = await fetch(base + url, { method: "DELETE" })
   if (!res.ok) throw await refusal(res, `${url} answered ${res.status}`)
 }
+
+export interface ExportSettings {
+  printer: string
+  material: string
+  nozzle: string
+  process?: string
+  filament?: string
+  walls?: number
+  infill?: number
+  layer?: number
+  supports?: boolean
+}
+
+export interface ExportOptions {
+  printers: Record<string, { name: string; profile: string; bed: number[]; nozzle: string; nozzles: string[] }>
+  materials: string[]
+  defaults: ExportSettings
+  proposal?: {
+    summary: string
+    settings: ExportSettings
+    overrides: Record<string, Partial<ExportSettings>>
+    revisions: Record<string, string>
+  }
+}
+
+export function exportOptions(id: string): Promise<ExportOptions> {
+  return get(projectUrl(id, "export"))
+}
+
+export function exportPresets(profile: string, nozzle: string): Promise<{ processes: string[]; filaments: string[] }> {
+  return get(`/api/export-presets?${new URLSearchParams({ profile, nozzle })}`)
+}
+
+export interface ProjectFile {
+  format: "3mf" | "stl" | "step"
+  parts: { id: string; revision: string | null; variant?: string }[]
+  settings?: ExportSettings
+}
+
+export function estimateProjectFile(id: string, file: ProjectFile, signal: AbortSignal): Promise<{ seconds: number; grams: number }> {
+  return post(projectUrl(id, "export"), { ...file, estimate: true }, signal)
+}
+
+export async function exportProjectFile(id: string, file: ProjectFile, signal: AbortSignal) {
+  const response = await fetch(base + projectUrl(id, "export"), {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(file), signal,
+  })
+  if (!response.ok) throw await refusal(response, "The file could not be exported.")
+  return response.blob()
+}

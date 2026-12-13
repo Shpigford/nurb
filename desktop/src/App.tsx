@@ -44,6 +44,7 @@ import { setTextSize, stepTextSize } from "./textSize";
 import { createLatestRequestGate } from "./latestRequest";
 import Library from "./Library";
 import ProjectPanel from "./ProjectPanel";
+import { chooseExportFolder } from "./exportFolder";
 import { openInSlicer, saveToDownloads } from "./downloads";
 import { isDraft, moveTargets, titleCase } from "./parts";
 import ProjectPicker from "./ProjectPicker";
@@ -1192,6 +1193,7 @@ function App() {
           onManagePrinters={() => setSettingsSection("printers")}
           onManageHardware={() => setSettingsSection("hardware")}
           onSaveFile={saveToDownloads}
+          onChooseExportFolder={chooseExportFolder}
           onOpenInSlicer={ownEngine ? openInSlicer : undefined}
           onCopyText={writeText}
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
