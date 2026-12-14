@@ -195,7 +195,6 @@ function App() {
   }, []);
   const [composerSeed, setComposerSeed] = useState<{ projectId: string; text: string } | null>(null);
   const [partChatHidden, setPartChatHidden] = useState(conversationHidden);
-  const [projectChatHidden, setProjectChatHidden] = useState(true);
   const [showAddAgent, setShowAddAgent] = useState(false);
   const ownModelResolver = useRef<((saved: boolean) => void) | null>(null);
   const [showOwnModel, setShowOwnModel] = useState(false);
@@ -499,8 +498,7 @@ function App() {
     [project?.parts],
   );
   const overview = project?.folder && !partName && !startingPart;
-  const chatHidden = overview ? projectChatHidden : partChatHidden;
-  const chatVisible = screen === "workspace" && !chatHidden;
+  const chatVisible = screen === "workspace" && (overview || !partChatHidden);
 
   // Who is at work on the part on screen, for the stage of a part with no design yet.
   const working = projectId && busyChats[projectId];
@@ -1174,12 +1172,12 @@ function App() {
           project={project}
           earlierChats={conversation && "history" in conversation ? conversation.history : undefined}
           libraryOpen={screen === "library"}
-          chatHidden={chatHidden}
+          chatHidden={partChatHidden}
           onMovePart={project?.folder ? (part) => {
             setMoveError(null);
             setPicking({ ...part, project_id: project.id, folder: true });
           } : undefined}
-          onChatHiddenChange={overview ? setProjectChatHidden : setPartChatHidden}
+          onChatHiddenChange={setPartChatHidden}
           opening={Boolean(projectId) && !project}
           partName={partName}
           designer={designer}
@@ -1331,7 +1329,6 @@ function App() {
             onClose={() => setProjectPanel(null)}
             onAsk={(part, text) => {
               if (part) setPartChatHidden(false);
-              else setProjectChatHidden(false);
               setComposerSeed({ projectId: projectPanel.id, text });
               setProjectPanel(null);
               openPart(projectPanel.id, part);

@@ -86,21 +86,29 @@ describe("a folder", () => {
     expect(onHome).toHaveBeenCalledTimes(2)
   })
 
-  it("toggles project chat and offers to move parts directly from Overview", async () => {
-    const move = vi.fn()
-    const { rerender } = render(<PartView project={shelf} partName={null} chat={<div>Transcript</div>} onMovePart={move} />)
-    const toggle = screen.getByRole("button", { name: "Project chat" })
-    fireEvent.click(toggle)
-    expect(screen.getByText("Transcript")).not.toBeVisible()
-    expect(toggle).toHaveAttribute("aria-pressed", "false")
-    fireEvent.click(toggle)
+  it("always shows project chat without changing a hidden part conversation", () => {
+    const onChatHiddenChange = vi.fn()
+    const view = (partName: string | null) => (
+      <PartView project={shelf} partName={partName} chat={<div>Transcript</div>} chatHidden onChatHiddenChange={onChatHiddenChange} onPointAt={vi.fn()} />
+    )
+    const { rerender } = render(view(null))
     expect(screen.getByText("Transcript")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Project chat" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Ask for an assembly" }))
+    expect(onChatHiddenChange).not.toHaveBeenCalled()
+
+    rerender(view("lid"))
+    expect(screen.getByText("Transcript")).not.toBeVisible()
+    rerender(view(null))
+    expect(screen.getByText("Transcript")).toBeVisible()
+  })
+
+  it("offers to move parts directly from Overview", async () => {
+    const move = vi.fn()
+    render(<PartView project={shelf} partName={null} onMovePart={move} />)
     fireEvent.click(screen.getByRole("button", { name: "More for Lid" }))
     fireEvent.click(await screen.findByRole("menuitem", { name: "Move to another project" }))
     expect(move).toHaveBeenCalledWith(lid)
-    fireEvent.click(toggle)
-    rerender(<PartView project={shelf} partName="lid" chat={<div>Part conversation</div>} />)
-    expect(screen.getByText("Part conversation")).toBeVisible()
   })
 
   it("offers New part directly on the overview when the host can start one", () => {
