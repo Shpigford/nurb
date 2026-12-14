@@ -536,6 +536,40 @@ def _write_hardware(items):
     return saved_hardware()
 
 
+def import_hardware(rows, *, save=False):
+    """Preview a photo scan or add the selected sizes in one write. Never replace measured hardware."""
+    from .holes import hardware_name
+
+    if not isinstance(rows, list):
+        raise ValueError("Choose hardware to add.")
+    have = saved_hardware()
+    seen = {item["name"] for item in have}
+    additions = []
+    skipped = duplicates = 0
+    for raw in rows:
+        try:
+            if not isinstance(raw, dict) or any(isinstance(v, bool) for v in raw.values()):
+                raise ValueError
+            item = _clean(raw)
+            # Manual entry defaults to a socket head. A photo must identify it.
+            if item["kind"] == "screw" and not raw.get("head"):
+                raise ValueError
+            if item.get("length") == 0:
+                raise ValueError
+            name = hardware_name(item)
+        except (ValueError, TypeError, OverflowError):
+            skipped += 1
+            continue
+        if name in seen:
+            duplicates += 1
+            continue
+        seen.add(name)
+        additions.append({**item, "name": name, "count": 0})
+    if save and additions:
+        have = _write_hardware([{k: v for k, v in h.items() if k not in ("name", "count")} for h in have + additions])
+    return {"hardware": have, "additions": additions, "skipped": skipped, "duplicates": duplicates}
+
+
 def save_hardware(raw):
     """Add one piece of hardware, or replace the saved one with the same name."""
     from .holes import hardware_name

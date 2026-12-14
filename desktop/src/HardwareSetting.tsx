@@ -1,17 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentProps } from "react";
 import { SegmentedControl, type HardwareItem } from "@nurb/ui";
 import { fetchHardware, removeHardware, saveHardware } from "@nurb/workbench/api";
+import HardwareDrawer from "./HardwareDrawer";
+import HardwareScan from "./HardwareScan";
 
 type Kind = HardwareItem["kind"];
 
 const SIZES = ["M2", "M2.5", "M3", "M4", "M5", "M6", "M8"];
 const TIE_WIDTHS = ["2.5", "3.6", "4.8", "7.6"];
-
-// The second line of a row: the numbers a name leaves out.
-function detail(item: HardwareItem): string {
-  if (item.kind === "insert") return `${item.od} mm wide · ${item.hole} mm hole`;
-  return "";
-}
 
 const field = "h-8 w-full rounded-[3px] border border-line bg-ground px-2 text-[13px] text-ink outline-none focus:border-accent";
 const caption = "font-mono text-[10px] leading-3 tracking-[0.08em] text-muted uppercase";
@@ -26,7 +22,9 @@ function Field({ label, children, width = "w-24" }: { label: string; children: R
 }
 
 /** Settings, Hardware: what is in the person's drawer, for every project. */
-export default function HardwareSetting({ onCount }: { onCount?: (count: number) => void }) {
+type Props = Pick<ComponentProps<typeof HardwareScan>, "agents" | "checking" | "onAgents"> & { onCount: (count: number) => void };
+
+export default function HardwareSetting({ onCount, ...scan }: Props) {
   const [items, setItems] = useState<HardwareItem[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -48,7 +46,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
 
   const take = (list: HardwareItem[]) => {
     setItems(list);
-    onCount?.(list.length);
+    onCount(list.length);
   };
 
   useEffect(() => {
@@ -126,34 +124,14 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
 
   return (
     <>
-      <div className="flex flex-col">
-        {(items ?? []).map((item, index) => (
-          <div
-            className={`flex h-12 shrink-0 items-center gap-3 ${index === (items?.length ?? 0) - 1 ? "" : "border-b border-line-soft"}`}
-            key={item.name}
-          >
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="truncate font-mono text-[11px] leading-4 text-ink">{item.name}</span>
-              {detail(item) ? <span className="truncate font-mono text-[10px] leading-4 tracking-[0.08em] text-muted uppercase">{detail(item)}</span> : null}
-            </div>
-            <div className="flex w-14 shrink-0 justify-end">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void act(() => removeHardware(item.name))}
-                className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-faint uppercase transition-colors hover:text-fail disabled:opacity-50"
-              >
-                Remove
-              </button>
-            </div>
-          </div>
-        ))}
-        {items && items.length === 0 ? (
-          <p className="text-[13.5px] leading-[18px] text-muted">
-            Nothing saved yet.
-          </p>
-        ) : null}
+      <div className="flex items-center justify-between">
+        <h2 className="font-display text-[17px] leading-[22px] tracking-tight text-ink">Hardware</h2>
+        {!adding && <button type="button" disabled={busy || !items}
+          className="chrome mono-label text-accent-ink hover:text-accent disabled:opacity-50"
+          onClick={() => setAdding(true)}>+ Add manually</button>}
       </div>
+      <p className="-mt-2.5 text-[13.5px] leading-[18px] text-muted">Nurb uses your insert and O-ring sizes when designing parts and flags missing hardware in each part’s list.</p>
+      {items && <HardwareScan {...scan} take={take} busy={busy} setBusy={setBusy} />}
       {adding ? (
         <form
           className="flex flex-col gap-2.5 rounded-[4px] border border-line p-3.5"
@@ -297,20 +275,13 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
             {kind === "pin" ? " A dowel pin or a length of smooth rod." : ""}
           </p>
         </form>
-      ) : (
-        <button
-          type="button"
-          className="chrome mono-label self-start text-accent-ink transition-colors hover:text-accent"
-          onClick={() => setAdding(true)}
-        >
-          + Add hardware
-        </button>
-      )}
+      ) : null}
       {error ? (
         <p className="mono-label text-fail" role="alert">
           {error}
         </p>
       ) : null}
+      {items && <HardwareDrawer items={items} busy={busy} remove={(name) => void act(() => removeHardware(name))} />}
     </>
   );
 }

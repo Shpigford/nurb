@@ -781,6 +781,15 @@ export function fetchHardware(): Promise<{ hardware: HardwareItem[] }> {
   return get("/api/hardware")
 }
 
+export function importHardware(items: unknown[], save = false): Promise<{
+  hardware: HardwareItem[]
+  additions: HardwareItem[]
+  skipped: number
+  duplicates: number
+}> {
+  return post("/api/hardware/import", { items, save })
+}
+
 /** Save one piece of hardware; the numbers are checked and the name built by the engine. */
 export function saveHardware(item: Partial<HardwareItem>): Promise<{ hardware: HardwareItem[] }> {
   return post("/api/hardware", item)

@@ -3119,6 +3119,22 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    async def hardware_import(request):
+        sent = await body_of(request)
+        save = sent.get("save") is True
+
+        def work(conn):
+            try:
+                result = workshop.import_hardware(sent.get("items"), save=save)
+            except ValueError as exc:
+                raise _Refused(400, str(exc)) from None
+            if save and result["additions"]:
+                db.changed("workshop", "workshop", None)
+                engine_run.rebuild_fastened(conn)
+            return result
+
+        return await acted(work)
+
     async def hardware_remove(request):
         """Take one piece of hardware out, by its name."""
         def work(conn):
@@ -3606,6 +3622,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/fonts/{name}/file", endpoint=font_file),
         Route("/api/hardware", endpoint=answering(hardware_read)),
         Route("/api/hardware", endpoint=answering(hardware_add), methods=["POST"]),
+        Route("/api/hardware/import", endpoint=answering(hardware_import), methods=["POST"]),
         Route("/api/hardware/{name}", endpoint=answering(hardware_remove), methods=["DELETE"]),
         Route("/api/projects/{project_id}/checkout", endpoint=answering(project_checkout), methods=["POST"]),
         Route("/api/projects/{project_id}/parts/{part_name}/source", endpoint=answering(part_source), methods=["POST"]),

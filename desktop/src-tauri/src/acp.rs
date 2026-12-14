@@ -292,6 +292,16 @@ pub(crate) async fn single_answer(
     serve: Option<crate::supervisor::ServeInfo>,
     prompt: String,
 ) -> Option<(String, String, bool)> {
+    single_prompt(launcher, kind, cwd, serve, vec![ContentBlock::Text(TextContent::new(prompt))]).await
+}
+
+pub(crate) async fn single_prompt(
+    launcher: &crate::env::Launcher,
+    kind: AgentKind,
+    cwd: PathBuf,
+    serve: Option<crate::supervisor::ServeInfo>,
+    blocks: Vec<ContentBlock>,
+) -> Option<(String, String, bool)> {
     std::fs::create_dir_all(&cwd).ok()?;
     let (program, args) = launcher.adapter(kind);
     let (program, args) = sandbox::wrap(program, args, &cwd, &launcher.engine_root());
@@ -308,8 +318,9 @@ pub(crate) async fn single_answer(
     let transport = Arc::new(Mutex::new(String::new()));
     let chosen = Arc::clone(&transport);
     let probing = serve.is_some();
+    let photos = blocks.iter().any(|block| matches!(block, ContentBlock::Image(_)));
     let asked = tokio::time::timeout(
-        Duration::from_secs(60),
+        Duration::from_secs(if photos { 180 } else { 60 }),
         Client
             .builder()
             .on_receive_notification(
@@ -358,10 +369,12 @@ pub(crate) async fn single_answer(
                         opening = opening.mcp_servers(vec![entry]);
                     }
                     let session = cx.send_request(opening).block_task().await?;
-                    cx.send_request(PromptRequest::new(
-                        session.session_id,
-                        vec![ContentBlock::Text(TextContent::new(prompt))],
-                    ))
+                    if photos {
+                        let config = rows(session.config_options.as_deref().unwrap_or_default());
+                        let choices = crate::hardware::vision_choices(kind, &config);
+                        apply_choices(&cx, &session.session_id, config, choices, kind, &[]).await;
+                    }
+                    cx.send_request(PromptRequest::new(session.session_id, blocks))
                     .block_task()
                     .await?;
                     Ok(())
