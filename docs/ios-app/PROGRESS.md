@@ -2,7 +2,7 @@
 
 ## Status: 1.0.0 is on the App Store
 
-Version 1.0.0 (build 202612041555, tag `ios-v1.0.0`) was approved and released in December 2026: https://apps.apple.com/app/id6842592369. Version 1.1.0 added scanning an object in 3D and is on the App Store. Version 1.2.0 adds starting a part from a shared photo or Visual Intelligence, the folding iPhone layout and a scan crash fix, and is on the App Store. Version 1.3.0 adds the hardware list and slicer settings to a part's checks, and hardware drawn in metal, and is on the App Store. Version 1.4.0 adds attaching files to a chat, pairing by a six-letter code and a lamp's bulb drawn in its shade, and went to App Review in December 2026. The next version goes through `/release-ios`.
+Version 1.0.0 (build 202612041555, tag `ios-v1.0.0`) was approved and released in December 2026: https://apps.apple.com/app/id6842592369. Version 1.1.0 added scanning an object in 3D and is on the App Store. Version 1.2.0 adds starting a part from a shared photo or Visual Intelligence, the folding iPhone layout and a scan crash fix, and is on the App Store. Version 1.3.0 adds the hardware list and slicer settings to a part's checks, and hardware drawn in metal, and is on the App Store. Version 1.4.0 adds attaching files to a chat, pairing by a six-letter code and a lamp's bulb drawn in its shade, and is on the App Store. Version 1.5.0 adds printers with live status in the library and alerts when a print finishes or stops, and went to App Review in December 2026. The next version goes through `/release-ios`.
 
 ### Phase 1: Turns that outlive the window
 **Status:** Completed (#444)

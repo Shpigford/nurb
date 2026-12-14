@@ -39,11 +39,7 @@ Your Mac has to be awake with nurb open. While it isn't, you can still look at y
 
 # What's new, from the second version on. Apple takes none for the first.
 whats_new = """
-Attach files. Add a PDF, a drawing, notes or a 3D model from Files to a chat, and your AI reads it the way it does on your computer. Needs nurb 1.33 or later on your computer.
-
-Connecting is easier: scan the code in Settings, Devices on your computer, or type the six letters under it. Needs nurb 1.31 or later.
-
-A lamp's bulb now shows inside its shade.
+Print alerts. Your library now shows the printers on your computer with live progress, and your phone tells you when a print finishes or stops. Turn them on with Enable part and print alerts. Needs nurb 1.35 or later on your computer.
 """
 
 review_notes = """
