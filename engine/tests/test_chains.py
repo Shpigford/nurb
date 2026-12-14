@@ -100,3 +100,12 @@ def test_it_refuses_what_cannot_turn():
         drag_chain(3, pitch=8)
     with pytest.raises(ValueError, match="gap"):
         drag_chain(3, gap=0.2)
+
+
+def test_a_chain_checks_one_link_and_both_mounts(monkeypatch):
+    chain = drag_chain(12)
+    checked = []
+    monkeypatch.setitem(checks.RULES, "mesh", lambda body, ctx: checked.append(body) or [])
+    assert checks.run(chain, only={"mesh"}) == []
+    assert len(checked) == 3
+    assert len(chain.solids()) == 14

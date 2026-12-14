@@ -13,13 +13,18 @@ import pathlib
 from dataclasses import dataclass, field, replace
 from math import asin, atan2, cos, degrees, pi, sin, sqrt
 
-from build123d import TOLERANCE, Axis, CenterOf, Face, GeomType, Plane, Vector
+from build123d import TOLERANCE, Axis, CenterOf, Compound, Face, GeomType, Plane, Vector
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from OCP.BRepClass3d import BRepClass3d, BRepClass3d_SolidClassifier
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+from OCP.BRepGProp import BRepGProp_Face
 from OCP.BRepIntCurveSurface import BRepIntCurveSurface_Inter
+from OCP.BRepTools import BRepTools
 from OCP.Geom import Geom_Line
 from OCP.GeomAdaptor import GeomAdaptor_Curve
 from OCP.Standard import Standard_ConstructionError
-from OCP.TopAbs import TopAbs_IN
+from OCP.TopAbs import TopAbs, TopAbs_IN
+from OCP.gp import gp_Pnt, gp_Vec
 
 FAIL = "fail"  # this will not print, or will not work
 WARN = "warn"  # this needs attention, most often support
@@ -200,12 +205,12 @@ def judged(shape, *, cosmetic=False):
     return lettered.blank if cosmetic else lettered.structure
 
 
-def run(shape, ctx=None, only=None, stop=None):
+def run(shape, ctx=None, only=None, stop=None, *, triangles=None):
     with shared_spans():
-        return _run(shape, ctx, only, stop)
+        return _run(shape, ctx, only, stop, triangles=triangles)
 
 
-def _run(shape, ctx=None, only=None, stop=None):
+def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
     from . import meshpart
 
     if isinstance(shape, meshpart.Mesh):
@@ -241,7 +246,7 @@ def _run(shape, ctx=None, only=None, stop=None):
     if getattr(shape, "_nurb_in_place", None):
         # Bodies printed together on purpose: each is judged as its own print, and the
         # set on the gap between them and their footing on the bed.
-        from .inplace import bodies
+        from .inplace import checked_bodies
         from .inplace import findings as in_place
 
         found = in_place(shape, ctx) if not only or "in_place" in only else []
@@ -251,8 +256,8 @@ def _run(shape, ctx=None, only=None, stop=None):
             if not only or name in only:
                 found.extend(RULES[name](shape, ctx))
         per_body = [r for r in (only or RULES) if r not in whole and r != "in_place"]
-        for i, body in enumerate(bodies(shape) if per_body else [], 1):
-            for f in run(body, ctx, per_body, stop):
+        if per_body:
+            for i, f in checked_bodies(shape, lambda body: run(body, ctx, per_body, stop)):
                 found.append(replace(f, message=f"body {i}: {f.message}", plain=f"piece {i}: {f.said}"))
         return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
     split = getattr(shape, "_nurb_pieces", None)
@@ -278,10 +283,13 @@ def _run(shape, ctx=None, only=None, stop=None):
     cosmetic = judged(shape, cosmetic=True)
     found = []
     for name, fn in RULES.items():
-        if only and name not in only:
+        if (only and name not in only) or name in ("min_wall", "hole_ceiling"):
             continue
         geometry = shape if name in WHOLE else cosmetic if name in ("sliver", "concave_cosmetic") else blank
-        found.extend(fn(geometry, ctx, probe_shape=cosmetic) if name == "min_wall" else fn(geometry, ctx))
+        if name == "mesh" and triangles is not None:
+            found.extend(fn(geometry, ctx, triangles=triangles))
+        else:
+            found.extend(fn(geometry, ctx))
     # A part in pieces gets judged on whichever piece the kernel listed first, so the
     # rest of the report is true of a fragment and misleading about the part. The
     # `solids` docstring has the whole argument; this is where it takes effect.
@@ -292,39 +300,19 @@ def _run(shape, ctx=None, only=None, stop=None):
     found.extend(_snaps(shape, ctx, only))
     found.extend(_springs(shape, ctx, only))
     found.extend(pegboard_findings(shape, only))
-    if getattr(shape, "_nurb_living_hinge", None) is not None:
+    hinge = getattr(shape, "_nurb_living_hinge", None)
+    if hinge is not None and (not only or "living_hinge" in only):
         from .hinges import findings as living
 
-        # The strip is thin on purpose, and what it costs is the living_hinge finding's
-        # to say. min_wall reports only the thinnest spot, which the strip always is, so
-        # the walls are measured again without it.
-        if not only or "min_wall" in only:
-            found = [f for f in found if f.rule != "min_wall"] + min_wall(shape - shape._nurb_living_hinge, ctx)
-        if not only or "living_hinge" in only:
-            found.extend(living(shape, ctx))
+        found.extend(living(shape, ctx))
     if getattr(getattr(shape, "_nurb_print", None), "vase", False) and (not only or "vase" in only):
         from .printsettings import vase_findings
 
         found.extend(vase_findings(shape))
-    if getattr(shape, "_nurb_hardware", None) is not None and (not only or {"min_wall", "hole_ceiling"} & set(only)):
-        from .builder import placed_hardware
-        from .magnets import filled
-
-        # The cover over embedded hardware is thin on purpose, like a living hinge's strip.
-        # Measured on what the walls were measured on above: no lettering, no hinge strip.
-        hinge = getattr(shape, "_nurb_living_hinge", None)
-        placed = placed_hardware(shape)
-        solid = filled(blank if hinge is None else blank - hinge, placed)
-        if solid is not None and (not only or "min_wall" in only):
-            # The probes start on the surface too, so the cavity's own faces go as well.
-            found = [f for f in found if f.rule != "min_wall"] + min_wall(solid, ctx, probe_shape=filled(cosmetic, placed))
-        if solid is not None and (not only or "hole_ceiling" in only):
-            # An embedded nut's cover is printed onto the nut, so the screw hole through it
-            # has the nut under its rim, not air.
-            found = [f for f in found if f.rule != "hole_ceiling"] + hole_ceiling(solid, ctx)
+    found.extend(_wall_checks(shape, ctx, only, blank, cosmetic))
     zones = getattr(shape, "_nurb_grid", None)
     if zones:
-        from .gridfinity import inside, without
+        from .gridfinity import inside
 
         # A gridfinity foot, lip and socket are the published profile, 45 degree bands on
         # the bed and knife edges included, and changing them breaks the fit with every
@@ -334,18 +322,54 @@ def _run(shape, ctx=None, only=None, stop=None):
             spec = sum(1 for f in cosmetic.faces() if f.area < ctx.sliver_area and inside(f.center(), zones))
             accepted = {**ctx.accepted, "sliver": ctx.accepted.get("sliver", 0) + spec}
             found = [f for f in found if f.rule != "sliver"] + sliver(cosmetic, replace(ctx, accepted=accepted))
-        thin = next((f for f in found if f.rule == "min_wall"), None)
-        if thin is not None and thin.where is not None and inside(thin.where, zones):
-            # With magnet cavities filled, as above, so their thin cover stays quiet too.
-            solid = None
-            if getattr(shape, "_nurb_hardware", None) is not None:
-                from .builder import placed_hardware
-                from .magnets import filled
-
-                solid = filled(blank, placed_hardware(shape))
-            rest = without(blank if solid is None else solid, zones)
-            found = [f for f in found if f.rule != "min_wall"] + (min_wall(rest, ctx) if rest is not None else [])
     return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
+
+
+def _wall_checks(shape, ctx, only, blank, cosmetic):
+    """Measure once, after accounting for the features that are thin on purpose."""
+    from .builder import placed_hardware
+    from .gridfinity import covers, inside, without
+    from .magnets import filled
+
+    walls = not only or "min_wall" in only
+    ceilings = not only or "hole_ceiling" in only
+    if not (walls or ceilings):
+        return []
+
+    # The hinge rule judges its own strip. Embedded hardware supports its
+    # cover, including the rim of the screw hole through an embedded nut.
+    hinge = getattr(shape, "_nurb_living_hinge", None)
+    placed = placed_hardware(shape)
+    solid = None
+    if placed:
+        solid = filled(blank if hinge is None else blank - hinge, placed)
+    body = solid if solid is not None else blank
+    found = RULES["hole_ceiling"](body, ctx) if ceilings else []
+    if not walls:
+        return found
+
+    # An engraving changes wall thickness but not where the probes start.
+    probes = cosmetic
+    if solid is not None:
+        probes = solid if cosmetic is blank and hinge is None else filled(cosmetic, placed)
+    elif hinge is not None:
+        body = probes = shape - hinge
+
+    zones = getattr(shape, "_nurb_grid", None)
+    # An open baseplate lies entirely in its socket region. A plate with
+    # a floor, or a bin with dividers, still needs the regular wall check.
+    if zones and body is blank is probes and covers(_box(body), zones):
+        return found
+    thin = RULES["min_wall"](body, ctx, probe_shape=probes)
+    if zones and thin and thin[0].where is not None and inside(thin[0].where, zones):
+        # The rule reports one minimum. Check again outside the published
+        # profile so a thin lip cannot hide a thinner-than-allowed divider.
+        grid = solid if hinge is None else filled(blank, placed)
+        if grid is None:
+            grid = blank
+        rest = without(grid, zones)
+        thin = RULES["min_wall"](rest, ctx) if rest is not None else []
+    return found + thin
 
 
 def inside(piece, shape):
@@ -430,6 +454,11 @@ def _tooth(face, ctx):
 
 def edge_faces(shape):
     """Every edge mapped to the faces sharing it."""
+    key = ("edge_faces", shape.wrapped.Orientation())
+    return _remembered(shape, key, lambda: _edge_faces(shape))
+
+
+def _edge_faces(shape):
     out = {}
     for face in shape.faces():
         for edge in face.edges():
@@ -470,8 +499,17 @@ def is_convex(edge, f1, f2):
     them is where the faces go, not where they face, which is why this uses a
     direction along the face and not the normal.
     """
-    point = edge.center()
     tangent = edge.tangent_at(0.5)
+    if f1.geom_type == GeomType.PLANE and f2.geom_type == GeomType.PLANE:
+        # In the face's traversal direction, material lies to the left even
+        # around holes. A distance probe at every rim scans every other hole
+        # and can pick the wrong side on a densely perforated face.
+        relative = BRepTools.OriEdgeInFace_s(edge.wrapped, f1.wrapped)
+        if TopAbs.Compose_s(f1.wrapped.Orientation(), relative) != edge.wrapped.Orientation():
+            tangent = -tangent
+        across = _sample_normals(f1)[0].cross(tangent)
+        return _sample_normals(f2)[0].dot(across) < 0
+    point = edge.center()
     return f1.normal_at(point).dot(_into_face(f2, point, tangent)) < 0
 
 
@@ -644,11 +682,11 @@ def text(shape, ctx):
     ]
 
 
-# Registered before every rule that calls bounding_box(), which throws the cached
-# triangulation away: in this order the rule reads the mesh the viewer's GLB already
-# paid for instead of meshing the part a second time.
+MESH_TOLERANCE = 0.1
+
+
 @rule("mesh")
-def mesh(shape, ctx):
+def mesh(shape, ctx, *, triangles=None):
     """A valid solid whose triangles do not close, which is what the slicer receives.
 
     Every other rule reads the B-rep, and a B-rep can be valid while its tessellation
@@ -667,13 +705,17 @@ def mesh(shape, ctx):
 
     from .builder import to_mesh
 
-    triangles = to_mesh(shape, 0.1)
+    if triangles is None:
+        triangles = to_mesh(shape, MESH_TOLERANCE)
     if not len(triangles.faces):
         return []  # nothing meshed is the `solids` rule's to report
     welded = trimesh.Trimesh(vertices=triangles.vertices, faces=triangles.faces, process=True)
     edges = np.sort(welded.faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
-    unique, counts = np.unique(edges, axis=0, return_counts=True)
-    bad = unique[counts != 2]
+    # One integer per undirected edge keeps the same order as sorting
+    # vertex pairs, without a structured-array sort of every triangle.
+    n = len(welded.vertices)
+    unique, counts = np.unique(edges[:, 0] * n + edges[:, 1], return_counts=True)
+    bad = np.column_stack(divmod(unique[counts != 2], n))
     if not len(bad):
         return []
     # The broken edges cluster at the fault, so point at the one nearest their median
@@ -707,11 +749,11 @@ def sliver(shape, ctx):
     silence. The count is the assertion, not the individual faces, because which face
     is which shifts as soon as anything upstream of the polish pass moves.
     """
-    small = [f for f in shape.faces() if f.area < ctx.sliver_area and not _tooth(f, ctx)]
+    small = [f for f in shape.faces() if not _tooth(f, ctx) and _area(f) < ctx.sliver_area]
     allowed = ctx.accepted.get("sliver", 0)
     if len(small) <= allowed:
         return []
-    worst = min(small, key=lambda f: f.area)
+    worst = min(small, key=_area)
     return [
         Finding(
             "sliver",
@@ -719,7 +761,7 @@ def sliver(shape, ctx):
             f"{len(small)} faces under {ctx.sliver_area}mm2, {allowed} accounted for",
             plain=f"{len(small) - allowed} detail{'' if len(small) - allowed == 1 else 's'} "
             "too small to print cleanly, coming out as smears rather than shapes",
-            value=round(worst.area, 3),
+            value=round(_area(worst), 3),
             where=tuple(round(v, 2) for v in worst.center()),
         )
     ]
@@ -773,6 +815,14 @@ def _sample_normals(face, grid=5):
     return _remembered(face, key, lambda: _normals(face, grid))
 
 
+def _unit_normal(face, point, normal):
+    # At a cone's tip the direction is ambiguous. Keep the kernel's
+    # choice of normal at that point.
+    if normal.SquareMagnitude() < 1e-20:
+        return Face(face).normal_at(Vector(point))
+    return Vector(normal).normalized()
+
+
 def _normals(face, grid):
     """Outward normals across a face.
 
@@ -786,13 +836,22 @@ def _normals(face, grid):
     faces, which is nearly all of this library, are exact.
     """
     if face.geom_type == GeomType.PLANE:
+        return [face.normal_at()]
+    if grid < 2:
         return [face.normal_at(face.center())]
+    # The grid already supplies the surface parameters. Asking for a point
+    # and projecting it back onto a loft can cost more than making the loft.
+    surface = BRepGProp_Face(face.wrapped)
+    left, right, bottom, top = BRepTools.UVBounds_s(face.wrapped)
+    point, normal = gp_Pnt(), gp_Vec()
     out = []
     for i in range(grid):
+        u = left + i / (grid - 1) * (right - left)
         for j in range(grid):
             try:
-                spot = face.position_at(i / (grid - 1), j / (grid - 1))
-                out.append(face.normal_at(spot))
+                v = bottom + j / (grid - 1) * (top - bottom)
+                surface.Normal(u, v, point, normal)
+                out.append(_unit_normal(face.wrapped, point, normal))
             except Exception:
                 continue
     return out or [face.normal_at(face.center())]
@@ -834,6 +893,12 @@ def _remembered(shape, key, measure):
     value = measure()
     known.setdefault(key, []).append((shape, value))
     return value
+
+
+def _area(face):
+    # Integrating a curved face can cost milliseconds per tooth. The rules
+    # and the inspector see the same faces within one build.
+    return _remembered(face, ("area",), lambda: face.area)
 
 
 def _box(shape):
@@ -1545,7 +1610,7 @@ def warp_risk(shape, ctx):
 
 
 def _pins(shape, up):
-    """Free-standing vertical cylinders, as (diameter, height, top_centre) each.
+    """Slender free-standing vertical cylinders, as (diameter, height, top_centre) each.
 
     Faces are grouped by axis and radius because a boolean routinely splits one
     cylinder into two half faces, and only a group whose faces close the full circle
@@ -1593,6 +1658,10 @@ def _pins(shape, up):
         if not entry["out"] or entry["wrap"] < 2 * pi - 0.05:
             continue
         radius = entry["radius"]
+        height = entry["high"] - entry["low"]
+        diameter = 2 * radius
+        if diameter >= 5.0 or height < 2 * diameter:
+            continue  # too wide or too short to warn, whatever is above it
         top = entry["foot"] + up * entry["high"]
         # A standoff between two bodies has the same full cylindrical wrap as a pin,
         # but opens into material beyond its radius instead of ending in a free tip.
@@ -1602,7 +1671,7 @@ def _pins(shape, up):
             for across in (first, -first, second, -second)
         ):
             continue
-        out.append((2 * radius, entry["high"] - entry["low"], top))
+        out.append((diameter, height, top))
     return out
 
 
@@ -1620,8 +1689,6 @@ def pin(shape, ctx):
     up = Vector(*ctx.up).normalized()
     found = []
     for dia, height, top in _pins(shape, up):
-        if dia >= 5.0 or height < 2 * dia:
-            continue
         if dia < 3.0:
             severity, because = FAIL, "under 3mm it may not print at all"
         else:
@@ -2228,30 +2295,34 @@ def concave_cosmetic(shape, ctx):
     for face in shape.faces():
         if face.geom_type != GeomType.PLANE or _tooth(face, ctx):
             continue  # the land between a rack's teeth is a tooth space, not a polish strip
-        perimeter = sum(e.length for e in face.edges())
+        edges = [(edge, edge.length) for edge in face.edges()]
+        perimeter = sum(length for _, length in edges)
         if perimeter <= 0:
             continue
-        width = 2 * face.area / perimeter
+        width = 2 * _area(face) / perimeter
         if width > limit:
             continue
-        long_edges = [e for e in face.edges() if e.length > width * 1.5]
+        long_edges = [edge for edge, length in edges if length > width * 1.5]
         if len(long_edges) < 2:
             continue
         here = face.normal_at(face.center())
-        verdicts, oblique = [], []
+        tested = False
         for edge in long_edges:
             pair = neighbours.get(edge, [])
             if len(pair) != 2:
                 continue
-            verdicts.append(is_convex(edge, *pair))
             # Compared by topology, not by `is`: shape.faces() hands back fresh
             # objects each call, so identity would always pick this face itself and
             # every junction would look oblique.
             other = pair[1] if pair[0] == face else pair[0]
             # A bevel leans against what it joins. A pocket floor is square to its
             # walls, and a pocket is not polish however narrow it is.
-            oblique.append(abs(here.dot(other.normal_at(edge.center()))) > 0.3)
-        if verdicts and not any(verdicts) and oblique and all(oblique):
+            if abs(here.dot(other.normal_at(edge.center()))) <= 0.3 or is_convex(edge, *pair):
+                break
+            tested = True
+        else:
+            if not tested:
+                continue
             found.append(
                 Finding(
                     "concave_cosmetic",
@@ -2269,32 +2340,92 @@ def concave_cosmetic(shape, ctx):
 
 def _probes(face, grid=2):
     """Points across a face with the outward normal at each."""
-    spots = [face.center()]
-    if face.geom_type != GeomType.PLANE or face.area > 25:
-        # Inset from the boundary on purpose. A probe sitting on a face's own edge
-        # measures the distance to whatever is around the corner, which is not a wall.
-        for i in range(grid):
-            for j in range(grid):
-                try:
-                    spots.append(
-                        face.position_at((i + 1) / (grid + 1), (j + 1) / (grid + 1))
-                    )
-                except Exception:
-                    continue
+    # The centre of a ring, or a grid point inside its hole, is not on the face.
+    classifier = BRepClass3d_SolidClassifier(face.wrapped)
     out = []
-    for spot in spots:
-        try:
-            # The centre of a ring, or a grid point inside its hole, is not on the face:
-            # a probe from there measures whatever lies across the hole.
-            if not face.is_inside(spot):
+    center = face.center()
+    try:
+        classifier.Perform(center.to_pnt(), 1e-6)
+        if classifier.IsOnAFace():
+            out.append((center, face.normal_at(center)))
+    except Exception:
+        pass
+    if face.geom_type == GeomType.PLANE and _area(face) <= 25:
+        return out
+
+    # Stay off the edges, where a probe measures whatever is around the corner.
+    # Read the point and normal together, without projecting back onto the face.
+    surface = BRepGProp_Face(face.wrapped)
+    left, right, bottom, top = BRepTools.UVBounds_s(face.wrapped)
+    point, normal = gp_Pnt(), gp_Vec()
+    for i in range(grid):
+        u = left + (i + 1) / (grid + 1) * (right - left)
+        for j in range(grid):
+            try:
+                v = bottom + (j + 1) / (grid + 1) * (top - bottom)
+                surface.Normal(u, v, point, normal)
+                classifier.Perform(point, 1e-6)
+                if classifier.IsOnAFace():
+                    out.append((Vector(point), _unit_normal(face.wrapped, point, normal)))
+            except Exception:
                 continue
-            out.append((spot, face.normal_at(spot)))
-        except Exception:
-            continue
     return out
 
 
-def _sphere_at(shape, point, outward, chord):
+WALL_EXIT_COSINE = 0.3
+
+
+def _wall_query(shape):
+    """Nearest boundary point inside a probe sphere, or None if it fits."""
+    import numpy as np
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepBndLib import BRepBndLib
+    from OCP.TopAbs import TopAbs_COMPOUND, TopAbs_EDGE, TopAbs_FACE, TopAbs_SOLID, TopAbs_VERTEX
+    from OCP.TopExp import TopExp_Explorer
+
+    # A cut can return a bare solid. OCCT gives every interior point distance
+    # zero to a solid, so measure its boundary just as we do for a Part.
+    if shape.wrapped.ShapeType() == TopAbs_SOLID:
+        shape = Compound([shape])
+    distance = BRepExtrema_DistShapeShape()
+    distance.LoadS1(shape.wrapped)
+    # A face cannot cut the sphere if its box misses, or if even its infinite
+    # plane misses. On a grille this settles most probes without walking all
+    # the holes.
+    bounds = []
+    if (
+        shape.wrapped.ShapeType() == TopAbs_COMPOUND
+        and not TopExp_Explorer(shape.wrapped, TopAbs_EDGE, TopAbs_FACE).More()
+        and not TopExp_Explorer(shape.wrapped, TopAbs_VERTEX, TopAbs_EDGE).More()
+    ):
+        for face in shape.faces():
+            box = Bnd_Box()
+            BRepBndLib.Add_s(face.wrapped, box, False)
+            plane = (0, 0, 0, 0)
+            if face.geom_type == GeomType.PLANE:
+                plane = BRepAdaptor_Surface(face.wrapped).Plane().Coefficients()
+            bounds.append((*box.Get(), *plane))
+    if bounds:
+        low, high, planes = np.split(np.array(bounds).T.copy(), [3, 6])
+
+    def nearest(center, radius):
+        if bounds:
+            xyz = np.array(tuple(center))[:, None]
+            gap = np.maximum(low - xyz, xyz - high)
+            possible = (gap < radius).all(axis=0) & (abs((*center, 1) @ planes) < radius)
+            if not possible.any():
+                return None
+        distance.LoadS2(BRepBuilderAPI_MakeVertex(center.to_pnt()).Vertex())
+        distance.Perform()
+        if distance.Value() >= radius:
+            return None
+        return Vector(distance.PointOnShape1(1))
+
+    return nearest
+
+
+def _sphere_at(nearest, point, outward, chord):
     """The largest sphere tangent to the solid at `point`, as a diameter, or None.
 
     The shrinking ball: start at half the ray's chord, ask the kernel for the nearest
@@ -2315,8 +2446,8 @@ def _sphere_at(shape, point, outward, chord):
     w = None
     for _ in range(12):
         center = point + inward * r
-        d, q, _ = shape.distance_to_with_closest_points(center)
-        if d >= r - 1e-5:
+        q = nearest(center, r - 1e-5)
+        if q is None:
             break
         w = point - q
         if w.length < 1e-6:
@@ -2328,19 +2459,23 @@ def _sphere_at(shape, point, outward, chord):
         if grown >= r - 1e-6:
             break
         r = grown
-    if w is not None and w.dot(w) / (2 * r * r) - 1 <= 0.3:
+    if w is not None and w.dot(w) / (2 * r * r) - 1 <= WALL_EXIT_COSINE:
         return None
     return 2 * r
 
 
-def _wall_hits(intersector, axis):
+def _wall_hits(intersector, axis, reach):
     # The same OCCT query as find_intersection_points, with one shape load per
     # part. Both consumers take a minimum, so no plane transform or sort per hit.
-    intersector.Init(GeomAdaptor_Curve(Geom_Line(axis.wrapped)))
+    line = Geom_Line(axis.wrapped)
+    intersector.Init(GeomAdaptor_Curve(line, -PROBE, reach))
     hits = []
+    spot, normal = gp_Pnt(), gp_Vec()
     while intersector.More():
-        point = Vector(intersector.Pnt())
-        hits.append((point, Face(intersector.Face()).normal_at(point)))
+        point = intersector.Pnt()
+        face = intersector.Face()
+        BRepGProp_Face(face).Normal(intersector.U(), intersector.V(), spot, normal)
+        hits.append((Vector(point), _unit_normal(face, point, normal)))
         intersector.Next()
     return hits
 
@@ -2374,17 +2509,22 @@ def min_wall(shape, ctx, probe_shape=None):
     Probes sample faces, so a pinch nothing lands near is still missed. Treat a clean
     result as "no thin walls found", not as "no thin walls".
     """
+    if ctx.min_wall <= 0:
+        return []
     thinnest, spot = None, None
     floor = ctx.min_wall * 0.01
+    # Longer chords cannot trigger a warning or a sphere correction.
+    reach_limit = ctx.min_wall / WALL_EXIT_COSINE
+    nearest = None
     intersector = BRepIntCurveSurface_Inter()
     intersector.Load(shape.wrapped, TOLERANCE)
     for face in (probe_shape if probe_shape is not None else shape).faces():
-        if face.area < ctx.sliver_area or _tooth(face, ctx):
+        if _tooth(face, ctx) or _area(face) < ctx.sliver_area:
             continue  # a face this small has no wall to speak of, and a tooth's is gear()'s
         for point, normal in _probes(face):
             inward = -normal
             try:
-                hits = _wall_hits(intersector, Axis(point + inward * PROBE, inward))
+                hits = _wall_hits(intersector, Axis(point + inward * PROBE, inward), reach_limit)
             except Standard_ConstructionError:
                 continue  # the ray struck a cone's tip, which has no normal to judge it by
             # Only count a surface the ray leaves through: its outward normal points
@@ -2395,23 +2535,23 @@ def min_wall(shape, ctx, probe_shape=None):
                 (hit - point).length
                 for hit, hit_normal in hits
                 if (hit - point).dot(inward) > floor
-                and hit_normal.dot(inward) > 0.3
+                and hit_normal.dot(inward) > WALL_EXIT_COSINE
             ]
             if not reach:
                 continue
             near = min(reach)
-            if near * 0.3 < ctx.min_wall:
+            if near * WALL_EXIT_COSINE < ctx.min_wall:
                 # The sphere starts from the first boundary crossing rather than from
                 # the accepted chord, because half of that is guaranteed to sit inside
-                # the material, and the shrink only ever moves down from there. Signed,
-                # because the axis is a whole line: across a gap, the gap's far side
-                # comes back as a hit behind the probe.
+                # the material, and the shrink only ever moves down from there.
                 first = min(
                     ahead
                     for hit, _ in hits
                     if (ahead := (hit - point).dot(inward)) > floor
                 )
-                section = _sphere_at(shape, point, normal, first)
+                if nearest is None:
+                    nearest = _wall_query(shape)
+                section = _sphere_at(nearest, point, normal, first)
                 if section is not None and floor < section < near:
                     near = section
             if thinnest is None or near < thinnest:

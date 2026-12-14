@@ -77,12 +77,16 @@ def test_a_box_meshes_closed():
 
 
 def test_two_faces_on_one_cone_leave_a_mesh_that_does_not_close():
+    from nurb import builder
+
     shape = _tip_with_collar(3.0)
     assert shape.is_valid and len(shape.solids()) == 1  # every B-rep rule is satisfied
     found = only(shape, "mesh")
     assert len(found) == 1
     assert found[0].severity == FAIL
     assert found[0].where[2] == pytest.approx(10, abs=1.5)  # at the tip, not the base
+    _, triangles = builder.glb_with_mesh(shape)
+    assert run(shape, only={"mesh"}, triangles=triangles) == found
 
 
 def test_a_different_slope_meshes_closed():
@@ -715,6 +719,7 @@ def test_min_wall_measures_a_skewed_section_with_a_sphere(allowed, flagged):
     wedge = extrude(section, 10, both=True)
     found = only(wedge, "min_wall", Context(min_wall=allowed))
     assert bool(found) is flagged
+    assert only(wedge.solids()[0], "min_wall", Context(min_wall=allowed)) == found
     if flagged:
         assert found[0].value == pytest.approx(8.89, abs=0.05)
 
@@ -860,8 +865,8 @@ def test_reused_wall_rays_match_independent_queries_across_a_hole():
     with checks.shared_spans():
         solid = part.solids()[0]
         for y in (0, 4, 8, 20, 0):
-            axis = Axis((0, y, 0), (1, 0, 0))
-            actual = sorted(checks._wall_hits(rays, axis), key=lambda hit: hit[0].X)
+            axis = Axis((-20, y, 0), (1, 0, 0))
+            actual = sorted(checks._wall_hits(rays, axis, 40), key=lambda hit: hit[0].X)
             assert actual == part.find_intersection_points(axis)
             for x in (0, 15, 20):
                 point = Vector(x, y, 0)
@@ -876,3 +881,49 @@ def test_shared_normals_keep_opposite_orientations_distinct():
     other = Face(face.wrapped.Reversed())
     with checks.shared_spans():
         assert checks._sample_normals(face)[0] == -checks._sample_normals(other)[0]
+
+
+def test_curved_normals_match_point_projections_even_at_the_tip():
+    from build123d import Face, GeomType
+    from nurb import checks
+
+    cone = Pos(2, 1, 6) * Rot(24, 68, 0) * Cone(4, 0, 6)
+    side = cone.faces().filter_by(GeomType.CONE)[0]
+    for face in (side, Face(side.wrapped.Reversed())):
+        expected = [face.normal_at(face.position_at(i / 4, j / 4)) for i in range(5) for j in range(5)]
+        assert checks._sample_normals(face) == expected
+
+
+def test_wall_probes_keep_only_points_on_the_trimmed_face():
+    from nurb import checks
+
+    plate = Rot(20, 35, 11) * (Box(30, 30, 6) - Cylinder(5, 12))
+    for face in plate.faces():
+        points = [face.center(), *(face.position_at(i / 3, j / 3) for i in (1, 2) for j in (1, 2))]
+        expected = [(p, face.normal_at(p)) for p in points if face.is_inside(p)]
+        assert checks._probes(face) == expected
+
+
+def test_wall_spheres_match_full_distance_on_rotated_planes_and_curves():
+    from build123d import Vector
+    from nurb import checks
+
+    move = Pos(17, -2, 6) * Rot(20, 35, 11)
+    part = move * (Box(30, 30, 6) - Cylinder(4, 12))
+    for shape in (part, part.solids()[0]):
+        nearest = checks._wall_query(shape)
+        for x, z in [(9, 2), (4.2, 0), (2, 1), (14, 0), (9, 2)]:
+            center = Vector((move * Pos(x, 0, z)).position)
+            distance = min(face.distance_to(center) for face in part.faces())
+            assert nearest(center, distance - 1e-5) is None
+            hit = nearest(center, distance + 1e-5)
+            assert (hit - center).length == pytest.approx(distance, abs=1e-6)
+
+
+def test_a_thin_web_in_a_grille_still_fails():
+    from nurb import grille
+
+    panel = Box(40, 30, 2) - grille(40, 30, 4, wall=0.8, margin=2)
+    found = only(panel, "min_wall", Context(min_wall=1.0))
+    assert len(found) == 1
+    assert found[0].value == pytest.approx(0.8, abs=0.01)

@@ -83,6 +83,24 @@ def test_meshes_apart_are_two_pieces_and_a_sealed_cavity_is_not_one():
     assert "solids" not in [f.rule for f in checks.run(hollow, checks.Context())]
 
 
+def test_wall_rays_only_test_opposing_surfaces(monkeypatch):
+    import numpy as np
+    from nurb import meshpart
+
+    hits = meshpart._ray_hits
+    tested = []
+
+    def cast(tri, origins, directions, faces):
+        assert np.all(np.einsum("ij,ij->i", tri.face_normals[faces], directions) > 0.9)
+        tested.append(len(faces))
+        return hits(tri, origins, directions, faces)
+
+    monkeypatch.setattr(meshpart, "_ray_hits", cast)
+    wall = Mesh(Box(10, 10, 0.4))
+    finding, = checks.run(wall, only=["min_wall"])
+    assert tested and finding.value == pytest.approx(0.4)
+
+
 def test_a_mesh_part_is_judged_on_fit_and_overhang():
     big = Mesh(Box(400, 20, 20))
     assert [f.rule for f in checks.run(big, checks.Context())] == ["build_volume"]

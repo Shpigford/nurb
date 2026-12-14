@@ -86,3 +86,14 @@ def test_the_vented_lid_prints_clean(vent):
     assert len(shape.solids()) == 1
     found = checks.run(shape, checks.Context(), only=["min_wall", "sliver", "solids"])
     assert [f.rule for f in found] == []
+
+
+def test_the_top_rims_of_a_perforated_lid_are_convex():
+    # A distance probe mistook one top rim for an inside corner at this width.
+    lid, _, _ = builder.build(LID, overrides={"width": 130.0})
+    rims = [
+        edge for edge in checks.concave_edges(lid)
+        if abs(edge.center().Z - 2.5) < 1e-6
+        and abs(edge.center().X) < 40 and abs(edge.center().Y) < 25
+    ]
+    assert not rims

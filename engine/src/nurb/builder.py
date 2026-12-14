@@ -512,7 +512,13 @@ def to_mesh(shape, tolerance=0.1, up=(0, 0, 1), angular=0.1):
 
 
 def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
-    """One GLB. A part is one blob, or one node per filament when it carries text or
+    return glb_with_mesh(shape, tolerance, up)[0]
+
+
+def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
+    """The viewer GLB and, when meshed as one part, its original triangles for checks.
+
+    A part is one blob, or one node per filament when it carries text or
     color; an assembly is one set of those per piece it places.
 
     The scene rides on the compound the same way checks.run reads it: an attribute,
@@ -534,7 +540,7 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
             nodes["context"] = [_scenery(s, tolerance, up) for s in shown]
         for name, meshes in hardware_nodes(shape, tolerance, up).items():
             nodes.setdefault(name, []).extend(meshes)
-        return _nodes_glb(nodes)
+        return _nodes_glb(nodes), None
     if scene is None:
         from .color import bodies
 
@@ -547,7 +553,15 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
         # Where the face had room for another peg: drawn faintly, never printed.
         board += [to_mesh(g, tolerance, up) for g in ghosts(shape)]
         if split is None and not shown and not metal and not board:
-            return trimesh.Scene([to_mesh(shape, tolerance, up)]).export(file_type="glb")
+            from .meshpart import Mesh
+
+            mesh = to_mesh(shape, tolerance, up)
+            glb = trimesh.Scene([mesh]).export(file_type="glb")
+            # Imported meshes check their original triangles. Print-in-place
+            # sets check each body, so neither needs to retain a shaded copy.
+            if isinstance(shape, Mesh) or getattr(shape, "_nurb_in_place", None):
+                return glb, None
+            return glb, mesh
         # Each filament is its own node, so the viewer paints it. The meshes together
         # are the part: the base with its pockets, and what fills or stands on them.
         out = trimesh.Scene()
@@ -560,7 +574,7 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
             out.add_geometry(context, node_name="context", geom_name="context")
         for name, meshes in metal.items():
             out.add_geometry(trimesh.util.concatenate(meshes), node_name=name, geom_name=name)
-        return out.export(file_type="glb")
+        return out.export(file_type="glb"), None
     from .color import placed_bodies
 
     # A placed part keeps its colors and text, as nodes of its own piece.
@@ -579,7 +593,7 @@ def to_glb(shape, tolerance=0.1, up=(0, 0, 1)):
         nodes["context"] = [to_mesh(s, tolerance, up) for s in scene.obstacles]
     for name, meshes in hardware_nodes(shape, tolerance, up).items():
         nodes.setdefault(name, []).extend(meshes)
-    return _nodes_glb(nodes)
+    return _nodes_glb(nodes), None
 
 
 def _scenery(item, tolerance, up):

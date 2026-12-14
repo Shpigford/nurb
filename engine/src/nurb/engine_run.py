@@ -178,7 +178,9 @@ def _build_in_process(
             shape._nurb_springs = [(spec, shape.location.inverse() * at) for spec, at in springs]
         if pegboards:
             shape._nurb_pegboards = [{**spec, "at": shape.location.inverse() * at} for spec, at in pegboards]
-        glb = builder.to_glb(shape, tolerance, up=ctx.up)
+        glb, triangles = builder.glb_with_mesh(shape, tolerance, up=ctx.up)
+        if tolerance != checks.MESH_TOLERANCE:
+            triangles = None
         stats = {
             **builder.stats(shape),
             "ms": round(ms, 1),
@@ -247,7 +249,8 @@ def _build_in_process(
     # same faces, so they share one memo for this unchanged shape.
     with checks.shared_spans():
         try:
-            found = checks.run(shape, ctx)
+            found = checks.run(shape, ctx, triangles=triangles)
+            del triangles
             rows = probe.finding_faces(shape, ctx, found) if found else []
             if any(row is not None for row in rows):
                 shape.mesh(tolerance)  # checks.run destroys the GLB's tessellation

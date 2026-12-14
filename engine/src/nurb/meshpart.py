@@ -619,10 +619,18 @@ def _thin(mesh, ctx):
         probes = np.random.default_rng(0).choice(probes, WALL_PROBES, replace=False, p=area[probes] / area[probes].sum())
     centres = tri.triangles_center
     rows, faces = _candidates(tri, centres[probes], probes, ctx.min_wall)
-    inward = -tri.face_normals[rows]
-    dist = _ray_hits(tri, centres[rows], inward, faces)
-    facing = np.einsum("ij,ij->i", tri.face_normals[faces], inward) > 0.9
-    dist = np.where(facing & (dist > ctx.min_wall * 0.01), dist, np.nan)
+    # A dense patch can put millions of neighbours in the probe cells.
+    # Only opposing faces can be walls. Cull the rest before casting rays.
+    normals = tri.face_normals
+    facing = np.empty(len(rows), bool)
+    for start in range(0, len(rows), 100_000):
+        batch = slice(start, start + 100_000)
+        facing[batch] = np.einsum("ij,ij->i", normals[faces[batch]], normals[rows[batch]]) < -0.9
+    rows, faces = rows[facing], faces[facing]
+    if not len(rows):
+        return []
+    dist = _ray_hits(tri, centres[rows], -normals[rows], faces)
+    dist = np.where(dist > ctx.min_wall * 0.01, dist, np.nan)
     if not np.isfinite(dist).any():
         return []
     worst = int(np.nanargmin(dist))
@@ -657,9 +665,13 @@ def _pierced(mesh, ctx):
     up /= np.linalg.norm(up)
     bed = (tri.vertices @ up).min()
     found = []
-    for facet, normal, boundary in zip(tri.facets, tri.facets_normal, tri.facets_boundary):
-        if normal @ up > -0.97 or (tri.vertices[tri.faces[facet]] @ up).min() <= bed + 1e-4:
+    for facet, normal in zip(tri.facets, tri.facets_normal):
+        # Even a triangular opening in a triangular ceiling takes six
+        # triangles. Avoid tracing the boundary of every tiny flat patch.
+        if len(facet) < 6 or normal @ up > -0.97 or (tri.vertices[tri.faces[facet]] @ up).min() <= bed + 1e-4:
             continue
+        edges = tri.edges_sorted.reshape(-1, 3, 2)[facet].reshape(-1, 2)
+        boundary = edges[trimesh.grouping.group_rows(edges, require_count=1)]
         nodes, edges = np.unique(boundary, return_inverse=True)
         edges = edges.reshape(-1, 2)
         graph = coo_matrix((np.ones(len(edges)), (edges[:, 0], edges[:, 1])), shape=(len(nodes),) * 2)
@@ -718,9 +730,10 @@ def report(name, mesh, ctx, findings):
     bed = float(heights.min())
     grounded = float(tri.area_faces[(heights[tri.faces].max(axis=1) <= bed + 0.05)].sum())
     x, y, z = tri.extents
+    count = len(mesh.bodies())
     lines = [
         f"  {name}  {x:.2f} x {y:.2f} x {z:.2f} mm  {mesh.volume:.1f}mm3"
-        f"  {len(mesh.bodies())} bod{'y' if len(mesh.bodies()) == 1 else 'ies'}, {len(tri.faces):,} triangles, a mesh",
+        f"  {count} bod{'y' if count == 1 else 'ies'}, {len(tri.faces):,} triangles, a mesh",
         f"  spans x {low[0]:.2f} to {high[0]:.2f}, y {low[1]:.2f} to {high[1]:.2f}, z {low[2]:.2f} to {high[2]:.2f}",
         f"  bed plane at {bed:.2f}, {grounded:.0f}mm2 on it",
     ]

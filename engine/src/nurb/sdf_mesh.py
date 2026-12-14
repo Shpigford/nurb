@@ -7,7 +7,7 @@ from .registry import reject
 
 # Points per batch while the grid is evaluated: enough for numpy to stay fast, few
 # enough that a field built from a dozen temporaries stays well under a gigabyte.
-BATCH = 2_000_000
+BATCH = 100_000
 
 # Grid points over which a mesh refuses: about 40s and 2GB. A part this size wants a
 # coarser `detail`.
@@ -41,7 +41,42 @@ def _grid(fn, low, count, step):
     return values
 
 
-def triangulate(fn, bounds, step):
+def _corners(grid):
+    """Eight views of the same grid, one per corner of each cube."""
+    x, y, z = grid.shape
+    return [grid[i:i + x - 1, j:j + y - 1, k:k + z - 1] for i, j, k in _CORNERS]
+
+
+def _texture(values, low, step, layers):
+    # A clipped pattern can change the sign only within its depth. For
+    # interpolation we also need every corner of a cube that already
+    # straddles zero, or that could do so after all the layers are applied.
+    reach = sum(abs(depth) for _, depth in layers)
+    needed = (values >= -reach) & (values <= reach)
+    signs = _corners(values < 0)
+    corners = _corners(needed)
+    possible = np.zeros_like(signs[0])
+    for near, inside in zip(corners, signs):
+        possible |= near | (inside != signs[0])
+    for near in corners:
+        near |= possible
+    del signs, inside, possible
+
+    nx, ny, nz = values.shape
+    planes = max(1, BATCH // (ny * nz))
+    for start in range(0, nx, planes):
+        i, j, k = np.nonzero(needed[start:start + planes])
+        if not len(i):
+            continue
+        i += start
+        points = (low[0] + i * step, low[1] + j * step, low[2] + k * step)
+        sample = values[i, j, k]
+        for pattern, depth in layers:
+            sample -= depth * np.clip(pattern(*points), -1.0, 1.0)
+        values[i, j, k] = sample
+
+
+def triangulate(fn, bounds, step, texture=None):
     low, high = bounds
     if np.any(high <= low):
         reject("this shape is empty: the shapes it intersects do not overlap")
@@ -51,24 +86,28 @@ def triangulate(fn, bounds, step):
     if int(np.prod(count)) > MOST_POINTS:
         size = high - low
         reject(f"a {size[0]:.0f} x {size[1]:.0f} x {size[2]:.0f}mm shape at {step:g}mm detail is too many points to mesh: use a coarser detail, {step * (np.prod(count) / MOST_POINTS) ** (1 / 3):.2g}mm or more")
-    values = _grid(fn, low, count, step)
+    # The sparse evaluation is only for the grid. Settling the vertices
+    # below still needs the full field and its gradient at every vertex.
+    base_field, layers = texture or (fn, ())
+    values = _grid(base_field, low, count, step)
+    if layers:
+        _texture(values, low, step, layers)
     values[values == 0] = 1e-9  # a corner exactly on the surface would fold a triangle flat
     edge = np.zeros_like(values, bool)
     edge[[0, -1], :, :] = edge[:, [0, -1], :] = edge[:, :, [0, -1]] = True
     if np.any(values[edge] < 0):
         reject("the shape runs past the box it was meshed in: a custom field's bounds are too small, or a pattern was displaced more than its depth")
 
-    inside = values < 0
     # A cube needs triangles only when its corners disagree.
     nx, ny, nz = count
-    corner_inside = [inside[c[0] : nx - 1 + c[0], c[1] : ny - 1 + c[1], c[2] : nz - 1 + c[2]] for c in _CORNERS]
+    corner_inside = _corners(values < 0)
     crossing = np.zeros_like(corner_inside[0])
     for corner in corner_inside[1:]:
         crossing |= corner != corner_inside[0]
     if np.count_nonzero(crossing) > MOST_CROSSINGS:
         reject(f"too much surface to mesh at {step:g}mm detail: use a coarser detail or a simpler pattern")
     cx, cy, cz = np.nonzero(crossing)
-    del crossing, corner_inside, inside, edge
+    del crossing, corner_inside, edge
     if not len(cx):
         reject("this shape is empty: nothing in it is inside the field")
 

@@ -51,29 +51,33 @@ def _droop(face, up):
     )
 
 
-def faces(shape, ctx):
-    """One row per face, largest first, in the rules' units."""
+def faces(shape, ctx, limit=None):
+    """Largest first. The report needs counts for all faces but details only for those shown."""
     up = Vector(*ctx.up).normalized()
+    key = ("inspect", shape.wrapped.Orientation(), tuple(up), limit)
+    return checks._remembered(shape, key, lambda: _faces(shape, up, limit))
+
+
+def _faces(shape, up, limit):
     bed, _ = checks._span(shape, up)
-    rows = []
-    for face in shape.faces():
-        try:
-            normal = face.normal_at(face.center())
-            droop = _droop(face, up)
-        except Exception:  # a face OCCT will not give a normal for still has an area
-            normal, droop = None, None
-        rows.append(
-            {
-                "face": face,
-                "area": face.area,
-                "center": face.center(),
-                "normal": normal,
-                "droop": droop,
-                "grounded": checks._span(face, up)[1] <= bed + 1e-4,
-                "kind": face.geom_type.name.lower(),
-            }
-        )
+    rows = [
+        {
+            "face": face,
+            "area": checks._area(face),
+            "grounded": checks._span(face, up)[1] <= bed + 1e-4,
+            "kind": face.geom_type.name.lower(),
+        }
+        for face in shape.faces()
+    ]
     rows.sort(key=lambda r: -r["area"])
+    for row in rows[:limit]:
+        face = row["face"]
+        row["center"] = face.center()
+        try:
+            row["normal"] = face.normal_at(row["center"])
+            row["droop"] = _droop(face, up)
+        except Exception:  # a face OCCT will not give a normal for still has an area
+            row["normal"] = row["droop"] = None
     return rows, bed
 
 
@@ -183,7 +187,7 @@ def report(name, shape, ctx, findings, limit=12):
 
     if isinstance(shape, meshpart.Mesh):
         return meshpart.report(name, shape, ctx, findings)
-    rows, bed = faces(shape, ctx)
+    rows, bed = faces(shape, ctx, None if findings else limit)
     box = checks._box(shape)
     concave = checks.concave_edges(shape)
     up = Vector(*ctx.up).normalized()

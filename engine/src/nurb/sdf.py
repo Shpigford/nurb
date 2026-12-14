@@ -44,6 +44,7 @@ class Field:
 
     def __init__(self, fn, bounds=None):
         self.fn = fn
+        self._texture = None
         # (low, high) corners as float arrays, or None for a field with no end.
         self.bounds = None if bounds is None else (np.asarray(bounds[0], float), np.asarray(bounds[1], float))
 
@@ -142,7 +143,12 @@ class Field:
         def displaced(px, py, pz):
             return fn(px, py, pz) - depth * np.clip(pattern(px, py, pz), -1.0, 1.0)
 
-        return Field(displaced, _grown(self.bounds, abs(depth)))
+        # Only the final stack of displacements can be confined to the
+        # surface. Later blends, hollows and offsets still use the full fn.
+        result = Field(displaced, _grown(self.bounds, abs(depth)))
+        base, layers = self._texture or (fn, ())
+        result._texture = base, (*layers, (pattern, depth))
+        return result
 
     def warp(self, size, amount, seed=0):
         """The whole shape bent about by smooth noise `size` mm across, up to `amount` mm.
@@ -196,7 +202,7 @@ class Field:
             reject(f"a detail of {detail:g}mm is finer than anything prints: use {FINEST:g}mm or more")
         if DRAFT.get():
             detail *= 2
-        out = Mesh(triangulate(self.fn, self.bounds, detail))
+        out = Mesh(triangulate(self.fn, self.bounds, detail, self._texture))
         out.sculpted = True
         return out
 

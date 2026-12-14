@@ -13,7 +13,7 @@ import pytest
 from build123d import Axis, Box, Cylinder, Pos, fillet
 from build123d.topology.shape_core import Shape
 
-from nurb import checks, engine_run
+from nurb import checks, engine_run, probe
 from nurb.checks import Context
 
 EXAMPLES = pathlib.Path(__file__).parents[1] / "examples"
@@ -67,6 +67,23 @@ def test_a_check_pass_measures_each_face_at_most_once(monkeypatch):
         checks.run(shape, Context())
     assert seen, "the rules measured nothing, so this test measured nothing"
     assert max(count for _, count in seen) == 1
+
+
+def test_rules_and_inspection_share_face_areas_only_within_a_pass(monkeypatch):
+    shape = Box(10, 20, 30)
+    area = Shape.area
+    seen = []
+
+    def measure(face):
+        seen.append(face)
+        return area.fget(face)
+
+    monkeypatch.setattr(Shape, "area", property(measure))
+    for count in (6, 12):
+        with checks.shared_spans():
+            checks.run(shape, only=["sliver", "min_wall"])
+            probe.faces(shape, Context())
+        assert len(seen) == count
 
 
 @pytest.mark.parametrize(

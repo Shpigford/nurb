@@ -69,6 +69,25 @@ def run_row(conn, run_id):
     return conn.execute("SELECT * FROM build_runs WHERE id = ?", (run_id,)).fetchone()
 
 
+@pytest.mark.parametrize("tolerance,expected", [(0.1, [0.1]), (0.3, [0.3, 0.1])])
+def test_mesh_check_reuses_only_a_matching_viewer_mesh(tmp_path, monkeypatch, tolerance, expected):
+    from nurb import builder
+
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts/cube.py").write_text(CUBE)
+    calls = []
+    triangulate = builder._triangulate
+
+    def record(shape, tolerance, *args):
+        calls.append(tolerance)
+        return triangulate(shape, tolerance, *args)
+
+    monkeypatch.setattr(builder, "_triangulate", record)
+    result = engine_run._build_in_process(tmp_path, "cube", tolerance=tolerance, defer_render=True)
+    assert result["glb_bytes"] and not result["findings"]
+    assert calls == expected
+
+
 def test_a_part_builds_and_is_recorded(conn, monkeypatch, tmp_path):
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
     project_id, _ = folder.import_folder(conn, NOTCH)

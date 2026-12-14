@@ -43,7 +43,7 @@ import copy
 import functools
 import pathlib
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .inplace import MOVING
 from .registry import PartDef, declared, param_docs, parameter_controls, parameter_layout
@@ -564,9 +564,13 @@ def _nears(pairs, place, meshes, within):
     the meshes answer in milliseconds. The one pose a finding reports is measured
     again on the exact faces, in _graze_finding.
     """
+    @functools.cache
+    def mesh(i):
+        return meshes(place(i))
+
     out = {}
     for i, j in pairs:
-        a, b = meshes(place(i)), meshes(place(j))
+        a, b = mesh(i), mesh(j)
         ba, bb = a.bounding_box(), b.bounding_box()
         if any(ba[k + 3] + within < bb[k] or bb[k + 3] + within < ba[k] for k in range(3)):
             continue
@@ -846,7 +850,7 @@ class _Meshes:
 
         from .meshpart import _from_solid
 
-        key = solid.wrapped.TShape()
+        key = (solid.wrapped.TShape(), solid.wrapped.Orientation())
         if key not in self.local:
             at_origin = copy.copy(solid)
             at_origin.location = Location()
@@ -984,6 +988,9 @@ def drive_sweep(d, stop=None):
     """Findings for a drive: the value where the mechanism jams, and what struck what."""
     from .checks import FAIL, Finding
 
+    # The walk checks the very poses used to find moving pairs and their
+    # swept boxes. Keep them for this sweep only, never across rebuilds.
+    d = replace(d, repose=functools.cache(d.repose))
     values = sorted({min(d.at + i * d.step, d.hi) for i in range(1, int((d.hi - d.at) / d.step) + 2)}
                     | {max(d.at - i * d.step, d.lo) for i in range(1, int((d.at - d.lo) / d.step) + 2)})
     poses = [d.repose(v) for v in values if v != d.at]

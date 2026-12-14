@@ -37,3 +37,17 @@ def test_every_edge_is_classified_one_way_or_the_other():
     verdicts = [is_convex(e, *f) for e, f in shared.items()]
     assert len(verdicts) == len(shared)
     assert verdicts.count(False) == 1
+
+
+def test_planar_hole_rims_and_pocket_edges_are_independent_of_face_order():
+    from build123d import Rot
+    from nurb.checks import shared_spans
+
+    plate = Box(30, 20, 6) - Pos(-7, 0, 0) * Box(5, 5, 10) - Pos(7, 0, 3) * Box(5, 5, 4)
+    for shape in (plate, Rot(30, 55, 10) * plate):
+        with shared_spans():
+            pairs = edge_faces(shape)
+            expected = {e for e, faces in pairs.items() if not is_convex(e, *reversed(faces))}
+            # Four vertical corners in each cut, plus the blind pocket's floor.
+            assert len(expected) == 12
+            assert set(concave_edges(shape)) == expected

@@ -35,6 +35,14 @@ def test_a_baseplate_is_the_published_size():
     assert size(gridfinity_baseplate(1, 1, magnets="press")) == (42.0, 42.0, 8.6)
 
 
+def test_a_bin_has_one_foot_at_every_cell():
+    shape = gridfinity_bin(3, 2)
+    feet = [face.center() for face in shape.faces() if face.bounding_box().max.Z < 1e-4]
+    assert sorted((round(p.X), round(p.Y)) for p in feet) == [
+        (x, y) for x in (-42, 0, 42) for y in (-21, 21)
+    ]
+
+
 @pytest.mark.parametrize("magnets", [None, "press"])
 def test_a_bin_seats_in_a_baseplate_on_its_bands(magnets):
     # One cell: across a seam the bin's bridge grazes the tip of the knife ridge between
@@ -74,6 +82,41 @@ def test_the_examples_build_with_magnets_in_the_hardware_list(name, magnets):
 def test_the_spec_geometry_checks_clean(name, overrides):
     found = [f for f in checks.run(built(name, **overrides), only=SPEC_RULES)]
     assert found == []
+
+
+def test_only_an_enclosed_profile_can_skip_wall_probes(monkeypatch):
+    measured = []
+    monkeypatch.setitem(checks.RULES, "min_wall", lambda shape, ctx, **kw: measured.append(shape) or [])
+    plate = built("baseplate", grid_x=1, grid_y=1)
+    checks.run(plate, only=["min_wall"])
+    assert not measured
+    # Both ends of the bin are exempt, but the walls between them are not.
+    bin_part = built("bin", grid_x=1, grid_y=1)
+    floor = built("baseplate", grid_x=1, grid_y=1, magnets="Press-fit")
+    for shape in (bin_part, floor):
+        checks.run(shape, only=["min_wall"])
+    assert measured == [bin_part, floor]
+
+
+def test_embedded_hardware_is_filled_once_for_both_checks_and_the_probes(monkeypatch):
+    from nurb import magnets
+
+    part = built("bin", magnets="Embedded")
+    fills, walls, ceilings = [], [], []
+    fill = magnets.filled
+
+    def record(shape, placed):
+        fills.append(fill(shape, placed))
+        return fills[-1]
+
+    monkeypatch.setattr(magnets, "filled", record)
+    monkeypatch.setitem(checks.RULES, "min_wall", lambda shape, ctx, probe_shape: walls.append((shape, probe_shape)) or [])
+    monkeypatch.setitem(checks.RULES, "hole_ceiling", lambda shape, ctx: ceilings.append(shape) or [])
+    checks.run(part, only=["min_wall", "hole_ceiling"])
+    solid, = fills
+    assert solid.volume == pytest.approx(built("bin").volume)
+    assert walls == [(solid, solid)]
+    assert ceilings == [solid]
 
 
 def test_a_thin_wall_outside_the_spec_still_warns():
