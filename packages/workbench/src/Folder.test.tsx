@@ -297,6 +297,59 @@ async function openPlate() {
 }
 
 describe("the print plate", () => {
+  it("sends each printer its own plate zero and moves a row without changing its count", async () => {
+    const layout: PlateLayout = {
+      ...overflowing, bed: null, project_machine_id: "big",
+      printers: [{ id: "big", name: "Studio" }, { id: "small", name: "Mini" }],
+      items: [{ ...item("bin", 2), machine_id: "big" }, { ...item("lid"), machine_id: "small" }],
+      settings: { parts: { "part-lid": { machine_id: "small" } }, split: false },
+      plates: [
+        { machine_id: "big", index: 0, bed: [256, 256], pieces: [{ name: "bin", on: true }], glb_url: "/big" },
+        { machine_id: "small", index: 0, bed: [180, 180], pieces: [{ name: "lid", on: true }], glb_url: "/small" },
+      ],
+    }
+    const saved = vi.fn()
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") posted.push(JSON.parse(String(init.body)))
+      if (url.endsWith("/export")) return new Response("file")
+      return new Response(JSON.stringify(layout))
+    })
+    render(<PartView project={shelf} partName={null} onSelectPart={() => {}} onSaveFile={saved} />)
+    await openPlate()
+    const picker = await screen.findByRole("combobox", { name: "Printer for Lid" })
+    expect(picker).toHaveValue("small")
+    expect(screen.getByText("No estimate for this printer")).toBeInTheDocument()
+    expect(screen.getAllByTestId("viewer").map((v) => v.dataset.bed)).toEqual(["256x256", "180x180"])
+    fireEvent.click(screen.getByRole("button", { name: "Export 2 plates" }))
+    await waitFor(() => expect(posted).toEqual([{ plate: 0, machine_id: "big" }, { plate: 0, machine_id: "small" }]))
+    await waitFor(() => expect(saved).toHaveBeenCalledTimes(2))
+    fireEvent.change(picker, { target: { value: "" } })
+    await waitFor(() => expect(posted.at(-1)).toEqual({ parts: { "part-lid": { machine_id: null } } }))
+  })
+
+  it("names a fitting printer for an oversize part and hides the picker with one machine", async () => {
+    const layout: PlateLayout = {
+      ...overflowing, project_machine_id: "mini",
+      printers: [{ id: "mini", name: "Mini" }],
+      items: [{ ...item("lid"), too_big: true, machine_id: "mini" }],
+      plates: [],
+    }
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify(layout)))
+    const { rerender } = render(<PartView project={shelf} partName={null} onSelectPart={() => {}} />)
+    await openPlate()
+    await screen.findByText("Bigger than the bed, so it cannot go on")
+    expect(screen.queryByRole("combobox", { name: "Printer for Lid" })).toBeNull()
+    layout.project_machine_id = ""
+    layout.settings = { parts: { "part-lid": { machine_id: "mini" } }, split: false }
+    rerender(<PartView project={{ ...shelf, parts: [bin, { ...lid, revision: 5 }] }} partName={null} onSelectPart={() => {}} />)
+    await screen.findByText(/Use project printer/)
+    expect(screen.getByText("Bigger than the bed, so it cannot go on")).toBeInTheDocument()
+    layout.printers?.push({ id: "big", name: "Studio" })
+    layout.items[0].fits = ["Studio"]
+    rerender(<PartView project={{ ...shelf, parts: [bin, { ...lid, revision: 4 }] }} partName={null} onSelectPart={() => {}} />)
+    expect(await screen.findByRole("combobox", { name: "Printer for Lid" })).toHaveAccessibleDescription("Too big for this printer. Fits Studio.")
+  })
+
   it("says what hangs off and holds the export until the set is split or trimmed", async () => {
     render(<PartView project={shelf} partName={null} onSelectPart={() => {}} />)
     await openPlate()

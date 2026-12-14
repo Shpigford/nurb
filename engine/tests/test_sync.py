@@ -690,3 +690,15 @@ def test_cannot_choose_nurb_home_as_sync_folder(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path))
     with pytest.raises(ValueError, match="outside nurb's own data folder"):
         sync.set_folder(tmp_path)
+
+
+def test_library_conversation_stays_on_this_computer(pair):
+    studio, laptop, folder = pair
+    with studio as conn:
+        db.add_message(conn, db.LIBRARY_CHAT, "user", "My printers?", {})
+        real = db.create_project(conn, "Library")
+        db.add_message(conn, real, "user", "Make a clip", {})
+    studio.sync()
+    with contextlib.closing(sqlite3.connect(next(folder.glob("*.nurblib")))) as snapshot:
+        assert snapshot.execute("SELECT id FROM projects").fetchall() == [(real,)]
+        assert snapshot.execute("SELECT content FROM messages").fetchall() == [("Make a clip",)]

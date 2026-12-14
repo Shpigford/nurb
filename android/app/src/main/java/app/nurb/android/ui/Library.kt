@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.nurb.android.model.NurbModel
 import app.nurb.android.model.Part
+import app.nurb.android.model.Printer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.withContext
@@ -68,6 +69,9 @@ fun LibraryScreen(ui: Ui) {
                     Text(project?.first()?.projectName ?: if (model.demo) "Examples" else "Parts", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (project == null && !model.demo) ComputerChip(ui) { ui.computerSheet = true }
                 }
+            }
+            if (project == null && !model.demo && model.ready) {
+                items(model.printers, key = { "printer:" + it.id }, span = { GridItemSpan(maxLineSpan) }) { PrinterRow(it) }
             }
             if (model.demo && project == null) item(span = { GridItemSpan(maxLineSpan) }) { DemoNote { scanPairing(ui, activity) } }
             if (waiting.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -165,6 +169,23 @@ private fun NewPartBar(enabled: Boolean, onClick: () -> Unit) {
                 Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).background(if (enabled) palette.accent else palette.raised), contentAlignment = Alignment.Center) {
                     Icon(Glyph.send, null, Modifier.size(20.dp), tint = if (enabled) palette.onAccent else palette.muted)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrinterRow(printer: Printer) {
+    val palette = LocalPalette.current
+    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}
+        .background(palette.tile, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(printer.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = palette.ink)
+            Text(printer.words, style = MaterialTheme.typography.bodyMedium, color = palette.inkSoft)
+        }
+        printer.progress?.let { percent ->
+            Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(3.dp).background(palette.line, RoundedCornerShape(2.dp))) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(percent / 100f).background(palette.accent, RoundedCornerShape(2.dp)))
             }
         }
     }

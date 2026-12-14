@@ -27,6 +27,15 @@ const IDLE: Duration = Duration::from_secs(600);
 /// A stopped Claude exits, and the next turn must not go to the one still leaving.
 const LEAVING: Duration = Duration::from_secs(5);
 
+pub(crate) const LIBRARY: &str = "library";
+
+// The change bus reaches every connected desktop. Only this one should open
+// a part made from this window's library conversation.
+pub(crate) fn library_origin() -> &'static str {
+    static ORIGIN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ORIGIN.get_or_init(new_id)
+}
+
 /// How many sent ids are remembered, to know a repeat.
 const SEEN: usize = 200;
 
@@ -813,7 +822,7 @@ impl Project {
             live.linked.clear();
             let looking = if message.new_part { started.clone() } else { message.on_stage.clone() };
             let mut notes = Vec::new();
-            if let Some(from) = live.switched_from.as_deref() {
+            if let Some(from) = live.switched_from.as_deref().filter(|_| self.id != LIBRARY) {
                 let prev = agent_label(from);
                 notes.push(format!(
                     "(The user switched to you from {prev}, starting a fresh conversation. \
@@ -1106,9 +1115,11 @@ impl Project {
                     at: now(),
                     row: None,
                     event: ChatEvent::Note {
-                        text: format!(
-                            "Switched to {next_label}. This starts a fresh conversation, so {next_label} will read the saved part rather than the earlier chat."
-                        ),
+                        text: if self.id == LIBRARY {
+                            format!("Switched to {next_label}. This starts a fresh conversation about your library.")
+                        } else {
+                            format!("Switched to {next_label}. This starts a fresh conversation, so {next_label} will read the saved part rather than the earlier chat.")
+                        },
                     },
                 });
             }
@@ -1122,7 +1133,9 @@ impl Project {
         }
         self.host.select(&self.id, chat.unwrap_or(PROJECT_CHAT), None);
         // Whoever asked for these sizes is not the one who would hear them.
-        let _ = self.jobs.send(Job::Post { path: self.path("asks"), body: json!({ "chat_id": self.part_chat(chat) }) });
+        if self.id != LIBRARY {
+            let _ = self.jobs.send(Job::Post { path: self.path("asks"), body: json!({ "chat_id": self.part_chat(chat) }) });
+        }
         let live = self.live();
         live.tell(live.snapshot());
         Ok(())
@@ -1337,7 +1350,7 @@ impl Host for AppHost {
     fn start(&self, project: &str, agent: &str, resume: Option<String>, sink: Sink) -> Later<Result<String, String>> {
         let app = self.0.clone();
         let kind = crate::agents::AgentKind::parse(agent);
-        let dir = crate::project_path(&app.state::<crate::AppData>().0, project);
+        let dir = crate::project_path(&app, project);
         Box::pin(async move { crate::acp::start(app, dir?, kind?, sink, resume).await })
     }
 
@@ -1394,14 +1407,14 @@ impl Host for AppHost {
         // A chat with an agent the app no longer offers (Gemini) starts over on the default.
         self.0
             .state::<crate::sessions::SessionStore>()
-            .saved_chat(project, chat)
+            .saved_chat(&crate::phone::chat_key(&self.0, project), chat)
             .filter(|(_, agent)| crate::agents::AgentKind::parse(agent).is_ok())
     }
 
     fn select(&self, project: &str, chat: &str, session: Option<String>) {
         self.0
             .state::<crate::sessions::SessionStore>()
-            .select_part_chat(project, chat, session);
+            .select_part_chat(&crate::phone::chat_key(&self.0, project), chat, session);
     }
 
     fn is_stored(&self, session: &str) -> bool {
@@ -1420,7 +1433,9 @@ impl Host for AppHost {
     }
 
     fn news(&self, project: &str, news: News) {
-        crate::phone::news(&self.0, project, news);
+        if project != LIBRARY {
+            crate::phone::news(&self.0, project, news);
+        }
     }
 }
 

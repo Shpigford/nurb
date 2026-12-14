@@ -353,6 +353,33 @@ const BENCH = {
 }
 
 describe("print time", () => {
+  it("distinguishes two machines with one profile even after slicing", async () => {
+    const model = printer("bambu_x1c", [256, 256, 256])
+    state = {
+      ...withPart({ build: { ...base.build!, slice: { kind: "slice", profile: model.name, grams: 42 } } }),
+      folder: true,
+      printer: { ...model, id: "one", label: "Bench" },
+    }
+    install({
+      "GET /api/printers": () => ({
+        ...BENCH,
+        machines: [
+          { ...BENCH.printers[0], id: "one", profile: model.name, name: "Bench" },
+          { ...BENCH.printers[0], id: "two", profile: model.name, name: "Garage", default: false },
+        ],
+      }),
+      "POST /api/projects/p2/printer": () => ({ printer: { ...model, id: "two", label: "Garage", nozzle: "0.6", nozzle_override: false } }),
+      "POST /api/parts/part-lid/slice": () => ({ kind: "slice", profile: model.name, grams: 37 }),
+    })
+    render(<App />)
+    await userEvent.click(await screen.findByRole("button", { name: "change" }))
+    expect(await screen.findByText("Whole project")).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: "Garage" }))
+    expect(sent("/printer")[0].body).toEqual({ machine_id: "two" })
+    expect(await screen.findByText("Garage")).toBeInTheDocument()
+    expect(screen.getByRole("combobox", { name: "Nozzle" })).toHaveDisplayValue("0.6 mm (printer)")
+  })
+
   it("asks which printer, then names one and slices again", async () => {
     state = withPart({
       build: { ...base.build!, slice: { kind: "choose", profiles: ["bambu_x1c", "prusa_mk4"] } },

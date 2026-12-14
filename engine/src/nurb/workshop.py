@@ -1,24 +1,17 @@
-"""The printers standing in the workshop.
-
-The list lives in the workshop's `config.toml` beside the `profile` line that names the default. Projects without their own printer.toml use that default.
-"""
+"""Workshop settings. Keep the model list in config.toml readable by older engines."""
 
 import json
 import os
 import pathlib
 import re
 import tempfile
+import uuid
 
-from . import checks
+from . import checks, machines
 
 
 def _config():
     return checks.global_file()
-
-
-def _block():
-    file = _config()
-    return checks._read_toml(file, str(file))
 
 
 def _known(key):
@@ -31,76 +24,113 @@ def _known(key):
 
 
 def default_printer():
-    """The key the workshop prints on when a project does not say, or None."""
-    return _block().get("profile") or None
+    return next(iter(workshop_printers()), None)
 
 
 def workshop_printers():
-    """The machines in the workshop, the default first.
-
-    The `profile` line is the default and counts as a member even when an older
-    config never listed it, so upgrading does not lose the one printer a person has.
-    """
-    block = _block()
-    listed = [str(k) for k in block.get("printers") or [] if isinstance(k, str)]
-    default = block.get("profile")
-    if default and default not in listed:
-        listed.insert(0, default)
-    seen, out = set(), []
-    for key in listed:
-        if key not in seen:
-            seen.add(key)
-            out.append(key)
-    if default in out:
-        out.remove(default)
-        out.insert(0, default)
-    return out
+    return [row["profile"] for row in machines.read().values()]
 
 
-def _write(keys, default):
+def _write(rows):
+    keys = list(dict.fromkeys(row["profile"] for row in rows.values()))
     file = _config()
-    line = "printers = [" + ", ".join(f'"{k}"' for k in keys) + "]" if keys else None
-    checks.write_top_line(file, "printers", line)
-    checks.write_top_line(file, "profile", f'profile = "{default}"' if default else None)
+    checks.write_top_line(file, "printers", f"printers = {json.dumps(keys)}" if keys else None)
+    checks.write_top_line(file, "profile", f'profile = "{keys[0]}"' if keys else None)
+    _write_toml_tables(machines.machine_file(), rows)
     return workshop_printers()
 
 
 def add_workshop_printer(key):
-    """Put a machine in the workshop. The first one added becomes the default."""
-    _known(key)
-    keys = workshop_printers()
-    if key not in keys:
-        keys.append(key)
-    return _write(keys, default_printer() or key)
+    model = _known(key)[key]
+    rows = machines.read()
+    rows[uuid.uuid4().hex] = machines.new(rows, key, model)
+    return _write(rows)
 
 
 def remove_workshop_printer(key):
-    """Take a machine out. The next one standing inherits the default."""
-    keys = workshop_printers()
-    if key not in keys:
+    rows = machines.read()
+    machine_id = machines.find(rows, key)
+    if not machine_id:
         raise ValueError(f"{key!r} is not in the workshop. Add it before removing it.")
-    keys.remove(key)
-    default = default_printer()
-    if default == key or default not in keys:
-        default = keys[0] if keys else None
-    result = _write(keys, default)
-    # Remove any custom printer definition or per-printer override so deleting a
-    # custom printer leaves no orphan behind and re-adding a built-in starts fresh.
-    saved = _read_tables(custom_printers_file())
-    if key in saved:
-        saved.pop(key, None)
-        _write_toml_tables(custom_printers_file(), saved)
+    if machine_id in connections():
+        set_connection(machine_id, None)
+    profile = rows.pop(machine_id)["profile"]
+    result = _write(rows)
+    if profile not in result:
+        saved = _read_tables(custom_printers_file())
+        if profile in saved:
+            del saved[profile]
+            _write_toml_tables(custom_printers_file(), saved)
     return result
 
 
 def set_default_printer(key):
-    """Name the machine every project uses unless it says otherwise."""
-    keys = workshop_printers()
-    if key not in keys:
-        raise ValueError(
-            f"{key!r} is not in the workshop. Add it first, then make it the default."
-        )
-    return _write(keys, key)
+    rows = machines.read()
+    machine_id = machines.find(rows, key)
+    if not machine_id:
+        raise ValueError(f"{key!r} is not in the workshop. Add it first, then make it the default.")
+    default = rows.pop(machine_id)
+    return _write({machine_id: default, **rows})
+
+
+def connection_file():
+    # Windows file modes do not set ACLs. Python 3.13 can create an owner-only directory.
+    parent = _config().parent
+    if os.name == "nt":
+        parent /= "private"
+    return parent / "printer-connections.toml"
+
+
+def connections(*, editing=False):
+    # A damaged optional file must never prevent the library opening or be overwritten.
+    try:
+        return _read_tables(connection_file())
+    except (OSError, ValueError):
+        if editing:
+            raise ValueError("Can’t read saved printer connections. Check access to your settings.") from None
+        return {}
+
+
+def set_connection(key, config):
+    row = machines.read().get(key)
+    if not row:
+        raise ValueError("This printer is no longer in your workshop.")
+    saved = connections(editing=True)
+    if config:
+        if checks.profiles().get(row["profile"], {}).get("brand") != "Bambu Lab":
+            raise ValueError("Choose a Bambu printer from your library.")
+        saved[key] = config
+    else:
+        saved.pop(key, None)
+    # mkstemp creates a private file before any credentials are written.
+    path = connection_file()
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _write_toml_tables(path, saved)
+    except OSError:
+        raise ValueError("Couldn’t save this connection. Check access to your settings.") from None
+
+
+def edit_machine(key, changes):
+    rows = machines.read()
+    machine_id = machines.find(rows, key)
+    if not machine_id:
+        raise ValueError("This printer is no longer in your workshop.")
+    row = rows[machine_id]
+    changes = dict(changes)
+    if "name" in changes:
+        name = _clean_label(changes.pop("name"), "printer name")
+        if any(other["name"].casefold() == name.casefold() for i, other in rows.items() if i != machine_id):
+            raise ValueError("Another printer has that name. Choose a different name.")
+        row["name"] = name
+    if "nozzle" in changes:
+        size = str(changes.pop("nozzle"))
+        if size not in checks.NOZZLES:
+            raise ValueError(f"Choose a nozzle size in mm from {', '.join(checks.NOZZLES)}.")
+        row["nozzle"] = size
+    if changes:
+        save_custom_printer(changes, key=row["profile"])
+    _write_toml_tables(machines.machine_file(), rows)
 
 
 # --- custom printers, build plate overrides and custom slicers ----------------

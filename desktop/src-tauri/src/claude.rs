@@ -491,11 +491,15 @@ pub(crate) fn spawn_args(
     session: &str,
     resume: bool,
 ) -> Vec<String> {
+    let mut url = format!("{}/mcp", mcp_url.trim_end_matches('/'));
+    if project_id == crate::turns::LIBRARY {
+        url.push_str(&format!("?library={}", crate::turns::library_origin()));
+    }
     let mcp = serde_json::json!({
         "mcpServers": {
             "nurb": {
                 "type": "http",
-                "url": format!("{}/mcp", mcp_url.trim_end_matches('/')),
+                "url": url,
                 "headers": { "Authorization": format!("Bearer {token}") },
             }
         }
@@ -538,6 +542,10 @@ pub(crate) fn spawn_args(
     args.push(if resume { "--resume" } else { "--session-id" }.into());
     args.push(session.to_string());
     args.push("--append-system-prompt".into());
+    if project_id == crate::turns::LIBRARY {
+        args.push(format!("{}{}", crate::acp::LIBRARY_CONTEXT, crate::acp::FIRST_WORD));
+        return args;
+    }
     args.push(format!(
         "You are inside the nurb desktop app, working on nurb project_id \"{project_id}\". \
          Everything goes through the nurb tools; there are no files to edit. \
@@ -1088,6 +1096,9 @@ mod tests {
     #[test]
     fn the_tools_are_the_nurb_server_and_nothing_else() {
         let args = spawn_args("http://127.0.0.1:7373", "secret", "box", Some("opus"), Some("high"), false, "sid", false);
+        let library = spawn_args("http://x", "t", crate::turns::LIBRARY, None, None, false, "sid", false).join(" ");
+        assert!(library.contains(&format!("/mcp?library={}", crate::turns::library_origin())));
+        assert!(library.contains("list_printers") && !library.contains("working on nurb project_id"));
         let joined = args.join(" ");
         assert!(joined.contains("--strict-mcp-config"));
         assert!(joined.contains("http://127.0.0.1:7373/mcp"));

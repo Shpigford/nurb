@@ -10,6 +10,7 @@ export interface PrinterOption {
 }
 
 export interface PrinterMenuProps {
+  folder?: boolean
   printers: PrinterOption[]
   /** The machine this part prices against right now. */
   current: string | null
@@ -28,6 +29,7 @@ export interface PrinterMenuProps {
 // The picker behind CHANGE. It opens upward, because the SLICE row sits at the
 // foot of the rail and a menu that opened down would fall off the panel.
 export default function PrinterMenu({
+  folder,
   printers,
   current,
   defaultName,
@@ -74,7 +76,7 @@ export default function PrinterMenu({
     >
       <div className="flex h-6 items-center justify-between px-3 font-mono text-[9.5px] leading-3 font-medium tracking-[0.12em] text-faint uppercase">
         <span>Print on</span>
-        <span>This part</span>
+        <span>{folder ? "Whole project" : "This part"}</span>
       </div>
 
       {printers.map((printer) => {

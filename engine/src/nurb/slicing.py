@@ -995,7 +995,7 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
     return predicted, target
 
 
-def kit(root, material=None):
+def kit(root, material=None, target=None):
     """What upgrading a 3MF to carry print settings needs, or why it cannot. `material`
     is a part's own, when its card names one; otherwise the project's.
 
@@ -1008,11 +1008,12 @@ def kit(root, material=None):
     if app() is None:
         return None, "no slicer found that can write these print settings"
     try:
-        wanted, _ = checks.slicer_name(root)
+        profile = target["profile"] if target else None
+        wanted, _ = checks.slicer_name(root, profile)
         if not wanted:
             return None, "no printer named in printer.toml to tune settings for"
-        size = checks.nozzle(root)
-        preferred = checks.slicer_app(root)
+        size = target["nozzle"] if target else checks.nozzle(root)
+        preferred = checks.slicer_app(root, profile)
         exe = app(printer=wanted, nozzle=size, preferred=preferred) if preferred else app(printer=wanted, nozzle=size)
         if exe is None:
             return None, "no slicer found that can write these print settings"
@@ -1023,7 +1024,7 @@ def kit(root, material=None):
         project_material = (checks.printer(root).material or "PLA").upper()
         material = (material or project_material).upper()
         process, filament = profiles_for(machine_path, filament=material)
-        own_process, own_filament = checks.presets(root)
+        own_process, own_filament = (None, None) if target else checks.presets(root)
         if material != project_material:
             own_filament = None  # a saved filament is the project's plastic, not this part's
         process = own_preset(exe, "process", own_process, machine_path) or process

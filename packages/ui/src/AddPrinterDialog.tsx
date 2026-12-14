@@ -22,6 +22,8 @@ export interface SlicerChoice {
 /** Fields submitted when creating a custom printer or editing an existing one. */
 export interface CustomPrinterInput {
   label?: string
+  name?: string
+  nozzle?: string
   bed: [number, number, number]
   slicer?: string
   slicer_app?: string
@@ -29,8 +31,6 @@ export interface CustomPrinterInput {
 
 export interface AddPrinterDialogProps {
   catalogue: PrinterCatalogueEntry[]
-  /** Names already on the bench: they show, dimmed, so the list stays the same shape. */
-  owned: string[]
   /** Installed and custom slicers, offered as an optional preferred slicer on custom printers. */
   slicers?: SlicerChoice[]
   busy?: boolean
@@ -50,7 +50,6 @@ const labelClass = "font-mono text-[10px] leading-3 tracking-[0.08em] text-muted
 // Picking the machine on the bench, or defining a custom one with its own build volume.
 export default function AddPrinterDialog({
   catalogue,
-  owned,
   slicers,
   busy,
   error,
@@ -68,7 +67,6 @@ export default function AddPrinterDialog({
   const [slicerProfile, setSlicerProfile] = useState("")
   const [slicerApp, setSlicerApp] = useState("")
   const [localError, setLocalError] = useState<string | null>(null)
-  const have = useMemo(() => new Set(owned), [owned])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -150,7 +148,7 @@ export default function AddPrinterDialog({
           <div className="flex items-center justify-between gap-3">
             <p className="min-w-0 flex-1 text-[13.5px] leading-[18px] text-ink-soft">
               {mode === "catalog"
-                ? "Pick the machine on your bench. Checks use its bed size; the slicer brings its own profile."
+                ? "Choose a model. You can add the same model more than once."
                 : "Define your machine's build volume in millimetres. Checks and print plates use it immediately."}
             </p>
             {onCreateCustom ? (
@@ -211,22 +209,19 @@ export default function AddPrinterDialog({
                       {group.brand}
                     </div>
                     {group.rows.map((entry) => {
-                      const already = have.has(entry.name)
                       const selected = picked === entry.name
                       return (
                         <button
                           key={entry.name}
                           type="button"
-                          disabled={already}
+                          disabled={busy}
                           aria-pressed={selected}
                           onClick={() => setPicked(entry.name)}
                           className={clsx(
-                            "chrome flex h-[30px] w-full items-center gap-2 px-5 text-left transition-colors focus-visible:outline-none",
-                            already
-                              ? "cursor-default text-faint"
-                              : selected
-                                ? "bg-accent-wash text-ink"
-                                : "text-ink-soft hover:bg-raised hover:text-ink"
+                            "chrome flex h-[30px] w-full items-center gap-2 px-5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
+                            selected
+                              ? "bg-accent-wash text-ink"
+                              : "text-ink-soft hover:bg-raised hover:text-ink"
                           )}
                         >
                           <span className="flex size-3 shrink-0 items-center justify-center">
@@ -236,7 +231,7 @@ export default function AddPrinterDialog({
                             {entry.label}
                           </span>
                           <span className="shrink-0 font-mono text-[10px] leading-4 tracking-[0.08em] text-muted tabular-nums">
-                            {already ? "On your bench" : bedLine(entry.bed)}
+                            {bedLine(entry.bed)}
                           </span>
                         </button>
                       )

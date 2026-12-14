@@ -122,7 +122,7 @@ struct ComputerSheet: View {
                 Text(state.reach.words)
             }
             .foregroundStyle(Theme.inkSoft)
-            Text("Your parts and messages travel between here and this computer, encrypted on the way. It has to be awake, with nurb running.")
+            Text("Parts and messages are encrypted in transit. Keep this computer awake with nurb running for remote access and print alerts.")
                 .font(Theme.text(15, .subheadline))
                 .lineSpacing(3)
                 .foregroundStyle(Theme.muted)
@@ -132,9 +132,13 @@ struct ComputerSheet: View {
                 .foregroundStyle(Theme.ink)
                 .buttonStyle(Roomy())
                 .accessibilityIdentifier("privacy")
+            if state.alertable, Alerts.shared.answer == .unasked, Alerts.shared.token != nil,
+               state.printers.contains(where: { $0.status != nil }) {
+                TellMe().padding(.top, 10)
+            }
             if state.alertable, Alerts.shared.answer == .no {
                 HStack(spacing: 12) {
-                    Text("Alerts are off, so nothing tells you when a part is ready.")
+                    Text("Alerts for parts and prints are off.")
                         .font(Theme.text(15, .subheadline))
                         .lineSpacing(3)
                         .foregroundStyle(Theme.inkSoft)

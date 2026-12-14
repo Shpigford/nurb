@@ -41,11 +41,13 @@ def basis(part, run, measurements, names):
     return values
 
 
-def export_id(part, run, measurements, names):
+def export_id(part, run, measurements, names, printer_toml):
     if run is None or not run["fit_export"]:
         return None
     saved = json.loads(run["fit_export"])
-    if saved and saved["values"] == basis(part, run, measurements, names):
+    if not saved or saved.get("machine") != list(machine(printer_toml)):
+        return None
+    if saved["values"] == basis(part, run, measurements, names):
         return saved["id"]
     return None
 
@@ -78,23 +80,20 @@ def confirm(conn, project_id, measurements, names, chosen=None, printer_toml=Non
 def machine(printer_toml):
     """(printer, material, nozzle) a project prints with, resolved the way the checks and
     the slicer do: the project's printer.toml, then the workshop's config for the
-    material. Unset material is PLA, unset nozzle 0.4."""
-    from . import checks, workshop
+    material. Unset material is PLA, unset nozzle follows the machine."""
+    from . import checks, machines
 
     try:
-        block = tomllib.loads(printer_toml or "")
+        block = machines.project_settings(printer_toml or "")
     except tomllib.TOMLDecodeError:
         block = {}
     try:
         home = checks._read_toml(checks.global_file(), str(checks.global_file()))
+        choice = machines.resolve(block)
     except ValueError:
-        home = {}  # a broken workshop config is the checks' error to report, not the panel's
+        home, choice = {}, machines.resolve(block, {})
     material = block.get("material") or home.get("material") or "pla"
-    try:
-        nozzle = checks.nozzle_of(block)
-    except ValueError:
-        nozzle = str(block["nozzle"])  # the slicer reports a nozzle it has no preset for
-    return block.get("profile") or workshop.default_printer(), str(material).lower(), nozzle
+    return choice.get("machine_id") or choice["profile"], str(material).lower(), choice["nozzle"]
 
 
 def printed_before(conn, project_id):
@@ -113,7 +112,12 @@ def printed_before(conn, project_id):
             continue
         for m in db.measurements_of(conn, row["id"]):
             started = STARTED.search(m["how"].removesuffix(PROVENANCE)) if m["how"].endswith(PROVENANCE) else None
-            if started is None or m["provisional"] or (*started.group(2, 3), started.group(4) or "0.4") != key:
+            if started is None or m["provisional"]:
+                continue
+            # Before machines, fit tests recorded the model key alone.
+            if started.group(2) not in (key[0], key[0].removeprefix("legacy-")):
+                continue
+            if (started.group(3), started.group(4) or "0.4") != key[1:]:
                 continue
             start = round(float(started.group(1)), 3)
             if start not in found or m["value_changed_at"] > found[start]["at"]:

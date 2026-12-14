@@ -114,8 +114,6 @@ async fn connect(phones: &Arc<Phones>, url: &str) -> Result<(Socket, Identity), 
 
 async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> End {
     let (answers, mut answered) = mpsc::unbounded_channel();
-    let (news, mut changed) = mpsc::channel(1);
-    let mut watching = phones.desk().watch(news);
     let mut lists = phones.lists();
     let mut line = Line::new(phones.clone(), identity, answers);
     // The offer each unacknowledged list carried, oldest first.
@@ -143,6 +141,7 @@ async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> 
                         let conn = said["conn"].as_u64().and_then(|conn| u32::try_from(conn).ok());
                         match (said["t"].as_str(), conn) {
                             (Some("phones"), _) => {
+                                line.print_alerts = Some(said["printAlerts"] == true);
                                 phones.reaches(&said["push"]);
                                 phones.set_link(Link::Online);
                                 if let Some(offer) = unheard.pop_front().flatten() {
@@ -186,10 +185,8 @@ async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> 
                 }
             }
             Some(out) = answered.recv() => line.out(out),
-            Some(()) = changed.recv() => line.changed(),
             () = phones.stirred() => line.changed(),
             () = phones.alerted() => line.alerts(now()),
-            _ = &mut watching => return End::Lost,
             _ = lists.changed() => {
                 let (list, offer) = phones.allowed(now());
                 unheard.push_back(offer);

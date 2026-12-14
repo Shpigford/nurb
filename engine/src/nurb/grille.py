@@ -13,10 +13,14 @@ measured 138 seconds; the single cut against the compound measured 1.7.
 """
 
 import math
+from contextvars import ContextVar
 
 from build123d import Circle, Compound, Pos, RegularPolygon, SlotOverall, extrude
 
 from .registry import reject
+
+# A plate can send this part to a different machine from the project default.
+PLATE_WALL = ContextVar("plate_wall", default=None)
 
 SHAPES = ("hex", "round", "slot")
 
@@ -27,6 +31,9 @@ def _default_wall():
     from . import checks
     from .meshpart import ROOT
 
+    wall = PLATE_WALL.get()
+    if wall is not None:
+        return wall
     root = ROOT.get()
     try:
         return checks.printer(root).min_wall if root else checks.Context().min_wall

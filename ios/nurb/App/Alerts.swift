@@ -22,7 +22,21 @@ final class Alerts: NSObject {
     /// What Apple calls this app on this phone.
     private(set) var token: String? { didSet { if token != oldValue { changed() } } }
     /// What a tapped alert is about, until the screen it leads to is open.
-    var tapped: String?
+    enum Destination: Equatable {
+        case library
+        case part(String)
+
+        init?(_ info: [AnyHashable: Any]) {
+            switch info["kind"] as? String {
+            case "print_finished", "print_stopped": self = .library
+            default:
+                guard let ref = info["ref"] as? String else { return nil }
+                self = .part(ref)
+            }
+        }
+    }
+
+    var tapped: Destination?
 
     @ObservationIgnored var changed: () -> Void = {}
     /// Whether the screen shows what an alert is about.
@@ -42,6 +56,13 @@ final class Alerts: NSObject {
         default: answer = .yes
         }
         if answer != was { changed() }
+        #if DEBUG && targetEnvironment(simulator)
+            // The local test relay sends to a stand-in for Apple, even on a simulator without APNs.
+            if ProcessInfo.processInfo.environment["NURB_TEST_PUSH"] == "1", AppState.relayURL.host == "127.0.0.1" {
+                registered(Data(repeating: 1, count: 32))
+                return
+            }
+        #endif
         // Every time, because Apple may have changed it. Before the person is asked too, so
         // a build that can't have alerts never offers one.
         UIApplication.shared.registerForRemoteNotifications()
@@ -81,7 +102,7 @@ extension Alerts: @preconcurrency UNUserNotificationCenterDelegate {
     }
 
     func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
-        tapped = response.notification.request.content.userInfo["ref"] as? String
+        tapped = Destination(response.notification.request.content.userInfo)
         done()
     }
 }

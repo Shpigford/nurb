@@ -100,3 +100,15 @@ private actor Counter {
     var count = 0
     func add() { count += 1 }
 }
+
+
+@Test func printerStatusAndAlertDestinations() throws {
+    let json = #"{"printers":[{"id":"a","name":"Studio","status":{"state":"printing","percent":62,"minutes_left":40}},{"id":"b","name":"Desk","status":null}]}"#
+    let printers = try JSONDecoder.nurb.decode(Printers.self, from: Data(json.utf8)).printers
+    #expect(printers.first?.status?.words == "Printing · 62% · 40 min left")
+    #expect(printers.last?.status == nil)
+    #expect(Printers.Status(state: "not_reachable", percent: 62, minutesLeft: 40).words == "Not reachable")
+    #expect(Alerts.Destination(["kind": "print_finished", "ref": "a"]) == .library)
+    #expect(Alerts.Destination(["kind": "print_stopped", "ref": "b"]) == .library)
+    #expect(Alerts.Destination(["ref": "c"]) == .part("c"))
+}

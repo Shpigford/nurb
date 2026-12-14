@@ -108,8 +108,12 @@ final class Outbox {
     }
 
     /// These are in a transcript now, so they are the computer's.
-    func landed(_ ids: Set<String>) {
+    func landed(_ ids: Set<String>, lost: [String] = []) {
         for message in messages where ids.contains(message.id) { remove(message.id) }
+        // A stop can already have returned this message with a more specific reason while history was in flight.
+        for message in messages where message.state == .sent && lost.contains(message.id) {
+            mark(message.id, .held("Not sent. Your computer no longer has it."))
+        }
     }
 
     func clear() {

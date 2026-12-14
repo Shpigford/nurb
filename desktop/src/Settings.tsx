@@ -155,6 +155,7 @@ export default function Settings({
   const [revealed, setRevealed] = useState(false);
   // The bench. Every mutation answers with the whole list, so the rows update in place.
   const [workshop, setWorkshop] = useState<Workshop | null>(null);
+  const printers = workshop?.machines ?? workshop?.printers ?? [];
   const [addingPrinter, setAddingPrinter] = useState(false);
   const [editingPrinter, setEditingPrinter] = useState<PrinterProfile | null>(null);
   const [printerBusy, setPrinterBusy] = useState(false);
@@ -171,7 +172,7 @@ export default function Settings({
   const signedIn = agents.filter((agent) => agent.loggedIn).length;
   const counts: Partial<Record<SettingsSection, string>> = {
     agents: agentStatusState === "ready" ? `${signedIn}/${agents.length}` : undefined,
-    printers: workshop ? String(workshop.printers.length) : undefined,
+    printers: workshop ? String(printers.length) : undefined,
     hardware: hardwareCount === null ? undefined : String(hardwareCount),
     phones: phones?.phones.length ? String(phones.phones.length) : undefined,
   };
@@ -534,21 +535,23 @@ export default function Settings({
                 <section className="flex flex-col gap-3.5 px-7 py-5.5">
                   <SectionHead
                     title="Printers"
-                    note="The machines on your bench. Checks use the bed size; slicing uses the slicer's own profile for it."
+                    note="Give each printer a name and set its nozzle. New parts use the default printer."
                   />
                   <div className="flex flex-col">
-                    {(workshop?.printers ?? []).map((printer, index) => {
+                    {printers.map((printer, index) => {
                       const preferred = slicerLabelOf(printer.slicer_app);
+                      const id = printer.id ?? printer.name;
+                      const name = printer.id ? printer.name : printer.label;
                       return (
                         <div
                           className={`flex h-12 shrink-0 items-center gap-3 ${
-                            index === (workshop?.printers.length ?? 0) - 1 ? "" : "border-b border-line-soft"
+                            index === printers.length - 1 ? "" : "border-b border-line-soft"
                           }`}
-                          key={printer.name}
+                          key={id}
                         >
                           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                             <span className="flex items-center gap-2">
-                              <span className="truncate font-mono text-[11px] leading-4 text-ink">{printer.label}</span>
+                              <span title={name} className="truncate text-[13.5px] font-medium leading-4 text-ink">{name}</span>
                               {printer.custom ? (
                                 <span className="shrink-0 rounded-[2px] border border-line px-1 font-mono text-[8.5px] leading-[14px] tracking-[0.08em] text-muted uppercase">
                                   Custom
@@ -560,7 +563,7 @@ export default function Settings({
                               ) : null}
                             </span>
                             <span className="truncate font-mono text-[10px] leading-4 tracking-[0.08em] text-muted uppercase tabular-nums">
-                              {bedLine(printer.bed)} MM · 0.4 nozzle{preferred ? ` · ${preferred}` : ""}
+                              {printer.nozzle && `${printer.nozzle} mm nozzle · `}{name !== printer.label && `${printer.label} · `}{bedLine(printer.bed)} mm{preferred ? ` · ${preferred}` : ""}
                             </span>
                           </div>
                           <div className="flex w-28 shrink-0 justify-end">
@@ -573,7 +576,8 @@ export default function Settings({
                               <button
                                 type="button"
                                 disabled={printerBusy}
-                                onClick={() => void printerAction(() => setDefaultPrinter(printer.name))}
+                                aria-label={`Make ${name} default`}
+                                onClick={() => void printerAction(() => setDefaultPrinter(id))}
                                 className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-muted uppercase transition-colors hover:text-ink disabled:opacity-50"
                               >
                                 Make default
@@ -584,6 +588,7 @@ export default function Settings({
                             <button
                               type="button"
                               disabled={printerBusy}
+                              aria-label={`Edit ${name}`}
                               onClick={() => {
                                 setPrinterError(null);
                                 setEditingPrinter(printer);
@@ -597,7 +602,8 @@ export default function Settings({
                             <button
                               type="button"
                               disabled={printerBusy}
-                              onClick={() => void printerAction(() => removePrinter(printer.name))}
+                              aria-label={`Remove ${name}`}
+                              onClick={() => void printerAction(() => removePrinter(id))}
                               className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-faint uppercase transition-colors hover:text-fail disabled:opacity-50"
                             >
                               Remove
@@ -606,7 +612,7 @@ export default function Settings({
                         </div>
                       );
                     })}
-                    {workshop && workshop.printers.length === 0 ? (
+                    {workshop && printers.length === 0 ? (
                       <p className="text-[13.5px] leading-[18px] text-muted">No printers yet.</p>
                     ) : null}
                   </div>
@@ -970,7 +976,6 @@ export default function Settings({
       {addingPrinter && workshop ? (
         <AddPrinterDialog
           catalogue={workshop.catalogue}
-          owned={workshop.printers.map((printer) => printer.name)}
           slicers={slicerChoices}
           busy={printerBusy}
           error={printerError}
@@ -995,13 +1000,14 @@ export default function Settings({
       {editingPrinter && workshop ? (
         <EditPrinterDialog
           printer={editingPrinter}
+          sharedModel={!!editingPrinter.profile && printers.some((p) => p.id !== editingPrinter.id && p.profile === editingPrinter.profile)}
           slicers={slicerChoices}
           busy={printerBusy}
           error={printerError}
-          onSave={(input) => void printerAction(() => updatePrinter(editingPrinter.name, input))}
+          onSave={(input) => void printerAction(() => updatePrinter(editingPrinter.id ?? editingPrinter.name, input))}
           onReset={
             !editingPrinter.custom && editingPrinter.customized
-              ? () => void printerAction(() => resetPrinter(editingPrinter.name))
+              ? () => void printerAction(() => resetPrinter(editingPrinter.id ?? editingPrinter.name))
               : undefined
           }
           onClose={() => {

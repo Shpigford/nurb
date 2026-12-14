@@ -1660,7 +1660,12 @@ def _read_toml(file, label):
     if not file.is_file():
         return {}
     try:
-        return tomllib.loads(file.read_text(encoding="utf-8"))
+        text = file.read_text(encoding="utf-8")
+        if label == PRINTER_FILE:
+            from . import machines
+
+            return machines.project_settings(text)
+        return tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         raise ValueError(f"{label}: not valid TOML ({exc})") from exc
 
@@ -1672,8 +1677,11 @@ def profile_choice(root):
     if block.get("profile"):
         return block["profile"], PRINTER_FILE
     home = _read_toml(global_file(), str(global_file()))
-    if home.get("profile"):
-        return home["profile"], "global"
+    from . import machines
+
+    profile = machines.resolve(block)["profile"] or home.get("profile")
+    if profile:
+        return profile, "global"
     return None, None
 
 
@@ -1889,14 +1897,16 @@ TEXT_LINES = 1.8
 
 
 def nozzle(root):
-    """The nozzle this project prints with, from printer.toml, or 0.4. It picks the
+    """The nozzle this project prints with, from printer.toml or the machine. It picks the
     slicer's machine preset, never a check setting."""
     return nozzle_of(_read_toml(pathlib.Path(root) / PRINTER_FILE, PRINTER_FILE))
 
 
 def nozzle_of(block):
     """`nozzle` for an already-read printer.toml."""
-    size = str(block.get("nozzle") or "0.4")
+    from . import machines
+
+    size = machines.resolve(block)["nozzle"]
     if size not in NOZZLES:
         raise ValueError(f"{PRINTER_FILE}: no {size}mm nozzle. have: {', '.join(NOZZLES)}")
     return size
@@ -1940,7 +1950,7 @@ def _project_root(part_path):
     return path.parent.parent if path.parent.name == "parts" else path.parent
 
 
-def printer(root, name=None):
+def printer(root, name=None, *, block=None):
     """The machine's Context: a shipped profile, then the global config, then the
     project's printer.toml.
 
@@ -1952,10 +1962,14 @@ def printer(root, name=None):
     """
     ctx = Context()
     home = _read_toml(global_file(), str(global_file()))
-    block = _read_toml(pathlib.Path(root) / PRINTER_FILE, PRINTER_FILE)
+    if block is None:
+        block = _read_toml(pathlib.Path(root) / PRINTER_FILE, PRINTER_FILE)
     # Not nozzle_of: a size the list lacks still prints, and the slicer is what refuses it.
-    ctx.min_wall = round(WALL_LINES * float(block.get("nozzle") or 0.4), 3)
-    name = name or block.get("profile") or home.get("profile")
+    from . import machines
+
+    machine = machines.resolve(block)
+    ctx.min_wall = round(WALL_LINES * float(machine["nozzle"]), 3)
+    name = name or machine["profile"] or home.get("profile")
     if name:
         have = profiles()
         if name not in have:
@@ -1965,7 +1979,7 @@ def printer(root, name=None):
         _apply(ctx, {"printer": machine_only(have[name])}, f"profile {name!r}")
     # profile is resolved above; export is a workflow preference cmd_export reads
     for settings_block, where in ((home, str(global_file())), (block, PRINTER_FILE)):
-        facts = {k: v for k, v in settings_block.items() if k not in ("profile", "printers", "export", "nozzle", "process", "filament")}
+        facts = {k: v for k, v in settings_block.items() if k not in ("profile", "machine_id", "printers", "export", "nozzle", "process", "filament")}
         _apply(ctx, {"printer": facts}, where)
     return ctx
 

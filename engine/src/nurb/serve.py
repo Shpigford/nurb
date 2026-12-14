@@ -25,7 +25,8 @@ import time
 import urllib.parse
 import uuid
 
-from . import __version__, db, edit, engine_run, fit_tests, labels, materialize, mcp_server, og, plate, sandbox, share, spec, sync, turntable, variants, workshop
+from . import bambu, printer_status
+from . import __version__, db, edit, engine_run, fit_tests, labels, machines, materialize, mcp_server, og, plate, sandbox, share, spec, sync, turntable, variants, workshop
 from .platform_support import migrate_windows_home, take_lock
 
 STATE = "serve.json"
@@ -564,15 +565,15 @@ def _printer(printer_toml):
     A project that never named one prints on the workshop default, which is what
     the rules and the slicer already resolve to, so the header must say the same.
     """
-    from . import checks, workshop
+    from . import checks
 
-    name = mcp_server._printer_profile(printer_toml) or workshop.default_printer()
+    shown = mcp_server._printer_summary(printer_toml)
+    name = shown["profile"]
     if not name:
         return None
     from . import slicing
 
     block = checks.profiles().get(name, {})
-    shown = mcp_server._printer_summary(printer_toml)
     # The sizes this machine has presets for in the slicer that is here, and always the
     # one already chosen, so an imported odd size still reads true in the picker.
     have = slicing.nozzle_sizes(block.get("slicer"), block.get("prusaslicer"))
@@ -581,6 +582,9 @@ def _printer(printer_toml):
         nozzles.append(shown["nozzle"])
     return {
         "name": name,
+        "id": shown.get("machine_id"),
+        "label": shown.get("name", block.get("label", name)),
+        "nozzle_override": bool(mcp_server.printer_block(printer_toml).get("nozzle")),
         "bed": block.get("bed"),
         "material": shown["material"],
         "nozzle": shown["nozzle"],
@@ -655,34 +659,42 @@ def _workshop(printer=None):
     `opener` answers for `printer`, the machine the part on screen prints on, or the
     default when the page names none, because which slicer a file opens in follows it.
     """
-    from . import checks, slicing, workshop
+    from . import checks, slicing
 
     shipped = checks.shipped_profiles()
     overrides = checks.user_printers()
     have = checks.profiles()
-    default = workshop.default_printer()
-    mine = []
-    for name in workshop.workshop_printers():
-        # Same reason as _printers(): an unknown key would draw a printer with no bed.
-        if name not in have:
-            continue
+    mine = machines.listed(have)
+    profiles = {}
+    connections = workshop.connections()
+    for entry in mine:
+        name = entry["profile"]
         block = have[name]
-        entry = _catalogue_entry(name, block)
-        entry["default"] = name == default
+        if entry["id"] in connections:
+            entry["status"] = printer_status.current(entry["id"])
+        elif block.get("brand") == "Bambu Lab":
+            entry["status"] = None
+        entry["label"] = block.get("label", name)
+        entry["brand"] = block.get("brand", "")
+        entry["nozzles"] = checks.NOZZLES
         entry["custom"] = name not in shipped
         entry["customized"] = name in shipped and name in overrides
         if name in shipped:
             entry["default_bed"] = shipped[name].get("bed")
         entry["slicer"] = block.get("slicer") or None
         entry["slicer_app"] = block.get("slicer_app") or None
-        mine.append(entry)
+        # Released desktops send name back as a profile key, including on DELETE.
+        profiles.setdefault(name, {**entry, "name": name})
+    opener = next((m["profile"] for m in mine if m["id"] == printer or not printer), printer)
     slicers = slicing.slicers_info()
     return {
-        "printers": mine,
+        "printers": list(profiles.values()),
+        "machines": mine,
+        "printer_discovery": True,
         # Shipped profiles in file order, grouped by brand, because the picker reads that way.
         "catalogue": [_catalogue_entry(name, block) for name, block in shipped.items()],
         "slicers": slicers,
-        "opener": _opener(printer or default, slicers=slicers),
+        "opener": _opener(opener, slicers=slicers),
     }
 
 
@@ -857,7 +869,7 @@ def _projects(conn):
         " (SELECT MAX(b.started_at) FROM build_runs b"
         "  JOIN part_revisions r ON r.id = b.revision_id"
         "  JOIN parts pa ON pa.id = r.part_id WHERE pa.project_id = p.id AND pa.archived = 0) AS last_built"
-        " FROM projects p ORDER BY p.created_at"
+        " FROM projects p WHERE p.id != ? ORDER BY p.created_at", (db.LIBRARY_CHAT,)
     ).fetchall()
     # Every active part, the ones inside assemblies included, so a project of ten assemblies
     # does not read as ten parts.
@@ -983,7 +995,7 @@ def _all_parts(conn, *, cards=False):
     """Every part in the store, which is what the library's one grid draws."""
     entry = _card_entry if cards else _part_entry
     out = []
-    for row in conn.execute("SELECT * FROM projects ORDER BY created_at").fetchall():
+    for row in conn.execute("SELECT * FROM projects WHERE id != ? ORDER BY created_at", (db.LIBRARY_CHAT,)).fetchall():
         rows = db.parts_of(conn, row["id"])
         grouping = _grouping(conn, row["id"], rows)
         for part in rows:
@@ -1030,7 +1042,7 @@ def _project(conn, project_id, part=None):
             # The measurements it reads, so the page can tell a fit nobody has printed yet.
             "measures": sorted(reads[entry["id"]]),
             "fit_export_id": fit_tests.export_id(
-                entry, run, measurements, reads[entry["id"]]
+                entry, run, measurements, reads[entry["id"]], row["printer_toml"]
             ) if coupon else None,
             # A stepped fit test's printed values, which the page offers as "Which one fit?".
             "fit_steps": _fit_steps(run),
@@ -1362,6 +1374,16 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    async def library_messages(request):
+        def transcript(conn):
+            rows = conn.execute(
+                "SELECT * FROM messages WHERE project_id = ? ORDER BY sequence_number, created_at",
+                (db.LIBRARY_CHAT,),
+            )
+            return [_message(conn, row) for row in rows]
+
+        return JSONResponse(await query(transcript))
+
     async def project_message(request):
         """One turn of the transcript, from whatever is driving the chat."""
         sent = await body_of(request)
@@ -1379,7 +1401,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if not content and not files:
                 raise _Refused(400, "content must be what was said")
             project = db.get_project(conn, project_id)
-            if project is None:
+            library = project_id == db.LIBRARY_CHAT
+            if library and (sent.get("part") or sent.get("chat_id") or sent.get("new_part")):
+                raise _Refused(400, "the library conversation belongs to no part")
+            if not library and project is None:
                 raise _Refused(404, "no project")
             # The sender names the row, so a send repeated after a lost answer finds the
             # turn it already stored rather than saying it twice.
@@ -1429,11 +1454,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 payload["thumbnails"] = thumbnails
             if agent:
                 payload["agent"] = agent
-            if "chat_id" in sent and project["folder"]:
+            if project and "chat_id" in sent and project["folder"]:
                 payload["scoped"] = True
             drafted = False
             with db.transaction(conn):
-                if role == "user" and part is None:
+                if not library and role == "user" and part is None:
                     drafted, part = _start_part(conn, project, content, sent.get("new_part") is True, chat_id)
                 message_id = db.add_message(conn, project_id, role, content, payload, part=part, message_id=message_id)
             row = conn.execute("SELECT * FROM messages WHERE id = ?", (message_id,)).fetchone()
@@ -1931,7 +1956,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             with db.transaction(conn):
                 measurements, names = fit_inputs(conn, part)
                 run = db.latest_run(conn, part["id"])
-                if not export_id or export_id != fit_tests.export_id(part, run, measurements, names):
+                printer_toml = db.get_project(conn, part["project_id"])["printer_toml"]
+                if not export_id or export_id != fit_tests.export_id(part, run, measurements, names, printer_toml):
                     raise _Refused(409, "Download the current fit test at its saved dimensions and print it before confirming.")
                 stepped = fit_tests.steps(run)
                 guesses = {row["name"]: row["value"] for row in measurements if row["provisional"] and row["name"] in names}
@@ -1944,7 +1970,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     chosen = (stepped[0], float(value))
                 elif value is not None and not stepped:
                     raise _Refused(400, "this fit test prints one size, so there is no step to choose")
-                printer_toml = db.get_project(conn, part["project_id"])["printer_toml"]
                 fit_tests.confirm(conn, part["project_id"], measurements, names, chosen, printer_toml)
             if chosen and chosen[1] != guesses[chosen[0]]:
                 rows = list(db.parts_of(conn, part["project_id"]))
@@ -2371,7 +2396,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 if run is not None:
                     measured, names = fit_inputs(conn, part)
                     basis = fit_tests.basis(part, run, measured, names) if fit_tests.default_values(run, values) else None
-                    fit_export = (part["id"], run["id"], basis)
+                    printer = db.get_project(conn, part["project_id"])["printer_toml"]
+                    fit_export = (part["id"], run["id"], basis, fit_tests.machine(printer))
             return part["name"], fmt, None, identity, values or None, fit_export
 
         name, fmt, body, identity, overrides, fit_export = await query(prepare)
@@ -2386,7 +2412,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             except ValueError as exc:
                 raise _Refused(409, str(exc)) from None
         if fit_export is not None:
-            part_id, run_id, basis = fit_export
+            part_id, run_id, basis, machine = fit_export
 
             def remember(conn):
                 part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
@@ -2395,7 +2421,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     return
                 measured, names = fit_inputs(conn, part)
                 current = fit_tests.basis(part, run, measured, names)
-                payload = {"id": db.new_id(), "values": basis} if basis is not None and basis == current else None
+                payload = {"id": db.new_id(), "values": basis, "machine": machine} if basis is not None and basis == current else None
                 db.set_run_result(conn, run_id, "fit_export", payload)
 
             await query(remember)
@@ -2619,6 +2645,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         import tempfile
 
+        def print_choice(conn, project_id):
+            project = db.get_project(conn, project_id)
+            if project is None:
+                return None
+            choice = mcp_server._printer_summary(project["printer_toml"])
+            choice.pop("name", None)
+            return choice
+
         def work(conn):
             from . import checks, slicing
 
@@ -2718,12 +2752,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 identity = engine_run.part_identity(conn, part["id"])
             except ValueError as exc:
                 return {"kind": "build", "error": str(exc)}
-            return run["id"], identity, overrides, job, settings, profile, prusa is None, layer
+            return run["id"], identity, overrides, job, settings, profile, prusa is None, layer, print_choice(conn, part["project_id"])
 
         prepared = await query(work)
         if isinstance(prepared, dict):
             return prepared
-        run_id, identity, overrides, job, settings, profile, multicolor, layer = prepared
+        run_id, identity, overrides, job, settings, profile, multicolor, layer, choice = prepared
 
         def sliced():
             from . import slicing
@@ -2776,6 +2810,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
             return payload
 
         def save(conn):
+            # A nozzle change can land while the slicer is outside the server lock.
+            if print_choice(conn, identity[1]) != choice:
+                return {"kind": "build", "error": "Printer settings changed. Slice again."}
             try:
                 db.set_run_result(conn, run_id, "slice", payload)
             except ValueError as exc:  # the part went away while its slicer ran
@@ -2814,94 +2851,187 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return JSONResponse(await anyio.to_thread.run_sync(work))
 
+    async def printers_discover(request):
+        from . import bambu_discovery
+
+        try:
+            result = await anyio.to_thread.run_sync(bambu_discovery.discover)
+        except OSError:
+            raise _Refused(503, "Can’t search this network. Check local network access and try again.") from None
+        linked = {row.get("serial"): key for key, row in workshop.connections().items()}
+        for device in result["printers"]:
+            device["machine_id"] = linked.get(device["serial"])
+        return JSONResponse(result)
+
+    # Validate before saving. Never hold the build lock waiting on the network.
+    connecting = set()
+
+    async def printer_connect(request):
+        key = request.path_params["profile"]
+        if key in connecting:
+            raise _Refused(409, "Already connecting to this printer.")
+        target = key
+        connecting.add(target)
+        stream = None
+        try:
+            sent = await body_of(request)
+            config = None
+            if sent.get("disconnect") is not True:
+                if key == "new":
+                    profile = word(sent, "profile", "Choose your printer model.")
+                    if not any(m["name"] == profile and m["brand"] == "Bambu Lab" for m in _workshop()["catalogue"]):
+                        raise _Refused(400, "Choose your Bambu printer model.")
+                elif not any(m["id"] == key and "status" in m for m in _workshop()["printers"]):
+                    raise _Refused(400, "Choose a Bambu printer from your library.")
+                try:
+                    config = bambu.connection(
+                        word(sent, "host", "Enter the printer’s IP address."),
+                        word(sent, "serial", "Enter the serial number."),
+                        word(sent, "code", "Enter the access code."),
+                    )
+                    stream = bambu.reports(config)
+                    async with asyncio.timeout(12):
+                        status, config["fingerprint"] = await anext(stream)
+                except (OSError, EOFError, RecursionError):
+                    raise _Refused(400, "The printer didn’t send its status. Check its network connection and try again.") from None
+                except ValueError as exc:
+                    raise _Refused(400, str(exc)) from None
+
+            def save():
+                nonlocal key
+                if config and any(k != key and c.get("serial") == config["serial"] for k, c in workshop.connections().items()):
+                    raise ValueError("This printer is already connected. Choose its card in the library.")
+                if key == "new":
+                    if not config:
+                        raise ValueError("Choose a connected printer.")
+                    workshop.add_workshop_printer(profile)
+                    key = next(reversed(machines.read()))
+                    try:
+                        workshop.set_connection(key, config)
+                    except ValueError:
+                        workshop.remove_workshop_printer(key)
+                        raise
+                else:
+                    workshop.set_connection(key, config)
+
+            try:
+                if key == "new":
+                    await change_workshop(save)
+                else:
+                    await query(lambda conn: save())
+            except ValueError as exc:
+                raise _Refused(400, str(exc)) from None
+            if config:
+                readers.start(key, config, stream)
+                stream = None
+                readers.update(key, status)
+            else:
+                readers.stop(key)
+                deliver({"kind": "workshop", "id": key, "project_id": None, "status": None})
+            return JSONResponse(_workshop())
+        finally:
+            connecting.discard(target)
+            if stream:
+                await stream.aclose()
+
     async def printers_read(request):
         """The workshop: the machines here, everything that could be, and the slicers."""
         return JSONResponse(_workshop(request.query_params.get("printer")))
 
-    async def printers_add(request):
-        """Put a machine in the workshop. The first one becomes the default."""
-        sent = await body_of(request)
-        from . import workshop
-
-        try:
-            workshop.add_workshop_printer(word(sent, "profile", "profile must be a printer key"))
-        except ValueError as exc:
-            raise _Refused(400, str(exc)) from None
-        db.changed("workshop", "workshop", None)
-        return JSONResponse(_workshop())
-
-    async def printers_remove(request):
-        """Take a machine out. The next one standing inherits the default, and any
-        project that named the removed one goes back to the workshop's answer, so
-        no part keeps pricing itself on a machine that is no longer on the bench."""
-        from . import mcp_server, workshop
-
-        name = request.path_params["profile"]
-
+    async def change_workshop(action, *, removing=False):
+        """Serialize machine edits with project choices and retire stale estimates."""
         def work(conn):
+            from . import checks
+
+            before, models = machines.read(), checks.profiles()
             try:
-                workshop.remove_workshop_printer(name)
+                extra = action()
             except ValueError as exc:
-                raise _Refused(404, str(exc)) from None
-            rows = conn.execute(
-                "SELECT id, printer_toml FROM projects WHERE printer_toml IS NOT NULL"
-            ).fetchall()
-            for row in rows:
-                if mcp_server._printer_profile(row["printer_toml"]) == name:
-                    mcp_server.choose_printer(conn, row["id"], {"profile": None})
+                raise _Refused(404 if removing else 400, str(exc)) from None
+            after, updated = machines.read(), checks.profiles()
+            for project in conn.execute("SELECT id, printer_toml FROM projects WHERE id != ?", (db.LIBRARY_CHAT,)).fetchall():
+                pid, text = project["id"], project["printer_toml"]
+                block = mcp_server.printer_block(text)
+                if removing:
+                    settings = db.plate_of(conn, pid)
+                    reset = [r for r in settings["parts"].values() if r.get("machine_id") in before.keys() - after.keys()]
+                    for row in reset:
+                        del row["machine_id"]
+                    if reset:
+                        db.set_plate(conn, pid, settings)
+                old = machines.resolve(block, before)
+                previous = old.get("machine_id")
+                removed = previous and previous not in after and block.get("profile")
+                if removed:
+                    block.pop("profile")
+                    block.pop("machine_id", None)
+                new = machines.resolve(block, after)
+                different = machines.check_dimensions(old, models) != machines.check_dimensions(new, updated)
+                changed = old["profile"] != new["profile"] or (previous and previous != new.get("machine_id"))
+                if not changed and not different:
+                    continue
+                # Keep imported settings byte-for-byte unless a choice has expired.
+                expired = {"profile": None, "machine_id": None} if removed else {}
+                if changed or old["nozzle"] != new["nozzle"]:
+                    expired.update({key: None for key in ("process", "filament") if block.get(key)})
+                db.set_printer(conn, pid, mcp_server._rewrite(text, expired) if expired else text)
+                if different:
+                    mcp_server.rebuild_print_checks(conn, pid)
             db.changed("workshop", "workshop", None)
-            return _workshop()
+            return {**_workshop(), **(extra or {})}
 
         return await acted(work)
 
-    async def printers_default(request):
-        """Name the machine every project uses unless it says otherwise."""
+    async def printers_add(request):
         sent = await body_of(request)
-        from . import workshop
+        profile = word(sent, "profile", "profile must be a printer key")
 
-        try:
-            workshop.set_default_printer(word(sent, "profile", "profile must be a printer key"))
-        except ValueError as exc:
-            raise _Refused(400, str(exc)) from None
-        db.changed("workshop", "workshop", None)
-        return JSONResponse(_workshop())
+        def add():
+            workshop.add_workshop_printer(profile)
+            return {"id": next(reversed(machines.read()))}
+
+        return await change_workshop(add)
+
+    def machine_key(key):
+        rows = machines.read()
+        if key not in rows and sum(row["profile"] == key for row in rows.values()) > 1:
+            raise _Refused(409, "More than one printer uses this model. Update nurb to choose one by name.")
+        return key
+
+    async def printers_remove(request):
+        def remove():
+            workshop.remove_workshop_printer(machine_key(request.path_params["profile"]))
+
+        return await change_workshop(remove, removing=True)
+
+    async def printers_default(request):
+        sent = await body_of(request)
+        key = word(sent, "id" if "id" in sent else "profile", "Choose a printer.")
+
+        def make_default():
+            workshop.set_default_printer(machine_key(key))
+
+        return await change_workshop(make_default)
 
     async def printers_create_custom(request):
-        """Create a custom printer with its own build volume and optional slicer."""
         sent = await body_of(request)
-        from . import workshop
 
-        try:
-            key = workshop.save_custom_printer(sent if isinstance(sent, dict) else {})
-        except ValueError as exc:
-            raise _Refused(400, str(exc)) from None
-        db.changed("workshop", "workshop", None)
-        return JSONResponse({**_workshop(), "profile": key})
+        def create():
+            profile = workshop.save_custom_printer(sent)
+            return {"profile": profile, "id": next(reversed(machines.read()))}
+
+        return await change_workshop(create)
 
     async def printers_update(request):
-        """Update a custom printer or customize a built-in printer's bed or slicer."""
         sent = await body_of(request)
-        from . import workshop
-
-        name = request.path_params["profile"]
-        try:
-            workshop.save_custom_printer(sent if isinstance(sent, dict) else {}, key=name)
-        except ValueError as exc:
-            raise _Refused(400, str(exc)) from None
-        db.changed("workshop", "workshop", None)
-        return JSONResponse(_workshop())
+        return await change_workshop(lambda: workshop.edit_machine(machine_key(request.path_params["profile"]), sent))
 
     async def printers_reset(request):
-        """Reset any custom build-plate or slicer overrides on a built-in printer."""
-        from . import workshop
+        def reset():
+            key = machine_key(request.path_params["profile"])
+            workshop.reset_printer(machines.read().get(key, {}).get("profile", key))
 
-        name = request.path_params["profile"]
-        try:
-            workshop.reset_printer(name)
-        except ValueError as exc:
-            raise _Refused(400, str(exc)) from None
-        db.changed("workshop", "workshop", None)
-        return JSONResponse(_workshop())
+        return await change_workshop(reset)
 
     async def slicers_add(request):
         """Add a custom slicer application."""
@@ -3012,7 +3142,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
             project_id = request.path_params["project_id"]
             if db.get_project(conn, project_id) is None:
                 raise _Refused(404, "no project")
-            changes = {k: sent[k] for k in ("profile", "material", "nozzle", "process", "filament") if k in sent}
+            changes = {k: sent[k] for k in ("profile", "machine_id", "material", "nozzle", "process", "filament") if k in sent}
+            if isinstance(changes.get("profile"), str):
+                machine_key(changes["profile"])
             try:
                 printer_toml = mcp_server.choose_printer(conn, project_id, changes)
             except mcp_server.Refused as exc:
@@ -3028,23 +3160,36 @@ def _routes(conn, lock, server, token, pid, lent=None):
     plate_glbs = {}
     PLATE_VERSIONS = 4
 
-    async def plate_layout(project_id):
-        """The plate as the page draws it: the summary, and a link to each plate's GLB."""
-        read = await query(lambda conn: plate.inputs(conn, project_id))
-        laid = await anyio.to_thread.run_sync(lambda: plate.lay_out(project_id, read))
+    async def plate_layout(project_id, machine_id=None):
+        """Keep each machine's plate numbers local to that bed and version."""
+        # A rebuild may retire the whole cache while we wait for the worker.
+        # Never hand out links into a dictionary no longer reachable by the GLB route.
+        while True:
+            kept = plate_glbs.setdefault(project_id, {})
+            plan = await query(lambda conn: plate.inputs(conn, project_id, machine_id))
+            layouts = await anyio.to_thread.run_sync(lambda: plate.lay_out(project_id, plan))
+            # The shell already knows the project opener. Other printers may prefer another app.
+            openers = {}
+            for mid in layouts:
+                if target := plan.target(mid):
+                    openers[mid] = await anyio.to_thread.run_sync(_opener, target["profile"])
+            if plate_glbs.get(project_id) is kept:
+                break
         version = db.new_id()
-        kept = plate_glbs.setdefault(project_id, {})
-        kept[version] = [p["glb"] for p in laid["plates"]]
+        kept[version] = {mid: [p["glb"] for p in laid["plates"]] for mid, laid in layouts.items()}
         for old in list(kept)[:-PLATE_VERSIONS]:
             del kept[old]
-        drawn = plate.summary(read, laid)
-        for i, (shown, p) in enumerate(zip(drawn["plates"], laid["plates"])):
-            shown["glb_url"] = f"/api/projects/{project_id}/plate/{i}.glb?v={version}" if p["glb"] else None
+        drawn = plate.summary(plan, layouts)
+        for shown in drawn["plates"]:
+            mid, i = shown["machine_id"], shown["index"]
+            if mid in openers:
+                shown["opener"] = openers[mid]
+            url = f"/api/projects/{project_id}/plate/{i}.glb?v={version}&machine_id={mid}"
+            shown["glb_url"] = url if kept[version][mid][i] else None
         return drawn
 
     async def project_plate(request):
-        """The project's print plate: what is on it and each plate's geometry."""
-        return JSONResponse(await plate_layout(request.path_params["project_id"]))
+        return JSONResponse(await plate_layout(request.path_params["project_id"], request.query_params.get("machine_id")))
 
     async def project_plate_set(request):
         """Change how many of a row go on the plate (a part at its defaults or at one
@@ -3057,7 +3202,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def project_plate_glb(request):
         project_id = request.path_params["project_id"]
-        glbs = plate_glbs.get(project_id, {}).get(request.query_params.get("v"), [])
+        version = plate_glbs.get(project_id, {}).get(request.query_params.get("v"), {})
+        glbs = version.get(request.query_params.get("machine_id", ""), [])
         index = int(request.path_params["index"])
         if not 0 <= index < len(glbs) or glbs[index] is None:
             # A newer layout replaced it; the page asks for the plate again.
@@ -3128,29 +3274,35 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def project_plate_export(request):
         """One plate as a 3MF, with print settings when the project can have them."""
         sent = await body_of(request)
-        body, filename, note = await export_plate(request.path_params["project_id"], sent.get("plate", 0))
+        body, filename, note = await export_plate(request.path_params["project_id"], sent.get("plate", 0), sent.get("machine_id"))
         headers = {"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"}
         if note:
             headers["X-Nurb-Print-Settings"] = " ".join(note.split())
         return Response(body, media_type=EXPORTS["3mf"], headers=headers)
 
-    async def export_plate(project_id, index):
+    async def export_plate(project_id, index, machine_id=None):
         """(bytes, filename, note): one plate as a 3MF, for the page and export_plate."""
         if index != "all" and (not isinstance(index, int) or isinstance(index, bool)):
             raise _Refused(400, 'plate must be the plate\'s number, counting from 0, or "all" for the slicer to arrange')
 
         def read(conn):
-            return (*plate.inputs(conn, project_id), db.get_project(conn, project_id)["name"])
+            return plate.inputs(conn, project_id), db.get_project(conn, project_id)["name"]
 
-        settings, _, chosen, names, database_path, project_name = await query(read)
-        if not chosen:
+        plan, project_name = await query(read)
+        if not plan.groups:
             raise _Refused(409, engine_run.NOTHING_ON_PLATE)
-        stem = db.part_name_from(project_name) or "plate"
-        name = f"{stem}_plate_{index + 1}" if settings["split"] and index != "all" else stem
+        if machine_id is None:
+            if len(plan.groups) > 1:
+                raise _Refused(409, "This plate uses several printers. Update nurb to export each printer’s plates separately.")
+            machine_id = next(iter(plan.groups))
+        if not isinstance(machine_id, str) or machine_id not in plan.groups:
+            raise _Refused(409, "Choose a printer with parts on its plate.")
+        name = plan.filename(project_name, machine_id, index)
         try:
             body, filename, note = await anyio.to_thread.run_sync(
                 lambda: engine_run.plate_geometry(
-                    database_path, project_id, chosen, names, split=settings["split"], fmt="3mf", plate=index, name=name
+                    plan.database, project_id, plan.groups[machine_id], plan.names, split=plan.settings["split"],
+                    fmt="3mf", plate=index, name=name, target=plan.target(machine_id),
                 )
             )
         except ValueError as exc:
@@ -3322,8 +3474,16 @@ def _routes(conn, lock, server, token, pid, lent=None):
     running = {"loop": None}
 
     def deliver(event):
+        if event["kind"] == "workshop" and "status" not in event:
+            plate_glbs.clear()
+            for key in readers.tasks.keys() - machines.read().keys():
+                readers.stop(key)
+        elif event["kind"] in ("part", "build"):
+            plate_glbs.pop(event["project_id"], None)
         for queue in list(sockets):
             queue.put_nowait(event)
+
+    readers = printer_status.Readers(deliver)
 
     def fan_out(kind, row_id, project_id):
         """db's bus calls this from whichever thread did the write, and an
@@ -3338,10 +3498,19 @@ def _routes(conn, lock, server, token, pid, lent=None):
         running["loop"] = asyncio.get_running_loop()
         db.listeners.append(fan_out)
         try:
+            for key, config in workshop.connections().items():
+                try:
+                    if config.get("kind") != "bambu" or key not in machines.read():
+                        continue
+                    checked = bambu.connection(config["host"], config["serial"], config["credential"])
+                    readers.start(key, {**checked, "fingerprint": config["fingerprint"]})
+                except (KeyError, ValueError, TypeError):
+                    continue
             yield
         finally:
             # A stale listener would outlive this serve and fire into a dead loop.
             db.listeners.remove(fan_out)
+            await readers.close()
             running["loop"] = None
 
     async def ws(websocket):
@@ -3393,6 +3562,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/archive", endpoint=answering(part_archive), methods=["POST"]),
         Route("/api/parts/{part_id}", endpoint=answering(changing_shares(part_delete)), methods=["DELETE"]),
         Route("/api/parts/{part_id}", endpoint=answering(part_rename), methods=["PATCH"]),
+        Route("/api/library/messages", endpoint=library_messages),
         Route("/api/projects/{project_id}/messages", endpoint=answering(project_message), methods=["POST"]),
         Route("/api/projects/{project_id}/messages/import", endpoint=answering(project_import_chat), methods=["POST"]),
         Route("/api/projects/{project_id}/messages/{message_id}/restore", endpoint=answering(project_rewind), methods=["POST"]),
@@ -3422,8 +3592,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/sync/folder", endpoint=answering(sync_folder), methods=["POST"]),
         Route("/api/printers", endpoint=answering(printers_read)),
         Route("/api/printers", endpoint=answering(printers_add), methods=["POST"]),
+        Route("/api/printers/discover", endpoint=answering(printers_discover), methods=["POST"]),
         Route("/api/printers/custom", endpoint=answering(printers_create_custom), methods=["POST"]),
         Route("/api/printers/default", endpoint=answering(printers_default), methods=["POST"]),
+        Route("/api/printers/{profile}/connect", endpoint=answering(printer_connect), methods=["POST"]),
         Route("/api/printers/{profile}/reset", endpoint=answering(printers_reset), methods=["POST"]),
         Route("/api/printers/{profile}", endpoint=answering(printers_update), methods=["PATCH"]),
         Route("/api/printers/{profile}", endpoint=answering(printers_remove), methods=["DELETE"]),

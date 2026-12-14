@@ -316,7 +316,7 @@ fn output_of(
 /// What a replayed user chunk shows in the transcript, with the app's context
 /// framing removed wherever the adapter put it.
 fn replayed_user_text(text: String) -> Option<String> {
-    let kept = match text.find(CONTEXT_PREFIX) {
+    let kept = match text.find(CONTEXT_PREFIX).or_else(|| text.find("Context: nurb library.")) {
         Some(0) => return None,
         Some(at) => text[..at].trim_end().to_string(),
         None => text,
@@ -390,6 +390,7 @@ mod tests {
 
     #[test]
     fn replay_hides_the_context_block_in_both_adapter_shapes() {
+        assert_eq!(replayed_user_text("Which printers? Context: nurb library. No part.".into()).as_deref(), Some("Which printers?"));
         // Claude replays the block as its own chunk.
         assert_eq!(
             replayed_user_text("Context: nurb project \"box\". etc".into()),

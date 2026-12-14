@@ -104,6 +104,7 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 |---|---|---|
 | `pair` | `proof`, `name`, and `kind` set to `computer` when another computer pairs | `name` of the computer, and `computer: true` when accepted as a computer. Uses up the code |
 | `hello` | `proto`, `min`, `app`, `epoch`, `after` | `proto`, `min`, `app`, `name`, `epoch`, `seq`, `reset`, `ops`, `agent`, `working`, and in `alerts` the kinds of app an alert can reach |
+| `printers.list` | none | `printers`, each with `id`, `name` and nullable `status` containing `state`, `percent` and `minutes_left`. Read again on library changes. Never cached offline. |
 | `library.list` | none | `parts`, each with `id`, `name`, `slug`, `project`, `assembly`, `state`, `verdict`, `checks`, `size_mm`, `built_at`, `revision`, the blobs `glb`, `picture`, `picture_dark`, and `link` with the `url` of its public page and whether that is `current`, or null |
 | `part.get` | `part` | the same fields, `findings` with `severity`, `label`, `message`, `hardware` with `kind`, `name`, `count` and, for an embedded magnet, a `note` saying where to pause the print, for the hardware to buy, `print_settings`, the lines saying what the part asks of the slicer, and `slicer`, the app it opens in on the computer, or null |
 | `part.open` | `part` | `app`. Saves the 3MF to Downloads on the computer and opens it in that slicer |
@@ -192,9 +193,13 @@ ready      a part was made or changed, and the checks did not fail it
 question   the agent cannot go on without an answer, or a size is missing
 reply      it answered, and there is no new part to look at
 failed     the turn did not finish
+print_finished   a print finished
+print_stopped    a print failed or was cancelled
 ```
 
-`ref` is the first 16 bytes of `H("nurb-alert-1" || id)`, in hex, where `id` is the part's id or the conversation's. The phone works out the same for every id it knows, so a tap finds the part with no computer in reach. Ids are random, so the relay cannot go back from one. It does see when two alerts are about the same thing, which is also how a later alert takes the place of an earlier one.
+For a print, the host sends to every phone with alerts enabled, independent of chat activity. Only send these kinds after this connection's `phones` answer advertises `printAlerts: true`. The relay includes `kind` in the Apple payload for these two kinds so a tap opens the library. The push includes no printer or file details.
+
+`ref` is the first 16 bytes of `H("nurb-alert-1" || id)`, in hex, where `id` is the part's id, the conversation's id or a fresh random id for each print. For a chat alert the phone works out the same for every id it knows, so a tap finds the part with no computer in reach. Ids are random, so the relay cannot go back from one. It does see when two alerts are about the same thing, which is also how a later alert takes the place of an earlier one.
 
 ## What this does not do
 

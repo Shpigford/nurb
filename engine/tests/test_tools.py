@@ -1166,3 +1166,74 @@ def test_a_part_chat_names_only_its_own_draft_and_keeps_its_tool_steps(conn):
     rows = serve._project(conn, project)["messages"]
     assert rows[-1]["project_chat"]
     assert not rows[0]["project_chat"]
+
+
+def test_machine_identity_follows_the_nozzle_and_fit_history(conn, tmp_path):
+    from nurb import checks, fit_tests, workshop
+
+    pid = new_project(conn)
+    for _ in range(2):
+        workshop.add_workshop_printer("bambu_a1")
+    first, second = payload(call(conn, "list_printers", {}))["printers"]
+    assert first["default"] and not second["default"]
+    assert first["model"] == second["model"] == "Bambu Lab A1"
+    assert first["bed"] == second["bed"] == [256, 256, 256]
+    assert payload(call(conn, "get_project", {"project_id": pid}))["printer"]["name"] == "A1"
+    workshop.edit_machine(second["id"], {"name": "Spare", "nozzle": "0.6"})
+    with pytest.raises(ValueError, match="name"):
+        workshop.edit_machine(first["id"], {"name": "spare"})
+    with pytest.raises(ValueError, match="nozzle"):
+        workshop.edit_machine(first["id"], {"nozzle": "7"})
+
+    def choose(**changes):
+        result = payload(call(conn, "set_printer", {"project_id": pid, **changes}))["printer"]
+        text = db.get_project(conn, pid)["printer_toml"]
+        (tmp_path / "printer.toml").write_text(text)
+        assert fit_tests.machine(text) == (result["machine_id"], "pla", result["nozzle"])
+        assert checks.nozzle(tmp_path) == result["nozzle"]
+        assert checks.printer(tmp_path).min_wall == float(result["nozzle"]) * checks.WALL_LINES
+        return result
+
+    assert choose(machine_id=second["id"])["nozzle"] == "0.6"
+    # A synced computer running an older engine accepts only known top-level keys.
+    import tomllib
+
+    assert tomllib.loads((tmp_path / "printer.toml").read_text()) == {"profile": "bambu_a1"}
+    assert choose(nozzle="0.4")["nozzle"] == "0.4"
+    workshop.edit_machine(second["id"], {"nozzle": "0.8"})
+    assert choose(process="Strong")["nozzle"] == "0.4"
+    assert choose(nozzle=None)["nozzle"] == "0.8"
+    assert choose(machine_id=first["id"])["name"] == "A1"
+    workshop.remove_workshop_printer(second["id"])
+    workshop.add_workshop_printer("bambu_a1")
+    assert payload(call(conn, "list_printers", {}))["printers"][1]["id"] != second["id"]
+
+
+def test_fit_offers_stay_with_one_machine_after_rename_and_default_change(conn):
+    from nurb import checks, fit_tests, machines, workshop
+
+    config = checks.global_file()
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text('profile = "bambu_a1"\n')
+    workshop.add_workshop_printer("bambu_a1")
+    first, second = machines.listed()
+    original = new_project(conn)
+    db.set_measurement(conn, original, "fit", 0.3, "snug, started at 0.2 on bambu_a1 in pla" + fit_tests.PROVENANCE)
+    pid = new_project(conn)
+    db.set_measurement(conn, pid, "fit", 0.2, "snug", provisional=True)
+    assert fit_tests.printed_before(conn, pid)["fit"]["value_mm"] == 0.3
+    workshop.set_default_printer(second["id"])
+    assert fit_tests.printed_before(conn, pid) == {}
+    workshop.edit_machine(first["id"], {"name": "First printer"})
+    mcp_server.choose_printer(conn, pid, {"machine_id": first["id"]})
+    assert fit_tests.printed_before(conn, pid)["fit"]["printer"] == first["id"]
+
+
+def test_clearing_an_identical_nozzle_keeps_presets_and_imported_settings(conn):
+    from nurb import workshop
+
+    workshop.add_workshop_printer("bambu_a1")
+    pid = db.create_project(conn, "A", '"nozzle" = "0.4"\nprocess = "Fine"\nfilament = "Blue"\n')
+    updated = payload(call(conn, "set_printer", {"project_id": pid, "nozzle": None}))["printer"]
+    assert (updated["process"], updated["filament"]) == ("Fine", "Blue")
+    assert "nozzle" not in db.get_project(conn, pid)["printer_toml"]

@@ -43,6 +43,7 @@ import EngineStarting from "./EngineStarting";
 import { setTextSize, stepTextSize } from "./textSize";
 import { createLatestRequestGate } from "./latestRequest";
 import Library from "./Library";
+import LibraryChat, { LIBRARY } from "./LibraryChat";
 import ProjectPanel from "./ProjectPanel";
 import { chooseExportFolder } from "./exportFolder";
 import { openInSlicer, saveToDownloads } from "./downloads";
@@ -273,7 +274,7 @@ function App() {
     // A deleted project's turn has nowhere to put what it makes. Asked again first: a
     // phone can start a project while this list was on its way, and a window that was
     // closed can wake up holding an old one.
-    const missing = Object.keys(busyRef.current).filter((id) => !alive(id));
+    const missing = Object.keys(busyRef.current).filter((id) => id !== LIBRARY && !alive(id));
     if (missing.length > 0) {
       void fetchProjects()
         .then((again) => {
@@ -516,7 +517,7 @@ function App() {
         return busy ? { ...rest, [id]: payload } : rest;
       });
       if (busy) return;
-      if (watchedChat.current !== id) setUnseenChats((seen) => new Set(seen).add(id));
+      if (id !== LIBRARY && watchedChat.current !== id) setUnseenChats((seen) => new Set(seen).add(id));
       // Every completed turn gets a cue: "ready" is for someone watching the part,
       // "arrival" carries to another window, where the reply is news.
       if (completed) cue(document.hasFocus() ? "ready" : "arrival");
@@ -1268,6 +1269,23 @@ function App() {
 
       <div data-screen="library" hidden={screen !== "library"}>
         <Library
+          chat={(onClose) => served && (
+            <LibraryChat
+              hidden={screen !== "library"}
+              onClose={onClose}
+              defaultAgent={defaultAgent}
+              agents={chatAgents}
+              onAgent={chooseAgent}
+              onSignIn={signInAgent}
+              parts={allParts}
+              busy={Boolean(busyChats[LIBRARY])}
+              onLibraryPart={(id, name) => {
+                setPartChatHidden(false);
+                setShowArchived(false);
+                openPart(id, name);
+              }}
+            />
+          )}
           projects={projects}
           allParts={allParts}
           designing={designing}

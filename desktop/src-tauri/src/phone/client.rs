@@ -87,6 +87,7 @@ struct Ask {
 }
 
 pub struct Remote {
+    pub(super) library_key: String,
     name: String,
     asks: mpsc::UnboundedSender<Ask>,
     link: watch::Sender<Link>,
@@ -288,7 +289,11 @@ impl Remote {
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
         let (asks, waiting) = mpsc::unbounded_channel();
+        // A library chat has no project UUID to distinguish it from this computer's.
+        let library_key = paired.as_ref().map(|peer| hex(&label("nurb-library", peer.host.as_bytes())))
+            .unwrap_or_else(|| "unavailable".into());
         let remote = Arc::new(Self {
+            library_key,
             name, asks, link: watch::channel(link).0,
             bus: broadcast::channel(256).0,
             at_once: Semaphore::new(AT_ONCE), token: token.clone(),

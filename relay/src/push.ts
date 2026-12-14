@@ -21,6 +21,8 @@ export interface PushEnv {
 // Every word a person reads. The computer only says which, so nothing about a part is in
 // the relay's hands or in Apple's.
 const WORDS = {
+  print_finished: ["Your print finished", "Open nurb to see your printers."],
+  print_stopped: ["Your print stopped", "Check your printer before trying again."],
   ready: ["Your part is ready", "Open nurb to look at it."],
   question: ["Your part needs an answer from you", "Open nurb to answer, and it goes on."],
   reply: ["There is a reply for you", "Open nurb to read it."],
@@ -91,7 +93,7 @@ export class Push extends DurableObject<PushEnv> {
           // A later word about the same part takes the place of the one before it.
           "apns-collapse-id": ref,
         },
-        body: JSON.stringify({ aps: { alert: { title, body }, sound: "default" }, ref }),
+        body: JSON.stringify({ aps: { alert: { title, body }, sound: "default" }, ref, kind: kind.startsWith("print_") ? kind : undefined }),
         signal: AbortSignal.timeout(10_000),
       });
       const said = await answer.text();

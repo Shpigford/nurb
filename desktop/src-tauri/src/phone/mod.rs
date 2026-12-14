@@ -9,12 +9,13 @@ mod host;
 mod ops;
 mod relay;
 
+use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::{FutureExt, StreamExt};
+use futures_util::StreamExt;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
@@ -68,6 +69,15 @@ fn remote(app: &AppHandle) -> Option<Arc<client::Remote>> {
 
 pub(crate) fn using_remote(app: &AppHandle) -> bool { remote(app).is_some() }
 
+pub(crate) fn chat_key(app: &AppHandle, project: &str) -> String {
+    if project == crate::turns::LIBRARY {
+        if let Some(peer) = remote(app) {
+            return format!("library-{}", peer.library_key);
+        }
+    }
+    project.to_string()
+}
+
 /// Null when this computer uses its own engine.
 #[tauri::command]
 pub fn engine_state(app: AppHandle) -> Option<client::State> {
@@ -100,7 +110,8 @@ pub fn start(app: &AppHandle, dir: &Path) {
     #[cfg(not(debug_assertions))]
     let vault = book::Vault::System("dev.nurb.desktop.phones");
     let desk = Arc::new(AppDesk { app: app.clone(), name: computer_name() });
-    let phones = Phones::new(desk, vault, dir);
+    let phones = Phones::new(desk.clone(), vault, dir);
+    tauri::async_runtime::spawn(watch(desk, phones.clone()));
     app.manage(phones.clone());
     if !using_remote(app) {
         tauri::async_runtime::spawn(relay::run(phones, relay_url()));
@@ -149,6 +160,49 @@ async fn serve(app: &AppHandle) -> Option<ServeInfo> {
     })
     .await
     .ok()?
+}
+
+/// One subscription even when the relay is offline or no phone is paired.
+async fn watch(desk: Arc<AppDesk>, phones: Arc<Phones>) {
+    loop {
+        let (tx, mut events) = mpsc::channel(64);
+        tauri::async_runtime::spawn(desk.listen(tx));
+        while let Some(first) = events.recv().await {
+            // Coalesce library refreshes, but never discard simultaneous print endings.
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            for text in std::iter::once(first).chain(std::iter::from_fn(|| events.try_recv().ok())).flatten() {
+                let Ok(event) = serde_json::from_str::<Value>(&text) else { continue };
+                if let Some(name) = event["print_alert"].as_str() {
+                    let finished = event["status"]["state"] == "finished";
+                    if !using_remote(&desk.app) {
+                        phones.print_ended(finished);
+                    }
+                    let printer = name.to_owned();
+                    tauri::async_runtime::spawn(notify(printer, finished));
+                }
+            }
+            phones.stir();
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+}
+
+async fn notify(printer: String, finished: bool) {
+    #[cfg(target_os = "macos")]
+    if !matches!(notify_rust::request_auth().await, Ok(true)) {
+        return;
+    }
+    let mut note = notify_rust::Notification::new();
+    #[cfg(windows)]
+    note.app_id("dev.nurb.desktop");
+    note.appname("nurb").summary(if finished { "Print finished" } else { "Print stopped" }).body(&printer);
+    #[cfg(not(windows))]
+    let result = note.show_async().await;
+    #[cfg(windows)]
+    let result = note.show();
+    if let Err(error) = result {
+        let _ = writeln!(std::io::stderr(), "[printers] could not show notification: {error}");
+    }
 }
 
 impl Desk for AppDesk {
@@ -226,28 +280,6 @@ impl Desk for AppDesk {
 
     fn default_agent(&self) -> String {
         self.app.state::<crate::prefs::PrefStore>().default_agent()
-    }
-
-    fn watch(&self, changed: mpsc::Sender<()>) -> Later<()> {
-        let app = self.app.clone();
-        Box::pin(async move {
-            loop {
-                if let Some(serve) = serve(&app).await {
-                    let url = format!("ws://127.0.0.1:{}/ws", serve.port);
-                    if let Ok((mut socket, _)) = tokio_tungstenite::connect_async(url).await {
-                        // The engine just came up, or came back, so anything may have changed.
-                        let _ = changed.try_send(());
-                        while let Some(Ok(_)) = socket.next().await {
-                            // A build says several things at once, and one word covers them.
-                            tokio::time::sleep(Duration::from_millis(150)).await;
-                            while let Some(Some(Ok(_))) = socket.next().now_or_never() {}
-                            let _ = changed.try_send(());
-                        }
-                    }
-                }
-                tokio::time::sleep(Duration::from_secs(2)).await;
-            }
-        })
     }
 
     fn first_phone(&self) {

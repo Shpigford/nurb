@@ -1,16 +1,18 @@
 import { useEffect, useRef } from "react"
-import { apiBase, resolveBase } from "./api"
+import { apiBase, resolveBase, type PrinterStatus } from "./api"
 
 export interface LiveEvent {
   /** "workshop" is the bench itself: a printer added, removed or made the default. */
-  kind: "project" | "part" | "build" | "message" | "workshop"
+  kind: "project" | "part" | "build" | "message" | "workshop" | "library_project"
   id: string
+  status?: PrinterStatus | null
   project_id: string
 }
 
 type Listener = (event: LiveEvent) => void
 
 const listeners = new Set<Listener>()
+const lost = new Set<() => void>()
 let socket: WebSocket | null = null
 let retry = 0
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -79,6 +81,7 @@ function open() {
   }
   ws.onclose = () => {
     socket = null
+    for (const callback of lost) callback()
     if (listeners.size === 0) return
     const wait = Math.min(1000 * 2 ** retry, 8000)
     retry += 1
@@ -88,10 +91,12 @@ function open() {
 
 // Refcounted, because React 19 StrictMode mounts every effect twice in dev and a
 // second socket would double every refetch.
-export function subscribe(listener: Listener): () => void {
+export function subscribe(listener: Listener, onDrop?: () => void): () => void {
+  if (onDrop) lost.add(onDrop)
   listeners.add(listener)
   if (listeners.size === 1) open()
   return () => {
+    if (onDrop) lost.delete(onDrop)
     listeners.delete(listener)
     if (listeners.size > 0) return
     if (timer) {
@@ -129,5 +134,8 @@ export function reconnect() {
 export function useLive(onEvent: (event: LiveEvent) => void) {
   const latest = useRef(onEvent)
   latest.current = onEvent
-  useEffect(() => subscribe((event) => latest.current(event)), [])
+  // Live readings go to usePrinters only. They never invalidate geometry or slicer settings.
+  useEffect(() => subscribe((event) => {
+    if (!("status" in event)) latest.current(event)
+  }), [])
 }

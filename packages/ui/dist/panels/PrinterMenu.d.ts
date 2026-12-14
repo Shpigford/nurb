@@ -5,6 +5,7 @@ export interface PrinterOption {
     label: string;
 }
 export interface PrinterMenuProps {
+    folder?: boolean;
     printers: PrinterOption[];
     /** The machine this part prices against right now. */
     current: string | null;
@@ -19,4 +20,4 @@ export interface PrinterMenuProps {
     triggerRef: RefObject<HTMLElement | null>;
     onClose: () => void;
 }
-export default function PrinterMenu({ printers, current, defaultName, onPick, onAdd, onManage, triggerRef, onClose, }: PrinterMenuProps): import("react").JSX.Element;
+export default function PrinterMenu({ folder, printers, current, defaultName, onPick, onAdd, onManage, triggerRef, onClose, }: PrinterMenuProps): import("react").JSX.Element;

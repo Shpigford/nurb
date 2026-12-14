@@ -122,11 +122,17 @@ struct HandoffRow: View {
 
 /// Offered while the person waits, because that is when it is clear what it is for.
 struct TellMe: View {
+    @Environment(AppState.self) private var state
+
+    private var title: String {
+        state.ops.contains("printers.list") ? "Enable part and print alerts" : "Tell me when it's ready"
+    }
+
     var body: some View {
         Button {
             Task { await Alerts.shared.ask() }
         } label: {
-            Label("Tell me when it's ready", systemImage: "bell")
+            Label(title, systemImage: "bell")
                 .font(Theme.text().weight(.semibold))
                 .foregroundStyle(Theme.ink)
                 .frame(maxWidth: .infinity, minHeight: 48)

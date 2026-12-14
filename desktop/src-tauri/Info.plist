@@ -13,6 +13,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>nurb reads print progress from printers you connect on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>nurb listens only while you dictate a message, and the words stay on this Mac.</string>
 </dict>

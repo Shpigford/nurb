@@ -67,7 +67,7 @@ async function host(token = newToken()) {
 async function allow(h: Awaited<ReturnType<typeof host>>, ...joins: [string, number | null][]) {
   const list = await Promise.all(joins.map(async ([join, ttl]) => ({ join: await hash(join), ttl })));
   h.peer.socket.send(JSON.stringify({ t: "phones", allow: list }));
-  expect(await h.peer.control()).toEqual({ t: "phones", push: ["sandbox"] });
+  expect(await h.peer.control()).toEqual({ t: "phones", push: ["sandbox"], printAlerts: true });
 }
 const knock = (room: string, join: string) => open("/v1/phone", join, { "X-Nurb-Room": room });
 async function paired() {
@@ -306,4 +306,16 @@ it("ends a computer that asks for an alert in other words, and a phone that asks
   phone.socket.send(push());
   expect(await phone.ending()).toBe(1008);
   expect(apns.asked).toHaveLength(0);
+});
+
+it("routes print alerts to the library without exposing printer or file names", async () => {
+  const h = await host();
+  apple();
+  for (const kind of ["print_finished", "print_stopped"]) {
+    h.peer.socket.send(push({ kind, printer: "Desk", file: "hook" }));
+    expect(await h.peer.control()).toMatchObject({ status: 200 });
+    const body = apns.asked.at(-1)!.body;
+    expect(body).toMatchObject({ kind, ref, aps: { alert: { title: kind === "print_finished" ? "Your print finished" : "Your print stopped" } } });
+    expect(JSON.stringify(body)).not.toMatch(/Desk|hook/);
+  }
 });

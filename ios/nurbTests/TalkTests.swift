@@ -57,6 +57,19 @@ import simd
         #expect(again.messages.isEmpty && again.photo(photo.id) == nil)
     }
 
+    @Test func lateHistoryKeepsTheReasonAQueuedMessageWasReturned() {
+        let outbox = Outbox(folder: folder())
+        let stopped = Outgoing(chat: .newID(), text: "red", photos: [], agent: "claude", new: false, part: nil)
+        let missing = Outgoing(chat: stopped.chat, text: "blue", photos: [], agent: "claude", new: false, part: nil)
+        for message in [stopped, missing] {
+            outbox.add(message, photos: [])
+            outbox.mark(message.id, .sent)
+        }
+        outbox.mark(stopped.id, .held("Stopped"))
+        outbox.landed([], lost: [stopped.id, missing.id])
+        #expect(outbox.messages.map(\.state) == [.held("Stopped"), .held("Not sent. Your computer no longer has it.")])
+    }
+
     @Test func aScanWaitsWithItsMessageAndAMessageFromBeforeScansStillReads() throws {
         let folder = folder()
         let scan = Scan(data: try #require(Scan.stl(obj: "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")))

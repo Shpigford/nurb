@@ -42,8 +42,6 @@ pub trait Desk: Send + Sync {
     fn working(&self) -> Vec<Activity>;
     /// Who answers a new part.
     fn default_agent(&self) -> String;
-    /// Says when the library changed, until dropped.
-    fn watch(&self, changed: mpsc::Sender<()>) -> Later<()>;
     fn show(&self, state: State);
     /// The first phone was paired.
     fn first_phone(&self) {}
@@ -362,6 +360,22 @@ impl Phones {
         self.alerted.notify_one();
     }
 
+    pub fn print_ended(&self, finished: bool) {
+        let kind = if finished { "print_finished" } else { "print_stopped" };
+        let about = uuid::Uuid::new_v4().to_string();
+        let mut inner = self.inner();
+        let Inner { book, alerts, .. } = &mut *inner;
+        for phone in &book.phones {
+            if !phone.computer && phone.alerts.is_some() {
+                alerts.push_back(Alert { phone: phone.id.clone(), chat: String::new(), kind, about: about.clone() });
+            }
+        }
+        while alerts.len() > ALERTS {
+            alerts.pop_front();
+        }
+        self.alerted.notify_one();
+    }
+
     /// Apple no longer knows this phone by that name.
     fn unreachable(&self, id: &str, token: &str) {
         let mut inner = self.inner();
@@ -393,10 +407,6 @@ impl Phones {
 
     fn inner(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap()
-    }
-
-    pub fn desk(&self) -> &Arc<dyn Desk> {
-        &self.desk
     }
 
     pub fn lists(&self) -> watch::Receiver<u64> {
@@ -633,6 +643,7 @@ impl Phones {
         self.desk
             .working()
             .iter()
+            .filter(|at| at.project_id != crate::turns::LIBRARY)
             .map(|at| json!({ "chat": at.project_id, "agent": chat::agent(&at.agent)["label"] }))
             .collect()
     }
@@ -940,6 +951,7 @@ impl Phones {
                 "working": self.working(),
             })),
             Op::Hello { .. } => Err(trouble("too_old", "Update nurb on this phone to connect.")),
+            Op::Printers {} => self.json("/api/printers".into()).await.map(|read| ops::printers(&read)),
             Op::Library {} => self.library().await.map(|read| ops::library(&read)),
             Op::Part { part } => self.detail(&part).await,
             Op::Blob { blob, offset } => match self.blob(blob).await {
@@ -1055,6 +1067,7 @@ pub struct Line {
     /// Alerts the relay has not answered for, and where they went.
     pushed: HashMap<u32, (Alert, String)>,
     pushes: u32,
+    pub print_alerts: Option<bool>,
 }
 
 impl Drop for Line {
@@ -1074,7 +1087,7 @@ impl Drop for Line {
 
 impl Line {
     pub fn new(phones: Arc<Phones>, identity: Identity, answers: mpsc::UnboundedSender<Out>) -> Self {
-        Self { phones, identity, conns: HashMap::new(), answers, pushed: HashMap::new(), pushes: 0 }
+        Self { phones, identity, conns: HashMap::new(), answers, pushed: HashMap::new(), pushes: 0, print_alerts: None }
     }
 
     /// Sends the alerts that are waiting, except to a phone that shows that conversation. One
@@ -1084,6 +1097,13 @@ impl Line {
         let waiting = std::mem::take(&mut self.phones.inner().alerts);
         let mut out = Vec::new();
         for alert in waiting {
+            // Older relays close the socket on an unknown kind. Wait for this socket's greeting.
+            if alert.kind.starts_with("print_") && self.print_alerts != Some(true) {
+                if self.print_alerts.is_none() {
+                    self.phones.inner().alerts.push_back(alert);
+                }
+                continue;
+            }
             let looking = self.conns.values().any(|conn| match conn {
                 Conn::Open(open) => {
                     open.phone.as_ref() == Some(&alert.phone)

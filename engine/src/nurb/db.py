@@ -27,6 +27,9 @@ from .platform_support import portable_component
 PART_NAME = re.compile(r"^[a-z][a-z0-9_]*\Z")
 PARTS_MODULE_KIND = "parts_module"
 
+# A local transcript owner. Real project ids are hex, including those accepted by phones.
+LIBRARY_CHAT = "library"
+
 MIGRATIONS = [
     """
     CREATE TABLE projects (
@@ -1318,6 +1321,8 @@ def approve_project(conn, project_id):
 
 
 def get_project(conn, project_id):
+    if project_id == LIBRARY_CHAT:
+        return None
     return conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
 
 
@@ -1410,6 +1415,11 @@ def attachments_of(conn, project_id):
 def add_message(conn, project_id, role, content, payload, part=None, message_id=None):
     message_id = message_id or new_id()
     with transaction(conn):
+        if project_id == LIBRARY_CHAT:
+            conn.execute(
+                "INSERT OR IGNORE INTO projects (id, name, created_at) VALUES (?, 'Library', ?)",
+                (LIBRARY_CHAT, now()),
+            )
         seq = conn.execute(
             "SELECT COALESCE(MAX(sequence_number), 0) + 1 FROM messages WHERE project_id = ?",
             (project_id,),

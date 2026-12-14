@@ -30,6 +30,9 @@ struct LibraryScreen: View {
                 VStack(alignment: .leading, spacing: 14) {
                     header
                     ReachNote(pair: pair)
+                    ForEach(state.printers) { printer in
+                        if let status = printer.status { PrinterRow(name: printer.name, status: status) }
+                    }
                     content
                 }
                 .padding(.horizontal, 16)
@@ -91,13 +94,20 @@ struct LibraryScreen: View {
         }
     }
 
-    /// Goes to the part a tapped alert is about.
     private func follow() {
-        guard let ref = Alerts.shared.tapped, let place = state.place(of: ref, from: path.last) else { return }
+        switch Alerts.shared.tapped {
+        case .library:
+            path = []
+            writing = false
+            scanning = false
+        case .part(let ref):
+            guard let place = state.place(of: ref, from: path.last) else { return }
+            if path.last != place { path = [place] }
+        case nil: return
+        }
         Alerts.shared.tapped = nil
         files.picking = false
         (showingComputer, taking, asking) = (false, false, nil)
-        if path.last != place { path = [place] }
     }
 
     /// Photos shared from another app start a new part here, with the person's words still to come.

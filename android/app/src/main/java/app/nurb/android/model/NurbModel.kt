@@ -27,6 +27,11 @@ class NurbModel(private val context: Context) {
         private set
     @Volatile var demo = false
         private set
+    var printers = emptyList<Printer>()
+        private set
+    private var printerRequest = 0
+    private var readingPrinters = false
+    private var printersChanged = false
     @Volatile var ready = false
         private set
     var status = "Connect your computer"
@@ -78,7 +83,7 @@ class NurbModel(private val context: Context) {
             if (demo || !alive) return
             status = message
             ready = state == CompanionClient.State.READY
-            if (!ready) { needsWholeHistory = true; chatNow = null }
+            if (!ready) { clearPrinters(); needsWholeHistory = true; chatNow = null }
             if (state == CompanionClient.State.REFUSED) {
                 generation++; surfaceRevision++
                 parts = emptyList(); history = JSONObject(); chatNow = null; detail = null
@@ -92,7 +97,7 @@ class NurbModel(private val context: Context) {
             defaultAgent = hello.optJSONObject("agent")
             ops = hello.optJSONArray("ops")?.strings()?.toSet() ?: emptySet()
             status = "Connected to ${hello.optString("name", "your computer")}"
-            refreshLibrary(); chat?.let(::openRemoteChat); tryUploadPhoto(); tryUploadFile(); emit()
+            refreshPrinters(); refreshLibrary(); chat?.let(::openRemoteChat); tryUploadPhoto(); tryUploadFile(); emit()
         }
         override fun onEvent(event: JSONObject) {
             if (demo || !alive) return
@@ -100,10 +105,11 @@ class NurbModel(private val context: Context) {
                 "hello" -> event.optJSONObject("data")?.let {
                     defaultAgent = it.optJSONObject("agent")
                     ops = it.optJSONArray("ops")?.strings()?.toSet() ?: ops
+                    refreshPrinters()
                     if (it.optBoolean("reset")) { refreshLibrary(); requestHistory(full = true) }
                     emit()
                 }
-                "library" -> { refreshLibrary(); requestHistory() }
+                "library" -> { refreshPrinters(); refreshLibrary(); requestHistory() }
                 "chat" -> event.optJSONObject("data")?.let {
                     if (it.optString("chat") == chat) {
                         rememberNow(it)
@@ -133,13 +139,13 @@ class NurbModel(private val context: Context) {
             if (!alive) return@post
             if (failure != null) { fail(failure); return@post }
             generation++; parts = emptyList(); outbox.messages.clear(); showLibrary()
-            ops = emptySet(); ready = false; status = "Connect your computer"
+            ops = emptySet(); clearPrinters(); ready = false; status = "Connect your computer"
             preferences.edit().remove("consent").apply()
             io.execute { store.clear(); outboxFilesDir.deleteRecursively() }; emit()
         } }
     }
     fun startDemo() {
-        generation++; demo = true; client.disconnect(); ready = false
+        generation++; demo = true; clearPrinters(); client.disconnect(); ready = false
         status = "Example parts · connect a computer to make your own"; showLibrary()
         parts = Part.library(JSONObject(context.assets.open("demo/library.json").bufferedReader().use { it.readText() })); emit()
     }
@@ -147,6 +153,29 @@ class NurbModel(private val context: Context) {
         generation++; demo = false; parts = store.read("library")?.let(Part::library) ?: emptyList(); showLibrary()
         status = if (paired) "Connecting…" else "Connect your computer"; client.connect(); emit()
     }
+    private fun clearPrinters() {
+        printerRequest++
+        readingPrinters = false
+        printers = emptyList()
+    }
+
+    private fun refreshPrinters() {
+        if (!supports("printers.list")) { clearPrinters(); return }
+        if (readingPrinters) { printersChanged = true; return }
+        readingPrinters = true
+        printersChanged = false
+        val request = ++printerRequest
+        val session = generation
+        client.request("printers.list", JSONObject()).whenComplete { result, _ -> main.post {
+            if (request != printerRequest) return@post
+            readingPrinters = false
+            if (!alive || !ready || demo || session != generation) return@post
+            printers = result?.optJSONArray("printers")?.objects()?.mapNotNull(Printer::read).orEmpty()
+            if (printersChanged) refreshPrinters()
+            emit()
+        } }
+    }
+
     fun refreshLibrary() {
         if (!alive || demo || !ready) return
         if (readingLibrary) { libraryAgain = true; return }
