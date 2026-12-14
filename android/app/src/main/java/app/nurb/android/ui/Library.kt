@@ -113,7 +113,9 @@ private fun ComputerChip(ui: Ui, onClick: () -> Unit) {
     observe()
     val palette = LocalPalette.current
     val name = if (model.demo) "Connect" else model.client.computerName()
-    Surface(onClick, Modifier.heightIn(min = 40.dp).semantics { contentDescription = "$name, ${if (model.ready) "Connected" else model.status}" }, shape = RoundedCornerShape(12.dp), color = palette.tile) {
+    // Built out here so the lambda captures the text itself: a lambda capturing only the model is reused and never re-reads it.
+    val label = "$name, ${if (model.ready) "Connected" else model.status}"
+    Surface(onClick, Modifier.heightIn(min = 40.dp).semantics { contentDescription = label }, shape = RoundedCornerShape(12.dp), color = palette.tile) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!model.demo) Dot(reachColor(model, palette))
             Text(name, Modifier.padding(start = if (model.demo) 0.dp else 8.dp).widthIn(max = 150.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
