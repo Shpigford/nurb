@@ -12,8 +12,8 @@ use super::book::{hex, Alerts};
 use super::channel::{Say, CHUNK};
 
 pub const PROTO: u32 = 1;
-pub const OPS: [&str; 28] = [
-    "pair", "hello", "library.list", "part.get", "blob.get", "unpair", "chat.open", "chat.close", "chat.history",
+pub const OPS: [&str; 29] = [
+    "pair", "hello", "library.list", "printers.list", "part.get", "blob.get", "unpair", "chat.open", "chat.close", "chat.history",
     "chat.send", "chat.stop", "chat.answer", "chat.unsend", "chat.retry", "chat.size", "photo.begin", "photo.put",
     "alerts.set", "part.open", "part.file", "part.link", "part.unlink", "scan.begin", "scan.put", "file.begin",
     "file.put", "http", "ws.open",
@@ -40,6 +40,8 @@ pub enum Op {
     },
     #[serde(rename = "library.list")]
     Library {},
+    #[serde(rename = "printers.list")]
+    Printers {},
     #[serde(rename = "part.get")]
     Part { part: String },
     #[serde(rename = "blob.get")]
@@ -407,6 +409,17 @@ pub fn parse(request: Value) -> Result<(u32, Result<Op, Trouble>), String> {
 
 const LIBRARY: &str = "/api/parts";
 
+/// Keep file names, host configuration and installed slicers off the phone.
+pub fn printers(read: &Value) -> Value {
+    let printers: Vec<_> = read["machines"].as_array().into_iter().flatten().map(|printer| {
+        let status = printer["status"].as_object().map(|s| json!({
+            "state": s.get("state"), "percent": s.get("percent"), "minutes_left": s.get("minutes_left")
+        }));
+        json!({ "id": printer["id"], "name": printer["name"], "status": status })
+    }).collect();
+    json!({ "printers": printers })
+}
+
 /// The engine's library read, and what a phone gets out of it.
 pub fn library_path() -> String {
     LIBRARY.into()
@@ -707,6 +720,7 @@ mod tests {
     #[test]
     fn only_the_listed_operations_parse() {
         let ask = |op: &str, args: Value| parse(json!({ "id": 1, "op": op, "args": args })).unwrap().1;
+        assert_eq!(ask("printers.list", json!({})), Ok(Op::Printers {}));
         assert_eq!(ask("library.list", json!({})), Ok(Op::Library {}));
         assert_eq!(ask("chat.sing", json!({})).unwrap_err().code, "unknown_op");
         let id = "0123456789abcdef0123456789abcdef";

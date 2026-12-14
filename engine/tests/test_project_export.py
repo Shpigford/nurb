@@ -9,7 +9,7 @@ import trimesh
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-from nurb import db, engine_run, mcp_server, serve, slicing, variants, workshop
+from nurb import db, engine_run, machines, mcp_server, serve, slicing, variants, workshop
 
 TILE = """from nurb import *
 
@@ -17,6 +17,9 @@ TILE = """from nurb import *
 def tile(size=40.0):
     return Box(size, size, 3)
 """
+
+# Workshop printers are named by machine id, filled in by the fixture.
+IDS = {}
 
 
 @pytest.fixture
@@ -29,6 +32,7 @@ def project(tmp_path, monkeypatch):
     pid = db.create_project(conn, "Tiles", folder=True)
     workshop.add_workshop_printer("bambu_x1c")
     workshop.add_workshop_printer("bambu_h2c")
+    IDS.update({m["profile"]: m["id"] for m in machines.listed()})
     for name, size in (("tile", 40), ("long_tile", 300)):
         result = mcp_server.dispatch(conn, "write_part_source", {
             "project_id": pid, "part_name": name, "source": TILE.replace("tile", name).replace("40.0", str(float(size))),
@@ -68,15 +72,15 @@ def test_proposal_and_machine_limits(project):
         return mcp_server.dispatch(conn, "propose_export", {"project_id": pid, **args}, "http://localhost")
 
     choices = json.loads(call().content[0].text)
-    assert "bambu_x1c" in choices["printers"]
+    assert IDS["bambu_x1c"] in choices["printers"]
     assert choices["default_dimensions_mm"]["long_tile"] == [300, 300, 3]
     assert choices["default_dimensions_mm"]["tile"] is None
-    settings = {"printer": "bambu_x1c", "material": "pla", "nozzle": "0.4", "walls": 5, "infill": 22, "layer": 0.16}
+    settings = {"printer": IDS["bambu_x1c"], "material": "pla", "nozzle": "0.4", "walls": 5, "infill": 22, "layer": 0.16}
     data = {"format": "3mf", "settings": settings, "parts": [picks["long_tile"]]}
     assert call(settings={**settings, "walls": 45}, summary="Heavy").is_error
     assert call(settings=settings, summary="Heavy", overrides=[{"part": "gone", "settings": {}}]).is_error
-    assert not call(settings=settings, summary="Heavy", overrides=[{"part": "long_tile", "settings": {"printer": "bambu_h2c"}}]).is_error
-    assert client.get(url).json()["proposal"]["overrides"]["long_tile"]["printer"] == "bambu_h2c"
+    assert not call(settings=settings, summary="Heavy", overrides=[{"part": "long_tile", "settings": {"printer": IDS["bambu_h2c"]}}]).is_error
+    assert client.get(url).json()["proposal"]["overrides"]["long_tile"]["printer"] == IDS["bambu_h2c"]
     assert "build volume" in client.post(url, json=data).text
     data["parts"].append(picks["tile"])
     assert "long_tile" in client.post(url, json=data).text
@@ -88,7 +92,7 @@ def test_slicer_writes_requested_settings(project, monkeypatch):
     conn, client, pid, url, picks = project
     if not slicing.app(printer="Bambu Lab X1 Carbon", nozzle="0.4"):
         pytest.skip("Needs Bambu Studio or OrcaSlicer")
-    settings = {"printer": "bambu_x1c", "material": "pla", "nozzle": "0.4", "walls": 5, "infill": 22, "layer": 0.16}
+    settings = {"printer": IDS["bambu_x1c"], "material": "pla", "nozzle": "0.4", "walls": 5, "infill": 22, "layer": 0.16}
     estimate = client.post(url, json={"format": "3mf", "settings": settings, "parts": [picks["tile"]], "estimate": True})
     assert estimate.status_code == 200, estimate.text
     assert estimate.json()["seconds"] > 0 and estimate.json()["grams"] > 0
@@ -109,13 +113,13 @@ def test_inline_settings_change_no_project_state(project):
         return conn.execute("SELECT count(*) FROM messages WHERE project_id = ?", (pid,)).fetchone()[0]
 
     before = count()
-    settings = {"printer": "bambu_x1c", "nozzle": "0.4", "material": "petg", "walls": 4}
+    settings = {"printer": IDS["bambu_x1c"], "nozzle": "0.4", "material": "petg", "walls": 4}
     plan = {"summary": "PETG and four walls", "settings": settings,
-            "overrides": [{"part": "long_tile", "settings": {"printer": "bambu_h2c"}}]}
+            "overrides": [{"part": "long_tile", "settings": {"printer": IDS["bambu_h2c"]}}]}
     reply = client.post(url + "/check", json=plan)
     assert reply.status_code == 200
     assert reply.json()["settings"] == settings
-    assert reply.json()["overrides"] == {"long_tile": {"printer": "bambu_h2c"}}
+    assert reply.json()["overrides"] == {"long_tile": {"printer": IDS["bambu_h2c"]}}
     for bad in ({"walls": 0}, {"printer": "missing"}, {"layer": 1}, {"nozzle": "7"}, {"path": "file"}):
         assert client.post(url + "/check", json={**plan, "settings": {**settings, **bad}}).status_code == 400
     assert client.post(url + "/check", json={}).status_code == 400

@@ -27,6 +27,7 @@ fn a_request_head_is_read_with_its_headers() {
 fn test_remote() -> (Arc<Remote>, mpsc::UnboundedReceiver<Ask>) {
     let (asks, requests) = mpsc::unbounded_channel();
     let remote = Arc::new(Remote {
+        library_key: "studio".into(),
         name: "Studio".into(), asks, link: watch::channel(Link::Online).0,
         bus: broadcast::channel(16).0, at_once: Semaphore::new(1),
         token: "test-local-token".into(), bus_ready: AtomicBool::new(false),

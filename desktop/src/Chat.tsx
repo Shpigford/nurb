@@ -90,6 +90,7 @@ export const AGENT_LABEL: Record<string, string> = {
 
 // Ideas for an empty part, the kind of thing a printer owner makes first.
 const STARTERS = ["A hook for the shop vac hose", "A tray for my hex keys", "A clip that holds the spool end"];
+const LIBRARY_STARTERS = ["What's printing right now?", "What have I made?", "Make a cable clip"];
 
 // The agents name these rows differently (Codex says "Reasoning effort"); the
 // menu says one thing for one idea.
@@ -400,6 +401,8 @@ function Chat({
   onOpenPart,
   newPart,
   onPartStarted,
+  library = false,
+  onClose,
 }: {
   projectId: string;
   path: string;
@@ -432,6 +435,9 @@ function Chat({
   // The person asked for a new part in this project: the next send starts its row.
   newPart?: boolean;
   onPartStarted?: (name: string) => void;
+  library?: boolean;
+  // The library's column can be put away; a part's conversation is always there.
+  onClose?: () => void;
 }) {
   const runner = useTurn(projectId, chatId, onPartStarted);
   const turn = (runner?.status.chatId ?? null) === chatId ? runner : null;
@@ -523,7 +529,7 @@ function Chat({
   const current = status?.current && (status.current.chatId ?? null) === chatId &&
     !messages.some((m) => m.id === status.current?.id) ? status.current : null;
   const said = messages.length > 0 || items.length > 0 || current !== null;
-  const pieces = said || piecesClosed ? [] : piecesFor(canDo, draft);
+  const pieces = library || said || piecesClosed ? [] : piecesFor(canDo, draft);
   // When the agent last said anything, so a long silent think shows its length.
   // The clock only ticks while a turn runs.
   const quietSince = Math.max(turn?.heard ?? 0, status?.since ?? 0);
@@ -591,7 +597,7 @@ function Chat({
     // Follow the end of the transcript, and only from the end of it.
     const pane = scrollRef.current?.parentElement;
     if (pane && pinnedRef.current) pane.scrollTop = pane.scrollHeight;
-  }, [messages, items, permissions, busy]);
+  }, [messages, items, permissions, busy, hidden]);
 
   // The sizes the agent is waiting for. One answered on a phone closes here too, because
   // the answer is written into the same row.
@@ -664,7 +670,7 @@ function Chat({
   useEffect(() => {
     // Dev-only test hook: the Rust side forwards loopback-socket text here so
     // UI automation can fill the composer without stealing keyboard focus.
-    if (!import.meta.env.DEV) return;
+    if (!import.meta.env.DEV || hidden) return;
     const unlisten = listen<string>("test-type", (event) => {
       if (inputRef.current) inputRef.current.value = event.payload;
       grow();
@@ -672,7 +678,7 @@ function Chat({
     return () => {
       unlisten.then((stop) => stop()).catch(() => {});
     };
-  }, []);
+  }, [hidden]);
 
   useEffect(() => {
     // Same hook, submit half.
@@ -708,7 +714,7 @@ function Chat({
   useEffect(() => {
     // OS file drags arrive as Tauri window events with paths, not HTML5 drops.
     // A drop on the library is not for a conversation nobody can see.
-    if (hidden) return;
+    if (hidden || library) return;
     const unlisten = getCurrentWebview().onDragDropEvent((event) => {
       if (event.payload.type === "enter") setDropping(true);
       if (event.payload.type === "leave") setDropping(false);
@@ -721,7 +727,7 @@ function Chat({
     return () => {
       unlisten.then((stop) => stop()).catch(() => {});
     };
-  }, [hidden, attachmentDraft]);
+  }, [hidden, library, attachmentDraft]);
 
   // Only the newest ask lands: opening another agent's conversation asks again, and
   // the slower answer is for the wrong one. Until the runner answers, nobody knows
@@ -810,7 +816,7 @@ function Chat({
     };
     // Only a send that starts a turn makes a sound; a queued one is not the turn yet.
     if (!busy) cue("press");
-    if (!primed) {
+    if (!library && !primed) {
       try {
         localStorage.setItem(PRIMED_KEY, "1");
       } catch {
@@ -1129,7 +1135,7 @@ function Chat({
   };
 
   // First run, an idle composer, nothing typed: the examples have the floor.
-  const priming = !wholeProject && !primed && !busy && !restoring && empty;
+  const priming = !library && !wholeProject && !primed && !busy && !restoring && empty;
 
   const answerPermission = (permission: Permission, option: string) => {
     invoke("turn_answer", { projectId, request: permission.id, option }).catch(() => {});
@@ -1270,12 +1276,7 @@ function Chat({
     }
   };
 
-  return (
-    <ChatPanel
-      hidden={hidden}
-      dragRegion
-      strip={{ label: chatLabel }}
-      picker={
+  const picker = (
         <Menu
           label={config.length > 0 ? `${label} is set to ${summarize(config)}` : "switch agents"}
           disabled={!turn || busy || restoring}
@@ -1301,16 +1302,17 @@ function Chat({
             if (!open) menuClosed();
           }}
         />
-      }
-      composer={
+  );
+  const composer = (
         <form
           onSubmit={submit}
-          onDragEnter={dragEnter}
+          onDragEnter={library ? undefined : dragEnter}
           onDragOver={(event) => event.preventDefault()}
           onDragLeave={dragLeave}
           onDrop={dragDrop}
           className={clsx(
             "relative flex flex-col gap-2.5 rounded-[6px] border pt-2.5 pr-2.5 pb-2 pl-3 transition-colors",
+            library && "focus-within:border-panel-edge",
             dropping ? "border-accent bg-accent-wash" : "border-line bg-ground",
           )}
         >
@@ -1380,8 +1382,11 @@ function Chat({
             <textarea
               ref={inputRef}
               className="text-chat max-h-[216px] min-h-[36px] w-full resize-none overflow-y-auto bg-transparent text-ink placeholder:text-faint focus:outline-none disabled:text-muted"
+              aria-label={library ? "Library message" : undefined}
               placeholder={
-                priming
+                library && !busy
+                  ? "Ask about your printers and parts"
+                  : priming
                   ? ""
                   : busy
                     ? `${label} is working. Anything you send now goes next.`
@@ -1395,7 +1400,7 @@ function Chat({
               readOnly={dictation.state !== "off"}
               onInput={typed}
               onKeyDown={keydown}
-              onPaste={paste}
+              onPaste={library ? undefined : paste}
             />
             <CyclingPlaceholder
               lines={FIRST_RUN_PLACEHOLDERS}
@@ -1405,12 +1410,12 @@ function Chat({
           </span>
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-0.5">
-              <IconButton
+              {library ? null : <IconButton
                 icon="plus"
                 label="attach photos, scans, logos or files"
                 className="size-6.5"
                 onClick={attach}
-              />
+              />}
               {dictation.available !== "none" && (
                 <IconButton
                   icon="microphone"
@@ -1445,10 +1450,13 @@ function Chat({
             )}
           </div>
         </form>
-      }
-    >
+  );
+  const transcript = (
       <div ref={scrollRef} className="flex flex-col gap-4 px-4 pt-3.5 pb-3">
-        {!said && !busy && (
+        {library && !said && !busy && (
+          <p className="text-chat text-muted">Ask what's printing or what you've made, or describe a part and it opens as a new one.</p>
+        )}
+        {!library && !said && !busy && (
           <p className="text-chat text-muted">
             {newPart
               ? `Describe the new part. ${named} can use the other parts in ${subject} for reference.`
@@ -1473,7 +1481,7 @@ function Chat({
         {!said && !busy && !restoring && !wholeProject && !signedOut && pieces.length === 0 && (
           <div className="flex flex-col items-start gap-2">
             <p className="mono-caption text-faint [letter-spacing:0.12em]">Try one</p>
-            {STARTERS.map((line) => (
+            {(library ? LIBRARY_STARTERS : STARTERS).map((line) => (
               <button
                 key={line}
                 type="button"
@@ -1625,6 +1633,21 @@ function Chat({
           <NewItemsPill count={newReply ? 1 : 0} onClick={jumpToLatest} label={() => "New reply"} />
         </div>
       </div>
+  );
+
+  return (
+    <ChatPanel
+      hidden={hidden}
+      dragRegion
+      strip={{
+        label: library ? "Library chat" : chatLabel,
+        // The close sits last, at the column's corner, past the agent picker.
+        trailing: onClose ? <>{picker}<IconButton icon="xmark" label="Hide library chat" className="-mr-1.5 size-6" onClick={onClose} /></> : undefined,
+      }}
+      picker={onClose ? undefined : picker}
+      composer={composer}
+    >
+      {transcript}
     </ChatPanel>
   );
 }

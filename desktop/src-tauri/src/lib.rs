@@ -116,11 +116,16 @@ fn log_tail(text: &str, keep: usize) -> &str {
 /// A working directory for one project's chat agents. They have no nurb tools
 /// yet, so they need somewhere of their own to run.
 #[tauri::command]
-fn project_dir(data: State<AppData>, project_id: String) -> Result<String, String> {
-    Ok(project_path(&data.0, &project_id)?.to_string_lossy().into_owned())
+fn project_dir(app: AppHandle, project_id: String) -> Result<String, String> {
+    Ok(project_path(&app, &project_id)?.to_string_lossy().into_owned())
 }
 
-pub(crate) fn project_path(data: &std::path::Path, project_id: &str) -> Result<PathBuf, String> {
+#[tauri::command]
+fn library_chat(app: AppHandle) -> Result<(String, &'static str), String> {
+    Ok((project_dir(app, turns::LIBRARY.into())?, turns::library_origin()))
+}
+
+pub(crate) fn project_path(app: &AppHandle, project_id: &str) -> Result<PathBuf, String> {
     // The id becomes a path segment, so anything that could climb out of the
     // projects folder is refused rather than sanitized.
     if project_id.is_empty()
@@ -130,7 +135,12 @@ pub(crate) fn project_path(data: &std::path::Path, project_id: &str) -> Result<P
     {
         return Err("project ids are letters, digits, dashes and underscores".into());
     }
-    let dir = data.join("projects").join(project_id);
+    let key = phone::chat_key(app, project_id);
+    let mut dir = app.state::<AppData>().0.join("projects").join(&key);
+    if key != project_id {
+        // The agent reads its conversation scope from the last path component.
+        dir.push(project_id);
+    }
     std::fs::create_dir_all(&dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
     Ok(dir)
 }
@@ -572,6 +582,7 @@ pub fn run() {
             serve_log,
             phone::open_in_slicer,
             project_dir,
+            library_chat,
             take_v1_folders,
             take_open_links,
             save_pasted_image,

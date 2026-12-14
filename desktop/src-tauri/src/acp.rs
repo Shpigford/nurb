@@ -235,6 +235,9 @@ async fn working_folder(
         return Ok(None);
     }
     let project_id = project_key(project);
+    if project_id == crate::turns::LIBRARY {
+        return Err(format!("{} could not reach the library tools. Choose another agent or try again.", kind.label()));
+    }
     let root = project.join("checkout");
     let _ = std::fs::remove_dir_all(&root);
     mcp::checkout(serve, &project_id, &root).await?;
@@ -662,11 +665,21 @@ fn updated_note(engine: &str) -> String {
     )
 }
 
+pub(crate) const LIBRARY_CONTEXT: &str = "Context: nurb library. You are in the desktop library, with no part selected. \
+    Use list_printers for the person's printers, read_printer_status for live progress, list_projects and get_project for their parts. \
+    Answer questions without creating or changing anything. When asked to make a new part, \
+    call create_project once, then use its returned id with write_part_source and run_build. \
+    The app opens the result in its own chat. Use only the nurb tools, never shell commands or files. \
+    Read read_guide before designing. Speak plainly to a 3D printing hobbyist, without code, paths or URLs.";
+
 /// The framing block appended to every ACP prompt (stripped again on replay by
 /// `events.rs`, which matches its `"Context: nurb project \""` prefix). Keeps
 /// shell-capable agents inside the nurb tools and nurb's bundled Python so a
 /// part can always build in nurb and be continued by another agent.
 fn acp_context(project_name: &str, has_mcp_tools: bool, updated: Option<&str>) -> String {
+    if project_name == crate::turns::LIBRARY {
+        return format!("{LIBRARY_CONTEXT}{FIRST_WORD} {}", updated.unwrap_or_default());
+    }
     let tools_rule = if has_mcp_tools {
         " Everything goes through the nurb tools; do not run shell commands, edit files on disk, \
         install Python packages, or use another Python environment. Call read_guide once before \
@@ -2111,8 +2124,13 @@ async fn run_chat(
                             .await?;
                         // codex-acp forgets a loaded session's MCP servers
                         // unless they are sent again, so both paths carry it.
-                        let entry =
+                        let mut entry =
                             mcp_entry(kind, &init.agent_capabilities.mcp_capabilities, serve.as_ref());
+                        if project_key(&chat_project) == crate::turns::LIBRARY {
+                            if let Some(agent_client_protocol::schema::v1::McpServer::Http(http)) = &mut entry {
+                                http.url.push_str(&format!("?library={}", crate::turns::library_origin()));
+                            }
+                        }
                         let menus = grok_model_menus(init.meta.as_ref()).unwrap_or_default();
                         let chosen = chat_app.state::<PrefStore>().chosen(kind.id());
                         let open_meta = grok_open_meta(kind, &chosen);
@@ -2727,6 +2745,9 @@ mod tests {
 
     #[test]
     fn acp_context_keeps_agents_inside_nurb_tools_and_bundled_python() {
+        let library = super::acp_context(crate::turns::LIBRARY, true, None);
+        assert!(library.contains("list_printers") && library.contains("create_project"));
+        assert!(!library.contains("nurb project"));
         let with_mcp = super::acp_context("box", true, None);
         assert!(with_mcp.starts_with("Context: nurb project \"box\". "));
         assert!(with_mcp.contains("Everything goes through the nurb tools"));

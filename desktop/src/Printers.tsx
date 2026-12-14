@@ -1,0 +1,224 @@
+import { useEffect, useRef, useState } from "react";
+import { searchNetwork } from "./printerSearch";
+import { Button, IconButton } from "@nurb/ui";
+import { connectPrinter, discoverPrinters, fetchPrinters, type NearbyPrinter, type PrinterProfile, type PrinterCatalogueEntry } from "@nurb/workbench/api";
+import { progressText, usePrinters } from "@nurb/workbench/printerStatus";
+
+/// The rail's printers: a row each, under the projects. Most people have one or two,
+/// so they take a line of the rail rather than a band across the shelf.
+export default function Printers() {
+  const { printers: machines, canDiscover } = usePrinters();
+  const printers = machines.filter((p) => p.id && p.status !== undefined);
+  const [editing, setEditing] = useState<string | null>(null);
+  if (!canDiscover) return null;
+  const selected = printers.find((p) => p.id === editing);
+  return (
+    <section aria-label="Printers" className="shrink-0 border-t border-line-soft">
+      <div className="flex h-[30px] items-center justify-between pr-2 pl-4">
+        <span className="mono-label text-muted">Printers</span>
+        <IconButton icon="plus" label="Find printers" className="size-6" aria-haspopup="dialog" onClick={() => setEditing("new")} />
+      </div>
+      <ul className="flex flex-col px-1.5 pb-1.5">
+        {printers.map(({ id, name, status }) => (
+          <li key={id}>
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              title={status ? `Manage connection for ${name}` : `Connect ${name}`}
+              onClick={() => setEditing(id!)}
+              className="flex w-full cursor-default flex-col gap-1 rounded-[3px] px-2.5 py-1.5 text-left hover:bg-raised/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+            >
+              <span className="flex w-full items-baseline gap-2">
+                <span className="mono-value min-w-0 flex-1 truncate uppercase text-ink">{name}</span>
+                {status ? null : <span className="shrink-0 text-[12px] font-medium text-accent-ink">Connect</span>}
+              </span>
+              {status ? <span className="truncate text-[12px] leading-4 text-ink-soft tabular-nums">{progressText(status)}</span> : null}
+              {status?.state === "printing" && status.percent != null ? (
+                <span className="h-[2px] w-full overflow-hidden rounded-full bg-raised">
+                  <span className="block h-full bg-accent" style={{ width: `${status.percent}%` }} />
+                </span>
+              ) : null}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {editing && (selected || editing === "new") ? (
+        <ConnectDialog printer={selected} printers={printers} close={() => setEditing(null)} />
+      ) : null}
+    </section>
+  );
+}
+
+const input = "h-9 rounded-[6px] border border-panel-edge bg-ground px-2.5 outline-none focus:border-accent";
+const link = "text-[13px] font-medium text-ink-soft underline underline-offset-4 hover:text-ink focus-visible:outline-accent";
+
+function codeLocation(profile: string) {
+  if (profile === "bambu_p1s" || profile === "bambu_p1p") return "On the printer, open Settings → WLAN.";
+  if (profile.startsWith("bambu_a1")) return "Check the printer’s network settings or the LAN Only Mode page. Leave the switch as it is.";
+  return "Look for Access Code in the printer’s network settings.";
+}
+
+type Search = { devices: NearbyPrinter[]; note: string; searching: boolean };
+
+function ConnectDialog({ printer, printers, close }: {
+  printer?: PrinterProfile;
+  printers: PrinterProfile[];
+  close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState<Search | null>(null);
+  const [models, setModels] = useState<PrinterCatalogueEntry[]>([]);
+  const [attempt, setAttempt] = useState(0);
+  const [choice, setChoice] = useState<NearbyPrinter | "manual" | null>(null);
+  const [model, setModel] = useState("");
+  const [target, setTarget] = useState("");
+  const manual = choice === "manual";
+  const device = choice && !manual ? choice : null;
+  const profile = printer?.profile || device?.profile || model;
+  const candidates = printers.filter((p) => p.profile === profile && !p.status);
+  const id = printer?.id || (candidates.length === 1 ? candidates[0].id : target) || "new";
+  const modelName = (p: NearbyPrinter) => models.find((m) => m.name === p.profile)?.label ?? "Bambu Lab";
+
+  useEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    void fetchPrinters().then(({ catalogue }) => {
+      if (!signal.aborted) setModels(catalogue.filter((p) => p.brand === "Bambu Lab"));
+    }).catch(() => {});
+    void searchNetwork(discoverPrinters, signal, ({ printers: found, busy, blocked }, searching) => {
+      if (signal.aborted) return;
+      const devices = found.filter((p) => (!p.machine_id || p.machine_id === printer?.id)
+        && (!printer || !p.profile || p.profile === printer.profile));
+      const note = devices.length
+        ? (busy ? "Missing a printer? If Bambu Studio is open, quit it and search again." : "")
+        : blocked ? "Allow local network access for nurb on the computer hosting your library and search again."
+        : busy ? "Another app may be listening for printers. If Bambu Studio is open, quit it and search again."
+        : "Check that your printer is on and shares a network with the computer hosting your library.";
+      setSearch({ devices, note, searching });
+    }).catch((e) => {
+      if (!signal.aborted) setSearch((previous) => ({
+        devices: previous?.devices ?? [], note: String(e.message || e), searching: false,
+      }));
+    });
+    return () => controller.abort();
+  }, [attempt, printer?.id, printer?.profile]);
+
+  function choose(next: typeof choice) {
+    setChoice(next);
+    setError("");
+    setModel("");
+    setTarget("");
+  }
+
+  async function save(data?: FormData) {
+    setBusy(data ? "Connecting…" : "Disconnecting…");
+    setError("");
+    try {
+      await connectPrinter(id, data ? {
+        host: device?.host ?? String(data.get("host")),
+        serial: device?.serial ?? String(data.get("serial")),
+        code: String(data.get("code")),
+        profile,
+      } : { disconnect: true });
+      close();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy("");
+    }
+  }
+
+  return (
+    <dialog ref={dialog} aria-labelledby="connect-title" className="panel m-auto w-[400px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-scrim/30"
+      onCancel={(e) => { e.preventDefault(); if (!busy) close(); }}>
+      <form className="flex flex-col gap-4 p-6 text-sm" onSubmit={(e) => {
+        e.preventDefault();
+        if (!busy && choice) void save(new FormData(e.currentTarget));
+      }}>
+        <h2 id="connect-title" className="wrap-anywhere font-display text-xl font-bold">
+          {printer ? `${printer.status ? "Reconnect" : "Connect"} ${printer.name}` : choice ? "Connect printer" : "Find Bambu printers"}
+        </h2>
+        {printer?.status?.error ? <p className="text-fail">{printer.status.error}</p> : null}
+        {!choice ? (
+          <>
+            <p className="text-pretty text-ink-soft">This list can include anyone’s printer on your network, even if it’s on another Bambu account.</p>
+            {search?.devices.length ? (
+              <div className="flex flex-col divide-y divide-line">
+                {search.devices.map((p) => (
+                  <button key={p.serial} type="button" className="flex items-center gap-3 py-3 text-left hover:text-accent-ink" onClick={() => choose(p)}>
+                    <span className="min-w-0 flex-1">
+                      <strong className="block truncate">{p.name || modelName(p)}</strong>
+                      <span className="text-[13px] text-muted">{modelName(p)} · {p.serial.slice(-4)}</span>
+                    </span>
+                    Select
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {!search || search.searching ? (
+              <p role="status" className="text-ink-soft">{search?.devices.length ? "Looking for more printers…" : "Looking for printers…"}</p>
+            ) : search.note ? (
+              <p role="status" className="text-pretty">{!search.devices.length && `No ${printer?.label || "new Bambu"} printers found. `}{search.note}</p>
+            ) : null}
+            <div className="flex justify-between">
+              <button disabled={!!busy} className={link} type="button" onClick={() => choose("manual")}>Enter details manually</button>
+              {search && !search.searching ? <button className={link} type="button" onClick={() => { setSearch(null); setAttempt(attempt + 1); }}>Search again</button> : null}
+            </div>
+          </>
+        ) : (
+          <fieldset disabled={!!busy} className="flex min-w-0 flex-col gap-4">
+            <div className="flex items-center justify-between gap-3">
+              {device ? (
+                <div className="min-w-0">
+                  <strong className="block truncate">{device.name || modelName(device)}</strong>
+                  <span className="text-[13px] text-muted">{modelName(device)} · {device.serial.slice(-4)}</span>
+                </div>
+              ) : <span>Manual setup</span>}
+              <button type="button" className={link} onClick={() => choose(null)}>{manual ? "Find printers" : "Change"}</button>
+            </div>
+            {!printer && !device?.profile ? (
+              <label className="flex flex-col gap-1.5">Printer model
+                <select required className={input} value={model} onChange={(e) => { setModel(e.target.value); setTarget(""); }}>
+                  <option value="">Choose a Bambu printer</option>
+                  {models.map((m) => <option key={m.name} value={m.name}>{m.label}</option>)}
+                </select>
+              </label>
+            ) : null}
+            {!printer && candidates.length > 1 ? (
+              <label className="flex flex-col gap-1.5">Library printer
+                <select required className={input} value={target} onChange={(e) => setTarget(e.target.value)}>
+                  <option value="">Choose a printer</option>
+                  {candidates.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  <option value="new">Add a new printer</option>
+                </select>
+              </label>
+            ) : null}
+            {manual ? <>
+              <label className="flex flex-col gap-1.5">IP address<input required className={input} name="host" autoComplete="off" /></label>
+              <label className="flex flex-col gap-1.5">Serial number<input required className={input} name="serial" spellCheck={false} autoComplete="off" /></label>
+            </> : null}
+            <label className="flex flex-col gap-1.5">Access code
+              <input autoFocus={!!device && !!profile} required name="code" type="text" autoComplete="off"
+                autoCapitalize="none" autoCorrect="off" spellCheck={false} className={input} aria-describedby="code-help" />
+              <span id="code-help" className="text-pretty text-[13px] text-ink-soft">{codeLocation(profile)}</span>
+            </label>
+            <p className="text-pretty text-[13px] text-muted">Bambu Cloud can stay on. The computer hosting your library saves the code and reads status over its local network.</p>
+          </fieldset>
+        )}
+        {error ? <p role="alert" className="text-fail">{error}</p> : null}
+        <div className="flex flex-wrap justify-end gap-2">
+          {printer?.status ? <Button size="md" variant="ghost" disabled={!!busy} className="mr-auto" onClick={() => void save()}>Disconnect</Button> : null}
+          <Button size="md" variant="ghost" disabled={!!busy} onClick={close}>Cancel</Button>
+          {choice ? <Button size="md" variant="ink" type="submit" disabled={!!busy}>{busy || "Connect"}</Button> : null}
+        </div>
+      </form>
+    </dialog>
+  );
+}

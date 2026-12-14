@@ -595,3 +595,19 @@ def test_custom_slicer_crud_clears_printer_references(tmp_path):
         workshop.save_custom_slicer({"label": "Bad", "path": "relative/slicer"})
     with pytest.raises(ValueError, match="no application or executable"):
         workshop.save_custom_slicer({"label": "Missing", "path": str(tmp_path / "nope.app")})
+
+
+def test_list_only_config_drives_slicer_checks_and_stale_edits(tmp_path):
+    from nurb import checks, machines, workshop
+
+    global_config('printers = ["bambu_a1_mini"]\n')
+    assert printer(tmp_path).bed == (180, 180, 180)
+    assert checks.slicer_name(tmp_path)[1] == "bambu_a1_mini"
+    original = machines.listed()[0]["id"]
+    workshop.add_workshop_printer("bambu_a1_mini")
+    workshop.remove_workshop_printer(original)
+    with pytest.raises(ValueError):
+        workshop.remove_workshop_printer(original)
+    with pytest.raises(ValueError):
+        workshop.edit_machine(original, {"name": "Removed"})
+    assert [row["name"] for row in machines.listed()] == ["A1 mini 2"]

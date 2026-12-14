@@ -10,3 +10,7 @@ covers: slicer settings carried in the 3MF: hardware pauses, stronger regions wi
 ## Export a project
 
 Use `propose_export` with only project_id to see the workshop's printers. For a project-wide request, use the same tool with a short summary, settings and any part overrides. Match the actual machine IDs and nozzle sizes. Respect each design's supports, material, pauses and local reinforcement. Give the person the reason for any exceptions. They can review the proposal in Overview under Export before choosing a destination. This leaves designs, printer defaults and print plates untouched.
+
+## Split a project across printers
+
+Call `list_printers` for machine ids, then `read_plate` for the current rows. In one `set_plate` call pass `parts` such as `[{"part_name":"base","machine_id":"…"},{"part_name":"lid","machine_id":"…"}]` with the actual ids. Name a variant to move just that row. Use null for the project printer. Check each row for `left_off` and the names in `fits`. Ask before splitting overflow or reducing counts. When asked for files, `export_plate` writes one 3MF per occupied plate, named by printer in a multi-printer workshop. To work on one printer, pass its `machine_id` to both read and export so the plate numbers match. Check the returned print settings before claiming the slicer embedded them.

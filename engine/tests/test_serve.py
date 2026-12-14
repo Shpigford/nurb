@@ -73,9 +73,9 @@ def get(url, timeout=10):
         return resp.status, resp.headers, resp.read()
 
 
-def post_mcp(url, body, token=None):
+def post_mcp(url, body, token=None, query=""):
     request = urllib.request.Request(
-        f"{url}/mcp",
+        f"{url}/mcp{query}",
         data=json.dumps(body).encode(),
         headers={
             "Content-Type": "application/json",
@@ -2302,12 +2302,12 @@ def test_the_workshop_holds_the_printers_and_names_the_default(home):
         assert brands == sorted(brands, key=brands.index)
 
         added = json.loads(post(f"{url}/api/printers", {"profile": "bambu_p1s"})[2])
-        assert [p["name"] for p in added["printers"]] == ["bambu_p1s"]
+        assert [p["profile"] for p in added["printers"]] == ["bambu_p1s"]
         assert added["printers"][0]["default"] is True
         assert added["printers"][0]["label"] == "Bambu Lab P1S"
 
         two = json.loads(post(f"{url}/api/printers", {"profile": "prusa_mk4s"})[2])
-        assert [p["name"] for p in two["printers"]] == ["bambu_p1s", "prusa_mk4s"]
+        assert [p["profile"] for p in two["printers"]] == ["bambu_p1s", "prusa_mk4s"]
         assert [p["default"] for p in two["printers"]] == [True, False]
 
         # The project never named a machine, so it prints on the workshop's.
@@ -2320,11 +2320,11 @@ def test_the_workshop_holds_the_printers_and_names_the_default(home):
         assert "opener" in asked and isinstance(asked["slicers"], list)
 
         moved = json.loads(post(f"{url}/api/printers/default", {"profile": "prusa_mk4s"})[2])
-        assert [p["name"] for p in moved["printers"]] == ["prusa_mk4s", "bambu_p1s"]
+        assert [p["profile"] for p in moved["printers"]] == ["prusa_mk4s", "bambu_p1s"]
         assert moved["printers"][0]["default"] is True
 
         gone = json.loads(delete(f"{url}/api/printers/prusa_mk4s")[2])
-        assert [p["name"] for p in gone["printers"]] == ["bambu_p1s"]
+        assert [p["profile"] for p in gone["printers"]] == ["bambu_p1s"]
         assert gone["printers"][0]["default"] is True
 
         # A project may still disagree, and may go back to the workshop's answer.
@@ -2378,7 +2378,7 @@ def test_custom_printers_bed_overrides_and_custom_slicers_over_http(home, tmp_pa
         )
         key = created["profile"]
         assert key == "custom_bench_corexy"
-        assert created["printers"][0]["name"] == key
+        assert created["printers"][0]["profile"] == key
         assert created["printers"][0]["custom"] is True
         assert created["printers"][0]["bed"] == [270.0, 270.0, 270.0]
 
@@ -2412,7 +2412,7 @@ def test_custom_printers_bed_overrides_and_custom_slicers_over_http(home, tmp_pa
         )
         with urllib.request.urlopen(req) as resp:
             customized = json.loads(resp.read())
-        u1 = next(p for p in customized["printers"] if p["name"] == "snapmaker_u1")
+        u1 = next(p for p in customized["printers"] if p["profile"] == "snapmaker_u1")
         assert u1["customized"] is True
         assert u1["bed"] == [275.0, 275.0, 270.0]
         assert u1["default_bed"] == [270.0, 270.0, 270.0]
@@ -2426,7 +2426,7 @@ def test_custom_printers_bed_overrides_and_custom_slicers_over_http(home, tmp_pa
 
         # Reset returns snapmaker_u1 to shipped defaults
         reset = json.loads(post(f"{url}/api/printers/snapmaker_u1/reset", {})[2])
-        u1_reset = next(p for p in reset["printers"] if p["name"] == "snapmaker_u1")
+        u1_reset = next(p for p in reset["printers"] if p["profile"] == "snapmaker_u1")
         assert u1_reset["customized"] is False
         assert u1_reset["bed"] == [270.0, 270.0, 270.0]
         assert u1_reset["slicer_app"] is None
@@ -2435,7 +2435,7 @@ def test_custom_printers_bed_overrides_and_custom_slicers_over_http(home, tmp_pa
         gone_slicer = json.loads(delete(f"{url}/api/slicers/{slicer_id}")[2])
         assert not any(s["name"] == slicer_id for s in gone_slicer["slicers"])
         gone_printer = json.loads(delete(f"{url}/api/printers/{key}")[2])
-        assert not any(p["name"] == key for p in gone_printer["printers"])
+        assert not any(p["profile"] == key for p in gone_printer["printers"])
 
 
 def test_unbuilt_parts_build_in_the_background_after_an_import(tmp_path, monkeypatch):
@@ -2687,6 +2687,10 @@ def test_a_stepped_fit_test_records_the_step_that_fit_and_offers_it_to_the_next_
     assert client.post(f"/api/parts/{coupon}/export", json={"format": "stl"}).status_code == 200
     printed = part()["fit_export_id"]
     assert printed
+    db.set_printer(conn, project_id, 'profile = "bambu_a1"\nmaterial = "petg"\n')
+    assert part()["fit_export_id"] is None
+    assert client.post(confirm, json={"export_id": printed, "value_mm": 0.4}).status_code == 409
+    db.set_printer(conn, project_id, 'profile = "bambu_x1c"\nmaterial = "petg"\n')
     assert client.post(confirm, json={"export_id": printed}).status_code == 400
     assert client.post(confirm, json={"export_id": printed, "value_mm": 0.25}).status_code == 400
     assert client.post(confirm, json={"export_id": printed, "value_mm": 0.4}).status_code == 200
@@ -3245,3 +3249,151 @@ def test_part_chats_follow_renames_and_never_cross_projects(home):
         linked = json.loads(get(f"{url}/api/projects/{project}")[2])["messages"][-1]
         assert linked["project_chat"] and linked["payload"]["part_id"] == hook
     conn.close()
+
+
+def test_machines_migrate_duplicate_select_edit_and_remove(home):
+    from nurb import checks
+
+    config = checks.global_file()
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text('printers = ["bambu_x1c", "bambu_a1_mini"]\nprofile = "bambu_x1c"\n')
+    pid, _ = a_slab()
+    with serving(home, free_port()) as url:
+        bench = f"{url}/api/printers"
+        project = f"{url}/api/projects/{pid}"
+        initial = json.loads(get(bench)[2])["machines"]
+        assert [(p["name"], p["default"]) for p in initial] == [("X1C", True), ("A1 mini", False)]
+        first, second = [json.loads(post(bench, {"profile": "bambu_a1"})[2])["id"] for _ in range(2)]
+        assert first != second
+        assert [p["name"] for p in json.loads(get(bench)[2])["machines"][-2:]] == ["A1", "A1 2"]
+        post(f"{project}/printer", {"machine_id": second, "process": "Strong"})
+        patch(f"{bench}/{second}", {"name": "Garage", "nozzle": "0.6"})
+        chosen = json.loads(get(project)[2])["printer"]
+        assert (chosen["id"], chosen["label"], chosen["nozzle"], chosen["process"]) == (second, "Garage", "0.6", None)
+        post(f"{bench}/default", {"id": first})
+        delete(f"{bench}/{first}")
+        assert json.loads(get(project)[2])["printer"]["id"] == second
+        delete(f"{bench}/{second}")
+        assert json.loads(get(project)[2])["printer"]["id"] == initial[0]["id"]
+
+
+def test_a_slice_in_flight_cannot_restore_a_previous_machines_estimate(home):
+    from concurrent.futures import ThreadPoolExecutor
+
+    pid, part_id = a_slab()
+    with serving(home, free_port(), command=SLOW_SLICER) as url:
+        bench = f"{url}/api/printers"
+        post(bench, {"profile": "bambu_a1"})
+        second = json.loads(post(bench, {"profile": "bambu_a1"})[2])["id"]
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(post, f"{url}/api/parts/{part_id}/slice", {})
+            time.sleep(1.5)
+            post(f"{url}/api/projects/{pid}/printer", {"machine_id": second})
+            assert "settings changed" in json.loads(pending.result()[2])["error"]
+        _, result = call_mcp(url, home, "get_project", {"project_id": pid})
+        assert "print" not in json.loads(result)["parts"][0]["last_build"]
+
+
+def test_rebuild_retires_all_plate_glbs_and_removal_resets_only_the_printer(home):
+    from nurb import db, machines, workshop
+
+    workshop.add_workshop_printer("bambu_x1c")
+    workshop.add_workshop_printer("bambu_a1_mini")
+    big, mini = [m["id"] for m in machines.listed()]
+    conn = db.connect()
+    pid = db.create_project(conn, "Slabs", folder=True)
+    db.create_part(conn, pid, "slab", SLAB)
+    conn.close()
+    with serving(home, free_port()) as url:
+        args = {"project_id": pid, "part_name": "lid"}
+        source = SLAB.replace("def slab", "def lid")
+        failed, text = call_mcp(url, home, "write_part_source", {**args, "source": source})
+        assert not failed, text
+        failed, text = call_mcp(url, home, "set_plate", {
+            "project_id": pid, "parts": [{"part_name": "lid", "machine_id": mini, "count": 2}],
+        })
+        assert not failed, text
+        path = f"{url}/api/projects/{pid}/plate"
+        before = json.loads(get(path)[2])
+        assert {p["machine_id"] for p in before["plates"]} == {big, mini}
+        for p in before["plates"]:
+            assert get(url + p["glb_url"])[0] == 200
+        failed, text = call_mcp(url, home, "write_part_source", {**args, "source": source.replace("100.0", "80.0")})
+        assert not failed, text
+        for p in before["plates"]:
+            with pytest.raises(urllib.error.HTTPError) as exc:
+                get(url + p["glb_url"])
+            assert exc.value.code == 404
+        delete(f"{url}/api/printers/{mini}")
+        after = json.loads(get(path)[2])
+        assert [p["machine_id"] for p in after["plates"]] == [big]
+        assert list(after["settings"]["parts"].values()) == [{"count": 2, "on": True}]
+
+
+def test_library_transcript_never_starts_a_part(home):
+    from nurb import db, mcp_server
+
+    with serving(home, free_port()) as url:
+        route = f"{url}/api/projects/library/messages"
+        assert json.loads(get(f"{url}/api/library/messages")[2]) == []
+        for role, text in [("user", "Which printers?"), ("assistant", "Two A1s")]:
+            saved = json.loads(post(route, {"role": role, "content": text, "chat_id": None})[2])
+            assert not saved["drafted"] and saved["part"] is None
+        with pytest.raises(urllib.error.HTTPError) as bad:
+            post(route, {"role": "user", "content": "clip", "new_part": True})
+        assert bad.value.code == 400
+        assert json.loads(get(f"{url}/api/projects")[2]) == {"projects": []}
+        assert json.loads(get(f"{url}/api/parts?view=cards")[2]) == {"parts": []}
+    with serving(home, free_port()) as url:
+        assert [m["content"] for m in json.loads(get(f"{url}/api/library/messages")[2])] == ["Which printers?", "Two A1s"]
+    with contextlib.closing(db.connect()) as conn:
+        assert db.get_project(conn, db.LIBRARY_CHAT) is None
+        assert mcp_server.list_projects(conn, {}, "") == mcp_server._ok({"projects": []})
+
+
+def test_library_handoff_identifies_only_its_own_creation(home):
+    from websockets.sync.client import connect
+
+    origin = "1" * 32
+    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "create_project", "arguments": {}}}
+    with serving(home, free_port()) as url:
+        token = state_of(home)["token"]
+        with connect(url.replace("http://", "ws://") + "/ws", open_timeout=10) as socket:
+            post_mcp(url, call, token)
+            _, answer = post_mcp(url, call, token, f"?library={origin}")
+            created = json.loads(answer["result"]["content"][0]["text"])["id"]
+            for _ in range(8):
+                event = json.loads(socket.recv(timeout=3))
+                if event["kind"] == "library_project":
+                    assert event == {"kind": "library_project", "id": origin, "project_id": created}
+                    return
+            pytest.fail("no library handoff")
+
+
+def test_legacy_printer_actions_never_use_a_display_name_as_the_profile(home):
+    from nurb import db
+
+    with contextlib.closing(db.connect()) as conn:
+        pid = db.create_project(conn, "Workshop")
+    with serving(home, free_port()) as url:
+        path = f"{url}/api/printers"
+        x1 = json.loads(post(path, {"profile": "bambu_x1c"})[2])["id"]
+        a1 = json.loads(post(path, {"profile": "bambu_a1"})[2])["id"]
+        renamed = json.loads(patch(f"{path}/{a1}", {"name": "bambu_x1c"})[2])
+        legacy = renamed["printers"][1]["name"]
+        assert legacy == "bambu_a1"
+        assert renamed["machines"][1]["name"] == "bambu_x1c"
+        assert json.loads(get(path)[2])["printer_discovery"] is True
+        moved = json.loads(post(f"{path}/default", {"profile": legacy})[2])
+        assert moved["machines"][0]["id"] == a1
+        left = json.loads(delete(f"{path}/{legacy}")[2])
+        assert [m["id"] for m in left["machines"]] == [x1]
+        post(path, {"profile": "bambu_x1c"})
+        assert len(json.loads(get(path)[2])["printers"]) == 1
+        with pytest.raises(urllib.error.HTTPError, match="409"):
+            delete(f"{path}/bambu_x1c")
+        assert len(json.loads(get(path)[2])["machines"]) == 2
+        project = f"{url}/api/projects/{pid}/printer"
+        with pytest.raises(urllib.error.HTTPError, match="409"):
+            post(project, {"profile": "bambu_x1c"})
+        assert json.loads(post(project, {"machine_id": x1})[2])["printer"]["id"] == x1

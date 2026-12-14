@@ -55,7 +55,7 @@ WITH A MAC: 1. Install nurb on a Mac with Apple silicon or Intel. 2. Open Settin
 
 This is not a remote desktop and shows no screen of the Mac. Every screen is native, over the person's own parts and messages. The app downloads no code: it receives text, pictures and 3D meshes.
 
-The camera reads the pairing code, takes photos for a part, and on a device with LiDAR scans an object in 3D with Apple's Object Capture, built on the device. The scan button is next to the message field, so it is not in the demo. Notifications are asked for only when somebody presses "Tell me when it's ready".
+The camera reads the pairing code, takes photos for a part, and on a device with LiDAR scans an object in 3D with Apple's Object Capture, built on the device. The scan button is next to the message field, so it is not in the demo. The app asks for notification permission when you tap "Enable part and print alerts". With older computers the button says "Tell me when it's ready" and covers part alerts only.
 
 nurb appears in the share sheet for one to three images, and on iOS 26 and later in Visual Intelligence as "Make a part for this". Either one opens the app with the pictures in a new part's message, and nothing is sent until the person presses send. Visual Intelligence offers nurb only on a phone paired with a Mac. Pictures shared before pairing wait in the app and appear after pairing, so neither shows in the demo.
 """
@@ -76,7 +76,7 @@ Connect your Mac, then ask for a part you really need. Good things to try:
 - With LiDAR, tap the cube and scan the object the part is for. This needs nurb 1.20.0 on the Mac.
 - Answer a size when your AI asks for one.
 - Touch a spot on the part and ask for a change there.
-- Tap "Tell me when it's ready" and lock the phone.
+- Tap "Enable part and print alerts" and lock the phone.
 - Open the part in your slicer from here.
 
 Tell us where you got stuck, and what you were making. Take a screenshot to send it from TestFlight, or write to hello@nurb.app.

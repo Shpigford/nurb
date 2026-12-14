@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { AddPrinterDialog, Button, ProgressBar, PrinterMenu, ValueFlash, cue, type CustomPrinterInput, type ExportStatus } from "@nurb/ui"
 import {
   addPrinter,
@@ -20,7 +20,7 @@ import { useLive } from "./live"
 const spacedGrams = (weight?: string | null) => weight?.replace(/g$/, " g") ?? null
 
 const keyOf = (p: Printer | null) =>
-  p ? [p.name, p.material, p.nozzle, p.process, p.filament].join("\u0000") : ""
+  p ? [p.id ?? p.name, p.material, p.nozzle, p.process, p.filament].join("\u0000") : ""
 
 // The layer height belongs to the server's preset chain, so it is read back out of the
 // chain rather than guessed: "prusa_mk4 / 0.20mm Standard @MK4 / PLA Basic" reads 0.2 mm.
@@ -157,7 +157,9 @@ export default function Slice({
     // run_id cannot settle this: after a failed build it names the last good run,
     // which is correctly not the run on screen.
     const pricing = shownFor.current
+    const settings = pricedFor.current
     const movedOn = () => {
+      if (settings !== pricedFor.current) return true
       if (shownFor.current === pricing) return false
       setStale(true)
       return true
@@ -173,7 +175,7 @@ export default function Slice({
       setError(failure instanceof Error ? failure.message : "The slicer did not answer.")
       cue("error")
     } finally {
-      setRunning(false)
+      if (settings === pricedFor.current) setRunning(false)
     }
   }, [partId])
 
@@ -183,7 +185,7 @@ export default function Slice({
     if (key === pricedFor.current) return
     pricedFor.current = key
     if (runId) void ask()
-  }, [choice?.name, choice?.material, choice?.nozzle, choice?.process, choice?.filament, choice?.processes?.length, choice?.filaments?.length])
+  }, [choice?.id, choice?.name, choice?.nozzle_override, choice?.material, choice?.nozzle, choice?.process, choice?.filament, choice?.processes?.length, choice?.filaments?.length])
 
   // A bench with a printer on it has already answered the only question the slice
   // needs, so the row carries the number rather than a button that fetches it.
@@ -207,7 +209,8 @@ export default function Slice({
     setPicking(false)
     onChoose?.()
     try {
-      await priceFor((await setPrinter(projectId, profile)).printer)
+      const machine = bench.find((p) => p.id === profile)
+      await priceFor((await setPrinter(projectId, machine?.profile ?? profile, machine?.id)).printer)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "That printer did not stick.")
     }
@@ -255,7 +258,7 @@ export default function Slice({
   const add = async (profile: string) => {
     setBusy(true)
     setAddError(null)
-    let added: Workshop
+    let added: Workshop & { id?: string }
     try {
       added = await addPrinter(profile)
     } catch (failure) {
@@ -268,7 +271,7 @@ export default function Slice({
     setBusy(false)
     setAdding(false)
     try {
-      await setPrinter(projectId, profile)
+      await setPrinter(projectId, profile, added.id)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "That printer did not stick.")
       return
@@ -280,7 +283,7 @@ export default function Slice({
     if (!input.label) return
     setBusy(true)
     setAddError(null)
-    let added: Workshop & { profile: string }
+    let added: Workshop & { profile: string; id?: string }
     try {
       added = await createCustomPrinter({
         label: input.label,
@@ -298,7 +301,7 @@ export default function Slice({
     setBusy(false)
     setAdding(false)
     try {
-      await setPrinter(projectId, added.profile)
+      await setPrinter(projectId, added.profile, added.id)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "That printer did not stick.")
       return
@@ -306,20 +309,16 @@ export default function Slice({
     await ask()
   }
 
-  const bench = workshop?.printers ?? []
-  const labelOf = useCallback(
-    (name: string) =>
-      bench.find((p) => p.name === name)?.label ??
-      workshop?.catalogue.find((p) => p.name === name)?.label ??
-      name,
-    [bench, workshop]
-  )
-  const options = useMemo(() => bench.map((p) => ({ name: p.name, label: p.label })), [bench])
-  const fallbackDefault = bench.find((p) => p.default)?.name ?? null
+  const bench = workshop?.machines ?? workshop?.printers ?? []
+  const options = bench.map((p) => ({ name: p.id ?? p.name, label: p.id ? p.name : p.label }))
+  const primary = bench.find((p) => p.default)
+  const fallbackDefault = primary?.id ?? primary?.name ?? null
 
   const kind = running ? null : result?.kind
   const sliced = kind === "slice" && result ? result : null
-  const chosen = sliced?.profile ?? printer ?? null
+  const chosen = made?.id ?? printer ?? sliced?.profile ?? null
+  const label = options.find((p) => p.name === chosen)?.label ?? made?.label ??
+    workshop?.catalogue.find((p) => p.name === chosen)?.label ?? printer ?? chosen
   const layer = sliced?.layer ? `${Number(sliced.layer)} mm` : layerOf(sliced?.settings ?? undefined)
   // Nothing on the bench is the one state that has an answer the person can act on.
   // A part that already names a printer is not in it, whatever the bench list says.
@@ -333,7 +332,7 @@ export default function Slice({
   const printerLine = chosen ? (
     <>
       <div className="flex items-center justify-between gap-2" title={sliced?.settings}>
-        <span className="mono-value uppercase text-ink">{labelOf(chosen)}</span>
+        <span className="mono-value truncate text-ink">{label}</span>
         <button
           ref={triggerRef}
           type="button"
@@ -407,10 +406,13 @@ export default function Slice({
             <span className="mono-label text-muted">Nozzle</span>
             <select
               aria-label="Nozzle"
-              value={made.nozzle}
-              onChange={(e) => void choose({ nozzle: e.target.value })}
+              value={made.nozzle_override === false ? "" : made.nozzle}
+              onChange={(e) => void choose({ nozzle: e.target.value || null })}
               className={selectClass}
             >
+              {made.nozzle_override !== undefined && (
+                <option value="">{made.nozzle_override ? "Use printer nozzle" : `${made.nozzle} mm (printer)`}</option>
+              )}
               {made.nozzles.map((n) => (
                 <option key={n} value={n}>
                   {n} mm
@@ -463,7 +465,6 @@ export default function Slice({
   const dialog = adding && workshop ? (
     <AddPrinterDialog
       catalogue={workshop.catalogue}
-      owned={bench.map((p) => p.name)}
       slicers={workshop.slicers
         .filter((s) => !s.missing)
         .map((s) => ({ name: s.name, label: slicerName(s.name, s.label) }))}
@@ -581,6 +582,7 @@ export default function Slice({
 
       {picking ? (
         <PrinterMenu
+          folder={folder}
           printers={options}
           current={chosen}
           defaultName={fallbackDefault}

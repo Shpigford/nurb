@@ -1153,3 +1153,23 @@ async fn stopping_one_part_returns_each_draft_to_its_own_composer() {
     assert_eq!(project.reclaim(Some("hook"))[0].text, "taller");
     assert!(!project.now().0.paused);
 }
+
+#[tokio::test]
+async fn library_keeps_its_exchange_separate_from_part_chats() {
+    let (fake, turns) = bench();
+    let library = turns.project(LIBRARY);
+    let watcher = library.watch(Box::new(|_| {}));
+    library.send(said("make a clip", "codex"));
+    let asked = fake.next().await;
+    assert_eq!(asked.text, "make a clip");
+    library.unwatch(watcher);
+    fake.say(tool("a", "create_project", "completed", None));
+    fake.say(tool("b", "write_part_source", "completed", Some("clip")));
+    fake.say(text("Made a clip."));
+    asked.done.send(Ok("end_turn".into())).unwrap();
+    idle(&library).await;
+    library.flush().await;
+    assert_eq!(fake.rows(), [pair("user", "make a clip"), pair("assistant", "Made a clip.")]);
+    assert!(fake.posts.lock().unwrap().iter().all(|(path, _)| path.ends_with("/library/messages")));
+    assert!(turns.project("p1").live().entries.is_empty());
+}

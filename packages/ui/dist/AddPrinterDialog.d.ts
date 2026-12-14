@@ -13,14 +13,14 @@ export interface SlicerChoice {
 /** Fields submitted when creating a custom printer or editing an existing one. */
 export interface CustomPrinterInput {
     label?: string;
+    name?: string;
+    nozzle?: string;
     bed: [number, number, number];
     slicer?: string;
     slicer_app?: string;
 }
 export interface AddPrinterDialogProps {
     catalogue: PrinterCatalogueEntry[];
-    /** Names already on the bench: they show, dimmed, so the list stays the same shape. */
-    owned: string[];
     /** Installed and custom slicers, offered as an optional preferred slicer on custom printers. */
     slicers?: SlicerChoice[];
     busy?: boolean;
@@ -30,4 +30,4 @@ export interface AddPrinterDialogProps {
     onClose: () => void;
 }
 export declare const bedLine: (bed: number[] | null | undefined) => string;
-export default function AddPrinterDialog({ catalogue, owned, slicers, busy, error, onAdd, onCreateCustom, onClose, }: AddPrinterDialogProps): import("react").JSX.Element;
+export default function AddPrinterDialog({ catalogue, slicers, busy, error, onAdd, onCreateCustom, onClose, }: AddPrinterDialogProps): import("react").JSX.Element;

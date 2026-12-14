@@ -1,7 +1,9 @@
 import clsx from "clsx"
-import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react"
+import { Fragment, useEffect, useId, useRef, useState } from "react"
 import { Button, EmptyProject, Icon, Menu, PanelStrip, StageColumn, ViewerIsland } from "@nurb/ui"
-import { absolute, exportPlate, fetchPlate, setPlate, slicerName, type Part, type PlateItem, type PlateLayout } from "./api"
+import { absolute, exportPlate, fetchPlate, setPlate, slicerName, type Part, type PlateChoice, type PlateItem, type PlateLayout } from "./api"
+import { progressText, usePrinters } from "./printerStatus"
+import { useLive } from "./live"
 import { activity } from "./activity"
 import { priced, printTime, spokenName } from "./cards"
 
@@ -13,7 +15,7 @@ const pieceName = (item: PlateItem) => (item.variant === null ? item.name : `${i
 
 /** How many pieces hang off the bed: none once the set is split across plates. */
 const hangingOff = (laid: PlateLayout | null) =>
-  laid && !laid.split ? (laid.plates[0]?.pieces.filter((p) => !p.on).length ?? 0) : 0
+  laid && !laid.split ? laid.plates.reduce((n, p) => n + p.pieces.filter((piece) => !piece.on).length, 0) : 0
 
 // Board C: the folder's parts as they would go on the printer's bed, in rows, the way
 // the file will hold them. The slicer packs tighter on its own; this is for seeing
@@ -48,63 +50,81 @@ export default function PlateView({
   // A refetch and a change can be out together, so the controls wait for both.
   const [pending, setPending] = useState(0)
   const busy = pending > 0
-  const [shown, setShown] = useState(0)
+  const latest = useRef(0)
 
   // The slicer the plates open in can take the whole set and pack it onto its own
   // plates, tighter than rows, so the count on screen is the most it will take.
+  const openerFor = (plate?: PlateLayout["plates"][number]) => {
+    if (plate?.opener === undefined) return slicer
+    const app = plate.opener
+    return app ? { name: slicerName(app.name, app.label), app: app.name } : null
+  }
   const arrangesIn = (laid: PlateLayout | null) =>
-    Boolean(slicer && laid?.arranger && slicerName(laid.arranger) === slicer.name)
+    Boolean(laid?.arranger && slicerName(laid.arranger) === openerFor(laid.plates[0])?.name)
 
   const apply = (laid: PlateLayout) => {
     laidFrom.current = JSON.stringify(laid.settings)
     setLayout(laid)
     setError(null)
-    onLayout?.({ plates: laid.plates.length, hanging: hangingOff(laid), needed: laid.needed, arranges: arrangesIn(laid) })
+    onLayout?.({ plates: laid.plates.filter((p) => p.pieces.length).length, hanging: hangingOff(laid), needed: laid.needed, arranges: arrangesIn(laid) })
   }
 
   // The plate's settings change from here or from elsewhere, the agent included. Each
   // layout says which settings it was made from, so settings that match the one on
   // screen are its own echo and anything else is laid out again.
   const [refresh, setRefresh] = useState(0)
-  const laidFrom = useRef<string | null>(null)
+  const laidFrom = useRef(settingsKey)
   useEffect(() => {
-    if (laidFrom.current !== null && laidFrom.current !== settingsKey) setRefresh((n) => n + 1)
+    if (laidFrom.current !== settingsKey) setRefresh((n) => n + 1)
   }, [settingsKey])
 
-  useEffect(() => {
-    let live = true
-    setPending((n) => n + 1)
-    fetchPlate(projectId)
-      .then((laid) => live && apply(laid))
-      .catch((e) => live && setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => setPending((n) => n - 1))
-    return () => {
-      live = false
+  useLive((event) => {
+    if (event.kind === "workshop" || !event.project_id || (event.kind === "part" && event.project_id === projectId)) {
+      setRefresh((n) => n + 1)
     }
+  })
+
+  // A rebuild or another editor can supersede a pending assignment.
+  const request = (result: Promise<PlateLayout>) => {
+    const seq = ++latest.current
+    setPending((n) => n + 1)
+    result
+      .then((laid) => seq === latest.current && apply(laid))
+      .catch((e) => {
+        if (seq === latest.current) setError(e instanceof Error ? e.message : String(e))
+      })
+      .finally(() => setPending((n) => n - 1))
+  }
+  useEffect(() => {
+    setLayout(null)
+    request(fetchPlate(projectId))
+    return () => { latest.current++ }
   }, [projectId, buildKey, refresh])
 
-  const change = useCallback(
-    (what: Parameters<typeof setPlate>[1]) => {
-      setPending((n) => n + 1)
-      setPlate(projectId, what)
-        .then(apply)
-        .catch((e) => setError(e instanceof Error ? e.message : String(e)))
-        .finally(() => setPending((n) => n - 1))
-    },
-    [projectId]
-  )
-
-  const plates = layout?.plates ?? []
-  // A newer layout can have fewer plates than the one a tab was picked on.
-  const at = Math.max(0, Math.min(shown, plates.length - 1))
-  const plate = plates[at] ?? null
+  const change = (what: Parameters<typeof setPlate>[1]) => request(setPlate(projectId, what))
+  const plates = layout?.plates.filter((p) => p.pieces.length) ?? []
+  const { printers: readings } = usePrinters()
+  const printers = layout?.printers ?? []
+  const groups = new Map<string, typeof plates>()
+  for (const p of plates) {
+    const mid = p.machine_id ?? ""
+    if (!groups.has(mid)) groups.set(mid, [])
+    groups.get(mid)!.push(p)
+  }
+  const multi = printers.length > 1 || groups.size > 1
+  const [shown, setShown] = useState<Record<string, number>>({})
+  const at = (mid: string, group: typeof plates) => Math.min(shown[mid] ?? 0, group.length - 1)
+  const printerName = (mid: string) => printers.find((p) => p.id === mid)?.name ?? "Project printer"
+  const single = plates[0]
+  const opener = openerFor(single)
+  const selected = at(single?.machine_id ?? "", plates)
   const hanging = hangingOff(layout)
   const onPlate = (layout?.items ?? []).filter((item) => item.on && item.count > 0 && !item.too_big && !item.error)
   const byName = new Map(parts.map((p) => [p.name, p]))
   const costs = onPlate.map((item) => {
     const part = byName.get(item.name)
     // A part's price is for its defaults, so a part at a variant counts as not priced yet.
-    const price = part && !item.variant && priced(part)
+    const price = part && !item.variant && item.machine_id === layout?.project_machine_id && priced(part)
     return price ? { seconds: price.seconds * item.count, grams: (price.grams ?? 0) * item.count } : null
   })
   const seconds = costs.reduce((sum, c) => sum + (c?.seconds ?? 0), 0)
@@ -113,21 +133,23 @@ export default function PlateView({
   // Keeping what fits keeps whole sets: an assembly that only partly fits comes off whole.
   const keepWhatFits = () => {
     const fitting = new Map<string, number>()
-    for (const piece of plates[0]?.pieces ?? []) if (piece.on) fitting.set(piece.name, (fitting.get(piece.name) ?? 0) + 1)
+    for (const piece of plates.flatMap((p) => p.pieces)) if (piece.on) fitting.set(piece.name, (fitting.get(piece.name) ?? 0) + 1)
     const keep: Record<string, { count: number }> = {}
     for (const item of onPlate) keep[item.key] = { count: Math.floor((fitting.get(pieceName(item)) ?? 0) / (item.pieces || 1)) }
     change({ parts: keep })
   }
 
-  const exportOne = async (index: number | "all", open: boolean) => {
-    const label = index !== "all" && plates.length > 1 ? `plate ${index + 1}` : "the plate"
-    const id = `plate-${projectId}-${index}-${Date.now()}`
-    const title = open && slicer ? `Opening ${label} in ${slicer.name}` : `Exporting ${label}`
+  const exportOne = async (p: typeof single, open: boolean, arrange = false) => {
+    const opener = openerFor(p)
+    const index = arrange ? "all" : p.index ?? plates.indexOf(p)
+    const label = multi ? printerName(p.machine_id ?? "") : index !== "all" && plates.length > 1 ? `plate ${index + 1}` : "the plate"
+    const id = `plate-${projectId}-${p.machine_id}-${index}-${Date.now()}`
+    const title = open && opener ? `Opening ${label} in ${opener.name}` : `Exporting ${label}`
     activity({ id, title, tone: "working" })
     try {
-      const { blob, filename, note } = await exportPlate(projectId, index)
-      if (open && slicer && onOpenInSlicer) {
-        await onOpenInSlicer(filename, blob, slicer.app)
+      const { blob, filename, note } = await exportPlate(projectId, index, p.machine_id)
+      if (open && opener && onOpenInSlicer) {
+        await onOpenInSlicer(filename, blob, opener.app)
         activity({ id, title, detail: note ? `Saved to Downloads. ${note}` : "Saved to Downloads", tone: "done" })
       } else {
         const where = await save(filename, blob)
@@ -140,24 +162,75 @@ export default function PlateView({
   }
 
   const exportAll = async () => {
-    for (let i = 0; i < plates.length; i++) await exportOne(i, false)
+    for (const p of plates) await exportOne(p, false)
   }
 
+  const excluded = layout?.items.filter((i) => i.on && i.count && (i.too_big || i.error)).length ?? 0
   const blocked = busy || hanging > 0 || plates.length === 0
   const arranges = arrangesIn(layout)
-  const bed = layout?.bed
+  const bed = single?.bed ?? layout?.bed
+  const overflow = plates.length > groups.size
 
   return (
     <>
       <StageColumn>
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          {plate?.glb_url ? (
-            <ViewerIsland
-              key={plate.glb_url}
-              glbUrl={absolute(plate.glb_url)}
-              bed={bed ?? null}
-              className={clsx("min-h-0 flex-1 transition-opacity duration-300", busy && "opacity-45")}
-            />
+          {plates.length ? (
+            <div className="grid min-h-0 flex-1 auto-rows-[minmax(240px,1fr)] grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))] gap-4 overflow-auto">
+              {Array.from(groups, ([mid, group]) => {
+                const current = at(mid, group)
+                const plate = group[current]
+                const status = readings.find((p) => p.id === mid)?.status
+                const size = plate.bed ?? bed
+                const span = size && multi ? Math.max(...size) : 0
+                const opener = openerFor(plate)
+                const arrange = opener && plate.arranger && slicerName(plate.arranger) === opener.name
+                return (
+                  <section key={mid} aria-label={multi ? printerName(mid) : "Print plate"} className={clsx("relative flex min-h-0 min-w-0 flex-col", multi && "self-center h-full max-h-[520px]")}>
+                    {(multi || status) && size ? (
+                      <header className="flex items-center justify-center gap-2 px-2 pt-2 pb-1 text-on-stage">
+                        <strong className="truncate text-sm font-medium" title={printerName(mid)}>{printerName(mid)}</strong>
+                        <span className="mono-caption shrink-0 text-on-stage-muted">{size[0]} × {size[1]} mm</span>
+                      </header>
+                    ) : null}
+                    {status ? (
+                      <div className="pb-1 text-center text-[13px] text-on-stage tabular-nums">{progressText(status)}</div>
+                    ) : null}
+                    {plate.glb_url ? (
+                      <div className={clsx("flex min-h-0 flex-1", multi && "items-center justify-center [container-type:size]")}>
+                        <ViewerIsland
+                          key={plate.glb_url}
+                          glbUrl={absolute(plate.glb_url)}
+                          bed={size ?? null}
+                          camera={span ? { position: [1.2 * span, -1.3 * span, 1.35 * span], target: [0, 0, 0.1 * span] } : null}
+                          className={clsx(multi ? "size-[min(100cqw,100cqh)]!" : "min-h-0 flex-1", "transition-opacity duration-300", busy && "opacity-45")}
+                        />
+                      </div>
+                    ) : null}
+                    {group.length > 1 ? (
+                      <div role="tablist" aria-label={multi ? `Plates for ${printerName(mid)}` : "Plates"}
+                        className={clsx("panel absolute left-1/2 z-10 flex max-w-full -translate-x-1/2 gap-1 overflow-x-auto rounded-[6px] p-1", status ? "top-16" : multi ? "top-10" : "top-4")}>
+                        {group.map((_, i) => (
+                          <button key={i} type="button" role="tab" aria-selected={i === current}
+                            onClick={() => setShown({ ...shown, [mid]: i })}
+                            className={clsx("mono-label shrink-0 rounded-[3px] px-3 py-1.5", i === current ? "bg-ink text-ground" : "text-ink-soft hover:bg-raised")}>
+                            Plate {i + 1}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                    {groups.size > 1 && opener && onOpenInSlicer ? (
+                      <div className="flex justify-center gap-2">
+                        <Button variant="outline" size="md" disabled={busy || (!arrange && plate.pieces.some((p) => !p.on))}
+                          onClick={() => void exportOne(plate, true, Boolean(arrange))}>
+                          {arrange || group.length === 1 ? `Open in ${opener.name}` : `Open plate ${current + 1} in ${opener.name}`}
+                        </Button>
+                      </div>
+                    ) : null}
+                  </section>
+                )
+              })}
+            </div>
           ) : (
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center">
               <EmptyProject
@@ -170,30 +243,14 @@ export default function PlateView({
               />
             </div>
           )}
-          {layout?.split && plates.length > 1 ? (
-            <div role="tablist" aria-label="Plates" className="panel absolute top-4 left-1/2 z-10 flex -translate-x-1/2 gap-1 rounded-[6px] p-1">
-              {plates.map((_, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  role="tab"
-                  aria-selected={i === at}
-                  onClick={() => setShown(i)}
-                  className={clsx("mono-label rounded-[3px] px-3 py-1.5", i === at ? "bg-ink text-ground" : "text-ink-soft hover:bg-raised")}
-                >
-                  Plate {i + 1}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          <div className="absolute inset-x-4 bottom-4 z-10 flex justify-center">
+          <div className={clsx("z-10 flex justify-center", groups.size > 1 ? "shrink-0" : "absolute inset-x-4 bottom-4")}>
             {error ? (
               <p role="alert" className="panel mono-caption px-3 py-2 text-fail">{error}</p>
             ) : hanging > 0 && bed ? (
               <div role="status" className="panel flex flex-wrap items-center gap-3 border-fail! bg-fail-wash px-3 py-2">
                 <span className="text-fail"><Icon name="warning" /></span>
                 <span className="text-[13px] text-ink">
-                  <strong>{hanging} {hanging === 1 ? "piece sits" : "pieces sit"}</strong> past the edge of the {bed[0]} × {bed[1]} mm plate.
+                  <strong>{hanging} {hanging === 1 ? "piece sits" : "pieces sit"}</strong> past the edge of {groups.size > 1 ? "a plate" : `the ${bed[0]} × ${bed[1]} mm plate`}.
                 </span>
                 <Button variant="accent" size="md" disabled={busy} onClick={() => change({ split: true })}>
                   Split onto {layout?.needed} plates
@@ -202,11 +259,11 @@ export default function PlateView({
                   Keep what fits
                 </Button>
               </div>
-            ) : layout?.split && plates.length > 1 ? (
+            ) : layout?.split && overflow ? (
               <p className="panel mono-caption px-3 py-2 text-ink-soft">
                 Split across {plates.length} plates, one file each.{" "}
                 <button type="button" className="underline underline-offset-2 hover:text-ink" onClick={() => change({ split: false })}>
-                  Put it back on one
+                  {groups.size > 1 ? "Use one per printer" : "Put it back on one"}
                 </button>
               </p>
             ) : null}
@@ -215,7 +272,7 @@ export default function PlateView({
       </StageColumn>
 
       <aside aria-label="On the plate" className="panel flex w-[288px] shrink-0 flex-col overflow-hidden">
-        <PanelStrip label="On the plate" inset={16} trailing={bed ? `${bed[0]} × ${bed[1]} mm` : undefined} />
+        <PanelStrip label="On the plate" inset={16} trailing={multi ? `${groups.size} ${groups.size === 1 ? "printer" : "printers"}` : bed ? `${bed[0]} × ${bed[1]} mm` : undefined} />
         <ul className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           {(layout?.items ?? []).map((item, i, items) => {
             // A part's rows sit together, and the last of them offers the variants not on yet.
@@ -226,6 +283,9 @@ export default function PlateView({
               <Fragment key={item.key}>
                 <PlateRow
                   item={item}
+                  printers={printers}
+                  projectMachine={layout?.project_machine_id}
+                  assigned={layout?.settings.parts[item.key]?.machine_id}
                   part={byName.get(item.name)}
                   busy={busy}
                   onChange={(c) => change({ parts: { [item.key]: c } })}
@@ -264,27 +324,32 @@ export default function PlateView({
             <span className="mono-value text-ink">{grams > 0 ? `${Math.round(grams)} g` : "-"}</span>
           </div>
           {costs.some((c) => c === null) && seconds > 0 ? (
-            <p className="mono-caption text-muted">Leaves out parts the slicer has not priced yet.</p>
+            <p className="mono-caption text-muted">Totals include only parts with estimates for their assigned printer.</p>
+          ) : null}
+          {multi && excluded > 0 ? (
+            <p className="text-xs text-fail">{excluded === 1 ? "1 row left out of export." : `${excluded} rows left out of export.`}</p>
           ) : null}
           <div className="flex flex-col gap-2">
             <Button variant="accent" size="md" icon="download" disabled={blocked} onClick={() => void exportAll()}>
               {plates.length > 1 ? `Export ${plates.length} plates` : "Export 3MF"}
             </Button>
-            {slicer && onOpenInSlicer ? (
+            {groups.size <= 1 && opener && onOpenInSlicer ? (
               // Arranged, the whole set goes, hanging pieces too: the slicer finds them room.
               <Button
                 variant="outline"
                 size="md"
                 disabled={arranges ? busy || plates.length === 0 : blocked}
-                onClick={() => void exportOne(arranges ? "all" : at, true)}
+                onClick={() => void exportOne(plates[selected], true, arranges)}
               >
-                {!arranges && plates.length > 1 ? `Open plate ${at + 1} in ${slicer.name}` : `Open in ${slicer.name}`}
+                {!arranges && plates.length > 1 ? `Open plate ${selected + 1} in ${opener.name}` : `Open in ${opener.name}`}
               </Button>
             ) : null}
           </div>
           <p className="mono-caption text-muted">
-            {arranges && slicer
-              ? `${slicer.name} arranges the whole set onto its own plates, often fewer.`
+            {groups.size > 1 && !overflow
+              ? "One 3MF per printer."
+              : arranges && opener
+              ? `${opener.name} arranges the whole set onto its own plates, often fewer.`
               : plates.length > 1
                 ? `${folder}, one 3MF per plate.`
                 : `${folder} on one plate.`}
@@ -299,83 +364,120 @@ const spokenNameOf = (part: Part | undefined, fallback: string) => (part ? spoke
 
 function PlateRow({
   item,
+  printers,
+  projectMachine,
+  assigned,
   part,
   busy,
   onChange,
   onRemove,
 }: {
   item: PlateItem
+  printers: NonNullable<PlateLayout["printers"]>
+  projectMachine?: string
+  assigned?: string | null
   part: Part | undefined
   busy: boolean
-  onChange: (change: { count?: number; on?: boolean }) => void
+  onChange: (change: PlateChoice) => void
   /** Takes a variant's row off the plate; a part's defaults always keep theirs. */
   onRemove?: () => void
 }) {
   const name = spokenNameOf(part, item.name)
   // Named with its variant wherever the row is read out alone, so three sizes stay apart.
   const which = item.variant === null ? name : `${name}, ${item.variant}`
-  const price = part ? priced(part) : null
+  const projectPrinter = item.machine_id === projectMachine
+  const price = part && projectPrinter ? priced(part) : null
+  const missing = projectPrinter ? "Not sliced yet" : "No estimate for this printer"
   // The kernel's last line ("Standard_Failure") is rarely the reason; the part's own
   // view has the whole error, so the row points there and keeps the line as a hint.
   const why = item.error ? "Did not build. Open it to see why" : item.too_big ? "Bigger than the bed, so it cannot go on" : null
+  const alternative = printers.length === 1 && !projectMachine && (item.fits?.length || assigned) ? printers[0] : null
+  const showDetail = why ? printers.length < 2 && (!alternative || assigned) : item.variant === null
   const id = useId()
   return (
-    <li className={clsx("flex items-center gap-3 border-b border-line-soft px-4 py-2.5", !item.on && "opacity-60")}>
-      <input
-        id={id}
-        type="checkbox"
-        checked={item.on}
-        disabled={busy}
-        onChange={() => onChange({ on: !item.on })}
-        className="size-4 shrink-0 accent-accent"
-      />
-      <label htmlFor={id} className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-[13px] font-medium text-ink">{name}</span>
-        {item.variants.length > 0 ? (
-          <span className="truncate text-xs text-ink-soft" title={item.variant ?? undefined}>
-            {item.variant ?? "Defaults"}
-          </span>
-        ) : null}
-        {/* A price is for the part at its defaults, so a variant's row says nothing rather than the wrong one. */}
-        {why || item.variant === null ? (
-          <span className={clsx("mono-caption truncate", why ? "text-fail" : "text-muted")} title={item.error ?? why ?? undefined}>
-            {why ?? (price ? `${printTime(price.seconds)} each` : "Not sliced yet")}
-          </span>
-        ) : null}
-      </label>
-      {onRemove ? (
-        <button
-          type="button"
-          aria-label={`Take ${which} off the plate`}
-          title="Take off the plate"
+    <li className={clsx("border-b border-line-soft px-4 py-2.5", !item.on && "opacity-60")}>
+      <div className="flex items-center gap-3">
+        <input
+          id={id}
+          type="checkbox"
+          checked={item.on}
           disabled={busy}
-          onClick={onRemove}
-          className="flex size-6 shrink-0 items-center justify-center rounded-[3px] text-muted hover:bg-raised hover:text-ink disabled:opacity-40"
-        >
-          <Icon name="xmark" />
-        </button>
-      ) : null}
-      <div className="flex shrink-0 items-center rounded-[3px] border border-line">
-        <button
-          type="button"
-          aria-label={`One fewer ${which}`}
-          disabled={busy || item.count === 0}
-          onClick={() => onChange({ count: item.count - 1 })}
-          className="flex size-7 items-center justify-center text-ink-soft hover:text-ink disabled:opacity-40"
-        >
-          <Icon name="minus" />
-        </button>
-        <span className="mono-value min-w-6 text-center text-ink">{item.count}</span>
-        <button
-          type="button"
-          aria-label={`One more ${which}`}
-          disabled={busy}
-          onClick={() => onChange({ count: item.count + 1 })}
-          className="flex size-7 items-center justify-center text-ink-soft hover:text-ink disabled:opacity-40"
-        >
-          <Icon name="plus" />
-        </button>
+          onChange={() => onChange({ on: !item.on })}
+          className="size-4 shrink-0 accent-accent"
+        />
+        <label htmlFor={id} className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-[13px] font-medium text-ink">{name}</span>
+          {item.variants.length > 0 ? (
+            <span className="truncate text-xs text-ink-soft" title={item.variant ?? undefined}>
+              {item.variant ?? "Defaults"}
+            </span>
+          ) : null}
+          {/* A price is for the part at its defaults, so a variant's row says nothing rather than the wrong one. */}
+          {showDetail ? (
+            <span className={clsx("mono-caption", why ? "truncate text-fail" : "text-muted")} title={item.error ?? why ?? undefined}>
+              {why ?? (price ? `${printTime(price.seconds)} each` : missing)}
+            </span>
+          ) : null}
+        </label>
+        {onRemove ? (
+          <button
+            type="button"
+            aria-label={`Take ${which} off the plate`}
+            title="Take off the plate"
+            disabled={busy}
+            onClick={onRemove}
+            className="flex size-6 shrink-0 items-center justify-center rounded-[3px] text-muted hover:bg-raised hover:text-ink disabled:opacity-40"
+          >
+            <Icon name="xmark" />
+          </button>
+        ) : null}
+        <div className="flex shrink-0 items-center rounded-[3px] border border-line">
+          <button
+            type="button"
+            aria-label={`One fewer ${which}`}
+            disabled={busy || item.count === 0}
+            onClick={() => onChange({ count: item.count - 1 })}
+            className="flex size-7 items-center justify-center text-ink-soft hover:text-ink disabled:opacity-40"
+          >
+            <Icon name="minus" />
+          </button>
+          <span className="mono-value min-w-6 text-center text-ink">{item.count}</span>
+          <button
+            type="button"
+            aria-label={`One more ${which}`}
+            disabled={busy}
+            onClick={() => onChange({ count: item.count + 1 })}
+            className="flex size-7 items-center justify-center text-ink-soft hover:text-ink disabled:opacity-40"
+          >
+            <Icon name="plus" />
+          </button>
+        </div>
       </div>
+      {alternative ? (
+        <button type="button" disabled={busy} className="mt-1 ml-7 text-xs text-accent-ink"
+          onClick={() => onChange({ machine_id: assigned ? null : alternative.id })}>
+          {assigned ? `${alternative.name} · Use project printer` : `Too big. Use ${alternative.name}`}
+        </button>
+      ) : printers.length > 1 ? (
+        <div className="mt-1.5 ml-7 flex flex-col gap-1">
+          <select
+            aria-label={`Printer for ${which}`}
+            aria-describedby={why ? `${id}-why` : undefined}
+            className="h-7 w-full rounded-[3px] border border-line bg-ground px-1.5 text-xs font-medium text-ink focus-visible:outline-accent"
+            disabled={busy}
+            value={assigned ?? ""}
+            onChange={(event) => onChange({ machine_id: event.target.value || null })}
+          >
+            <option value="">{printers.find((p) => p.id === projectMachine)?.name ?? "Printer"} (project)</option>
+            {printers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          {why ? (
+            <p id={`${id}-why`} role="status" className="text-xs text-fail">
+              {item.too_big ? "Too big for this printer." : why} {item.fits?.length ? `Fits ${item.fits.join(", ")}.` : null}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </li>
   )
 }

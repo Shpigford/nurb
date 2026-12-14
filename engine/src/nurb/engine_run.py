@@ -342,7 +342,7 @@ def _context(root, path, profile, params=None):
     return configs[0][2], None
 
 
-def _solid(scratch_root, part_name, overrides, profile, database_path, project_id):
+def _solid(scratch_root, part_name, overrides, profile, database_path, project_id, plate_bed=None):
     """(root, shape, ctx) for the work that needs a shape rather than a picture.
 
     The shape never crosses the pipe, so anything made of one is made here.
@@ -355,7 +355,7 @@ def _solid(scratch_root, part_name, overrides, profile, database_path, project_i
     # economy, and a file somebody downloads is on its way to a slicer.
     shape, params, _ = builder.build(path, overrides=overrides)
     ctx = _context(root, path, profile, params)[0]
-    return root, pieces.apply(shape, ctx.bed), ctx
+    return root, pieces.apply(shape, plate_bed or ctx.bed), ctx
 
 
 def _export_in_process(
@@ -474,7 +474,7 @@ def _export_in_process(
 TREE_SUPPORT_NOTE = ", turn on tree supports from the build plate only in your slicer"
 
 
-def _print_finish(root, plate, machine, colors, materials=None, pauses=()):
+def _print_finish(root, plate, machine, colors, materials=None, pauses=(), target=None):
     """(finish, note): the print settings to embed in a 3MF of `plate`, or, when the
     project cannot have them, the note saying why the file is bare. `machine.material`
     is what the plate prints in; `materials`, one per filament slot, is a plate whose
@@ -482,7 +482,7 @@ def _print_finish(root, plate, machine, colors, materials=None, pauses=()):
     from . import slicing
     from .printsettings import carried
 
-    kit, why = slicing.kit(root, machine.material)
+    kit, why = slicing.kit(root, machine.material, target)
     if kit and materials:
         try:
             kit = (kit[0], kit[1], slicing.filaments(kit[0], materials), kit[3])
@@ -491,7 +491,7 @@ def _print_finish(root, plate, machine, colors, materials=None, pauses=()):
     if kit:
         # The slicer runs outside the walls, on the file rather than the part's
         # code, so this hands over what it needs and `export_geometry` runs it.
-        settings, notes = slicing.tuned(plate, machine, own=checks.presets(root)[0])
+        settings, notes = slicing.tuned(plate, machine, own=None if target else checks.presets(root)[0])
         if materials:
             notes = [*notes, " and ".join(m.upper() for m in dict.fromkeys(materials)) + " on their own filaments"]
         if pauses:
@@ -578,6 +578,7 @@ def _plate_in_process(
     plate=None,
     name="plate",
     profile=None,
+    target=None,
     tolerance=0.1,
     database_path=None,
     project_id=None,
@@ -596,52 +597,56 @@ def _plate_in_process(
     import tempfile
 
     from . import slicing
+    from .grille import PLATE_WALL
 
     root = _root_for(scratch_root, database_path, project_id)
     machine = checks.printer(root, profile)
+    if target:
+        machine = replace(machine, bed=tuple(target["bed"]), min_wall=round(checks.WALL_LINES * float(target["nozzle"]), 3))
     bed = machine.bed
     if len(_plate_shapes) > PLATE_CACHE_LIMIT:
         _plate_shapes.clear()
-    shapes, pieces, too_big, broken = {}, [], [], []
+    shapes, pieces, oversize, broken = {}, [], {}, []
     for part_name, count, *rest in items:
         overrides = rest[0] if rest else None
         row = rest[1] if len(rest) > 1 else part_name
         key = (
-            str(root), profile, tuple(bed), part_name, _part_digest(root, part_name, part_names),
+            str(root), profile, tuple(bed), machine.min_wall, part_name, _part_digest(root, part_name, part_names),
             json.dumps(overrides, sort_keys=True),
         )
         if key not in _plate_shapes:
+            token = PLATE_WALL.set(machine.min_wall)
             try:
-                _plate_shapes[key] = builder.print_set(_solid(root, part_name, overrides, profile, None, None)[1], bed)
+                _plate_shapes[key] = builder.print_set(_solid(root, part_name, overrides, profile, None, None, bed)[1], bed)
             except Exception as exc:
                 _plate_shapes[key] = _last_line(exc)
+            finally:
+                PLATE_WALL.reset(token)
         built = _plate_shapes[key]
         if isinstance(built, str):
             broken.append({"name": row, "error": built})
             continue
         shapes[row] = built
-        if strict and any(p.bounding_box().size.Z > bed[2] + 1e-6 for p in built):
-            too_big.append(row)
-            continue
         # Splitting onto more plates cannot help a piece bigger than the bed itself;
         # its own checks already say so, so it stays off, and an assembly with such a
         # piece stays off whole rather than going on as a partial set.
-        if any(p.bounding_box().size.X > bed[0] + 1e-6 or p.bounding_box().size.Y > bed[1] + 1e-6 for p in built):
-            too_big.append(row)
+        size = [max(axis) for axis in zip(*(tuple(p.bounding_box().size) for p in built))]
+        if any(a > b + 1e-6 for a, b in zip(size, bed)):
+            oversize[row] = size
             continue
         pieces += [(row, p) for _ in range(count) for p in built]
-    if strict and (broken or too_big):
-        raise ValueError("Cannot include " + ", ".join(too_big + [b["name"] for b in broken]) + ". Check the build and printer size.")
+    if strict and (broken or oversize):
+        raise ValueError("Cannot include " + ", ".join(list(oversize) + [b["name"] for b in broken]) + ". Check the build and printer size.")
     # The whole set goes to the slicer unsplit, for it to arrange onto its own plates.
     laid = builder.plates(pieces, bed, split=split and plate != "all")
     if fmt == "glb":
-        kit, _ = slicing.kit(root)
+        kit, _ = slicing.kit(root, None, target)
         return {
             "bed": [bed[0], bed[1]],
             # The slicer that can take the whole set and arrange it onto its own plates,
             # which packs tighter than rows; None when the plates go out one file each.
             "arranger": slicing.label(kit[3]) if kit else None,
-            "too_big": too_big,
+            "oversize": oversize,
             "broken": broken,
             # How many plates splitting would take, which the overflow offer names.
             "needed": len(laid) if split else len(builder.plates(pieces, bed, split=True)),
@@ -673,8 +678,9 @@ def _plate_in_process(
     # gets its own filament slots, the way colors do, and whether two plastics can share
     # a bed stays the slicer's call. The brim is the plate's, so the one that shrinks
     # most decides.
-    sources = {item[3]: item[0] for item in items if len(item) > 3}
-    materials = [_part_material(root, sources.get(part_name, part_name), machine) for part_name, _ in placed]
+    # Variant labels identify rows, but the original part owns the material card.
+    sources = {item[3] if len(item) > 3 else item[0]: item[0] for item in items}
+    materials = [_part_material(root, sources[row], machine) for row, _ in placed]
     kinds = list(dict.fromkeys(materials))
     slot_materials = None
     if len(kinds) > 1:
@@ -686,9 +692,9 @@ def _plate_in_process(
 
     heights = pauses(chosen)
     with tempfile.TemporaryDirectory() as scratch:
-        target = pathlib.Path(scratch) / f"{name}.3mf"
-        builder.write_3mf(by_filament, target, colors, heights)
-        finish, note = _print_finish(root, chosen, plate_machine, colors, slot_materials, pauses=heights)
+        output = pathlib.Path(scratch) / f"{name}.3mf"
+        builder.write_3mf(by_filament, output, colors, heights)
+        finish, note = _print_finish(root, chosen, plate_machine, colors, slot_materials, pauses=heights, target=target)
         if plate == "all" and not finish:
             raise ValueError(
                 "Only Bambu Studio or OrcaSlicer, with the project's printer chosen, can arrange "
@@ -697,7 +703,7 @@ def _plate_in_process(
         where = "" if plate == "all" else " on this plate"
         count = f"{len(chosen)} {'part' if len(chosen) == 1 else 'parts'}{where}"
         note = ", ".join(n for n in (count, note) if n)
-        return {"bytes": target.read_bytes(), "filename": target.name, "note": note, "finish": finish, "colors": None}
+        return {"bytes": output.read_bytes(), "filename": output.name, "note": note, "finish": finish, "colors": None}
 
 
 def _last_line(exc):
@@ -1004,7 +1010,7 @@ def part_identity(conn, part_id):
     return database_path, row["project_id"], row["name"]
 
 
-def plate_geometry(database_path, project_id, items, part_names, *, split=False, fmt="glb", plate=None, name="plate"):
+def plate_geometry(database_path, project_id, items, part_names, *, split=False, fmt="glb", plate=None, name="plate", target=None):
     """A folder's print plate, laid out in the worker; see `_plate_in_process`.
 
     As "3mf", (bytes, filename, note) with print settings embedded when the project can
@@ -1013,6 +1019,8 @@ def plate_geometry(database_path, project_id, items, part_names, *, split=False,
     """
     request = {
         "op": "plate",
+        "profile": target["profile"] if target else None,
+        "target": target,
         "scratch_root": None,
         "database_path": database_path,
         "project_id": project_id,

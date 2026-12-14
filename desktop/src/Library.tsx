@@ -1,3 +1,4 @@
+import Printers from "./Printers";
 import { isMac, shortcut } from "./platform";
 import WindowControls from "./WindowControls";
 import Starters from "@nurb/workbench/Starters";
@@ -66,14 +67,13 @@ function readSort(): LibrarySort {
 
 // motion's types want a tuple; ease.out is a plain number[].
 const OUT = ease.out as [number, number, number, number];
-
-// Set the first time a part exists, so the first-run line is said once and the
-// shelf is plain every time after that.
-const FIRST_PART_KEY = "nurb-first-part";
+const CHAT_KEY = "nurb-library-chat";
 
 type Removal = { project: ProjectSummary } | { part: LibraryPart };
 
 type Props = {
+  /** The library's conversation, handed the way to put its column away. */
+  chat: (onClose: () => void) => ReactNode;
   projects: ProjectSummary[];
   /** Every part in the library. Everything shows the loose ones and a card per project. */
   allParts: LibraryPart[];
@@ -120,6 +120,7 @@ type Props = {
 };
 
 export default function Library({
+  chat,
   projects,
   allParts,
   designing,
@@ -154,13 +155,21 @@ export default function Library({
   const [renaming, setRenaming] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const reduced = useReducedMotion() === true;
-  const [firstRun, setFirstRun] = useState(() => {
+  const [chatOpen, setChatOpen] = useState(() => {
     try {
-      return localStorage.getItem(FIRST_PART_KEY) === null;
+      return localStorage.getItem(CHAT_KEY) !== "closed";
     } catch {
-      return false;
+      return true;
     }
   });
+  const showChat = (open: boolean) => {
+    setChatOpen(open);
+    try {
+      localStorage.setItem(CHAT_KEY, open ? "open" : "closed");
+    } catch {
+      // Locked storage only means the column opens again next launch.
+    }
+  };
   // Enter and Escape both take the input away, and its blur would ask a second time.
   const settled = useRef(false);
   const listRef = useRef<HTMLUListElement | null>(null);
@@ -174,17 +183,6 @@ export default function Library({
 
   // The rail names folders only; a part's own container has no name to show.
   const rail = useMemo(() => folders(projects), [projects]);
-
-  // The first part retires the first-run line for good.
-  useEffect(() => {
-    if (!firstRun || allParts.length === 0) return;
-    try {
-      localStorage.setItem(FIRST_PART_KEY, "yes");
-    } catch {
-      // A locked storage only means the line is said once more.
-    }
-    setFirstRun(false);
-  }, [firstRun, allParts.length]);
 
   // An import that landed is the parts arriving, so it is worth a sound. A
   // refused one already has the engine's sentence on screen.
@@ -380,6 +378,11 @@ export default function Library({
               className="mono-label min-w-0 flex-1 bg-transparent text-ink uppercase placeholder:text-faint focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
             />
           </label>
+          {chatOpen ? null : (
+            <Button variant="outline" size="md" icon="chat" onClick={() => showChat(true)}>
+              Chat
+            </Button>
+          )}
           {onImportFolder ? (
             <Button variant="outline" size="md" icon="folder" onClick={onImportFolder} disabled={importing} title={`Import folder (${shortcut("O")})`}>
               {importing ? "Importing…" : "Import folder"}
@@ -557,6 +560,7 @@ export default function Library({
             {note}
           </div>
         ) : null}
+        <Printers />
         <div className="flex h-10 shrink-0 items-center gap-2 border-t border-line-soft px-4">
           {updateReady ? (
             <button
@@ -588,7 +592,7 @@ export default function Library({
       {context.menu}
       {/* A right-click on the shelf itself, between the cards, offers what its buttons do. */}
       <StageColumn
-        className="-mr-4 -mb-4"
+        className={chatOpen ? "-mb-4" : "-mr-4 -mb-4"}
         onContextMenu={(e) =>
           context.open(e, [
             { label: "New part", onSelect: () => onNewPart() },
@@ -603,31 +607,19 @@ export default function Library({
           </div>
         ) : null}
         {showArchived && parts.length === 0 ? (
-          <div className="flex min-h-0 flex-1 flex-col pr-4 pb-4">
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pr-4 pb-4">
             <EmptyShelf
               caption="No archived parts. Archive a part from its menu to hide it without deleting it."
               primary={{ label: "Everything", onClick: onSelectAll }}
             />
           </div>
         ) : !showArchived && parts.length === 0 && rail.length === 0 ? (
-          <div className="flex min-h-0 flex-1 flex-col pr-4 pb-4">
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pr-4 pb-4">
+            {/* New part and Import folder are in the header, and the chat takes a
+                description, so the shelf itself only adds the finished parts. */}
             <EmptyShelf
-              firstRun={firstRun}
-              caption={
-                archivedAll.length > 0
-                  ? "All of your parts are archived."
-                  : onImportFolder
-                    ? "Start a part and describe it, or import a folder of parts you already have."
-                    : "Start a part and describe it."
-              }
-              primary={{ label: "New part", icon: "plus", onClick: () => onNewPart() }}
-              secondary={
-                archivedAll.length > 0
-                  ? { label: `Archived (${archivedAll.length})`, onClick: onSelectArchived }
-                  : onImportFolder
-                    ? { label: importing ? "Importing…" : "Import folder", icon: "folder", onClick: onImportFolder, disabled: importing }
-                    : undefined
-              }
+              caption={archivedAll.length > 0 ? "All of your parts are archived." : "Describe a part in the chat."}
+              secondary={archivedAll.length > 0 ? { label: `Archived (${archivedAll.length})`, onClick: onSelectArchived } : undefined}
             >
               {archivedAll.length === 0 ? <Starters onPick={onStartFrom} /> : null}
             </EmptyShelf>
@@ -727,6 +719,10 @@ export default function Library({
           </>
         )}
       </StageColumn>
+      {/* Hidden rather than unmounted: a turn that is making a part still opens it. */}
+      <div className={chatOpen ? "flex" : "hidden"} onContextMenu={(event) => event.stopPropagation()}>
+        {chat(() => showChat(false))}
+      </div>
 
       {updateCard}
 

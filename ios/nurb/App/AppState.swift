@@ -24,7 +24,14 @@ final class AppState {
     /// False until the Keychain was read, so nothing says there is no computer too soon.
     private(set) var begun = false
     private(set) var computer: Computer?
-    private(set) var reach: Reach
+    private(set) var reach: Reach {
+        didSet {
+            if reach != .connected { clearPrinters() }
+        }
+    }
+    private(set) var printers: [Printers.Printer] = []
+    private var printerRead: Task<Void, Never>?
+    private var printersChanged = false
     private(set) var library: Library?
     private(set) var lastConnected: Date?
     /// A link that opened the app while a computer is already connected.
@@ -136,6 +143,7 @@ final class AppState {
     func disappeared() {
         running?.cancel()
         running = nil
+        clearPrinters()
         let closing = connection
         connection = nil
         Task { [saved] in
@@ -173,6 +181,7 @@ final class AppState {
                     conversation?.lost()
                 case .changed(let working):
                     heard(working)
+                    refreshPrinters()
                     refresh()
                     readConversation()
                 case .chat(let now): heard(now)
@@ -277,6 +286,7 @@ final class AppState {
         reach = .connected
         heard(answer.working ?? [])
         ops = Set(answer.ops)
+        refreshPrinters()
         measures = Set(answer.how ?? [])
         alertable = ops.contains("alerts.set") && answer.alerts?.contains(Alerts.env) == true
         let next = answer.ops.contains("chat.send") ? answer.agent : nil
@@ -299,6 +309,31 @@ final class AppState {
         library = nil
         working = [:]
         await saved.forget()
+    }
+
+    private func clearPrinters() {
+        printerRead?.cancel()
+        printerRead = nil
+        printers = []
+    }
+
+    // Never cache readings offline. Coalesce changes during a slow request into one more read.
+    private func refreshPrinters() {
+        guard ops.contains("printers.list"), reach == .connected, let connection else {
+            clearPrinters()
+            return
+        }
+        printersChanged = true
+        guard printerRead == nil else { return }
+        printerRead = Task {
+            repeat {
+                printersChanged = false
+                let answer: Printers? = try? await connection.ask("printers.list")
+                guard !Task.isCancelled else { return }
+                printers = answer?.printers ?? []
+            } while printersChanged
+            printerRead = nil
+        }
     }
 
     /// Reads the library. One read at a time, and one more after it if something changed
@@ -535,10 +570,7 @@ final class AppState {
     private func history(of chat: String, after: Int, _ connection: Connection) async throws -> ChatHistory {
         let sent = outbox.messages.filter { $0.chat == chat && $0.state == .sent }.map(\.id)
         let history: ChatHistory = try await connection.ask("chat.history", HistoryArgs(chat: chat, after: after, sent: sent))
-        outbox.landed(Set(history.rows.map(\.id)))
-        // nurb was closed there, or somebody took it off the line. It waits for the person
-        // rather than going again by itself.
-        for id in history.lost ?? [] { outbox.mark(id, .held("Not sent. Your computer no longer has it.")) }
+        outbox.landed(Set(history.rows.map(\.id)), lost: history.lost ?? [])
         return history
     }
 

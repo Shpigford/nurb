@@ -174,7 +174,7 @@ export class Room extends DurableObject<Env> {
       for (const socket of this.ctx.getWebSockets("phone")) {
         if (!((socket.deserializeAttachment() as Phone).join in allowed)) end(socket, 4003, "removed");
       }
-      tell(host, { t: "phones", push: reaches(this.env) });
+      tell(host, { t: "phones", push: reaches(this.env), printAlerts: true });
     } else if (said.t === "drop" && typeof said.conn === "number") {
       for (const socket of this.ctx.getWebSockets(`conn:${said.conn}`)) end(socket, 4002, "dropped");
     } else if (said.t === "push" && typeof said.id === "number") {

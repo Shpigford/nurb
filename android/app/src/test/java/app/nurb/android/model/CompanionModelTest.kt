@@ -6,6 +6,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CompanionModelTest {
+    @Test fun printerNumbersOnlyDescribeAnActiveJob() {
+        val row = JSONObject("""{"id":"a","name":"Studio","status":{"state":"printing","percent":62,"minutes_left":40}}""")
+        assertEquals("Printing · 62% · 40 min left", Printer.read(row)?.words)
+        assertEquals(62, Printer.read(row)?.progress)
+        row.getJSONObject("status").put("state", "not_reachable")
+        assertEquals("Not reachable", Printer.read(row)?.words)
+        assertNull(Printer.read(row)?.progress)
+        assertNull(Printer.read(row.put("status", JSONObject.NULL)))
+    }
+
     private fun pending(state: String = "waiting") = PendingMessage("1".repeat(32), "2".repeat(32), "Make this hook wider", "claude", false, "3".repeat(32), state = state)
     @Test fun interruptedSendKeepsItsIdAcrossRestart() {
         val first = Outbox().apply { messages.add(pending()) }

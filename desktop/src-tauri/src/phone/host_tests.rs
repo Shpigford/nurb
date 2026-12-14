@@ -113,9 +113,6 @@ impl Desk for FakeDesk {
     fn default_agent(&self) -> String {
         "codex".into()
     }
-    fn watch(&self, _: mpsc::Sender<()>) -> Later<()> {
-        Box::pin(std::future::pending())
-    }
     fn show(&self, _: State) {}
     fn first_phone(&self) {
         *self.firsts.lock().unwrap() += 1;
@@ -1070,4 +1067,38 @@ fn sweeping_a_connection_survives_a_broken_stderr_pipe() {
         "child failed ({:?}): {stdout}",
         output.status
     );
+}
+
+#[tokio::test]
+async fn printers_only_expose_status_and_send_to_every_subscriber_without_chat() {
+    let mut computer = Computer::new();
+    let mut a = paired(&mut computer, 1);
+    let mut b = paired(&mut computer, 2);
+    let _off = paired(&mut computer, 3);
+    computer.desk.reads.lock().unwrap().insert("/api/printers".into(), json!({
+        "printers": [{"name":"bambu_a1"}],
+        "machines": [{"id":"one","name":"Desk","host":"private","status":{"state":"printing","percent":62,"minutes_left":40,"file_name":"private"}}]
+    }).to_string().into_bytes());
+    assert_eq!(a.get(&mut computer, "printers.list", json!({})).await["ok"], json!({
+        "printers": [{"id":"one","name":"Desk","status":{"state":"printing","percent":62,"minutes_left":40}}]
+    }));
+    for (phone, token) in [(&mut a, TOKEN.to_owned()), (&mut b, "bb".repeat(32))] {
+        assert_eq!(phone.get(&mut computer, "alerts.set", json!({"token":token,"env":"sandbox"})).await["ok"], json!({}));
+    }
+    computer.phones.print_ended(true);
+    assert!(computer.line.alerts(now()).is_empty());
+    computer.line.print_alerts = Some(false);
+    assert!(computer.line.alerts(now()).is_empty());
+    computer.line.print_alerts = Some(true);
+    for finished in [true, false] {
+        computer.phones.print_ended(finished);
+        let pushes = computer.line.alerts(now());
+        assert_eq!(pushes.len(), 2);
+        for push in pushes {
+            let Put::Push(body) = push else { panic!() };
+            let alert: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(alert["kind"], if finished { "print_finished" } else { "print_stopped" });
+            assert_eq!(alert["ref"].as_str().unwrap().len(), 32);
+        }
+    }
 }

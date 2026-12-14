@@ -4,7 +4,10 @@ import PanelStrip from "./PanelStrip"
 import { bedLine, type CustomPrinterInput, type SlicerChoice } from "./AddPrinterDialog"
 
 export interface EditablePrinter {
+  id?: string
   name: string
+  nozzle?: string
+  nozzles?: string[]
   label: string
   bed: number[]
   custom?: boolean
@@ -16,6 +19,7 @@ export interface EditablePrinter {
 
 export interface EditPrinterDialogProps {
   printer: EditablePrinter
+  sharedModel?: boolean
   slicers?: SlicerChoice[]
   busy?: boolean
   error?: string | null
@@ -31,6 +35,7 @@ const labelClass = "font-mono text-[10px] leading-3 tracking-[0.08em] text-muted
 // Edit a custom printer's full details, or customize a built-in printer's build volume and slicer.
 export default function EditPrinterDialog({
   printer,
+  sharedModel,
   slicers,
   busy,
   error,
@@ -38,13 +43,16 @@ export default function EditPrinterDialog({
   onReset,
   onClose,
 }: EditPrinterDialogProps) {
-  const [label, setLabel] = useState(printer.label)
+  const initialName = printer.id ? printer.name : printer.label
+  const [label, setLabel] = useState(initialName)
+  const [nozzle, setNozzle] = useState(printer.nozzle)
   const [bedX, setBedX] = useState(String(printer.bed[0] ?? 256))
   const [bedY, setBedY] = useState(String(printer.bed[1] ?? 256))
   const [bedZ, setBedZ] = useState(String(printer.bed[2] ?? 256))
   const [slicerProfile, setSlicerProfile] = useState(printer.slicer ?? "")
   const [slicerApp, setSlicerApp] = useState(printer.slicer_app ?? "")
   const [localError, setLocalError] = useState<string | null>(null)
+  const [submittedName, setSubmittedName] = useState(initialName)
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -66,15 +74,16 @@ export default function EditPrinterDialog({
       return
     }
     setLocalError(null)
+    setSubmittedName(label)
     onSave({
-      label: cleanLabel,
+      ...(printer.id ? { name: cleanLabel, nozzle } : { label: cleanLabel }),
       bed: [nums[0], nums[1], nums[2]],
       slicer: slicerProfile.trim(),
       slicer_app: slicerApp,
     })
   }
 
-  const shownError = localError || error
+  const shownError = localError || (submittedName === label ? error : null)
 
   return (
     <div
@@ -85,33 +94,48 @@ export default function EditPrinterDialog({
         className="panel flex max-h-full w-[480px] flex-col overflow-hidden"
         role="dialog"
         aria-modal="true"
-        aria-label={`Edit ${printer.label}`}
+        aria-label={`Edit ${initialName}`}
       >
         <PanelStrip
-          label={printer.custom ? "Edit custom printer" : "Customize printer"}
+          label="Edit printer"
           inset={16}
           trailing={<IconButton icon="xmark" label="Close" onClick={onClose} className="-mr-2" />}
         />
 
         <form
-          className="flex flex-col"
+          className="flex min-h-0 flex-col"
           onSubmit={(event) => {
             event.preventDefault()
             submit()
           }}
         >
-          <div className="flex flex-col gap-3.5 px-5 py-4">
-            <label className="flex flex-col gap-1">
-              <span className={labelClass}>Printer name</span>
-              <input
-                name="edit-printer-name"
-                className={fieldClass}
-                value={label}
-                onChange={(event) => setLabel(event.target.value)}
-                autoFocus
-              />
-            </label>
-
+          <div className="flex flex-col gap-3.5 overflow-y-auto px-5 py-4">
+            <div className="flex items-end gap-2.5">
+              <label className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className={labelClass}>Printer name</span>
+                <input
+                  name="edit-printer-name"
+                  className={fieldClass}
+                  value={label}
+                  maxLength={80}
+                  onChange={(event) => { setLabel(event.target.value); setLocalError(null) }}
+                  autoFocus
+                />
+              </label>
+              {printer.nozzles && (
+                <label className="flex w-28 flex-col gap-1">
+                  <span className={labelClass}>Nozzle</span>
+                  <select name="edit-nozzle" className={fieldClass} value={nozzle} onChange={(e) => setNozzle(e.target.value)}>
+                    {printer.nozzles.map((size) => <option key={size} value={size}>{size} mm</option>)}
+                  </select>
+                </label>
+              )}
+            </div>
+            {sharedModel && (
+              <p className="border-t border-line-soft pt-3 text-[12px] leading-4 text-muted">
+                Build volume and slicer settings apply to all your {printer.label} printers.
+              </p>
+            )}
             <div className="flex flex-col gap-1">
               <div className="flex items-center justify-between gap-2">
                 <span className={labelClass}>Build volume (mm)</span>
@@ -201,7 +225,7 @@ export default function EditPrinterDialog({
                 onClick={onReset}
                 className="chrome mono-label text-muted transition-colors hover:text-ink disabled:opacity-50"
               >
-                Reset to defaults
+                Reset model settings
               </button>
             ) : null}
             <div className="flex-1" />

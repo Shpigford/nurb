@@ -27,7 +27,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, db, edit, engine_run, fit_tests, labels, objects, plate, raster, spec as spec_module, variants, workshop
+from . import __version__, db, edit, engine_run, fit_tests, labels, machines, objects, plate, raster, spec as spec_module, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -672,34 +672,31 @@ def list_projects(conn, args, base_url):
         " (SELECT MAX(b.started_at) FROM build_runs b"
         "  JOIN part_revisions r ON r.id = b.revision_id"
         "  JOIN parts pa ON pa.id = r.part_id WHERE pa.project_id = p.id AND pa.archived = 0) AS last_built_at"
-        " FROM projects p ORDER BY p.created_at"
+        " FROM projects p WHERE p.id != ? ORDER BY p.created_at", (db.LIBRARY_CHAT,)
     ).fetchall()
     return _ok({"projects": [{**dict(row), "folder": bool(row["folder"])} for row in rows]})
 
 
-def _printer_profile(printer_toml):
-    if not printer_toml:
-        return None
-    try:
-        return tomllib.loads(printer_toml).get("profile")
-    except tomllib.TOMLDecodeError:
-        return None
+def read_printer_status(conn, args, base_url):
+    from . import printer_status
+
+    rows = machines.read()
+    connected = workshop.connections()
+    return _ok({"printers": [
+        {"id": key, "name": row["name"], "status": printer_status.current(key) if key in connected else None}
+        for key, row in rows.items()
+    ]})
 
 
-def printer_choices(printer_toml):
-    """The material, nozzle and own slicer presets a project's printer.toml names, which
-    outlive a change of machine: the spool and the nozzle are on the bench, not in the
-    profile."""
-    if not printer_toml:
-        return {}
+def list_printers(conn, args, base_url):
+    return _ok({"printers": machines.listed()})
+
+
+def printer_block(printer_toml):
     try:
-        block = tomllib.loads(printer_toml)
+        return machines.project_settings(printer_toml or "")
     except tomllib.TOMLDecodeError:
         return {}
-    said = {k: str(block[k]).lower() for k in ("material", "nozzle") if block.get(k)}
-    # Preset names are the person's own words in their slicer, so their case stays.
-    said.update({k: str(block[k]) for k in ("process", "filament") if block.get(k)})
-    return said
 
 
 def choose_printer(conn, project_id, changes):
@@ -714,43 +711,70 @@ def choose_printer(conn, project_id, changes):
     # Only what is being changed is checked: a nozzle an imported folder named that the
     # list does not offer stays, and the slicer says plainly what it lacks.
     changes = {
-        k: v if v is None or k == "profile" else str(v) if k in ("process", "filament") else str(v).lower()
+        k: v if v is None or k in ("profile", "machine_id") else str(v) if k in ("process", "filament") else str(v).lower()
         for k, v in changes.items()
     }
+    if "machine_id" in changes:
+        key = changes["machine_id"]
+        if "profile" in changes:
+            raise Refused("Choose a machine_id or a profile, not both.")
+        if key is None:
+            changes["profile"] = None
+        else:
+            row = machines.read().get(key) if isinstance(key, str) else None
+            if not row:
+                raise Refused("Unknown printer. Choose an id from list_printers.")
+            changes["profile"] = row["profile"]
+    elif "profile" in changes:
+        changes["machine_id"] = machines.find(machines.read(), changes["profile"])
     have = checks.profiles()
-    if changes.get("profile") is not None and changes["profile"] not in have:
+    if changes.get("profile") is not None and (not isinstance(changes["profile"], str) or changes["profile"] not in have):
         raise Refused(f"no printer profile called {changes['profile']!r}. Have: {', '.join(sorted(have))}")
     if changes.get("material") is not None and changes["material"] not in checks.SHRINK:
         raise Refused(f"no material called {changes['material']!r}. Have: {', '.join(sorted(checks.SHRINK))}")
     if changes.get("nozzle") is not None and changes["nozzle"] not in checks.NOZZLES:
         raise Refused(f"no {changes['nozzle']}mm nozzle. Have: {', '.join(checks.NOZZLES)}")
     project = db.get_project(conn, project_id)
-    chosen = {"profile": _printer_profile(project["printer_toml"])}
-    chosen.update(printer_choices(project["printer_toml"]))
     # A saved preset belongs to one machine and nozzle, and a filament preset to one
     # spool, so a change under it lets it go rather than slicing with the wrong one.
-    current = {"material": "pla", "nozzle": "0.4", **{k: v for k, v in chosen.items() if v is not None}}
-    for key, under in (("process", ("profile", "nozzle")), ("filament", ("profile", "nozzle", "material"))):
-        if key not in changes and any(k in changes and changes[k] != current.get(k) for k in under):
-            changes[key] = None
-    chosen.update({k: v or None for k, v in changes.items()})
-    printer_toml = _rewrite(project["printer_toml"], chosen)
+    current = _printer_summary(project["printer_toml"])
+    printer_toml = _rewrite(project["printer_toml"], {k: v or None for k, v in changes.items()})
+    updated = _printer_summary(printer_toml)
+    changed = any(current.get(k) != updated.get(k) for k in ("profile", "machine_id", "nozzle"))
+    reset = {}
+    if changed and "process" not in changes:
+        reset["process"] = None
+    if (changed or current["material"] != updated["material"]) and "filament" not in changes:
+        reset["filament"] = None
+    if reset:
+        printer_toml = _rewrite(printer_toml, reset)
     db.set_printer(conn, project_id, printer_toml)
-    # min_wall follows the nozzle, so findings judged against the old one clear by building again.
-    if "nozzle" in changes and printer_toml != project["printer_toml"]:
-        engine_run.want_rebuild([row["id"] for row in db.parts_of(conn, project_id) if row["kind"] == "part" and not row["archived"]], project_id)
+    if machines.check_dimensions(current, have) != machines.check_dimensions(updated, have):
+        rebuild_print_checks(conn, project_id)
     return printer_toml
+
+
+def rebuild_print_checks(conn, project_id):
+    parts = db.parts_of(conn, project_id)
+    engine_run.want_rebuild([p["id"] for p in parts if p["kind"] == "part" and not p["archived"]], project_id)
 
 
 def _rewrite(printer_toml, chosen):
     """printer.toml with the chosen keys replaced and every other line kept as written,
     so an imported folder's bed or check overrides outlive a pick in the app. The
     chosen keys go first, where TOML reads them as top-level whatever tables follow."""
-    head = "".join(f"{k} = {json.dumps(v, ensure_ascii=False)}\n" for k, v in chosen.items() if v is not None)
+    head = ""
+    for key, value in chosen.items():
+        if value is None or key == "machine_id":
+            continue
+        line = f"{key} = {json.dumps(value, ensure_ascii=False)}"
+        if key == "profile" and chosen.get("machine_id"):
+            line += f" # nurb-machine: {chosen['machine_id']}"
+        head += line + "\n"
     kept, top = [], True
     for line in (printer_toml or "").splitlines(keepends=True):
         top = top and not re.match(r"\s*\[\[?[^\[\]]*\]\]?\s*(#.*)?$", line)
-        key = line.split("=", 1)[0].strip()
+        key = line.split("=", 1)[0].strip().strip("\'\"")
         if top and "=" in line and key in chosen:
             continue
         kept.append(line)
@@ -797,11 +821,16 @@ def set_printer(conn, args, base_url):
     project = _project(conn, args["project_id"])
     if "part_name" in args:
         return _set_part_material(conn, project, args)
-    changes = {k: args[k] for k in ("profile", "material", "nozzle", "process", "filament") if k in args}
+    changes = {k: args[k] for k in ("profile", "machine_id", "material", "nozzle", "process", "filament") if k in args}
     printer_toml = choose_printer(conn, project["id"], changes)
-    said = ", ".join(f"{k} {v}" for k, v in changes.items() if v is not None) or "back to the default printer"
+    summary = _printer_summary(printer_toml)
+    if "machine_id" in changes:
+        changes["printer"] = summary.get("name") if changes.pop("machine_id") else None
+    said = ", ".join(f"{k} {v}" for k, v in changes.items() if v is not None)
+    if not said:
+        said = "use the printer nozzle" if "nozzle" in changes else "back to the default printer"
     _record(conn, project["id"], "set_printer", args.get("note"), f"set the printer: {said}", {})
-    return _ok({"printer": _printer_summary(printer_toml)})
+    return _ok({"printer": summary})
 
 
 def save_hardware(conn, args, base_url):
@@ -827,7 +856,7 @@ def _saved(item):
 
 def _set_part_material(conn, project, args):
     name = args["part_name"]
-    if {"profile", "nozzle", "process", "filament"} & set(args):
+    if {"profile", "machine_id", "nozzle", "process", "filament"} & set(args):
         raise Refused(
             "a part can have its own material only: one machine prints the whole project, "
             "through one nozzle, with one set of presets. Leave out part_name to change the project's."
@@ -855,17 +884,18 @@ def _printer_summary(printer_toml):
     the slicer read it, so what is shown is what is used."""
     from . import checks
 
-    chosen = printer_choices(printer_toml)
+    block = printer_block(printer_toml)
     try:
         home = checks._read_toml(checks.global_file(), "config.toml")
+        choice = machines.resolve(block)
     except ValueError:
-        home = {}
+        home, choice = {}, machines.resolve(block, {})
     return {
-        "profile": _printer_profile(printer_toml),
-        "material": chosen.get("material") or str(home.get("material") or "pla").lower(),
-        "nozzle": chosen.get("nozzle", "0.4"),
-        "process": chosen.get("process"),
-        "filament": chosen.get("filament"),
+        **choice,
+        "profile": choice["profile"] or home.get("profile"),
+        "material": str(block.get("material") or home.get("material") or "pla").lower(),
+        "process": block.get("process") or None,
+        "filament": block.get("filament") or None,
     }
 
 
@@ -996,21 +1026,26 @@ def propose_export(conn, args, base_url):
 def export_plate(conn, args, base_url, lent):
     project = _project(conn, args["project_id"])
     folder = _export_folder(args.get("folder"))
-    read = plate.inputs(conn, project["id"])
+    plan = plate.inputs(conn, project["id"], args.get("machine_id"))
     exporter = _lent_action(lent, "export_plate")
 
     def work():
-        count = max(len(plate.lay_out(project["id"], read)["plates"]), 1) if read[0]["split"] else 1
+        layouts = plate.lay_out(project["id"], plan)
+        indexes = [(mid, i) for mid, laid in layouts.items() for i, p in enumerate(laid["plates"]) if p["pieces"]]
+        count = len(indexes)
+        if not count:
+            raise Refused(engine_run.NOTHING_ON_PLATE)
         if "plate" in args:
             if args["plate"] > count:
                 raise Refused(f"there {'is 1 plate' if count == 1 else f'are {count} plates'}; read_plate numbers them from 1")
-            indexes = [args["plate"] - 1]
-        else:
-            # Every plate, one file each, as the app's Export button does.
-            indexes = range(count)
+            indexes = [indexes[args["plate"] - 1]]
+        # Refuse a known overflow before writing the first of several files.
+        for mid, index in indexes:
+            if any(not piece["on"] for piece in layouts[mid]["plates"][index]["pieces"]):
+                raise Refused(engine_run.PLATE_TOO_FULL)
         saved = []
-        for index in indexes:
-            data, filename, note = exporter(project["id"], index)
+        for mid, index in indexes:
+            data, filename, note = exporter(project["id"], index, mid)
             saved.append((_save_export(folder, filename, data), note))
         return _ok(_export_answer(saved))
 
@@ -1929,30 +1964,34 @@ def run_build(conn, args, base_url, deadline=None):
 PLATE_MARGIN_SECONDS = 5
 
 
-def _plate_answer(conn, project_id, deadline):
-    """The plate as the agent reads it: each part's choice, then each plate's contents.
-    A first layout that outlasts the call keeps going, and the answer says to read again."""
-    read = plate.inputs(conn, project_id)
+def _plate_answer(conn, project_id, deadline, machine_id=None):
+    plan = plate.inputs(conn, project_id, machine_id)
     wait = None if deadline is None else max(deadline - time.monotonic() - PLATE_MARGIN_SECONDS, 1.0)
-    laid = plate.lay_out(project_id, read, wait=wait)
-    settings, rows, _, _, _ = read
-    parts = [
-        {"part_name": r["name"], **({"variant": variant} if variant else {}), "count": count, "on": on}
-        for r in rows
-        for variant, count, on in plate.choices(settings, r)
-    ]
-    if laid is None:
-        return {"parts": parts, "laying_out": "Some parts are building for the first time. Call read_plate again shortly for the layout."}
-    drawn = plate.summary(read, laid)
-    for entry, item in zip(parts, drawn["items"]):
+    layouts = plate.lay_out(project_id, plan, wait=wait)
+    drawn = plate.summary(plan, layouts or {})
+    parts = []
+    for item in drawn["items"]:
+        mid = item["machine_id"]
+        entry = {"part_name": item["name"], "count": item["count"], "on": item["on"]}
+        if item["variant"]:
+            entry["variant"] = item["variant"]
+        if mid:
+            entry["machine_id"] = mid
         if item["too_big"]:
-            entry["left_off"] = "bigger than the bed"
+            entry.update(left_off="bigger than the bed", fits=item["fits"])
         elif item["error"]:
             entry["left_off"] = f"did not build: {item['error']}"
+        parts.append(entry)
+    if layouts is None:
+        return {"parts": parts, "laying_out": "Some parts are building for the first time. Call read_plate again shortly for the layout."}
     plates = []
-    for i, laid_plate in enumerate(drawn["plates"], 1):
-        pieces = laid_plate["pieces"]
-        entry = {"plate": i, "pieces": dict(collections.Counter(piece["name"] for piece in pieces))}
+    for laid in drawn["plates"]:
+        pieces = laid["pieces"]
+        if not pieces:
+            continue
+        entry = {"plate": len(plates) + 1, "pieces": dict(collections.Counter(piece["name"] for piece in pieces))}
+        if mid := laid["machine_id"]:
+            entry.update(machine_id=mid, printer=plan.printers[mid]["name"], bed_mm=laid["bed"])
         if hanging := sum(not piece["on"] for piece in pieces):
             entry["past_edge"] = hanging
         plates.append(entry)
@@ -1964,7 +2003,7 @@ def _plate_answer(conn, project_id, deadline):
 
 def read_plate(conn, args, base_url, deadline=None):
     project = _project(conn, args["project_id"])
-    return _ok(_plate_answer(conn, project["id"], deadline))
+    return _ok(_plate_answer(conn, project["id"], deadline, args.get("machine_id")))
 
 
 def set_plate(conn, args, base_url, deadline=None):
@@ -1972,6 +2011,8 @@ def set_plate(conn, args, base_url, deadline=None):
     _, rows, _ = plate.items(conn, project["id"])
     by_name = {r["name"]: r["id"] for r in rows}
     changes = {}
+    if "machine_id" in args and not args.get("parts"):
+        raise Refused("Name the parts to assign to this printer.")
     for wanted in args.get("parts") or []:
         name = wanted["part_name"]
         if name not in by_name:
@@ -1980,7 +2021,10 @@ def set_plate(conn, args, base_url, deadline=None):
             raise Refused(f"{name} cannot go on the plate by itself: it has nothing written yet, or it sits inside an assembly, which goes on by its own name")
         # No variant, or an empty name, is the part at its own defaults.
         row = plate.key(by_name[name], wanted.get("variant") or None)
-        changes[row] = None if wanted.get("remove") else {k: wanted[k] for k in ("count", "on") if k in wanted}
+        change = {k: wanted[k] for k in ("count", "on", "machine_id") if k in wanted}
+        if "machine_id" in args:
+            change.setdefault("machine_id", args["machine_id"])
+        changes[row] = None if wanted.get("remove") else change
     plate.change(conn, project["id"], changes, args.get("split"))
     _record(conn, project["id"], "set_plate", args.get("note"), "set up the print plate")
     return _ok(_plate_answer(conn, project["id"], deadline))
@@ -2054,7 +2098,7 @@ def look(conn, args, base_url):
 def list_render_resources(conn):
     """Every view of every part that has something to show."""
     resources = []
-    for project in conn.execute("SELECT id FROM projects ORDER BY created_at").fetchall():
+    for project in conn.execute("SELECT id FROM projects WHERE id != ? ORDER BY created_at", (db.LIBRARY_CHAT,)).fetchall():
         for row in db.parts_of(conn, project["id"]):
             if row["kind"] != "part" or row["archived"] or db.latest_ok_run(conn, row["id"]) is None:
                 continue
@@ -2412,6 +2456,8 @@ HANDLERS = {
     "list_variants": list_variants,
     "save_variant": save_variant,
     "delete_variant": delete_variant,
+    "list_printers": list_printers,
+    "read_printer_status": read_printer_status,
     "set_printer": set_printer,
     "save_hardware": save_hardware,
 }
@@ -2530,7 +2576,7 @@ def make_server(conn, base_url, lock=None, lent=None):
                 )
             try:
                 with engine_run.holding(guard):
-                    return dispatch(
+                    result = dispatch(
                         conn,
                         params.name,
                         params.arguments or {},
@@ -2539,6 +2585,13 @@ def make_server(conn, base_url, lock=None, lent=None):
                         lent=lent,
                         unlocked=unlocked,
                     )
+                    # Some agents report only that a tool finished. Tell the originating
+                    # desktop which project is its own, even with other clients creating.
+                    if params.name == "create_project" and not result.is_error and ctx.request is not None:
+                        origin = ctx.request.query_params.get("library")
+                        if origin and re.fullmatch("[a-f0-9]{32}", origin):
+                            db.changed("library_project", origin, json.loads(_text_of(result))["id"])
+                    return result
             finally:
                 guard.release()
 

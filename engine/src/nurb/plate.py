@@ -7,8 +7,9 @@ agent always mean the same plate. The layout itself runs in the build worker
 
 import concurrent.futures
 import re
+from dataclasses import dataclass
 
-from . import db, engine_run, shared, variants
+from . import checks, db, engine_run, machines, shared, variants
 
 
 class PlateError(Exception):
@@ -74,28 +75,81 @@ def _values(conn, row, variant):
     return found["values"] if found else None
 
 
-def inputs(conn, project_id):
-    """(settings, rows, chosen, names, database path): what the worker needs to lay
-    the plate out, `chosen` being (part name, how many, overrides, label) for each row
-    on it."""
+@dataclass
+class Plan:
+    settings: dict
+    rows: list
+    names: list
+    database: str
+    printers: dict
+    default: str
+    groups: dict
+    selection: str | None
+
+    def assigned(self, row_key):
+        saved = self.settings["parts"].get(row_key, {}).get("machine_id")
+        return saved if saved in self.printers else self.default
+
+    def target(self, machine_id):
+        # Only the project printer inherits its nozzle override and saved presets.
+        return self.printers[machine_id] if machine_id != self.default else None
+
+    def filename(self, project_name, machine_id, index):
+        stem = db.part_name_from(project_name) or "plate"
+        if len(self.printers) > 1 or (machine_id and machine_id != self.default):
+            # Distinct display names can collapse to the same portable filename.
+            taken = set() if self.default else {"project"}
+            slug = "project"
+            for mid, printer in self.printers.items():
+                base = db.part_name_from(printer["name"]) or "printer"
+                candidate, n = base, 1
+                while candidate in taken:
+                    n += 1
+                    candidate = f"{base}_{n}"
+                if mid == machine_id:
+                    slug = candidate
+                    break
+                taken.add(candidate)
+            stem += "_" + slug
+        return f"{stem}_plate_{index + 1}" if self.settings["split"] and index != "all" else stem
+
+
+def inputs(conn, project_id, machine_id=None):
+    """Group active rows by physical printer. An unowned project profile has no id."""
     settings, rows, names = items(conn, project_id)
-    chosen = [
-        (r["name"], count, _values(conn, r, variant), label(r["name"], variant))
-        for r in rows
-        for variant, count, on in choices(settings, r)
-        if on and count > 0
-    ]
-    database_path = str(conn.execute("PRAGMA database_list").fetchone()["file"])
-    return settings, rows, chosen, names, database_path
+    try:
+        printers = {m["id"]: m for m in machines.listed()}
+        if machine_id is not None and machine_id not in printers:
+            raise PlateError(400, "Unknown printer. Choose an id from list_printers.")
+        block = machines.project_settings(db.get_project(conn, project_id)["printer_toml"] or "")
+        default = machines.resolve(block).get("machine_id", "")
+        if default in printers:
+            # Fit suggestions must reflect the same project overrides the worker applies.
+            printers[default]["bed"] = checks.printer(None, block=block).bed
+    except ValueError as exc:
+        raise PlateError(409, str(exc)) from None
+    database = str(conn.execute("PRAGMA database_list").fetchone()["file"])
+    plan = Plan(settings, rows, names, database, printers, default, {}, machine_id)
+    for row in rows:
+        for variant, count, on in choices(settings, row):
+            assigned = plan.assigned(key(row["id"], variant))
+            if on and count and machine_id in (None, assigned):
+                plan.groups.setdefault(assigned, []).append(
+                    (row["name"], count, _values(conn, row, variant), label(row["name"], variant))
+                )
+    # Moving the first row must not swap the beds under the pointer.
+    plan.groups = {mid: plan.groups[mid] for mid in ("", *printers) if mid in plan.groups}
+    return plan
 
 
 def change(conn, project_id, parts=None, split=None):
     """Save how many of each row go on the plate, which are left off, and whether a set
-    too big for one plate is split. `parts` maps a row's `key` to {"count", "on"},
-    either or both, which adds a variant's row when it has none; None takes a variant's
+    too big for one plate is split. `parts` maps a row's `key` to {"count", "on", "machine_id"},
+    in any combination, which adds a variant's row when it has none; None takes a variant's
     row off. Refuses with a sentence before saving anything."""
     settings, rows, _ = items(conn, project_id)
     by_id = {r["id"]: r for r in rows}
+    printers = machines.read()
     for row_key, wanted in (parts or {}).items():
         part_id, _, variant = row_key.partition("/")
         if part_id not in by_id:
@@ -117,7 +171,14 @@ def change(conn, project_id, parts=None, split=None):
             raise PlateError(400, "count must be a whole number from 0 to 999")
         if not isinstance(on, bool):
             raise PlateError(400, "on must be true or false")
+        machine_id = wanted.get("machine_id", saved.get("machine_id"))
+        if "machine_id" not in wanted and machine_id not in printers:
+            machine_id = None
+        if machine_id is not None and (not isinstance(machine_id, str) or machine_id not in printers):
+            raise PlateError(400, "Unknown printer. Choose an id from list_printers.")
         settings["parts"][row_key] = {"count": count, "on": on}
+        if machine_id:
+            settings["parts"][row_key]["machine_id"] = machine_id
     if split is not None:
         if not isinstance(split, bool):
             raise PlateError(400, "split must be true or false")
@@ -134,22 +195,23 @@ def forget(conn, part, variant):
         db.set_plate(conn, part["project_id"], settings)
 
 
-EMPTY = {"bed": None, "arranger": None, "needed": 0, "too_big": [], "broken": [], "pieces": {}, "plates": []}
-
 # One layout at a time runs off the caller's thread, so a caller with a deadline (an
 # agent's tool call) can stop waiting without stopping the layout. The worker keeps
 # building, and its cache has the parts when the next read comes.
 _laying = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="plate")
 
 
-def lay_out(project_id, read, wait=None):
-    """The plate laid out from `read` (what `inputs` returned), or None when it took
-    longer than `wait` seconds and is still being worked out. An empty plate lays out
-    as nothing, without a trip to the worker."""
-    settings, _, chosen, names, database_path = read
-    if not chosen:
-        return EMPTY
-    job = _laying.submit(engine_run.plate_geometry, database_path, project_id, chosen, names, split=settings["split"])
+def lay_out(project_id, plan, wait=None):
+    """Share one deadline across all beds. A timed-out job still warms the shape cache."""
+    def build():
+        return {
+            mid: engine_run.plate_geometry(
+                plan.database, project_id, chosen, plan.names, split=plan.settings["split"], target=plan.target(mid)
+            )
+            for mid, chosen in plan.groups.items()
+        }
+
+    job = _laying.submit(build)
     try:
         with engine_run.store_released():
             return job.result(timeout=wait)
@@ -159,33 +221,40 @@ def lay_out(project_id, read, wait=None):
         raise PlateError(409, str(exc)) from None
 
 
-def summary(read, laid):
-    """The plate as words and numbers: each part's choice and how it fared, and what is
-    on each plate. What the page draws it from and what the agent reads."""
-    settings, rows, _, _, _ = read
-    broken = {b["name"]: b["error"] for b in laid["broken"]}
+def summary(plan, layouts):
+    """Present one row list and machine-local plate numbers to both clients."""
+    only = next(iter(layouts.values())) if len(layouts) == 1 else {}
+    items = []
+    for row in plan.rows:
+        variants_here = [v["name"] for v in variants.of(row["card_md"])]
+        for variant, count, on in choices(plan.settings, row):
+            row_key = key(row["id"], variant)
+            mid = plan.assigned(row_key)
+            if plan.selection is not None and mid != plan.selection:
+                continue
+            laid = layouts.get(mid, {})
+            name = label(row["name"], variant)
+            size = laid.get("oversize", {}).get(name)
+            items.append({
+                "key": row_key, "part_id": row["id"], "name": row["name"],
+                "variant": variant, "variants": variants_here, "count": count, "on": on,
+                "machine_id": mid,
+                "pieces": laid.get("pieces", {}).get(name),
+                "too_big": bool(size),
+                "fits": [
+                    m["name"] for other, m in plan.printers.items()
+                    if other != mid and all(a <= b + 1e-6 for a, b in zip(size, m["bed"]))
+                ] if size else [],
+                "error": next((b["error"] for b in laid.get("broken", []) if b["name"] == name), None),
+            })
     return {
-        "bed": laid["bed"],
-        "arranger": laid["arranger"],
-        "split": settings["split"],
-        # As saved, so a page can tell a layout of these settings from a change since.
-        "settings": settings,
-        "needed": laid["needed"],
-        "items": [
-            {
-                "key": key(r["id"], variant),
-                "part_id": r["id"],
-                "name": r["name"],
-                "variant": variant,
-                "variants": [v["name"] for v in variants.of(r["card_md"])],
-                "count": count,
-                "on": on,
-                "pieces": laid["pieces"].get(label(r["name"], variant)),
-                "too_big": label(r["name"], variant) in laid["too_big"],
-                "error": broken.get(label(r["name"], variant)),
-            }
-            for r in rows
-            for variant, count, on in choices(settings, r)
+        "bed": only.get("bed"), "arranger": only.get("arranger"),
+        "split": plan.settings["split"], "settings": plan.settings,
+        "printers": list(plan.printers.values()), "project_machine_id": plan.default,
+        "needed": sum(layout["needed"] for layout in layouts.values() if any(p["pieces"] for p in layout["plates"])),
+        "items": items,
+        "plates": [
+            {"machine_id": mid, "index": i, "bed": laid["bed"], "arranger": laid["arranger"], "pieces": p["pieces"]}
+            for mid, laid in layouts.items() for i, p in enumerate(laid["plates"])
         ],
-        "plates": [{"pieces": p["pieces"]} for p in laid["plates"]],
     }

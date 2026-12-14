@@ -148,7 +148,7 @@ echo "NURB_RELAY_URL = ws:/\$()/127.0.0.1:$tap_port" >"$root/ios/Configs/Relay.l
 xcodebuild build -quiet -project "$root/ios/nurb.xcodeproj" -scheme nurb -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$root/ios/build" >"$out/xcodebuild.log" 2>&1 || fail "the app did not build; see $out/xcodebuild.log"
 xcrun simctl uninstall "$sim" "$bundle" 2>/dev/null || true
 xcrun simctl install "$sim" "$root/ios/build/Build/Products/Debug-iphonesimulator/nurb.app"
-launch() { xcrun simctl terminate "$sim" "$bundle" 2>/dev/null || true; SIMCTL_CHILD_NURB_PAIR="${1:-}" xcrun simctl launch "$sim" "$bundle" >/dev/null; }
+launch() { xcrun simctl terminate "$sim" "$bundle" 2>/dev/null || true; SIMCTL_CHILD_NURB_TEST_PUSH=1 SIMCTL_CHILD_NURB_PAIR="${1:-}" xcrun simctl launch "$sim" "$bundle" >/dev/null; }
 
 launch
 until_ok 20 sees "Connect my computer" || fail "no welcome screen"
@@ -232,7 +232,11 @@ typed=$(tauri phones_state | field "d['code']['code']")
 # Lower case and a space, the way a person might type it.
 typed=$(printf '%s %s' "${typed:0:3}" "${typed:3}" | tr 'A-Z' 'a-z')
 axe tap --id pairing-code --udid "$sim" >/dev/null; sleep 0.5
-axe type "$typed" --udid "$sim" >/dev/null; sleep 0.5
+# Give the field time to uppercase each keystroke before sending the next one.
+for ((i=0; i<${#typed}; i++)); do
+  axe type "${typed:i:1}" --udid "$sim" >/dev/null
+  sleep 0.2
+done
 shot code-typed
 axe tap --id pairing-connect --udid "$sim" >/dev/null
 # The library is there behind the scanner all along, so the scanner going is the sign.
@@ -348,7 +352,7 @@ tap not-now; sleep 2
 [ "$(engine GET /api/parts | field "len(d['parts'])")" = "$before" ] || fail "a part was started before anyone agreed"
 tap send; until_ok 10 sees "Send this to Claude?"; sleep 1; tap agree
 until_ok 20 sees "Claude is designing this" || fail "the phone does not say it is being designed"
-until_ok 10 sees "tell-me" || fail "the wait does not offer an alert"
+until_ok 10 sees "Enable part and print alerts" || fail "the permission button does not name both kinds of alerts"
 until_ok 10 awake || fail "nothing keeps the computer awake during a turn"
 sleep 1; shot designing
 tap tell-me

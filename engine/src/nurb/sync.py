@@ -308,7 +308,13 @@ def push(conn, lock=None):
                 out.execute("BEGIN")
                 writes = out.execute("SELECT n FROM live.changes").fetchone()[0]
                 for table in [*db.SYNCED, "deleted"]:
-                    out.execute(f"CREATE TABLE main.{table} AS SELECT * FROM live.{table}")
+                    select = f"CREATE TABLE main.{table} AS SELECT * FROM live.{table}"
+                    if table == "projects":
+                        out.execute(select + " WHERE id != ?", (db.LIBRARY_CHAT,))
+                    elif table in db.SYNCED and db.SYNCED[table][1] == ("projects", "project_id"):
+                        out.execute(select + " WHERE project_id != ?", (db.LIBRARY_CHAT,))
+                    else:
+                        out.execute(select)
                 out.execute("CREATE TABLE main.snapshot (device TEXT, name TEXT, written_at TEXT)")
                 out.execute("INSERT INTO main.snapshot VALUES (?, ?, ?)", (device, computer_name(), db.now()))
                 out.execute("COMMIT")

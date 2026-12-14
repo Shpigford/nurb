@@ -1272,7 +1272,7 @@ export default function PartView({
             folder={project.name}
             // An assembly goes on the plate as its parts, so the plate takes the top level.
             parts={activeParts.filter((p) => !p.assembly)}
-            buildKey={buildKey}
+            buildKey={JSON.stringify([buildKey, project.printer])}
             settingsKey={JSON.stringify(project.plate ?? null)}
             save={save}
             slicer={slicer}

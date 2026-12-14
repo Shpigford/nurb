@@ -316,3 +316,156 @@ def test_a_card_material_the_checks_do_not_know_falls_to_the_project_s(tmp_path)
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts" / "knob.md").write_text('```toml\n[printer]\nmaterial = "tpu"\n```\n')
     assert engine_run._part_material(tmp_path, "knob", checks.Context(material="petg")) == "petg"
+
+
+def workshop_plate(conn):
+    from nurb import machines, workshop
+
+    workshop.add_workshop_printer("bambu_x1c")
+    workshop.add_workshop_printer("bambu_a1_mini")
+    big, small = [m["id"] for m in machines.listed()]
+    workshop.edit_machine(small, {"nozzle": "0.6"})
+    pid = db.create_project(conn, "Tiles", 'profile = "bambu_x1c"\n', folder=True)
+    write(conn, pid, "tile", TILE)
+    write(conn, pid, "lid", TILE.replace("def tile", "def lid"))
+    return pid, big, small
+
+
+def test_assignments_survive_count_changes_and_can_follow_the_project_again(conn, client):
+    pid, big, small = workshop_plate(conn)
+    args = {"project_id": pid}
+    failed, result = call(conn, "set_plate", {**args, "parts": [
+        {"part_name": "tile", "machine_id": small}, {"part_name": "lid", "machine_id": big},
+    ]})
+    assert not failed, result
+    assert [(p["machine_id"], p["bed_mm"], p["pieces"]) for p in result["plates"]] == [
+        (big, [256, 256], {"lid": 1}), (small, [180, 180], {"tile": 1}),
+    ]
+    _, changed = call(conn, "set_plate", {**args, "parts": [{"part_name": "tile", "count": 2}]})
+    assert changed["plates"][1]["pieces"] == {"tile": 2}
+    _, filtered = call(conn, "read_plate", {**args, "machine_id": small})
+    assert [p["part_name"] for p in filtered["parts"]] == ["tile"]
+    assert filtered["plates"] == [{**changed["plates"][1], "plate": 1}]
+    path = f"/api/projects/{pid}/plate"
+    scoped = client.get(path, params={"machine_id": small}).json()
+    assert [row["name"] for row in scoped["items"]] == ["tile"]
+    first, second = client.get(path).json()["plates"]
+    assert first["glb_url"] != second["glb_url"]
+    assert all(client.get(p["glb_url"]).status_code == 200 for p in (first, second))
+    legacy = client.post(path + "/export", json={"plate": 0})
+    assert legacy.status_code == 409 and "Update nurb" in legacy.json()["error"]
+    before = db.plate_of(conn, pid)
+    failed, _ = call(conn, "set_plate", {**args, "machine_id": "gone", "parts": [{"part_name": "tile"}]})
+    assert failed and db.plate_of(conn, pid) == before
+    _, reset = call(conn, "set_plate", {**args, "machine_id": None, "parts": [{"part_name": "tile"}]})
+    assert reset["plates"][0]["pieces"] == {"lid": 1, "tile": 2}
+
+
+@pytest.mark.parametrize("dimensions", ["220, 10, 3", "10, 10, 220"])
+def test_oversize_names_only_printers_with_room(conn, dimensions):
+    pid, big, small = workshop_plate(conn)
+    write(conn, pid, "slab", SLAB.replace("300, 20, 3", dimensions))
+    args = {"project_id": pid, "parts": [{"part_name": "slab"}]}
+    _, result = call(conn, "set_plate", {**args, "machine_id": small})
+    slab = next(p for p in result["parts"] if p["part_name"] == "slab")
+    assert slab["left_off"] == "bigger than the bed" and slab["fits"] == ["X1C"]
+    _, moved = call(conn, "set_plate", {**args, "machine_id": big})
+    assert moved["plates"][0]["pieces"]["slab"] == 1
+
+
+@pytest.mark.skipif(not __import__("nurb.slicing", fromlist=["app"]).app(printer="Bambu Lab A1 mini"), reason="needs Bambu Studio or OrcaSlicer")
+def test_each_export_carries_its_printer_and_nozzle(conn, client):
+    pid, big, small = workshop_plate(conn)
+    path = f"/api/projects/{pid}/plate"
+    tile = next(r["id"] for r in db.parts_of(conn, pid) if r["name"] == "tile")
+    client.post(path, json={"parts": {tile: {"machine_id": small}}})
+    for mid, name, model, nozzle in [
+        (big, "tiles_x1c", "Bambu Lab X1 Carbon", "0.4"),
+        (small, "tiles_a1_mini", "Bambu Lab A1 mini", "0.6"),
+    ]:
+        sent = client.post(path + "/export", json={"plate": 0, "machine_id": mid})
+        assert sent.status_code == 200, sent.text
+        assert f'"{name}.3mf"' in sent.headers["content-disposition"]
+        with zipfile.ZipFile(io.BytesIO(sent.content)) as bundle:
+            settings = json.loads(bundle.read("Metadata/project_settings.config"))
+        assert settings["printer_model"] == model
+        assert settings["nozzle_diameter"] == [nozzle]
+
+
+def test_fit_suggestions_use_the_project_bed_override(conn):
+    pid, _, small = workshop_plate(conn)
+    db.set_printer(conn, pid, 'profile = "bambu_x1c"\nbed = [150,150,150]\n')
+    write(conn, pid, "slab", SLAB.replace("300, 20, 3", "220, 10, 3"))
+    _, result = call(conn, "set_plate", {"project_id": pid, "machine_id": small, "parts": [{"part_name": "slab"}]})
+    assert next(p for p in result["parts"] if p["part_name"] == "slab")["fits"] == []
+
+
+def test_similar_legacy_names_get_distinct_filenames(conn):
+    from nurb import checks, plate, workshop
+
+    checks.global_file().parent.mkdir(parents=True, exist_ok=True)
+    checks.global_file().write_text('printers = ["bambu_x1c", "bambu_a1_mini"]\n')
+    workshop.edit_machine("bambu_x1c", {"name": "Desk Mini"})
+    workshop.edit_machine("bambu_a1_mini", {"name": "Desk-Mini"})
+    plan = plate.inputs(conn, db.create_project(conn, "Tiles", folder=True))
+    assert [plan.filename("Tiles", mid, 0) for mid in plan.printers] == ["tiles_desk_mini", "tiles_desk_mini_2"]
+
+
+def test_export_checks_all_selected_beds_before_writing(conn, tmp_path):
+    pid, big, small = workshop_plate(conn)
+    _, result = call(conn, "set_plate", {
+        "project_id": pid, "parts": [{"part_name": "tile", "machine_id": small, "count": 20}],
+    })
+    assert result["plates"][1]["past_edge"] == 4
+    folder = tmp_path / "out"
+    folder.mkdir()
+    args = {"project_id": pid, "folder": str(folder)}
+    lent = {"export_plate": lambda pid, index, mid: (b"plate", f"{mid}.3mf", None)}
+    rejected = mcp_server.dispatch(conn, "export_plate", args, BASE, lent=lent)
+    assert rejected.is_error and "Split them" in rejected.content[0].text
+    assert not list(folder.iterdir())
+    accepted = mcp_server.dispatch(conn, "export_plate", {**args, "machine_id": big}, BASE, lent=lent)
+    assert not accepted.is_error and (folder / f"{big}.3mf").read_bytes() == b"plate"
+
+
+def test_a_variant_can_print_on_a_different_machine_from_its_defaults(conn):
+    pid, big, small = workshop_plate(conn)
+    args = {"project_id": pid, "part_name": "tile"}
+    failed, _ = call(conn, "save_variant", {**args, "name": "Narrow", "values": {"size": 30}})
+    assert not failed
+    _, laid = call(conn, "set_plate", {
+        "project_id": pid, "machine_id": small,
+        "parts": [{"part_name": "tile", "variant": "Narrow", "count": 2}],
+    })
+    assert [(p["machine_id"], p["pieces"]) for p in laid["plates"]] == [
+        (big, {"lid": 1, "tile": 1}), (small, {"tile (Narrow)": 2}),
+    ]
+
+
+def test_grille_uses_assigned_nozzle_and_rebuilds_after_machine_edit(tmp_path, monkeypatch):
+    from nurb import engine_run, machines, threemf, workshop
+
+    root = tmp_path / "project"
+    (root / "parts").mkdir(parents=True)
+    (root / "parts/vent.py").write_text(
+        "from nurb import *\n@part\ndef vent(): return Box(40, 30, 2) - grille(40, 30, 4, cell=5)\n"
+    )
+    monkeypatch.setattr(engine_run, "_plate_shapes", {})
+    workshop.add_workshop_printer("bambu_a1")
+    workshop.add_workshop_printer("bambu_a1")
+    first, second = machines.listed()
+    workshop.edit_machine(second["id"], {"nozzle": "0.8"})
+
+    def volume(target=None):
+        result = engine_run._plate_in_process(root, [("vent", 1)], fmt="3mf", plate=0, target=target)
+        path = tmp_path / "vent.3mf"
+        path.write_bytes(result["bytes"])
+        return threemf.items(path)[0][1].volume
+
+    assigned = volume(machines.listed()[1])
+    original = volume()
+    assert assigned > original
+    workshop.edit_machine(first["id"], {"nozzle": "0.8"})
+    assert volume() == pytest.approx(assigned)
+    workshop.edit_machine(first["id"], {"nozzle": "0.4"})
+    assert volume() == pytest.approx(original)

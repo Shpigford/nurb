@@ -61,6 +61,8 @@ def profile(writable):
         "(allow default)",
         "(deny network*)",
         "(deny file-write*)",
+        # Parts have no reason to read the printer login, even during an atomic save.
+        '(deny file-read* (regex #"/printer-connections[.]toml[^/]*$"))',
         f'(allow file-write* {allowed} (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/"))',
         "(deny process-exec*)",
         f"(deny mach-lookup {services})",

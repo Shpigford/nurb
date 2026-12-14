@@ -114,9 +114,12 @@ export interface ProjectMeasurement {
   value_changed_at: string | null
 }
 
-export type PrintChoice = { material?: string; nozzle?: string; process?: string; filament?: string }
+export type PrintChoice = { material?: string; nozzle?: string | null; process?: string; filament?: string }
 
 export interface Printer {
+  id?: string | null
+  label?: string
+  nozzle_override?: boolean
   name: string
   bed: number[] | null
   /** What the project prints in and through, which pick the slicer's presets. */
@@ -133,8 +136,24 @@ export interface Printer {
   filaments?: string[]
 }
 
+export interface PrinterStatus {
+  state: "printing" | "paused" | "finished" | "failed" | "idle" | "not_reachable"
+  percent: number | null
+  minutes_left: number | null
+  layer: number | null
+  file_name: string | null
+  error: string | null
+}
+
 /** A machine on the bench. The workshop list, not the project's one choice. */
 export interface PrinterProfile {
+  /** Absent when unsupported. Null until connected. */
+  status?: PrinterStatus | null
+  /** Engines before machine support send the profile key as name and no id. */
+  id?: string
+  profile?: string
+  nozzle?: string
+  nozzles?: string[]
   name: string
   label: string
   brand: string
@@ -152,7 +171,7 @@ export interface PrinterProfile {
   slicer_app?: string | null
 }
 
-/** A shipped profile nobody has added yet. */
+/** A shipped model, available even when already owned. */
 export interface PrinterCatalogueEntry {
   name: string
   label: string
@@ -173,6 +192,9 @@ export interface Slicer {
 
 /** Everything the printer surfaces read: the bench, the catalogue, the slicers. */
 export interface Workshop {
+  machines?: PrinterProfile[]
+  printer_discovery?: boolean
+  /** One row per model for older desktops, keyed by profile. */
   printers: PrinterProfile[]
   catalogue: PrinterCatalogueEntry[]
   /** Every slicer app found or added, including ones that only open files. */
@@ -214,7 +236,7 @@ export interface Project {
   spec: Spec | null
   measurements: ProjectMeasurement[]
   /** How many of each plate row go on the print plate, by row key, and whether it is split. */
-  plate?: { parts: Record<string, { count?: number; on?: boolean }>; split: boolean }
+  plate?: { parts: Record<string, PlateChoice>; split: boolean }
   parts: Part[]
   /** Logos and drawings kept with the project; the version changes when the file does. */
   artwork?: { name: string; version: string }[]
@@ -369,6 +391,10 @@ async function post<T>(url: string, body: unknown, signal?: AbortSignal): Promis
 const partUrl = (id: string, tail: string) => `/api/parts/${encodeURIComponent(id)}/${tail}`
 const projectUrl = (id: string, tail: string) => `/api/projects/${encodeURIComponent(id)}/${tail}`
 
+export function fetchLibraryMessages(): Promise<Message[]> {
+  return get("/api/library/messages")
+}
+
 export function fetchProjects(): Promise<{ projects: ProjectSummary[] }> {
   return get("/api/projects")
 }
@@ -465,6 +491,8 @@ export async function exportInstructions(partId: string, values: Params): Promis
 /** One row on a folder's print plate: a part at its defaults or at one variant, and
  * what the person chose for it. A part with several variants on can have several rows. */
 export interface PlateItem {
+  machine_id?: string
+  fits?: string[]
   /** The row's key in the plate's settings: the part id, or the part id, "/" and the variant. */
   key: string
   part_id: string
@@ -489,18 +517,30 @@ export interface PlatePiece {
   on: boolean
 }
 
+export type PlateChoice = { count?: number; on?: boolean; machine_id?: string | null }
+
 export interface PlateLayout {
+  printers?: { id: string; name: string }[]
+  project_machine_id?: string
   bed: [number, number] | null
   /** The slicer that can take the whole set and arrange it onto its own plates, as the
    * engine names it ("BambuStudio"); null when the plates go out one file each. */
   arranger: string | null
   split: boolean
   /** The plate's settings this layout was made from, exactly as the project carries them. */
-  settings: { parts: Record<string, { count?: number; on?: boolean }>; split: boolean }
+  settings: { parts: Record<string, PlateChoice>; split: boolean }
   /** How many plates the set takes once split. */
   needed: number
   items: PlateItem[]
-  plates: { pieces: PlatePiece[]; glb_url: string | null }[]
+  plates: {
+    pieces: PlatePiece[]
+    glb_url: string | null
+    machine_id?: string
+    index?: number
+    bed?: [number, number]
+    arranger?: string | null
+    opener?: Slicer | null
+  }[]
 }
 
 export function fetchPlate(projectId: string): Promise<PlateLayout> {
@@ -512,7 +552,7 @@ export function fetchPlate(projectId: string): Promise<PlateLayout> {
  * takes a variant's row off. */
 export function setPlate(
   projectId: string,
-  change: { parts?: Record<string, { count?: number; on?: boolean } | null>; split?: boolean }
+  change: { parts?: Record<string, PlateChoice | null>; split?: boolean }
 ): Promise<PlateLayout> {
   return post(projectUrl(projectId, "plate"), change)
 }
@@ -521,12 +561,13 @@ export function setPlate(
  * with its name and the server's line about what is in it. */
 export async function exportPlate(
   projectId: string,
-  plate: number | "all"
+  plate: number | "all",
+  machine_id?: string
 ): Promise<{ blob: Blob; filename: string; note: string | null }> {
   const res = await fetch(base + projectUrl(projectId, "plate/export"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ plate }),
+    body: JSON.stringify({ plate, machine_id }),
   })
   if (!res.ok) throw await refusal(res, "The plate did not export.")
   const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
@@ -578,7 +619,23 @@ export function fetchPrinters(printer?: string | null): Promise<Workshop> {
   return get(printer ? `/api/printers?printer=${encodeURIComponent(printer)}` : "/api/printers")
 }
 
-export function addPrinter(profile: string): Promise<Workshop> {
+export type NearbyPrinter = {
+  host: string
+  serial: string
+  name: string
+  profile: string | null
+  machine_id: string | null
+}
+
+export function discoverPrinters(signal: AbortSignal) {
+  return post<{ printers: NearbyPrinter[]; busy: boolean; blocked: boolean }>("/api/printers/discover", {}, signal)
+}
+
+export function connectPrinter(id: string, connection: { host: string; serial: string; code: string; profile?: string } | { disconnect: true }) {
+  return post<Workshop>(`/api/printers/${encodeURIComponent(id)}/connect`, connection)
+}
+
+export function addPrinter(profile: string): Promise<Workshop & { id?: string }> {
   return post("/api/printers", { profile })
 }
 
@@ -588,7 +645,7 @@ export function createCustomPrinter(input: {
   brand?: string
   slicer?: string
   slicer_app?: string
-}): Promise<Workshop & { profile: string }> {
+}): Promise<Workshop & { profile: string; id?: string }> {
   return post("/api/printers/custom", input)
 }
 
@@ -596,6 +653,8 @@ export async function updatePrinter(
   profile: string,
   input: {
     label?: string
+    name?: string
+    nozzle?: string
     bed?: [number, number, number]
     brand?: string
     slicer?: string
@@ -754,8 +813,8 @@ export function setSyncFolder(folder: string | null): Promise<SyncStatus> {
   return post("/api/sync/folder", { folder })
 }
 
-export function setPrinter(projectId: string, profile: string): Promise<{ printer: Printer }> {
-  return post(`/api/projects/${encodeURIComponent(projectId)}/printer`, { profile })
+export function setPrinter(projectId: string, profile: string, machineId?: string): Promise<{ printer: Printer }> {
+  return post(`/api/projects/${encodeURIComponent(projectId)}/printer`, machineId ? { machine_id: machineId } : { profile })
 }
 
 /** Change the material, the nozzle or a saved preset ("" for the standard one), and keep the machine. */
