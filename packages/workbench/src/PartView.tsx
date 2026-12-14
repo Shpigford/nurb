@@ -1,4 +1,3 @@
-import clsx from "clsx"
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import {
   BuildFailedBanner,
@@ -294,7 +293,7 @@ export default function PartView({
   }
   /** The conversation column, 372 wide, left of the stage. Hiding it keeps it mounted. */
   chat?: ReactNode
-  /** The desktop owns this so it can reveal the conversation when another screen prepares a prompt. */
+  /** Controls part conversations only. Project chat is always visible. */
   chatHidden?: boolean
   onChatHiddenChange?: (hidden: boolean) => void
   /** Room for a window titlebar above the header. */
@@ -320,14 +319,13 @@ export default function PartView({
 }) {
   const projectId = project?.id ?? null
   const [localPartHidden, setLocalPartHidden] = useState(conversationHidden)
-  const [localProjectHidden, setLocalProjectHidden] = useState(false)
   const overview = project?.folder && !partName && !newPart
-  const chatHidden = hostChatHidden ?? (overview ? localProjectHidden : localPartHidden)
-  const setChatHidden = onChatHiddenChange ?? (overview ? setLocalProjectHidden : setLocalPartHidden)
+  const chatHidden = !overview && (hostChatHidden ?? localPartHidden)
+  const setChatHidden = onChatHiddenChange ?? setLocalPartHidden
   // A card's request goes in the chat for the person to send, so the chat opens with it.
   const ask = onPointAt
     ? (text: string) => {
-        setChatHidden(false)
+        if (!overview) setChatHidden(false)
         onPointAt(text)
       }
     : undefined
@@ -1240,17 +1238,6 @@ export default function PartView({
             </button>
           ) : null}
           {folderBoard && !libraryOpen && earlierChats ? <EarlierChats key={projectId} messages={earlierChats} /> : null}
-          {chat && folderBoard ? (
-            <button
-              type="button"
-              aria-pressed={!chatHidden}
-              onClick={() => setChatHidden(!chatHidden)}
-              className={clsx("chrome mono-label flex h-[50px] items-center gap-2 border-l border-line px-3.5 transition-colors hover:text-ink", chatHidden ? "text-muted" : "bg-raised text-ink")}
-            >
-              <Icon name="chat" />
-              Project chat
-            </button>
-          ) : null}
           {header?.end ? <HeaderIcons className="border-l border-line">{header.end}</HeaderIcons> : null}
         </>
       }
