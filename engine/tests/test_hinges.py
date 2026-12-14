@@ -42,6 +42,21 @@ def test_every_kind_prints_clean_and_folds_flat(kind):
     clear_through(fixed, moving, Axis((0, 0, 5), (1, 0, 0)), range(0, 181, 10))
 
 
+def test_identical_knuckles_share_their_sweep_within_one_hinge(monkeypatch):
+    from nurb import hinges
+
+    offsets = []
+    offset = hinges.offset
+
+    def record(outline, gap):
+        offsets.append(gap)
+        return offset(outline, gap)
+
+    monkeypatch.setattr(hinges, "offset", record)
+    add_hinge(*plates(), Axis((0, 0, 5), (1, 0, 0)), 40, 10, 5)
+    assert len(offsets) == 2  # one clearance profile per swing direction
+
+
 def test_positive_angles_lift_the_moving_body_whichever_side_it_is_on():
     """Mirrored, the moving body is on -Y and lifts turning the other way about the same axis."""
     moving, fixed = plates()

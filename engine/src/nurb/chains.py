@@ -192,10 +192,6 @@ def drag_chain(
     def middle(x0, x1):
         return Pos(x0, 0, 0) * Box(x1 - x0, 2 * wide, h, align=(Align.MIN, Align.CENTER, Align.MIN))
 
-    def link(at):
-        body = front(at) + middle(at + d, at + pitch - d) + back(at + pitch)
-        return body - Pos(0, 0, z) * channel
-
     def mounting(body, x0, x1, toward):
         """A tab on the bed from x0 to x1, carrying the mount, joined to `body`."""
         thick = MULTICONNECT_BACK if mount == "multiconnect" else TAB
@@ -220,10 +216,12 @@ def drag_chain(
     most = max(1, int((row_length - 2 * (d + BRIDGE + tab)) // pitch))
     per_row = math.ceil(links / math.ceil(links / most))  # rows as even as the count allows
     row_step = 2 * wide + 4.0
+    link = front(0) + middle(d, pitch - d) + back(pitch)
+    link -= Pos(0, 0, z) * channel
     bodies = []
     for i in range(links):
         r, k = divmod(i, per_row)
-        bodies.append(Pos(0, -r * row_step, 0) * link(k * pitch))
+        bodies.append(Pos(k * pitch, -r * row_step, 0) * link)
     # The fixed end holds the first link's front; the moving end sits in the last link's back.
     start = middle(-d - BRIDGE, -d) + back(0)
     start = mounting(start - Pos(0, 0, z) * channel, -d - BRIDGE - tab, -d - BRIDGE + EMBED, 1)

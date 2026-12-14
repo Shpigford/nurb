@@ -11,6 +11,7 @@ has a fixed answer, so `add_hinge` takes the two bodies and an axis and does all
 lasts in a material that forgives bending, PP among those a project can name. It tags the part so the checks can say so.
 """
 
+import functools
 import math
 
 from build123d import Align, Axis, Box, Circle, Cone, Cylinder, Plane, Polygon, Pos, Rectangle, Vector, extrude, offset
@@ -151,11 +152,19 @@ def add_hinge(
             hits = [(p - origin).dot(fall) for p, _ in body.find_intersection_points(Axis(origin, fall))]
             reach = max(reach, min([t for t in hits if t > 1e-6], default=math.inf))
         if reach >= (start.Z + far.Z) * math.sqrt(2):
+            return profile(None)
+        point = far + fall * (reach + EMBED)
+        return profile((point.dot(across), point.Z))
+
+    # A straight leaf has the same profile at every knuckle. Measure each
+    # position above, but sweep each distinct outline just once per hinge.
+    @functools.cache
+    def profile(support):
+        if support is None:
             # The bed comes first, and a 45 degree face meeting the bed is a bevel on the
             # first layer: drop square to it instead.
             return Circle(r) + Rectangle(2 * r, start.Z, align=(Align.CENTER, Align.MAX))
-        point = far + fall * (reach + EMBED)
-        u, v = point.dot(across), point.Z
+        u, v = support
         base, turn = math.atan2(v, u), math.acos(r / math.hypot(u, v))
         tangents = [(r * math.cos(base + k * turn), r * math.sin(base + k * turn)) for k in (1, -1)]
         # The teardrop as well: a strut that meets its body almost straight down covers
@@ -164,6 +173,7 @@ def add_hinge(
         drop = Polygon((-edge, -edge), (0, -r * math.sqrt(2)), (edge, -edge), align=None)
         return Circle(r) + drop + Polygon((u, v), *tangents, align=None)
 
+    @functools.cache
     def room(outline, sign):
         """Where a knuckle passes, widened by the gap, as the hinge swings through
         `through`, seen from the other body: `sign` turns it the way it moves relative

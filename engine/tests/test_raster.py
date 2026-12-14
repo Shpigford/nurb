@@ -324,3 +324,13 @@ def test_the_turntable_gif_loops_every_frame():
     assert data[:6] == b"GIF89a"
     assert image.size == turntable.SIZE and image.n_frames == turntable.FRAMES
     assert image.info["loop"] == 0 and image.info["duration"] == turntable.FRAME_MS
+
+
+def test_box_filter_preserves_flat_blocks_and_weights_mixed_alpha():
+    image = np.array([
+        [[22, 33, 44, 255], [22, 33, 44, 255], [255, 0, 0, 255], [0, 255, 0, 85]],
+        [[22, 33, 44, 255], [22, 33, 44, 255], [0, 0, 255, 0], [0, 0, 255, 0]],
+    ], dtype=np.uint8)
+    assert raster._halve(image).tolist() == [[[22, 33, 44, 255], [191, 64, 0, 85]]]
+    image[..., 3] = 0
+    assert not raster._halve(image).any()

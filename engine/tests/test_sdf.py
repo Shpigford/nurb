@@ -80,6 +80,19 @@ def test_a_texture_meshes_smooth_with_no_crumbs():
     assert (np.degrees(m.face_adjacency_angles) > 25).mean() < 0.15
 
 
+def test_surface_only_textures_match_full_grid_including_settled_vertices(monkeypatch):
+    from nurb import sdf_mesh
+
+    # Thin layers move the crossing even when neither corner changes sign.
+    monkeypatch.setattr(sdf_mesh, "BATCH", 4000)
+    base = sdf.sphere(8).warp(12, 0.5)
+    textured = base.displace(sdf.cells(4), 0.12).displace(sdf.cracks(4), -0.07)
+    full = sdf.field(textured.fn, textured.bounds)
+    actual, expected = (field.mesh(0.5).trimesh for field in (textured, full))
+    np.testing.assert_array_equal(actual.faces, expected.faces)
+    np.testing.assert_allclose(actual.vertices, expected.vertices, rtol=0, atol=1e-9)
+
+
 def test_displacement_never_moves_a_surface_further_than_its_depth():
     m = sdf.sphere(20).displace(sdf.noise(5), 1.5).mesh(0.4).trimesh
     r = np.linalg.norm(m.vertices, axis=1)

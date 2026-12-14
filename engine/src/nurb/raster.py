@@ -271,11 +271,13 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
     strokes = _stroked_edges(mesh, visible)
 
     depth_px, face_px = _rasterize(pts, depth, faces, visible, w, h)
-    color = np.zeros((h, w, 4), dtype=np.uint8)
-    painted = face_px >= 0
-    color[painted, :3] = colors[face_px[painted]]
-    color[painted, 3] = 255
+    # The z-buffer's -1 selects the transparent last entry.
+    palette = np.zeros((len(colors) + 1, 4), dtype=np.uint8)
+    palette[:-1, :3] = colors
+    palette[:-1, 3] = 255
+    color = np.take(palette, face_px, axis=0)
     if cap_normal is not None:
+        painted = face_px >= 0
         depth_px, painted = _cap(color, pts, depth, faces, visible, depth_px, painted, cap_normal)
     stroke_width = max(1, int(round(1.2 * ss)))
     color[_stroke_mask(pts, depth, strokes, depth_px, stroke_width, scale)] = (*EDGE, 255)
@@ -402,16 +404,21 @@ def _halve(image):
     every silhouette pixel and fringe the part with black.
     """
     h, w = image.shape[0] // 2, image.shape[1] // 2
-    # Add the four samples directly instead of reducing two strided axes.
-    f = image[: h * 2, : w * 2].astype(np.float64)
-    a = f[..., 3:4] / 255.0
-    pre = np.concatenate([f[..., :3] * a, f[..., 3:4]], axis=2)
-    mean = (pre[::2, ::2] + pre[::2, 1::2] + pre[1::2, ::2] + pre[1::2, 1::2]) * 0.25
-    alpha = mean[..., 3:4] / 255.0
-    safe = np.where(alpha > 0, alpha, 1.0)
-    out = np.empty((h, w, 4), dtype=np.uint8)
-    out[..., :3] = np.clip(np.rint(mean[..., :3] / safe), 0, 255).astype(np.uint8)
-    out[..., 3] = np.clip(np.rint(mean[..., 3]), 0, 255).astype(np.uint8)
+    # Flat shading leaves most blocks identical. Compare all four channels
+    # together and do the floating point work only at boundaries.
+    image = np.ascontiguousarray(image[: h * 2, : w * 2])
+    pixels = image.view(np.uint32)[..., 0]
+    first = pixels[::2, ::2]
+    mixed = (first != pixels[::2, 1::2]) | (first != pixels[1::2, ::2]) | (first != pixels[1::2, 1::2])
+    y, x = np.nonzero(mixed)
+    out = image[::2, ::2].copy()
+    out[(out[..., 3] == 0) & (first != 0)] = 0
+    samples = image.reshape(h, 2, w, 2, 4)[y, :, x].reshape(-1, 4, 4).astype(np.float64)
+    samples[..., :3] *= samples[..., 3:4] / 255.0
+    mean = samples.mean(axis=1)
+    alpha = mean[:, 3:4] / 255.0
+    mean[:, :3] /= np.where(alpha > 0, alpha, 1.0)
+    out[y, x] = np.clip(np.rint(mean), 0, 255).astype(np.uint8)
     return out
 
 
@@ -500,15 +507,13 @@ def _rasterize(pts, depth, faces, visible, w, h):
     bottom = np.minimum(np.ceil(ys.max(axis=1)).astype(np.int64), h - 1)
     tile = np.maximum(right - left, bottom - top) + 1
     small = (left <= right) & (top <= bottom) & (tile <= BATCHED[-1])
-    for fi in shown[~small]:
-        tri = faces[fi]
-        x, y = pts[tri, 0], pts[tri, 1]
-        z = depth[tri]
-        x0, x1 = max(int(np.floor(x.min())), 0), min(int(np.ceil(x.max())), w - 1)
-        y0, y1 = max(int(np.floor(y.min())), 0), min(int(np.ceil(y.max())), h - 1)
-        if x0 > x1 or y0 > y1:
-            continue
-        gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+    centers = np.arange(max(w, h)) + 0.5
+    for row in np.flatnonzero(~small & (left <= right) & (top <= bottom)):
+        fi = shown[row]
+        x, y, z = xs[row], ys[row], depth[faces[fi]]
+        x0, x1, y0, y1 = left[row], right[row], top[row], bottom[row]
+        gx = centers[None, x0 : x1 + 1]
+        gy = centers[y0 : y1 + 1, None]
         w0 = (x[1] - x[0]) * (gy - y[0]) - (y[1] - y[0]) * (gx - x[0])
         w1 = (x[2] - x[1]) * (gy - y[1]) - (y[2] - y[1]) * (gx - x[1])
         w2 = (x[0] - x[2]) * (gy - y[2]) - (y[0] - y[2]) * (gx - x[2])

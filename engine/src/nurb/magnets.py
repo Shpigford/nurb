@@ -241,9 +241,13 @@ def filled(shape, placed):
 
     The cover over an embedded magnet, nut or weight is thin on purpose, so the wall check
     measures the part as if the cavity were plastic, the way the living hinge's strip is left out."""
+    from .meshpart import Mesh
+
     cavities = [at * _plug(spec) for spec, at in placed if spec.get("method") == "embed"]
     if not cavities:
         return None
+    if not isinstance(shape, Mesh):
+        return shape + cavities
     for hollow in cavities:
         shape = shape + hollow
     return shape

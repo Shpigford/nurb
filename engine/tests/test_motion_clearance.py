@@ -179,6 +179,26 @@ def test_a_drive_with_room_to_spare_is_clear(project):
     assert motion(project, "slide", SLIDE_ASM, spare=0.5) == []
 
 
+def test_a_drive_poses_each_step_once_per_sweep(project):
+    path = project / "parts" / "slide.py"
+    path.write_text(SLIDE_ASM)
+    shape, _, _ = builder.build(path)
+    drive = shape._nurb_scene.drive
+    pose = drive.repose
+    calls = []
+
+    def record(x):
+        calls.append(x)
+        return pose(x)
+
+    drive.repose = record
+    for _ in range(2):
+        calls.clear()
+        assert [f.rule for f in checks.run(shape)] == ["motion"]
+        assert set(range(1, 21)) <= set(calls)
+        assert len(calls) == len(set(calls))
+
+
 def test_a_part_outside_everywhere_the_hinge_reaches_is_never_measured(monkeypatch):
     """The swept box is worked out once, so a far part costs nothing at any pose.
 

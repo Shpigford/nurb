@@ -49,12 +49,31 @@ def bodies(shape):
     return [Compound(children=[s]) for s in shape.solids()]
 
 
+def checked_bodies(shape, check):
+    """A translated copy of a clean body is clean. Recheck failures so their
+    coordinates belong to each copy, and lettering because it carries its own rules."""
+    clean = set()
+    for i, body in enumerate(bodies(shape), 1):
+        solid = body.solids()[0].wrapped
+        rotation = solid.Location().Transformation().VectorialPart()
+        axes = tuple(rotation.Column(i).Coord() for i in (1, 2, 3))
+        key = (solid.TShape(), solid.Orientation(), axes)
+        plain = getattr(body, "_nurb_text", None) is None
+        if plain and key in clean:
+            continue
+        findings = check(body)
+        if plain and not findings:
+            clean.add(key)
+        for finding in findings:
+            yield i, finding
+
+
 def findings(shape, ctx):
     """The gap between every pair of bodies, and every body on the bed."""
     from build123d import Vector
 
     from .assembly import _Meshes
-    from .checks import FAIL, Finding, _span
+    from .checks import FAIL, Finding, _box, _span
 
     gap = shape._nurb_in_place
     parts = bodies(shape)
@@ -75,8 +94,16 @@ def findings(shape, ctx):
                 )
             )
     meshes = _Meshes()
-    placed = [meshes(b) for b in parts]
-    boxes = [b.bounding_box() for b in parts]
+    # Mesh the underlying solids: each wrapper is unique even when all
+    # the links in a chain share the same geometry.
+    placed = {}
+
+    def mesh(i):
+        if i not in placed:
+            placed[i] = meshes(parts[i].solids()[0])
+        return placed[i]
+
+    boxes = [_box(b) for b in parts]
     for i in range(len(parts)):
         for j in range(i + 1, len(parts)):
             # A chain of links is mostly pairs far apart; their boxes say so without a mesh.
@@ -86,9 +113,11 @@ def findings(shape, ctx):
                 for lo1, hi1, lo2, hi2 in zip(p.min, p.max, q.min, q.max)
             ):
                 continue
-            a, b = placed[i], placed[j]
+            a, b = mesh(i), mesh(j)
             overlap = (a ^ b).volume()
-            near = 0.0 if overlap > 0.01 else a.min_gap(b, gap + 1)
+            # min_gap returns the search radius when nothing is closer.
+            # Searching beyond the declared gap only adds triangle pairs.
+            near = 0.0 if overlap > 0.01 else a.min_gap(b, gap)
             if near >= gap - 0.02:
                 continue
             centre = (parts[i].center() + parts[j].center()) * 0.5

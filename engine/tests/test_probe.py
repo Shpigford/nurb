@@ -25,6 +25,16 @@ def test_droop_is_the_number_the_overhang_rule_reports():
     assert row["droop"] == pytest.approx(90.0)
 
 
+def test_short_reports_measure_only_the_normals_they_show(monkeypatch):
+    shape = Box(40, 30, 2)
+    calls = []
+    droop = probe._droop
+    monkeypatch.setattr(probe, "_droop", lambda face, up: calls.append(face) or droop(face, up))
+    text = "\n".join(probe.report("plate", shape, Context(), [], limit=2))
+    assert "showing 2 of 6" in text and "1 face(s) on it" in text
+    assert len(calls) == 2
+
+
 def test_a_finding_resolves_to_a_face_whose_centre_is_not_on_it():
     """The cap underside is an annulus, so its centroid sits in the hole.
 

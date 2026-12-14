@@ -12,7 +12,7 @@ Do not tune them.
 
 import contextvars
 
-from build123d import Align, Box, Pos, RectangleRounded, Rot, extrude, loft
+from build123d import TOLERANCE, Align, Box, Pos, RectangleRounded, Rot, extrude, loft
 
 from .magnets import magnet
 from .registry import reject
@@ -60,6 +60,14 @@ def _mark(low, high):
 def inside(point, zones):
     """True when `point` lies in one of the spec regions."""
     return any(all(lo - 0.01 <= v <= hi + 0.01 for lo, v, hi in zip(low, point, high)) for low, high in zones)
+
+
+def covers(box, zones):
+    """True when one spec region contains the entire bounding box."""
+    return any(
+        all(lo - TOLERANCE <= a and b <= hi + TOLERANCE for lo, a, b, hi in zip(low, box.min, box.max, high))
+        for low, high in zones
+    )
 
 
 def without(shape, zones):
@@ -141,8 +149,8 @@ def gridfinity_bin(grid_x=1, grid_y=1, height_units=3, lip=True, hollow=True, ma
     body = Pos(0, 0, sum(FOOT)) * extrude(
         RectangleRounded(width, depth, BIN_RADIUS), top + lip_height - sum(FOOT)
     )
-    for x, y in _cells(grid_x, grid_y):
-        body += Pos(x, y, 0) * _foot()
+    foot = _foot()
+    body += [Pos(x, y, 0) * foot for x, y in _cells(grid_x, grid_y)]
     if hollow:
         inner = (width - 2 * WALL, depth - 2 * WALL, BIN_RADIUS - WALL)
         floor = BASE_HEIGHT
