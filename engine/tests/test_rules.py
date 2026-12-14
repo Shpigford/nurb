@@ -885,12 +885,21 @@ def test_shared_normals_keep_opposite_orientations_distinct():
 
 def test_curved_normals_match_point_projections_even_at_the_tip():
     from build123d import Face, GeomType
+    from OCP.Standard import Standard_ConstructionError
     from nurb import checks
 
     cone = Pos(2, 1, 6) * Rot(24, 68, 0) * Cone(4, 0, 6)
     side = cone.faces().filter_by(GeomType.CONE)[0]
     for face in (side, Face(side.wrapped.Reversed())):
-        expected = [face.normal_at(face.position_at(i / 4, j / 4)) for i in range(5) for j in range(5)]
+        expected = []
+        for i in range(5):
+            for j in range(5):
+                point = face.position_at(i / 4, j / 4)
+                try:
+                    expected.append(face.normal_at(point))
+                except Standard_ConstructionError:
+                    # Only the apex has no unique normal. Some OCCT builds return a zero vector there.
+                    assert j == 4
         assert checks._sample_normals(face) == expected
 
 
