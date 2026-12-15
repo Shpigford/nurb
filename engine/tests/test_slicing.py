@@ -545,7 +545,9 @@ def test_the_overrides_land_in_the_process_profile_alone(tmp_path):
     out = tmp_path / "out"
     out.mkdir()
     slicing._preset_args(out, machine, process, filament, settings={"sparse_infill_pattern": "gyroid"})
-    assert json.loads((out / "process.json").read_text())["sparse_infill_pattern"] == "gyroid"
+    written = json.loads((out / "process.json").read_text())
+    assert written["sparse_infill_pattern"] == "gyroid"
+    assert written["different_settings_to_system"] == ["sparse_infill_pattern"]
     assert "sparse_infill_pattern" not in json.loads((out / "machine.json").read_text())
     assert "sparse_infill_pattern" not in json.loads((out / "filament.json").read_text())
 

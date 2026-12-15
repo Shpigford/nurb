@@ -15,6 +15,8 @@ export interface ExportActions {
   plate: () => void
 }
 
+type SavedSetup = Omit<ExportProposal, "summary"> & { defaults: ExportSettings; combined: boolean }
+
 type Props = ExportActions & {
   id: string
   folder: string
@@ -52,13 +54,22 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
   options: ExportOptions; refresh: (o: ExportOptions) => void; busy: boolean; setBusy: (busy: boolean) => void
 }) {
   const [format, setFormat] = useState<ProjectFile["format"]>("3mf")
-  const [combine, setCombine] = useState(false)
+  const written = parts.filter(p => p.revision_id)
+  const settingsKey = "nurb.export.settings." + id
+  const [previous] = useState(() => {
+    const last = readLocal<SavedSetup | null>(settingsKey, null)
+    if (!last?.revisions || !last.settings || JSON.stringify(last.defaults) !== JSON.stringify(options.defaults) || outdated(last, written)) return
+    const { printer, nozzle } = last.settings
+    if (options.printers[printer]?.nozzles.includes(nozzle)) return last
+  })
+  const [combine, setCombine] = useState(previous?.combined ?? false)
   const [pieces, setPieces] = useState(includePieces)
   const [variants, setVariants] = useState(false)
   const [changed, setChanged] = useState(false)
   const [excluded, setExcluded] = useState<string[]>([])
-  const [settings, setSettings] = useState(() => forPrinter(options, options.defaults.printer))
-  const [overrides, setOverrides] = useState<Record<string, Partial<ExportSettings>>>({})
+  const [settings, setSettings] = useState(() => previous?.settings ?? forPrinter(options, options.defaults.printer))
+  const [overrides, setOverrides] = useState<ExportProposal["overrides"]>(previous?.overrides ?? {})
+  const [text, setText] = useState("")
   const [pending, setPending] = useState(false)
   const [applied, setApplied] = useState<{ proposal: ExportProposal; undo: () => void }>()
   const [editing, setEditing] = useState("")
@@ -72,7 +83,6 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
   const is3mf = format === "3mf"
   const combined = is3mf && combine
   const printing = is3mf && !!settings.printer
-  const written = parts.filter(p => p.revision_id)
   const visible = written.filter(p => pieces || !p.assembly)
   const setup = (part: Part) => {
     if (!printing) return undefined
@@ -120,6 +130,7 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
   }
   const edit = printing && !combined && visible.find(p => p.id === editing)
   const invalid = (printing && stale) || selected.some(({ settings: s }) => s && !options.printers[s.printer]?.nozzles.includes(s.nozzle))
+  const canExport = !locked && !(is3mf && text.trim()) && jobs.length > 0 && !invalid && (!combined || printing)
   const toggle = (key: string, checked: boolean) =>
     setExcluded(previous => checked ? previous.filter(k => k !== key) : [...previous, key])
 
@@ -146,11 +157,18 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
       const destination = choose ? await choose(fileStem(folder)) : browserDestination(folder, save)
       if (!destination) return
       const next = { ...history }
+      let savedFiles = 0
       setStatus(await runExport(id, jobs, destination, abort.signal, setStatus, saved => {
         Object.assign(next, saved)
         setHistory({ ...next })
+        savedFiles += combined ? 1 : Object.keys(saved).length
         try { localStorage.setItem(historyKey, JSON.stringify(next)) } catch { /* Session only. */ }
       }, !!choose))
+      if (printing && savedFiles === jobs.length) {
+        const revisions = Object.fromEntries(written.map(p => [p.name, p.revision_id]))
+        const setup = { defaults: options.defaults, settings, overrides: combined ? {} : overrides, combined, revisions }
+        try { localStorage.setItem(settingsKey, JSON.stringify(setup)) } catch { /* Session only. */ }
+      }
     } catch (e) {
       setStatus(abort.signal.aborted ? "Stopped." : String(e))
     } finally {
@@ -161,7 +179,7 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
 
   return <>
     {is3mf && suggest && <ExportPrompt id={id} options={options} settings={settings} overrides={overrides}
-      combined={combined} parts={targets} busy={busy} pending={pending} setPending={setPending}
+      text={text} setText={setText} combined={combined} parts={targets} busy={busy} pending={pending} setPending={setPending}
       suggest={suggest} apply={apply} />}
     {is3mf && applied && !pending ? <div className="flex items-center gap-3 px-5 pt-2 text-xs">
       <span className={stale ? "text-warn" : "text-muted"} role="status">
@@ -171,7 +189,7 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
     </div> : is3mf && !applied && proposal && !outdated(proposal, written) && !pending ?
       <button type="button" disabled={busy} className="mx-5 mt-2 text-left text-xs text-accent"
         onClick={() => apply(proposal, true)}>Use chat suggestion · {proposal.summary}</button> : null}
-    <form className="flex min-h-0 flex-col" onSubmit={e => { e.preventDefault(); if (!locked && jobs.length && !invalid && (!combined || printing)) void start() }}>
+    <form className="flex min-h-0 flex-col" onSubmit={e => { e.preventDefault(); if (canExport) void start() }}>
     <fieldset disabled={locked} className="grid min-h-0 min-w-0 overflow-y-auto text-xs accent-accent sm:grid-cols-[1.1fr_1fr]">
       <section className="flex min-w-0 flex-col gap-3 border-r border-line-soft p-5">
         <div className="flex items-center justify-between">
@@ -260,9 +278,9 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
       <p className="max-h-28 min-w-0 flex-1 overflow-auto whitespace-pre-line break-words text-xs text-muted" role="status">
         {status || (estimate?.key === estimateKey && estimate.text) || (choose ? "Choose a destination next. Existing files stay intact." : jobs.length > 1 ? "One ZIP download with separate files." : "One file download.")}
       </p>
-      {printing && !busy && <Button size="md" disabled={pending || !jobs.length || invalid} onClick={() => void start(true)}>Estimate</Button>}
+      {printing && !busy && <Button size="md" disabled={!canExport} onClick={() => void start(true)}>Estimate</Button>}
       {busy ? <Button size="md" onClick={() => controller.current?.abort()}>Stop</Button> :
-        <Button type="submit" variant="accent" size="md" icon="download" disabled={pending || !jobs.length || invalid || (combined && !printing)}>
+        <Button type="submit" variant="accent" size="md" icon="download" disabled={!canExport}>
           Export {jobs.length} {jobs.length === 1 ? "file" : "files"}
         </Button>}
     </footer>
