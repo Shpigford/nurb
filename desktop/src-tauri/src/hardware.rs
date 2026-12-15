@@ -46,7 +46,7 @@ pub(crate) fn vision_choices(kind: AgentKind, config: &[ConfigRow]) -> Vec<(Stri
 
 fn photos(paths: &[String]) -> Result<Vec<ImageContent>, String> {
     if !(1..=4).contains(&paths.len()) {
-        return Err("Choose one to four photos at a time.".into());
+        return Err("Couldn’t read this group of photos. Try again.".into());
     }
     paths
         .iter()
@@ -164,12 +164,7 @@ pub async fn scan_hardware(
             .await
             .map(|a| a.0)
     };
-    parse(&reply.ok_or_else(|| {
-        format!(
-            "{} couldn’t scan the photos. Check your sign-in and image support in Agents.",
-            kind.label()
-        )
-    })?)
+    parse(&reply.ok_or("Couldn’t scan the photos. Check your sign-in and image support in Agents.")?)
 }
 
 #[cfg(test)]

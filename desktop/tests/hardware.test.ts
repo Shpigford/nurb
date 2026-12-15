@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import test from "node:test";
 import type { HardwareItem } from "@nurb/ui";
-import { groupHardware, hardwareTypes, photoAgent } from "../src/hardware.ts";
+import { groupHardware, hardwareTypes, photoAgent, scanPhotos } from "../src/hardware.ts";
 
 const screw = (length: number): HardwareItem => ({
   kind: "screw", size: "M3", length, head: "socket", count: 0, name: `M3 × ${length} mm socket-head screw`,
@@ -44,4 +44,25 @@ test("scans prefer the best signed-in agent and never use signed-out agents", ()
   assert.equal(photoAgent([{ ...codex, loggedIn: null }, claude]), claude);
   assert.equal(photoAgent([{ ...claude, loggedIn: false }]), undefined);
   assert.equal(photoAgent([]), undefined);
+});
+
+test("a large photo selection reaches one review in order, including the final partial batch", async () => {
+  const paths = Array.from({ length: 17 }, (_, i) => `photo-${i}.jpg`);
+  const offsets: number[] = [];
+  const result = await scanPhotos(paths, async (batch, offset) => {
+    offsets.push(offset);
+    return batch;
+  });
+  assert.deepEqual(offsets, [0, 4, 8, 12, 16]);
+  assert.deepEqual(result, { rows: paths, failed: [] });
+});
+
+test("a failed batch preserves other results and a total failure surfaces the error", async () => {
+  const paths = Array.from({ length: 9 }, (_, i) => String(i));
+  const result = await scanPhotos(paths, async (batch, offset) => {
+    if (offset === 4) throw new Error("Unreadable");
+    return batch;
+  });
+  assert.deepEqual(result, { rows: ["0", "1", "2", "3", "8"], failed: ["4", "5", "6", "7"] });
+  await assert.rejects(scanPhotos(paths, async () => { throw new Error("Offline"); }), /Offline/);
 });

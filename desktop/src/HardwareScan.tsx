@@ -5,10 +5,10 @@ import { importHardware } from "@nurb/workbench/api";
 import PixelStatus from "@nurb/workbench/PixelStatus";
 import { openFileDialog } from "./dialogs";
 import { HardwareName } from "./HardwareDrawer";
-import { photoAgent } from "./hardware";
+import { photoAgent, scanPhotos } from "./hardware";
 
 type Props = {
-  agents: { id: string; label: string; loggedIn: boolean | null }[];
+  agents: { id: string; loggedIn: boolean | null }[];
   checking: boolean;
   onAgents: () => void;
   take: (items: HardwareItem[]) => void;
@@ -25,6 +25,12 @@ export default function HardwareScan({ agents, checking, onAgents, take, busy, s
   const [selected, setSelected] = useState<HardwareItem[]>([]);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
 
   const list = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState({ above: false, below: false });
@@ -53,14 +59,20 @@ export default function HardwareScan({ agents, checking, onAgents, take, busy, s
     try {
       const paths = await openFileDialog({ multiple: true, title: "Choose hardware photos", filters: [{ name: "Photos", extensions: ["jpg", "jpeg", "png", "heic", "heif", "webp"] }] });
       if (!paths?.length) return;
-      setReading(`${agent.label} is reading ${paths.length === 1 ? "your photo" : `all ${paths.length} photos`}…`);
-      const rows = await invoke<unknown[]>("scan_hardware", { agent: agent.id, paths });
+      const { rows, failed } = await scanPhotos(paths, async (batch, offset) => {
+        if (!active.current) return [];
+        const progress = batch.length === 1 ? `photo ${offset + 1}` : `photos ${offset + 1}–${offset + batch.length}`;
+        setReading(paths.length === 1 ? "Scanning photo…" : `Scanning ${progress} of ${paths.length}…`);
+        return invoke<unknown[]>("scan_hardware", { agent: agent.id, paths: batch });
+      });
+      if (!active.current) return;
+      if (failed.length) setError(`Couldn’t scan ${failed.join(", ")}. Try these photos again.`);
       const result = await importHardware(rows);
       take(result.hardware);
       setReview(result.additions);
       setSelected(result.additions);
       setStatus([
-        !rows.length && "No sizes found. Try a close-up of the label.",
+        !rows.length && !failed.length && "No sizes found. Try a close-up of the label.",
         result.duplicates > 0 && `Skipped ${result.duplicates} duplicate${result.duplicates === 1 ? "" : "s"}.`,
         result.skipped > 0 && `Skipped ${result.skipped} incomplete or unsupported size${result.skipped === 1 ? "" : "s"}.`,
       ].filter(Boolean).join(" "));
@@ -100,8 +112,8 @@ export default function HardwareScan({ agents, checking, onAgents, take, busy, s
             <h3 className="font-display text-[15px] text-ink">Add from photos</h3>
             <p className="mt-1">
               {reading || checking ? (
-                <PixelStatus>{reading || "Checking agents…"}</PixelStatus>
-              ) : agent ? `Send up to four photos to ${agent.label}. Include the size labels.` : "Connect an agent to read the size labels in your photos."}
+                <PixelStatus>{reading || "Preparing scanner…"}</PixelStatus>
+              ) : agent ? "Where possible, include size labels." : "Connect an agent to read the size labels in your photos."}
             </p>
           </div>
           {agent || checking || reading ? (

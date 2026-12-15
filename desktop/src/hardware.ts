@@ -44,3 +44,20 @@ export function photoAgent<T extends { id: string; loggedIn: boolean | null }>(a
     }
   }
 }
+
+// Keep only one request's images in memory. The engine deduplicates all rows together.
+export async function scanPhotos(paths: string[], read: (batch: string[], offset: number) => Promise<unknown[]>) {
+  const rows: unknown[] = [];
+  const failed: string[] = [];
+  const batchSize = 4;
+  for (let offset = 0; offset < paths.length; offset += batchSize) {
+    const batch = paths.slice(offset, offset + batchSize);
+    try {
+      rows.push(...await read(batch, offset));
+    } catch (error) {
+      failed.push(...batch.map((path) => path.split(/[\\/]/).pop()!));
+      if (failed.length === paths.length) throw error;
+    }
+  }
+  return { rows, failed };
+}
