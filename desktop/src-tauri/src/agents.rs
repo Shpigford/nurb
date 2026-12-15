@@ -925,6 +925,13 @@ pub async fn agent_login(
 ) -> Result<(), String> {
     use tauri::Manager;
     let kind = AgentKind::parse(&agent)?;
+    login_agent(app.clone(), kind).await?;
+    app.state::<crate::acp::Chats>().account_changed(kind);
+    Ok(())
+}
+
+async fn login_agent(app: tauri::AppHandle, kind: AgentKind) -> Result<(), String> {
+    use tauri::Manager;
     // The driver never touches credentials: the CLI owns its own sign-in, and
     // it is already installed on this Mac.
     if kind == AgentKind::Own {
@@ -1064,6 +1071,7 @@ pub async fn agent_logout(app: tauri::AppHandle, agent: String) -> Result<(), St
     use tauri::Manager;
     let kind = AgentKind::parse(&agent)?;
     app.state::<crate::turns::Turns>().let_go_of(kind.id())?;
+    app.state::<crate::acp::Chats>().account_changed(kind);
     tauri::async_runtime::spawn_blocking(move || logout(kind))
         .await
         .map_err(|e| e.to_string())?

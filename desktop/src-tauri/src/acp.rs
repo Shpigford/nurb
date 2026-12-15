@@ -12,7 +12,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use agent_client_protocol::schema::v1::ErrorCode;
 use agent_client_protocol::schema::v1::{
@@ -402,7 +402,16 @@ pub(crate) async fn single_prompt(
 
 type Pending = Arc<Mutex<HashMap<u32, oneshot::Sender<RequestPermissionOutcome>>>>;
 
+// Shared across part tabs, deliberately forgotten on restart or account change.
+// Holding the async lock through session/new coalesces simultaneous picker opens.
+type ModelProbe = Arc<tokio::sync::Mutex<Option<Instant>>>;
+
+fn models_fresh(checked: Option<Instant>) -> bool {
+    checked.is_some_and(|at| at.elapsed() < Duration::from_secs(6 * 60 * 60))
+}
+
 pub struct Chats {
+    probes: Mutex<HashMap<&'static str, ModelProbe>>,
     sessions: Mutex<HashMap<String, ChatSession>>,
 }
 
@@ -433,8 +442,17 @@ struct ChatSession {
 impl Chats {
     pub fn new() -> Self {
         Self {
+            probes: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
         }
+    }
+
+    fn probe(&self, kind: AgentKind) -> ModelProbe {
+        self.probes.lock().unwrap().entry(kind.id()).or_default().clone()
+    }
+
+    pub fn account_changed(&self, kind: AgentKind) {
+        self.probes.lock().unwrap().remove(kind.id());
     }
 
     /// Synchronous kill of every adapter, for app exit where the async
@@ -522,7 +540,7 @@ pub async fn list_sessions(
             (
                 kind,
                 tauri::async_runtime::spawn(async move {
-                    agent_sessions(&launcher, kind, project, serve).await
+                    agent_sessions(&launcher, kind, project, serve, true).await
                 }),
             )
         })
@@ -534,12 +552,12 @@ pub async fn list_sessions(
             .await
             .unwrap_or_else(|error| Err(format!("session list task died: {error}")));
         match listed {
-            Ok((list, config, model_rows)) => {
+            Ok((list, config, menus)) => {
                 configured |= !config.is_empty();
                 app.state::<PrefStore>().cache(kind.id(), config);
                 if kind == AgentKind::Grok {
                     app.state::<PrefStore>()
-                        .cache_model_rows(kind.id(), model_rows);
+                        .cache_model_rows(kind.id(), grok_rows_by_model(&menus));
                 }
                 sessions.extend(list.into_iter().map(|session| (kind, session)))
             }
@@ -586,11 +604,12 @@ async fn agent_sessions(
     kind: AgentKind,
     project: PathBuf,
     serve: Option<crate::supervisor::ServeInfo>,
+    list_history: bool,
 ) -> Result<
     (
         Vec<agent_client_protocol::schema::v1::SessionInfo>,
         Vec<ConfigRow>,
-        HashMap<String, Vec<ConfigRow>>,
+        Vec<GrokModelMenu>,
     ),
     String,
 > {
@@ -621,7 +640,6 @@ async fn agent_sessions(
                     let entry =
                         mcp_entry(kind, &init.agent_capabilities.mcp_capabilities, serve.as_ref());
                     let menus = grok_model_menus(init.meta.as_ref()).unwrap_or_default();
-                    let model_rows = grok_rows_by_model(&menus);
                     // Only a session knows what models the agent offers, and a
                     // part's chat has no session until its first message. This
                     // adapter is already up and paying for its own startup, and
@@ -637,20 +655,23 @@ async fn agent_sessions(
                     if let Some(entry) = entry.clone() {
                         opening = opening.mcp_servers(vec![entry]);
                     }
-                    let config = cx
-                        .send_request(opening)
-                        .block_task()
-                        .await
-                        .map(|session| {
-                            picker_rows(
-                                &session.config_options.unwrap_or_default(),
-                                session.meta.as_ref(),
-                                init.meta.as_ref(),
-                            )
-                        })
-                        .unwrap_or_else(|_| grok_rows(None, init.meta.as_ref()));
-                    if init.agent_capabilities.session_capabilities.list.is_none() {
-                        return Ok((Vec::new(), config, model_rows));
+                    // A history listing can still succeed when the picker needs sign-in.
+                    let config = match cx.send_request(opening).block_task().await {
+                        Ok(session) => picker_rows(
+                            &session.config_options.unwrap_or_default(),
+                            session.meta.as_ref(),
+                            init.meta.as_ref(),
+                        ),
+                        Err(error) => {
+                            let fallback = grok_rows(None, init.meta.as_ref());
+                            if !list_history && fallback.is_empty() {
+                                return Err(error);
+                            }
+                            fallback
+                        }
+                    };
+                    if !list_history || init.agent_capabilities.session_capabilities.list.is_none() {
+                        return Ok((Vec::new(), config, menus));
                     }
                     let mut sessions = Vec::new();
                     let mut cursor: Option<String> = None;
@@ -664,14 +685,18 @@ async fn agent_sessions(
                             break;
                         }
                     }
-                    Ok((sessions, config, model_rows))
+                    Ok((sessions, config, menus))
                 },
             ),
     )
     .await;
     reap(pgid, child).await;
     listed
-        .map_err(|_| "timed out listing conversations".to_string())?
+        .map_err(|_| if list_history {
+            "timed out listing conversations".to_string()
+        } else {
+            format!("{} took too long to list models. Try again.", kind.label())
+        })?
         .map_err(|error| friendly(kind, error))
 }
 
@@ -1851,35 +1876,62 @@ pub fn chat_config(
     Ok(app.state::<PrefStore>().rows(kind.id()))
 }
 
-/// The picker looking at an agent this project has never run: rows from the
-/// cache when it has them, else one throwaway session asks the agent what it
-/// offers, exactly as `list_sessions` does for every agent at once. The error
-/// is the user's answer (a signed-out Codex says so), not a silent empty list.
+/// Called on a cache miss or when the picker opens. Reading a populated
+/// chat header alone never starts an adapter.
 #[tauri::command]
 pub async fn probe_chat_config(
     app: tauri::AppHandle,
     agent: String,
     path: String,
+    session_id: Option<String>,
 ) -> Result<Vec<ConfigRow>, String> {
     use tauri::Manager;
     let kind = AgentKind::parse(&agent)?;
     if kind == AgentKind::Claude {
-        return Ok(crate::claude::config_rows(&app.state::<PrefStore>()));
+        return chat_config(app, agent, session_id);
     }
-    let cached = app.state::<PrefStore>().rows(kind.id());
-    if !cached.is_empty() {
-        return Ok(cached);
+    let chats = app.state::<Chats>();
+    let probe = chats.probe(kind);
+    let mut checked = probe.lock().await;
+    if models_fresh(*checked) {
+        return chat_config(app.clone(), agent, session_id);
     }
     let launcher = app.state::<crate::env::Launcher>().inner().clone();
     let serve = serve_entry(&app, false).await;
-    let (_, config, model_rows) =
-        agent_sessions(&launcher, kind, PathBuf::from(path), serve).await?;
-    let prefs = app.state::<PrefStore>();
-    prefs.cache(kind.id(), config);
-    if kind == AgentKind::Grok {
-        prefs.cache_model_rows(kind.id(), model_rows);
+    let (_, config, menus) =
+        agent_sessions(&launcher, kind, PathBuf::from(path), serve, false).await?;
+    // The credentials may have changed while the adapter was starting.
+    let probes = chats.probes.lock().unwrap();
+    if !probes.get(kind.id()).is_some_and(|current| Arc::ptr_eq(current, &probe)) {
+        return Err("Account changed. Reopen the model picker.".into());
     }
-    Ok(prefs.rows(kind.id()))
+    let prefs = app.state::<PrefStore>();
+    prefs.cache_models(kind.id(), config)?;
+    if kind == AgentKind::Grok {
+        prefs.cache_model_rows(kind.id(), grok_rows_by_model(&menus));
+    }
+    let fresh = prefs.rows(kind.id());
+    let mut sessions = chats.sessions.lock().unwrap();
+    for chat in sessions.values_mut().filter(|chat| chat.agent == kind) {
+        chat.grok_models.clone_from(&menus);
+        refresh_model_options(&mut chat.config.lock().unwrap(), &fresh);
+    }
+    *checked = Some(Instant::now());
+    if let Some(chat) = session_id.and_then(|id| sessions.get(&id)).filter(|chat| chat.agent == kind) {
+        return Ok(chat.config.lock().unwrap().clone());
+    }
+    Ok(fresh)
+}
+
+// The probe's defaults and effort choices belong to a different session.
+fn refresh_model_options(live: &mut Vec<ConfigRow>, fresh: &[ConfigRow]) {
+    if let Some(model) = fresh.iter().find(|row| row.category == "model") {
+        if let Some(current) = live.iter_mut().find(|row| row.category == "model") {
+            current.options.clone_from(&model.options);
+        } else {
+            live.insert(0, model.clone());
+        }
+    }
 }
 
 /// Remember a pick and, when a session is running, move it there now. The
@@ -2454,6 +2506,41 @@ mod tests {
       {"id":"fast-mode","name":"Fast mode","category":"model_config","type":"select","currentValue":"off",
        "options":[{"value":"off","name":"Off"},{"value":"on","name":"On"}]}
     ]"#;
+
+    #[tokio::test]
+    async fn model_probes_share_one_check_until_expiry_or_account_change() {
+        use super::{models_fresh, Chats, Duration, Instant};
+        let chats = Chats::new();
+        let probe = chats.probe(AgentKind::Codex);
+        let mut checked = probe.lock().await;
+        assert!(!models_fresh(*checked));
+        let other_tab = chats.probe(AgentKind::Codex);
+        assert!(other_tab.try_lock().is_err());
+        assert!(!models_fresh(*chats.probe(AgentKind::Grok).lock().await));
+
+        *checked = Some(Instant::now());
+        drop(checked);
+        assert!(models_fresh(*other_tab.lock().await));
+        assert!(!models_fresh(Some(Instant::now() - Duration::from_secs(6 * 60 * 60))));
+
+        chats.account_changed(AgentKind::Codex);
+        assert!(!models_fresh(*chats.probe(AgentKind::Codex).lock().await));
+        assert!(!models_fresh(*Chats::new().probe(AgentKind::Codex).lock().await));
+    }
+
+    #[test]
+    fn refresh_keeps_the_live_model_and_its_effort() {
+        let options: Vec<SessionConfigOption> = serde_json::from_str(CODEX).unwrap();
+        let fresh = rows(&options);
+        let mut live = fresh.clone();
+        live[0].options.remove(0);
+        live[0].value = "gpt-5.5".into();
+        live[1].value = "high".into();
+        super::refresh_model_options(&mut live, &fresh);
+        assert_eq!(live[0].options.len(), 2);
+        assert_eq!(live[0].value, "gpt-5.5");
+        assert_eq!(live[1].value, "high");
+    }
 
     #[test]
     fn the_picker_gets_model_then_effort_and_nothing_else() {

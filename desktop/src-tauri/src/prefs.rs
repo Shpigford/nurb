@@ -199,6 +199,17 @@ impl PrefStore {
         self.save(&agents);
     }
 
+    /// A failed probe must leave the last usable picker intact.
+    pub fn cache_models(&self, agent: &str, rows: Vec<ConfigRow>) -> Result<(), String> {
+        if narrowed(agent, &rows)
+            || !rows.iter().any(|row| row.category == "model" && !row.options.is_empty())
+        {
+            return Err("No model list received. Check your sign-in and try again.".into());
+        }
+        self.cache(agent, rows);
+        Ok(())
+    }
+
     /// Cache Grok's complete per-model menus so model changes can update the
     /// effort picker even before a chat session starts.
     pub fn cache_model_rows(&self, agent: &str, rows: HashMap<String, Vec<ConfigRow>>) {
@@ -379,6 +390,25 @@ mod tests {
         let reloaded = PrefStore::load(&dir);
         assert!(reloaded.rows("antigravity").is_empty());
         assert_eq!(reloaded.rows("codex").len(), 1);
+    }
+
+    #[test]
+    fn refreshing_replaces_stale_models_only_with_a_usable_list() {
+        let dir = scratch("refresh");
+        let store = PrefStore::load(&dir);
+        let mut model = row("model", "model", "old");
+        store.cache("codex", vec![model.clone()]);
+        store.remember("codex", "model", "old");
+        model.options.clear();
+        assert!(store.cache_models("codex", vec![model]).is_err());
+        assert_eq!(store.rows("codex")[0].options[0].value, "old");
+
+        let mut fresh = row("model", "model", "new");
+        fresh.options.extend(row("model", "model", "old").options);
+        store.cache_models("codex", vec![fresh]).unwrap();
+        let rows = PrefStore::load(&dir).rows("codex");
+        assert_eq!(rows[0].options[0].value, "new");
+        assert_eq!(rows[0].value, "old");
     }
 
     #[test]
