@@ -1040,6 +1040,7 @@ def _project(conn, project_id, part=None):
     files = db.project_files_of(conn, project_id)
     reads = mcp_server._measurement_uses(rows, files)
     measurements = db.measurements_of(conn, project_id)
+    changed = {m["name"]: m["value_changed_at"] or "" for m in measurements}
     plans = spec.by_part(conn, project_id)
     parts = []
     for entry in rows:
@@ -1048,8 +1049,13 @@ def _project(conn, project_id, part=None):
         spots = db.labels_of(conn, entry["id"])
         coupon = fit_tests.is_coupon(entry)
         run = db.latest_run(conn, entry["id"], summary=True) if coupon else None
+        part_data = _part_entry(conn, project_id, entry, grouping)
+        # A measurement changes the geometry without creating a source revision.
+        build = part_data["build"]
+        if build and any(changed.get(name, "") > build["started_at"] for name in reads[entry["id"]]):
+            build["stale"] = True
         parts.append({
-            **_part_entry(conn, project_id, entry, grouping),
+            **part_data,
             "set_by_plan": spec.locked(plans.get(entry["name"])),
             # The measurements it reads, so the page can tell a fit nobody has printed yet.
             "measures": sorted(reads[entry["id"]]),
@@ -1954,7 +1960,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 project = db.get_project(conn, project_id)
                 if project is None:
                     return {"closed": []}
-                part = None if project["folder"] else mcp_server.EARLIER_CHAT
+                # Like answer_ask, keep all cards for a standalone part together.
+                part = None if project["folder"] else mcp_server.ALL_CHATS
                 chat_id = word(sent, "chat_id", "chat_id must identify a part")
                 if chat_id:
                     row = conn.execute(
@@ -1962,7 +1969,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     ).fetchone()
                     if not row:
                         return {"closed": []}
-                    part = row["name"]
+                    if project["folder"]:
+                        part = row["name"]
             return {"closed": mcp_server._retire_asks(conn, project_id, lambda ask, at: True, part)}
 
         return await acted(work)

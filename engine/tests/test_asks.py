@@ -7,7 +7,7 @@ import pytest
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-from nurb import db, mcp_server, serve
+from nurb import db, engine_run, mcp_server, serve
 
 HOOK = """from nurb import *
 
@@ -21,7 +21,7 @@ def hook():
 @pytest.fixture
 def conn(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
-    conn = db.connect()
+    conn = db.connect(check_same_thread=False)
     yield conn
     conn.close()
 
@@ -264,3 +264,52 @@ def test_single_part_waits_for_both_generated_and_manual_cards(conn, project, mo
     assert "40 mm" in reply["say"] and "42 mm" in reply["say"]
     assert mcp_server.answer_ask(conn, project, fourth, "last") == reply
     assert queued == [part_id]
+
+
+def test_switching_agents_rebuilds_saved_sizes_in_the_closed_chat(conn, monkeypatch):
+    monkeypatch.setattr(engine_run, "_REBUILD", [])
+    project = db.create_project(conn, "Workshop", folder=True)
+    part = db.create_part(conn, project, "hook", HOOK)
+    db.set_measurement(conn, project, "rail_width", 20, "calipers")
+    engine_run.run_build(conn, part)
+    db.add_message(conn, project, "user", "a bin", {"scoped": True}, part="bin")
+    ask(conn, project, "bin_height")
+    db.add_message(conn, project, "user", "a hook", {"scoped": True}, part="hook")
+    width = ask(conn, project)
+    ask(conn, project, "lip_height")
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    with TestClient(Starlette(routes=routes)) as client:
+        url = f"/api/projects/{project}"
+        assert client.post(f"{url}/asks/{width}", json={"id": "first", "size": "35"}).json() == {"say": None}
+        assert engine_run.take_rebuild() is None
+        assert client.post(f"{url}/asks", json={"chat_id": part}).json() == {"closed": ["lip_height"]}
+        assert engine_run.take_rebuild() == part
+        before = client.get(url).json()["parts"][0]["build"]
+        assert before["stats"]["bbox"][0] == 20 and before["stale"]
+        assert client.post(f"{url}/asks", json={"chat_id": part}).json() == {"closed": []}
+        assert engine_run.take_rebuild() is None
+        engine_run.run_build(conn, part)
+        after = client.get(url).json()["parts"][0]["build"]
+        assert after["stats"]["bbox"][0] == 35 and not after["stale"]
+        assert states(conn, project) == [("bin_height", "open"), ("rail_width", "measured"), ("lip_height", "dropped")]
+        assert mcp_server.answer_ask(conn, project, width, "first") == {"say": None}
+        assert engine_run.take_rebuild() is None
+
+
+@pytest.mark.parametrize("focused", [True, False])
+def test_switch_on_a_standalone_part_closes_mixed_cards_once(conn, project, monkeypatch, focused):
+    part = db.create_part(conn, project, "hook", HOOK)
+    span = dict(name="hook_max_y", question="Measure the opening.", estimate_mm=40, state="unconfirmed")
+    stats = {"object_fit": {"spans": [span]}}
+    mcp_server._pocket_questions(conn, project, mcp_server._part(conn, project, "hook"), {"stats": stats})
+    first = mcp_server._open_asks(conn, project)[0][0]
+    ask(conn, project, "lip_height")
+    monkeypatch.setattr(engine_run, "_REBUILD", [])
+    assert mcp_server.answer_ask(conn, project, first, "one", "42") == {"say": None}
+    assert engine_run.take_rebuild() is None
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    with TestClient(Starlette(routes=routes)) as client:
+        response = client.post(f"/api/projects/{project}/asks", json={"chat_id": part if focused else None})
+        assert response.json() == {"closed": ["lip_height"]}
+    assert engine_run.take_rebuild() == part
+    assert engine_run.take_rebuild() is None

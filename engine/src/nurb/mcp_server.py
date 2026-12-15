@@ -1694,6 +1694,7 @@ def _retire_asks(conn, project_id, which, part=ALL_CHATS):
     """Close the open cards `which` picks, and stop the answered ones among them from being
     told later, when they may no longer be true. Returns the names of the ones closed."""
     closed = []
+    answered = []
     for ask_id, ask, at in _asks(conn, project_id, part):
         if ask["state"] == "dropped" or ask.get("told") or not which(ask, at):
             continue
@@ -1702,6 +1703,9 @@ def _retire_asks(conn, project_id, which, part=ALL_CHATS):
             _settle_ask(conn, ask_id, state="dropped")
         else:
             _settle_ask(conn, ask_id, told=True)
+            answered.append(ask)
+    # Switching agents ends the conversation, but the saved sizes still apply.
+    _rebuild_answers(conn, project_id, answered)
     return closed
 
 
@@ -1916,16 +1920,20 @@ def answer_ask(conn, project_id, ask_id, answer_id, size=None, unit="mm", how=No
         for other_id, _ in waiting:
             _settle_ask(conn, other_id, told=True)
         _settle_ask(conn, ask_id, say=say)
-    # Save each answer immediately, but rebuild once with the complete set.
+    _rebuild_answers(conn, project_id, [other for _, other in waiting])
+    return {"say": say}
+
+
+def _rebuild_answers(conn, project_id, answers):
+    """Save answers immediately, but rebuild once when the batch ends."""
     # A pocket may need checking before the source reads its new measurement.
-    affected = {name for _, other in waiting for name in other.get("stale", [])}
-    pockets = {other["pocket"] for _, other in waiting if other.get("pocket") and other["state"] == "measured"}
+    affected = {name for ask in answers for name in ask.get("stale", [])}
+    pockets = {ask["pocket"] for ask in answers if ask.get("pocket") and ask["state"] == "measured"}
     if affected or pockets:
         engine_run.want_rebuild([
             row["id"] for row in db.parts_of(conn, project_id)
             if row["kind"] == "part" and not row["archived"] and (row["name"] in affected or row["id"] in pockets)
         ], project_id)
-    return {"say": say}
 
 
 def write_part_source(conn, args, base_url, deadline=None):
