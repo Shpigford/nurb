@@ -1352,7 +1352,6 @@ function App() {
             onSyncStatus={setSyncStatus}
             ownEngine={ownEngine !== false}
             initialSection={settingsSection}
-            defaultAgent={defaultAgent}
             onSignIn={signInAgent}
             onSignOut={signOutAgent}
             onMoreAgents={() => setShowAddAgent(true)}

@@ -56,7 +56,7 @@ async function load() {
   }
   const note = document.getElementById("source-note");
   note.textContent = community
-    ? "Contributors choose which results to publish. These scores are self-reported."
+    ? "Completed benchmarks appear here automatically. Community scores are self-reported."
     : "We ran these models in nurb and reviewed the results.";
 
   try {
@@ -83,7 +83,7 @@ async function load() {
     tasks.querySelector("summary").textContent = "Read the " + cases.length + " requests";
     tasks.hidden = false;
     if (!rows.length) {
-      const first = el("p", community ? "No " + label + " runs have been shared yet." : "No verified scores yet.", "notice");
+      const first = el("p", community ? "No " + label + " runs yet." : "No verified scores yet.", "notice");
       const link = el("a", community ? "Contribute the first run" : "View community results", "link");
       link.href = community ? "#contribute" : "/benchmarks?source=community";
       first.append(link);

@@ -15,9 +15,8 @@ type Run = { id: string; suite: string; agent: string; requested: Picks; version
 export type Report = Run & {
   running: boolean;
   cases: Challenge[];
-  baseline: string | null;
-  paired: boolean;
   saveError: string | null;
+  submissionError: string | null;
 };
 export type Summary = Run & {
   started: number;

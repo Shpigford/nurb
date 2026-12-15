@@ -5,7 +5,7 @@ import { add, casesFor, ranked, valid } from "../../../functions/_benchmarks.js"
 
 const [measuredOn, ...files] = process.argv.slice(2);
 if (!/^\d{4}-\d{2}-\d{2}$/.test(measuredOn) || files.length === 0) {
-  throw new Error("Supply a measurement date (YYYY-MM-DD) and one reviewed bench share preview per run.");
+  throw new Error("Supply a measurement date (YYYY-MM-DD) and one reviewed bench summary export per run.");
 }
 const bySuite = new Map();
 const seen = new Set();

@@ -95,7 +95,6 @@ type Props = {
   // The agents installed on this computer, so signing in lives with the rest of the
   // setup rather than beside the parts.
   agents: SettingsAgent[];
-  defaultAgent: string;
   agentStatusState: "loading" | "ready" | "error";
   signingIn: string | null;
   // The local endpoint an assistant on this computer connects to, once it is up.
@@ -139,7 +138,6 @@ export default function Settings({
   onSyncStatus,
   ownEngine,
   initialSection = "agents",
-  defaultAgent,
   onSignIn,
   onSignOut,
   onMoreAgents,
@@ -377,7 +375,7 @@ export default function Settings({
                     type="button"
                     key={entry.id}
                     aria-current={selected ? "page" : undefined}
-                    onClick={() => setSection(entry.id)}
+                    onClick={() => { setTestAgent(undefined); setSection(entry.id); }}
                     className={`flex h-[30px] w-full shrink-0 cursor-default items-center gap-2 rounded-[3px] px-2.5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
                       selected ? "bg-raised" : "hover:bg-raised/60"
                     }`}
@@ -477,7 +475,7 @@ export default function Settings({
                               ) : agent.loggedIn ? (
                                 <span className="flex shrink-0 items-center gap-4">
                                   {ownEngine && (
-                                    <Button onClick={() => { setTestAgent(agent.id); setSection("benchmarks"); }}>Test this model</Button>
+                                    <Button onClick={() => { setTestAgent(agent.id); setSection("benchmarks"); }}>Benchmark</Button>
                                   )}
                                   {agent.id === "own" ? (
                                     <button
@@ -548,7 +546,7 @@ export default function Settings({
               ) : null}
 
               {section === "benchmarks" && (
-                <Benchmarks agents={agents.filter((agent) => agent.loggedIn)} initial={testAgent ?? defaultAgent} startNew={!!testAgent}
+                <Benchmarks agents={agents.filter((agent) => agent.loggedIn)} initial={testAgent}
                   local={ownEngine} onSetup={() => setSection(ownEngine ? "agents" : "connect")} />
               )}
 

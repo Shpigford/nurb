@@ -50,7 +50,7 @@ impl Trial {
             .map(|r| (r.category.clone(), r.value.clone()))
             .collect();
         if self.picks.iter().any(|pick| !actual.contains(pick)) {
-            return Err("The agent could not use the selected settings. Check the model and effort in chat.".into());
+            return Err("The agent could not use the selected settings. Choose a different model or thinking level.".into());
         }
         *self.actual.lock().unwrap() = actual;
         Ok(())
@@ -84,10 +84,9 @@ pub(crate) struct Case {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Report {
     id: String,
-    baseline: Option<String>,
-    paired: bool,
     suite: String,
     save_error: Option<String>,
+    submission_error: Option<String>,
     version: String,
     agent: String,
     adapter: Option<String>,
@@ -99,31 +98,30 @@ pub(crate) struct Report {
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Suite {
-    Quick,
     Standard,
     Advanced,
 }
 
+impl Suite {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Standard => "standard-1",
+            Self::Advanced => "advanced-1",
+        }
+    }
+}
+
 fn fresh(version: String, suite: Suite) -> Report {
     let source = match suite {
-        Suite::Quick | Suite::Standard => CASES,
+        Suite::Standard => CASES,
         Suite::Advanced => include_str!("../../benchmarks/parts/advanced.json"),
     };
-    let mut cases: Vec<Case> = serde_json::from_str(source).expect("checked benchmark suite");
-    if suite == Suite::Quick {
-        cases.truncate(3);
-    }
+    let cases: Vec<Case> = serde_json::from_str(source).expect("checked benchmark suite");
     Report {
         id: Uuid::new_v4().simple().to_string(),
-        baseline: None,
-        paired: false,
         save_error: None,
-        suite: match suite {
-            Suite::Quick => "quick-1",
-            Suite::Standard => "standard-1",
-            Suite::Advanced => "advanced-1",
-        }
-        .into(),
+        submission_error: None,
+        suite: suite.id().into(),
         version,
         agent: String::new(),
         adapter: None,
@@ -166,7 +164,7 @@ pub(crate) fn benchmark_cases(suite: Suite) -> Vec<Case> {
     fresh(String::new(), suite).cases
 }
 
-fn publish(app: &AppHandle, report: &mut Report) {
+fn checkpoint(app: &AppHandle, report: &mut Report) {
     report.save_error = None;
     report.save_error = history::save(&history::folder(app), report)
         .err()
@@ -191,7 +189,7 @@ pub(crate) fn benchmark_stop(app: AppHandle) {
 #[derive(Deserialize)]
 pub(crate) struct Target {
     agent: String,
-    model: Option<String>,
+    model: String,
     effort: Option<String>,
 }
 
@@ -200,96 +198,47 @@ fn prepare(app: &AppHandle, suite: Suite, target: Target) -> Result<Report, Stri
     let mut report = fresh(app.package_info().version.to_string(), suite);
     report.agent = target.agent;
     report.adapter = kind.adapter().map(String::from);
-    report.requested = if kind == AgentKind::Own {
-        if target.model.is_some() || target.effort.is_some() {
-            return Err("Choose your own model in Settings before running it.".into());
+    if kind == AgentKind::Own {
+        let configured = crate::own_model::load().ok_or("Set up your model first.")?;
+        if target.model != configured.reference() || target.effort.is_some() {
+            return Err("Choose the model configured in Settings.".into());
         }
-        vec![(
-            "model".into(),
-            crate::own_model::load()
-                .ok_or("Set up your model first.")?
-                .reference(),
-        )]
-    } else {
-        let mut picks = app.state::<PrefStore>().chosen(&report.agent);
-        if let Some(model) = target.model {
-            // Effort and fast mode may not exist on the new model.
-            picks = vec![("model".into(), model)];
-        }
-        if let Some(effort) = target.effort {
-            picks.retain(|(key, _)| key != "thought_level");
-            picks.push(("thought_level".into(), effort));
-        }
-        picks
-    };
-    if report
-        .requested
-        .iter()
-        .any(|(_, v)| v.trim().is_empty() || v.starts_with('-'))
+    }
+    if !submission::public_name(&target.model)
+        || target.effort.as_ref().is_some_and(|v| !submission::public_name(v) || v.len() > 24)
     {
-        return Err("Choose a model and effort offered by your agent.".into());
+        return Err("Choose a specific model and thinking level that the leaderboard accepts.".into());
+    }
+    report.requested = vec![("model".into(), target.model)];
+    if let Some(effort) = target.effort {
+        report.requested.push(("thought_level".into(), effort));
     }
     report.running = true;
     Ok(report)
 }
 
 #[tauri::command]
-pub(crate) fn benchmark_start(
-    app: AppHandle,
-    suite: Suite,
-    targets: Vec<Target>,
-) -> Result<(), String> {
+pub(crate) fn benchmark_start(app: AppHandle, suite: Suite, target: Target) -> Result<(), String> {
     if crate::phone::using_remote(&app) {
         return Err("Switch to this computer’s engine before running a benchmark.".into());
     }
-    if !(1..=2).contains(&targets.len()) {
-        return Err("Choose one or two agents.".into());
-    }
-    let mut runs = targets
-        .into_iter()
-        .map(|t| prepare(&app, suite, t))
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut first = runs.remove(0);
-    let mut second = runs.pop();
-    if let Some(other) = &mut second {
-        if first.agent == other.agent && first.model() == other.model() {
-            return Err("Choose two different models to compare.".into());
-        }
-        first.paired = true;
-        other.paired = true;
-        other.baseline = Some(first.id.clone());
-    }
+    let pending = prepare(&app, suite, target)?;
     let lock = history::acquire(&history::folder(&app))?;
     let (tx, mut rx) = oneshot::channel();
     {
         let service = app.state::<Benchmarks>();
         let mut job = service.0.lock().unwrap();
         job.stop = Some(tx);
-        job.report = Some(first.clone());
+        job.report = Some(pending.clone());
     }
     tauri::async_runtime::spawn(async move {
-        let mut report = run(&app, first, &mut rx).await;
-        if let Some(other) = second.filter(|_| report.complete() && rx.try_recv().is_err()) {
-            report.running = false;
-            if history::save(&history::folder(&app), &report).is_ok() {
-                report = run(&app, other, &mut rx).await;
-            }
-        }
-        report.running = false;
-        publish(&app, &mut report);
+        run(&app, pending, &mut rx).await;
         drop(lock);
     });
     Ok(())
 }
 
 impl Report {
-    fn model(&self) -> &str {
-        self.requested
-            .iter()
-            .find(|(key, _)| key == "model")
-            .map_or("default", |(_, value)| value)
-    }
-
     fn complete(&self) -> bool {
         self.cases
             .iter()
@@ -323,7 +272,7 @@ async fn run(app: &AppHandle, mut report: Report, stop: &mut oneshot::Receiver<(
             .unwrap_or_default()
             .as_millis() as u64;
         report.cases[index].state = "running".into();
-        publish(app, &mut report);
+        checkpoint(app, &mut report);
         let result = tokio::select! {
             biased;
             _ = &mut *stop => None,
@@ -354,7 +303,7 @@ async fn run(app: &AppHandle, mut report: Report, stop: &mut oneshot::Receiver<(
             }
         }
         let done = !matches!(case.state.as_str(), "passed" | "failed");
-        publish(app, &mut report);
+        checkpoint(app, &mut report);
         let _ = tauri::async_runtime::spawn_blocking(move || {
             engine.shutdown();
             let _ = fs::remove_dir_all(root);
@@ -365,6 +314,12 @@ async fn run(app: &AppHandle, mut report: Report, stop: &mut oneshot::Receiver<(
             break;
         }
     }
+    report.running = false;
+    // The last checkpoint already holds the graded cases if the app quits during upload.
+    if report.complete() {
+        report.submission_error = submission::send(app, &report, true).await.err();
+    }
+    checkpoint(app, &mut report);
     report
 }
 
@@ -487,7 +442,7 @@ async fn attempt(
         if let Some((url, png)) = preview::preview(&client, trial.serve.port, &id, &last).await {
             case.preview = png;
             last = url;
-            publish(app, report);
+            checkpoint(app, report);
         }
         if end.is_some() {
             break;
@@ -497,7 +452,7 @@ async fn attempt(
     let case = &mut report.cases[index];
     case.actual = trial.actual.lock().unwrap().clone();
     case.state = "grading".into();
-    publish(app, report);
+    checkpoint(app, report);
     let mut command = app.state::<Launcher>().module("nurb.benchmark");
     command
         .env("NURB_HOME", &trial.home)

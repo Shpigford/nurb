@@ -542,7 +542,7 @@ pub async fn list_sessions(
             (
                 kind,
                 tauri::async_runtime::spawn(async move {
-                    agent_sessions(&launcher, kind, project, serve, true).await
+                    agent_sessions(&launcher, kind, project, serve, SessionQuery::History).await
                 }),
             )
         })
@@ -597,6 +597,12 @@ pub async fn list_sessions(
         .collect())
 }
 
+enum SessionQuery {
+    History,
+    Picker,
+    Benchmark(Option<String>),
+}
+
 /// One agent's sessions for one project, plus the lists its model picker
 /// draws. Pagination first: codex-acp can answer a cwd-filtered page as empty
 /// while `nextCursor` still points at more, so an empty page never means done,
@@ -606,7 +612,7 @@ async fn agent_sessions(
     kind: AgentKind,
     project: PathBuf,
     serve: Option<crate::supervisor::ServeInfo>,
-    list_history: bool,
+    query: SessionQuery,
 ) -> Result<
     (
         Vec<agent_client_protocol::schema::v1::SessionInfo>,
@@ -624,8 +630,9 @@ async fn agent_sessions(
         .map_err(|error| friendly(kind, error))?;
     let pgid = child.id() as i32;
     drain_stderr(kind, stderr);
+    let list_history = matches!(query, SessionQuery::History);
     let listed = tokio::time::timeout(
-        Duration::from_secs(60),
+        Duration::from_secs(if matches!(query, SessionQuery::Benchmark(_)) { 6 } else { 60 }),
         Client
             .builder()
             .on_receive_notification(
@@ -659,11 +666,20 @@ async fn agent_sessions(
                     }
                     // A history listing can still succeed when the picker needs sign-in.
                     let config = match cx.send_request(opening).block_task().await {
-                        Ok(session) => picker_rows(
-                            &session.config_options.unwrap_or_default(),
-                            session.meta.as_ref(),
-                            init.meta.as_ref(),
-                        ),
+                        Ok(session) => {
+                            let config = picker_rows(
+                                &session.config_options.unwrap_or_default(),
+                                session.meta.as_ref(),
+                                init.meta.as_ref(),
+                            );
+                            match query {
+                                SessionQuery::Benchmark(Some(model)) => apply_choices(
+                                    &cx, &session.session_id, config,
+                                    vec![("model".into(), model)], kind, &menus,
+                                ).await,
+                                _ => config,
+                            }
+                        }
                         Err(error) => {
                             let fallback = grok_rows(None, init.meta.as_ref());
                             if !list_history && fallback.is_empty() {
@@ -1883,6 +1899,42 @@ pub fn chat_config(
     Ok(app.state::<PrefStore>().rows(kind.id()))
 }
 
+/// Thinking levels belong to a specific model. Ask an unprompted session
+/// instead of switching the user's chat or writing to their preferences.
+#[tauri::command]
+pub(crate) async fn benchmark_config(
+    app: tauri::AppHandle,
+    agent: String,
+    model: Option<String>,
+) -> Result<Vec<ConfigRow>, String> {
+    use tauri::Manager;
+    let kind = AgentKind::parse(&agent)?;
+    if kind == AgentKind::Own {
+        let value = crate::own_model::load().ok_or("Set up your model first.")?.reference();
+        return Ok(vec![ConfigRow {
+            category: "model".into(),
+            id: "model".into(),
+            name: "Model".into(),
+            value: value.clone(),
+            options: vec![ConfigChoice { name: value.clone(), value, description: None }],
+        }]);
+    }
+    let cached = chat_config(app.clone(), agent, None)?;
+    if kind == AgentKind::Claude || (model.is_none() && cached.iter().any(|r| r.category == "model" && !r.options.is_empty())) {
+        return Ok(cached);
+    }
+    let dir = app.state::<crate::AppData>().0.join("probe").join(kind.id());
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let launcher = app.state::<crate::env::Launcher>().inner().clone();
+    let (_, config, _) = agent_sessions(&launcher, kind, dir, None, SessionQuery::Benchmark(model.clone())).await?;
+    if let Some(selected) = model {
+        if !config.iter().any(|r| r.category == "model" && r.value == selected) {
+            return Err("The agent could not select that model.".into());
+        }
+    }
+    Ok(config)
+}
+
 /// Called on a cache miss or when the picker opens. Reading a populated
 /// chat header alone never starts an adapter.
 #[tauri::command]
@@ -1906,7 +1958,7 @@ pub async fn probe_chat_config(
     let launcher = app.state::<crate::env::Launcher>().inner().clone();
     let serve = serve_entry(&app, false).await;
     let (_, config, menus) =
-        agent_sessions(&launcher, kind, PathBuf::from(path), serve, false).await?;
+        agent_sessions(&launcher, kind, PathBuf::from(path), serve, SessionQuery::Picker).await?;
     // The credentials may have changed while the adapter was starting.
     let probes = chats.probes.lock().unwrap();
     if !probes.get(kind.id()).is_some_and(|current| Arc::ptr_eq(current, &probe)) {

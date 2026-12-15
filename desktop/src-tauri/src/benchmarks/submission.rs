@@ -10,7 +10,7 @@ fn field<'a>(picks: &'a Picks, key: &str) -> Option<&'a str> {
         .map(|(_, v)| v.as_str())
 }
 
-fn public_name(s: &str) -> bool {
+pub(super) fn public_name(s: &str) -> bool {
     s.starts_with(|c: char| c.is_ascii_alphanumeric())
         && s.len() <= 96
         && s.bytes()
@@ -42,7 +42,7 @@ fn summary(report: &Report) -> Result<Value, String> {
     let first = &report.cases[0].actual;
     let model = field(first, "model")
         .filter(|s| public_name(s))
-        .ok_or("The agent did not report a shareable model ID. This run stays local.")?;
+        .ok_or("The agent did not report a specific model ID for the leaderboard.")?;
     let settings =
         |p: &Picks| ["model", "thought_level", "fast"].map(|k| field(p, k).map(str::to_owned));
     let effort = field(first, "thought_level")
@@ -116,6 +116,57 @@ fn endpoint() -> String {
     "https://nurb.app/api/benchmarks".into()
 }
 
+#[derive(Deserialize, Serialize)]
+pub(crate) struct Coverage {
+    agent: String,
+    model: String,
+    effort: Option<String>,
+    runs: u64,
+}
+
+#[derive(Deserialize)]
+struct Board {
+    suite: String,
+    source: String,
+    rows: Vec<Coverage>,
+}
+
+// Fetch public counts only. The signed-in agents and their catalogs stay local.
+#[tauri::command]
+pub(crate) async fn benchmark_coverage(suite: Suite) -> Result<Vec<Coverage>, String> {
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let read = |source: &'static str| {
+        let request = http.get(format!(
+            "{}?suite={}&source={source}",
+            endpoint(),
+            suite.id()
+        ));
+        async move {
+            let board = request
+                .send()
+                .await
+                .ok()?
+                .error_for_status()
+                .ok()?
+                .json::<Board>()
+                .await
+                .ok()?;
+            (board.suite == suite.id() && board.source == source).then_some(board.rows)
+        }
+    };
+    let (community, verified) = tokio::join!(read("community"), read("verified"));
+    match (community, verified) {
+        (Some(mut rows), Some(reviewed)) => {
+            rows.extend(reviewed);
+            Ok(rows)
+        }
+        _ => Err("Published run counts unavailable.".into()),
+    }
+}
+
 fn receipts(app: &AppHandle) -> PathBuf {
     app.state::<AppData>().0.join("benchmarks").join("receipts")
 }
@@ -124,6 +175,8 @@ fn receipts(app: &AppHandle) -> PathBuf {
 pub(crate) fn benchmark_submission(app: AppHandle, id: String) -> Result<Value, String> {
     let report = history::benchmark_report(app.clone(), id.clone())?;
     let state = match receipt(&receipts(&app).join(id))? {
+        // A busy receipt store can fail before the first request gets a key.
+        None if report.submission_error.is_some() => "pending",
         None => "local",
         Some(r) if r.published => "published",
         Some(_) => "pending",
@@ -131,7 +184,7 @@ pub(crate) fn benchmark_submission(app: AppHandle, id: String) -> Result<Value, 
     // Withdrawal stays available if a future suite can no longer score this run.
     let data = match summary(&report) {
         Ok(data) => data,
-        Err(_) if state != "local" => Value::Null,
+        Err(_) if state == "published" => Value::Null,
         Err(e) => return Err(e),
     };
     Ok(json!({"state":state, "summary":data}))
@@ -141,24 +194,29 @@ pub(crate) fn benchmark_submission(app: AppHandle, id: String) -> Result<Value, 
 pub(crate) async fn benchmark_share(
     app: AppHandle,
     id: String,
-    confirmed: Option<Value>,
+    publish: bool,
 ) -> Result<(), String> {
-    let dir = receipts(&app);
+    let mut report = history::benchmark_report(app.clone(), id)?;
+    send(&app, &report, publish).await?;
+    if report.submission_error.take().is_some() {
+        history::save(&history::folder(&app), &report).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+pub(super) async fn send(app: &AppHandle, report: &Report, publish: bool) -> Result<(), String> {
+    let dir = receipts(app);
     let _lock = history::acquire(&dir)
         .map_err(|_| "Could not access submissions. Try again in a moment.")?;
-    let preview = benchmark_submission(app, id.clone())?;
-    let path = dir.join(id);
+    let path = dir.join(&report.id);
     let mut stored = receipt(&path)?;
     let http = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(20))
         .build()
         .map_err(|e| e.to_string())?;
-    let publish = confirmed.is_some();
-    let request = if let Some(data) = confirmed {
-        if data.is_null() || preview["summary"] != data {
-            return Err("The report changed. Review the submission again.".into());
-        }
+    let request = if publish {
+        let data = summary(report)?;
         if stored.is_none() {
             // A lost response must leave us able to retry or withdraw with the same key.
             let initial = Receipt {
@@ -175,7 +233,7 @@ pub(crate) async fn benchmark_share(
     let Some(mut local) = stored else {
         return Ok(());
     };
-    let error = "Couldn't confirm the change with nurb.app. Try again or withdraw the result.";
+    let error = "Couldn’t reach the community leaderboard.";
     let response = request
         .bearer_auth(&local.key)
         .send()
@@ -218,13 +276,21 @@ mod tests {
     }
 
     #[test]
-    fn quick_and_advanced_are_distinct_even_with_three_results() {
-        assert!(summary(&finished(Suite::Quick)).is_err());
+    fn advanced_requires_the_three_advanced_challenges() {
         let mut r = finished(Suite::Advanced);
         let data = summary(&r).unwrap();
         assert_eq!(data["suite"], "advanced-1");
         assert_eq!(data["results"]["enclosure"], true);
-        r.cases = finished(Suite::Quick).cases;
+        r.cases = report().cases.into_iter().take(3).collect();
+        assert!(summary(&r).is_err());
+    }
+
+    #[test]
+    fn use_the_selected_thinking_level_when_the_agent_only_reports_its_model() {
+        let mut r = finished(Suite::Advanced);
+        r.requested = vec![("thought_level".into(), "low".into())];
+        assert_eq!(summary(&r).unwrap()["effort"], "low");
+        r.cases[0].actual.push(("thought_level".into(), "high".into()));
         assert!(summary(&r).is_err());
     }
 

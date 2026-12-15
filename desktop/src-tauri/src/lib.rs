@@ -600,6 +600,8 @@ pub fn run() {
             benchmarks::benchmark_start,
             benchmarks::benchmark_status,
             benchmarks::benchmark_cases,
+            acp::benchmark_config,
+            benchmarks::submission::benchmark_coverage,
             benchmarks::submission::benchmark_submission,
             benchmarks::submission::benchmark_share,
             benchmarks::history::benchmark_history,

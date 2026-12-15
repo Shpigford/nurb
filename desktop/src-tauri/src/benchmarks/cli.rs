@@ -2,20 +2,20 @@
 //! updater, pairing, or single-instance handoff to a running window.
 use super::*;
 
-const HELP: &str = "nurb bench list [quick|standard|advanced]
-nurb bench run <quick|standard|advanced> <agent> [--model ID] [--effort LEVEL]
+const HELP: &str = "nurb bench list [standard|advanced]
+nurb bench run <standard|advanced> <agent> --model ID [--effort LEVEL]
 nurb bench history
 nurb bench show <id>
-nurb bench share <id>             Review the public fields locally
-nurb bench share <id> --publish   Publish a Standard or Advanced result on nurb.app
+nurb bench summary <id>
+nurb bench retry <id>
 nurb bench withdraw <id>
 
+Completed scores, model IDs and settings automatically join the community leaderboard on nurb.app.
 Runs use your signed-in agent and can consume quota. Each case allows ten minutes.
 Agents: claude, codex, cursor, grok, opencode, antigravity, own.";
 
 fn suite(name: &str) -> Result<Suite, String> {
     match name {
-        "quick" => Ok(Suite::Quick),
         "standard" => Ok(Suite::Standard),
         "advanced" => Ok(Suite::Advanced),
         _ => Err(HELP.into()),
@@ -24,22 +24,23 @@ fn suite(name: &str) -> Result<Suite, String> {
 
 fn target(agent: &str, options: &[String]) -> Result<Target, String> {
     AgentKind::parse(agent)?;
-    let mut target = Target {
-        agent: agent.into(),
-        model: None,
-        effort: None,
-    };
+    let mut model = None;
+    let mut effort = None;
     for pair in options.chunks(2) {
         let [flag, value] = pair else {
             return Err(HELP.into());
         };
         match flag.as_str() {
-            "--model" if target.model.is_none() => target.model = Some(value.clone()),
-            "--effort" if target.effort.is_none() => target.effort = Some(value.clone()),
+            "--model" if model.is_none() => model = Some(value.clone()),
+            "--effort" if effort.is_none() => effort = Some(value.clone()),
             _ => return Err(HELP.into()),
         }
     }
-    Ok(target)
+    Ok(Target {
+        agent: agent.into(),
+        model: model.ok_or(HELP)?,
+        effort,
+    })
 }
 
 pub(crate) fn main(
@@ -79,17 +80,14 @@ pub(crate) fn main(
             "{}",
             json!(history::benchmark_report(handle.clone(), id.clone())?)
         ),
-        [cmd, id] if cmd == "share" => {
+        [cmd, id] if cmd == "summary" => {
             println!(
                 "{}",
                 submission::benchmark_submission(handle.clone(), id.clone())?
             );
         }
-        [cmd, id, flag] if cmd == "share" && flag == "--publish" => {
-            let preview = submission::benchmark_submission(handle.clone(), id.clone())?;
-            change(handle, id, Some(preview["summary"].clone()))?;
-        }
-        [cmd, id] if cmd == "withdraw" => change(handle, id, None)?,
+        [cmd, id] if cmd == "retry" => change(handle, id, true)?,
+        [cmd, id] if cmd == "withdraw" => change(handle, id, false)?,
         [cmd, name, agent, options @ ..] if cmd == "run" => {
             let choice = target(agent, options)?;
             let suite = suite(name)?;
@@ -106,6 +104,9 @@ pub(crate) fn main(
             app.state::<crate::claude::Drivers>().shutdown();
             let report = result?;
             println!("{}", json!(report));
+            if let Some(error) = report.submission_error {
+                return Err(format!("{error} Retry with nurb bench retry {}", report.id));
+            }
             return Ok(if !report.complete() || report.save_error.is_some() {
                 2
             } else if report.cases.iter().any(|c| c.state == "failed") {
@@ -119,13 +120,12 @@ pub(crate) fn main(
     Ok(0)
 }
 
-fn change(app: &AppHandle, id: &str, confirmed: Option<Value>) -> Result<(), String> {
+fn change(app: &AppHandle, id: &str, publish: bool) -> Result<(), String> {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-    let publish = confirmed.is_some();
     tauri::async_runtime::block_on(submission::benchmark_share(
         app.clone(),
         id.into(),
-        confirmed,
+        publish,
     ))?;
     println!("{}", json!({"published":publish}));
     Ok(())
@@ -135,25 +135,23 @@ async fn execute(app: &AppHandle, suite: Suite, choice: Target) -> Result<Report
     if !crate::provision::provision_status(app.clone()).await? {
         return Err("Open nurb once to finish installing the engine and agents.".into());
     }
-    let mut report = prepare(app, suite, choice)?;
+    let report = prepare(app, suite, choice)?;
     let _lock = history::acquire(&history::folder(app))?;
     diagnostic!(
-        "Running {} cases with {}. This uses your configured account.",
+        "Running {} cases with {}. Completed scores, model IDs and settings go to the community leaderboard on nurb.app.",
         report.cases.len(),
         report.agent
     );
     let (stop, mut cancel) = oneshot::channel();
     let work = run(app, report, &mut cancel);
     tokio::pin!(work);
-    report = tokio::select! {
+    let report = tokio::select! {
         finished = &mut work => finished,
         _ = tokio::signal::ctrl_c() => {
             let _ = stop.send(());
             work.await
         }
     };
-    report.running = false;
-    publish(app, &mut report);
     Ok(report)
 }
 
@@ -163,6 +161,8 @@ mod tests {
     #[test]
     fn malformed_cli_options_never_start_a_run() {
         assert!(suite("all").is_err());
+        assert!(suite("quick").is_err());
+        assert!(target("codex", &[]).is_err());
         assert!(target("unknown", &[]).is_err());
         assert!(target("codex", &["--model".into()]).is_err());
         assert!(target(

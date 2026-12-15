@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { comparable, settings, tally, type Summary } from "../src/benchmarkResults.ts";
 
-const a = { id: "a", suite: "quick-1", running: false, cases: [
+const a = { id: "a", suite: "standard-1", running: false, cases: [
   { id: "plate", state: "passed" }, { id: "tray", state: "failed" },
 ] };
 const b = { ...a, id: "b" };
@@ -10,7 +10,7 @@ const b = { ...a, id: "b" };
 test("only different finished runs with matching suites and challenges compare", () => {
   assert.equal(comparable(a, b), true);
   assert.equal(comparable(a, a), false);
-  assert.equal(comparable(a, { ...b, suite: "quick-2" }), false);
+  assert.equal(comparable(a, { ...b, suite: "standard-2" }), false);
   assert.equal(comparable(a, { ...b, cases: b.cases.slice(1) }), false);
   assert.equal(comparable(a, { ...b, cases: b.cases.toReversed() }), false);
   assert.equal(comparable(a, { ...b, running: true }), false);

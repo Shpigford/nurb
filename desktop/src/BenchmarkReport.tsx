@@ -72,7 +72,7 @@ function Score({ run }: { run: Report }) {
       {!!run.requested.length && picks(run.requested) !== settings(run) && (
         <p className="mono-caption mt-1 break-words text-muted">Requested {picks(run.requested)}</p>
       )}
-      {!run.running && !run.saveError && complete && !run.suite.startsWith("quick-") && <BenchmarkShare run={run} />}
+      {!run.running && !run.saveError && complete && <BenchmarkShare run={run} />}
     </div>
   );
 }

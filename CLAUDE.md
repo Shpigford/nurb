@@ -126,7 +126,7 @@ The phone's side of the desktop is `desktop/src-tauri/src/phone/`, in Rust with 
 
 Linux and Windows have test machines: `ssh linux-dev` (Ubuntu with a logged-in GNOME session; `~/run-nurb.sh <cmd>` starts a GUI program in it from SSH, `~/shot.py <out.png>` screenshots it while an RDP client is connected, a non-interactive shell needs `. ~/.nvm/nvm.sh` and `~/.cargo/bin` on PATH, and a Tauri build needs `TMPDIR` in the home folder because the `/tmp` tmpfs fills up) and `ssh win-dev`. A Linux or Windows change is verified there, not reasoned about from the Mac. Build from a copy of the worktree in its own folder, never the box's own checkout, which other sessions use.
 
-The [part benchmarks](desktop/benchmarks/parts/README.md) run from the desktop app or its `bench` command in disposable libraries. Quick runs three challenges, Standard runs fifteen and Advanced runs three harder designs. Reports stay on the user’s computer. A contributor can publish a Standard or Advanced score from History to the [community leaderboard](https://nurb.app/benchmarks?source=community) and withdraw it there. The previous leaderboard’s data stays separate.
+The [part benchmarks](desktop/benchmarks/parts/README.md) run from the desktop app or its `bench` command in disposable libraries. Standard runs fifteen everyday designs and Advanced runs three harder ones. The app suggests the model and thinking level with the fewest published runs for that suite. Completed scores automatically join the [community leaderboard](https://nurb.app/benchmarks?source=community). For testing, use a debug build with `NURB_BENCHMARK_PORT` set to a local Pages server and a scratch data home. The previous leaderboard’s data stays separate.
 
 ## Rules
 

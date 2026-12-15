@@ -139,7 +139,7 @@ mod tests {
         let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
         let lock = acquire(&dir).unwrap();
         assert!(acquire(&dir).is_err());
-        let mut a = fresh("1".into(), Suite::Quick);
+        let mut a = fresh("1".into(), Suite::Advanced);
         a.cases[0].state = "passed".into();
         a.cases[0].started = 1;
         save(&dir, &a).unwrap();
