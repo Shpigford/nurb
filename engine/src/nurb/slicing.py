@@ -79,7 +79,7 @@ WINDOWS_INSTALLS = {
     "BambuStudio": (("Bambu Studio", "bambu-studio.exe"), ("Bambu Studio", "BambuStudio.exe"), ("BambuStudio", "bambu-studio.exe")),
     "PrusaSlicer": (("Prusa3D", "PrusaSlicer", "prusa-slicer.exe"), ("PrusaSlicer", "prusa-slicer.exe")),
     "ElegooSlicer": (("ElegooSlicer", "elegoo-slicer.exe"), ("Elegoo Slicer", "elegoo-slicer.exe"), ("ElegooSlicer", "ElegooSlicer.exe")),
-    "SnapmakerOrca": (("Snapmaker Orca", "snapmaker-orca.exe"), ("Snapmaker Orca", "SnapmakerOrca.exe"), ("SnapmakerOrca", "snapmaker-orca.exe")),
+    "SnapmakerOrca": (("Snapmaker Orca", "snapmaker-orca.exe"), ("Snapmaker Orca", "SnapmakerOrca.exe"), ("Snapmaker_Orca", "snapmaker-orca.exe"), ("Snapmaker_Orca", "SnapmakerOrca.exe"), ("SnapmakerOrca", "snapmaker-orca.exe")),
     "CrealityPrint": (("Creality", "Creality Print", "CrealityPrint.exe"), ("Creality Print", "CrealityPrint.exe")),
     "AnycubicSlicerNext": (("AnycubicSlicerNext", "AnycubicSlicerNext.exe"), ("Anycubic Slicer Next", "AnycubicSlicerNext.exe")),
     "QIDIStudio": (("QIDIStudio", "qidi-studio.exe"), ("QIDI Studio", "qidi-studio.exe"), ("QIDIStudio", "QIDIStudio.exe")),
@@ -234,7 +234,7 @@ def _custom_entries():
     return out
 
 
-def slicers_info():
+def slicers_info(have=None):
     """Every auto-detected and custom slicer, for /api/printers and Settings."""
     out = [
         {
@@ -244,7 +244,7 @@ def slicers_info():
             "custom": False,
             "slices": True,
         }
-        for name, path in installed()
+        for name, path in (installed() if have is None else have)
     ]
     for entry in _custom_entries():
         out.append({
@@ -268,15 +268,15 @@ def app(search=None, printer=None, nozzle=NOZZLE, preferred=None):
     have sliced. When none carries it, the first one found, so the error it raises
     names the machine rather than claiming no slicer exists.
     """
-    candidates = []
-    for name in search or SLICERS:
-        exe = _installed(name)
-        if exe is not None:
-            candidates.append((name, exe))
-    if search is None:
-        for entry in _custom_entries():
-            if entry["exists"] and entry["exe"] is not None and entry["kind"] == "orca":
-                candidates.append((entry["name"], entry["exe"]))
+    candidates = _discover(search or SLICERS)
+    custom = _custom_entries() if search is None else []
+    return _choose_app(candidates, custom, printer, nozzle, preferred)
+
+
+def _choose_app(candidates, custom, printer, nozzle, preferred):
+    for entry in custom:
+        if entry["exists"] and entry["exe"] is not None and entry["kind"] == "orca":
+            candidates.append((entry["name"], entry["exe"]))
     if preferred:
         match = next((i for i, (name, _) in enumerate(candidates) if name == preferred), None)
         if match is not None:
@@ -290,7 +290,13 @@ def app(search=None, printer=None, nozzle=NOZZLE, preferred=None):
     return found[0] if found else None
 
 
-def _installed(name):
+def _discover(names):
+    # Scan only on a Windows miss, and only once for this set of slicers.
+    registry = functools.cache(_registry_paths)
+    return [(name, exe) for name in names if (exe := _installed(name, registry)) is not None]
+
+
+def _installed(name, registry=None):
     """One slicer's executable: macOS keeps it in a bundle. Windows installers use
     Program Files or the user's Programs folder. Linux uses a command, an
     AppImage on PATH, or its official Flatpak. A Flatpak is returned as its
@@ -312,7 +318,8 @@ def _installed(name):
         if found:
             return pathlib.Path(found)
     if sys.platform == "win32":
-        return next((path for path in _windows_installs(name) if path.is_file()), None)
+        found = next((path for path in _windows_installs(name) if path.is_file()), None)
+        return found if found is not None else _windows_registry_slicer(name, registry)
     # AppImage filenames carry a version, so `which` cannot name one exactly.
     # Looking only on PATH keeps discovery explicit and bounded.
     patterns = (f"{name}*.AppImage", f"{name.replace('Studio', '_Studio')}*.AppImage")
@@ -333,6 +340,105 @@ def _windows_installs(name):
     if local := os.environ.get("LOCALAPPDATA"):
         roots.append(pathlib.Path(local) / "Programs")
     return [root.joinpath(*relative) for root in dict.fromkeys(roots) for relative in WINDOWS_INSTALLS.get(name, ())]
+
+
+# The executable names each slicer's Windows build ships, lowercased. The fixed
+# paths above cover the install folders this code knows; the registry covers the
+# rest, because a Windows installer is required to say where it put the app.
+WINDOWS_EXES = {
+    "OrcaSlicer": ("orca-slicer.exe", "orcaslicer.exe"),
+    "BambuStudio": ("bambu-studio.exe", "bambustudio.exe"),
+    "PrusaSlicer": ("prusa-slicer.exe", "prusaslicer.exe"),
+    "ElegooSlicer": ("elegoo-slicer.exe", "elegooslicer.exe"),
+    "SnapmakerOrca": ("snapmaker-orca.exe", "snapmakerorca.exe"),
+    "CrealityPrint": ("crealityprint.exe", "creality-print.exe"),
+    "AnycubicSlicerNext": ("anycubicslicernext.exe", "anycubic-slicer-next.exe"),
+    "QIDIStudio": ("qidi-studio.exe", "qidistudio.exe"),
+}
+
+
+def _registry_paths():
+    """(exe paths, directories) the Windows registry names for installed apps.
+
+    Uninstall entries carry DisplayIcon and InstallLocation, and the URL protocols
+    an installer registers carry the executable in their open command. Snapmaker's
+    installer, for one, puts the app somewhere the fixed paths never guessed.
+    Read-only lookups that answer None when anything at all goes wrong:
+    discovery must never crash over the registry.
+    """
+    if sys.platform != "win32":
+        return [], []
+    try:
+        import winreg
+    except ImportError:
+        return [], []
+    exes, dirs = [], []
+    # (hive, access mask). The mask carries the registry view: without it both
+    # HKLM passes would read the process default view twice.
+    roots = (
+        (winreg.HKEY_LOCAL_MACHINE, int(winreg.KEY_WOW64_64KEY) | int(winreg.KEY_READ)),
+        (winreg.HKEY_LOCAL_MACHINE, int(winreg.KEY_WOW64_32KEY) | int(winreg.KEY_READ)),
+        (winreg.HKEY_CURRENT_USER, int(winreg.KEY_READ)),
+    )
+
+    def subkeys(hive, access, path):
+        try:
+            with winreg.OpenKey(hive, path, 0, access) as key:
+                count = winreg.QueryInfoKey(key)[0]
+                for index in range(count):
+                    yield winreg.EnumKey(key, index)
+        except OSError:
+            return
+
+    def value(hive, access, key_path, name):
+        try:
+            with winreg.OpenKey(hive, key_path, 0, access) as handle:
+                found, _ = winreg.QueryValueEx(handle, name)
+                return str(found)
+        except (KeyError, OSError):
+            return None
+
+    uninstall = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+    for hive, access in roots:
+        for entry in dict.fromkeys(subkeys(hive, access, uninstall)):
+            icon = value(hive, access, f"{uninstall}\\{entry}", "DisplayIcon") or ""
+            # DisplayIcon may be `"C:\path\app.exe",0` or a bare folder.
+            icon = icon.strip('"').split('",')[0].split(",")[0].strip()
+            if icon.lower().endswith(".exe"):
+                exes.append(pathlib.Path(icon))
+            location = value(hive, access, f"{uninstall}\\{entry}", "InstallLocation")
+            if location:
+                dirs.append(pathlib.Path(location.strip('"')).resolve())
+    # A slicer that registered its URL protocol pointed its open command at its exe.
+    for hive, access in roots:
+        for scheme in ("snapmaker-orca", "Snapmaker_Orca", "orcaslicer", "OrcaSlicer"):
+            command = None
+            try:
+                with winreg.OpenKey(hive, rf"SOFTWARE\Classes\{scheme}\shell\open\command", 0, access) as key:
+                    command, _ = winreg.QueryValueEx(key, "")
+            except (KeyError, OSError):
+                continue
+            if command:
+                found = re.match(r'^\s*"?(.+?\.exe)"?', command.strip(), re.IGNORECASE)
+                if found:
+                    exes.append(pathlib.Path(found.group(1)))
+    return exes, dirs
+
+
+def _windows_registry_slicer(name, registry=None):
+    """The installed slicer's exe, from what the registry says, or None."""
+    wanted = WINDOWS_EXES.get(name, ())
+    exes, dirs = (registry or _registry_paths)()
+    for exe in exes:
+        if exe.name.lower() in wanted and exe.is_file():
+            return exe
+    # InstallLocation alone: look for the known names inside the folder.
+    for folder in dirs:
+        for exe_name in wanted:
+            candidate = folder / exe_name
+            if candidate.is_file():
+                return candidate
+    return None
 
 
 def _cli_command(exe, *paths):
@@ -360,21 +466,14 @@ PRUSA = ("PrusaSlicer.app", "Original Prusa Drivers/PrusaSlicer.app")
 
 def installed():
     """Every installed slicer, as (name, bundle or executable), for Settings."""
-    found = []
-    for name in SLICERS:
-        exe = _installed(name)
-        if exe is not None:
-            found.append((name, exe))
     bundles = [APPLICATIONS / b for b in PRUSA] if sys.platform == "darwin" else []
     prusa = next((b for b in bundles if (b / "Contents" / "MacOS" / "PrusaSlicer").is_file()), None)
     if prusa:
-        found.append(("PrusaSlicer", prusa))
-    elif exe := _installed("PrusaSlicer"):
-        found.append(("PrusaSlicer", exe))
-    return found
+        return [*_discover(SLICERS), ("PrusaSlicer", prusa)]
+    return _discover((*SLICERS, "PrusaSlicer"))
 
 
-def opener(printer=None, brand=None, preferred=None):
+def opener(printer=None, brand=None, preferred=None, *, have=None):
     """The slicer app a part for this machine should open in, as (name, path), or None.
 
     When the printer has an explicit preferred slicer, use it if it is installed.
@@ -382,7 +481,8 @@ def opener(printer=None, brand=None, preferred=None):
     the slicer that carries the machine, so the settings the 3MF embeds came from the
     same slicer reading it.
     """
-    have = installed()
+    if have is None:
+        have = installed()
     custom = [e for e in _custom_entries() if e["exists"]]
     if preferred:
         picked = next((entry for entry in have if entry[0] == preferred), None)
@@ -394,7 +494,8 @@ def opener(printer=None, brand=None, preferred=None):
     prusa = next((entry for entry in have if entry[0] == "PrusaSlicer"), None)
     if brand == "Prusa" and prusa:
         return prusa
-    engine = app(printer=printer, preferred=preferred) if preferred else app(printer=printer)
+    candidates = [entry for entry in have if entry[0] != "PrusaSlicer"]
+    engine = _choose_app(candidates, custom, printer, NOZZLE, preferred)
     if engine is not None:
         matched = next((entry for entry in have if entry[1] == engine), None)
         if matched:

@@ -441,12 +441,10 @@ def test_a_prusa_opens_in_prusaslicer_and_everything_else_in_the_slicer_that_has
     bambu = pathlib.Path("/Applications/BambuStudio.app/Contents/MacOS/BambuStudio")
     prusa = pathlib.Path("/Applications/PrusaSlicer.app")
     monkeypatch.setattr(slicing, "installed", lambda: [("BambuStudio", bambu), ("PrusaSlicer", prusa)])
-    monkeypatch.setattr(slicing, "app", lambda search=None, printer=None, nozzle=None: bambu)
     assert slicing.opener("Prusa MK4S", "Prusa") == ("PrusaSlicer", prusa)
     assert slicing.opener("Bambu Lab X1 Carbon", "Bambu Lab") == ("BambuStudio", bambu)
     # PrusaSlicer alone still opens a Bambu part: it is the slicer that is here.
     monkeypatch.setattr(slicing, "installed", lambda: [("PrusaSlicer", prusa)])
-    monkeypatch.setattr(slicing, "app", lambda search=None, printer=None, nozzle=None: None)
     assert slicing.opener("Bambu Lab X1 Carbon", "Bambu Lab") == ("PrusaSlicer", prusa)
     monkeypatch.setattr(slicing, "installed", lambda: [])
     assert slicing.opener("Prusa MK4S", "Prusa") is None

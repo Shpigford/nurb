@@ -626,17 +626,21 @@ def _catalogue_entry(name, block):
     }
 
 
-def _opener(printer, slicers=None):
+def _opener(printer, slicers=None, have=None):
     """The slicer app a part for this nurb printer opens in, or None."""
     from . import checks, slicing
 
     block = checks.profiles().get(printer or "", {})
     preferred = block.get("slicer_app") or None
-    found = slicing.opener(block.get("slicer"), block.get("brand"), preferred=preferred)
+    if have is None:
+        have = slicing.installed()
+    found = slicing.opener(block.get("slicer"), block.get("brand"), preferred=preferred, have=have)
     if not found:
         return None
     name, path = found
-    slicer_map = {s["name"]: s for s in (slicers if slicers is not None else slicing.slicers_info())}
+    if slicers is None:
+        slicers = slicing.slicers_info(have)
+    slicer_map = {s["name"]: s for s in slicers}
     info = slicer_map.get(name)
     out = {"name": name, "path": _slicer_path(path)}
     if info:
@@ -686,7 +690,8 @@ def _workshop(printer=None):
         # Released desktops send name back as a profile key, including on DELETE.
         profiles.setdefault(name, {**entry, "name": name})
     opener = next((m["profile"] for m in mine if m["id"] == printer or not printer), printer)
-    slicers = slicing.slicers_info()
+    installed = slicing.installed()
+    slicers = slicing.slicers_info(installed)
     return {
         "printers": list(profiles.values()),
         "machines": mine,
@@ -694,7 +699,7 @@ def _workshop(printer=None):
         # Shipped profiles in file order, grouped by brand, because the picker reads that way.
         "catalogue": [_catalogue_entry(name, block) for name, block in shipped.items()],
         "slicers": slicers,
-        "opener": _opener(opener, slicers=slicers),
+        "opener": _opener(opener, slicers, installed),
     }
 
 
