@@ -11,7 +11,7 @@ import { LeaderboardLink } from "./BenchmarkShare";
 type Agent = { id: string; account: string | null };
 type Target = { agent: string; model: string | null };
 const field = "h-9 min-w-0 truncate rounded-[3px] border border-line bg-ground px-2 text-[14px] text-ink";
-const suites = { quick: "Quick · 3 parts", standard: "Standard · 15 parts" };
+const suites = { quick: "Quick · 3 parts", standard: "Standard · 15 parts", advanced: "Advanced · 3 parts" };
 
 function Model({ agents, target, onChange, label }: {
   agents: Agent[]; target: Target; onChange: (target: Target) => void; label: string;
@@ -71,7 +71,7 @@ function Setup({ agents, initial, onStart, disabled }: {
   return (
     <>
       <p className="text-[13.5px] leading-[18px] text-muted">
-        Keep working while your agent builds parts in a temporary library. Runs stay local unless you share a finished Standard result.
+        Keep working while your agent builds parts in a temporary library. Results stay local unless you choose to share them.
       </p>
       <div className="flex flex-col gap-2">
         <Model agents={agents} target={target} label="First" onChange={setFirst} />
@@ -86,7 +86,7 @@ function Setup({ agents, initial, onStart, disabled }: {
             {second ? "Remove second" : "Compare models"}
           </Button>
           <Button variant="accent" size="md" disabled={disabled || !cases.length || duplicate}
-            onClick={() => onStart(suite, targets)}>Run {cases.length * targets.length} checks</Button>
+            onClick={() => onStart(suite, targets)}>Run {cases.length * targets.length} parts</Button>
         </div>
         <p className="text-[12.5px] leading-4 text-muted">
           {second && "Models run one after the other. "}Up to 10 minutes per part. Provider charges or usage limits may apply.
@@ -126,7 +126,7 @@ function option(row: Summary) {
   const when = new Date(row.started).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const model = settings(row);
   return <option key={row.id} value={row.id}>
-    {when} · {row.complete ? row.passed + "/" + row.total : "Incomplete"} · {model === "Agent default" ? AGENT_LABEL[row.agent] : model}
+    {when} · {row.suite[0].toUpperCase() + row.suite.split("-")[0].slice(1)} · {row.complete ? row.passed + "/" + row.total : "Incomplete"} · {model === "Agent default" ? AGENT_LABEL[row.agent] : model}
   </option>;
 }
 

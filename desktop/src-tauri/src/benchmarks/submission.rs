@@ -24,13 +24,18 @@ fn public_name(s: &str) -> bool {
 }
 
 fn summary(report: &Report) -> Result<Value, String> {
-    let standard = fresh(String::new(), Suite::Standard);
+    let suite = if report.suite.starts_with("advanced-") {
+        Suite::Advanced
+    } else {
+        Suite::Standard
+    };
+    let current = fresh(String::new(), suite);
     if report.running
         || !report.complete()
-        || report.suite != standard.suite
-        || report.cases.len() != standard.cases.len()
+        || report.suite != current.suite
+        || report.cases.len() != current.cases.len()
     {
-        return Err("Only finished Standard runs can join the leaderboard.".into());
+        return Err("Only finished Standard or Advanced runs can join the leaderboard.".into());
     }
     let mut results = BTreeMap::new();
     let mut elapsed = 0;
@@ -51,7 +56,7 @@ fn summary(report: &Report) -> Result<Value, String> {
         Some("off") => Some(false),
         _ => None,
     };
-    for (case, expected) in report.cases.iter().zip(standard.cases) {
+    for (case, expected) in report.cases.iter().zip(current.cases) {
         if settings(&case.actual) != settings(first) {
             return Err(
                 "The agent did not report the same model and settings for every part.".into(),
@@ -66,7 +71,7 @@ fn summary(report: &Report) -> Result<Value, String> {
             || case.elapsed > LIMIT.as_millis() as u64
             || case.elapsed == 0
         {
-            return Err("This report doesn't match the current Standard challenges.".into());
+            return Err("This report doesn't match the current challenges.".into());
         }
         elapsed += case.elapsed;
         results.insert(&case.id, passed);
@@ -176,6 +181,9 @@ pub(crate) async fn benchmark_share(
         .send()
         .await
         .map_err(|_| error)?;
+    if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err("Too many submissions from this network. Try again in an hour.".into());
+    }
     if !response.status().is_success()
         || response.json::<Value>().await.map_err(|_| error)?["published"] != publish
     {
@@ -194,7 +202,11 @@ mod tests {
     use super::*;
 
     fn report() -> Report {
-        let mut r = fresh("1.36.0".into(), Suite::Standard);
+        finished(Suite::Standard)
+    }
+
+    fn finished(suite: Suite) -> Report {
+        let mut r = fresh("1.36.0".into(), suite);
         r.agent = "codex".into();
         for c in &mut r.cases {
             c.state = "passed".into();
@@ -203,6 +215,17 @@ mod tests {
             c.checks.insert("private details".into(), true);
         }
         r
+    }
+
+    #[test]
+    fn quick_and_advanced_are_distinct_even_with_three_results() {
+        assert!(summary(&finished(Suite::Quick)).is_err());
+        let mut r = finished(Suite::Advanced);
+        let data = summary(&r).unwrap();
+        assert_eq!(data["suite"], "advanced-1");
+        assert_eq!(data["results"]["enclosure"], true);
+        r.cases = finished(Suite::Quick).cases;
+        assert!(summary(&r).is_err());
     }
 
     #[test]

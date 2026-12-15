@@ -18,12 +18,13 @@ type Submission = {
   } | null;
 };
 
-export function LeaderboardLink() {
+export function LeaderboardLink({ communitySuite }: { communitySuite?: string }) {
   const [failed, setFailed] = useState(false);
+  const query = communitySuite ? "?source=community" + (communitySuite.startsWith("advanced-") ? "&suite=advanced" : "") : "";
   return (
     <button type="button" className="text-[13px] text-accent-ink hover:underline"
-      onClick={() => openUrl("https://nurb.app/benchmarks").catch(() => setFailed(true))}>
-      {failed ? "nurb.app/benchmarks" : "View leaderboard ↗"}
+      onClick={() => openUrl("https://nurb.app/benchmarks" + query).catch(() => setFailed(true))}>
+      {failed ? "nurb.app/benchmarks" : communitySuite ? "Community scores ↗" : "View leaderboard ↗"}
     </button>
   );
 }
@@ -97,6 +98,7 @@ export default function BenchmarkShare({ run }: { run: Report }) {
             <Button disabled={busy} onClick={() => setReview(false)}>Cancel</Button>
           </>
         ) : <Button disabled={busy} onClick={() => setReview(true)}>Review submission</Button>)}
+        {shared && <LeaderboardLink communitySuite={run.suite} />}
         {(shared || pending) && <Button disabled={busy} onClick={() => change(false)}>Withdraw</Button>}
       </div>
     </div>

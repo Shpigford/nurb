@@ -54,7 +54,7 @@ def test_grade_real_scratch_exports(tmp_path, monkeypatch):
     from nurb.benchmark import evaluate
 
     monkeypatch.setenv("NURB_HOME", str(tmp_path))
-    bracket = (Path(__file__).parents[2] / "desktop/benchmarks/parts/bracket.py").read_text()
+    bracket = (Path(__file__).parents[2] / "desktop/benchmarks/parts/bracket.py").read_text(encoding="utf-8")
     tray = """from nurb import *
 @part
 def tray(count=3):
@@ -82,7 +82,7 @@ def test_standard_suite_independent_volumes_and_step_round_trips():
     from pytest import approx
     from nurb.benchmark_shapes import VARIANTS
 
-    cases = json.loads((Path(__file__).parents[2] / "desktop/benchmarks/parts/cases.json").read_text())
+    cases = json.loads((Path(__file__).parents[2] / "desktop/benchmarks/parts/cases.json").read_text(encoding="utf-8"))
     bracket = 80 * 36 * 4 - 2 * pi * 9 * 4
     volumes = {
         "plate": 80 * 40 * 4 - 2 * pi * 2.5**2 * 4,
@@ -130,3 +130,54 @@ def test_wrong_side_and_placement_are_detected_even_at_the_correct_volume():
         assert not all(grade(case, Rot(180, 0, 0) * reference(case)).values())
     for case in ("riser", "pocket", "mount"):
         assert not all(grade(case, Pos(0.5, 0, 0) * reference(case)).values())
+
+
+def test_advanced_solid_volumes_variants_and_step_round_trips():
+    import json
+    from math import pi, sqrt
+    from pathlib import Path
+
+    from build123d import Rot
+    from pytest import approx
+    from nurb.benchmark_shapes import VARIANTS
+
+    cases = json.loads((Path(__file__).parents[2] / "desktop/benchmarks/parts/advanced.json").read_text(encoding="utf-8"))
+    assert [c["id"] for c in cases] == ["enclosure", "clevis", "elbow"]
+
+    def volume(case, value):
+        if case == "enclosure":
+            outside = ((value + 6) * 44 - (4 - pi) * 25) * 18
+            cavity = ((value + 2) * 40 - (4 - pi) * 9) * 16
+            return outside - cavity + 4 * pi * (9 - 1.2**2) * 6 - 10 * 7 * 2
+        if case == "clevis":
+            base = (64 * 40 - 2 * pi * 9) * 6
+            ears = 16 * (24 * 26 + 72 * pi - 16 * pi)
+            recesses = 3 * pi * (49 - 16) + 4 * (sqrt(3) / 2 * 13**2 - 16 * pi)
+            return base + ears - recesses
+        return 44 * pi * (34 + 16 * pi) + 10 * pi * (225 - 144)
+
+    for case in cases:
+        name = case["id"]
+        key, default, *others = VARIANTS.get(name, ("", None))
+        parts = [{"id": name, "params": [{"name": key, "default": default}]}]
+        builds = []
+
+        def export(part_id, values):
+            builds.append(values)
+            value = values.get(key, default)
+            shape = reference(part_id, value)
+            assert shape.volume == approx(volume(part_id, value))
+            data = BytesIO()
+            export_step(shape, data)
+            return data.getvalue()
+
+        checks = score(name, parts, export)
+        assert all(checks.values()), (name, checks)
+        assert builds == [{}] + [{key: v} for v in others]
+        solid = reference(name)
+        assert not all(grade(name, Pos(0.1, 0, 0) * solid).values())
+        # Same volume, but port on the back, recesses swapped, or outlet on the left.
+        assert not all(grade(name, Rot(0, 0, 180) * solid).values())
+        if key:
+            fixed = export(name, {})
+            assert not all(score(name, parts, lambda *_: fixed).values())

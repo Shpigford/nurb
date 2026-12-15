@@ -1,6 +1,8 @@
 """Exact reference geometry, in millimeters. Never sent to the agent."""
 from build123d import Box, Cylinder, Pos, Rot
 
+from . import benchmark_advanced
+
 
 # Public parameter name, default, two independent rebuilds.
 VARIANTS = {
@@ -8,11 +10,16 @@ VARIANTS = {
     "rail": ("count", 4, 2, 7),
     "spacer": ("bore", 6, 4, 9),
     "pocket": ("wall", 2, 1.5, 3),
+    "enclosure": ("board_width", 60, 44, 86),
+    "clevis": ("gap", 18, 12, 22),
 }
 
-FIXED_POSITION = {"bracket", "riser", "mount", "pocket"}
+FIXED_POSITION = {"bracket", "riser", "mount", "pocket", "enclosure", "clevis", "elbow"}
 
 LABELS = {
+    "enclosure": "Rounded shell, bored posts and front port follow the board",
+    "clevis": "Ears, pivot bore, counterbore and hex recess at the specified gap",
+    "elbow": "Continuous hollow bend with a stepped outlet",
     "spacer": "Through bore and outside diameter",
     "counterbore": "5 mm bore and 3 mm deep top recess",
     "slot": "Centered 42 × 8 mm slot with round ends",
@@ -46,6 +53,12 @@ def _bracket(case):
 def reference(case, value=None):
     if case in VARIANTS and value is None:
         value = VARIANTS[case][1]
+    if case == "enclosure":
+        return benchmark_advanced.enclosure(value)
+    if case == "clevis":
+        return benchmark_advanced.clevis(value)
+    if case == "elbow":
+        return benchmark_advanced.elbow()
     if case in {"bracket", "mount", "riser"}:
         return _bracket(case)
     if case == "tray":

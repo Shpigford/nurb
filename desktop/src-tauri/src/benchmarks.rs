@@ -101,10 +101,15 @@ pub(crate) struct Report {
 pub(crate) enum Suite {
     Quick,
     Standard,
+    Advanced,
 }
 
 fn fresh(version: String, suite: Suite) -> Report {
-    let mut cases: Vec<Case> = serde_json::from_str(CASES).expect("checked benchmark suite");
+    let source = match suite {
+        Suite::Quick | Suite::Standard => CASES,
+        Suite::Advanced => include_str!("../../benchmarks/parts/advanced.json"),
+    };
+    let mut cases: Vec<Case> = serde_json::from_str(source).expect("checked benchmark suite");
     if suite == Suite::Quick {
         cases.truncate(3);
     }
@@ -116,6 +121,7 @@ fn fresh(version: String, suite: Suite) -> Report {
         suite: match suite {
             Suite::Quick => "quick-1",
             Suite::Standard => "standard-1",
+            Suite::Advanced => "advanced-1",
         }
         .into(),
         version,
@@ -430,7 +436,14 @@ async fn attempt(
             "pocket" => include_str!("../../benchmarks/parts/pocket.py"),
             _ => return Err("Missing benchmark fixture.".into()),
         };
-        acp::mcp::capture(&serve, &id, name, source, "nurb").await?;
+        // Saving a starter part includes its first build. Give it the same
+        // budget as project creation, still inside the overall case deadline.
+        acp::mcp::post(
+            &serve,
+            format!("/api/projects/{id}/parts/{name}/source"),
+            json!({"source": source}),
+        )
+        .await?;
     }
     let project = root.join("projects").join(&id);
     fs::create_dir_all(&project).map_err(|e| e.to_string())?;

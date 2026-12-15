@@ -50,16 +50,17 @@ def score(case, parts, export):
     part = parts[0]
     checks = {}
     values = [None]
-    key = ""
+    key = label = ""
     if case in VARIANTS:
         key, *values = VARIANTS[case]
         default = next((p.get("default") for p in part["params"] if p["name"] == key), None)
         numeric = type(default) is int or (key != "count" and type(default) is float)
-        checks[f"Adjustable {key} starts at {values[0]}"] = numeric and default == values[0]
+        label = key.replace("_", " ")
+        checks[f"Adjustable {label} starts at {values[0]}"] = numeric and default == values[0]
     for index, value in enumerate(values):
         # Always build the saved default first, even if the last preview used overrides.
         overrides = {key: value} if index else {}
-        prefix = f"{key.capitalize()} {value} · " if key else ""
+        prefix = f"{label.capitalize()} {value} · " if key else ""
         data = export(part["id"], overrides)
         if data is None:
             checks[prefix + "Builds as a solid"] = False
@@ -68,8 +69,8 @@ def score(case, parts, export):
             path = Path(folder) / "candidate.step"
             path.write_bytes(data)
             result = grade(case, import_step(path), value)
-            for label, passed in result.items():
-                name = label if case == "tray" and "compartments" in label else prefix + label
+            for check, passed in result.items():
+                name = check if case == "tray" and "compartments" in check else prefix + check
                 checks[name] = passed
     return checks
 

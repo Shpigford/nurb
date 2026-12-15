@@ -41,21 +41,51 @@ function entry(row, rank, cases) {
 }
 
 async function load() {
+  const params = new URLSearchParams(location.search);
+  const advanced = params.get("suite") === "advanced";
+  const community = params.get("source") === "community";
+  const source = community ? "community" : "verified";
+  const suite = advanced ? "advanced" : "standard";
+  const label = advanced ? "Advanced" : "Standard";
+  for (const link of document.querySelectorAll(".sources a")) {
+    if (link.dataset.source === source || link.dataset.suite === suite) link.setAttribute("aria-current", "page");
+    const url = new URL(link.href);
+    if (community && link.dataset.suite) url.searchParams.set("source", "community");
+    if (advanced && link.dataset.source) url.searchParams.set("suite", "advanced");
+    link.href = url.href;
+  }
+  const note = document.getElementById("source-note");
+  note.textContent = community
+    ? "Contributors choose which results to publish. These scores are self-reported."
+    : "We ran these models in nurb and reviewed the results.";
+
   try {
-    const response = await fetch("/api/benchmarks");
+    const query = new URLSearchParams({ source, suite: suite + "-1" });
+    const response = await fetch("/api/benchmarks?" + query);
     if (!response.ok) throw new Error();
-    const { cases, rows } = await response.json();
+    const data = await response.json();
+    if (data.source !== source || data.suite !== query.get("suite")) throw new Error();
+    const { cases, rows } = data;
+    if (!community && data.measuredOn) {
+      const date = new Date(data.measuredOn + "T12:00:00").toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" });
+      const sample = rows.length && rows.every((r) => r.runs === 1) ? "One run per model. " : "";
+      note.textContent = "Run by nurb on " + date + " using a development build. " + sample +
+        (rows.length > 1 && rows.every((r) => r.passed === r.runs * cases.length)
+          ? "All models passed every part. Accuracy was tied."
+          : "Small samples can be misleading.");
+    }
     const tasks = document.getElementById("tasks");
     for (const { title, prompt } of cases) {
       const item = el("li");
       item.append(el("strong", title), prompt);
       tasks.querySelector("ol").append(item);
     }
+    tasks.querySelector("summary").textContent = "Read the " + cases.length + " requests";
     tasks.hidden = false;
     if (!rows.length) {
-      const first = el("p", "No Standard runs have been shared yet.", "notice");
-      const link = el("a", "Contribute the first run", "link");
-      link.href = "#contribute";
+      const first = el("p", community ? "No " + label + " runs have been shared yet." : "No verified scores yet.", "notice");
+      const link = el("a", community ? "Contribute the first run" : "View community results", "link");
+      link.href = community ? "#contribute" : "/benchmarks?source=community";
       first.append(link);
       board.replaceChildren(first);
       return;
@@ -74,7 +104,7 @@ async function load() {
   } catch {
     const error = el("p", "Couldn’t load the leaderboard.", "notice");
     const link = el("a", "Reload", "link");
-    link.href = "/benchmarks";
+    link.href = location.href;
     error.append(link);
     board.replaceChildren(error);
   }

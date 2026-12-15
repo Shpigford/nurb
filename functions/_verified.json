@@ -1,0 +1,121 @@
+{
+  "measuredOn": "2026-12-15",
+  "suites": [
+    {
+      "suite": "standard-1",
+      "caseIds": [
+        "plate",
+        "bracket",
+        "tray",
+        "spacer",
+        "counterbore",
+        "slot",
+        "socket",
+        "riser",
+        "saddle",
+        "pocket",
+        "flange",
+        "drain",
+        "rail",
+        "cap",
+        "mount"
+      ],
+      "rows": [
+        {
+          "agent": "claude",
+          "model": "claude-opus-5-5",
+          "effort": null,
+          "fast": null,
+          "version": "1.36.0",
+          "runs": 3,
+          "passed": 45,
+          "seconds": 1284,
+          "passes": [
+            3,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3
+          ]
+        },
+        {
+          "agent": "codex",
+          "model": "gpt-6.2-sol",
+          "effort": "medium",
+          "fast": null,
+          "version": "1.36.0",
+          "runs": 3,
+          "passed": 45,
+          "seconds": 1694,
+          "passes": [
+            3,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "suite": "advanced-1",
+      "caseIds": [
+        "enclosure",
+        "clevis",
+        "elbow"
+      ],
+      "rows": [
+        {
+          "agent": "claude",
+          "model": "claude-opus-5-5",
+          "effort": null,
+          "fast": null,
+          "version": "1.36.0",
+          "runs": 1,
+          "passed": 3,
+          "seconds": 195,
+          "passes": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "agent": "codex",
+          "model": "gpt-6.2-sol",
+          "effort": "medium",
+          "fast": null,
+          "version": "1.36.0",
+          "runs": 1,
+          "passed": 3,
+          "seconds": 155,
+          "passes": [
+            1,
+            1,
+            1
+          ]
+        }
+      ]
+    }
+  ]
+}

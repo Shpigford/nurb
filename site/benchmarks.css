@@ -8,8 +8,15 @@ h2 { font-size: 36px; line-height: 1.15; }
 .actions { margin-top: 28px; font-weight: 600; font-size: 15px; }
 .actions .link { text-underline-offset: 4px; }
 .board { margin-block: 60px 80px; }
-.heading { justify-content: space-between; }
-.note, .notice { color: var(--muted); font-size: 15px; margin: 12px 0 32px; }
+.heading { flex-wrap: wrap; }
+.heading h2 { margin-right: auto; }
+.context { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 16px 0 32px; }
+.note, .notice { color: var(--muted); font-size: 15px; }
+.sources { display: inline-flex; background: var(--raised); border-radius: 6px; padding: 3px; gap: 3px; }
+.sources a { font-size: 14px; color: var(--ink-soft); padding: 6px 14px; font-weight: 600; border-radius: 4px; }
+.sources a:hover { color: var(--accent-ink); }
+.sources a[aria-current] { color: var(--ink); background: white; box-shadow: 0 1px 4px #0a1a3020; }
+.sources a[aria-current]::before { content: ""; display: inline-block; width: 7px; height: 7px; background: var(--accent); border-radius: 50%; margin-right: 7px; vertical-align: .12em; }
 .notice { border: 1px dashed var(--panel-edge); border-radius: 6px; padding: 32px; text-align: center; }
 .notice a { color: var(--accent-ink); margin-left: 8px; }
 .columns, .entry summary {
@@ -45,6 +52,8 @@ h2 { font-size: 36px; line-height: 1.15; }
 #tasks li { margin-top: 20px; }
 #tasks strong { display: block; }
 @media(max-width: 900px) {
+  .heading h2 { width: 100%; }
+  .heading { gap: 12px; }
   .intro { padding-block: 32px 44px; }
   .intro svg { width: 32%; }
   .columns, .entry summary { gap: 12px; grid-template-columns: 22px 1.4fr 54px 1fr 82px 16px; }
@@ -59,7 +68,8 @@ h2 { font-size: 36px; line-height: 1.15; }
   .board { margin-block: 36px 44px; }
   .heading, .actions { gap: 12px; flex-wrap: wrap; }
   .heading { align-items: start; flex-direction: column; }
-  .note { margin-bottom: 20px; }
+  .sources a { padding: 6px clamp(4px, 2vw, 10px); font-size: 13px; }
+  .context { margin-bottom: 20px; }
   .entry summary { padding-inline: 0; grid-template-columns: 22px 1fr auto 18px; }
   .rank { grid-row: 1; }
   .model { grid-column: 2/4; }

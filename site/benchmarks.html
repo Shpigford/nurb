@@ -35,9 +35,9 @@
   </header>
   <div class="wrap intro">
     <div class="copy">
-      <div class="label">Community benchmarks · Standard 01</div>
+      <div class="label">Model benchmarks</div>
       <h1>Model leaderboard</h1>
-      <p class="lede">Which AI gets the part right? Each model takes on 15 design requests. nurb measures the solids, down to the last hole.</p>
+      <p class="lede">Which AI gets the part right? Try 15 everyday parts or three advanced designs. nurb measures the solids, down to the last hole.</p>
       <div class="actions">
         <a class="btn ink" href="#contribute">Run a benchmark</a>
         <a class="link" href="#method">How we score</a>
@@ -70,26 +70,37 @@
 <main class="wrap">
   <section class="board" aria-labelledby="results">
     <div class="heading">
-      <h2 id="results">Standard results</h2>
+      <h2 id="results">Results</h2>
+      <nav aria-label="Challenge suite" class="sources">
+        <a href="/benchmarks" data-suite="standard">Standard · 15 parts</a>
+        <a href="/benchmarks?suite=advanced" data-suite="advanced">Advanced · 3 parts</a>
+      </nav>
+      <nav aria-label="Score source" class="sources">
+        <a href="/benchmarks" data-source="verified">Verified by nurb</a>
+        <a href="/benchmarks?source=community" data-source="community">Community</a>
+      </nav>
+    </div>
+    <div class="context">
+      <p class="note" id="source-note"></p>
       <span class="mono-cap" id="count"></span>
     </div>
-    <p class="note">Community-reported scores. Contributors run the checks locally and choose which results to share. Small samples can be misleading.</p>
     <div id="scores" aria-live="polite"><p class="notice">Loading results…</p></div>
     <noscript>Turn on JavaScript to see submitted runs.</noscript>
   </section>
   <section class="split" id="method">
     <h2>How we score</h2>
     <div>
-      <p>Every run starts with the same 15 requests. Each part gets a fresh library, one conversation turn and ten minutes. A model can revise its work during that turn.</p>
-      <p>nurb exports the design as a STEP file and compares it with a reference solid. A pass requires the right dimensions and the right material in the right places. Adjustable parts must also pass at two other settings. These checks measure geometry, not print quality.</p>
-      <p>The board refreshes within a minute. The score is the share of parts that passed across all submitted runs with the same model, agent, settings and nurb version. We include failed parts. Incomplete runs and three-part Quick checks stay off the board. Time is the average for a full run, including setup and scoring on the contributor’s computer.</p>
+      <p>Each suite gives every model the same requests. Each part gets a fresh library, one conversation turn and ten minutes. A model can revise its work during that turn.</p>
+      <p>nurb exports the design as a STEP file and compares it with a reference solid. A pass requires the right dimensions and the right material in the right places. Adjustable parts must also pass at two other settings. The score measures geometry alone.</p>
+      <p>Verified results come from runs we conducted and reviewed. Community results come from contributors who chose to share their scores. Each suite and source gets its own ranking. The community board refreshes within a minute.</p>
+      <p>The score is the share of parts that passed across all runs with the same model, agent, settings and nurb version. We include failed parts. Incomplete runs and three-part Quick checks stay off the board. Time is the average for a full run, including setup and scoring. Our trials shared a Mac with other work, so times are approximate.</p>
       <details id="tasks" hidden><summary>Read the 15 requests</summary><ol></ol></details>
     </div>
   </section>
   <section class="split" id="contribute">
     <h2>Run a benchmark</h2>
     <div>
-      <p>Open <strong>Benchmarks</strong> in the nurb library. Choose your agent, select <strong>Standard</strong> and run 15 checks. You can keep designing while it runs. Your provider’s limits and charges apply.</p>
+      <p>Open <strong>Benchmarks</strong> in the nurb library. Choose your agent and select <strong>Standard</strong> for 15 everyday parts or <strong>Advanced</strong> for three more involved designs. You can keep designing while it runs. Your provider’s limits and charges apply.</p>
       <p>Results stay on your computer until you choose <strong>Review submission</strong> and <strong>Publish result</strong>. Review the model name for private information. You can withdraw your result from History on the same computer.</p>
       <div class="actions">
         <a class="btn" href="/#start">Download nurb</a>
@@ -103,6 +114,7 @@
     <div class="left"><img src="vendor/brand/nurb-lockup.svg" alt="nurb"><span>© 2026 Ordinary Systems LLC</span></div>
     <nav>
       <a href="/can-do">What it can do</a>
+      <a href="/benchmarks">Benchmarks</a>
       <a href="/changelog">What's new</a>
       <a href="/ios">iPhone and iPad</a>
       <a href="/windows">Windows</a>

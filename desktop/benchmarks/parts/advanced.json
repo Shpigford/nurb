@@ -1,0 +1,17 @@
+[
+  {
+    "id": "enclosure",
+    "title": "Controller enclosure",
+    "prompt": "Make one open-top electronics box for a board centered at X=0, Y=0, 60 mm along X by 38 along Y. Use a board_width parameter for X, default 60, also working at 44 and 86. Leave 1 mm clearance per side. The box is 18 high above Z=0, with 2 mm walls and a 2 mm floor. Round just the four vertical corners, outside radius 5, inside radius 3. Put a 6 mm diameter post at each board mounting point, 4 mm in from both adjacent board edges. Each rises 6 mm above the inside floor with a 2.4 mm diameter concentric bore down to the floor, leaving the floor intact. Cut a rectangular port through only the front (−Y) wall, 10 mm along X and 7 high, bottom at Z=5. Center it 12 mm left of the board's right (+X) edge. Track the board at every width. All dimensions in mm. Build one solid at the default with no extra features."
+  },
+  {
+    "id": "clevis",
+    "title": "Adjustable hinge mount",
+    "prompt": "Make a hinge mount in mm. Base 64 × 40 × 6 (X, Y, Z), centered on XY with bottom Z=0. Two vertical 6 mm diameter through holes in the base at X=±24, Y=0. Above the base put two ears with the same outer profile, each 8 thick along Y. They are symmetric about Y=0 with a clear space controlled by the gap parameter, default 18, also working at 12 and 22. In XZ each ear is 24 wide centered on X=0, straight from Z=6 to Z=32, then a semicircular top of radius 12. Bore an 8 mm diameter pivot through both along Y at X=0, Z=32. Center both recesses on the pivot axis. On the outer −Y face, counterbore 14 mm diameter, 3 deep. On the outer +Y face, make a regular hex nut pocket 13 across flats, 4 deep, with horizontal top and bottom flats. Recesses follow the ears at every gap. Build one solid at default, sharp edges, no extras."
+  },
+  {
+    "id": "elbow",
+    "title": "Dust hose elbow",
+    "prompt": "Build a hollow 90-degree hose elbow in mm as one solid. The centerline starts at (0,0,0), runs straight along +X for 20, bends upward in XZ on a circular arc of radius 32 centered at (20,0,32), then continues straight up to (52,0,46). Keep a circular 20 mm diameter bore open through both ends and the entire bend. The outside follows the same path at 24 mm diameter. Thicken the final 10 mm of the vertical outlet to 30 mm outside diameter with a square shoulder. No other features."
+  }
+]

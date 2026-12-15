@@ -5,7 +5,7 @@ set -eu
 
 if [ "$#" -eq 0 ]; then
   cat <<'MSG'
-Open Benchmarks in the nurb desktop library. Pick Standard to run all 15 parts.
+Open Benchmarks in the nurb desktop library. Pick Standard for 15 parts or Advanced for three harder designs.
 Your provider may charge for the run. Use History to review and share a result.
 
 For terminal use, pass the bench command arguments to this script.

@@ -2,12 +2,12 @@
 //! updater, pairing, or single-instance handoff to a running window.
 use super::*;
 
-const HELP: &str = "nurb bench list [quick|standard]
-nurb bench run <quick|standard> <agent> [--model ID] [--effort LEVEL]
+const HELP: &str = "nurb bench list [quick|standard|advanced]
+nurb bench run <quick|standard|advanced> <agent> [--model ID] [--effort LEVEL]
 nurb bench history
 nurb bench show <id>
 nurb bench share <id>             Review the public fields locally
-nurb bench share <id> --publish   Publish a Standard result on nurb.app
+nurb bench share <id> --publish   Publish a Standard or Advanced result on nurb.app
 nurb bench withdraw <id>
 
 Runs use your signed-in agent and can consume quota. Each case allows ten minutes.
@@ -17,6 +17,7 @@ fn suite(name: &str) -> Result<Suite, String> {
     match name {
         "quick" => Ok(Suite::Quick),
         "standard" => Ok(Suite::Standard),
+        "advanced" => Ok(Suite::Advanced),
         _ => Err(HELP.into()),
     }
 }
