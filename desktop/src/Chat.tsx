@@ -54,6 +54,7 @@ import {
   type Item,
 } from "./chatItems";
 import { AttachmentDraft, foldDrafts, restoreDraftText, stashDraft, unstashDraft, type Draft } from "./chatDraft";
+import { useModelPicker, type ConfigRow } from "./useModelPicker";
 import { useTurn, type TurnMessage, type TurnStatus } from "./turns";
 import { titleCase } from "./parts";
 import { pathName } from "./paths";
@@ -64,19 +65,6 @@ import { piecesFor, withPiece, type CanDoItem } from "./canDo";
 import { canDo } from "./canDoList";
 
 type Permission = TurnStatus["permissions"][number];
-
-// Mirrors ConfigRow in src-tauri/src/prefs.rs: the model, effort and fast selects,
-// as the agent itself describes them.
-type ConfigChoice = { value: string; name: string; description?: string };
-type ConfigRow = {
-  id: string;
-  // "model", "thought_level" or "fast": the key the app addresses a row by, since the
-  // agents name the options themselves differently.
-  category: string;
-  name: string;
-  value: string;
-  options: ConfigChoice[];
-};
 
 // Mirrors AgentKind::label in src-tauri/src/agents.rs.
 export const AGENT_LABEL: Record<string, string> = {
@@ -543,7 +531,6 @@ function Chat({
   }, [busy]);
   // The model and effort this conversation runs on. Empty before the agent has
   // ever reported its lists, which is only ever the first chat on this computer.
-  const [config, setConfig] = useState<ConfigRow[]>([]);
   const session = status?.session ?? null;
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -730,58 +717,15 @@ function Chat({
     };
   }, [hidden, library, attachmentDraft]);
 
-  // Only the newest ask lands: opening another agent's conversation asks again, and
-  // the slower answer is for the wrong one. Until the runner answers, nobody knows
-  // whose conversation this is.
-  const known = turn !== null;
-  const configAsk = useRef(0);
-  const refreshConfig = useCallback(() => {
-    if (!known) return;
-    const ask = ++configAsk.current;
-    invoke<ConfigRow[]>("chat_config", { agent, sessionId: session })
-      // An agent this project has never run has no cached lists yet; one
-      // throwaway session fills them, so the very first menu has models in it.
-      .then((rows) =>
-        rows.length > 0 ? rows : invoke<ConfigRow[]>("probe_chat_config", { agent, path }),
-      )
-      .then((rows) => {
-        if (ask === configAsk.current) setConfig(rows);
-      })
-      .catch(() => {});
-  }, [known, agent, path, session]);
-
-  useEffect(refreshConfig, [refreshConfig]);
+  const activePicker = useModelPicker(turn ? agent : null, path, session);
+  const config = activePicker.rows;
 
   useEffect(() => {
-    // The lists arrive from the project's session-list probe, which can land
-    // after this column mounted. Without this the first chat opened on a fresh
-    // install has no picker until something else remounts it.
-    const unlisten = listen("agent-config", () => refreshConfig());
+    const unlisten = listen("agent-config", () => activePicker.load());
     return () => {
       unlisten.then((stop) => stop()).catch(() => {});
     };
-  }, [refreshConfig]);
-
-  const pick = useCallback(
-    async (category: string, value: string) => {
-      // Optimistic: the round trip goes through the adapter, and a select that
-      // lags behind the click reads as a dropped one.
-      setConfig((rows) => rows.map((row) => (row.category === category ? { ...row, value } : row)));
-      try {
-        setConfig(
-          await invoke<ConfigRow[]>("set_chat_config", {
-            agent,
-            sessionId: session,
-            category,
-            value,
-          }),
-        );
-      } catch {
-        refreshConfig();
-      }
-    },
-    [agent, session, refreshConfig],
-  );
+  }, [activePicker.load]);
 
   // Back into the composer to be changed, ahead of anything typed since.
   const editQueued = async (id: string) => {
@@ -943,97 +887,10 @@ function Chat({
   // hard it thinks). Picking an agent only turns the menu to it, because the
   // real switch starts a fresh conversation; it lands when the menu closes.
   const [focus, setFocus] = useState<string | null>(null);
-  const [focusRows, setFocusRows] = useState<ConfigRow[]>([]);
-  const [focusState, setFocusState] = useState<"ready" | "loading" | "error">("ready");
-  const [focusError, setFocusError] = useState("");
-  useEffect(() => {
-    if (!focus) return;
-    let stale = false;
-    setFocusRows([]);
-    setFocusState("loading");
-    // The cache answers at once for an agent this project has run; a first
-    // look at Codex costs one throwaway session, which is why it is asked
-    // for only when the menu turns to it.
-    invoke<ConfigRow[]>("chat_config", { agent: focus, sessionId: null })
-      .then((rows) =>
-        rows.length > 0 ? rows : invoke<ConfigRow[]>("probe_chat_config", { agent: focus, path }),
-      )
-      .then((rows) => {
-        if (stale) return;
-        setFocusRows(rows);
-        setFocusState("ready");
-      })
-      .catch((error) => {
-        if (stale) return;
-        setFocusError(String(error));
-        setFocusState("error");
-      });
-    return () => {
-      stale = true;
-    };
-  }, [focus, path]);
-
+  const preview = useModelPicker(focus, path, null, true);
   const looking = focus ?? agent;
   const lookingLabel = AGENT_LABEL[looking] ?? looking;
-  const shownRows = focus ? focusRows : config;
-  const [refreshing, setRefreshing] = useState(false);
-  const [refreshMessage, setRefreshMessage] = useState("");
-  const refreshAsk = useRef(0);
-  useEffect(() => {
-    ++refreshAsk.current;
-    setRefreshing(false);
-    setRefreshMessage("");
-  }, [agent, focus, path, session]);
-
-  const refreshModels = async () => {
-    const ask = ++refreshAsk.current;
-    setRefreshing(true);
-    setRefreshMessage("");
-    try {
-      const rows = await invoke<ConfigRow[]>("probe_chat_config", {
-        agent: looking,
-        path,
-        sessionId: focus ? null : session,
-        refresh: true,
-      });
-      if (ask !== refreshAsk.current) return;
-      if (focus) {
-        setFocusRows(rows);
-        setFocusState("ready");
-      } else {
-        ++configAsk.current;
-        setConfig(rows);
-      }
-      setRefreshMessage("Models refreshed");
-    } catch (error) {
-      if (ask === refreshAsk.current) setRefreshMessage(String(error).replace(/^auth_required: /, ""));
-    } finally {
-      if (ask === refreshAsk.current) setRefreshing(false);
-    }
-  };
-
-  const pickFor = useCallback(
-    async (category: string, value: string) => {
-      if (refreshing) return;
-      if (!focus) return pick(category, value);
-      setFocusRows((rows) =>
-        rows.map((row) => (row.category === category ? { ...row, value } : row)),
-      );
-      try {
-        setFocusRows(
-          await invoke<ConfigRow[]>("set_chat_config", {
-            agent: focus,
-            sessionId: null,
-            category,
-            value,
-          }),
-        );
-      } catch {
-        // The optimistic value stands; the next open reloads the rows.
-      }
-    },
-    [focus, pick, refreshing],
-  );
+  const { rows: shownRows, pick: pickFor, error } = focus ? preview : activePicker;
   // When an agent exposes a long model catalog (such as OpenCode with many
   // providers), keep Thinking above Models so it isn't buried at the bottom.
   const orderedRows = shownRows.some((row) => row.category === "model" && row.options.length > 12)
@@ -1070,7 +927,10 @@ function Chat({
                 {option.id === "own" ? "set up" : "sign in"}
               </span>
             ) : undefined,
-          onSelect: () => setFocus(option.id === agent ? null : option.id),
+          onSelect: () => {
+            if (option.id === agent) activePicker.load(true);
+            setFocus(option.id === agent ? null : option.id);
+          },
         }))
       : []),
     ...orderedRows.flatMap((row) => {
@@ -1093,7 +953,6 @@ function Chat({
             section: SECTION_LABEL[row.category] ?? row.name,
             label: option.name,
             checked: option.value === row.value,
-            disabled: refreshing,
             keepOpen: true,
             trailing: short ? (
               <span className="mono-caption text-faint">{option.description}</span>
@@ -1107,7 +966,7 @@ function Chat({
           : []),
       ];
     }),
-    ...(focus && focusState === "loading"
+    ...(!shownRows.length && !error
       ? [
           {
             section: "Model",
@@ -1118,14 +977,18 @@ function Chat({
           },
         ]
       : []),
-    ...(focus && focusState === "error"
+    ...(!shownRows.length && error
       ? [
           {
             section: "Model",
-            label: focusError,
+            label: error,
             disabled: true,
-            keepOpen: true,
             onSelect: () => {},
+          },
+          {
+            label: "Try again",
+            keepOpen: true,
+            onSelect: () => (focus ? preview : activePicker).load(true),
           },
         ]
       : []),
@@ -1137,7 +1000,6 @@ function Chat({
       void startFresh(focus);
     }
     setFocus(null);
-    setRefreshMessage("");
   };
   const footer =
     focus && focus !== agent
@@ -1337,22 +1199,10 @@ function Chat({
               : "w-[240px] max-h-[min(480px,70vh)] overflow-y-auto! normal-case"
           }
           items={pickerItems}
-          footer={looking === "claude" || looking === "own" ? footer : (
-            <>
-              <button
-                type="button"
-                className="block py-1 text-xs font-medium text-ink normal-case hover:underline disabled:text-muted"
-                disabled={refreshing || (!!focus && focusState === "loading")}
-                onClick={refreshModels}
-              >
-                {refreshing ? "Refreshing models…" : "Refresh models"}
-              </button>
-              <div role="status" className="break-words normal-case">{refreshMessage}</div>
-              {footer}
-            </>
-          )}
+          footer={footer}
           onOpenChange={(open) => {
-            if (!open) menuClosed();
+            if (open) activePicker.load(true);
+            else menuClosed();
           }}
         />
   );

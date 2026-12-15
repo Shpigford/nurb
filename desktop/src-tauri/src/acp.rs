@@ -12,7 +12,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use agent_client_protocol::schema::v1::ErrorCode;
 use agent_client_protocol::schema::v1::{
@@ -402,7 +402,16 @@ pub(crate) async fn single_prompt(
 
 type Pending = Arc<Mutex<HashMap<u32, oneshot::Sender<RequestPermissionOutcome>>>>;
 
+// Shared across part tabs, deliberately forgotten on restart or account change.
+// Holding the async lock through session/new coalesces simultaneous picker opens.
+type ModelProbe = Arc<tokio::sync::Mutex<Option<Instant>>>;
+
+fn models_fresh(checked: Option<Instant>) -> bool {
+    checked.is_some_and(|at| at.elapsed() < Duration::from_secs(6 * 60 * 60))
+}
+
 pub struct Chats {
+    probes: Mutex<HashMap<&'static str, ModelProbe>>,
     sessions: Mutex<HashMap<String, ChatSession>>,
 }
 
@@ -433,8 +442,17 @@ struct ChatSession {
 impl Chats {
     pub fn new() -> Self {
         Self {
+            probes: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
         }
+    }
+
+    fn probe(&self, kind: AgentKind) -> ModelProbe {
+        self.probes.lock().unwrap().entry(kind.id()).or_default().clone()
+    }
+
+    pub fn account_changed(&self, kind: AgentKind) {
+        self.probes.lock().unwrap().remove(kind.id());
     }
 
     /// Synchronous kill of every adapter, for app exit where the async
@@ -1858,51 +1876,49 @@ pub fn chat_config(
     Ok(app.state::<PrefStore>().rows(kind.id()))
 }
 
-/// On first open another chat may already have filled the cache. Only
-/// an explicit refresh should replace a populated list.
+/// Called on a cache miss or when the picker opens. Reading a populated
+/// chat header alone never starts an adapter.
 #[tauri::command]
 pub async fn probe_chat_config(
     app: tauri::AppHandle,
     agent: String,
     path: String,
     session_id: Option<String>,
-    refresh: Option<bool>,
 ) -> Result<Vec<ConfigRow>, String> {
     use tauri::Manager;
     let kind = AgentKind::parse(&agent)?;
     if kind == AgentKind::Claude {
-        return Ok(crate::claude::config_rows(&app.state::<PrefStore>()));
+        return chat_config(app, agent, session_id);
     }
-    let refresh = refresh.unwrap_or(false);
-    let prefs = app.state::<PrefStore>();
-    if !refresh {
-        let cached = prefs.rows(kind.id());
-        if !cached.is_empty() {
-            return Ok(cached);
-        }
+    let chats = app.state::<Chats>();
+    let probe = chats.probe(kind);
+    let mut checked = probe.lock().await;
+    if models_fresh(*checked) {
+        return chat_config(app.clone(), agent, session_id);
     }
     let launcher = app.state::<crate::env::Launcher>().inner().clone();
     let serve = serve_entry(&app, false).await;
     let (_, config, menus) =
         agent_sessions(&launcher, kind, PathBuf::from(path), serve, false).await?;
-    if refresh {
-        prefs.cache_models(kind.id(), config)?;
-    } else {
-        prefs.cache(kind.id(), config);
+    // The credentials may have changed while the adapter was starting.
+    let probes = chats.probes.lock().unwrap();
+    if !probes.get(kind.id()).is_some_and(|current| Arc::ptr_eq(current, &probe)) {
+        return Err("Account changed. Reopen the model picker.".into());
     }
+    let prefs = app.state::<PrefStore>();
+    prefs.cache_models(kind.id(), config)?;
     if kind == AgentKind::Grok {
         prefs.cache_model_rows(kind.id(), grok_rows_by_model(&menus));
     }
     let fresh = prefs.rows(kind.id());
-    if let Some(id) = session_id {
-        let chats = app.state::<Chats>();
-        let mut sessions = chats.sessions.lock().unwrap();
-        if let Some(chat) = sessions.get_mut(&id).filter(|chat| chat.agent == kind) {
-            chat.grok_models = menus;
-            let mut live = chat.config.lock().unwrap();
-            refresh_model_options(&mut live, &fresh);
-            return Ok(live.clone());
-        }
+    let mut sessions = chats.sessions.lock().unwrap();
+    for chat in sessions.values_mut().filter(|chat| chat.agent == kind) {
+        chat.grok_models.clone_from(&menus);
+        refresh_model_options(&mut chat.config.lock().unwrap(), &fresh);
+    }
+    *checked = Some(Instant::now());
+    if let Some(chat) = session_id.and_then(|id| sessions.get(&id)).filter(|chat| chat.agent == kind) {
+        return Ok(chat.config.lock().unwrap().clone());
     }
     Ok(fresh)
 }
@@ -2490,6 +2506,27 @@ mod tests {
       {"id":"fast-mode","name":"Fast mode","category":"model_config","type":"select","currentValue":"off",
        "options":[{"value":"off","name":"Off"},{"value":"on","name":"On"}]}
     ]"#;
+
+    #[tokio::test]
+    async fn model_probes_share_one_check_until_expiry_or_account_change() {
+        use super::{models_fresh, Chats, Duration, Instant};
+        let chats = Chats::new();
+        let probe = chats.probe(AgentKind::Codex);
+        let mut checked = probe.lock().await;
+        assert!(!models_fresh(*checked));
+        let other_tab = chats.probe(AgentKind::Codex);
+        assert!(other_tab.try_lock().is_err());
+        assert!(!models_fresh(*chats.probe(AgentKind::Grok).lock().await));
+
+        *checked = Some(Instant::now());
+        drop(checked);
+        assert!(models_fresh(*other_tab.lock().await));
+        assert!(!models_fresh(Some(Instant::now() - Duration::from_secs(6 * 60 * 60))));
+
+        chats.account_changed(AgentKind::Codex);
+        assert!(!models_fresh(*chats.probe(AgentKind::Codex).lock().await));
+        assert!(!models_fresh(*Chats::new().probe(AgentKind::Codex).lock().await));
+    }
 
     #[test]
     fn refresh_keeps_the_live_model_and_its_effort() {
