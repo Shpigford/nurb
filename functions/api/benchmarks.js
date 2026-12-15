@@ -1,7 +1,7 @@
 // No public report IDs. A random withdrawal key, kept by the contributor,
 // addresses one immutable score. Retries always hit the same object.
 import { add, advancedSuite, casesFor, fields, ranked, suite, valid } from "../_benchmarks.js";
-import verified from "../_verified.json" with { type: "json" };
+import data from "../_benchmarkData.cjs";
 import { digest, json } from "../_shares.js";
 
 // Withdrawal keys must keep working when the board moves to a new suite.
@@ -99,6 +99,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
   // Only a reviewed site change can update this snapshot. No public write
   // or R2 object participates, even if the model and settings are identical.
   if (source === "verified") {
+    const verified = data.verified();
     const snapshot = verified.suites.find((s) => s.suite === id);
     if (!snapshot || snapshot.caseIds.length !== cases.length ||
         cases.some((c, i) => c.id !== snapshot.caseIds[i])) {

@@ -1,7 +1,6 @@
-import cases from "../desktop/benchmarks/parts/cases.json" with { type: "json" };
-import advanced from "../desktop/benchmarks/parts/advanced.json" with { type: "json" };
+import data from "./_benchmarkData.cjs";
 
-export { cases };
+const { cases, advanced } = data;
 export const suite = "standard-1";
 export const advancedSuite = "advanced-1";
 export const casesFor = (id) => id === suite ? cases : id === advancedSuite ? advanced : null;
