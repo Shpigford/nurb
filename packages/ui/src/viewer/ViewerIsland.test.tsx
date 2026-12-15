@@ -623,3 +623,89 @@ it("turns pulled-apart pieces with the part's up, plated as assembled", async ()
   expect(peg.position.length()).toBe(0)
   expect(h.box.equals(sideways)).toBe(true)
 })
+
+it("keeps the floor and grid pitch label hidden through bed changes and rebuilds", async () => {
+  const view = render(<ViewerIsland glbUrl="/a.glb" gridfinity floorGrid={false} />)
+  await settle()
+  const h = viewer(view.container) as Holder & { plate: Group | null }
+  expect(h.plate).toBeNull()
+  view.rerender(<ViewerIsland glbUrl="/b.glb" gridfinity floorGrid={false} bed={[256, 256]} />)
+  await settle()
+  expect(h.plate).toBeNull()
+  expect(view.container.textContent).not.toContain("GRID 42.0 MM")
+  view.rerender(<ViewerIsland glbUrl="/b.glb" gridfinity bed={[256, 256]} />)
+  expect(h.plate).toBeTruthy()
+  expect(view.container.textContent).toContain("GRID 42.0 MM")
+})
+
+it("tumbles past the pole, restores the inverted view and returns to upright orbit", async () => {
+  vi.useFakeTimers()
+  const report = vi.fn()
+  const view = render(<ViewerIsland glbUrl="/a.glb" viewCube freeOrbit onCamera={report} />)
+  await settle()
+  const h = viewer(view.container) as Holder & { camera: PerspectiveCamera; controls: { rotateUp(angle: number): void } }
+  const home = matrix(h)
+  act(() => view.getByLabelText("Front view").click())
+  await act(async () => {
+    h.controls.rotateUp(Math.PI)
+    await vi.runAllTimersAsync()
+  })
+  expect(h.camera.position.y).toBeGreaterThan(0)
+  expect(h.camera.up.z).toBeCloseTo(-1, 4)
+  const inverted = matrix(h)
+  const saved = report.mock.calls.at(-1)![0]
+  expect(saved.up[2]).toBeCloseTo(-1, 4)
+  view.unmount()
+  const restored = render(<ViewerIsland glbUrl="/a.glb" viewCube freeOrbit camera={saved} />)
+  await settle()
+  const next = viewer(restored.container) as Holder & { camera: PerspectiveCamera }
+  matrix(next).forEach((value, i) => expect(value).toBeCloseTo(inverted[i], 5))
+  restored.rerender(<ViewerIsland glbUrl="/b.glb" viewCube freeOrbit camera={saved} />)
+  await settle()
+  matrix(next).forEach((value, i) => expect(value).toBeCloseTo(inverted[i], 5))
+  restored.rerender(<ViewerIsland glbUrl="/b.glb" viewCube freeOrbit={false} camera={saved} />)
+  expect(next.camera.up.toArray()).toEqual([0, 0, 1])
+  act(() => restored.getByText("Home").click())
+  matrix(next).forEach((value, i) => expect(value).toBeCloseTo(home[i], 5))
+})
+
+it("stops an orbit immediately to inspect the underside without picking a spot", async () => {
+  vi.useFakeTimers()
+  const onPick = vi.fn()
+  const view = render(<ViewerIsland glbUrl="/a.glb" viewCube freeOrbit onPick={onPick} />)
+  await settle()
+  const h = viewer(view.container) as Holder & { camera: PerspectiveCamera; controls: { rotateUp(angle: number): void } }
+  h.controls.rotateUp(1)
+  await act(async () => {
+    view.getByLabelText("Bottom view").click()
+    await vi.runAllTimersAsync()
+  })
+  expect(h.camera.position.z).toBeLessThan(0)
+  expect(h.camera.position.x).toBeCloseTo(0)
+  expect(h.camera.position.y).toBeCloseTo(0)
+  expect(h.camera.up.y).toBeCloseTo(-1)
+  expect(onPick).not.toHaveBeenCalled()
+})
+
+it("snaps every patch of the cube to its face, edge or corner without changing zoom", async () => {
+  const view = render(<ViewerIsland glbUrl="/a.glb" viewCube freeOrbit />)
+  await settle()
+  const h = viewer(view.container) as Holder & { camera: PerspectiveCamera; controls: { target: Vector3 } }
+  const distance = h.camera.position.distanceTo(h.controls.target)
+  const patches = view.getAllByLabelText(/ view$/)
+  expect(patches).toHaveLength(54)
+  const unique = new Set<string>()
+  for (const patch of patches) {
+    const label = patch.getAttribute("aria-label")!
+    const normal = new Vector3(
+      label.includes("Right") ? 1 : label.includes("Left") ? -1 : 0,
+      label.includes("Back") ? 1 : label.includes("Front") ? -1 : 0,
+      label.includes("Top") ? 1 : label.includes("Bottom") ? -1 : 0,
+    )
+    unique.add(normal.toArray().join())
+    act(() => patch.click())
+    const offset = h.camera.position.clone().sub(h.controls.target)
+    expect(offset.distanceTo(normal.setLength(distance))).toBeLessThan(1e-6)
+  }
+  expect(unique.size).toBe(26)
+})

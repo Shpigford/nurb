@@ -17,7 +17,8 @@ import {
   WebGLRenderer,
 } from "three"
 import type { BufferGeometry, Material, Object3D } from "three"
-import { OrbitControls } from "three/addons/controls/OrbitControls.js"
+import { PartControls } from "./PartControls"
+import { ViewCube, orientCube, type CameraView } from "./ViewCube"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import type { Finding, SharpEdge } from "../types"
 import { duration, ease } from "../motion/tokens"
@@ -59,6 +60,7 @@ export type MeasurePoints = [Vec3] | [Vec3, Vec3]
 export interface CameraState {
   position: Vec3
   target: Vec3
+  up?: Vec3
 }
 
 export interface Section {
@@ -118,8 +120,11 @@ export interface ViewerIslandProps {
   onPieces?: (count: number) => void
   /** 0 to 1, how far an assembly's pieces are pulled apart. Labels and check markers hide while it is above 0. */
   explode?: number
-  /** Printer bed [width, depth] in mm; null hides the plate. */
+  /** Printer bed [width, depth] in mm; otherwise sized to the part. */
   bed?: [number, number] | null
+  floorGrid?: boolean
+  freeOrbit?: boolean
+  viewCube?: boolean
   /** Print-up axis of the part's coordinates. Default [0,0,1]. */
   up?: Vec3
   section?: Section | null
@@ -279,7 +284,7 @@ interface Holder {
   renderer: WebGLRenderer | null
   scene: Scene
   camera: PerspectiveCamera
-  controls: OrbitControls | null
+  controls: PartControls | null
   plane: Plane
   root: Group
   marks: Group
@@ -289,6 +294,7 @@ interface Holder {
   fading: { group: Group; cancel: () => void } | null
   ghost: Mesh | null
   plate: Group | null
+  floorGrid: boolean
   plateSize: [number, number] | null
   /** The plate's minor spacing in mm, normally MM and GRIDFINITY_PITCH while the app asks. */
   pitch: number
@@ -334,7 +340,7 @@ interface Holder {
 
 const sameCamera = (a: CameraState | null | undefined, b: CameraState | null | undefined) => {
   if (!a || !b) return a === b
-  return a.position.every((v, i) => v === b.position[i]) && a.target.every((v, i) => v === b.target[i])
+  return a.up?.join() === b.up?.join() && a.position.every((v, i) => v === b.position[i]) && a.target.every((v, i) => v === b.target[i])
 }
 
 const firstGeometry = (scene: Object3D): BufferGeometry | null => {
@@ -351,6 +357,9 @@ function applyCamera(h: Holder, state: CameraState, box: Box3): boolean {
   const position = new Vector3().fromArray(state.position)
   const target = new Vector3().fromArray(state.target)
   if (!saneCamera(position, target, box)) return false
+  h.controls.stopMotion()
+  h.camera.up.set(0, 0, 1)
+  if (h.controls.free && state.up) h.camera.up.fromArray(state.up).normalize()
   h.camera.position.copy(position)
   h.controls.target.copy(target)
   const size = box.getSize(new Vector3())
@@ -369,19 +378,6 @@ function keepCamera(h: Holder, box: Box3): boolean {
   return cameraSeesBox(h.camera, box)
 }
 
-/** Damping decays the orbit delta but never zeroes it, so the next render after the orbit stops spends the leftover and the view drifts. Dropping it is the only way to keep the camera to the float; update() would spend it instead. */
-function dropDamping(h: Holder): void {
-  const held = h.controls as unknown as {
-    _sphericalDelta?: { set(theta: number, phi: number, radius: number): void }
-    _panOffset?: { set(x: number, y: number, z: number): void }
-    _scale?: number
-  } | null
-  if (!held) return
-  held._sphericalDelta?.set(0, 0, 0)
-  held._panOffset?.set(0, 0, 0)
-  held._scale = 1
-}
-
 /**
  * The grid lives under the part whether or not the project has picked a printer. With a bed
  * it is that bed; without one it is a square big enough to read as ground under what is
@@ -394,7 +390,7 @@ function syncPlate(h: Holder, bed: [number, number] | null | undefined): void {
     disposeGroup(h.plate)
     h.plate = null
   }
-  const size = bed ?? fittedBed(h)
+  const size = h.floorGrid ? bed ?? fittedBed(h) : null
   h.plateSize = size
   if (!size) return
   h.plate = plate(size, h.pitch)
@@ -496,7 +492,8 @@ function nudgeAzimuth(h: Holder): void {
   if (h.nudgeRaf) cancelAnimationFrame(h.nudgeRaf)
   const target = controls.target.clone()
   const base = h.camera.position.clone().sub(target)
-  const axis = h.camera.up.clone().normalize()
+  const up = h.camera.up.clone()
+  const axis = new Vector3(0, 0, 1)
   const start = performance.now()
   const ms = duration.coast * 1000
   h.quiet = true
@@ -504,6 +501,7 @@ function nudgeAzimuth(h: Holder): void {
     h.nudgeRaf = 0
     const p = Math.min(1, (performance.now() - start) / ms)
     if (p >= 1) h.quiet = false // the resting pose is the user's now, so it reports
+    h.camera.up.copy(up).applyAxisAngle(axis, NUDGE * eased(p, ease.out))
     h.camera.position.copy(base).applyAxisAngle(axis, NUDGE * eased(p, ease.out)).add(target)
     controls.update()
     h.render()
@@ -783,6 +781,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   const { glbUrl, targetUrl, targetOffset, findings, highlight, sharpEdges, measure, bed, up, section, camera, settleKey, purge, explode, className } = props
   const [asked, setAsked] = useState(false)
   const gridfinity = asked || !!props.gridfinity
+  const cubeRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const holderRef = useRef<Holder | null>(null)
   const downRef = useRef<[number, number] | null>(null)
@@ -830,6 +829,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       fading: null,
       ghost: null,
       plate: null,
+      floorGrid: props.floorGrid ?? true,
       plateSize: null,
       pitch: MM,
       purge: null,
@@ -893,12 +893,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       // same element, which is what StrictMode's second mount would ask for.
       canvas.className = "block h-full w-full"
       container.appendChild(canvas)
-      h.controls = new OrbitControls(view, canvas)
-      h.controls.enableDamping = true
-      // A release coasts for duration.coast. Damping is exponential, the residual velocity
-      // times (1 - f) per update, so reaching 1% of the release velocity after 1.4 s at
-      // 60 fps (84 frames) wants f = 1 - 0.01 ** (1 / 84) = 0.0533.
-      h.controls.dampingFactor = 0.0533
+      h.controls = new PartControls(view, canvas)
     }
 
     // Render on demand. Damping needs frames, so the loop keeps going only while
@@ -907,8 +902,9 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       h.raf = 0
       if (!h.renderer || !h.controls) return
       const moving = h.controls.update()
-      if (!moving) dropDamping(h) // the loop parks here, and a rebuild's render must not resume the orbit
+      if (!moving) h.controls.stopMotion() // the loop parks here, and a rebuild's render must not resume the orbit
       h.renderer.render(scene, view)
+      if (cubeRef.current) orientCube(cubeRef.current, view)
       h.place()
       if (moving) h.render()
     }
@@ -987,6 +983,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         report({
           position: h.camera.position.toArray() as Vec3,
           target: h.controls.target.toArray() as Vec3,
+          up: h.camera.up.toArray(),
         })
       }, 250)
     }
@@ -1194,9 +1191,18 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   useEffect(() => {
     const h = holderRef.current
     if (!h) return
+    h.floorGrid = props.floorGrid ?? true
+    if (!h.floorGrid) dropPurge(h)
     syncPlate(h, bed)
     h.render()
-  }, [bed?.[0], bed?.[1], !bed])
+  }, [bed?.[0], bed?.[1], !bed, props.floorGrid])
+
+  useEffect(() => {
+    const h = holderRef.current
+    if (!h?.controls) return
+    h.controls.setFree(!!props.freeOrbit)
+    h.render()
+  }, [props.freeOrbit])
 
   const nudgedFrom = useRef(settleKey)
   useEffect(() => {
@@ -1283,6 +1289,35 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     h.quiet = false
     if (taken) h.render()
   }, [camera])
+
+  function snap(view: CameraView) {
+    const h = holderRef.current
+    if (!h?.controls || !h.part) return
+    if (h.nudgeRaf) cancelAnimationFrame(h.nudgeRaf)
+    h.nudgeRaf = 0
+    h.quiet = false
+    h.controls.stopMotion()
+    unease(h)
+    if (view === "home") {
+      frameCamera(h.camera, h.controls, h.box)
+    } else if (typeof view === "string") {
+      const axis = h.camera.position.clone().sub(h.controls.target).normalize()
+      h.camera.up.applyAxisAngle(axis, view === "clockwise" ? Math.PI / 2 : -Math.PI / 2)
+      h.controls.update()
+    } else {
+      const distance = h.camera.position.distanceTo(h.controls.target)
+      h.box.getCenter(h.controls.target)
+      const pole = view[0] === 0 && view[1] === 0 ? view[2] : 0
+      h.camera.position.fromArray(view)
+      // At a pole the locked orbit needs a heading to keep +X pointing right.
+      if (pole && !h.controls.free) h.camera.position.y = -pole * 1e-6
+      h.camera.position.setLength(distance).add(h.controls.target)
+      if (pole && h.controls.free) h.camera.up.set(0, pole, 0)
+      else h.camera.up.set(0, 0, 1)
+      h.controls.update()
+    }
+    keepInView(h)
+  }
 
   /** The ray under the pointer, or null when the stage has no size to aim in. */
   const rayAt = (e: { clientX: number; clientY: number }, h: Holder): Raycaster | null => {
@@ -1409,7 +1444,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         className="mono-caption pointer-events-none absolute top-0 left-0 z-10 rounded-[3px] border border-line bg-ground px-2 py-1 text-ink"
         style={{ visibility: "hidden" }}
       />
-      {gridfinity && (
+      {props.viewCube && <ViewCube cube={cubeRef} snap={snap} free={!!props.freeOrbit} />}
+      {gridfinity && props.floorGrid !== false && (
         <div className="mono-caption pointer-events-none absolute bottom-3 left-3 text-faint [letter-spacing:0.12em]">
           GRID 42.0 MM
         </div>

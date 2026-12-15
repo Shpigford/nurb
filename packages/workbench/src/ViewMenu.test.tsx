@@ -15,6 +15,8 @@ vi.mock("@nurb/ui", async (importOriginal) => {
       anchors,
       findings,
       highlight,
+      floorGrid,
+      freeOrbit,
       scenery,
       hardware,
       section,
@@ -24,6 +26,8 @@ vi.mock("@nurb/ui", async (importOriginal) => {
       anchors?: ViewerAnchor[]
       findings?: Finding[]
       highlight?: number | null
+      floorGrid?: boolean
+      freeOrbit?: boolean
       scenery?: boolean
       hardware?: boolean
       section?: Section | null
@@ -31,6 +35,8 @@ vi.mock("@nurb/ui", async (importOriginal) => {
     }) => (
       <div
         data-testid="viewer"
+        data-grid={String(floorGrid)}
+        data-free={String(freeOrbit)}
         data-scenery={String(scenery)}
         data-hardware={String(hardware)}
         data-anchors={anchors?.length ?? 0}
@@ -107,6 +113,22 @@ describe("the View menu", () => {
     expect(screen.getByRole("textbox", { name: "Draft" })).toBe(draft)
     expect(draft).toBeVisible()
     expect(draft).toHaveValue("Make the arm shorter")
+  })
+
+  it("defaults to a visible grid and free orbit and remembers each independently", () => {
+    const view = render(<PartView project={bracket} partName="bracket" />)
+    expect(viewer()).toHaveAttribute("data-grid", "true")
+    expect(viewer()).toHaveAttribute("data-free", "true")
+    toggle("Floor grid")
+    expect(viewer()).toHaveAttribute("data-grid", "false")
+    expect(viewer()).toHaveAttribute("data-free", "true")
+    toggle("Free orbit")
+    view.unmount()
+    render(<PartView project={bracket} partName="bracket" />)
+    expect(viewer()).toHaveAttribute("data-grid", "false")
+    expect(viewer()).toHaveAttribute("data-free", "false")
+    expect(item("Floor grid")).toHaveAttribute("aria-checked", "false")
+    expect(item("Free orbit")).toHaveAttribute("aria-checked", "false")
   })
 
   it("hides spot labels and check markers on the part", () => {
