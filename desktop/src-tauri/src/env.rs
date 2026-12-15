@@ -44,18 +44,22 @@ impl Launcher {
 
     /// A command that runs the serve; callers append `--port` and friends.
     pub fn serve(&self) -> Command {
+        self.module("nurb.serve")
+    }
+
+    pub fn module(&self, module: &str) -> Command {
         let mut command = match self {
             Self::Checkout { repo } => {
                 let mut command = crate::process::command("uv");
                 command
                     .args(["run", "--project"])
                     .arg(repo)
-                    .args(["python", "-m", "nurb.serve"]);
+                    .args(["python", "-m", module]);
                 command
             }
             Self::Provisioned { paths } => {
                 let mut command = crate::process::command(paths.venv_python());
-                command.args(["-m", "nurb.serve"]);
+                command.args(["-m", module]);
                 command
             }
         };

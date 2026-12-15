@@ -77,7 +77,7 @@ impl Choice {
     }
 
     /// The model as opencode names it: provider, a slash, the provider's id.
-    fn reference(&self) -> String {
+    pub(crate) fn reference(&self) -> String {
         let provider = match self.source {
             Source::Ollama => "ollama",
             Source::Lmstudio => "lmstudio",

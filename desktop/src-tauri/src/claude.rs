@@ -104,6 +104,7 @@ impl Drivers {
 
     pub(crate) fn remove(&self, session_id: &str) {
         if let Some(session) = self.sessions.lock().unwrap().remove(session_id) {
+            session.stopped.store(true, Ordering::SeqCst);
             session.signal(crate::process::TERM);
         }
     }
@@ -628,10 +629,11 @@ pub(crate) async fn start(
     project: PathBuf,
     channel: Sink,
     resume: Option<String>,
+    trial: Option<Arc<crate::benchmarks::Trial>>,
 ) -> Result<String, String> {
     use tauri::Manager;
     let bin = ready_binary()?;
-    let serve = {
+    let serve = if let Some(t) = &trial { t.serve.clone() } else {
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
             app.state::<crate::supervisor::Supervisor>().ensure()
@@ -643,10 +645,11 @@ pub(crate) async fn start(
     let engine_root = app.state::<crate::env::Launcher>().engine_root();
     // The picks are read per spawn: one made since the last child still counts.
     let launch = {
+        let trial = trial.clone();
         let app = app.clone();
         let project = project.clone();
         move |session: &str, resume: bool| {
-            let chosen = app.state::<PrefStore>().chosen(AgentKind::Claude.id());
+            let chosen = trial.as_ref().map(|t| t.picks.clone()).unwrap_or_else(|| app.state::<PrefStore>().chosen(AgentKind::Claude.id()));
             let pick = |category: &str| {
                 chosen
                     .iter()
@@ -696,7 +699,7 @@ pub(crate) async fn start(
     let id = session_id.clone();
     tauri::async_runtime::spawn(async move {
         let fresh = || launch(&id, false);
-        read_stream(child, stdout, &channel, &session, &id, resume.is_some(), fresh).await;
+        read_stream(child, stdout, &channel, &session, &id, resume.is_some(), fresh, trial.as_deref()).await;
         // A quick resume reuses the id, and that newer session is not this one's to drop.
         let drivers = app.state::<Drivers>();
         let mut sessions = drivers.sessions.lock().unwrap();
@@ -709,6 +712,7 @@ pub(crate) async fn start(
 
 /// One session's stdout, start to grave: events to the webview, and every
 /// turn resolved even when the process dies.
+#[allow(clippy::too_many_arguments)]
 async fn read_stream(
     mut child: Child,
     stdout: tokio::process::ChildStdout,
@@ -717,6 +721,7 @@ async fn read_stream(
     session_id: &str,
     resumed: bool,
     fresh: impl Fn() -> Result<(Child, Picks), String>,
+    trial: Option<&crate::benchmarks::Trial>,
 ) {
     // One session error per session: the column forgets the session on it.
     let mut reported = false;
@@ -736,6 +741,16 @@ async fn read_stream(
                     tools_ready,
                     detail,
                 } => {
+                    if let Some(t) = trial {
+                        if let Some(model) = string_of(&value, "model") {
+                            t.actual.lock().unwrap().push(("model".into(), model));
+                        }
+                        if !tools_ready {
+                            finish(session, Err("Claude could not connect to the benchmark tools.".into()));
+                            session.cancel();
+                            continue;
+                        }
+                    }
                     // The child is alive either way; a note says what it lacks.
                     if !tools_ready {
                         channel.send(ChatEvent::Note {
@@ -789,6 +804,8 @@ async fn read_stream(
                         } else {
                             text
                         })
+                    } else if trial.is_some() && !matches!(stop.as_str(), "end_turn" | "success") {
+                        Err(format!("Claude ended the turn early ({stop})."))
                     } else {
                         Ok(stop)
                     };
@@ -1186,7 +1203,7 @@ mod tests {
         let task = {
             let session = session.clone();
             tokio::spawn(async move {
-                read_stream(child, stdout, &channel, &session, "sid", resumed, || launch(false)).await;
+                read_stream(child, stdout, &channel, &session, "sid", resumed, || launch(false), None).await;
             })
         };
         (session, seen, task)

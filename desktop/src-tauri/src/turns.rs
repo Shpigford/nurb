@@ -1271,7 +1271,7 @@ impl Project {
     }
 
     /// Ends everything. The project is gone.
-    fn end(&self) {
+    pub(crate) fn end(&self) {
         let session = {
             let mut live = self.live();
             live.stopped = true;
@@ -1421,19 +1421,24 @@ impl Turns {
 // ----------------------------------------------------------------------- the app
 
 /// The real agents, the real serve.
-pub(crate) struct AppHost(pub(crate) AppHandle);
+pub(crate) struct AppHost(pub(crate) AppHandle, pub(crate) Option<Arc<crate::benchmarks::Trial>>);
 
 impl Host for AppHost {
     fn start(&self, project: &str, agent: &str, resume: Option<String>, sink: Sink) -> Later<Result<String, String>> {
         let app = self.0.clone();
         let kind = crate::agents::AgentKind::parse(agent);
-        let dir = crate::project_path(&app, project);
-        Box::pin(async move { crate::acp::start(app, dir?, kind?, sink, resume).await })
+        let trial = self.1.clone();
+        let dir = match &trial {
+            Some(t) => Ok(t.project.clone()),
+            None => crate::project_path(&app, project),
+        };
+        Box::pin(async move { crate::acp::start(app, dir?, kind?, sink, resume, trial).await })
     }
 
     fn prompt(&self, session: &str, text: String, files: Vec<String>) -> Later<Result<String, String>> {
         let (app, session) = (self.0.clone(), session.to_string());
-        Box::pin(async move { crate::acp::prompt(&app, session, text, files).await })
+        let trial = self.1.clone();
+        Box::pin(async move { crate::acp::prompt(&app, session, text, files, trial.as_deref()).await })
     }
 
     fn cancel(&self, session: &str) {
@@ -1469,10 +1474,14 @@ impl Host for AppHost {
     }
 
     fn name(&self, agent: &str, text: String) -> Later<Option<String>> {
+        if self.1.is_some() { return Box::pin(async { None }); }
         Box::pin(crate::naming::name_part(self.0.clone(), agent.to_string(), text))
     }
 
     fn post(&self, path: String, body: Value) -> Later<Result<Value, String>> {
+        if let Some(trial) = self.1.clone() {
+            return Box::pin(async move { crate::acp::mcp::post(&trial.serve, path, body).await });
+        }
         let app = self.0.clone();
         Box::pin(async move {
             let serve = tauri::async_runtime::spawn_blocking(move || {
@@ -1485,6 +1494,7 @@ impl Host for AppHost {
     }
 
     fn saved(&self, project: &str, chat: &str) -> Option<(String, String)> {
+        if self.1.is_some() { return None; }
         // A chat with an agent the app no longer offers (Gemini) starts over on the default.
         self.0
             .state::<crate::sessions::SessionStore>()
@@ -1493,20 +1503,24 @@ impl Host for AppHost {
     }
 
     fn select(&self, project: &str, chat: &str, session: Option<String>) {
+        if self.1.is_some() { return; }
         self.0
             .state::<crate::sessions::SessionStore>()
             .select_part_chat(&crate::phone::chat_key(&self.0, project), chat, session);
     }
 
     fn is_stored(&self, session: &str) -> bool {
+        if let Some(t) = &self.1 { return t.sessions.is_stored(session); }
         self.0.state::<crate::sessions::SessionStore>().is_stored(session)
     }
 
     fn mark_stored(&self, session: &str) {
+        if let Some(t) = &self.1 { return t.sessions.mark_stored(session); }
         self.0.state::<crate::sessions::SessionStore>().mark_stored(session);
     }
 
     fn activity(&self, activity: Activity) {
+        if self.1.is_some() { return; }
         use tauri::Emitter;
         let _ = self.0.emit("turn-activity", activity);
         crate::phone::stir(&self.0);
@@ -1514,6 +1528,7 @@ impl Host for AppHost {
     }
 
     fn news(&self, project: &str, news: News) {
+        if self.1.is_some() { return; }
         if project != LIBRARY {
             crate::phone::news(&self.0, project, news);
         }

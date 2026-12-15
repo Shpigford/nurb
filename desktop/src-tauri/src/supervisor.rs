@@ -50,9 +50,10 @@ pub struct Supervisor {
     launcher: crate::env::Launcher,
     /// This app's version, which the bundled engine shares.
     version: String,
-    /// Set only for a debug test run, which gets its own home so it never
+    /// Set for a debug test or a benchmark, which gets its own home so it never
     /// touches the developer's library.
     home: Option<PathBuf>,
+    scratch: bool,
     /// The last lines our serves wrote to stderr, across restarts, for a crash
     /// report to say what the engine said before it died.
     tail: Arc<Mutex<VecDeque<String>>>,
@@ -100,9 +101,17 @@ impl Supervisor {
             launcher,
             version,
             home: home_override(data),
+            scratch: false,
             tail: Arc::default(),
             remote: Mutex::new(None),
         }
+    }
+
+    pub fn scratch(launcher: crate::env::Launcher, home: PathBuf, version: String) -> Self {
+        let mut scratch = Self::new(launcher, home.clone(), version);
+        scratch.home = Some(home);
+        scratch.scratch = true;
+        scratch
     }
 
     /// From now on the engine is another computer's, and none is started here.
@@ -328,13 +337,17 @@ impl Supervisor {
         command
             .args(["--port", &port.to_string()])
             .stdin(Stdio::null())
-            // Python's first print aborts startup if it inherits a broken pipe.
-            .stdout(Stdio::piped())
+            // Keep stdout clean for CLI reports and shield the serve from broken launcher pipes.
+            .stdout(if self.scratch { Stdio::null() } else { Stdio::piped() })
             .stderr(Stdio::piped());
         if let Some(home) = &self.home {
             std::fs::create_dir_all(home)
                 .map_err(|e| format!("could not create {}: {e}", home.display()))?;
             command.env("NURB_HOME", home);
+            if self.scratch {
+                // The workshop and hardware inventory live outside the library.
+                command.env("XDG_CONFIG_HOME", home.join("config"));
+            }
         }
         let mut process = command
             .spawn()

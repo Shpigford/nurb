@@ -10,6 +10,7 @@ macro_rules! diagnostic {
 mod acp;
 mod agents;
 mod background;
+mod benchmarks;
 mod claude;
 mod crash;
 pub mod dialogs;
@@ -479,11 +480,33 @@ fn press_with_windows_key(letter: u8) {
     unsafe { SendInput(inputs.len() as u32, inputs.as_mut_ptr(), std::mem::size_of::<INPUT>() as i32) };
 }
 
+fn desktop_data(app: &AppHandle) -> tauri::Result<PathBuf> {
+    let dir = app.path().app_data_dir()?;
+    // Debug-only override so tests can point the whole app (sessions,
+    // projects, provisioned env, the serve's home) at a scratch
+    // directory while HOME stays real. Never compiled into release
+    // builds.
+    #[cfg(debug_assertions)]
+    let dir = std::env::var_os("NURB_DESKTOP_DATA")
+        .map(PathBuf::from)
+        .unwrap_or(dir);
+    Ok(dir)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Before any thread starts, so no reader races the removal.
     #[cfg(target_os = "linux")]
     linux::forget_appimage_interpreters();
+    let context = tauri::generate_context!();
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("bench")) {
+        let args = std::env::args().skip(2).collect::<Vec<_>>();
+        let code = benchmarks::cli::main(context, &args).unwrap_or_else(|message| {
+            diagnostic!("{message}");
+            2
+        });
+        std::process::exit(code);
+    }
     let builder = tauri::Builder::default();
     // Windows and Linux hand a custom URL to a new process. Forward it to the window
     // that already owns the library, including when it is hidden in the tray.
@@ -512,6 +535,7 @@ pub fn run() {
                 )
                 .build(),
         )
+        .manage(benchmarks::Benchmarks::default())
         .manage(acp::Chats::new())
         .manage(claude::Drivers::new())
         .manage(agents::Logins::new())
@@ -523,15 +547,7 @@ pub fn run() {
             std::thread::spawn(|| {
                 env::user_path();
             });
-            let dir = app.path().app_data_dir()?;
-            // Debug-only override so tests can point the whole app (sessions,
-            // projects, provisioned env, the serve's home) at a scratch
-            // directory while HOME stays real. Never compiled into release
-            // builds.
-            #[cfg(debug_assertions)]
-            let dir = std::env::var_os("NURB_DESKTOP_DATA")
-                .map(PathBuf::from)
-                .unwrap_or(dir);
+            let dir = desktop_data(app.handle())?;
             std::fs::create_dir_all(&dir)?;
             app.manage(crash::init(&dir, &app.package_info().version.to_string()));
             let launcher = env::Launcher::resolve(dir.clone());
@@ -544,7 +560,7 @@ pub fn run() {
             app.manage(sessions::SessionStore::load(&dir));
             app.manage(prefs::PrefStore::load(&dir));
             app.manage(AppData(dir.clone()));
-            app.manage(turns::Turns::new(std::sync::Arc::new(turns::AppHost(app.handle().clone()))));
+            app.manage(turns::Turns::new(std::sync::Arc::new(turns::AppHost(app.handle().clone(), None))));
             // Two crates bring rustls a crypto provider each, and with two to pick from it
             // panics on the first connection unless the app has chosen.
             let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
@@ -581,6 +597,14 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             export_settings::suggest_export_settings,
             hardware::scan_hardware,
+            benchmarks::benchmark_start,
+            benchmarks::benchmark_status,
+            benchmarks::benchmark_cases,
+            benchmarks::submission::benchmark_submission,
+            benchmarks::submission::benchmark_share,
+            benchmarks::history::benchmark_history,
+            benchmarks::history::benchmark_report,
+            benchmarks::benchmark_stop,
             show_snap_layouts,
             dialogs::open_macos_panel,
             dictation::dictation_kind,
@@ -642,7 +666,7 @@ pub fn run() {
             provision::provision,
             provision::about_info
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|app, event| {
             #[cfg(target_os = "macos")]
@@ -670,6 +694,7 @@ pub fn run() {
 }
 
 fn shut_down(app: &AppHandle) {
+    app.state::<benchmarks::Benchmarks>().shutdown();
     app.state::<Supervisor>().shutdown();
     app.state::<acp::Chats>().shutdown();
     app.state::<claude::Drivers>().shutdown();

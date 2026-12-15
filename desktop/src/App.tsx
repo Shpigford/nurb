@@ -1314,6 +1314,7 @@ function App() {
             void loadProjects();
           }}
           syncProblem={Boolean(syncStatus?.problems.length)}
+          onBenchmarks={() => setSettingsSection("benchmarks")}
           onSettings={() => setSettingsSection(syncStatus?.problems.length ? "general" : "agents")}
           onOpenProject={(id, name) => setProjectPanel({ id, name })}
           tabs={headerTabs}
@@ -1351,6 +1352,7 @@ function App() {
             onSyncStatus={setSyncStatus}
             ownEngine={ownEngine !== false}
             initialSection={settingsSection}
+            defaultAgent={defaultAgent}
             onSignIn={signInAgent}
             onSignOut={signOutAgent}
             onMoreAgents={() => setShowAddAgent(true)}

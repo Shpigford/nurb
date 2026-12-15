@@ -472,11 +472,12 @@ pub(crate) async fn start(
     kind: AgentKind,
     sink: Sink,
     resume: Option<String>,
+    trial: Option<Arc<crate::benchmarks::Trial>>,
 ) -> Result<String, String> {
     // Claude runs as a driver, not an adapter: its own CLI, spoken to in
     // stream-json (see claude.rs).
     if kind == AgentKind::Claude {
-        return crate::claude::start(app, project, sink, resume).await;
+        return crate::claude::start(app, project, sink, resume, trial).await;
     }
     let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
     let (ready_tx, ready_rx) = oneshot::channel();
@@ -491,6 +492,7 @@ pub(crate) async fn start(
         ready_tx,
         close_tx,
         close_rx,
+        trial,
     ));
     ready_rx
         .await
@@ -754,21 +756,23 @@ pub(crate) async fn prompt(
     session_id: String,
     text: String,
     attachments: Vec<String>,
+    trial: Option<&crate::benchmarks::Trial>,
 ) -> Result<String, String> {
     use tauri::Manager;
     let engine = app.package_info().version.to_string();
-    let updated = app
-        .state::<crate::sessions::SessionStore>()
+    let store = app.state::<crate::sessions::SessionStore>();
+    let store = trial.map(|t| &t.sessions).unwrap_or(store.inner());
+    let updated = store
         .engine_changed(&session_id, &engine)
         .then(|| updated_note(&engine));
     if let Some(driver) = app.state::<crate::claude::Drivers>().get(&session_id) {
-        app.state::<crate::sessions::SessionStore>().record(
+        store.record(
             &session_id,
             AgentKind::Claude.id(),
             &project_key(&driver.project),
             None, // The runner already selected the session under its chat id.
         );
-        app.state::<crate::sessions::SessionStore>().mark_stored(&session_id);
+        store.mark_stored(&session_id);
         // The part and the audience live in the CLI's system prompt, set when
         // the session started, so the turn carries the user's words and files.
         let meshes = describe_meshes(app, &project_key(&driver.project), &attachments).await?;
@@ -792,13 +796,13 @@ pub(crate) async fn prompt(
             chat.channel.clone(),
         )
     };
-    app.state::<crate::sessions::SessionStore>().record(
+    store.record(
         &session_id,
         kind.id(),
         &project_key(&project),
         None, // The runner already selected the session under its chat id.
     );
-    app.state::<crate::sessions::SessionStore>().mark_stored(&session_id);
+    store.mark_stored(&session_id);
     // The audience line shapes the replies: the app's users are hobbyists, and an
     // answer that names a source file is the file system leaking into a product
     // that promises not to have one.
@@ -856,9 +860,12 @@ pub(crate) async fn prompt(
             }
         }
     }
-    Ok(wire_string(
-        &response.map_err(|error| friendly(kind, error))?.stop_reason,
-    ))
+    let response = response.map_err(|error| friendly(kind, error))?;
+    let reason = wire_string(&response.stop_reason);
+    if trial.is_some() && reason != "end_turn" {
+        return Err(format!("{} ended the turn early ({reason}).", kind.label()));
+    }
+    Ok(reason)
 }
 
 /// Photos and sketches travel embedded, because that is what the prompt's
@@ -2041,27 +2048,33 @@ async fn run_chat(
     ready_tx: oneshot::Sender<Ready>,
     close_tx: oneshot::Sender<()>,
     close_rx: oneshot::Receiver<()>,
+    trial: Option<Arc<crate::benchmarks::Trial>>,
 ) {
     use tauri::Manager;
     // The tools have to be on the session request, so the serve is started
     // before the adapter rather than alongside it.
-    let serve = serve_entry(&app, true).await;
+    let serve = match &trial {
+        Some(t) => Some(t.serve.clone()),
+        None => serve_entry(&app, true).await,
+    };
     let launcher = app.state::<crate::env::Launcher>().inner().clone();
     let data = app.state::<crate::AppData>().0.clone();
     // Whether this agent can reach the tools decides where it works, so it is
     // settled before the adapter that will do the work is even spawned.
-    let capture = match working_folder(&launcher, kind, &project, &data, serve.as_ref(), &channel)
-        .await
-    {
-        Ok(capture) => capture,
-        Err(message) => {
-            channel.send(ChatEvent::SessionError {
-                message: message.clone(),
-            });
-            let mut error = agent_client_protocol::Error::internal_error();
-            error.message = message;
-            let _ = ready_tx.send(Err(error));
-            return;
+    // A benchmark requires MCP. Do not spend another turn probing or silently
+    // benchmark the checkout fallback when an adapter lacks HTTP tools.
+    let capture = if trial.is_some() {
+        None
+    } else {
+        match working_folder(&launcher, kind, &project, &data, serve.as_ref(), &channel).await {
+            Ok(capture) => capture,
+            Err(message) => {
+                channel.send(ChatEvent::SessionError { message: message.clone() });
+                let mut error = agent_client_protocol::Error::internal_error();
+                error.message = message;
+                let _ = ready_tx.send(Err(error));
+                return;
+            }
         }
     };
     // A saved session was created in the project folder; loading it with the
@@ -2074,7 +2087,10 @@ async fn run_chat(
     };
     let (program, args) = launcher.adapter(kind);
     let (program, args) = sandbox::wrap(program, args, &cwd, &launcher.engine_root());
-    let config = agent_config(&launcher, kind, program, args);
+    let mut config = agent_config(&launcher, kind, program, args);
+    if let Some(t) = &trial {
+        config = config.env("NURB_HOME", t.home.to_string_lossy().into_owned());
+    }
     let agent = AcpAgent::new(config);
     let (stdin, stdout, stderr, child) = match agent.spawn_process() {
         Ok(spawned) => spawned,
@@ -2189,6 +2205,7 @@ async fn run_chat(
                 let ready_tx = ready_tx.take().expect("main_fn runs once");
                 let close_tx = close_tx.take().expect("main_fn runs once");
                 let connected_session = Arc::clone(&connected_session);
+                let trial = trial.clone();
                 let chat_capture = chat_capture.clone();
                 let load_replaying = Arc::clone(&replaying);
                 let resume = resume.clone();
@@ -2212,7 +2229,12 @@ async fn run_chat(
                             }
                         }
                         let menus = grok_model_menus(init.meta.as_ref()).unwrap_or_default();
-                        let chosen = chat_app.state::<PrefStore>().chosen(kind.id());
+                        if trial.is_some() && entry.is_none() {
+                            let mut error = agent_client_protocol::Error::internal_error();
+                            error.message = "This agent does not support the benchmark tools.".into();
+                            return Err(error);
+                        }
+                        let chosen = trial.as_ref().map(|t| t.picks.clone()).unwrap_or_else(|| chat_app.state::<PrefStore>().chosen(kind.id()));
                         let open_meta = grok_open_meta(kind, &chosen);
                         if let Some(id) = resume {
                             // Restore chain: session/load replays the whole
@@ -2314,10 +2336,19 @@ async fn run_chat(
                                 &menus,
                             )
                             .await;
-                            let prefs = chat_app.state::<PrefStore>();
-                            prefs.cache(kind.id(), config.clone());
-                            if kind == AgentKind::Grok {
-                                prefs.cache_model_rows(kind.id(), grok_rows_by_model(&menus));
+                            if let Some(t) = &trial {
+                                if let Err(message) = t.confirm(&config) {
+                                    let mut error = agent_client_protocol::Error::internal_error();
+                                    error.message = message;
+                                    let _ = ready_tx.send(Err(error));
+                                    return Ok(None);
+                                }
+                            } else {
+                                let prefs = chat_app.state::<PrefStore>();
+                                prefs.cache(kind.id(), config.clone());
+                                if kind == AgentKind::Grok {
+                                    prefs.cache_model_rows(kind.id(), grok_rows_by_model(&menus));
+                                }
                             }
                             let id = wire_string(&session);
                             *connected_session.lock().unwrap() = Some(id.clone());

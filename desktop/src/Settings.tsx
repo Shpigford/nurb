@@ -58,6 +58,7 @@ import SyncSetting from "./SyncSetting";
 import HardwareSetting from "./HardwareSetting";
 import { useLive } from "@nurb/workbench/live";
 import type { HardwareItem } from "@nurb/ui";
+import Benchmarks from "./Benchmarks";
 import { AGENT_LABEL } from "./Chat";
 
 type SettingsAgent = {
@@ -68,11 +69,12 @@ type SettingsAgent = {
   detail: string | null;
 };
 
-export type SettingsSection = "agents" | "printers" | "hardware" | "phones" | "connect" | "general" | "about";
+export type SettingsSection = "benchmarks" | "agents" | "printers" | "hardware" | "phones" | "connect" | "general" | "about";
 
 // The nav at the left, in the order a new user meets them.
 const SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: "agents", label: "Agents" },
+  { id: "benchmarks", label: "Benchmarks" },
   { id: "printers", label: "Printers" },
   { id: "hardware", label: "Hardware" },
   { id: "phones", label: "Devices" },
@@ -93,6 +95,7 @@ type Props = {
   // The agents installed on this computer, so signing in lives with the rest of the
   // setup rather than beside the parts.
   agents: SettingsAgent[];
+  defaultAgent: string;
   agentStatusState: "loading" | "ready" | "error";
   signingIn: string | null;
   // The local endpoint an assistant on this computer connects to, once it is up.
@@ -136,12 +139,14 @@ export default function Settings({
   onSyncStatus,
   ownEngine,
   initialSection = "agents",
+  defaultAgent,
   onSignIn,
   onSignOut,
   onMoreAgents,
   onHome,
   onClose,
 }: Props) {
+  const [testAgent, setTestAgent] = useState<string>();
   const [section, setSection] = useState<SettingsSection>(initialSection);
   const [soundPrefs, setSoundPrefs] = useState(readSoundPrefs);
   const [theme, setTheme] = useState(readThemeChoice);
@@ -471,6 +476,9 @@ export default function Settings({
                                 )
                               ) : agent.loggedIn ? (
                                 <span className="flex shrink-0 items-center gap-4">
+                                  {ownEngine && (
+                                    <Button onClick={() => { setTestAgent(agent.id); setSection("benchmarks"); }}>Test this model</Button>
+                                  )}
                                   {agent.id === "own" ? (
                                     <button
                                       type="button"
@@ -538,6 +546,11 @@ export default function Settings({
                   )}
                 </section>
               ) : null}
+
+              {section === "benchmarks" && (
+                <Benchmarks agents={agents.filter((agent) => agent.loggedIn)} initial={testAgent ?? defaultAgent} startNew={!!testAgent}
+                  local={ownEngine} onSetup={() => setSection(ownEngine ? "agents" : "connect")} />
+              )}
 
               {section === "hardware" ? (
                 <section className="flex flex-col gap-3.5 px-7 py-5.5">

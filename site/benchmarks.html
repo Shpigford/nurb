@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model benchmarks · nurb</title>
+<meta name="description" content="See how AI models build and edit 15 measured parts in nurb. Run the same tests in the desktop app.">
+<meta property="og:title" content="Model benchmarks · nurb">
+<meta property="og:description" content="See how AI models build and edit 15 measured parts in nurb. Run the same tests in the desktop app.">
+<meta property="og:url" content="https://nurb.app/benchmarks">
+<meta property="og:image" content="https://nurb.app/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="vendor/brand/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="/benchmarks.css">
+</head>
+<body>
+<div class="page-head stage">
+  <header class="site-head">
+    <div class="wrap masthead">
+      <a class="logo" href="/" aria-label="nurb home"><img src="vendor/brand/nurb-lockup.svg" alt="nurb"></a>
+      <button class="menu-btn" aria-label="Menu" aria-expanded="false">
+        <svg class="bars" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 7h16M3 15h16"/></svg>
+        <svg class="x" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 5l12 12M17 5 5 17"/></svg>
+      </button>
+      <nav>
+        <a href="/#how">How it works</a>
+        <a href="/can-do">What it can do</a>
+        <a href="/benchmarks" aria-current="page">Benchmarks</a>
+        <a href="/changelog">What's new</a>
+        <a href="https://github.com/Shpigford/nurb">GitHub</a>
+        <a class="btn ink sm" href="/#start">Download</a>
+      </nav>
+    </div>
+  </header>
+  <div class="wrap intro">
+    <div class="copy">
+      <div class="label">Community benchmarks · Standard 01</div>
+      <h1>Model leaderboard</h1>
+      <p class="lede">Which AI gets the part right? Each model takes on 15 design requests. nurb measures the solids, down to the last hole.</p>
+      <div class="actions">
+        <a class="btn ink" href="#contribute">Run a benchmark</a>
+        <a class="link" href="#method">How we score</a>
+      </div>
+    </div>
+    <svg viewBox="0 0 470 266" aria-label="Mounting plate with two holes spaced 60 mm apart" role="img">
+      <g transform="translate(228 32)">
+        <path d="M-168 134l294 93 118-73-294-93Z" fill="#344868" opacity=".09"/>
+        <path d="M-192 92l288 96v18l-288-96Z" fill="#ed3c18"/>
+        <path d="M96 188l96-92v18l-96 92Z" fill="#b62912"/>
+        <path d="M-96 0l288 96-96 92-288-96Z" fill="#ff6845" stroke="#ff805d" stroke-width="1.2"/>
+        <g fill="#a22611" stroke="#ff9678" stroke-width="1.2">
+          <ellipse cx="-108" cy="58" rx="11" ry="6.3"/>
+          <ellipse cx="108" cy="130" rx="11" ry="6.3"/>
+        </g>
+        <g stroke="#374755" fill="none">
+          <path d="M-108 58l60-58m156 130l60-58" stroke-dasharray="3 3"/>
+          <path d="M-52 4l216 72M-58 10l12-12m204 80l12-12"/>
+          <path d="M-108 58l-58-19h-45m-4 2h2"/>
+        </g>
+        <g fill="#38424f" font-size="14">
+          <text transform="translate(56 32) rotate(18.435)" text-anchor="middle">60 mm</text>
+          <text x="-210" y="30">Ø 5</text>
+        </g>
+      </g>
+      <text x="228" y="258" fill="#556174" text-anchor="middle" font-size="11" letter-spacing="1.2">01 / 15 · MOUNTING PLATE</text>
+    </svg>
+  </div>
+</div>
+<main class="wrap">
+  <section class="board" aria-labelledby="results">
+    <div class="heading">
+      <h2 id="results">Standard results</h2>
+      <span class="mono-cap" id="count"></span>
+    </div>
+    <p class="note">Community-reported scores. Contributors run the checks locally and choose which results to share. Small samples can be misleading.</p>
+    <div id="scores" aria-live="polite"><p class="notice">Loading results…</p></div>
+    <noscript>Turn on JavaScript to see submitted runs.</noscript>
+  </section>
+  <section class="split" id="method">
+    <h2>How we score</h2>
+    <div>
+      <p>Every run starts with the same 15 requests. Each part gets a fresh library, one conversation turn and ten minutes. A model can revise its work during that turn.</p>
+      <p>nurb exports the design as a STEP file and compares it with a reference solid. A pass requires the right dimensions and the right material in the right places. Adjustable parts must also pass at two other settings. These checks measure geometry, not print quality.</p>
+      <p>The board refreshes within a minute. The score is the share of parts that passed across all submitted runs with the same model, agent, settings and nurb version. We include failed parts. Incomplete runs and three-part Quick checks stay off the board. Time is the average for a full run, including setup and scoring on the contributor’s computer.</p>
+      <details id="tasks" hidden><summary>Read the 15 requests</summary><ol></ol></details>
+    </div>
+  </section>
+  <section class="split" id="contribute">
+    <h2>Run a benchmark</h2>
+    <div>
+      <p>Open <strong>Benchmarks</strong> in the nurb library. Choose your agent, select <strong>Standard</strong> and run 15 checks. You can keep designing while it runs. Your provider’s limits and charges apply.</p>
+      <p>Results stay on your computer until you choose <strong>Review submission</strong> and <strong>Publish result</strong>. Review the model name for private information. You can withdraw your result from History on the same computer.</p>
+      <div class="actions">
+        <a class="btn" href="/#start">Download nurb</a>
+        <a class="link" href="https://github.com/Shpigford/nurb/tree/main/desktop/benchmarks/parts">Command line and scoring</a>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="site-foot">
+  <div class="wrap">
+    <div class="left"><img src="vendor/brand/nurb-lockup.svg" alt="nurb"><span>© 2026 Ordinary Systems LLC</span></div>
+    <nav>
+      <a href="/can-do">What it can do</a>
+      <a href="/changelog">What's new</a>
+      <a href="/ios">iPhone and iPad</a>
+      <a href="/windows">Windows</a>
+      <a href="/linux">Linux</a>
+      <a href="/privacy">Privacy</a>
+      <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      <a href="https://x.com/Shpigford">@shpigford</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="/benchmarks.js" defer></script>
+<script>
+  const hdr = document.querySelector('.site-head');
+  const menuBtn = hdr.querySelector('.menu-btn');
+  menuBtn.addEventListener('click', () =>
+    menuBtn.setAttribute('aria-expanded', hdr.classList.toggle('open')));
+  hdr.querySelector('nav').addEventListener('click', () => {
+    hdr.classList.remove('open');
+    menuBtn.setAttribute('aria-expanded', 'false');
+  });
+</script>
+</body>
+</html>

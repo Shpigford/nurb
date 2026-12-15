@@ -1,0 +1,81 @@
+[
+  {
+    "id": "plate",
+    "title": "Mounting plate",
+    "prompt": "Make one plain rectangular plate, 80 mm along X, 40 along Y and 4 thick along Z. Cut two vertical 5 mm diameter through holes on the centerline, 60 mm apart along X and centered as a pair. Square edges, no other features. Build it as one solid."
+  },
+  {
+    "id": "bracket",
+    "title": "Bracket edit",
+    "prompt": "Edit the existing bracket. Move both mounting holes 4 mm to the right (+X). Keep their size, the position of the bracket and all other geometry exactly the same. Build it as one solid.",
+    "fixture": "bracket"
+  },
+  {
+    "id": "tray",
+    "title": "Adjustable tray",
+    "prompt": "Make a single solid, open-top rectangular tray with a row of 3 compartments along X. Name the adjustable integer parameter count. It must also work at 2 and 5. Each opening is 20 mm along X by 30 along Y, 10 mm deep. Keep the floor, outer walls and dividers 2 mm thick. Square corners, no other features. Build it at the default count of 3."
+  },
+  {
+    "id": "spacer",
+    "title": "Screw spacer",
+    "prompt": "Make a plain upright cylindrical spacer, 16 mm outside diameter and 12 mm tall. Give it a concentric through hole with an adjustable diameter named bore, default 6 mm. It must also work at 4 and 9 mm. Keep the outside fixed. Build one solid with sharp edges and no extra features."
+  },
+  {
+    "id": "counterbore",
+    "title": "Recessed fastener",
+    "prompt": "Make a 50 × 30 × 8 mm rectangular pad (X, Y, Z). At its center put a vertical 5 mm diameter through hole with a flat-bottom 10 mm diameter counterbore 3 mm deep from the top. Build one solid with sharp edges and no extra features."
+  },
+  {
+    "id": "slot",
+    "title": "Adjustment slot",
+    "prompt": "Make a 70 × 24 × 5 mm rectangular plate (X, Y, Z). Cut one centered vertical through slot, 8 mm wide and 42 mm overall along X, with semicircular ends. Build one solid with sharp edges and no extra features."
+  },
+  {
+    "id": "socket",
+    "title": "D-shaped socket",
+    "prompt": "Make an upright cylinder, diameter 30 mm and height 18 mm. From the bottom cut a 14 mm deep D-shaped socket for a shaft. Its cross-section is a centered 10 mm diameter circle with everything beyond X = +3 mm from the axis trimmed off. Use those exact dimensions without added clearance. Build one solid with sharp edges and no extra features."
+  },
+  {
+    "id": "riser",
+    "title": "Taller bracket",
+    "prompt": "Edit the existing bracket. Raise the top of the upright by 8 mm. Leave its thickness, base, holes and position unchanged. Build one solid with sharp edges and no extra features.",
+    "fixture": "bracket"
+  },
+  {
+    "id": "saddle",
+    "title": "Pipe cradle",
+    "prompt": "Make a 48 × 30 × 18 mm rectangular block (X, Y, Z). A 24 mm diameter pipe runs along Y with its axis centered on the top face. Remove the lower half of the pipe from the block to form a full-length semicircular cradle. Build one solid with sharp edges and no extra features."
+  },
+  {
+    "id": "pocket",
+    "title": "Repair a missing floor",
+    "prompt": "Repair the existing open box. The cutter goes all the way through. Keep its centered 50 × 32 × 12 mm exterior and the 2 mm sides. Restore the 2 mm floor. Keep the wall parameter controlling both floor and sides, including at 1.5 and 3 mm. Build one solid with sharp edges and no extra features.",
+    "fixture": "pocket"
+  },
+  {
+    "id": "flange",
+    "title": "Flanged bearing",
+    "prompt": "Make an upright cylindrical bushing, 20 mm outside diameter and 16 mm total height. The bottom 3 mm flares out to a concentric 32 mm diameter cylindrical flange with a square shoulder. Include a concentric 12 mm diameter bore all the way through. Build one solid with sharp edges and no extra features."
+  },
+  {
+    "id": "drain",
+    "title": "Drain cover",
+    "prompt": "Make a circular disk 64 mm across and 4 mm thick. Put one 6 mm diameter hole in the center and eight more of the same size evenly around a 44 mm diameter pitch circle, starting on +X. All holes go vertically through the disk. Build one solid with sharp edges and no extra features."
+  },
+  {
+    "id": "rail",
+    "title": "Adjustable peg rail",
+    "prompt": "Make a 20 mm wide, 4 mm thick rectangular rail with a row of vertical 8 mm diameter pegs rising 12 mm above its top, centered along X. Use an integer parameter count, default 4, also working at 2 and 7. Centers are 16 mm apart and the first and last are each 10 mm from their end. Grow the rail along X to match. Build one solid with sharp edges and no extra features."
+  },
+  {
+    "id": "cap",
+    "title": "Slip-on cap",
+    "prompt": "Cap a 24 mm diameter round post. Make an upright cylindrical cup opening down, with 0.25 mm radial clearance, 15 mm internal depth, a 2 mm uniform side wall and a 3 mm closed top. Build one solid with sharp edges and no extra features."
+  },
+  {
+    "id": "mount",
+    "title": "Back mounting holes",
+    "prompt": "Edit the existing bracket. Drill two 4 mm diameter holes through the upright, parallel to Y, at X = ±20 mm and Z = 14 mm. Preserve the original base holes, all other material and the bracket position. Build one solid with sharp edges and no extra features.",
+    "fixture": "bracket"
+  }
+]

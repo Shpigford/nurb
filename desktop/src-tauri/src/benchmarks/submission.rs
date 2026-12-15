@@ -1,0 +1,253 @@
+// Only this projection crosses the network. The report, previews and
+// withdrawal key never appear in public responses or CLI history.
+use super::*;
+use std::path::Path;
+
+fn field<'a>(picks: &'a Picks, key: &str) -> Option<&'a str> {
+    picks
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.as_str())
+}
+
+fn public_name(s: &str) -> bool {
+    s.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && s.len() <= 96
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._:+/-".contains(&b))
+        && !s.contains("//")
+        && !s.contains("..")
+        && !matches!(
+            s.to_ascii_lowercase().as_str(),
+            "unknown" | "auto" | "default"
+        )
+}
+
+fn summary(report: &Report) -> Result<Value, String> {
+    let standard = fresh(String::new(), Suite::Standard);
+    if report.running
+        || !report.complete()
+        || report.suite != standard.suite
+        || report.cases.len() != standard.cases.len()
+    {
+        return Err("Only finished Standard runs can join the leaderboard.".into());
+    }
+    let mut results = BTreeMap::new();
+    let mut elapsed = 0;
+    let first = &report.cases[0].actual;
+    let model = field(first, "model")
+        .filter(|s| public_name(s))
+        .ok_or("The agent did not report a shareable model ID. This run stays local.")?;
+    let settings =
+        |p: &Picks| ["model", "thought_level", "fast"].map(|k| field(p, k).map(str::to_owned));
+    let effort = field(first, "thought_level")
+        .or_else(|| field(&report.requested, "thought_level"))
+        .filter(|v| *v != "default");
+    if effort.is_some_and(|s| !public_name(s) || s.len() > 24) {
+        return Err("The agent reported an unsupported effort setting.".into());
+    }
+    let fast = match field(first, "fast").or_else(|| field(&report.requested, "fast")) {
+        Some("on") => Some(true),
+        Some("off") => Some(false),
+        _ => None,
+    };
+    for (case, expected) in report.cases.iter().zip(standard.cases) {
+        if settings(&case.actual) != settings(first) {
+            return Err(
+                "The agent did not report the same model and settings for every part.".into(),
+            );
+        }
+        let passed = case.state == "passed";
+        if case.id != expected.id
+            || case.prompt != expected.prompt
+            || case.fixture != expected.fixture
+            || case.checks.is_empty()
+            || passed != case.checks.values().all(|ok| *ok)
+            || case.elapsed > LIMIT.as_millis() as u64
+            || case.elapsed == 0
+        {
+            return Err("This report doesn't match the current Standard challenges.".into());
+        }
+        elapsed += case.elapsed;
+        results.insert(&case.id, passed);
+    }
+    Ok(json!({
+        "suite": report.suite, "version": report.version, "agent": report.agent,
+        "model": model, "effort": effort, "fast": fast, "seconds": (elapsed / 1000).max(1), "results": results,
+    }))
+}
+
+#[derive(Serialize, Deserialize)]
+struct Receipt {
+    key: String,
+    published: bool,
+}
+
+fn receipt(path: &Path) -> Result<Option<Receipt>, String> {
+    match fs::read(path) {
+        Ok(data) => serde_json::from_slice(&data)
+            .map(Some)
+            .map_err(|e| e.to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn save(path: &Path, value: &Receipt) -> Result<(), String> {
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, json!(value).to_string())
+        .and_then(|_| fs::rename(tmp, path))
+        .map_err(|e| format!("Could not save the withdrawal key. {e}"))
+}
+
+fn endpoint() -> String {
+    #[cfg(debug_assertions)]
+    if let Ok(port) = std::env::var("NURB_BENCHMARK_PORT") {
+        return format!(
+            "http://127.0.0.1:{port}/api/benchmarks",
+            port = port.parse::<u16>().unwrap_or(0)
+        );
+    }
+    "https://nurb.app/api/benchmarks".into()
+}
+
+fn receipts(app: &AppHandle) -> PathBuf {
+    app.state::<AppData>().0.join("benchmarks").join("receipts")
+}
+
+#[tauri::command]
+pub(crate) fn benchmark_submission(app: AppHandle, id: String) -> Result<Value, String> {
+    let report = history::benchmark_report(app.clone(), id.clone())?;
+    let state = match receipt(&receipts(&app).join(id))? {
+        None => "local",
+        Some(r) if r.published => "published",
+        Some(_) => "pending",
+    };
+    // Withdrawal stays available if a future suite can no longer score this run.
+    let data = match summary(&report) {
+        Ok(data) => data,
+        Err(_) if state != "local" => Value::Null,
+        Err(e) => return Err(e),
+    };
+    Ok(json!({"state":state, "summary":data}))
+}
+
+#[tauri::command]
+pub(crate) async fn benchmark_share(
+    app: AppHandle,
+    id: String,
+    confirmed: Option<Value>,
+) -> Result<(), String> {
+    let dir = receipts(&app);
+    let _lock = history::acquire(&dir)
+        .map_err(|_| "Could not access submissions. Try again in a moment.")?;
+    let preview = benchmark_submission(app, id.clone())?;
+    let path = dir.join(id);
+    let mut stored = receipt(&path)?;
+    let http = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let publish = confirmed.is_some();
+    let request = if let Some(data) = confirmed {
+        if data.is_null() || preview["summary"] != data {
+            return Err("The report changed. Review the submission again.".into());
+        }
+        if stored.is_none() {
+            // A lost response must leave us able to retry or withdraw with the same key.
+            let initial = Receipt {
+                key: Uuid::new_v4().simple().to_string(),
+                published: false,
+            };
+            save(&path, &initial)?;
+            stored = Some(initial);
+        }
+        http.put(endpoint()).json(&data)
+    } else {
+        http.delete(endpoint())
+    };
+    let Some(mut local) = stored else {
+        return Ok(());
+    };
+    let error = "Couldn't confirm the change with nurb.app. Try again or withdraw the result.";
+    let response = request
+        .bearer_auth(&local.key)
+        .send()
+        .await
+        .map_err(|_| error)?;
+    if !response.status().is_success()
+        || response.json::<Value>().await.map_err(|_| error)?["published"] != publish
+    {
+        return Err(error.into());
+    }
+    if publish {
+        local.published = true;
+        save(&path, &local)
+    } else {
+        fs::remove_file(path).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn report() -> Report {
+        let mut r = fresh("1.36.0".into(), Suite::Standard);
+        r.agent = "codex".into();
+        for c in &mut r.cases {
+            c.state = "passed".into();
+            c.actual = vec![("model".into(), "example-model".into())];
+            c.elapsed = 1000;
+            c.checks.insert("private details".into(), true);
+        }
+        r
+    }
+
+    #[test]
+    fn only_score_fields_leave_the_computer() {
+        let mut r = report();
+        r.cases[1].state = "failed".into();
+        r.cases[1].checks.insert("bad shape".into(), false);
+        r.cases[1].preview = Some(Preview {
+            light: "private".into(),
+            dark: "private".into(),
+        });
+        let data = summary(&r).unwrap();
+        assert_eq!(data.as_object().unwrap().len(), 8);
+        assert_eq!(data["results"].as_object().unwrap().len(), 15);
+        assert_eq!(data["results"]["bracket"], false);
+        assert_eq!(data["seconds"], 15);
+        assert!(!data.to_string().contains("private"));
+        assert!(!data.to_string().contains(&r.id));
+    }
+
+    #[test]
+    fn reject_unfinished_mislabeled_and_inconsistent_reports() {
+        let mut r = report();
+        r.cases[2].state = "timeout".into();
+        assert!(summary(&r).is_err());
+        r.cases[2].state = "failed".into();
+        assert!(summary(&r).is_err());
+        let mut r = report();
+        r.cases[1].actual.clear();
+        assert!(summary(&r).is_err());
+        let mut r = report();
+        r.cases.swap(1, 2);
+        assert!(summary(&r).is_err());
+        let mut r = report();
+        r.suite = "quick-1".into();
+        assert!(summary(&r).is_err());
+        for name in [
+            "unknown",
+            "default",
+            "Auto",
+            "https://example.com",
+            "a@b",
+            "/private/path",
+        ] {
+            assert!(!public_name(name));
+        }
+    }
+}

@@ -1237,3 +1237,46 @@ async fn stopping_during_a_scan_neither_imports_nor_prompts() {
     assert!(fake.asked.lock().unwrap().is_empty());
     assert!(!fake.posts.lock().unwrap().iter().any(|(path, _)| path == "/api/hardware/import"));
 }
+
+#[tokio::test]
+async fn benchmark_reports_provider_and_setup_errors_without_grading() {
+    for error in ["quota exceeded", "cannot reach scratch engine"] {
+        let (fake, turns) = bench();
+        let project = turns.project("scratch");
+        let mut events = crate::benchmarks::watch(&project);
+        assert!(events.try_recv().is_err());
+        if error.contains("engine") {
+            *fake.refuse.lock().unwrap() = Some(error.into());
+        }
+        project.send(said("plate", "codex"));
+        if error.contains("quota") {
+            let asked = fake.next().await;
+            fake.say(tool("1", "run_build", "completed", None));
+            assert_eq!(events.recv().await, Some(None));
+            asked.done.send(Err(error.into())).unwrap();
+        }
+        idle(&project).await;
+        assert_eq!(events.try_recv().unwrap(), Some(Err(error.into())));
+        assert!(fake.asked.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn stopping_a_benchmark_closes_only_its_session() {
+    let (primary, normal) = bench();
+    let (scratch, isolated) = bench();
+    let user = normal.project("normal");
+    user.send(said("user part", "claude"));
+    let ongoing = primary.next().await;
+    let trial = crate::benchmarks::Active(isolated.project("scratch"));
+    trial.0.send(said("test part", "codex"));
+    let _pending = scratch.next().await;
+    drop(trial);
+    assert_eq!(*scratch.cancelled.lock().unwrap(), ["session-1"]);
+    assert_eq!(*scratch.closed.lock().unwrap(), ["session-1"]);
+    assert!(primary.cancelled.lock().unwrap().is_empty());
+    assert!(primary.closed.lock().unwrap().is_empty());
+    ongoing.done.send(Ok("end_turn".into())).unwrap();
+    idle(&user).await;
+    assert_eq!(primary.rows(), [pair("user", "user part")]);
+}

@@ -8,6 +8,7 @@ on:
       - "package-lock.json"
       - "packages/**"
       - "desktop/**"
+      - "functions/**"
       - ".github/workflows/ui.yml"
   pull_request:
     paths:
@@ -15,6 +16,7 @@ on:
       - "package-lock.json"
       - "packages/**"
       - "desktop/**"
+      - "functions/**"
       - ".github/workflows/ui.yml"
 
 concurrency:
