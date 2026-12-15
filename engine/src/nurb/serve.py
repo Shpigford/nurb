@@ -626,16 +626,20 @@ def _catalogue_entry(name, block):
     }
 
 
-def _opener(printer, slicers, have):
+def _opener(printer, slicers=None, have=None):
     """The slicer app a part for this nurb printer opens in, or None."""
     from . import checks, slicing
 
     block = checks.profiles().get(printer or "", {})
     preferred = block.get("slicer_app") or None
+    if have is None:
+        have = slicing.installed()
     found = slicing.opener(block.get("slicer"), block.get("brand"), preferred=preferred, have=have)
     if not found:
         return None
     name, path = found
+    if slicers is None:
+        slicers = slicing.slicers_info(have)
     slicer_map = {s["name"]: s for s in slicers}
     info = slicer_map.get(name)
     out = {"name": name, "path": _slicer_path(path)}
