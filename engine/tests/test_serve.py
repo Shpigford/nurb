@@ -1901,9 +1901,20 @@ def test_a_photo_from_the_chat_is_what_find_photos_sees(home):
 
     with serving(home, free_port()) as url:
         route = f"{url}/api/projects/{project_id}/attachments"
+        sheet = "scan-views-" + "a" * 32 + ".jpg"
+        picture = jpeg("blue")
+        assert post(route, {"name": sheet, "mime": "image/jpeg", "data": picture})[0] == 201
+        with urllib.request.urlopen(f"{url}/api/projects/{project_id}/scan-views/{sheet}") as opened:
+            assert opened.read() == base64.b64decode(picture)
+            assert opened.headers["Cache-Control"] == "no-store"
         for name in ("first.jpg", "second.jpg", "third.jpg", "fourth.jpg"):
             sent = {"name": name, "mime": "image/jpeg", "data": jpeg("red")}
             assert post(route, sent)[0] == 201
+
+        for project, name in ((project_id, "first.jpg"), ("other", sheet)):
+            with pytest.raises(urllib.error.HTTPError) as missing:
+                urllib.request.urlopen(f"{url}/api/projects/{project}/scan-views/{name}")
+            assert missing.value.code == 404
 
         for bad in (
             {"name": "../escape.jpg", "mime": "image/jpeg", "data": jpeg("red")},

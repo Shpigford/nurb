@@ -84,6 +84,7 @@ import FolderOverview from "./FolderOverview"
 import NameField from "./NameField"
 import ProjectNav, { type FolderView } from "./ProjectNav"
 import PlateView, { type PlateCount } from "./PlateView"
+import ObjectFitChecks from "./ObjectFitChecks"
 import AssemblyHint, { redrawnSiblings } from "./AssemblyHint"
 import Slice from "./Slice"
 import FitTest from "./FitTest"
@@ -465,6 +466,7 @@ export default function PartView({
   // The old revision's own run while looking back, or the part's; never one for the other.
   const shownBuild = viewing ? viewing.build : build
   const verdict = verdictOf(shownBuild)
+  const objectFit = !building && shownBuild?.status === "ok" ? shownBuild.stats?.object_fit : undefined
   const glbUrl = shownBuild?.glb_url ?? null
   const findings = shownBuild?.findings ?? []
   // What polish() kept, from the same run as the findings, so it goes when that run does.
@@ -1711,6 +1713,7 @@ export default function PartView({
                   highlight={highlight}
                   onHighlight={setHighlight}
                 />
+                {objectFit ? <ObjectFitChecks fit={objectFit} onAsk={viewing || part?.archived ? undefined : ask} /> : null}
                 {polished ? (
                   <SharpEdges
                     asked={polished.asked}

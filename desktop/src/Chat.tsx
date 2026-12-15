@@ -60,6 +60,7 @@ import { titleCase } from "./parts";
 import { pathName } from "./paths";
 import { submitForm } from "./submitForm";
 import { useDictation } from "./dictation";
+import { ScanPhotos } from "./ScanPhotos";
 import CanDoDialog from "./CanDoDialog";
 import { piecesFor, withPiece, type CanDoItem } from "./canDo";
 import { canDo } from "./canDoList";
@@ -211,11 +212,14 @@ function isWork(message: Message): boolean {
 }
 
 // What was sent with a turn: a photo as itself, anything else by name.
-function Attached({ names, thumbnails }: { names: string[]; thumbnails?: (string | null)[] }) {
+function Attached({ projectId, names, thumbnails }: { projectId?: string; names: string[]; thumbnails?: (string | null)[] }) {
   return (
     <span className="mt-1.5 flex flex-wrap items-start gap-1.5">
       {names.map((name, i) => {
         const thumbnail = thumbnails?.[i];
+        if (projectId && /^scan-views-[0-9a-f]{32}\.jpg$/.test(name)) {
+          return <ScanPhotos key={i} name={name} projectId={projectId} thumbnail={thumbnail} />;
+        }
         return thumbnail ? (
           <img
             key={i}
@@ -343,7 +347,7 @@ function Said({ text }: { text: string }) {
   );
 }
 
-function Stored({ message, who, n, goBack }: { message: Message; who: string; n?: string; goBack?: GoBack }) {
+function Stored({ projectId, message, who, n, goBack }: { projectId: string; message: Message; who: string; n?: string; goBack?: GoBack }) {
   const payload = message.payload;
   return (
     <div className="flex flex-col gap-4">
@@ -353,7 +357,7 @@ function Stored({ message, who, n, goBack }: { message: Message; who: string; n?
             <>
               {message.content && <Said text={message.content} />}
               {message.files?.length ? (
-                <Attached names={message.files} thumbnails={message.thumbnails} />
+                <Attached projectId={projectId} names={message.files} thumbnails={message.thumbnails} />
               ) : null}
             </>
           ) : (
@@ -1124,6 +1128,7 @@ function Chat({
       return (
         <Stored
           key={entry.message.id}
+          projectId={projectId}
           message={entry.message}
           who={AGENT_LABEL[entry.message.agent ?? ""] ?? label}
           n={storedTurn(entry.message)}

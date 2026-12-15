@@ -98,7 +98,8 @@ struct Composer: View {
     private var pickedFiles: [Attachment] { files?.files ?? [] }
     private var readingFiles: Bool { (files?.reading ?? 0) > 0 }
     private var tooManyPhotos: Bool { photos.count > Photo.most }
-    private var tooManyFiles: Bool { pickedFiles.count > Attachment.most }
+    private var fileCount: Int { pickedFiles.count + (scan.wrappedValue?.attachments.count ?? 0) }
+    private var tooManyFiles: Bool { fileCount > Attachment.most }
     private var crowded: Bool { tooManyPhotos || tooManyFiles }
     private var empty: Bool {
         photos.isEmpty && pickedFiles.isEmpty && scan.wrappedValue == nil
@@ -141,14 +142,15 @@ struct Composer: View {
                 .scrollIndicators(.hidden)
                 .padding(.top, 6)
                 if tooManyFiles {
-                    Text("Five files at most. Take one out to send.").font(Theme.text(14, .footnote)).foregroundStyle(Theme.fail).padding(.horizontal, 6)
+                    Text(scan.wrappedValue?.views == nil ? "Five files at most. Take one out to send." : "The scan includes photos. Remove a file to send.").font(Theme.text(14, .footnote)).foregroundStyle(Theme.fail).padding(.horizontal, 6)
                 }
             }
             if let note = files?.problem {
                 Text(note).font(Theme.text(14, .footnote)).foregroundStyle(Theme.fail).padding(.horizontal, 12).padding(.top, 4)
             }
-            if scan.wrappedValue != nil {
-                ScanChip { scan.wrappedValue = nil }.padding(.horizontal, 6).padding(.top, 6)
+            if let attached = scan.wrappedValue {
+                ScanChip(hasPhotos: attached.views != nil) { scan.wrappedValue = nil }
+                    .padding(.horizontal, 6).padding(.top, 6)
             }
             if !spots.wrappedValue.isEmpty {
                 ScrollView(.horizontal) {
@@ -234,7 +236,7 @@ struct Composer: View {
     /// Only when the computer accepts file attachments.
     @ViewBuilder private var filesButton: some View {
         if let files, state.attaches {
-            let full = pickedFiles.count + files.reading >= Attachment.most
+            let full = fileCount + files.reading >= Attachment.most
             Button { files.picking = true } label: {
                 Image(systemName: "paperclip")
                     .font(.system(size: 20, weight: .medium))
@@ -357,12 +359,13 @@ struct FileChip: View {
 
 /// A scan not sent yet, with the way to take it out.
 struct ScanChip: View {
+    let hasPhotos: Bool
     let remove: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "cube.transparent").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
-            Text("Scan of the object").font(Theme.text(15, .subheadline).weight(.semibold)).foregroundStyle(Theme.ink)
+            Text(hasPhotos ? "Scan with photos" : "Scan of the object").font(Theme.text(15, .subheadline).weight(.semibold)).foregroundStyle(Theme.ink)
             Button(action: remove) {
                 Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.muted)
                     .contentShape(.rect.inset(by: -16))

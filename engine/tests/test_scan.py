@@ -51,6 +51,18 @@ def test_a_millimetre_mesh_stays_millimetres(tmp_path):
     assert mesh.extents.max() == pytest.approx(40.0)
 
 
+def test_phone_scan_declares_mm_even_below_the_unit_cutoff(tmp_path):
+    target = tmp_path / "scan.stl"
+    raw = trimesh.creation.box(extents=(8, 6, 4)).export(file_type="stl")
+    target.write_bytes(b"nurb scan units=mm".ljust(80) + raw[80:])
+    mesh, unit, source = scan.load(target)
+    assert (unit, source) == ("mm", "file")
+    assert mesh.extents.max() == pytest.approx(8)
+    assert scan.load(target, units="cm")[0].extents.max() == pytest.approx(80)
+    target.write_bytes(raw)
+    assert scan.load(target)[1:] == ("m", "guess")
+
+
 def test_an_explicit_unit_beats_the_guess(tmp_path):
     target = tmp_path / "box.stl"
     trimesh.creation.box(extents=(40, 20, 10)).export(target)

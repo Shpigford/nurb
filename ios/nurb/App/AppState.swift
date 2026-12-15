@@ -54,7 +54,7 @@ final class AppState {
     private(set) var working: [String: String] = [:]
     /// The conversation on the screen.
     private(set) var conversation: Conversation?
-    let outbox = Outbox()
+    let outbox: Outbox
     /// The agents the person agreed to send to.
     private var agreed: Set<String> = []
     private var delivering = false
@@ -77,7 +77,8 @@ final class AppState {
     private static let agreedKey = "agreed"
     private static let agentKey = "agent"
 
-    init(relay: URL = AppState.relayURL, saved: Saved = Saved(), reach: Reach = .connecting) {
+    init(relay: URL = AppState.relayURL, saved: Saved = Saved(), reach: Reach = .connecting, outbox: Outbox = Outbox()) {
+        self.outbox = outbox
         self.relay = relay
         self.saved = saved
         self.reach = reach
@@ -587,10 +588,14 @@ final class AppState {
         let new = library?.parts.contains { $0.project.id == chat } != true
         let part = part.flatMap { $0.project.folder ? $0.slug : nil }
         let scans = scan.map { [$0] } ?? []
-        let refs = files.isEmpty ? nil : files.map { Outgoing.FileRef(id: $0.id, name: $0.name) }
+        let files = files + (scan?.attachments ?? [])
+        let refs = files.isEmpty ? nil : files.map {
+            let role: Outgoing.FileRef.Role? = $0.id == scan?.views?.id ? .views : ($0.id == scan?.original?.id ? .original : nil)
+            return Outgoing.FileRef(id: $0.id, name: $0.name, role: role)
+        }
         outbox.add(
             Outgoing(
-                chat: chat, text: text, photos: photos.map(\.id), scans: scans.isEmpty ? nil : scans.map(\.id), files: refs,
+                chat: chat, text: text, scanCheck: scan?.check, photos: photos.map(\.id), scans: scans.isEmpty ? nil : scans.map(\.id), files: refs,
                 agent: agent.id, new: new, part: part),
             photos: photos, scans: scans, files: files)
         deliver()
@@ -657,7 +662,7 @@ final class AppState {
         let part: String?
 
         init(_ message: Outgoing) {
-            (chat, msg, text, agent) = (message.chat, message.id, message.text, message.agent)
+            (chat, msg, text, agent) = (message.chat, message.id, message.sentText, message.agent)
             (photos, scans, files, new, part) = (message.photos, message.scans, message.files?.map(\.id), message.new, message.part)
         }
     }
@@ -700,12 +705,15 @@ final class AppState {
     func sendAgain(_ message: Outgoing, to agent: Agent) {
         let photos = message.photos.compactMap(outbox.photo).map { Photo(saved: $0.data, id: .newID()) }
         let scans = (message.scans ?? []).compactMap(outbox.scan).map { Scan(data: $0.data) }
-        let files = (message.files ?? []).compactMap(outbox.file).map { Attachment(name: $0.name, data: $0.data) }
-        let refs = files.isEmpty ? nil : files.map { Outgoing.FileRef(id: $0.id, name: $0.name) }
+        let copied = (message.files ?? []).compactMap { ref in
+            outbox.file(ref).map { (Attachment(name: $0.name, data: $0.data), ref.role) }
+        }
+        let files = copied.map { $0.0 }
+        let refs = files.isEmpty ? nil : copied.map { Outgoing.FileRef(id: $0.0.id, name: $0.0.name, role: $0.1) }
         outbox.remove(message.id)
         outbox.add(
             Outgoing(
-                chat: message.chat, text: message.text, photos: photos.map(\.id), scans: scans.isEmpty ? nil : scans.map(\.id),
+                chat: message.chat, text: message.text, scanCheck: message.scanCheck, photos: photos.map(\.id), scans: scans.isEmpty ? nil : scans.map(\.id),
                 files: refs, agent: agent.id, new: message.new, part: message.part),
             photos: photos, scans: scans, files: files)
         deliver()

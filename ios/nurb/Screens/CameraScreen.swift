@@ -20,7 +20,7 @@ struct CameraScreen: View {
         ZStack {
             Color(uiColor: UIColor(hex: 0x1b2029)).ignoresSafeArea()
             if camera == .on {
-                Preview(session: shooter.session).ignoresSafeArea()
+                CameraPreview(session: shooter.session).ignoresSafeArea()
                 LinearGradient(
                     stops: [
                         .init(color: .black.opacity(0.7), location: 0), .init(color: .clear, location: 0.34),
@@ -233,7 +233,7 @@ private final class Shooter: NSObject, AVCapturePhotoCaptureDelegate, @unchecked
     }
 }
 
-private struct Preview: UIViewRepresentable {
+struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
 
     final class Layered: UIView {

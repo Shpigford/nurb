@@ -120,13 +120,31 @@ def _build_in_process(
     result = _empty_result(None)
 
     try:
-        shape, params, ms = builder.build(path, overrides=overrides)
+        from . import measurements
+
+        used = set()
+        token = measurements.READ.set(used)
+        try:
+            shape, params, ms = builder.build(path, overrides=overrides)
+        finally:
+            measurements.READ.reset(token)
         result["params"] = params
     except registry.Rejected as exc:
         result["error"] = str(exc)
         result["params"] = getattr(exc, "_nurb_params", [])
         return result
     except BaseException as exc:
+        if isinstance(exc, AttributeError) and exc.name in ("scale", "scaled"):
+            from .objects import Scan
+
+            if isinstance(exc.obj, Scan):
+                result["error"] = "The scan cannot be resized. Use the measured sizes to adjust the holder."
+                result["traceback"] = (
+                    f"{result['error']} Remove the scale operation and keep the original scanned() object. "
+                    "Use measured() for each opening and adjust clearance separately. If the scan disagrees "
+                    "with the measurements, check the contact surfaces before changing the design."
+                )
+                return result
         error = f"{type(exc).__name__}: {exc}"
         tb = _user_traceback(exc, path)
         hint = _import_hint(exc)
@@ -194,7 +212,7 @@ def _build_in_process(
             stats["pose"] = pose
         if getattr(shape, "_nurb_grid", None):
             stats["gridfinity"] = True
-        from .objects import placed
+        from .objects import Scan, placed
 
         shown = placed(shape)
         if shown:
@@ -251,6 +269,19 @@ def _build_in_process(
         try:
             found = checks.run(shape, ctx, triangles=triangles)
             del triangles
+            fit = getattr(shape, "_nurb_fit", None)
+            scan = any(isinstance(item, Scan) and item.exact is None for item in getattr(shape, "_nurb_shown", None) or [])
+            if (fit or scan) and not any(f.rule == "solids" for f in found):
+                insert, access, _ = fit or (None, None, {})
+                # None means the model has yet to consider access. An empty list is deliberate.
+                stats["object_fit"] = {"insert": insert, "access": None if access is None else list(access)}
+                if insert:
+                    from . import pocket
+
+                    spans, issues = pocket.assess(shape, insert, part_name, root, used)
+                    if spans:
+                        stats["object_fit"]["spans"] = spans
+                        found.extend(issues)
             rows = probe.finding_faces(shape, ctx, found) if found else []
             if any(row is not None for row in rows):
                 shape.mesh(tolerance)  # checks.run destroys the GLB's tessellation

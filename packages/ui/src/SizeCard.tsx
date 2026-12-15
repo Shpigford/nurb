@@ -115,6 +115,9 @@ export default function SizeCard({
         </div>
         <div className="flex flex-col gap-3 p-3">
           <div className="flex flex-col gap-[3px]">
+            {ask.diagram ? (
+              <img className="mb-2 max-h-40 w-full rounded object-contain" src={`data:image/png;base64,${ask.diagram}`} alt={`Where to measure ${words(ask.name)}`} />
+            ) : null}
             <p className="text-chat text-ink">{ask.measure}</p>
             <p className="text-xs leading-[17px] text-muted">{ask.why}</p>
           </div>

@@ -63,7 +63,7 @@ struct LibraryScreen: View {
         .sheet(isPresented: $showingComputer) { ComputerSheet(pair: pair) }
         .asks($asking, then: send)
         .fullScreenCover(isPresented: $taking) { CameraScreen(photos: $photos) }
-        .fullScreenCover(isPresented: $scanning) { ObjectScanScreen { scan = $0 } }
+        .fullScreenCover(isPresented: $scanning) { ObjectScanScreen(canAttach: state.attaches) { scan = $0 } }
         .picksFiles(files)
     }
 
@@ -296,7 +296,7 @@ private struct AskedCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(
                     message.text.isEmpty
-                        ? (message.files?.first?.name ?? (message.scans?.isEmpty == false ? "From a scan" : "From a photo"))
+                        ? (message.files?.first { $0.role == nil }?.name ?? (message.scans?.isEmpty == false ? "From a scan" : "From a photo"))
                         : message.text)
                     .font(Theme.text(16, .callout).weight(.semibold))
                     .foregroundStyle(Theme.ink)

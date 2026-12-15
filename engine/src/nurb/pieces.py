@@ -85,6 +85,8 @@ def apply(shape, bed):
     out._nurb_joint = asked["joint"]
     if shown:
         out._nurb_shown = shown
+        if hasattr(shape, "_nurb_fit"):
+            out._nurb_fit = shape._nurb_fit
     if getattr(shape, "_nurb_hardware", None) is not None:
         from .builder import Hardware, placed_hardware
 
