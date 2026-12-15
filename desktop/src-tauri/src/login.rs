@@ -16,7 +16,7 @@ pub fn set_login_item(on: bool) -> Result<(), String> {
 pub fn first_phone() {
     if imp::status() == Some(false) {
         if let Err(error) = imp::set(true) {
-            eprintln!("[login] {error}");
+            diagnostic!("[login] {error}");
         }
     }
 }

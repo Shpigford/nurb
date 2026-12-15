@@ -192,7 +192,7 @@ pub fn env(launcher: &crate::env::Launcher) -> Vec<(String, String)> {
             std::fs::write(home.join("config/opencode/opencode.json"), serde_json::to_vec_pretty(&config(choice))?)
         });
         if let Err(error) = written {
-            eprintln!("[own-model] could not write the opencode config: {error}");
+            diagnostic!("[own-model] could not write the opencode config: {error}");
         }
     }
     let mut vars = vec![("HOME".to_string(), home.display().to_string())];
@@ -398,7 +398,7 @@ fn install(launcher: &crate::env::Launcher) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(runtime.join("npm-cache"));
     if !output.status.success() || !bin(launcher).is_file() {
         let tail = String::from_utf8_lossy(&output.stderr);
-        eprintln!("[own-model] npm install {package} failed: {tail}");
+        diagnostic!("[own-model] npm install {package} failed: {tail}");
         return Err("The model runner didn't download. Check your internet connection and try again.".into());
     }
     Ok(())

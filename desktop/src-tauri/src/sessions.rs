@@ -169,7 +169,7 @@ impl SessionStore {
             .and_then(|_| fs::rename(&tmp, &self.file))
             .is_err()
         {
-            eprintln!("[sessions] could not save {}", self.file.display());
+            diagnostic!("[sessions] could not save {}", self.file.display());
         }
     }
 
@@ -180,7 +180,7 @@ impl SessionStore {
             .and_then(|_| fs::rename(&tmp, &self.part_chats_file))
             .is_err()
         {
-            eprintln!(
+            diagnostic!(
                 "[sessions] could not save {}",
                 self.part_chats_file.display()
             );

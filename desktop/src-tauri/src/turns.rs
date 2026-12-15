@@ -1438,7 +1438,7 @@ impl Host for AppHost {
 
     fn cancel(&self, session: &str) {
         if let Err(error) = crate::acp::cancel(&self.0, session) {
-            eprintln!("[turns] could not stop {session}: {error}");
+            diagnostic!("[turns] could not stop {session}: {error}");
         }
     }
 

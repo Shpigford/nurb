@@ -272,7 +272,7 @@ async fn probe_tools(
     let cwd = data.join("probe").join(kind.id());
     let (reply, transport, called) = single_answer(launcher, kind, cwd, Some(serve.clone()), mcp::PROBE_PROMPT.into()).await?;
     let tools = mcp::tools_reached(&reply, called);
-    eprintln!(
+    diagnostic!(
         "[probe] {} over {transport}: tools={tools} called={} reply={reply:?}",
         kind.id(),
         called
@@ -940,7 +940,7 @@ async fn describe_meshes(
         match mcp::keep_object(&serve, project_id, path).await {
             Ok(told) if !told.is_empty() => text = format!("{text}\n{told}"),
             Ok(_) => {}
-            Err(error) => eprintln!("[objects] {name}: {error}"),
+            Err(error) => diagnostic!("[objects] {name}: {error}"),
         }
         meshes.insert(path.clone(), (text, png));
     }
@@ -970,12 +970,12 @@ async fn remember_photos(app: &tauri::AppHandle, project_id: &str, attachments: 
     })
     .await;
     let Ok(Ok(serve)) = serve else {
-        eprintln!("[photos] no serve to keep them with");
+        diagnostic!("[photos] no serve to keep them with");
         return;
     };
     for (name, mime, data) in photos {
         if let Err(error) = mcp::save_photo(&serve, project_id, name, mime, data).await {
-            eprintln!("[photos] {error}");
+            diagnostic!("[photos] {error}");
         }
     }
 }

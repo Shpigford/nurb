@@ -46,7 +46,7 @@ pub fn register_links(app: &AppHandle) {
     use tauri_plugin_deep_link::DeepLinkExt;
     if std::env::var_os("APPIMAGE").is_some() {
         if let Err(error) = app.deep_link().register_all() {
-            eprintln!("nurb: could not register nurb:// links: {error}");
+            diagnostic!("nurb: could not register nurb:// links: {error}");
         }
     }
 }
@@ -72,7 +72,7 @@ pub fn relaunch_appimage(app: &AppHandle) {
 
     let env = app.env();
     let Ok(path) = tauri::process::current_binary(&env) else {
-        eprintln!("nurb: could not locate the AppImage to relaunch");
+        diagnostic!("nurb: could not locate the AppImage to relaunch");
         return;
     };
     let mut command = crate::process::command(&path);
@@ -109,7 +109,7 @@ pub fn relaunch_appimage(app: &AppHandle) {
         });
     }
     if let Err(error) = command.spawn() {
-        eprintln!("nurb: could not relaunch the AppImage: {error}");
+        diagnostic!("nurb: could not relaunch the AppImage: {error}");
     }
 }
 

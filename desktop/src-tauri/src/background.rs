@@ -47,7 +47,7 @@ pub fn closing(window: &Window, api: &CloseRequestApi) {
     #[cfg(not(target_os = "macos"))]
     let hidden = window.hide();
     if let Err(error) = hidden.and_then(|()| put_up(app)) {
-        eprintln!("[background] {error}");
+        diagnostic!("[background] {error}");
     }
 }
 
