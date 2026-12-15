@@ -101,6 +101,8 @@ def test_slicer_writes_requested_settings(project, monkeypatch):
         assert result.status_code == 200, result.text[:300] if result.status_code != 200 else ""
         with zipfile.ZipFile(io.BytesIO(result.content)) as archive:
             config = json.loads(archive.read("Metadata/project_settings.config"))
+            changed = config["different_settings_to_system"][0].split(";")
+            assert {"wall_loops", "sparse_infill_density", "layer_height"} <= set(changed)
             assert config["wall_loops"] == "5"
             assert config["sparse_infill_density"] == "22%"
             assert config["layer_height"] == "0.16"

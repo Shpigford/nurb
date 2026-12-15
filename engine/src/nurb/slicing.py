@@ -1026,6 +1026,11 @@ def _preset_args(out_dir, machine_path, process, filament, settings=None, colors
         data = _flatten(source)
         if kind == "process" and settings:
             data.update(settings)
+            # On open Bambu Studio refreshes unmarked keys from the stock preset.
+            # Slot zero lists process overrides. The slicer fills the other slots.
+            changed = data.get("different_settings_to_system") or [""]
+            keys = set(changed[0].split(";")) - {""}
+            data["different_settings_to_system"] = [";".join(sorted(keys.union(settings))), *changed[1:]]
         full = out_dir / f"{kind}.json"
         full.write_text(json.dumps(data), encoding="utf-8", newline="\n")
         flattened.append(full)

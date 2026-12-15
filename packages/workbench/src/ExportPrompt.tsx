@@ -12,21 +12,22 @@ type Props = {
   parts: Part[]
   combined: boolean
   busy: boolean
+  text: string
+  setText: (text: string) => void
   pending: boolean
   setPending: (pending: boolean) => void
   suggest: (input: unknown) => Promise<unknown>
   apply: (proposal: ExportProposal) => void
 }
 
-export function outdated(proposal: ExportProposal, parts: Part[]) {
+export function outdated(proposal: Pick<ExportProposal, "revisions">, parts: Part[]) {
   return parts.length !== Object.keys(proposal.revisions).length ||
     parts.some(p => proposal.revisions[p.name] !== p.revision_id)
 }
 
 export default function ExportPrompt({
-  id, options, settings, overrides, parts, combined, busy, pending, setPending, suggest, apply,
+  id, options, settings, overrides, parts, combined, busy, text, setText, pending, setPending, suggest, apply,
 }: Props) {
-  const [text, setText] = useState("")
   const [error, setError] = useState("")
   const request = useRef<AbortController | null>(null)
   useEffect(() => () => request.current?.abort(), [])
@@ -86,6 +87,7 @@ export default function ExportPrompt({
         <Button type="submit" disabled={!text.trim() || !available || busy || !parts.length}>Apply</Button>}
     </div>
     {pending && <p className="mt-2"><PixelStatus>Adjusting settings…</PixelStatus></p>}
+    {!pending && !error && text.trim() && <p className="mt-2 text-xs text-muted">Apply or clear your description before exporting.</p>}
     {error && <p role="alert" className="mt-2 text-xs text-fail">{error}</p>}
   </form>
 }
