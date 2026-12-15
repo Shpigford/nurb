@@ -56,6 +56,8 @@ import PhonesSetting from "./PhonesSetting";
 import { onPhones, readPhones, type PhonesState } from "./phones";
 import SyncSetting from "./SyncSetting";
 import HardwareSetting from "./HardwareSetting";
+import { useLive } from "@nurb/workbench/live";
+import type { HardwareItem } from "@nurb/ui";
 import { AGENT_LABEL } from "./Chat";
 
 type SettingsAgent = {
@@ -163,7 +165,24 @@ export default function Settings({
   const [slicerForm, setSlicerForm] = useState<{ id: string | null; label: string; path: string } | null>(null);
   const [slicerBusy, setSlicerBusy] = useState(false);
   const [slicerError, setSlicerError] = useState<string | null>(null);
-  const [hardwareCount, setHardwareCount] = useState<number | null>(null);
+  const [hardware, setHardware] = useState<HardwareItem[] | null>(null);
+  const [hardwareError, setHardwareError] = useState("");
+  const [hardwareRevision, refreshHardware] = useState(0);
+  useLive((event) => {
+    if (event.kind === "workshop") refreshHardware((n) => n + 1);
+  });
+  useEffect(() => {
+    let live = true;
+    fetchHardware().then(
+      (said) => {
+        if (!live) return;
+        setHardware(said.hardware);
+        setHardwareError("");
+      },
+      (e) => { if (live) setHardwareError(String(e)); },
+    );
+    return () => { live = false; };
+  }, [hardwareRevision]);
   // Null until the shell has read its list, which leaves the section out of the nav.
   const [phones, setPhones] = useState<PhonesState | null>(null);
   // One object so the rows read from a single non-null value.
@@ -173,13 +192,12 @@ export default function Settings({
   const counts: Partial<Record<SettingsSection, string>> = {
     agents: agentStatusState === "ready" ? `${signedIn}/${agents.length}` : undefined,
     printers: workshop ? String(printers.length) : undefined,
-    hardware: hardwareCount === null ? undefined : String(hardwareCount),
+    hardware: hardware ? String(hardware.length) : undefined,
     phones: phones?.phones.length ? String(phones.phones.length) : undefined,
   };
 
   useEffect(() => {
     let live = true;
-    fetchHardware().then((said) => live && setHardwareCount(said.hardware.length), () => {});
     fetchPrinters()
       .then((said) => live && setWorkshop(said))
       .catch((e) => live && setPrinterError(e instanceof Error ? e.message : String(e)));
@@ -523,11 +541,8 @@ export default function Settings({
 
               {section === "hardware" ? (
                 <section className="flex flex-col gap-3.5 px-7 py-5.5">
-                  <SectionHead
-                    title="Hardware"
-                    note="The screws, inserts, nuts, magnets, rubber bumpers, zip ties, O-rings, bearings and pins you own. New insert pockets use your inserts' sizes, O-ring grooves use your rings when one fits, and a part's list marks anything you don't have."
-                  />
-                  <HardwareSetting onCount={setHardwareCount} />
+                  <HardwareSetting agents={agents} checking={agentStatusState === "loading"} onAgents={() => setSection("agents")} items={hardware} take={setHardware} />
+                  {hardwareError && <p role="alert" className="text-fail">{hardwareError}</p>}
                 </section>
               ) : null}
 

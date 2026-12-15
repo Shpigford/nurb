@@ -54,6 +54,9 @@ impl turns::Host for FakeHost {
     fn check_files(&self, _: &str, _: Vec<String>) -> Later<Result<(), String>> {
         Box::pin(async { Ok(()) })
     }
+    fn scan(&self, _: &str, _: Vec<String>, _: &str) -> Later<Result<Vec<Value>, String>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
     fn thumbnails(&self, files: Vec<String>) -> Later<Vec<Option<String>>> {
         Box::pin(async move { files.iter().map(|_| None).collect() })
     }

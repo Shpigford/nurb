@@ -7,7 +7,7 @@ import re
 import tempfile
 import uuid
 
-from . import checks, machines
+from . import checks, inventory, machines
 
 
 def _config():
@@ -430,9 +430,8 @@ def remove_custom_slicer(key):
 # The hardware in the person's drawer, kept in hardware.toml beside config.toml as one
 # line of inline tables, `hardware = [{kind = "insert", size = "M4", length = 6, od = 6, hole = 5.6}]`.
 # Its own file because an older engine reads every top-level key of config.toml as a
-# check setting and would refuse to build. Each entry is numbers only; its name is
-# built from them, so the list stays tidy however it was typed in.
-HARDWARE_KINDS = ("screw", "insert", "nut", "magnet", "bumper", "zip_tie", "oring", "bearing", "pin")
+# check setting and would refuse to build. Names are built from the saved dimensions or model.
+HARDWARE_KINDS = ("screw", "insert", "nut", "magnet", "bumper", "zip_tie", "oring", "bearing", "pin", "washer", *inventory.PARTS)
 
 
 def _hardware_file():
@@ -456,11 +455,11 @@ def saved_hardware():
 
 def _clean(raw):
     """One entry checked and reduced to the numbers that matter for its kind."""
-    from .holes import FASTENERS
-
     kind = str(raw.get("kind", "")).strip().lower()
     if kind not in HARDWARE_KINDS:
         raise ValueError(f"kind must be one of {', '.join(HARDWARE_KINDS)}, not {raw.get('kind')!r}")
+    if kind in inventory.PARTS:
+        return {"kind": kind, "size": inventory.label(kind, raw.get("size"))}
     if kind == "magnet":
         from .magnets import normal
 
@@ -494,11 +493,12 @@ def _clean(raw):
         if not 1 <= dia <= 30 or not 0 < length < 2000:
             raise ValueError(f"no steel pin {dia:g} across and {length:g} long. Give its diameter and length in mm")
         return {"kind": kind, "size": f"{dia:g}", "length": round(length, 2)}
-    size = str(raw.get("size", "")).strip().upper()
-    if size not in FASTENERS:
-        raise ValueError(f"no thread {raw.get('size')!r}. Use one of {', '.join(FASTENERS)}, written like \"M3\"")
+    size = inventory.thread_size(raw.get("size", ""))
     item = {"kind": kind, "size": size}
-    if kind == "nut":
+    if kind in ("nut", "washer"):
+        style = inventory.style_for(kind, raw)
+        if style != "hex":
+            item["style"] = style
         return item
 
     def mm(key, label):
@@ -513,8 +513,8 @@ def _clean(raw):
     item["length"] = mm("length", "length")
     if kind == "screw":
         head = str(raw.get("head") or "socket").strip().lower()
-        if head not in ("socket", "flat", "tapping"):
-            raise ValueError(f'head must be "socket", "flat" or "tapping", not {head!r}')
+        if head not in inventory.HEADS:
+            raise ValueError(f"Choose a screw head from {', '.join(inventory.HEADS)}.")
         item["head"] = head
         return item
     item["od"] = mm("od", "width")
@@ -528,12 +528,59 @@ def _clean(raw):
 
 def _write_hardware(items):
     def toml(item):
-        fields = ", ".join(f'{k} = "{v}"' if isinstance(v, str) else f"{k} = {v:g}" for k, v in item.items())
+        fields = ", ".join(f"{k} = {json.dumps(v, ensure_ascii=False)}" if isinstance(v, str) else f"{k} = {v:g}" for k, v in item.items())
         return "{" + fields + "}"
 
     line = "hardware = [" + ", ".join(toml(i) for i in items) + "]" if items else None
     checks.write_top_line(_hardware_file(), "hardware", line)
     return saved_hardware()
+
+
+def review_hardware(rows, have):
+    """Partition a photo scan before preview or save, without touching the library."""
+    from .holes import hardware_name
+
+    if not isinstance(rows, list):
+        raise ValueError("Choose hardware to add.")
+    seen = {item["name"].casefold() for item in have}
+    additions, clarify, unsupported = [], [], []
+    duplicates = 0
+    for row in rows:
+        raw = row if isinstance(row, dict) else {}
+        kind = str(raw.get("kind", "")).strip().lower()
+        status = raw.get("status", "recognized")
+        if status == "unsupported" or kind == "other" or (kind and kind not in HARDWARE_KINDS):
+            unsupported.append(inventory.issue(raw, "This hardware type isn’t in the catalog."))
+            continue
+        if question := inventory.scan_question(kind, raw):
+            clarify.append(inventory.issue(raw, question))
+            continue
+        try:
+            item = _clean(raw)
+            if item.get("length") == 0:
+                raise ValueError
+            name = hardware_name(item)
+        except (ValueError, TypeError, OverflowError):
+            clarify.append(inventory.issue(raw, "Check the size or model on the label."))
+            continue
+        if name.casefold() in seen:
+            duplicates += 1
+            continue
+        seen.add(name.casefold())
+        additions.append({**item, "name": name, "count": 0})
+    return {
+        "additions": additions, "duplicates": duplicates, "skipped": len(clarify) + len(unsupported),
+        "clarify": clarify, "unsupported": unsupported,
+    }
+
+
+def import_hardware(rows, *, save=False):
+    """Preview a scan or add the selected sizes. Never replace measured hardware."""
+    have = saved_hardware()
+    result = review_hardware(rows, have)
+    if save and result["additions"]:
+        have = _write_hardware([{k: v for k, v in h.items() if k not in ("name", "count")} for h in have + result["additions"]])
+    return {"hardware": have, **result}
 
 
 def save_hardware(raw):

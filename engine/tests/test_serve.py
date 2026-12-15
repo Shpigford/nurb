@@ -2220,6 +2220,52 @@ def test_the_part_is_the_unit(home):
         assert nopart.value.code == 404
 
 
+def test_photo_scan_previews_then_adds_only_new_hardware(home):
+    with serving(home, free_port()) as url:
+        path = f"{url}/api/hardware"
+        insert = {"kind": "insert", "size": "M3", "length": 4, "od": 5}
+        screw = {"kind": "screw", "size": "m4", "length": 8}
+        rows = [
+            insert, screw, None, {"kind": "nut", "size": "unknown"},
+            {"status": "unsupported", "label": "Breadboard"},
+            {**screw, "head": "flat", "status": "clarify", "reason": "Which length?"},
+            {**screw, "kind": "Screw"},
+            {**screw, "head": "flat", "length": True},
+            {**screw, "head": "flat", "length": 0.001},
+            {**screw, "head": "flat", "name": "fake"},
+            {"kind": "bearing", "size": "608zz"},
+            {"kind": "bearing", "size": "608"},
+        ]
+        scan = json.loads(post(f"{path}/import", {"items": rows})[2])
+        assert scan["skipped"] == 8 and scan["duplicates"] == 1
+        assert [q["label"] for q in scan["unsupported"]] == ["Breadboard"]
+        assert len(scan["clarify"]) == 7
+        assert any(q["reason"] == "Which length?" for q in scan["clarify"])
+        first, second, bearing = scan["additions"]
+        assert bearing["size"] == "608"
+        assert second["name"] == "M4 × 8 mm flat-head screw"
+        assert json.loads(get(path)[2])["hardware"] == []
+        # Another save while the review was open must win, including its measured hole.
+        post(path, {**insert, "hole": 4.3})
+        result = json.loads(post(f"{path}/import", {"items": [first, second], "save": True})[2])
+        assert result["additions"] == [second] and result["duplicates"] == 1
+        saved, added = json.loads(get(path)[2])["hardware"]
+        assert saved["hole"] == 4.3 and added == second
+
+
+def test_chat_and_settings_share_imperial_washers(home):
+    project_id, _ = a_slab()
+    with serving(home, free_port()) as url:
+        item = {"kind": "washer", "style": "lock", "size": "1/4"}
+        failed, text = call_mcp(url, home, "save_hardware", {"project_id": project_id, **item})
+        assert not failed, text
+        path = f"{url}/api/hardware"
+        (saved,) = json.loads(get(path)[2])["hardware"]
+        assert saved["name"] == "1/4 lock washer"
+        assert json.loads(post(path + "/import", {"items": [item], "save": True})[2])["duplicates"] == 1
+        assert json.loads(delete(f"{path}/{urllib.parse.quote(saved['name'], safe='')}")[2])["hardware"] == []
+
+
 def test_the_workshop_holds_the_hardware(home):
     """Hardware is saved once for the computer, named from its numbers, and every
     project's payload carries it so a part's list can mark what is missing."""

@@ -15,6 +15,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { openFileDialog } from "./dialogs";
+import PixelStatus from "@nurb/workbench/PixelStatus";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import clsx from "clsx";
 import {
@@ -1269,7 +1270,7 @@ function Chat({
         );
       case "note":
         return (
-          <p key={index} className="text-chat text-muted">
+          <p key={index} className="text-chat whitespace-pre-line break-words text-muted">
             {item.text}
           </p>
         );
@@ -1563,7 +1564,7 @@ function Chat({
         {/* A first build can run ten minutes or more; a silent transcript
             reads as a hang, so the turn keeps a heartbeat on screen. Hidden
             while a dialog is up, since then it is the user's move. */}
-        {busy && phase !== "starting" && permissions.length === 0 && (
+        {status?.scanning ? <PixelStatus>Checking photos for hardware labels…</PixelStatus> : busy && phase !== "starting" && permissions.length === 0 && (
           <p className="mono-caption flex items-center gap-2 text-muted">
             <span
               className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent"

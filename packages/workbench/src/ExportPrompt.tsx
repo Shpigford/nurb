@@ -2,10 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { Button } from "@nurb/ui"
 import { checkExportSettings, type ExportOptions, type ExportProposal, type ExportSettings, type Part } from "./api"
 import { control } from "./ExportSetup"
-import "./ExportPrompt.css"
-
-// The middle row leads the outer rows by one beat, forming a moving chevron.
-const pixelBeats = [1, 2, 3, 0, 1, 2, 1, 2, 3]
+import PixelStatus from "./PixelStatus"
 
 type Props = {
   id: string
@@ -88,13 +85,7 @@ export default function ExportPrompt({
       }}>Cancel</Button> :
         <Button type="submit" disabled={!text.trim() || !available || busy || !parts.length}>Apply</Button>}
     </div>
-    {pending && <p role="status" className="mt-2 flex items-center gap-2.5 text-xs font-medium text-muted">
-      <span aria-hidden="true" className="grid shrink-0 grid-cols-3 gap-[1.5px]">
-        {pixelBeats.map((beat, i) => <span key={i} className="export-pixel size-1 rounded-[1px] bg-accent"
-          style={{ animationDelay: `${beat * 90}ms` }} />)}
-      </span>
-      <span className="export-shimmer">Adjusting settings…</span>
-    </p>}
+    {pending && <p className="mt-2"><PixelStatus>Adjusting settings…</PixelStatus></p>}
     {error && <p role="alert" className="mt-2 text-xs text-fail">{error}</p>}
   </form>
 }

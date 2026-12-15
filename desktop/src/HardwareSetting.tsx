@@ -1,17 +1,15 @@
-import { useEffect, useState } from "react";
-import { SegmentedControl, type HardwareItem } from "@nurb/ui";
-import { fetchHardware, removeHardware, saveHardware } from "@nurb/workbench/api";
+import { useRef, useState, type ComponentProps } from "react";
+import type { HardwareItem } from "@nurb/ui";
+import { removeHardware, saveHardware, type HardwareQuestion } from "@nurb/workbench/api";
+import HardwareDrawer from "./HardwareDrawer";
+import HardwareScan from "./HardwareScan";
+import { catalog, hardwareTypes } from "./hardware";
 
 type Kind = HardwareItem["kind"];
 
-const SIZES = ["M2", "M2.5", "M3", "M4", "M5", "M6", "M8"];
+const SIZES = ["M1.6", "M2", "M2.5", "M3", "M4", "M5", "M6", "M8", "M10", "M12", "#4-40", "#6-32", "1/4-20"];
+const types = Object.entries(hardwareTypes).sort(([, a], [, b]) => a.localeCompare(b));
 const TIE_WIDTHS = ["2.5", "3.6", "4.8", "7.6"];
-
-// The second line of a row: the numbers a name leaves out.
-function detail(item: HardwareItem): string {
-  if (item.kind === "insert") return `${item.od} mm wide · ${item.hole} mm hole`;
-  return "";
-}
 
 const field = "h-8 w-full rounded-[3px] border border-line bg-ground px-2 text-[13px] text-ink outline-none focus:border-accent";
 const caption = "font-mono text-[10px] leading-3 tracking-[0.08em] text-muted uppercase";
@@ -26,9 +24,15 @@ function Field({ label, children, width = "w-24" }: { label: string; children: R
 }
 
 /** Settings, Hardware: what is in the person's drawer, for every project. */
-export default function HardwareSetting({ onCount }: { onCount?: (count: number) => void }) {
-  const [items, setItems] = useState<HardwareItem[] | null>(null);
+type Props = Pick<ComponentProps<typeof HardwareScan>, "agents" | "checking" | "onAgents"> & {
+  items: HardwareItem[] | null;
+  take: (items: HardwareItem[]) => void;
+};
+
+export default function HardwareSetting({ items, take, ...scan }: Props) {
   const [adding, setAdding] = useState(false);
+  const [question, setQuestion] = useState<HardwareQuestion & { resolved: () => void }>();
+  const form = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [kind, setKind] = useState<Kind>("insert");
@@ -36,7 +40,11 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
   const [length, setLength] = useState("");
   const [od, setOd] = useState("");
   const [hole, setHole] = useState("");
-  const [head, setHead] = useState<"socket" | "flat" | "tapping">("socket");
+  const [head, setHead] = useState<NonNullable<HardwareItem["head"]>>("socket");
+  const [style, setStyle] = useState("hex");
+  const [model, setModel] = useState("");
+  const component = catalog.parts[kind as keyof typeof catalog.parts];
+  const styles: Record<string, string> | undefined = kind === "nut" || kind === "washer" ? catalog[kind] : undefined;
   const [shape, setShape] = useState<"round" | "block">("round");
   const [across, setAcross] = useState("");
   const [wide, setWide] = useState("");
@@ -46,21 +54,33 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
   const [number, setNumber] = useState("");
   const [dia, setDia] = useState("");
 
-  const take = (list: HardwareItem[]) => {
-    setItems(list);
-    onCount?.(list.length);
-  };
+  function clearFields() {
+    setModel("");
+    setLength("");
+    setOd("");
+    setHole("");
+    setAcross("");
+    setWide("");
+    setThick("");
+    setRing("");
+    setNumber("");
+    setDia("");
+  }
 
-  useEffect(() => {
-    let live = true;
-    fetchHardware()
-      .then((said) => live && take(said.hardware))
-      .catch((e) => live && setError(e instanceof Error ? e.message : String(e)));
-    return () => {
-      live = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  function complete(item: HardwareQuestion, resolved: () => void) {
+    const next = types.find(([key]) => key === item.kind)?.[0] as Kind | undefined;
+    setKind(next ?? "other");
+    setStyle(next === "washer" ? "flat" : "hex");
+    clearFields();
+    setSize("");
+    setError(null);
+    setQuestion({ ...item, resolved });
+    setAdding(true);
+    requestAnimationFrame(() => {
+      form.current?.scrollIntoView({ block: "nearest" });
+      form.current?.querySelector<HTMLElement>("input, select")?.focus();
+    });
+  }
 
   const act = async (run: () => Promise<{ hardware: HardwareItem[] }>, done?: () => void) => {
     setBusy(true);
@@ -85,28 +105,26 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
       () =>
         saveHardware({
           kind,
-          size: kind === "magnet" ? magnetSize : kind === "bumper" ? bumperSize : kind === "zip_tie" ? tie : kind === "oring" ? ring : kind === "bearing" ? number.trim() : kind === "pin" ? dia.trim() : size,
+          size: component ? model.trim() : kind === "magnet" ? magnetSize : kind === "bumper" ? bumperSize : kind === "zip_tie" ? tie : kind === "oring" ? ring : kind === "bearing" ? number.trim() : kind === "pin" ? dia.trim() : size,
           ...(kind === "screw" || kind === "insert" || kind === "pin" ? { length: Number(length) || undefined } : {}),
           ...(kind === "insert" ? { od: Number(od) || undefined, hole: Number(hole) || undefined } : {}),
           ...(kind === "screw" ? { head } : {}),
+          ...(styles ? { style } : {}),
         }),
       () => {
         setAdding(false);
-        setLength("");
-        setOd("");
-        setHole("");
-        setAcross("");
-        setWide("");
-        setThick("");
-        setRing("");
-        setNumber("");
-        setDia("");
+        question?.resolved();
+        setQuestion(undefined);
+        clearFields();
       },
     );
 
   const odNumber = Number(od);
-  const preview =
-    kind === "zip_tie"
+  const preview = component
+    ? `${model.trim() || "?"} ${component[1]}`.trim()
+    : styles
+      ? `${size} ${styles[style] === "T" ? "T" : styles[style].toLowerCase()} ${kind}`
+      : kind === "zip_tie"
       ? `${tie} mm zip tie`
       : kind === "oring"
       ? `${ring.trim() || "?"} O-ring`
@@ -118,68 +136,45 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
       ? `${number.trim().toUpperCase().replace(/-?(2RS|ZZ|RS)$/, "") || "?"} bearing`
       : kind === "pin"
       ? `${dia || "?"} × ${length || "?"} mm dowel pin`
-      : kind === "nut"
-      ? `${size} hex nut`
       : kind === "screw"
-        ? `${size} × ${length || "?"} mm ${head === "flat" ? "flat-head" : head === "tapping" ? "self-tapping" : "socket-head"} screw`
+        ? `${size} × ${length || "?"} mm ${catalog.heads[head].toLowerCase().replace(" head", "-head")} screw`
         : `${size} × ${length || "?"} mm heat-set insert`;
 
   return (
     <>
-      <div className="flex flex-col">
-        {(items ?? []).map((item, index) => (
-          <div
-            className={`flex h-12 shrink-0 items-center gap-3 ${index === (items?.length ?? 0) - 1 ? "" : "border-b border-line-soft"}`}
-            key={item.name}
-          >
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="truncate font-mono text-[11px] leading-4 text-ink">{item.name}</span>
-              {detail(item) ? <span className="truncate font-mono text-[10px] leading-4 tracking-[0.08em] text-muted uppercase">{detail(item)}</span> : null}
-            </div>
-            <div className="flex w-14 shrink-0 justify-end">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void act(() => removeHardware(item.name))}
-                className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-faint uppercase transition-colors hover:text-fail disabled:opacity-50"
-              >
-                Remove
-              </button>
-            </div>
-          </div>
-        ))}
-        {items && items.length === 0 ? (
-          <p className="text-[13.5px] leading-[18px] text-muted">
-            Nothing saved yet.
-          </p>
-        ) : null}
+      <div className="flex items-center justify-between">
+        <h2 className="font-display text-[17px] leading-[22px] tracking-tight text-ink">Hardware</h2>
+        {!adding && <button type="button" disabled={busy || !items}
+          className="chrome mono-label text-accent-ink hover:text-accent disabled:opacity-50"
+          onClick={() => { setQuestion(undefined); setAdding(true); }}>+ Add manually</button>}
       </div>
+      <p className="-mt-2.5 text-[13.5px] leading-[18px] text-muted">Nurb saves labeled hardware from chat photos here so you can use it across your projects.</p>
+      {items && <HardwareScan {...scan} complete={complete} take={take} busy={busy} setBusy={setBusy} />}
       {adding ? (
-        <form
+        <form ref={form}
           className="flex flex-col gap-2.5 rounded-[4px] border border-line p-3.5"
           onSubmit={(e) => {
             e.preventDefault();
-            void add();
+            if (!busy) void add();
           }}
         >
-          <SegmentedControl
-            label="What it is"
-            options={[
-              { value: "insert", label: "Insert" },
-              { value: "screw", label: "Screw" },
-              { value: "nut", label: "Nut" },
-              { value: "magnet", label: "Magnet" },
-              { value: "bumper", label: "Bumper" },
-              { value: "zip_tie", label: "Zip tie" },
-              { value: "oring", label: "O-ring" },
-              { value: "bearing", label: "Bearing" },
-              { value: "pin", label: "Pin" },
-            ]}
-            value={kind}
-            onValueChange={(next) => setKind(next as Kind)}
-          />
+          {question && <p className="text-[13px] text-muted"><strong className="text-ink">{question.label}</strong> {question.reason}</p>}
           <div className="flex flex-wrap items-end gap-2">
-            {kind === "zip_tie" ? (
+            <Field label="Hardware type" width="w-44">
+              <select className={field} value={kind} onChange={(e) => {
+                setKind(e.target.value as Kind);
+                setStyle(e.target.value === "washer" ? "flat" : "hex");
+                setModel("");
+                setError(null);
+              }}>
+                {types.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+              </select>
+            </Field>
+            {component ? (
+              <Field label={kind === "other" ? "Part name and size" : "Size or model"} width="min-w-48 flex-1">
+                <input className={field} required maxLength={72} value={model} placeholder={component[2]} onChange={(e) => setModel(e.target.value)} />
+              </Field>
+            ) : kind === "zip_tie" ? (
               <Field label="Width mm" width="w-24">
                 <select className={field} value={tie} onChange={(e) => setTie(e.target.value)}>
                   {TIE_WIDTHS.map((w) => (
@@ -229,11 +224,17 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
                 <input className={field} inputMode="decimal" value={dia} onChange={(e) => setDia(e.target.value)} />
               </Field>
             ) : (
-              <Field label="Thread" width="w-20">
-                <select className={field} value={size} onChange={(e) => setSize(e.target.value)}>
-                  {SIZES.map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
+              <Field label="Thread">
+                <input required list="hardware-threads" className={field} value={size} onChange={(e) => setSize(e.target.value)} />
+                <datalist id="hardware-threads">
+                  {SIZES.map((s) => <option key={s} value={s} />)}
+                </datalist>
+              </Field>
+            )}
+            {styles && (
+              <Field label="Style" width="w-32">
+                <select className={field} value={style} onChange={(e) => setStyle(e.target.value)}>
+                  {Object.entries(styles).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
                 </select>
               </Field>
             )}
@@ -260,10 +261,8 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
             ) : null}
             {kind === "screw" ? (
               <Field label="Head" width="w-28">
-                <select className={field} value={head} onChange={(e) => setHead(e.target.value as "socket" | "flat" | "tapping")}>
-                  <option value="socket">Socket head</option>
-                  <option value="flat">Flat head</option>
-                  <option value="tapping">Self-tapping</option>
+                <select className={field} value={head} onChange={(e) => setHead(e.target.value as typeof head)}>
+                  {Object.entries(catalog.heads).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
                 </select>
               </Field>
             ) : null}
@@ -287,7 +286,7 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
             </button>
           </div>
           <p className="text-[13px] leading-[18px] text-muted">
-            Saves as {preview}.
+            {component && !model ? `Include a size or model number, like ${component[2]}.` : `Saves as ${preview}.`}
             {kind === "insert" ? " Most bags list thread, length and width. Leave the hole empty and nurb uses 0.4 mm under the width." : ""}
             {kind === "zip_tie" ? " The bag lists width by length, like 3.6 × 150. Only the width changes a part." : ""}
             {kind === "magnet" ? " The bag lists it like 6x3 for round or 10x5x2 for a block." : ""}
@@ -297,20 +296,13 @@ export default function HardwareSetting({ onCount }: { onCount?: (count: number)
             {kind === "pin" ? " A dowel pin or a length of smooth rod." : ""}
           </p>
         </form>
-      ) : (
-        <button
-          type="button"
-          className="chrome mono-label self-start text-accent-ink transition-colors hover:text-accent"
-          onClick={() => setAdding(true)}
-        >
-          + Add hardware
-        </button>
-      )}
+      ) : null}
       {error ? (
         <p className="mono-label text-fail" role="alert">
           {error}
         </p>
       ) : null}
+      {items && <HardwareDrawer items={items} busy={busy} remove={(name) => void act(() => removeHardware(name))} />}
     </>
   );
 }
