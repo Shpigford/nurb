@@ -976,8 +976,45 @@ function Chat({
   const looking = focus ?? agent;
   const lookingLabel = AGENT_LABEL[looking] ?? looking;
   const shownRows = focus ? focusRows : config;
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshMessage, setRefreshMessage] = useState("");
+  const refreshAsk = useRef(0);
+  useEffect(() => {
+    ++refreshAsk.current;
+    setRefreshing(false);
+    setRefreshMessage("");
+  }, [agent, focus, path, session]);
+
+  const refreshModels = async () => {
+    const ask = ++refreshAsk.current;
+    setRefreshing(true);
+    setRefreshMessage("");
+    try {
+      const rows = await invoke<ConfigRow[]>("probe_chat_config", {
+        agent: looking,
+        path,
+        sessionId: focus ? null : session,
+        refresh: true,
+      });
+      if (ask !== refreshAsk.current) return;
+      if (focus) {
+        setFocusRows(rows);
+        setFocusState("ready");
+      } else {
+        ++configAsk.current;
+        setConfig(rows);
+      }
+      setRefreshMessage("Models refreshed");
+    } catch (error) {
+      if (ask === refreshAsk.current) setRefreshMessage(String(error).replace(/^auth_required: /, ""));
+    } finally {
+      if (ask === refreshAsk.current) setRefreshing(false);
+    }
+  };
+
   const pickFor = useCallback(
     async (category: string, value: string) => {
+      if (refreshing) return;
       if (!focus) return pick(category, value);
       setFocusRows((rows) =>
         rows.map((row) => (row.category === category ? { ...row, value } : row)),
@@ -995,7 +1032,7 @@ function Chat({
         // The optimistic value stands; the next open reloads the rows.
       }
     },
-    [focus, pick],
+    [focus, pick, refreshing],
   );
   // When an agent exposes a long model catalog (such as OpenCode with many
   // providers), keep Thinking above Models so it isn't buried at the bottom.
@@ -1056,6 +1093,7 @@ function Chat({
             section: SECTION_LABEL[row.category] ?? row.name,
             label: option.name,
             checked: option.value === row.value,
+            disabled: refreshing,
             keepOpen: true,
             trailing: short ? (
               <span className="mono-caption text-faint">{option.description}</span>
@@ -1099,6 +1137,7 @@ function Chat({
       void startFresh(focus);
     }
     setFocus(null);
+    setRefreshMessage("");
   };
   const footer =
     focus && focus !== agent
@@ -1298,7 +1337,20 @@ function Chat({
               : "w-[240px] max-h-[min(480px,70vh)] overflow-y-auto! normal-case"
           }
           items={pickerItems}
-          footer={footer}
+          footer={looking === "claude" || looking === "own" ? footer : (
+            <>
+              <button
+                type="button"
+                className="block py-1 text-xs font-medium text-ink normal-case hover:underline disabled:text-muted"
+                disabled={refreshing || (!!focus && focusState === "loading")}
+                onClick={refreshModels}
+              >
+                {refreshing ? "Refreshing models…" : "Refresh models"}
+              </button>
+              <div role="status" className="break-words normal-case">{refreshMessage}</div>
+              {footer}
+            </>
+          )}
           onOpenChange={(open) => {
             if (!open) menuClosed();
           }}

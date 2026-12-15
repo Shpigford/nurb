@@ -522,7 +522,7 @@ pub async fn list_sessions(
             (
                 kind,
                 tauri::async_runtime::spawn(async move {
-                    agent_sessions(&launcher, kind, project, serve).await
+                    agent_sessions(&launcher, kind, project, serve, true).await
                 }),
             )
         })
@@ -534,12 +534,12 @@ pub async fn list_sessions(
             .await
             .unwrap_or_else(|error| Err(format!("session list task died: {error}")));
         match listed {
-            Ok((list, config, model_rows)) => {
+            Ok((list, config, menus)) => {
                 configured |= !config.is_empty();
                 app.state::<PrefStore>().cache(kind.id(), config);
                 if kind == AgentKind::Grok {
                     app.state::<PrefStore>()
-                        .cache_model_rows(kind.id(), model_rows);
+                        .cache_model_rows(kind.id(), grok_rows_by_model(&menus));
                 }
                 sessions.extend(list.into_iter().map(|session| (kind, session)))
             }
@@ -586,11 +586,12 @@ async fn agent_sessions(
     kind: AgentKind,
     project: PathBuf,
     serve: Option<crate::supervisor::ServeInfo>,
+    list_history: bool,
 ) -> Result<
     (
         Vec<agent_client_protocol::schema::v1::SessionInfo>,
         Vec<ConfigRow>,
-        HashMap<String, Vec<ConfigRow>>,
+        Vec<GrokModelMenu>,
     ),
     String,
 > {
@@ -621,7 +622,6 @@ async fn agent_sessions(
                     let entry =
                         mcp_entry(kind, &init.agent_capabilities.mcp_capabilities, serve.as_ref());
                     let menus = grok_model_menus(init.meta.as_ref()).unwrap_or_default();
-                    let model_rows = grok_rows_by_model(&menus);
                     // Only a session knows what models the agent offers, and a
                     // part's chat has no session until its first message. This
                     // adapter is already up and paying for its own startup, and
@@ -637,20 +637,23 @@ async fn agent_sessions(
                     if let Some(entry) = entry.clone() {
                         opening = opening.mcp_servers(vec![entry]);
                     }
-                    let config = cx
-                        .send_request(opening)
-                        .block_task()
-                        .await
-                        .map(|session| {
-                            picker_rows(
-                                &session.config_options.unwrap_or_default(),
-                                session.meta.as_ref(),
-                                init.meta.as_ref(),
-                            )
-                        })
-                        .unwrap_or_else(|_| grok_rows(None, init.meta.as_ref()));
-                    if init.agent_capabilities.session_capabilities.list.is_none() {
-                        return Ok((Vec::new(), config, model_rows));
+                    // A history listing can still succeed when the picker needs sign-in.
+                    let config = match cx.send_request(opening).block_task().await {
+                        Ok(session) => picker_rows(
+                            &session.config_options.unwrap_or_default(),
+                            session.meta.as_ref(),
+                            init.meta.as_ref(),
+                        ),
+                        Err(error) => {
+                            let fallback = grok_rows(None, init.meta.as_ref());
+                            if !list_history && fallback.is_empty() {
+                                return Err(error);
+                            }
+                            fallback
+                        }
+                    };
+                    if !list_history || init.agent_capabilities.session_capabilities.list.is_none() {
+                        return Ok((Vec::new(), config, menus));
                     }
                     let mut sessions = Vec::new();
                     let mut cursor: Option<String> = None;
@@ -664,14 +667,18 @@ async fn agent_sessions(
                             break;
                         }
                     }
-                    Ok((sessions, config, model_rows))
+                    Ok((sessions, config, menus))
                 },
             ),
     )
     .await;
     reap(pgid, child).await;
     listed
-        .map_err(|_| "timed out listing conversations".to_string())?
+        .map_err(|_| if list_history {
+            "timed out listing conversations".to_string()
+        } else {
+            format!("{} took too long to list models. Try again.", kind.label())
+        })?
         .map_err(|error| friendly(kind, error))
 }
 
@@ -1851,35 +1858,64 @@ pub fn chat_config(
     Ok(app.state::<PrefStore>().rows(kind.id()))
 }
 
-/// The picker looking at an agent this project has never run: rows from the
-/// cache when it has them, else one throwaway session asks the agent what it
-/// offers, exactly as `list_sessions` does for every agent at once. The error
-/// is the user's answer (a signed-out Codex says so), not a silent empty list.
+/// On first open another chat may already have filled the cache. Only
+/// an explicit refresh should replace a populated list.
 #[tauri::command]
 pub async fn probe_chat_config(
     app: tauri::AppHandle,
     agent: String,
     path: String,
+    session_id: Option<String>,
+    refresh: Option<bool>,
 ) -> Result<Vec<ConfigRow>, String> {
     use tauri::Manager;
     let kind = AgentKind::parse(&agent)?;
     if kind == AgentKind::Claude {
         return Ok(crate::claude::config_rows(&app.state::<PrefStore>()));
     }
-    let cached = app.state::<PrefStore>().rows(kind.id());
-    if !cached.is_empty() {
-        return Ok(cached);
+    let refresh = refresh.unwrap_or(false);
+    let prefs = app.state::<PrefStore>();
+    if !refresh {
+        let cached = prefs.rows(kind.id());
+        if !cached.is_empty() {
+            return Ok(cached);
+        }
     }
     let launcher = app.state::<crate::env::Launcher>().inner().clone();
     let serve = serve_entry(&app, false).await;
-    let (_, config, model_rows) =
-        agent_sessions(&launcher, kind, PathBuf::from(path), serve).await?;
-    let prefs = app.state::<PrefStore>();
-    prefs.cache(kind.id(), config);
-    if kind == AgentKind::Grok {
-        prefs.cache_model_rows(kind.id(), model_rows);
+    let (_, config, menus) =
+        agent_sessions(&launcher, kind, PathBuf::from(path), serve, false).await?;
+    if refresh {
+        prefs.cache_models(kind.id(), config)?;
+    } else {
+        prefs.cache(kind.id(), config);
     }
-    Ok(prefs.rows(kind.id()))
+    if kind == AgentKind::Grok {
+        prefs.cache_model_rows(kind.id(), grok_rows_by_model(&menus));
+    }
+    let fresh = prefs.rows(kind.id());
+    if let Some(id) = session_id {
+        let chats = app.state::<Chats>();
+        let mut sessions = chats.sessions.lock().unwrap();
+        if let Some(chat) = sessions.get_mut(&id).filter(|chat| chat.agent == kind) {
+            chat.grok_models = menus;
+            let mut live = chat.config.lock().unwrap();
+            refresh_model_options(&mut live, &fresh);
+            return Ok(live.clone());
+        }
+    }
+    Ok(fresh)
+}
+
+// The probe's defaults and effort choices belong to a different session.
+fn refresh_model_options(live: &mut Vec<ConfigRow>, fresh: &[ConfigRow]) {
+    if let Some(model) = fresh.iter().find(|row| row.category == "model") {
+        if let Some(current) = live.iter_mut().find(|row| row.category == "model") {
+            current.options.clone_from(&model.options);
+        } else {
+            live.insert(0, model.clone());
+        }
+    }
 }
 
 /// Remember a pick and, when a session is running, move it there now. The
@@ -2454,6 +2490,20 @@ mod tests {
       {"id":"fast-mode","name":"Fast mode","category":"model_config","type":"select","currentValue":"off",
        "options":[{"value":"off","name":"Off"},{"value":"on","name":"On"}]}
     ]"#;
+
+    #[test]
+    fn refresh_keeps_the_live_model_and_its_effort() {
+        let options: Vec<SessionConfigOption> = serde_json::from_str(CODEX).unwrap();
+        let fresh = rows(&options);
+        let mut live = fresh.clone();
+        live[0].options.remove(0);
+        live[0].value = "gpt-5.5".into();
+        live[1].value = "high".into();
+        super::refresh_model_options(&mut live, &fresh);
+        assert_eq!(live[0].options.len(), 2);
+        assert_eq!(live[0].value, "gpt-5.5");
+        assert_eq!(live[1].value, "high");
+    }
 
     #[test]
     fn the_picker_gets_model_then_effort_and_nothing_else() {
