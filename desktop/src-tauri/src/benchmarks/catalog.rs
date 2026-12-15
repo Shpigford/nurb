@@ -5,7 +5,6 @@ use std::sync::OnceLock;
 pub(super) struct Catalog {
     pub current: String,
     pub sets: BTreeMap<String, Set>,
-    mix: Vec<Vec<String>>,
     budgets: Vec<Budget>,
 }
 
@@ -49,35 +48,20 @@ pub(super) fn limit(minutes: u64) -> Result<usize, String> {
         .ok_or_else(|| "Choose a benchmark duration.".into())
 }
 
-// Interleave difficulty groups, starting at a different part each time.
-// Equal coverage keeps this order in the picker.
-pub(super) fn mixed() -> Vec<Case> {
-    let mut order = BTreeMap::new();
-    for (group, ids) in get().mix.iter().enumerate() {
-        let shift = Uuid::new_v4().as_u128() as usize % ids.len();
-        for (i, id) in ids.iter().enumerate() {
-            order.insert(id, ((i + shift) % ids.len(), group));
-        }
-    }
-    let mut all = cases();
-    all.sort_by_key(|c| order[&c.id]);
-    all
-}
-
 pub(super) fn select(
     cases: Vec<Case>,
     ids: Vec<String>,
     minutes: u64,
 ) -> Result<Vec<Case>, String> {
-    if ids.is_empty() || ids.len() > limit(minutes)? {
-        return Err("Choose parts within the turn limit.".into());
+    if ids.len() != limit(minutes)? {
+        return Err("The leaderboard sent the wrong number of parts. Try again.".into());
     }
     let mut available: BTreeMap<_, _> = cases.into_iter().map(|c| (c.id.clone(), c)).collect();
     ids.iter()
         .map(|id| {
-            available
-                .remove(id)
-                .ok_or_else(|| "Choose distinct benchmark parts.".into())
+            available.remove(id).ok_or_else(|| {
+                "The leaderboard sent an unknown or repeated part. Try again.".into()
+            })
         })
         .collect()
 }
@@ -86,18 +70,22 @@ pub(super) fn select(
 mod tests {
     use super::*;
     #[test]
-    fn budgets_bound_unique_parts_and_mix_difficulties() {
-        let all = mixed();
+    fn assignments_must_match_the_budget_and_only_use_unique_local_parts() {
+        let all = cases();
         assert_eq!(all.len(), 18);
         let ids: Vec<_> = all.iter().map(|c| c.id.clone()).collect();
-        for (id, group) in ids.iter().zip(&get().mix) {
-            assert!(group.contains(id));
-        }
+        assert!(select(cases(), ids[..3].to_vec(), 5).is_ok());
+        assert!(select(cases(), ids[..2].to_vec(), 5).is_err());
         assert!(select(cases(), ids.clone(), 30).is_ok());
         assert!(select(cases(), ids.clone(), 15).is_err());
         assert!(select(cases(), ids[..4].to_vec(), 5).is_err());
-        assert!(select(cases(), vec![ids[0].clone(); 2], 5).is_err());
-        assert!(select(cases(), vec!["unknown".into()], 5).is_err());
+        assert!(select(cases(), vec![ids[0].clone(); 3], 5).is_err());
+        assert!(select(
+            cases(),
+            vec!["unknown".into(), "plate".into(), "tray".into()],
+            5
+        )
+        .is_err());
         assert!(select(cases(), vec![], 5).is_err());
         assert!(limit(0).is_err());
         assert!(limit(31).is_err());

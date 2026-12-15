@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@nurb/ui";
 import { AGENT_LABEL } from "./Chat";
-import { choices, counts, modelsFor, planParts, recommend, thinking, type Catalog, type Coverage, type Target } from "./benchmarkCoverage";
+import { choices, counts, modelsFor, recommend, thinking, type Catalog, type Coverage, type Target } from "./benchmarkCoverage";
 import type { Challenge } from "./benchmarkResults";
 import type { ConfigRow } from "./useModelPicker";
 import { budgets } from "../benchmarks/parts/catalog.json";
@@ -80,7 +80,6 @@ export default function BenchmarkSetup({ agents, initial, compact }: {
   const effort = levels.find((o) => o.value === override?.effort)?.value
     ?? (model && thinking(coverage ?? [], agent, model, levels.map((o) => o.value), levelDraw));
   const target = model ? { agent, model, effort } : null;
-  const parts = target ? planParts(cases, coverage ?? [], target, budget.turns) : [];
   const attempts = model && coverage ? counts(coverage, agent, model, effort) : null;
   const loading = !catalog || coverage === undefined || options === undefined;
 
@@ -110,7 +109,7 @@ export default function BenchmarkSetup({ agents, initial, compact }: {
             : !model ? "No specific models available. Check your agent connection and try again."
             : options === undefined ? "Checking thinking levels…"
             : options === null ? "Couldn’t check thinking levels. Choose another model."
-            : attempts === null ? "Community counts unavailable."
+            : attempts === null ? "Attempt counts unavailable."
             : <>
               {!override && <strong className="mr-2 font-medium text-accent-ink">Most needed</strong>}
               {attempts} {attempts === 1 ? "attempt" : "attempts"} so far.
@@ -143,14 +142,14 @@ export default function BenchmarkSetup({ agents, initial, compact }: {
         <p className="text-[13px] leading-[18px] text-muted">
           About {Math.round(budget.turns * secondsPerTurn / 60)} min based on early runs. Uses your agent quota. Token usage varies.
         </p>
-        <Button variant="accent" size="md" disabled={busy || loading || !target || options === null || parts.length !== budget.turns}
-          onClick={() => target && toggle({ target, parts: parts.map((p) => p.id), minutes: budget.minutes })}>Run {budget.turns} parts</Button>
+        <Button variant="accent" size="md" disabled={busy || loading || !target || options === null || cases.length < budget.turns}
+          onClick={() => target && toggle({ target, minutes: budget.minutes })}>{busy ? "Starting…" : "Run " + budget.turns + " parts"}</Button>
       </div>
       {error && <p role="alert" className="text-fail">{error}</p>}
       {!compact && <details>
-        <summary className="mb-2 cursor-pointer text-[14px] font-medium text-ink-soft">Preview requests</summary>
+        <summary className="mb-2 cursor-pointer text-[14px] font-medium text-ink-soft">All {cases.length} benchmark requests</summary>
         <ol>
-          {parts.map((item, index) => (
+          {cases.map((item, index) => (
             <li key={item.id} className="flex items-start gap-4 border-t border-line-soft py-3">
               <span className="font-display text-[24px] leading-7 text-muted">{String(index + 1).padStart(2, "0")}</span>
               <div>

@@ -1,6 +1,6 @@
 import type { ConfigRow } from "./useModelPicker";
 
-export type Coverage = { agent: string; model: string; effort: string | null; attempts: number; counts: Record<string, number>; community: boolean };
+export type Coverage = { agent: string; model: string; effort: string | null; attempts: number };
 export type Catalog = Record<string, ConfigRow[]>;
 export type Target = { agent: string; model: string; effort: string | null };
 
@@ -63,14 +63,4 @@ export function recommend(catalog: Catalog, rows: Coverage[], draw: number) {
 
 export function thinking(rows: Coverage[], agent: string, model: string, levels: string[], draw: number) {
   return least(levels, (effort) => counts(rows, agent, model, effort), draw) ?? null;
-}
-
-// Prefer gaps on the community board. The runner already mixed the parts,
-// so ties keep a variety of challenges even on the shortest run.
-export function planParts<T extends { id: string }>(cases: T[], rows: Coverage[], target: Target, turns: number) {
-  const { agent, model, effort } = target;
-  const matches = rows.filter((r) => r.community && r.agent === agent &&
-    family(agent, r.model) === family(agent, model) && (!effort || r.effort === effort));
-  const count = (part: T) => matches.reduce((sum, row) => sum + (row.counts[part.id] ?? 0), 0);
-  return [...cases].sort((a, b) => count(a) - count(b)).slice(0, turns);
 }

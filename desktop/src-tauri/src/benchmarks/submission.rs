@@ -93,6 +93,8 @@ fn summary(report: &Report) -> Result<Value, String> {
 struct Receipt {
     key: String,
     published: bool,
+    #[serde(default)]
+    rejected: bool,
 }
 
 fn receipt(path: &Path) -> Result<Option<Receipt>, String> {
@@ -129,67 +131,90 @@ pub(crate) struct Coverage {
     model: String,
     effort: Option<String>,
     attempts: u64,
-    #[serde(skip_serializing)]
-    totals: Vec<u64>,
-    #[serde(skip_deserializing)]
-    counts: BTreeMap<String, u64>,
-    #[serde(skip_deserializing)]
-    community: bool,
 }
 
 #[derive(Deserialize)]
 struct Board {
     suite: String,
-    source: String,
-    cases: Vec<Case>,
     rows: Vec<Coverage>,
 }
 
-// Fetch public counts only. The signed-in agents and their catalogs stay local.
 #[tauri::command]
 pub(crate) async fn benchmark_coverage() -> Result<Vec<Coverage>, String> {
-    let http = reqwest::Client::builder()
+    let error = "Published attempt counts unavailable.";
+    let board = reqwest::Client::new()
+        .get(endpoint())
         .timeout(Duration::from_secs(5))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let read = |source: &'static str| {
-        let request = http.get(format!("{}?source={source}", endpoint()));
-        async move {
-            let mut board = request
-                .send()
-                .await
-                .ok()?
-                .error_for_status()
-                .ok()?
-                .json::<Board>()
-                .await
-                .ok()?;
-            if board.suite != catalog::get().current || board.source != source {
-                return None;
-            }
-            for row in &mut board.rows {
-                if board.cases.len() != row.totals.len() {
-                    return None;
-                }
-                row.counts = board
-                    .cases
-                    .iter()
-                    .map(|c| c.id.clone())
-                    .zip(row.totals.drain(..))
-                    .collect();
-                row.community = source == "community";
-            }
-            Some(board.rows)
-        }
-    };
-    let (community, verified) = tokio::join!(read("community"), read("verified"));
-    match (community, verified) {
-        (Some(mut rows), Some(reviewed)) => {
-            rows.extend(reviewed);
-            Ok(rows)
-        }
-        _ => Err("Published run counts unavailable.".into()),
+        .send()
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(|_| error)?
+        .json::<Board>()
+        .await
+        .map_err(|_| error)?;
+    if board.suite != catalog::get().current {
+        return Err(error.into());
     }
+    Ok(board.rows)
+}
+
+#[derive(Deserialize)]
+struct Assignment {
+    token: String,
+    parts: Vec<String>,
+}
+
+// Get a one-use assignment before spending a turn. A retry uses this same
+// credential, stored outside the report and outside every agent workspace.
+pub(super) async fn assign(
+    app: &AppHandle,
+    report: &mut Report,
+    minutes: u64,
+) -> Result<(), String> {
+    let error = "Couldn’t get benchmark parts. Check your connection and try again.";
+    let response = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(12))
+        .build()
+        .map_err(|e| e.to_string())?
+        .post(endpoint())
+        .json(&json!({
+            "suite": report.suite, "agent": report.agent,
+            "model": field(&report.requested, "model"),
+            "effort": field(&report.requested, "thought_level"), "minutes": minutes,
+        }))
+        .send()
+        .await
+        .map_err(|_| error)?;
+    match response.status() {
+        reqwest::StatusCode::TOO_MANY_REQUESTS => {
+            return Err("Too many benchmark starts on this network. Try again in an hour.".into())
+        }
+        reqwest::StatusCode::BAD_REQUEST => {
+            return Err("This benchmark is unavailable. Check for a nurb update.".into())
+        }
+        _ => {}
+    }
+    let assignment = response
+        .error_for_status()
+        .map_err(|_| error)?
+        .json::<Assignment>()
+        .await
+        .map_err(|_| error)?;
+    if assignment.token.len() != 64 || !assignment.token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(error.into());
+    }
+    report.cases = catalog::select(std::mem::take(&mut report.cases), assignment.parts, minutes)?;
+    let dir = receipts(app);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    save(
+        &dir.join(&report.id),
+        &Receipt {
+            key: assignment.token,
+            published: false,
+            rejected: false,
+        },
+    )
 }
 
 fn receipts(app: &AppHandle) -> PathBuf {
@@ -200,10 +225,9 @@ fn receipts(app: &AppHandle) -> PathBuf {
 pub(crate) fn benchmark_submission(app: AppHandle, id: String) -> Result<Value, String> {
     let report = history::benchmark_report(app.clone(), id.clone())?;
     let state = match receipt(&receipts(&app).join(id))? {
-        // A busy receipt store can fail before the first request gets a key.
-        None if report.submission_error.is_some() => "pending",
         None => "local",
         Some(r) if r.published => "published",
+        Some(r) if r.rejected => "rejected",
         Some(_) => "pending",
     };
     // Withdrawal stays available if a future suite can no longer score this run.
@@ -247,7 +271,13 @@ pub(super) async fn send(app: &AppHandle, report: &Report, publish: bool) -> Res
     let _lock = history::acquire(&dir)
         .map_err(|_| "Could not access submissions. Try again in a moment.")?;
     let path = dir.join(&report.id);
-    let mut stored = receipt(&path)?;
+    let Some(mut local) = receipt(&path)? else {
+        return if publish {
+            Err("This run has no assignment. Start a new benchmark.".into())
+        } else {
+            Ok(())
+        };
+    };
     let http = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(20))
@@ -255,21 +285,16 @@ pub(super) async fn send(app: &AppHandle, report: &Report, publish: bool) -> Res
         .map_err(|e| e.to_string())?;
     let request = if publish {
         let data = summary(report)?;
-        if stored.is_none() {
-            // A lost response must leave us able to retry or withdraw with the same key.
-            let initial = Receipt {
-                key: Uuid::new_v4().simple().to_string(),
-                published: false,
-            };
-            save(&path, &initial)?;
-            stored = Some(initial);
-        }
-        http.put(endpoint()).json(&data)
+        let milliseconds: Vec<_> = report
+            .cases
+            .iter()
+            .filter(|c| c.graded())
+            .map(|c| c.elapsed)
+            .collect();
+        http.put(endpoint())
+            .json(&json!({"summary":data,"milliseconds":milliseconds}))
     } else {
         http.delete(endpoint())
-    };
-    let Some(mut local) = stored else {
-        return Ok(());
     };
     let error = "Couldn’t reach the community leaderboard.";
     let response = request
@@ -279,6 +304,11 @@ pub(super) async fn send(app: &AppHandle, report: &Report, publish: bool) -> Res
         .map_err(|_| error)?;
     if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
         return Err("Too many submissions from this network. Try again in an hour.".into());
+    }
+    if publish && matches!(response.status().as_u16(), 403 | 409 | 422) {
+        local.rejected = true;
+        save(&path, &local)?;
+        return Err("The leaderboard could not confirm this run. Start a new benchmark.".into());
     }
     if !response.status().is_success()
         || response.json::<Value>().await.map_err(|_| error)?["published"] != publish

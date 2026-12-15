@@ -4,14 +4,13 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button } from "@nurb/ui";
 import type { Report } from "./benchmarkResults";
 
-type Submission = { state: "local" | "pending" | "published" };
+type Submission = { state: "local" | "pending" | "published" | "rejected" };
 
 export function LeaderboardLink({ result }: { result?: boolean }) {
   const [failed, setFailed] = useState(false);
-  const query = "?source=community";
   return (
     <button type="button" className="text-[13px] text-accent-ink hover:underline"
-      onClick={() => openUrl("https://nurb.app/benchmarks" + query).catch(() => setFailed(true))}>
+      onClick={() => openUrl("https://nurb.app/benchmarks").catch(() => setFailed(true))}>
       {failed ? "nurb.app/benchmarks" : result ? "Community scores ↗" : "View leaderboard ↗"}
     </button>
   );
@@ -48,6 +47,7 @@ export default function BenchmarkShare({ run }: { run: Report }) {
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px]">
       {error && <span role="alert" className="text-fail">{error}</span>}
+      {state === "rejected" && <span className="text-fail">The leaderboard could not confirm this run. Start a new benchmark.</span>}
       {state === "pending" && <>
         {!error && <span className="text-muted">{run.submissionError ?? "Score submission pending."}</span>}
         <Button disabled={busy} onClick={() => change(true)}>Retry submission</Button>

@@ -46,21 +46,10 @@ function entry(row, rank, cases) {
 }
 
 async function load() {
-  const params = new URLSearchParams(location.search);
-  const community = params.get("source") === "community";
-  const source = community ? "community" : "verified";
-  document.querySelector('[data-source="' + source + '"]').setAttribute("aria-current", "page");
-  const note = document.getElementById("source-note");
-  note.textContent = community
-    ? "Community contributions. Models earn a rank once every part has been tested."
-    : "We ran and reviewed these tests. Each part counts equally.";
-
   try {
-    const response = await fetch("/api/benchmarks?source=" + source);
+    const response = await fetch("/api/benchmarks");
     if (!response.ok) throw new Error();
-    const data = await response.json();
-    if (data.source !== source) throw new Error();
-    const { cases, rows } = data;
+    const { cases, rows } = await response.json();
     const tasks = document.getElementById("tasks");
     for (const { title, prompt } of cases) {
       const item = el("li");
@@ -70,9 +59,9 @@ async function load() {
     tasks.querySelector("summary").textContent = "Read the " + cases.length + " requests";
     tasks.hidden = false;
     if (!rows.length) {
-      const first = el("p", community ? "No community results yet." : "No verified scores yet.", "notice");
-      const link = el("a", community ? "Contribute the first run" : "View community results", "link");
-      link.href = community ? "#contribute" : "/benchmarks?source=community";
+      const first = el("p", "No results yet.", "notice");
+      const link = el("a", "Contribute the first run", "link");
+      link.href = "#contribute";
       first.append(link);
       board.replaceChildren(first);
       return;

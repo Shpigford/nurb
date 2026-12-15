@@ -2,12 +2,13 @@
 // addresses one immutable score. Retries always hit the same object.
 import { cases, current, fields, idsFor, scoreboard, valid } from "../_benchmarks.js";
 import data from "../_benchmarkData.cjs";
-import { digest, json } from "../_shares.js";
+import { assign, budgetFor, lifetime, plausible } from "../_assignments.js";
+import { digest, json, newToken } from "../_shares.js";
 
 // Withdrawal keys must keep working when the board moves to a new suite.
-const prefix = "benchmarks/results/";
+const prefix = "benchmarks/assigned/";
 const maxBytes = 2048;
-const boardUrl = (request) => new URL("/api/benchmarks?board=" + current, request.url).href;
+const boardUrl = (request) => new URL("/api/benchmarks?ranking=" + current, request.url).href;
 
 // One cached aggregate per edge location. Never cache individual submissions.
 async function invalidate(request) {
@@ -23,7 +24,7 @@ function networkOf(ip) {
   return blocks.slice(0, 4).map((v) => parseInt(v, 16)).join(":");
 }
 
-// Six new results per hour per network bucket. Rotate the coarse bucket
+// Six starts per hour per network bucket. Rotate the coarse bucket
 // every hour. No addresses or persistent client identifiers go into R2.
 async function reserve(bucket, request) {
   const ip = request.headers.get("CF-Connecting-IP") || "local";
@@ -42,33 +43,64 @@ async function reserve(bucket, request) {
 }
 
 async function key(request) {
-  const match = /^Bearer ([a-f0-9]{32})$/.exec(request.headers.get("Authorization") || "");
+  const match = /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get("Authorization") || "");
   return match && prefix + await digest(match[1]);
 }
 
-export async function onRequestPut({ request, env }) {
-  if (new URL(request.url).search) return json({ error: "Community submissions only." }, 400);
-  const path = await key(request);
-  if (!path) return json({ error: "Missing submission key." }, 401);
+function checkRequest(request) {
+  if (new URL(request.url).search) return json({ error: "Unexpected parameters." }, 400);
   if (request.headers.get("Content-Type") !== "application/json") return json({ error: "Expected JSON." }, 415);
   const length = Number(request.headers.get("Content-Length"));
-  if (!length || length > maxBytes) return json({ error: "Expected a small score summary." }, 413);
-  const run = await request.json().catch(() => null);
-  if (!valid(run)) return json({ error: "Expected a score for one or more benchmark parts." }, 400);
+  if (!length || length > maxBytes) return json({ error: "Expected a small benchmark request." }, 413);
+}
 
-  // The bounded score fits in metadata, so listing the board needs no
-  // per-submission reads and never opens shared part files.
+export async function onRequestPost(context) {
+  const { request, env } = context;
+  const error = checkRequest(request);
+  if (error) return error;
+  const plan = await request.json().catch(() => null);
+  const budget = budgetFor(plan);
+  if (!budget) return json({ error: "Unknown benchmark plan." }, 400);
+  if (!await reserve(env.SHARES, request)) return json({ error: "Too many starts. Try again later." }, 429);
+
+  const board = await onRequestGet(context);
+  if (!board.ok) return board;
+  const parts = assign(plan, budget, (await board.json()).rows);
+  const token = newToken();
+  const ticket = JSON.stringify({ plan, parts, issued: Date.now() });
+  const stored = await env.SHARES.put(prefix + await digest(token), ticket, {
+    onlyIf: new Headers({ "If-None-Match": "*" }),
+    customMetadata: { ticket },
+  });
+  if (!stored) return json({ error: "Could not assign this run." }, 503);
+  return json({ token, parts }, 201);
+}
+
+export async function onRequestPut({ request, env }) {
+  const path = await key(request);
+  if (!path) return json({ error: "Missing run token." }, 401);
+  const error = checkRequest(request);
+  if (error) return error;
+  const body = await request.json().catch(() => null);
+  if (!body || Object.keys(body).length !== 2 || !valid(body.summary)) {
+    return json({ error: "Expected a benchmark result." }, 400);
+  }
+  const run = body.summary;
   const score = JSON.stringify(run, [...fields, ...idsFor(run.suite)]);
   const existing = (object) => object?.customMetadata?.score === score
     ? json({ published: true })
-    : json({ error: "Withdraw the previous result before changing it." }, 409);
+    : json({ error: "This run has already been used." }, 409);
   const prior = await env.SHARES.head(path);
-  if (prior) return existing(prior);
-  if (!await reserve(env.SHARES, request)) {
-    return json({ error: "Too many submissions. Try again later." }, 429);
+  if (!prior) return json({ error: "Unknown run." }, 403);
+  if (!prior.customMetadata?.ticket) return existing(prior);
+  const ticket = JSON.parse(prior.customMetadata.ticket);
+  if (!plausible(ticket, run, body.milliseconds, Date.now())) {
+    return json({ error: "This result did not match its assignment or timing limits." }, 422);
   }
+  // Replace the assignment itself. Exactly one result can win a race, and
+  // withdrawal removes both the score and the ability to submit it again.
   const stored = await env.SHARES.put(path, score, {
-    onlyIf: new Headers({ "If-None-Match": "*" }),
+    onlyIf: { etagMatches: prior.etag },
     customMetadata: { score },
   });
   if (!stored) return existing(await env.SHARES.head(path));
@@ -77,7 +109,7 @@ export async function onRequestPut({ request, env }) {
 }
 
 export async function onRequestDelete({ request, env }) {
-  if (new URL(request.url).search) return json({ error: "Community submissions only." }, 400);
+  if (new URL(request.url).search) return json({ error: "Unexpected parameters." }, 400);
   const path = await key(request);
   if (!path) return json({ error: "Missing submission key." }, 401);
   if (await env.SHARES.head(path)) {
@@ -88,29 +120,21 @@ export async function onRequestDelete({ request, env }) {
 }
 
 export async function onRequestGet({ request, env, waitUntil }) {
-  const params = new URL(request.url).searchParams;
-  const source = params.get("source") ?? "community";
-  if ((params.has("suite") && params.get("suite") !== current) || !["community", "verified"].includes(source)) {
-    return json({ error: "Unknown leaderboard." }, 400);
-  }
-  const scores = scoreboard();
-  const result = () => json({ suite: current, source,
-    cases: cases.map(({ id, title, prompt }) => ({ id, title, prompt })), rows: scores.ranked() });
-  if (source === "verified") {
-    try {
-      scores.reviewed(data.verified());
-      return result();
-    } catch {
-      return json({ error: "Verified scores are unavailable." }, 503);
-    }
-  }
+  if (new URL(request.url).search) return json({ error: "Unknown leaderboard." }, 400);
   const cache = globalThis.caches?.default;
   const cached = await cache?.match(boardUrl(request));
   if (cached) return cached;
+  const scores = scoreboard();
+  scores.reviewed(data.verified());
   let cursor;
   do {
     const page = await env.SHARES.list({ prefix, cursor, include: ["customMetadata"] });
     for (const item of page.objects) {
+      if (item.customMetadata?.ticket) {
+        const { issued } = JSON.parse(item.customMetadata.ticket);
+        if (Date.now() - issued > lifetime) waitUntil(env.SHARES.delete(item.key));
+        continue;
+      }
       let run;
       try {
         run = JSON.parse(item.customMetadata?.score);
@@ -122,7 +146,8 @@ export async function onRequestGet({ request, env, waitUntil }) {
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
 
-  const response = result();
+  const response = json({ suite: current,
+    cases: cases.map(({ id, title, prompt }) => ({ id, title, prompt })), rows: scores.ranked() });
   if (cache) {
     response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
     waitUntil(cache.put(boardUrl(request), response.clone()));

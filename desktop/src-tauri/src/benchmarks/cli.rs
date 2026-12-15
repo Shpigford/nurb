@@ -11,7 +11,7 @@ nurb bench retry <id>
 nurb bench withdraw <id>
 
 Completed scores, model IDs and settings automatically join the community leaderboard on nurb.app.
-Runs use your signed-in agent and can consume quota. Limits are 5 min or 3 turns (default), 15 min or 6 turns, 30 min or 18 turns.
+Runs require a connection to nurb.app, use your signed-in agent and can consume quota. Limits are 5 min or 3 turns (default), 15 min or 6 turns, 30 min or 18 turns.
 Agents: claude, codex, cursor, grok, opencode, antigravity, own.";
 
 fn target(agent: &str, options: &[String]) -> Result<(Target, u64), String> {
@@ -129,13 +129,8 @@ async fn execute(app: &AppHandle, minutes: u64, choice: Target) -> Result<Report
     if !crate::provision::provision_status(app.clone()).await? {
         return Err("Open nurb once to finish installing the engine and agents.".into());
     }
-    let parts = benchmark_cases()
-        .into_iter()
-        .take(catalog::limit(minutes)?)
-        .map(|case| case.id)
-        .collect();
-    let report = prepare(app, choice, parts, minutes)?;
     let _lock = history::acquire(&history::folder(app))?;
+    let report = prepare(app, choice, minutes).await?;
     diagnostic!(
         "Running {} cases with {}. Completed scores, model IDs and settings go to the community leaderboard on nurb.app.",
         report.cases.len(),

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import { catalog, current, scoreboard } from "../../functions/_benchmarks.js";
+import test, { type TestContext } from "node:test";
+import { catalog, current, scoreboard, valid } from "../../functions/_benchmarks.js";
 import { revisions } from "../benchmarks/parts/revisions.mjs";
-import { onRequestDelete, onRequestGet, onRequestPut } from "../../functions/api/benchmarks.js";
+import { onRequestDelete, onRequestGet, onRequestPost, onRequestPut } from "../../functions/api/benchmarks.js";
 import cases from "../benchmarks/parts/cases.json" with { type: "json" };
 import advanced from "../benchmarks/parts/advanced.json" with { type: "json" };
 
@@ -27,162 +27,193 @@ function bucket() {
         assert.match(path, /^benchmarks\/limits\/[0-9a-f]{4}$/);
         assert.deepEqual(Object.keys(options.customMetadata).sort(), ["count", "hour"]);
       } else {
-        assert.ok(path.startsWith("benchmarks/results/"));
-        assert.equal(options.customMetadata.score, body);
+        assert.match(path, /^benchmarks\/assigned\/[0-9a-f]{64}$/);
+        assert.equal(options.customMetadata.score ?? options.customMetadata.ticket, body);
+        assert.equal(Object.keys(options.customMetadata).length, 1);
       }
       objects.set(path, { etag: body, customMetadata: options.customMetadata });
       return objects.get(path);
     },
     list({ prefix, cursor = "0", include }: { prefix: string; cursor?: string; include: string[] }) {
-      assert.equal(prefix, "benchmarks/results/");
+      assert.equal(prefix, "benchmarks/assigned/");
       assert.deepEqual(include, ["customMetadata"]);
       const i = Number(cursor);
-      const rows = [...objects].filter(([path]) => path.startsWith(prefix)).map(([, row]) => row);
+      const rows = [...objects].filter(([path]) => path.startsWith(prefix)).map(([key, row]) => ({ key, ...row }));
       return { objects: rows.slice(i, i + 1), truncated: rows.length > i + 1, cursor: String(i + 1) };
     },
   };
 }
 
-function service() {
+const plan = { suite: current, agent: score.agent, model: score.model, effort: score.effort, minutes: 5 };
+
+function service(t: TestContext) {
+  let now = 3600000;
+  t.mock.method(Date, "now", () => now);
+  const advance = (ms = 30000) => { now += ms; };
   const env = { SHARES: bucket() };
   const url = "https://example.com/api/benchmarks";
-  const write = (secret: string, data?: unknown, ip = "192.0.2.1", query = "") => {
+  const context = (method: string, token = "", data?: unknown, ip = "192.0.2.1") => {
     const body = JSON.stringify(data);
-    const headers = { "CF-Connecting-IP": ip, Authorization: "Bearer " + secret, "Content-Type": "application/json", "Content-Length": String(body?.length || 0) };
-    const request = new Request(url + query, { method: data ? "PUT" : "DELETE", headers, body });
-    return data ? onRequestPut({ request, env }) : onRequestDelete({ request, env });
+    const headers = { "CF-Connecting-IP": ip, Authorization: "Bearer " + token, "Content-Type": "application/json", "Content-Length": String(body?.length || 0) };
+    return { request: new Request(url, { method, headers, body }), env, waitUntil: () => {} };
   };
-  return { write, board: async (query = "") => (await onRequestGet({ env, request: new Request(url + query) })).json() };
+  const start = (data: unknown = plan, ip?: string) => onRequestPost(context("POST", "", data, ip));
+  return { start, advance,
+    assign: async (overrides = {}) => {
+      const response = await start({ ...plan, ...overrides });
+      assert.equal(response.status, 201);
+      return response.json();
+    },
+    write: (token: string, data: unknown) => onRequestPut(context("PUT", token, data)),
+    withdraw: (token: string) => onRequestDelete(context("DELETE", token)),
+    board: async () => (await onRequestGet(context("GET"))).json(),
+  };
 }
 
-const a = "a".repeat(32), b = "b".repeat(32), c = "c".repeat(32);
+function report(parts: string[], overrides = {}) {
+  return { summary: { ...score, suite: current, seconds: parts.length * 4,
+    results: Object.fromEntries(parts.map((id) => [id, true])), ...overrides }, milliseconds: parts.map(() => 4000) };
+}
 
-test("a submission cannot carry private data, omit a case or invent a score", async () => {
-  const { write, board } = service();
-  assert.equal((await write("", score)).status, 401);
-  assert.equal((await write(a, { ...score, log: "x".repeat(3000) })).status, 413);
+test("an assignment is required and neither a free choice of parts nor a model change is accepted", async (t) => {
+  const { start, assign, write, board, advance } = service(t);
+  const original = await board();
+  for (const bad of [{ minutes: 200 }, { model: "auto" }, { agent: "other" }, { parts: ["plate"] },
+    { suite: "standard-1" }, { effort: "<script>" }, { key: "user" }]) {
+    assert.equal((await start({ ...plan, ...bad })).status, 400);
+  }
+  const { token, parts } = await assign();
+  assert.equal(parts.length, 3);
+  assert.ok(parts.every((id: string, i: number) => catalog.mix[i].includes(id)));
+  const run = report(parts);
+  assert.equal((await write("", run)).status, 401);
+  assert.equal((await write("a".repeat(64), run)).status, 403);
+  assert.equal((await write(token, run)).status, 422);
+  advance();
+  for (const fields of [{ agent: "own" }, { model: "other" }, { effort: "low" }]) {
+    assert.equal((await write(token, report(parts, fields))).status, 422);
+  }
+  assert.equal((await write(token, report([parts[1]]))).status, 422);
+  assert.equal((await write(token, report([parts[0], parts[2]]))).status, 422);
+  assert.equal((await write(token, report([...parts, ...advanced.map((c) => c.id)]))).status, 422);
+  assert.deepEqual(await board(), original);
+});
+
+test("private fields and malformed scores stay out of storage", async (t) => {
+  const { assign, write, advance } = service(t);
+  const { token, parts } = await assign();
+  advance();
+  const run = report(parts);
+  assert.equal((await write(token, { ...run, log: "x".repeat(3000) })).status, 413);
+  assert.equal((await write(token, { ...run, preview: "data" })).status, 400);
   for (const fields of [
     { suite: "quick-1" }, { agent: "other" }, { model: "auto" }, { model: "a@b" }, { effort: "<script>" },
-    { model: "http://private" }, { seconds: 0 }, { seconds: 9001 }, { version: "local" }, { fast: "yes" },
-    { preview: "data" }, { id: a }, { passed: 15 }, { results: { plate: true } },
-    { results: { ...score.results, tray: 1 } }, { results: { ...score.results, extra: false } },
+    { model: "http://private" }, { seconds: 0 }, { seconds: 1801 }, { version: "local" }, { fast: "yes" },
+    { preview: "data" }, { id: token }, { passed: 15 }, { results: null }, { results: {} }, { results: [] },
+    { results: { tray: 1 } }, { results: { extra: false } }, { verified: true },
   ]) {
-    assert.equal((await write(a, { ...score, ...fields })).status, 400, JSON.stringify(fields));
+    assert.equal((await write(token, report(parts, fields))).status, 400, JSON.stringify(fields));
   }
-  assert.deepEqual((await board()).rows, []);
 });
 
-test("immutable, retryable submissions pool failures and times without revealing keys", async () => {
-  const { write, board } = service();
-  const other = { ...score, seconds: 360, results: { ...score.results, plate: false } };
-  assert.equal((await write(a, score)).status, 201);
-  assert.equal((await write(a, Object.fromEntries(Object.entries(score).reverse()))).status, 200);
-  assert.equal((await write(a, other)).status, 409);
-  await write(b, other);
-  await write(c, { ...score, effort: null });
-  const result = await board();
-  assert.equal(result.cases.length, 18);
-  assert.equal(result.rows.length, 2);
-  assert.equal(result.rows[1].effort, null);
-  assert.equal(result.rows[0].attempts, 30);
-  assert.equal(result.rows[0].score, null);
-  assert.equal(result.rows[0].passed, 29);
-  assert.equal(result.rows[0].seconds, 600);
-  assert.equal(result.rows[0].passes[0], 1);
-  assert.ok(!JSON.stringify(result).includes(a));
-  await write("d".repeat(32));
-  assert.deepEqual(await board(), result);
-  await write(b);
-  await write(b);
-  assert.equal((await board()).rows.reduce((n, row) => n + row.attempts, 0), 30);
-  await write(a);
-  await write(c);
-  assert.deepEqual((await board()).rows, []);
-});
-
-test("agent, fast mode and model separate rows while app versions pool", async () => {
-  const { write, board } = service();
-  const changes = [{}, { agent: "own" }, { version: "1.37.0" }, { fast: true }, { model: "example-b" }];
-  for (const [i, change] of changes.entries()) await write(String(i).repeat(32), { ...score, ...change });
-  const { rows } = await board();
-  assert.equal(rows.length, changes.length - 1);
-  assert.equal(rows[0].attempts, 30);
-  assert.ok(!("version" in rows[0]));
-});
-
-test("changing keys cannot bypass the limit, but retries and withdrawal stay available", async () => {
-  const { write, board } = service();
-  const ip = "2001:db8:1:2::";
-  for (let i = 1; i <= 6; i++) {
-    assert.equal((await write(String(i).repeat(32), score, ip + i)).status, 201);
+test("timings must fit each part, reported total, time since assignment and budget", async (t) => {
+  const { assign, write, advance, board } = service(t);
+  const { token, parts } = await assign();
+  advance();
+  const run = report(parts);
+  for (const milliseconds of [[], null, [4000], [1, 5999, 6000], [5000, 5000, 5000]]) {
+    assert.equal((await write(token, { ...run, milliseconds })).status, 422);
   }
-  assert.equal((await write(a, score, ip + "7")).status, 429);
-  assert.equal((await write("1".repeat(32), score, ip + "8")).status, 200);
-  assert.equal((await write("1".repeat(32), undefined, ip + "9")).status, 200);
-  assert.equal((await write(b, score, ip + "7")).status, 429);
-  assert.equal((await write(c, score)).status, 201);
-  assert.equal((await board()).rows[0].attempts, 90);
+  assert.equal((await write(token, { ...report(parts, { seconds: 45 }), milliseconds: parts.map(() => 15000) })).status, 422);
+  advance(360000);
+  assert.equal((await write(token, { ...report(parts, { seconds: 330 }), milliseconds: parts.map(() => 110000) })).status, 422);
+  advance(86400000);
+  assert.equal((await write(token, run)).status, 422);
+  await board();
+  assert.equal((await write(token, run)).status, 403);
 });
 
-test("changing IPv6 compression within a single network cannot reset the limit", async () => {
-  const { write } = service();
-  for (let i = 1; i <= 6; i++) {
-    assert.equal((await write(String(i).repeat(32), score, "2001:db8:1::" + i)).status, 201);
-  }
-  assert.equal((await write(a, score, "2001:db8:1:0:1::1")).status, 429);
-  assert.equal((await write(b, score, "2001:db8:1:1::1")).status, 201);
+test("stopping counts the graded prefix and the next assignment prioritizes untested parts", async (t) => {
+  const { assign, advance, write, board, withdraw } = service(t);
+  const original = await board();
+  const { token, parts } = await assign();
+  advance();
+  const run = report(parts.slice(0, 2), { results: { [parts[0]]: false, [parts[1]]: true } });
+  assert.equal((await write(token, run)).status, 201);
+  assert.equal((await write(token, run)).status, 200);
+  assert.equal((await write(token, report(parts))).status, 409);
+  const data = await board();
+  assert.ok(!JSON.stringify(data).includes(token));
+  const row = data.rows.find((r) => r.model === score.model);
+  assert.deepEqual([row.attempts, row.passed, row.covered, row.score], [2, 1, 2, null]);
+  assert.ok((await assign()).parts.every((id: string) => !parts.slice(0, 2).includes(id)));
+  assert.equal((await withdraw(token)).status, 200);
+  assert.equal((await withdraw(token)).status, 200);
+  assert.equal((await write(token, run)).status, 403);
+  assert.deepEqual(await board(), original);
 });
 
-test("simultaneous admissions do not overwrite an in-flight counter", async () => {
-  const { write, board } = service();
-  const results = await Promise.all(Array.from({ length: 10 }, (_, i) => write(String(i).repeat(32), score)));
-  assert.ok(results.some((r) => r.status === 429));
-  assert.ok((await board()).rows[0].attempts <= 90);
-});
-
-test("public data cannot create or modify verified results", async () => {
-  const { write, board } = service();
-  const query = "?source=verified";
-  const snapshot = await board(query);
-  assert.equal(snapshot.source, "verified");
+test("accepted attempts join calibration on one board across app versions", async (t) => {
+  const { assign, advance, write, board } = service(t);
+  const snapshot = await board();
   assert.equal(snapshot.suite, current);
-  assert.ok(!("measuredOn" in snapshot));
   assert.equal(snapshot.rows.length, 2);
+  assert.ok(!("source" in snapshot || "measuredOn" in snapshot));
   for (const row of snapshot.rows) {
-    assert.equal(row.passes.length, 18);
+    assert.ok(!("version" in row));
     assert.equal(row.attempts, 48);
     assert.equal(row.score, 1);
     assert.equal(row.covered, 18);
     assert.deepEqual(row.totals, [...cases.map(() => 3), ...advanced.map(() => 1)]);
-    assert.equal(row.passed, row.passes.reduce((a: number, b: number) => a + b, 0));
-    assert.ok(row.passes.every((n: number, i: number) => n >= 0 && n <= row.totals[i]));
   }
-  assert.equal((await write(a, { ...score, verified: true })).status, 400);
-  assert.equal((await write(b, score, "192.0.2.1", query)).status, 400);
-  assert.equal((await write(c, score)).status, 201);
-  assert.equal((await board()).source, "community");
-  assert.deepEqual(await board(query), snapshot);
-  await write(c);
-  assert.deepEqual(await board(query), snapshot);
+  const { token, parts } = await assign({ model: "opus", effort: null });
+  assert.deepEqual([...parts].sort(), advanced.map((c) => c.id).sort());
+  const run = report(parts, { model: "claude-opus-5-5", effort: null, version: "1.37.0" });
+  run.summary.results[parts[0]] = false;
+  advance();
+  assert.equal((await write(token, run)).status, 201);
+  const { rows } = await board();
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1].attempts, 51);
+  assert.equal(rows[1].score, 17.5 / 18);
+  assert.equal(rows[1].passed, 50);
 });
 
-test("legacy complete sets combine across all compatible tasks", async () => {
-  const { write, board } = service();
-  const suite = "advanced-1";
-  const results = Object.fromEntries(advanced.map(({ id }) => [id, true]));
-  const run = { ...score, results, suite };
-  assert.equal((await write(a, score)).status, 201);
-  assert.equal((await write(b, { ...score, suite })).status, 400);
-  assert.equal((await write(b, { ...run, results: Object.fromEntries(Object.entries(score.results).slice(0, 3)) })).status, 400);
-  assert.equal((await write(b, { ...run, seconds: 1801 })).status, 400);
-  assert.equal((await write(b, run)).status, 201);
-  const data = await board();
-  assert.equal(data.cases.length, 18);
-  assert.equal(data.rows[0].passed, 18);
-  assert.equal(data.rows[0].score, 1);
-  assert.equal(data.rows[0].attempts, 18);
-  assert.equal(data.source, "community");
-  assert.ok((await board("?suite=quick-1&source=verified")).error);
+test("start limits group IPv6 networks, never block retries or withdrawal", async (t) => {
+  const { start, advance, write, withdraw } = service(t);
+  const first = await (await start(plan, "2001:db8:1::1")).json();
+  for (let i = 2; i <= 6; i++) assert.equal((await start(plan, "2001:db8:1::" + i)).status, 201);
+  assert.equal((await start(plan, "2001:db8:1:0:1::1")).status, 429);
+  assert.equal((await start(plan, "2001:db8:1:1::1")).status, 201);
+  advance();
+  assert.equal((await write(first.token, report(first.parts))).status, 201);
+  assert.equal((await write(first.token, report(first.parts))).status, 200);
+  assert.equal((await withdraw(first.token)).status, 200);
+});
+
+test("concurrent requests cannot overwrite an admission or a score", async (t) => {
+  const { start, advance, write, board } = service(t);
+  const results = await Promise.all(Array.from({ length: 10 }, () => start()));
+  assert.ok(results.some((r) => r.status === 429));
+  const { token, parts } = await results.find((r) => r.status === 201).json();
+  advance();
+  const replies = await Promise.all([write(token, report(parts)), write(token, report(parts.slice(0, 1)))]);
+  assert.deepEqual(replies.map((r) => r.status).sort(), [201, 409]);
+  assert.equal((await board()).rows.length, 3);
+});
+
+test("legacy sets require complete results and only matching settings pool", () => {
+  const board = scoreboard();
+  assert.ok(!valid({ ...score, results: { plate: true } }));
+  const harder = { ...score, suite: "advanced-1", results: Object.fromEntries(advanced.map(({ id }) => [id, true])) };
+  assert.ok(!valid({ ...harder, seconds: 1801 }));
+  for (const change of [{}, { agent: "own" }, { fast: true }, { model: "example-b" }, { effort: null }]) {
+    board.community({ ...score, ...change });
+  }
+  board.community(harder);
+  assert.equal(board.ranked().length, 5);
+  assert.equal(board.ranked()[0].score, 1);
+  assert.equal(board.ranked()[0].attempts, 18);
 });
 
 test("all prompts, fixtures and explicit grading revisions are registered in order", () => {
@@ -190,30 +221,6 @@ test("all prompts, fixtures and explicit grading revisions are registered in ord
   assert.deepEqual(Object.entries(catalog.sets[current].parts), Object.entries(expected));
   assert.deepEqual(catalog.mix.flat().sort(), Object.keys(expected).sort());
   assert.ok(catalog.budgets.every((b) => b.turns > 0 && b.turns <= Object.keys(expected).length));
-});
-
-test("short runs add only graded challenges and score each part equally once covered", async () => {
-  const { write, board } = service();
-  const run = { ...score, suite: current, results: { plate: true } };
-  for (const results of [{}, [], null, { extra: false }, { plate: 1 }, { plate: true, extra: false }]) {
-    assert.equal((await write(a, { ...run, results })).status, 400);
-  }
-  assert.equal((await write(a, { ...run, seconds: 601 })).status, 400);
-  assert.equal((await write(a, run)).status, 201);
-  assert.equal((await write(b, { ...run, results: { plate: false } })).status, 201);
-  const partial = (await board()).rows[0];
-  assert.equal(partial.covered, 1);
-  assert.equal(partial.attempts, 2);
-  assert.equal(partial.score, null);
-  const rest = Object.fromEntries([...cases.slice(1), ...advanced].map(({ id }) => [id, true]));
-  assert.equal((await write(c, { ...run, results: rest })).status, 201);
-  const full = (await board()).rows[0];
-  assert.equal(full.covered, 18);
-  assert.equal(full.attempts, 19);
-  assert.equal(full.score, 17.5 / 18);
-  assert.equal(full.timed, 19);
-  await write(c);
-  assert.equal((await board()).rows[0].score, null);
 });
 
 test("changing one part preserves all other results and requires only the new challenge", () => {

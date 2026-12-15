@@ -142,7 +142,7 @@ pub(crate) fn benchmark_status(app: AppHandle) -> Option<Report> {
 
 #[tauri::command]
 pub(crate) fn benchmark_cases() -> Vec<Case> {
-    catalog::mixed()
+    catalog::cases()
 }
 
 fn checkpoint(app: &AppHandle, report: &mut Report) {
@@ -174,15 +174,10 @@ pub(crate) struct Target {
     effort: Option<String>,
 }
 
-fn prepare(
-    app: &AppHandle,
-    target: Target,
-    parts: Vec<String>,
-    minutes: u64,
-) -> Result<Report, String> {
+async fn prepare(app: &AppHandle, target: Target, minutes: u64) -> Result<Report, String> {
     let kind = AgentKind::parse(&target.agent)?;
     let mut report = fresh(app.package_info().version.to_string());
-    report.cases = catalog::select(report.cases, parts, minutes)?;
+    catalog::limit(minutes)?;
     report.agent = target.agent;
     report.adapter = kind.adapter().map(String::from);
     if kind == AgentKind::Own {
@@ -205,22 +200,22 @@ fn prepare(
     if let Some(effort) = target.effort {
         report.requested.push(("thought_level".into(), effort));
     }
+    submission::assign(app, &mut report, minutes).await?;
     report.running = true;
     Ok(report)
 }
 
 #[tauri::command]
-pub(crate) fn benchmark_start(
+pub(crate) async fn benchmark_start(
     app: AppHandle,
     target: Target,
-    parts: Vec<String>,
     minutes: u64,
 ) -> Result<(), String> {
     if crate::phone::using_remote(&app) {
         return Err("Switch to this computer’s engine before running a benchmark.".into());
     }
-    let pending = prepare(&app, target, parts, minutes)?;
     let lock = history::acquire(&history::folder(&app))?;
+    let pending = prepare(&app, target, minutes).await?;
     let (tx, mut rx) = oneshot::channel();
     {
         let service = app.state::<Benchmarks>();

@@ -11,6 +11,11 @@ const agents = ["claude", "codex", "cursor", "grok", "opencode", "antigravity", 
 const validName = (s) => typeof s === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._:+/-]{0,95}$/.test(s)
   && !s.includes("//") && !s.includes("..") && !["auto", "default", "unknown"].includes(s.toLowerCase());
 
+export function validSettings(run) {
+  return agents.includes(run.agent) && validName(run.model)
+    && (run.effort === null || validName(run.effort) && run.effort.length <= 24);
+}
+
 function matchingIds(ids, suite, registry) {
   const tasks = idsFor(suite, registry);
   return !!tasks && ids.length > 0 && new Set(ids).size === ids.length
@@ -22,8 +27,7 @@ export function valid(run, registry = catalog) {
   if (!run?.results || typeof run.results !== "object" || Array.isArray(run.results)) return false;
   const ids = Object.keys(run.results);
   return matchingIds(ids, run.suite, registry) && Object.keys(run).length === fields.length && fields.every((f) => Object.hasOwn(run, f))
-    && agents.includes(run.agent) && validName(run.model)
-    && (run.effort === null || validName(run.effort) && run.effort.length <= 24)
+    && validSettings(run)
     && (run.fast === null || typeof run.fast === "boolean")
     && typeof run.version === "string" && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(run.version)
     && Number.isInteger(run.seconds) && run.seconds > 0 && run.seconds <= ids.length * 600

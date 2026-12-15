@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { Target } from "./benchmarkCoverage";
 import type { Report } from "./benchmarkResults";
 
-export type Plan = { target: Target; parts: string[]; minutes: number };
+export type Plan = { target: Target; minutes: number };
 type Session = {
   live?: Report;
   busy: boolean;

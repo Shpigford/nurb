@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { choices, counts, modelsFor, planParts, recommend, thinking } from "../src/benchmarkCoverage.ts";
+import { choices, counts, modelsFor, recommend, thinking } from "../src/benchmarkCoverage.ts";
 
 function models(...values: string[]) {
   return [{ category: "model", id: "model", name: "Model", value: values[0],
@@ -75,14 +75,4 @@ test("numeric versions stay separate from other families, providers and non-vers
   assert.equal(counts(older, "codex", "gpt-6.10-sol"), 0);
   const current = [{ ...older[0], model: "gpt-6.10-sol" }];
   assert.equal(recommend({ codex: rows }, current, 0)?.model, "gpt-6-sol-mini");
-});
-
-test("a short run fills gaps for this exact selection, retaining the mixed order for ties", () => {
-  const parts = ["plate", "tray", "elbow", "flange"].map((id) => ({ id }));
-  const target = { agent: "claude", model: "opus", effort: "high" };
-  const row = { ...target, model: "claude-opus-5-5", community: true, counts: { plate: 2, elbow: 1 }, attempts: 3 };
-  const rows = [row, { ...row, effort: "low", counts: { flange: 8 } },
-    { ...row, community: false, counts: { tray: 5 } }, { ...row, model: "sonnet", counts: { tray: 9 } }];
-  assert.deepEqual(planParts(parts, rows, target, 3).map((p) => p.id), ["tray", "flange", "elbow"]);
-  assert.deepEqual(planParts(parts, [], target, 3).map((p) => p.id), ["plate", "tray", "elbow"]);
 });
