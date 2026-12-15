@@ -145,7 +145,11 @@ def test_windows_registry_finds_a_slicer_outside_the_known_folders(tmp_path, mon
         },
     }
 
+    views = []
+
     def open_key(hive, path, accessed=0, view=0):
+        if path == uninstall:
+            views.append((hive, view))
         if path not in entries:
             raise KeyError(path)
         return _FakeRegKey(path, entries[path])
@@ -166,7 +170,7 @@ def test_windows_registry_finds_a_slicer_outside_the_known_folders(tmp_path, mon
         HKEY_CURRENT_USER="hkcu",
         KEY_READ=0x20019,
         KEY_WOW64_64KEY=0x100,
-        KEY_WOW64_32KEY=0x101,
+        KEY_WOW64_32KEY=0x200,
         OpenKey=open_key,
         QueryInfoKey=query_info_key,
         EnumKey=enum_key,
@@ -176,6 +180,7 @@ def test_windows_registry_finds_a_slicer_outside_the_known_folders(tmp_path, mon
     monkeypatch.setitem(sys.modules, "winreg", fake_winreg)
 
     assert slicing._windows_registry_slicer("SnapmakerOrca") == exe
+    assert views == [("hklm", 0x20019 | 0x100), ("hklm", 0x20019 | 0x200), ("hkcu", 0x20019)]
     assert slicing._windows_registry_slicer("OrcaSlicer") is None
 
     # InstallLocation alone still finds it: the known names, looked for inside.
@@ -202,6 +207,38 @@ def test_windows_snapmaker_orca_is_found_in_its_real_install_folder(tmp_path, mo
     assert slicing._installed("SnapmakerOrca") == exe
     assert ("SnapmakerOrca", exe) in slicing.installed()
     assert slicing._flavor(exe) == "SnapmakerOrca"
+
+
+def test_windows_workshop_scans_once_and_refreshes_on_next_request(tmp_path, monkeypatch):
+    from nurb import serve, slicing
+
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(slicing, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(slicing.shutil, "which", lambda _: None)
+    monkeypatch.setattr(slicing, "_windows_installs", lambda name: [])
+    unsupported = tmp_path / "snapmaker_orca.exe"
+    unsupported.touch()
+    exe = tmp_path / "snapmaker-orca.exe"
+    scans = []
+
+    def registry():
+        scans.append(True)
+        return [unsupported, exe], [tmp_path]
+
+    monkeypatch.setattr(slicing, "_registry_paths", registry)
+    # The native handoff accepts the hyphenated name and SnapmakerOrca.exe only.
+    empty = serve._workshop()
+    assert empty["slicers"] == [] and empty["opener"] is None
+    assert len(scans) == 1
+
+    exe.touch()
+    found = serve._workshop()
+    assert [s["path"] for s in found["slicers"]] == [str(exe)]
+    assert found["opener"]["path"] == str(exe)
+    assert len(scans) == 2
+    assert slicing.app(printer="Snapmaker U1") == exe
+    assert len(scans) == 3
+
 
 def test_windows_profiles_use_the_current_users_roaming_appdata(tmp_path, monkeypatch):
     monkeypatch.setattr(slicing, "sys", SimpleNamespace(platform="win32"))

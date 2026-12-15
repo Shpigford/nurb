@@ -234,7 +234,7 @@ def _custom_entries():
     return out
 
 
-def slicers_info():
+def slicers_info(have=None):
     """Every auto-detected and custom slicer, for /api/printers and Settings."""
     out = [
         {
@@ -244,7 +244,7 @@ def slicers_info():
             "custom": False,
             "slices": True,
         }
-        for name, path in installed()
+        for name, path in (installed() if have is None else have)
     ]
     for entry in _custom_entries():
         out.append({
@@ -268,15 +268,15 @@ def app(search=None, printer=None, nozzle=NOZZLE, preferred=None):
     have sliced. When none carries it, the first one found, so the error it raises
     names the machine rather than claiming no slicer exists.
     """
-    candidates = []
-    for name in search or SLICERS:
-        exe = _installed(name)
-        if exe is not None:
-            candidates.append((name, exe))
-    if search is None:
-        for entry in _custom_entries():
-            if entry["exists"] and entry["exe"] is not None and entry["kind"] == "orca":
-                candidates.append((entry["name"], entry["exe"]))
+    candidates = _discover(search or SLICERS)
+    custom = _custom_entries() if search is None else []
+    return _choose_app(candidates, custom, printer, nozzle, preferred)
+
+
+def _choose_app(candidates, custom, printer, nozzle, preferred):
+    for entry in custom:
+        if entry["exists"] and entry["exe"] is not None and entry["kind"] == "orca":
+            candidates.append((entry["name"], entry["exe"]))
     if preferred:
         match = next((i for i, (name, _) in enumerate(candidates) if name == preferred), None)
         if match is not None:
@@ -290,7 +290,13 @@ def app(search=None, printer=None, nozzle=NOZZLE, preferred=None):
     return found[0] if found else None
 
 
-def _installed(name):
+def _discover(names):
+    # Scan only on a Windows miss, and only once for this set of slicers.
+    registry = functools.cache(_registry_paths)
+    return [(name, exe) for name in names if (exe := _installed(name, registry)) is not None]
+
+
+def _installed(name, registry=None):
     """One slicer's executable: macOS keeps it in a bundle. Windows installers use
     Program Files or the user's Programs folder. Linux uses a command, an
     AppImage on PATH, or its official Flatpak. A Flatpak is returned as its
@@ -313,7 +319,7 @@ def _installed(name):
             return pathlib.Path(found)
     if sys.platform == "win32":
         found = next((path for path in _windows_installs(name) if path.is_file()), None)
-        return found if found is not None else _windows_registry_slicer(name)
+        return found if found is not None else _windows_registry_slicer(name, registry)
     # AppImage filenames carry a version, so `which` cannot name one exactly.
     # Looking only on PATH keeps discovery explicit and bounded.
     patterns = (f"{name}*.AppImage", f"{name.replace('Studio', '_Studio')}*.AppImage")
@@ -344,7 +350,7 @@ WINDOWS_EXES = {
     "BambuStudio": ("bambu-studio.exe", "bambustudio.exe"),
     "PrusaSlicer": ("prusa-slicer.exe", "prusaslicer.exe"),
     "ElegooSlicer": ("elegoo-slicer.exe", "elegooslicer.exe"),
-    "SnapmakerOrca": ("snapmaker-orca.exe", "snapmakerorca.exe", "snapmaker_orca.exe"),
+    "SnapmakerOrca": ("snapmaker-orca.exe", "snapmakerorca.exe"),
     "CrealityPrint": ("crealityprint.exe", "creality-print.exe"),
     "AnycubicSlicerNext": ("anycubicslicernext.exe", "anycubic-slicer-next.exe"),
     "QIDIStudio": ("qidi-studio.exe", "qidistudio.exe"),
@@ -419,10 +425,10 @@ def _registry_paths():
     return exes, dirs
 
 
-def _windows_registry_slicer(name):
+def _windows_registry_slicer(name, registry=None):
     """The installed slicer's exe, from what the registry says, or None."""
     wanted = WINDOWS_EXES.get(name, ())
-    exes, dirs = _registry_paths()
+    exes, dirs = (registry or _registry_paths)()
     for exe in exes:
         if exe.name.lower() in wanted and exe.is_file():
             return exe
@@ -460,21 +466,14 @@ PRUSA = ("PrusaSlicer.app", "Original Prusa Drivers/PrusaSlicer.app")
 
 def installed():
     """Every installed slicer, as (name, bundle or executable), for Settings."""
-    found = []
-    for name in SLICERS:
-        exe = _installed(name)
-        if exe is not None:
-            found.append((name, exe))
     bundles = [APPLICATIONS / b for b in PRUSA] if sys.platform == "darwin" else []
     prusa = next((b for b in bundles if (b / "Contents" / "MacOS" / "PrusaSlicer").is_file()), None)
     if prusa:
-        found.append(("PrusaSlicer", prusa))
-    elif exe := _installed("PrusaSlicer"):
-        found.append(("PrusaSlicer", exe))
-    return found
+        return [*_discover(SLICERS), ("PrusaSlicer", prusa)]
+    return _discover((*SLICERS, "PrusaSlicer"))
 
 
-def opener(printer=None, brand=None, preferred=None):
+def opener(printer=None, brand=None, preferred=None, *, have=None):
     """The slicer app a part for this machine should open in, as (name, path), or None.
 
     When the printer has an explicit preferred slicer, use it if it is installed.
@@ -482,7 +481,8 @@ def opener(printer=None, brand=None, preferred=None):
     the slicer that carries the machine, so the settings the 3MF embeds came from the
     same slicer reading it.
     """
-    have = installed()
+    if have is None:
+        have = installed()
     custom = [e for e in _custom_entries() if e["exists"]]
     if preferred:
         picked = next((entry for entry in have if entry[0] == preferred), None)
@@ -494,7 +494,8 @@ def opener(printer=None, brand=None, preferred=None):
     prusa = next((entry for entry in have if entry[0] == "PrusaSlicer"), None)
     if brand == "Prusa" and prusa:
         return prusa
-    engine = app(printer=printer, preferred=preferred) if preferred else app(printer=printer)
+    candidates = [entry for entry in have if entry[0] != "PrusaSlicer"]
+    engine = _choose_app(candidates, custom, printer, NOZZLE, preferred)
     if engine is not None:
         matched = next((entry for entry in have if entry[1] == engine), None)
         if matched:
