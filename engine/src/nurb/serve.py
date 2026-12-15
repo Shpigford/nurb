@@ -399,7 +399,14 @@ def _message_payload(conn, row, payload):
     if payload.get("type") == "ask":
         ask = payload["ask"]
         kept = ("name", "measure", "why", "unit", "guess_mm", "state", "value_mm")
-        return {"type": "ask", "ask": {**{key: ask.get(key) for key in kept}, "told": bool(ask.get("told"))}}
+        if ask.get("state") == "open" and ask.get("diagram"):
+            kept += ("diagram",)
+        card = {key: ask.get(key) for key in kept}
+        # Cards are answered by id. Keep the station-specific measurement key
+        # for the model and show the person a short label above the diagram.
+        if ask.get("label"):
+            card["name"] = ask["label"]
+        return {"type": "ask", "ask": {**card, "told": bool(ask.get("told"))}}
     name = payload.get("measurement")
     if name:
         current = conn.execute(
@@ -1588,6 +1595,20 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    async def scan_views(request):
+        """Open the original sheet from a phone scan in the conversation that kept it."""
+        project_id = request.path_params["project_id"]
+        name = request.path_params["name"]
+        if re.fullmatch(r"scan-views-[0-9a-f]{32}\.jpg", name):
+            rows = await read(
+                "SELECT bytes FROM attachments WHERE project_id = ? AND name = ? AND mime = 'image/jpeg'",
+                (project_id, name),
+            )
+            if rows and rows[0]["bytes"].startswith(b"\xff\xd8\xff"):
+                return Response(rows[0]["bytes"], media_type="image/jpeg",
+                                headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+        raise _Refused(404, "These scan photos are unavailable.")
+
     async def project_object(request):
         """Keep a scan with the project as the object its parts are made for.
 
@@ -2168,7 +2189,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             part = _part_row(conn, request.path_params["part_id"])
             values = _values(conn, part, sent.get("values"))
-            run_id, _ = engine_run.run_build(conn, part["id"], overrides=values or None)
+            run_id, result = engine_run.run_build(conn, part["id"], overrides=values or None)
+            # Moving a guide invalidates a card for its old position. Slider
+            # previews never post new questions to the conversation.
+            fit = (result.get("stats") or {}).get("object_fit")
+            if fit:
+                current = {s["name"]: s for s in fit.get("spans", [])}
+                mcp_server._retire_asks(
+                    conn, part["project_id"],
+                    lambda ask, _: ask.get("pocket") == part["id"] and ask["state"] == "open"
+                    and (ask.get("section") or ask.get("projection"))
+                    and mcp_server._outdated_card(ask, current.get(ask["name"])),
+                )
             run = _run_row(conn, run_id)
             return {"build": _part_build(conn, part["project_id"], part, run)}
 
@@ -3588,6 +3620,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/messages/import", endpoint=answering(project_import_chat), methods=["POST"]),
         Route("/api/projects/{project_id}/messages/{message_id}/restore", endpoint=answering(project_rewind), methods=["POST"]),
         Route("/api/projects/{project_id}/draft/title", endpoint=answering(project_draft_title), methods=["POST"]),
+        Route("/api/projects/{project_id}/scan-views/{name}", endpoint=answering(scan_views)),
         Route("/api/projects/{project_id}/attachments", endpoint=answering(project_attachment), methods=["POST"]),
         Route("/api/mesh", endpoint=answering(mesh_describe), methods=["POST"]),
         Route("/api/projects/{project_id}/objects", endpoint=answering(project_object), methods=["POST"]),

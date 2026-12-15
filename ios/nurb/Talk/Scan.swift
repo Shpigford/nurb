@@ -3,7 +3,7 @@ import Foundation
 import simd
 
 /// A 3D scan of the thing a part is made for, made on this phone and ready to send: its
-/// shape only, in millimetres, as a binary STL. The computer keeps it as the project's
+/// shape, in millimetres, as a binary STL. The computer keeps it as the project's
 /// object, so the part can fit around it.
 struct Scan: Identifiable, Equatable, Sendable {
     /// What the computer takes. A scan made on a phone is a few megabytes.
@@ -11,6 +11,11 @@ struct Scan: Identifiable, Equatable, Sendable {
 
     let id: String
     let data: Data
+    var views: Attachment?
+    var original: Attachment?
+    var check: ScanCheck?
+
+    var attachments: [Attachment] { [original, views].compactMap { $0 } }
 
     init(id: String = .newID(), data: Data) { (self.id, self.data) = (id, data) }
 
@@ -20,8 +25,7 @@ struct Scan: Identifiable, Equatable, Sendable {
     /// The shape in a Wavefront OBJ, as a binary STL scaled by `scale` and turned from the
     /// OBJ's Y up to the engine's Z up. Object Capture writes metres, and the computer works
     /// in millimetres, with the object standing on the bed. Faces with more than three
-    /// corners are split into fans; texture and normal indices are left behind, because
-    /// only the shape travels. Nil when there is no triangle in it.
+    /// corners are split into fans. Texture and normal indices stay behind. Nil when there is no triangle in it.
     static func stl(obj text: String, scale: Float = 1000) -> Data? {
         var points: [SIMD3<Float>] = []
         var triangles: [(Int, Int, Int)] = []
@@ -41,14 +45,24 @@ struct Scan: Identifiable, Equatable, Sendable {
             }
         }
         guard !triangles.isEmpty else { return nil }
-        var out = Data(count: 80)
-        withUnsafeBytes(of: UInt32(triangles.count).littleEndian) { out.append(contentsOf: $0) }
-        out.reserveCapacity(84 + triangles.count * 50)
+        return stl(triangles: triangles.count) { index in
+            let (a, b, c) = triangles[index]
+            return (points[a], points[b], points[c])
+        }
+    }
+
+    /// Recompute normals from the final positions, including any rotation.
+    static func stl(triangles count: Int, face: (Int) -> (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)) -> Data {
+        // STL has no standard unit. Mark our own files so even a tiny scan stays in mm.
+        var out = Data("nurb scan units=mm".utf8)
+        out.append(Data(repeating: 32, count: 80 - out.count))
+        withUnsafeBytes(of: UInt32(count).littleEndian) { out.append(contentsOf: $0) }
+        out.reserveCapacity(84 + count * 50)
         func put(_ v: SIMD3<Float>) {
             for value in [v.x, v.y, v.z] { withUnsafeBytes(of: value.bitPattern.littleEndian) { out.append(contentsOf: $0) } }
         }
-        for (a, b, c) in triangles {
-            let (p, q, r) = (points[a], points[b], points[c])
+        for i in 0..<count {
+            let (p, q, r) = face(i)
             let n = simd_cross(q - p, r - p)
             let length = simd_length(n)
             put(length > 0 ? n / length : .zero)

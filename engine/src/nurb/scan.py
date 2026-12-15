@@ -96,6 +96,9 @@ def load(path, units=None):
     # Prefer any declaration over a size guess: an area scan can legitimately be
     # more than ten metres across, where the heuristic would be wrong by 1,000x.
     declared = DECLARED.get(str(mesh.units).lower()) if mesh.units else None
+    # The phone always writes mm, including for objects smaller than the metre heuristic.
+    if path.suffix.lower() == ".stl" and mesh.metadata.get("header") == "nurb scan units=mm":
+        declared = "mm"
     if units:
         unit, source = units, "argument"
     elif declared:

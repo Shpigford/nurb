@@ -42,6 +42,7 @@ that ends it: a door resting on it, or the approach to a jam the sweep already r
 import copy
 import functools
 import pathlib
+import re
 import sys
 from dataclasses import dataclass, field, replace
 
@@ -352,14 +353,41 @@ def obstacle(solid, name="an obstacle"):
     return solid
 
 
-def show_with(part, *solids):
+def show_with(part, *solids, insert=None, access=None, spans=None):
     """Show a part next to what it is made for: the phone on the stand, the tool in the holder.
 
-    Each solid is drawn as see-through scenery beside the part and is never printed,
-    checked or exported, so a stand-in object cannot fail the part's checks or end up
-    in the person's 3MF. The person can hide it from the View menu. Call it last, on
+    Scenery is never printed. The checks look for interference at rest. Give insert
+    (e.g. "-Z" to lower from above) to check straight entry and removal for every
+    shown object. Give access as a dict of names to solids to reserve space for
+    controls or fingers. Use access={} only if nothing needs access.
+    For a pocket, spans maps "diameter" or the two transverse axes to names
+    read by measured() for the widest sizes that pass through the opening.
+    For open supports, map the exact section name to a recorded size at that station.
+    Insertion and pocket axes use the final part coordinates. Call it last, on
     the part you return: anything done to its result rebuilds the shape and drops it.
     """
+    if insert is not None or access is not None or spans is not None or hasattr(part, "_nurb_fit"):
+        if getattr(part, "_nurb_scene", None) is not None:
+            raise ValueError("Check insertion and access on the individual part that holds the object.")
+        if not solids or getattr(part, "_nurb_shown", None):
+            raise ValueError("Pass the objects and their fit checks together in one show_with call.")
+        if insert is not None and insert not in ("X", "-X", "Y", "-Y", "Z", "-Z"):
+            raise ValueError('Use an insertion direction like "-Z" for entry from above.')
+        if access is not None and (not isinstance(access, dict) or any(
+            not isinstance(name, str) or not name.strip() or getattr(space, "volume", 0) <= 0
+            for name, space in access.items()
+        )):
+            raise ValueError("Give access as a dictionary of names and solids for the space to keep clear.")
+        if spans is not None and (not insert or not isinstance(spans, dict) or any(
+            not isinstance(axis, str) or axis == insert[-1] or not isinstance(name, str) or not name.strip()
+            or (axis not in {"diameter", "X", "Y", "Z"}
+                and not re.fullmatch(r".+_(?:width|diameter)_[xyz]_at_[xyz]_\d+(?:_\d+)?_mm", axis))
+            for axis, name in spans.items()
+        )):
+            raise ValueError("Give insert and map diameter, transverse axes or exact section keys to measurement names.")
+        if spans and len(set(spans.values())) != len(spans):
+            raise ValueError("Confirm the maximum for each direction separately.")
+        part._nurb_fit = (insert, access, spans or {})
     part._nurb_shown = [*getattr(part, "_nurb_shown", []), *solids]
     return part
 

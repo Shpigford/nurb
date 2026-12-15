@@ -27,6 +27,25 @@ export interface SliceResult {
   run_id?: string
 }
 
+export interface PocketSpan {
+  section?: { object: string; along: string; across: string; at_mm: number }
+  clearance?: {
+    axis: string
+    status: "estimated" | "loose" | "tight" | "overlap" | "uncertain"
+    gaps_mm: [number, number]
+    play_mm?: number
+  }
+  clearance_note?: string
+  extra_mm?: number
+  axis: string
+  name: string
+  label: string
+  opening_mm: number
+  measured_mm: number | null
+  state: "unconfirmed" | "unused" | "blocked" | "checked"
+  question: string
+}
+
 export interface PartBuild {
   id: string
   status: "ok" | "error"
@@ -35,7 +54,7 @@ export interface PartBuild {
   finished_at: string | null
   error: string | null
   findings: Finding[]
-  stats: { bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; [key: string]: unknown }
+  stats: { object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; [key: string]: unknown }
   glb_url: string | null
   render_url: string | null
   // One view on a transparent ground, for a library card.

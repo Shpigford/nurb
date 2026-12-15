@@ -278,6 +278,14 @@ def told(found):
     )
     if found.get("exact"):
         line += " It came as a STEP model, so measure_object and .fit() read its holes and faces exactly."
+    else:
+        line += (' For fit, read_guide(topic="scanned-objects") and profile_object before designing. '
+                 'Read submitted sizes and read_measurements. For an open holder with short guides or a curved lip, '
+                 'first build the supports from the scan with show_with and insert. The build asks for the size at the actual supports. '
+                 'Prefer short guides for a shallow holder under protrusions. The full outline includes features above the holder. '
+                 'For a closed pocket, confirm the widest span that must pass through the opening, including rims. '
+                 'Ask for missing critical sizes with ask_measurement. Illustrate the span when the scan shows it. '
+                 'Use measured() and check travel and access separately with show_with. Reserve space for controls with .access_box().')
     if found.get("unit_guessed"):
         line += f" The file names no unit, so it was read as {scan.LONG[found['unit']]}; if that size is wrong, ask the person."
     return line
@@ -456,7 +464,7 @@ class Fitted:
 
 
 class Scan:
-    """A scanned object in a part: its mesh in mm, and the three ways a part reads it."""
+    """A scanned object in a part: its mesh in mm, and the ways a part reads it."""
 
     def __init__(self, name, mesh, matrix=None, exact=None):
         self.name = name
@@ -502,6 +510,16 @@ class Scan:
         moved.vertices.flags.writeable = True
         moved.apply_transform(matrix)
         return Scan(self.name, moved, matrix @ self.matrix, self.exact)
+
+    def access_box(self, face, *, center, size, depth, inset=0):
+        """Space for a hand or plug, positioned on the original scan and moved with it.
+
+        On face Z, center and size are (X, Y) in mm from the low corner.
+        Depth extends outward from the bounding face, inset back into it.
+        """
+        from . import object_fit
+
+        return object_fit.access_box(self, face, center, size, depth, inset)
 
     def shown_at(self, matrix):
         """The scan moved by a 4x4 matrix, as a part placed it."""
@@ -1044,18 +1062,26 @@ def interference(shape, shown):
     """
     import trimesh
 
-    from . import builder, checks, compare
+    from . import builder, checks, compare, object_fit
 
     part = builder.to_mesh(shape, 0.2)
+    insert, access, _ = getattr(shape, "_nurb_fit", (None, None, {}))
     if not len(part.faces):
+        if insert or access:
+            raise ObjectError("The part has no faces to check for fit.")
         return []
     low, high = part.bounds
-    found = []
+    found = object_fit.access_findings(shape, access or {})
     for item in shown:
         name = getattr(item, "name", None) if isinstance(item, Scan) else None
         mesh = item.mesh if isinstance(item, Scan) else builder.to_mesh(item, 0.2)
         if not len(mesh.faces):
+            if insert:
+                raise ObjectError("There are no faces on the object to check for insertion.")
             continue
+        if insert:
+            label = f"the {name.replace('_', ' ')}" if name else "the object"
+            found.extend(object_fit.travel(part, mesh, insert, label))
         points, _ = trimesh.sample.sample_surface(mesh, SAMPLES, seed=0)
         points = np.vstack([points, mesh.vertices[:: max(1, len(mesh.vertices) // SAMPLES)]])
         near = np.all((points > low - 1e-6) & (points < high + 1e-6), axis=1)

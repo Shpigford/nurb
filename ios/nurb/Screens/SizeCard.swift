@@ -116,6 +116,11 @@ struct SizeCard: View {
                         .accessibilityLabel("Skip \(ask.name)")
                         .accessibilityIdentifier("skip-size")
                 }
+                if let diagram = ask.diagram, let bytes = Data(base64Encoded: diagram), let image = UIImage(data: bytes) {
+                    Image(uiImage: image).resizable().scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: 144)
+                        .accessibilityHidden(true)
+                }
                 Text(ask.measure).lineSpacing(3).foregroundStyle(Theme.inkSoft)
                 Text(ask.why).font(Theme.text(14, .footnote)).foregroundStyle(Theme.muted)
             }

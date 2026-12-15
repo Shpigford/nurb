@@ -123,7 +123,14 @@ def measured(name, start=None):
     unit = entry.get("unit", "mm")
     if unit != "mm":
         raise MeasurementError(f"{path.name}: {name} is in {unit!r}, and nurb works in mm")
+    used = READ.get()
+    if used is not None:
+        used.add(name)
     return entry["value"]
+
+
+# A stored dimension only counts for a build that actually read it.
+READ = contextvars.ContextVar("nurb_measurements_read", default=None)
 
 
 # The stepped values a fit test printed, collected while its part builds so the app can

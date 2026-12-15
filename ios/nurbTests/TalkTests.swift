@@ -152,15 +152,17 @@ import simd
         let read = { (open: Bool) in
             try JSONDecoder.nurb.decode(ChatHistory.self, from: Data("""
                 {"rows":[],"last":4,"sizes":0,"planned":false,"lost":[],"asks":[{"id":"a","name":"Rail width","measure":"Across it.",
-                 "why":"It slides.","unit":"in","guess_mm":25.5,"open":\(open),"guessed":false,"mm":\(open ? "null" : "31.75")}]}
+                 "why":"It slides.","unit":"in","guess_mm":25.5,\(open ? #""diagram":"cG5n","# : "")"open":\(open),"guessed":false,"mm":\(open ? "null" : "31.75")}]}
                 """.utf8))
         }
         let talk = Conversation(chat: "c")
         talk.read(try read(true), all: true)
         #expect(talk.missing == 1 && talk.asks.first?.guessMm == 25.5 && talk.kept.asks == talk.asks)
+        #expect(talk.asks.first?.diagram == "cG5n")
         // Answered on the computer, which adds no row.
         talk.read(try read(false), all: false)
         #expect(talk.missing == 0 && talk.asks.first?.mm == 31.75)
+        #expect(talk.asks.first?.diagram == nil)
         talk.read(.init(rows: [], last: 4, sizes: 0, planned: false), all: false)
         #expect(talk.asks.isEmpty)
     }

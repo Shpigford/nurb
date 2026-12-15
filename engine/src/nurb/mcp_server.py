@@ -320,6 +320,62 @@ def _controls(conn, project_id, part_name, params):
     }
 
 
+def _fit_note(stats):
+    if not stats or not (stats.get("objects") or stats.get("object_fit")):
+        return None
+    fit = stats.get("object_fit", {})
+    notes = []
+    if not fit.get("insert"):
+        notes.append("The object was shown without a travel check. For a straight slide, set insert on show_with.")
+    if "access" in fit and fit["access"] is None:
+        notes.append(
+            "Access is unchecked. Inspect the photos for buttons, plugs, handles and finger space. "
+            'Reserve each needed space with show_with(..., access={"buttons": finger_space}) and rebuild. '
+            'Use .access_box() on a placed scan or a solid in final part coordinates for a measured reference. '
+            'See read_guide(topic="scanned-objects"). Use access={} only when nothing needs access. '
+            "Ask for missing critical measurements. Never claim unchecked access is clear."
+        )
+    spans = fit.get("spans", [])
+    if any(s.get("projection") and s["state"] in ("blocked", "unused") for s in spans):
+        notes.append(
+            "Keep the original scanned() object. It does not support scale() or .scaled(). "
+            "Size the holder from measured() and check whether a ramp or lip narrows the opening."
+        )
+    if any(s.get("clearance", {}).get("status") == "uncertain" for s in spans):
+        notes.append(
+            "The recorded size disagrees with the scan. Keep the recorded size, verify its location and do not "
+            "tighten to match the mesh. A provisional reading cannot confirm fit."
+        )
+    elif trial := next((s for s in spans if s.get("clearance", {}).get("trial")), None):
+        notes.append(
+            f"For a snug holder, use clearance.trial now. {trial['clearance_note']} "
+            f"Keep the opening at {trial['opening_mm']:g} mm. Edit the guide height and length only. "
+            "Rebuild and check both gaps, insertion and access before reporting the result."
+        )
+    elif any(s.get("clearance_note") and s["state"] == "checked" for s in spans):
+        notes.append(
+            "Review object_fit.spans[].clearance_note even when passed is true. A checked size alone does not "
+            "verify fit. For a snug holder, adjust the supports and rebuild now. Check clearance, insertion "
+            "and access. Never shrink to a scan that disagrees with a recorded size."
+        )
+    needed = [s for s in spans if s["state"] != "checked"]
+    if any(s.get("section") for s in needed):
+        notes.append(
+            "Support fit is unconfirmed. The marked section comes from the holder. Use measured() with the "
+            "exact name from object_fit.spans for that contact and rebuild. A size at a different height or "
+            "a maximum elsewhere cannot confirm this section. Check travel and access separately."
+        )
+    elif needed:
+        notes.append(
+            "Pocket fit is unconfirmed, even if print checks pass. See object_fit.spans. "
+            "Use measured() for the maximum sizes that enter the pocket, including rims. "
+            'Bind an existing confirmed maximum with show_with(..., spans={"diameter": "widest_diameter"}) '
+            "or use the listed transverse axes. A local section alone cannot confirm a maximum. "
+            "Fix tight openings and rebuild before claiming fit."
+        )
+    return " ".join(notes) or None
+
+
 def _build(conn, project_id, part_row, base_url, deadline):
     """Build one part and shape the run into what the model reads back."""
     run_id, result = engine_run.run_build(conn, part_row["id"], deadline=deadline)
@@ -334,6 +390,7 @@ def _build(conn, project_id, part_row, base_url, deadline):
         "inspect": "\n".join(result["inspect"]) if result["inspect"] else None,
         "total_findings": len(findings),
     }
+    payload["fit_note"] = _fit_note(payload["stats"])
     if result["params"]:
         payload.update(_controls(conn, project_id, part_row["name"], result["params"]))
     links, image = [], None
@@ -420,7 +477,7 @@ def set_label(conn, args, base_url):
 OBJECTS_NOTE = (
     "Scans of the real things these parts are made for, in mm, sitting on the bed. Read one in a "
     'part with `scanned("name")` and show it with show_with; read_guide(topic="scanned-objects") '
-    "covers outline, envelope and fit. When the person taps the object, measure_object says what that spot is. One marked "
+    "covers measured contact surfaces, profile_object and travel checks. When the person taps the object, measure_object says what that spot is. One marked "
     "exact came as a STEP model, and its holes and faces measure exactly."
 )
 
@@ -479,16 +536,33 @@ def import_artwork(conn, args, base_url):
     return _ok({**found, "note": drawings.told(found)}, image=_image(drawings.picture(drawing)))
 
 
-def measure_object(conn, args, base_url):
-    project = _project(conn, args["project_id"])
-    row = db.project_file(conn, project["id"], objects.path_for(args["object"]))
+def _object_mesh(conn, project, name):
+    row = db.project_file(conn, project["id"], objects.path_for(name))
     if row is None:
         have = ", ".join(o["name"] for o in objects.listed(conn, project["id"])) or "none"
-        raise Refused(f"no object called {args['object']} in this project. It has: {have}")
+        raise Refused(f"no object called {name} in this project. It has: {have}")
+    return objects._mesh_from_bytes(bytes(row["content"]))
+
+
+def profile_object(conn, args, base_url):
+    from . import object_fit
+
+    project = _project(conn, args["project_id"])
+    mesh = _object_mesh(conn, project, args["object"])
+    try:
+        data, picture = object_fit.profile(mesh, args["along"], args["across"], args.get("at_mm"))
+    except ValueError as exc:
+        raise Refused(str(exc)) from None
+    return _ok({"object": args["object"], **data}, image=_image(picture))
+
+
+def measure_object(conn, args, base_url):
+    project = _project(conn, args["project_id"])
+    mesh = _object_mesh(conn, project, args["object"])
     exact = db.project_file(conn, project["id"], objects.exact_path_for(args["object"]))
     scan = objects.Scan(
         args["object"],
-        objects._mesh_from_bytes(bytes(row["content"])),
+        mesh,
         exact=(lambda: objects._step_from_bytes(exact["content"])) if exact else None,
     )
     if args.get("part_name"):
@@ -622,6 +696,8 @@ def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, ex
     if closed:
         payload["questions_closed"] = closed
         payload["questions_closed_note"] = "The person wrote something after you asked for these, so their cards are gone. Ask again for one you still need."
+    if tool in {"write_part_source", "edit_part_source"} and payload.get("status") == "ok":
+        _pocket_questions(conn, project_id, part_row, payload)
     repeats = part_repeats(conn, project_id, part_row["name"])
     if repeats:
         payload["repeats"] = repeats
@@ -1645,6 +1721,77 @@ def _retire_old_asks(conn, project_id):
     return _retire_asks(conn, project_id, lambda ask, at: at < said and ask["name"] not in needed, part)
 
 
+def _outdated_card(ask, span):
+    return not span or any(ask.get(key) != span.get(key) for key in ("section", "projection"))
+
+
+def _opening_picture(conn, project_id, projection):
+    from . import object_fit
+
+    mesh = _object_mesh(conn, _project(conn, project_id), projection["object"])
+    return base64.b64encode(object_fit.opening_diagram(mesh, projection)).decode("ascii")
+
+
+def _pocket_questions(conn, project_id, part, payload):
+    """Ask once on a source write. Slider previews and reads never create chat cards."""
+    fit = (payload.get("stats") or {}).get("object_fit", {})
+    pending = {s["name"]: s for s in fit.get("spans", []) if s["state"] == "unconfirmed"}
+    # A geometry change can make a previous question irrelevant. Never close
+    # a manually asked question or one belonging to a different part.
+    part_id = part["id"]
+    open_names = set()
+    for ask_id, ask, _ in _asks(conn, project_id, _ask_part(conn, project_id)):
+        if ask.get("pocket") == part_id and ask["state"] == "open":
+            span = pending.get(ask["name"])
+            if _outdated_card(ask, span):
+                _settle_ask(conn, ask_id, state="dropped", told=True)
+                continue
+        if ask["state"] == "open" or (ask.get("pocket") == part_id and ask.get("answer_id")):
+            open_names.add(ask["name"])
+    if not pending:
+        return
+    known = {row["name"] for row in db.measurements_of(conn, project_id)}
+    for name, span in pending.items():
+        if name in open_names or name in known:
+            continue
+        ask = {
+            "pocket": part_id, "name": name, "unit": "mm", "state": "open",
+            "measure": span["question"], "guess_mm": span["estimate_mm"],
+            "why": "This is the size that has to clear the opening.",
+        }
+        if section := span.get("section"):
+            try:
+                ask["diagram"] = _section_picture(conn, _project(conn, project_id), section)
+            except (ValueError, Refused):
+                # A replaced or removed scan cannot substantiate the marker.
+                continue
+            ask["label"] = span["label"]
+            ask["section"] = section
+            ask["why"] = "This sets the spacing where the holder touches the object."
+        elif view := span.get("projection"):
+            try:
+                ask["diagram"] = _opening_picture(conn, project_id, view)
+            except (ValueError, Refused):
+                continue
+            ask["projection"] = view
+            ask["label"] = span["label"]
+            ask["measure"] = f"Measure the {span['label']} as shown."
+            ask["why"] = "Include bumps that enter the holder."
+        _record(conn, project_id, "ask_measurement", None, f"asked for {name}",
+                {"type": "ask", "ask": ask, "part_name": part["name"]})
+        payload.setdefault("asked", []).append(name)
+    if payload.get("asked"):
+        payload["asked_note"] = ASK_NOTE
+
+
+def _section_picture(conn, project, section):
+    from . import object_fit
+
+    mesh = _object_mesh(conn, project, section["object"])
+    picture, _ = object_fit.diagram(mesh, section["along"], section["across"], section["at_mm"])
+    return base64.b64encode(picture).decode("ascii")
+
+
 def ask_measurement(conn, args, base_url):
     project = _project(conn, args["project_id"])
     name = _measurement_name(conn, project["id"], args["name"])
@@ -1660,11 +1807,24 @@ def ask_measurement(conn, args, base_url):
         "guess_mm": _on_file(conn, project["id"], name) or guess,
         "state": "open",
     }
+    if section := args.get("section"):
+        try:
+            ask["diagram"] = _section_picture(conn, project, section)
+        except ValueError as exc:
+            raise Refused(str(exc)) from None
     with db.transaction(conn):
         _retire_asks(conn, project["id"], lambda other, at: other["name"] == name, _ask_part(conn, project["id"]))
         # No content: the card is the question, and the agent's own words go around it.
         _record(conn, project["id"], "ask_measurement", None, f"asked for {name}", {"type": "ask", "ask": ask})
-    return _ok({"asked": name, "note": ASK_NOTE})
+    reply = {"asked": name, "note": ASK_NOTE}
+    if section:
+        reply["fit_note"] = (
+            "This card confirms only one cross-section. For an enclosed pocket, if it excludes the leading rim "
+            "or other protrusions and their size is unknown, call ask_measurement again now for the maximum "
+            "outside span including them. Omit section when the edge is missing. A scan that narrows sharply "
+            "at the end can be incomplete and cannot establish that the rim fits."
+        )
+    return _ok(reply)
 
 
 def _size_typed(text, unit):
@@ -1717,7 +1877,9 @@ def answer_ask(conn, project_id, ask_id, answer_id, size=None, unit="mm", how=No
             raise LookupError("That size is no longer needed, so it was not saved.")
         if ask["state"] != "open":
             raise LookupError("That size was already answered.")
-        label = ask["name"].replace("_", " ").strip()
+        label = ask.get("label") or ask["name"].replace("_", " ").strip()
+        if ask.get("label") and ask.get("section"):
+            label = f'{ask["label"]} at {ask["section"]["at_mm"]:g} mm'
         label = label[:1].upper() + label[1:]
         line = None
         stale = []
@@ -1736,21 +1898,33 @@ def answer_ask(conn, project_id, ask_id, answer_id, size=None, unit="mm", how=No
             kept, said = HOW[how]
             shown = f"{typed} in ({value:g} mm)" if unit == "in" else f"{value:g} mm"
             kept += f", {typed} in" if unit == "in" else ""
+            if ask.get("diagram") or ask.get("pocket"):
+                kept += ". " + ask["measure"]
             line = f"{label}: {shown}, {said}."
             stale = _keep_measurement(conn, project_id, ask["name"], value, kept, how == "camera")["stale_parts"]
-        _settle_ask(conn, ask_id, state=state, value_mm=value, line=line, answer_id=answer_id)
-        say = None
-        part = _question_owner(conn.execute("SELECT part, payload FROM messages WHERE id = ?", (ask_id,)).fetchone())
+        _settle_ask(conn, ask_id, state=state, value_mm=value, line=line, answer_id=answer_id, stale=stale)
+        # A standalone part has one conversation. Generated cards name the
+        # part, while questions from the agent can have no part on the row.
+        part = ALL_CHATS
+        if db.get_project(conn, project_id)["folder"]:
+            part = _question_owner(conn.execute("SELECT part, payload FROM messages WHERE id = ?", (ask_id,)).fetchone())
         asks = _asks(conn, project_id, part)
-        if not any(other["state"] == "open" for _, other, _ in asks):
-            waiting = [(other_id, other) for other_id, other, _ in asks if other.get("line") and not other.get("told")]
-            say = "\n".join(other["line"] for _, other in waiting) or None
-            for other_id, _ in waiting:
-                _settle_ask(conn, other_id, told=True)
-            _settle_ask(conn, ask_id, say=say)
-    if stale:
-        names = set(stale)
-        engine_run.want_rebuild([row["id"] for row in db.parts_of(conn, project_id) if row["kind"] == "part" and not row["archived"] and row["name"] in names], project_id)
+        if any(other["state"] == "open" for _, other, _ in asks):
+            return {"say": None}
+        waiting = [(other_id, other) for other_id, other, _ in asks if other.get("line") and not other.get("told")]
+        say = "\n".join(other["line"] for _, other in waiting) or None
+        for other_id, _ in waiting:
+            _settle_ask(conn, other_id, told=True)
+        _settle_ask(conn, ask_id, say=say)
+    # Save each answer immediately, but rebuild once with the complete set.
+    # A pocket may need checking before the source reads its new measurement.
+    affected = {name for _, other in waiting for name in other.get("stale", [])}
+    pockets = {other["pocket"] for _, other in waiting if other.get("pocket") and other["state"] == "measured"}
+    if affected or pockets:
+        engine_run.want_rebuild([
+            row["id"] for row in db.parts_of(conn, project_id)
+            if row["kind"] == "part" and not row["archived"] and (row["name"] in affected or row["id"] in pockets)
+        ], project_id)
     return {"say": say}
 
 
@@ -2056,6 +2230,7 @@ def read_findings(conn, args, base_url):
         "total_findings": len(findings),
         "next_offset": offset + len(page) if offset + len(page) < len(findings) else None,
     }
+    payload["fit_note"] = _fit_note(payload["stats"])
     body = _bound_error(
         {k: v for k, v in payload.items() if v is not None},
         "middle of stored build error omitted to fit the result limit",
@@ -2446,6 +2621,7 @@ HANDLERS = {
     "set_label": set_label,
     "add_object": add_object,
     "import_artwork": import_artwork,
+    "profile_object": profile_object,
     "measure_object": measure_object,
     "delete_label": delete_label,
     "slice_part": slice_part,

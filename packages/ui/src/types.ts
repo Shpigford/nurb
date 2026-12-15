@@ -178,6 +178,7 @@ export interface SizeAsk {
   why: string
   unit: "mm" | "in"
   guess_mm: number
+  diagram?: string
   state: "open" | "measured" | "guessed" | "dropped"
   value_mm: number | null
   /** The answer went to the agent, with the others. */

@@ -566,6 +566,47 @@
      "type": "number",
      "exclusiveMinimum": 0,
      "description": "The size to use when they do not know, in millimetres. It is recorded as provisional."
+    },
+    "section": {
+     "type": "object",
+     "additionalProperties": false,
+     "description": "For an outside scan width, draw the caliper contacts on the card. Preview with profile_object first. Omit for interior measurements or when the span includes an unwanted protrusion.",
+     "required": [
+      "object",
+      "along",
+      "across",
+      "at_mm"
+     ],
+     "properties": {
+      "object": {
+       "type": "string",
+       "pattern": "^[a-z][a-z0-9_]*$",
+       "description": "The object's name, from get_project's objects."
+      },
+      "along": {
+       "type": "string",
+       "enum": [
+        "x",
+        "y",
+        "z"
+       ],
+       "description": "Take sections along this axis, from its minimum toward its maximum."
+      },
+      "across": {
+       "type": "string",
+       "enum": [
+        "x",
+        "y",
+        "z"
+       ],
+       "description": "Measure the outside span on this other axis."
+      },
+      "at_mm": {
+       "type": "number",
+       "exclusiveMinimum": 0,
+       "description": "Distance from the low end along the section axis, in mm. The diagram marks this span."
+      }
+     }
     }
    }
   },
@@ -1952,6 +1993,59 @@
   },
   "annotations": {
    "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "profile_object",
+  "title": "Compare scan widths",
+  "description": "Before designing a holder, compare outside spans at several sections of a stored object. Choose axes in its original project orientation. Returns numbers and a marked view at at_mm (default near the middle). Use it to distinguish contact surfaces from rims, handles and controls. Confirm critical spans with ask_measurement, then use show_with with insert and access to check the design.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "object",
+    "along",
+    "across"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "object": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The object's name, from get_project's objects."
+    },
+    "along": {
+     "type": "string",
+     "enum": [
+      "x",
+      "y",
+      "z"
+     ],
+     "description": "Take sections along this axis, from its minimum toward its maximum."
+    },
+    "across": {
+     "type": "string",
+     "enum": [
+      "x",
+      "y",
+      "z"
+     ],
+     "description": "Measure the outside span on this other axis."
+    },
+    "at_mm": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "description": "Distance from the low end along the section axis, in mm. The diagram marks this span."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": true,
    "destructiveHint": false
   }
  },

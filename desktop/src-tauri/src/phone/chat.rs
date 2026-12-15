@@ -62,6 +62,7 @@ fn doing(entries: &[Entry]) -> Option<&'static str> {
     Some(match tool {
         "pin_spec" | "amend_spec" => "planning the part",
         "record_measurement" => "noting the sizes",
+        "profile_object" => "checking the scan",
         "ask_measurement" => "asking for a size",
         "find_photos" => "looking at the photos",
         "set_label" | "delete_label" => "labeling the part",
@@ -225,6 +226,9 @@ pub fn history(read: &Value, after: i64, lost: &[&str]) -> Value {
     let seq = |row: &Value| row["sequence_number"].as_i64().unwrap_or(0);
     let last = all.iter().map(seq).max().unwrap_or(0);
     let mut room = PICTURES;
+    // Reserve space for the open questions before spending the picture budget on older photos.
+    let asks: Vec<_> = all.iter().filter(|row| row["payload"]["type"] == "ask")
+        .filter_map(|row| asked(row, &mut room)).collect();
     let mut rows: Vec<Value> = all
         .iter()
         .rev()
@@ -235,8 +239,6 @@ pub fn history(read: &Value, after: i64, lost: &[&str]) -> Value {
     rows.reverse();
     // This computer does not have these, and will not send them.
     let lost: Vec<_> = lost.iter().filter(|id| !all.iter().any(|row| row["id"] == **id)).collect();
-    // Every question with its answer so far, because an answer changes a row already read.
-    let asks: Vec<_> = all.iter().filter(|row| row["payload"]["type"] == "ask").filter_map(asked).collect();
     json!({
         "rows": rows,
         "asks": asks,
@@ -249,13 +251,13 @@ pub fn history(read: &Value, after: i64, lost: &[&str]) -> Value {
 
 /// A size the agent asked for, while its card is still of use: open, or answered and not
 /// yet on its way to the agent with the others.
-fn asked(row: &Value) -> Option<Value> {
+fn asked(row: &Value, room: &mut usize) -> Option<Value> {
     let ask = &row["payload"]["ask"];
     let open = ask["state"] == "open";
     if !open && (ask["state"] == "dropped" || ask["told"] == true) {
         return None;
     }
-    Some(json!({
+    let mut card = json!({
         "id": row["id"],
         "name": super::ops::words(ask["name"].as_str().unwrap_or_default()),
         "measure": ask["measure"],
@@ -265,7 +267,12 @@ fn asked(row: &Value) -> Option<Value> {
         "open": open,
         "guessed": ask["state"] == "guessed",
         "mm": ask["value_mm"],
-    }))
+    });
+    if let Some(diagram) = ask["diagram"].as_str().filter(|data| open && data.len() <= *room) {
+        *room -= diagram.len();
+        card["diagram"] = json!(diagram);
+    }
+    Some(card)
 }
 
 fn shown(row: &Value, room: &mut usize) -> Option<Value> {
@@ -345,6 +352,16 @@ fn source(size: &Value) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagrams_travel_only_with_open_questions_and_within_budget() {
+        let mut row = json!({"payload":{"ask":{"state":"open","diagram":"abcd"}}});
+        let mut room = 4;
+        assert_eq!(asked(&row, &mut room).unwrap()["diagram"], "abcd");
+        assert!(asked(&row, &mut room).unwrap()["diagram"].is_null());
+        row["payload"]["ask"]["state"] = json!("measured");
+        assert!(asked(&row, &mut 4).unwrap()["diagram"].is_null());
+    }
 
     #[test]
     fn a_phone_gets_what_was_said_and_the_cards_and_not_the_steps() {

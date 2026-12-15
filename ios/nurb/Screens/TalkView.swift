@@ -151,7 +151,7 @@ struct TalkView: View {
         VStack(alignment: .trailing, spacing: 6) {
             Mine(
                 text: message.text, photos: mine?.photos ?? [], more: mine == nil ? message.photos : 0,
-                names: mine?.files?.map(\.name) ?? message.files ?? [], dashed: true)
+                names: mine?.files?.map(\.displayName) ?? message.files ?? [], dashed: true)
             if let mine {
                 caption("Goes next, when this is done.")
                 actions(mine)
@@ -163,7 +163,7 @@ struct TalkView: View {
 
     private func pending(_ message: Outgoing) -> some View {
         VStack(alignment: .trailing, spacing: 6) {
-            Mine(text: message.text, photos: message.photos, names: message.files?.map(\.name) ?? [], scans: message.scans?.count ?? 0, dashed: true)
+            Mine(text: message.sentText, photos: message.photos, names: message.files?.map(\.displayName) ?? [], scans: message.scans?.count ?? 0, dashed: true)
             switch message.state {
             case .held(let why):
                 caption(why).foregroundStyle(Theme.inkSoft)

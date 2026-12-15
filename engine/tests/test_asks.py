@@ -240,3 +240,27 @@ def test_starting_over_only_closes_questions_in_that_chat(tmp_path, monkeypatch)
         assert client.post(url, json={"chat_id": part}).json() == {"closed": ["lip_height"]}
         assert client.post(url, json={"chat_id": None}).json() == {"closed": ["rail_width"]}
     conn.close()
+
+
+@pytest.mark.parametrize("last", ["size", "skip"])
+def test_single_part_waits_for_both_generated_and_manual_cards(conn, project, monkeypatch, last):
+    part_id = db.create_part(conn, project, "hook", HOOK)
+    spans = [
+        dict(name=f"hook_max_{axis}", question="Measure the opening.", estimate_mm=40, state="unconfirmed")
+        for axis in ("y", "z")
+    ]
+    part = mcp_server._part(conn, project, "hook")
+    mcp_server._pocket_questions(conn, project, part, {"stats": {"object_fit": {"spans": spans}}})
+    first, second = [q[0] for q in mcp_server._open_asks(conn, project)]
+    third, fourth = ask(conn, project, "rail_width"), ask(conn, project, "rail_height")
+    queued = []
+    monkeypatch.setattr(mcp_server.engine_run, "want_rebuild", lambda ids, pid: queued.extend(ids))
+    for index, key in enumerate((first, second, third)):
+        assert mcp_server.answer_ask(conn, project, key, str(index), str(40 + index))["say"] is None
+        assert len(kept(conn, project)) == index + 1
+    assert not queued
+    reply = mcp_server.answer_ask(conn, project, fourth, "last", "43", skip=last == "skip")
+    assert len(reply["say"].splitlines()) == (4 if last == "size" else 3)
+    assert "40 mm" in reply["say"] and "42 mm" in reply["say"]
+    assert mcp_server.answer_ask(conn, project, fourth, "last") == reply
+    assert queued == [part_id]

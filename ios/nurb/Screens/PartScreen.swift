@@ -94,7 +94,7 @@ struct PartScreen: View {
         }
         .sheet(item: $handoff.file) { ShareSheet(file: $0).presentationDetents([.medium, .large]).presentationBackground(Theme.ground) }
         .fullScreenCover(isPresented: $taking) { CameraScreen(photos: $photos) }
-        .fullScreenCover(isPresented: $scanning) { ObjectScanScreen { scan = $0 } }
+        .fullScreenCover(isPresented: $scanning) { ObjectScanScreen(canAttach: state.attaches) { scan = $0 } }
         .picksFiles(files)
     }
 
@@ -474,8 +474,9 @@ struct PartScreen: View {
         Task {
             guard let message = await state.take(message) else { return }
             photos = message.photos.compactMap(state.outbox.photo) + photos
-            files.prepend((message.files ?? []).compactMap(state.outbox.file))
-            if let back = message.scans?.first.flatMap(state.outbox.scan) { scan = back }
+            let refs = message.files ?? []
+            files.prepend(refs.filter { $0.role == nil }.compactMap(state.outbox.file))
+            if let back = state.outbox.draftScan(message) { scan = back }
             let (back, words) = Spot.split(message.text)
             spots = back + spots.filter { !back.contains($0) }
             text = [words, text].filter { !$0.isEmpty }.joined(separator: "\n")

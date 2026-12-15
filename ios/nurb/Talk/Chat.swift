@@ -103,6 +103,7 @@ struct ChatAsk: Codable, Equatable, Identifiable, Sendable {
     let why: String
     let unit: String
     let guessMm: Double
+    var diagram: String?
     let open: Bool
     let guessed: Bool
     let mm: Double?

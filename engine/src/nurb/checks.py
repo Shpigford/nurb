@@ -57,6 +57,7 @@ LABELS = {
     # Covers both states of the rule: letters too small, and raised letters on the bed face.
     "text": "lettering",
     "object": "cuts into it",
+    "opening": "pocket fit",
     "in_place": "pieces fuse",
     "living_hinge": "hinge cracks",
     # Covers both of the sweep's findings: a pose where the motion stops, and a pass
@@ -161,6 +162,7 @@ RULES = {}
 # assembly moves, how a print-in-place set holds apart, what the material makes of a
 # living hinge, the screws and inserts `fasten` placed, metal beside an NFC tag, plastic near a bulb, the zip-tie slots, a mounted board, keyholes and strips, how an O-ring groove prints, the snaps, the springs, how pegboard hooks print, bearing pockets, and a vase part's outline. Each still has a label.
 ACROSS = (
+    "opening",  # A pocket and the real sizes that pass through it.
     "motion",
     "in_place",
     "living_hinge",
@@ -223,6 +225,8 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
         found = meshpart.check(shape, ctx or Context(), only, solid)
         if any(f.rule == "solids" for f in found):
             return found
+        if getattr(shape, "_nurb_fit", None) and (not only or "object" in only):
+            found.extend(object_(shape, ctx))
         return sorted([*found, *_hardware(shape, only)], key=lambda f: (f.severity != FAIL, f.rule))
     # An assembly's compound carries its recorded joints, and motion is the only
     # thing worth judging about it: overhang and min_wall on an assembled scene

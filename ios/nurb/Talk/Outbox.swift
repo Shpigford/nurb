@@ -17,11 +17,26 @@ struct Outgoing: Codable, Identifiable, Equatable, Sendable {
     struct FileRef: Codable, Equatable, Hashable, Sendable {
         let id: String
         let name: String
+        enum Role: String, Codable { case views, original }
+        var role: Role?
+        var displayName: String {
+            switch role {
+            case .views: "Scan photos"
+            case .original: "Original scan"
+            case nil: name
+            }
+        }
     }
 
     var id = String.newID()
     let chat: String
     let text: String
+    var scanCheck: ScanCheck?
+    var sentText: String {
+        let backup = files?.contains { $0.role == .original } == true
+            ? "Use the resized scan for fit. The original scan is for reference only." : nil
+        return [text, scanCheck?.report, backup].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
     let photos: [String]
     /// A scan of the object the part is for, at most one. Missing from messages kept before scans.
     var scans: [String]? = nil
@@ -81,6 +96,15 @@ final class Outbox {
 
     func scan(_ id: String) -> Scan? {
         (try? Data(contentsOf: scanFile(id))).map { Scan(id: id, data: $0) }
+    }
+
+    /// Reunite the scan and its sheet when a waiting message goes back into the composer.
+    func draftScan(_ message: Outgoing) -> Scan? {
+        guard var scan = message.scans?.first.flatMap(scan) else { return nil }
+        scan.check = message.scanCheck
+        scan.views = message.files?.first { $0.role == .views }.flatMap(file)
+        scan.original = message.files?.first { $0.role == .original }.flatMap(file)
+        return scan
     }
 
     func file(_ ref: Outgoing.FileRef) -> Attachment? {

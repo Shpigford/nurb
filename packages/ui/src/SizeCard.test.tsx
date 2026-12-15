@@ -9,6 +9,15 @@ const ask = (id: string, name: string, more: Partial<AskedSize> = {}): AskedSize
 })
 
 describe("SizeCard", () => {
+  it("shows only the current question's caliper marks", () => {
+    const first = ask("a", "case_width", { diagram: "YXNk" })
+    const next = ask("b", "lip_height")
+    const { rerender } = render(<SizeCard asks={[first, next]} />)
+    expect(screen.getByRole("img").getAttribute("src")).toBe("data:image/png;base64,YXNk")
+    rerender(<SizeCard asks={[{ ...first, state: "measured" }, next]} />)
+    expect(screen.queryByRole("img")).toBeNull()
+  })
+
   it("asks one at a time, with the answers so far, and keeps the unit", async () => {
     const onAnswer = vi.fn(async () => {})
     const { rerender } = render(<SizeCard asks={[ask("a", "rail_width"), ask("b", "lip_height")]} onAnswer={onAnswer} />)
