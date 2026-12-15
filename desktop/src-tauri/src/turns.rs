@@ -51,6 +51,7 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn answer(&self, session: &str, request: u32, option: String) -> Result<(), String>;
     fn check_files(&self, agent: &str, files: Vec<String>) -> Later<Result<(), String>>;
     fn thumbnails(&self, files: Vec<String>) -> Later<Vec<Option<String>>>;
+    fn scan(&self, agent: &str, files: Vec<String>, text: &str) -> Later<Result<Vec<Value>, String>>;
     fn name(&self, agent: &str, text: String) -> Later<Option<String>>;
     fn post(&self, path: String, body: Value) -> Later<Result<Value, String>>;
     /// The session and agent that last answered in this chat.
@@ -118,6 +119,7 @@ pub(crate) struct Status {
     pub(crate) agent: Option<String>,
     pub(crate) session: Option<String>,
     pub(crate) phase: Phase,
+    pub(crate) scanning: bool,
     /// Milliseconds since the epoch, when this phase began.
     pub(crate) since: u64,
     /// The message this turn is about, for a screen to show before its row lands.
@@ -241,6 +243,7 @@ pub(crate) struct Project {
     jobs: mpsc::UnboundedSender<Job>,
     /// Rings when a session ends.
     gone: Notify,
+    stop_scan: Notify,
 }
 
 pub struct Turns {
@@ -396,6 +399,7 @@ impl Project {
                     agent: saved_agent.clone(),
                     session: None,
                     phase: Phase::Idle,
+                    scanning: false,
                     since: now(),
                     current: None,
                     queue: Vec::new(),
@@ -428,6 +432,7 @@ impl Project {
             }),
             jobs,
             gone: Notify::new(),
+            stop_scan: Notify::new(),
         });
         tauri::async_runtime::spawn(write_down(Arc::downgrade(&project), waiting));
         project
@@ -854,12 +859,78 @@ impl Project {
                 format!("{}\n\n{}", message.text, notes.join("\n\n"))
             }
         };
+        let text = if message.files.is_empty() {
+            text
+        } else {
+            let stopped = self.stop_scan.notified();
+            if self.live().stopped {
+                return End::Failed(None);
+            }
+            let notice = tokio::select! {
+                _ = stopped => None,
+                result = self.import_photos(&agent, message) => result,
+            };
+            {
+                let mut live = self.live();
+                if live.status.scanning {
+                    live.status.scanning = false;
+                    live.tell_status();
+                }
+            }
+            if self.live().stopped {
+                return End::Failed(None);
+            }
+            if let Some(summary) = notice {
+                self.live().log(ChatEvent::Note { text: summary.clone() }, None);
+                format!("{text}\n\n(Nurb checked the attached photos. {summary} Do not save these photos' hardware again. Check get_project for the exact inventory.)")
+            } else {
+                text
+            }
+        };
         match self.host.prompt(&session, text, message.files.clone()).await {
             Ok(_) if self.live().stopped => End::Failed(None),
             Ok(_) => End::Done,
             Err(_) if self.live().stopped => End::Failed(None),
             Err(trouble) => End::Failed(Some(trouble)),
         }
+    }
+
+    // Run once per accepted turn, even if its chat closes. Keep photos with the
+    // agent the person chose. The same import as Settings protects measured sizes.
+    async fn import_photos(&self, agent: &str, message: &Message) -> Option<String> {
+        let photos: Vec<_> = message.files.iter()
+            .filter(|path| crate::acp::photo_type(std::path::Path::new(path)).is_some())
+            .cloned()
+            .collect();
+        if photos.is_empty() {
+            return None;
+        }
+        {
+            let mut live = self.live();
+            live.status.scanning = true;
+            live.tell_status();
+        }
+        let mut rows = Vec::new();
+        let mut failed = false;
+        for batch in photos.chunks(4) {
+            match self.host.scan(agent, batch.to_vec(), &message.text).await {
+                Ok(found) => rows.extend(found),
+                Err(_) => failed = true,
+            }
+        }
+        let mut notes = Vec::new();
+        if !rows.is_empty() && !self.live().stopped {
+            let body = json!({ "items": rows, "save": true });
+            let response = self.host.post("/api/hardware/import".into(), body).await;
+            match response.ok().as_ref().and_then(crate::hardware::summary) {
+                Some(summary) => notes.push(summary),
+                None => failed = true,
+            }
+        }
+        if failed {
+            notes.push("Some photos couldn’t be imported. Retry in Settings → Hardware.".into());
+        }
+        (!notes.is_empty()).then(|| notes.join(" "))
     }
 
     /// Writes what the person said, which is also what puts a new part in the
@@ -1040,6 +1111,7 @@ impl Project {
             live.enter(Phase::Stopping);
             live.status.session.clone()
         };
+        self.stop_scan.notify_waiters();
         if let Some(session) = session {
             self.host.cancel(&session);
         }
@@ -1204,6 +1276,7 @@ impl Project {
             live.resume = None;
             live.status.session.take()
         };
+        self.stop_scan.notify_waiters();
         self.gone.notify_waiters();
         if let Some(session) = session {
             self.host.close(&session);
@@ -1375,6 +1448,10 @@ impl Host for AppHost {
 
     fn check_files(&self, agent: &str, files: Vec<String>) -> Later<Result<(), String>> {
         Box::pin(crate::acp::check_attachments(files, agent == "claude", crate::phone::using_remote(&self.0)))
+    }
+
+    fn scan(&self, agent: &str, files: Vec<String>, text: &str) -> Later<Result<Vec<Value>, String>> {
+        Box::pin(crate::hardware::read(self.0.clone(), agent.into(), files, Some(text.into())))
     }
 
     fn thumbnails(&self, files: Vec<String>) -> Later<Vec<Option<String>>> {

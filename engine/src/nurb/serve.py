@@ -3623,7 +3623,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/hardware", endpoint=answering(hardware_read)),
         Route("/api/hardware", endpoint=answering(hardware_add), methods=["POST"]),
         Route("/api/hardware/import", endpoint=answering(hardware_import), methods=["POST"]),
-        Route("/api/hardware/{name}", endpoint=answering(hardware_remove), methods=["DELETE"]),
+        Route("/api/hardware/{name:path}", endpoint=answering(hardware_remove), methods=["DELETE"]),
         Route("/api/projects/{project_id}/checkout", endpoint=answering(project_checkout), methods=["POST"]),
         Route("/api/projects/{project_id}/parts/{part_name}/source", endpoint=answering(part_source), methods=["POST"]),
         Route("/api/parts/{part_id}/labels", endpoint=answering(part_label), methods=["POST"]),

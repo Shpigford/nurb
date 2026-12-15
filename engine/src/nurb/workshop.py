@@ -7,7 +7,7 @@ import re
 import tempfile
 import uuid
 
-from . import checks, machines
+from . import checks, inventory, machines
 
 
 def _config():
@@ -430,9 +430,8 @@ def remove_custom_slicer(key):
 # The hardware in the person's drawer, kept in hardware.toml beside config.toml as one
 # line of inline tables, `hardware = [{kind = "insert", size = "M4", length = 6, od = 6, hole = 5.6}]`.
 # Its own file because an older engine reads every top-level key of config.toml as a
-# check setting and would refuse to build. Each entry is numbers only; its name is
-# built from them, so the list stays tidy however it was typed in.
-HARDWARE_KINDS = ("screw", "insert", "nut", "magnet", "bumper", "zip_tie", "oring", "bearing", "pin")
+# check setting and would refuse to build. Names are built from the saved dimensions or model.
+HARDWARE_KINDS = ("screw", "insert", "nut", "magnet", "bumper", "zip_tie", "oring", "bearing", "pin", "washer", *inventory.PARTS)
 
 
 def _hardware_file():
@@ -456,11 +455,11 @@ def saved_hardware():
 
 def _clean(raw):
     """One entry checked and reduced to the numbers that matter for its kind."""
-    from .holes import FASTENERS
-
     kind = str(raw.get("kind", "")).strip().lower()
     if kind not in HARDWARE_KINDS:
         raise ValueError(f"kind must be one of {', '.join(HARDWARE_KINDS)}, not {raw.get('kind')!r}")
+    if kind in inventory.PARTS:
+        return {"kind": kind, "size": inventory.label(kind, raw.get("size"))}
     if kind == "magnet":
         from .magnets import normal
 
@@ -494,11 +493,12 @@ def _clean(raw):
         if not 1 <= dia <= 30 or not 0 < length < 2000:
             raise ValueError(f"no steel pin {dia:g} across and {length:g} long. Give its diameter and length in mm")
         return {"kind": kind, "size": f"{dia:g}", "length": round(length, 2)}
-    size = str(raw.get("size", "")).strip().upper()
-    if size not in FASTENERS:
-        raise ValueError(f"no thread {raw.get('size')!r}. Use one of {', '.join(FASTENERS)}, written like \"M3\"")
+    size = inventory.thread_size(raw.get("size", ""))
     item = {"kind": kind, "size": size}
-    if kind == "nut":
+    if kind in ("nut", "washer"):
+        style = inventory.style_for(kind, raw)
+        if style != "hex":
+            item["style"] = style
         return item
 
     def mm(key, label):
@@ -513,8 +513,8 @@ def _clean(raw):
     item["length"] = mm("length", "length")
     if kind == "screw":
         head = str(raw.get("head") or "socket").strip().lower()
-        if head not in ("socket", "flat", "tapping"):
-            raise ValueError(f'head must be "socket", "flat" or "tapping", not {head!r}')
+        if head not in inventory.HEADS:
+            raise ValueError(f"Choose a screw head from {', '.join(inventory.HEADS)}.")
         item["head"] = head
         return item
     item["od"] = mm("od", "width")
@@ -528,7 +528,7 @@ def _clean(raw):
 
 def _write_hardware(items):
     def toml(item):
-        fields = ", ".join(f'{k} = "{v}"' if isinstance(v, str) else f"{k} = {v:g}" for k, v in item.items())
+        fields = ", ".join(f"{k} = {json.dumps(v, ensure_ascii=False)}" if isinstance(v, str) else f"{k} = {v:g}" for k, v in item.items())
         return "{" + fields + "}"
 
     line = "hardware = [" + ", ".join(toml(i) for i in items) + "]" if items else None
@@ -552,8 +552,9 @@ def import_hardware(rows, *, save=False):
                 raise ValueError
             item = _clean(raw)
             # Manual entry defaults to a socket head. A photo must identify it.
-            if item["kind"] == "screw" and not raw.get("head"):
-                raise ValueError
+            if kind_field := {"screw": "head", "washer": "style"}.get(item["kind"]):
+                if not str(raw.get(kind_field) or "").strip():
+                    raise ValueError
             if item.get("length") == 0:
                 raise ValueError
             name = hardware_name(item)

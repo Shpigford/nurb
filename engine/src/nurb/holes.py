@@ -440,10 +440,9 @@ def hardware_name(spec):
         return lamp_name(spec)
     if spec["kind"] == "insert":
         return f"{size} × {spec['length']:g} mm heat-set insert"
-    if spec["kind"] == "nut":
-        return f"{size} hex nut"
-    head = {"flat": "flat-head", "socket": "socket-head", "tapping": "self-tapping"}[spec["head"]]
-    return f"{size} × {spec['length']:g} mm {head} screw"
+    from .inventory import inventory_name
+
+    return inventory_name(spec)
 
 
 def bill(placed, bed=None):

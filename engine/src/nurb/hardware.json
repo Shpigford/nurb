@@ -1,0 +1,41 @@
+{
+  "heads": {
+    "socket": "Socket head", "button": "Button head", "flat": "Flat head", "pan": "Pan head", "round": "Round head", "hex": "Hex head", "truss": "Truss head", "low": "Low profile", "flange": "Flange head", "set": "Set", "shoulder": "Shoulder", "thumb": "Thumb", "tapping": "Self-tapping", "wood": "Wood"
+  },
+  "nut": {
+    "hex": "Hex", "lock": "Lock", "nyloc": "Nylon lock", "square": "Square", "flange": "Flange", "wing": "Wing", "cap": "Cap", "jam": "Jam", "coupling": "Coupling", "tee": "T", "knurled": "Knurled"
+  },
+  "washer": {
+    "flat": "Flat", "lock": "Lock", "fender": "Fender", "spring": "Spring", "wave": "Wave", "star": "Star", "nylon": "Nylon", "shim": "Shim"
+  },
+  "parts": {
+    "spacer": ["Spacers", "spacer", "3x6x10 mm"],
+    "standoff": ["Standoffs", "standoff", "M3x10+6 male-female"],
+    "spring": ["Springs", "spring", "8x20 mm compression"],
+    "clip": ["Retaining clips", "clip", "5 mm E"],
+    "rivet": ["Rivets", "rivet", "3.2x8 mm blind"],
+    "hinge": ["Hinges", "hinge", "30x20 mm butt"],
+    "latch": ["Latches", "latch", "40 mm toggle"],
+    "bushing": ["Bushings", "bushing", "8x12x15 mm"],
+    "threaded_rod": ["Threaded rods", "threaded rod", "M6x200 mm"],
+    "lead_screw": ["Lead screws", "lead screw", "T8x8 300 mm"],
+    "coupler": ["Shaft couplers", "shaft coupler", "5x8 mm"],
+    "belt": ["Timing belts", "timing belt", "GT2 6 mm 200T"],
+    "pulley": ["Pulleys", "pulley", "GT2 20T 5 mm bore"],
+    "gear": ["Gears", "gear", "MOD 1 24T"],
+    "rail": ["Linear rails", "linear rail", "MGN12H 300 mm"],
+    "extrusion": ["Aluminum extrusions", "extrusion", "2020 400 mm"],
+    "slot_nut": ["T-slot nuts", "T-slot nut", "2020 M5"],
+    "motor": ["Motors", "motor", "NEMA 17 42 mm"],
+    "servo": ["Servos", "servo", "SG90"],
+    "fan": ["Fans", "fan", "4010 24V"],
+    "switch": ["Switches", "switch", "KW12-3"],
+    "connector": ["Connectors", "connector", "JST XH 4-pin"],
+    "electronics": ["Electronics", "", "ESP32 DevKit V1"],
+    "led": ["LEDs", "LED", "WS2812B 5V"],
+    "nozzle": ["Nozzles", "nozzle", "MK8 0.4 mm"],
+    "tube": ["Tubing", "tube", "PTFE 2x4 mm"],
+    "fitting": ["Fittings", "fitting", "PC4-M6"],
+    "other": ["Other hardware", "", "6 mm ball detent"]
+  }
+}

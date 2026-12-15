@@ -6,6 +6,7 @@ const status: TurnStatus = {
   agent: "codex",
   session: "s1",
   phase: "running",
+  scanning: false,
   since: 1,
   current: null,
   queue: [],

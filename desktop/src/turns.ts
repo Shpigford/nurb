@@ -23,6 +23,7 @@ export type TurnStatus = {
   chatId?: string | null;
   agent: string | null;
   session: string | null;
+  scanning: boolean;
   phase: "idle" | "restoring" | "starting" | "running" | "stopping";
   since: number;
   current: TurnMessage | null;

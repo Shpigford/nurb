@@ -27,6 +27,16 @@ test("search accepts label dimensions and words in any order", () => {
   assert.deepEqual(groupHardware(items, "M5"), { groups: [], searching: true });
 });
 
+test("the drawer keeps washer styles and labeled components searchable", () => {
+  const kit: HardwareItem[] = [
+    { kind: "washer", style: "lock", size: "M3", name: "M3 lock washer", count: 0 },
+    { kind: "washer", style: "flat", size: "M3", name: "M3 flat washer", count: 0 },
+    { kind: "pulley", size: "GT2 20T", name: "GT2 20T pulley", count: 0 },
+  ];
+  assert.deepEqual(groupHardware(kit, "lock M3").groups[0].rows, [kit[0]]);
+  assert.deepEqual(groupHardware(kit, "20t GT2").groups[0].rows, [kit[2]]);
+});
+
 test("each group has an offline render for both themes", () => {
   for (const kind of Object.keys(hardwareTypes)) {
     for (const suffix of ["", ".dark"]) {

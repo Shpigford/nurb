@@ -11,6 +11,13 @@ const insert: HardwareItem = { kind: "insert", size: "M3", length: 4, od: 5, nam
 const magnet: HardwareItem = { kind: "magnet", size: "6x3", name: "6 × 3 mm round magnet", count: 2, note: "Pause the print at 9.4 mm and drop them in" }
 
 describe("HardwareList", () => {
+  it("distinguishes head and nut styles with the same thread", () => {
+    const nut: HardwareItem = { kind: "nut", size: "M3", name: "M3 hex nut", count: 1 }
+    expect(onHand(nut, [{ ...nut, style: "nyloc" }])).toBe(false)
+    expect(onHand(nut, [{ ...nut, style: "hex" }])).toBe(true)
+    expect(onHand(screw, [{ ...screw, head: "button" }])).toBe(false)
+  })
+
   it("marks nothing until the person has said what they own", () => {
     render(<HardwareList items={[screw, insert]} saved={[]} />)
     expect(screen.queryByText("Not in your hardware")).toBeNull()

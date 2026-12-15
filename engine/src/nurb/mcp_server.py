@@ -837,7 +837,7 @@ def save_hardware(conn, args, base_url):
     from .holes import hardware_name
 
     project = _project(conn, args["project_id"])
-    item = {k: args[k] for k in ("kind", "size", "length", "od", "hole", "head") if k in args}
+    item = {k: args[k] for k in ("kind", "size", "length", "od", "hole", "head", "style") if k in args}
     try:
         saved = workshop.save_hardware(item)
     except (ValueError, TypeError) as exc:

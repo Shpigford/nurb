@@ -1,15 +1,20 @@
 import type { HardwareItem } from "@nurb/ui";
+import catalog from "../../engine/src/nurb/hardware.json" with { type: "json" };
+
+export { catalog };
 
 export const hardwareTypes = {
   screw: "Screws",
   insert: "Heat-set inserts",
-  nut: "Hex nuts",
+  nut: "Nuts",
+  washer: "Washers",
   magnet: "Magnets",
   bearing: "Bearings",
   pin: "Dowel pins & rods",
   oring: "O-rings",
   bumper: "Rubber bumpers",
   zip_tie: "Zip ties",
+  ...Object.fromEntries(Object.entries(catalog.parts).map(([key, [title]]) => [key, title])),
 };
 
 const normalize = (s: string) => s.toLowerCase().replace(/×/g, "x").replace(/[\s-]/g, "");

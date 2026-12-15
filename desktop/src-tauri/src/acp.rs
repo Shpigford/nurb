@@ -308,6 +308,14 @@ pub(crate) async fn single_prompt(
     let config = agent_config(&launcher, kind, program, args);
     let (stdin, stdout, stderr, child) = AcpAgent::new(config).spawn_process().ok()?;
     let pgid = child.id() as i32;
+    // A stopped photo scan drops this future before the usual reap below.
+    struct PromptGroup(i32);
+    impl Drop for PromptGroup {
+        fn drop(&mut self) {
+            crate::process::signal_tree(self.0, crate::process::KILL);
+        }
+    }
+    let group = PromptGroup(pgid);
     drain_stderr(kind, stderr);
     let said = Arc::new(Mutex::new(String::new()));
     let heard = Arc::clone(&said);
@@ -382,6 +390,7 @@ pub(crate) async fn single_prompt(
             ),
     )
     .await;
+    std::mem::forget(group);
     reap(pgid, child).await;
     // A probe that timed out or errored answers for nothing, so it is not
     // remembered; the next chat asks again.
@@ -1022,6 +1031,17 @@ pub(crate) fn read_attachment(path: &std::path::Path, name: &str) -> Result<Vec<
     std::fs::read(path).map_err(|e| format!("cannot read {name}: {e}"))
 }
 
+pub(crate) fn photo_type(path: &std::path::Path) -> Option<&'static str> {
+    match attachment_extension(path).as_deref() {
+        Some("png") => Some("image/png"),
+        Some("jpg" | "jpeg") => Some("image/jpeg"),
+        Some("gif") => Some("image/gif"),
+        Some("webp") => Some("image/webp"),
+        Some("heic" | "heif" | "tif" | "tiff" | "bmp" | "avif") => Some("convert"),
+        _ => None,
+    }
+}
+
 /// A photo as a prompt carries it: its type and bytes, or None for any other
 /// file. An iPhone photo is usually HEIC, which no model takes, so the formats
 /// macOS can read but a prompt cannot are converted first.
@@ -1029,15 +1049,10 @@ pub(crate) fn attached_image(
     path: &std::path::Path,
     name: &str,
 ) -> Result<Option<(&'static str, Vec<u8>)>, String> {
-    let mime = match attachment_extension(path).as_deref() {
-        Some("png") => "image/png",
-        Some("jpg") | Some("jpeg") => "image/jpeg",
-        Some("gif") => "image/gif",
-        Some("webp") => "image/webp",
-        Some("heic") | Some("heif") | Some("tif") | Some("tiff") | Some("bmp") | Some("avif") => {
-            return converted_to_jpeg(path, name).map(|data| Some(("image/jpeg", data)));
-        }
-        _ => return Ok(None),
+    let mime = match photo_type(path) {
+        Some("convert") => return converted_to_jpeg(path, name).map(|data| Some(("image/jpeg", data))),
+        Some(mime) => mime,
+        None => return Ok(None),
     };
     read_attachment(path, name).map(|data| Some((mime, data)))
 }

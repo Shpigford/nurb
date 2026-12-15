@@ -32,6 +32,8 @@ struct Fake {
     news: Mutex<Vec<News>>,
     title: Mutex<Option<String>>,
     bad_file: Mutex<Option<String>>,
+    scans: Mutex<VecDeque<Result<Vec<Value>, String>>>,
+    scan_wait: Mutex<Option<oneshot::Receiver<()>>>,
     /// What an answered size gives to tell the agent.
     say: Mutex<Option<String>>,
 }
@@ -73,6 +75,16 @@ impl Host for FakeHost {
         let bad = self.0.bad_file.lock().unwrap().clone();
         Box::pin(async move { bad.map_or(Ok(()), Err) })
     }
+    fn scan(&self, _: &str, _: Vec<String>, _: &str) -> Later<Result<Vec<Value>, String>> {
+        let wait = self.0.scan_wait.lock().unwrap().take();
+        let result = self.0.scans.lock().unwrap().pop_front().unwrap_or(Ok(Vec::new()));
+        Box::pin(async move {
+            if let Some(wait) = wait {
+                let _ = wait.await;
+            }
+            result
+        })
+    }
     fn thumbnails(&self, files: Vec<String>) -> Later<Vec<Option<String>>> {
         Box::pin(async move { files.iter().map(|_| Some("data:image/png;base64,x".into())).collect() })
     }
@@ -94,6 +106,11 @@ impl Host for FakeHost {
                 let say = fake.say.lock().unwrap().clone();
                 fake.posts.lock().unwrap().push((path, body));
                 return Ok(json!({ "say": say }));
+            }
+            if path == "/api/hardware/import" {
+                let report = json!({"additions": body["items"], "duplicates": 1, "skipped": 2});
+                fake.posts.lock().unwrap().push((path, body));
+                return Ok(report);
             }
             let user = body["role"] == "user";
             fake.posts.lock().unwrap().push((path, body));
@@ -1172,4 +1189,41 @@ async fn library_keeps_its_exchange_separate_from_part_chats() {
     assert_eq!(fake.rows(), [pair("user", "make a clip"), pair("assistant", "Made a clip.")]);
     assert!(fake.posts.lock().unwrap().iter().all(|(path, _)| path.ends_with("/library/messages")));
     assert!(turns.project("p1").live().entries.is_empty());
+}
+
+#[tokio::test]
+async fn chat_imports_labeled_photos_before_prompt_even_if_one_batch_failed() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    let item = json!({"kind":"washer","size":"M3","style":"lock"});
+    fake.scans.lock().unwrap().extend([Err("unreadable".into()), Ok(vec![item.clone()])]);
+    project.send(Message {
+        files: (0..5).map(|i| format!("{i}.JPG")).collect(),
+        ..said("my kit", "codex")
+    });
+    let asked = fake.next().await;
+    assert!(!project.live().status.scanning);
+    assert!(asked.text.contains("Added 1 size"));
+    assert!(asked.text.contains("Skipped 2"));
+    assert!(asked.text.contains("already saved"));
+    assert!(asked.text.contains("Retry in Settings"));
+    assert!(fake.posts.lock().unwrap().contains(&("/api/hardware/import".into(), json!({"items":[item],"save":true}))));
+    asked.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+}
+
+#[tokio::test]
+async fn stopping_during_a_scan_neither_imports_nor_prompts() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    let (_hold, wait) = oneshot::channel();
+    *fake.scan_wait.lock().unwrap() = Some(wait);
+    fake.scans.lock().unwrap().push_back(Ok(vec![json!({"kind":"nut","size":"M3"})]));
+    project.send(Message { files: vec!["kit.jpg".into()], ..said("my kit", "codex") });
+    until("scan", || fake.scan_wait.lock().unwrap().is_none().then_some(())).await;
+    assert!(project.live().status.scanning);
+    project.stop();
+    idle(&project).await;
+    assert!(fake.asked.lock().unwrap().is_empty());
+    assert!(!fake.posts.lock().unwrap().iter().any(|(path, _)| path == "/api/hardware/import"));
 }

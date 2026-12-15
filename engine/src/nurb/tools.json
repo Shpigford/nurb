@@ -898,8 +898,8 @@
  },
  {
   "name": "save_hardware",
-  "title": "Save a screw, insert, nut, magnet, bumper, zip tie, O-ring, bearing or steel pin the person owns",
-  "description": "Save one piece of hardware the person has in their drawer, for every project on this computer: get_project lists what is saved, fasten(kind=\"insert\") sizes its pocket by the saved insert for that thread, magnet(), rubber_feet(), bearing() and pin() should be given a saved size, oring_groove() uses a saved O-ring that fits before any other, and each part's hardware list marks anything not saved. Send the numbers off the bag, never a guess; the name is built from them. Saving one with the same name replaces it. Save it when the person tells you what they have, rather than recording it as a project measurement. The person edits the list in Settings, Hardware.",
+  "title": "Save hardware the person owns",
+  "description": "Save one labeled size or model to Settings, Hardware for all projects. Check get_project first to avoid overwriting measurements. Only save what the person owns. Use printed sizes, never guesses. Inventory covers more types than the CAD helpers can place. A button head is not a socket head. Each entry represents one distinct size, not a quantity.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -924,12 +924,41 @@
       "zip_tie",
       "oring",
       "bearing",
-      "pin"
+      "pin",
+      "washer",
+      "spacer",
+      "standoff",
+      "spring",
+      "clip",
+      "rivet",
+      "hinge",
+      "latch",
+      "bushing",
+      "threaded_rod",
+      "lead_screw",
+      "coupler",
+      "belt",
+      "pulley",
+      "gear",
+      "rail",
+      "extrusion",
+      "slot_nut",
+      "motor",
+      "servo",
+      "fan",
+      "switch",
+      "connector",
+      "electronics",
+      "led",
+      "nozzle",
+      "tube",
+      "fitting",
+      "other"
      ]
     },
     "size": {
      "type": "string",
-     "description": "The thread, like \"M3\". A magnet's size as sold: \"6x3\" for a round magnet 6mm across and 3mm thick, \"10x5x2\" for a block 10 long, 5 wide and 2 thick. A magnet takes nothing else. A rubber bumper's diameter by height: \"12.7x3.6\", and nothing else. A zip tie's width as sold: \"2.5\", \"3.6\", \"4.8\" or \"7.6\", and nothing else. An O-ring's size: an AS568 dash number like \"AS568-030\", or a metric ring as inside diameter by cross-section, \"20x2\", and nothing else. A bearing's number off the box, like \"608\" or \"LM8UU\", and nothing else. A steel pin or rod's diameter in mm, like \"3\", with its length."
+     "description": "The thread, like \"M3\". A magnet's size as sold: \"6x3\" for a round magnet 6mm across and 3mm thick, \"10x5x2\" for a block 10 long, 5 wide and 2 thick. A magnet takes nothing else. A rubber bumper's diameter by height: \"12.7x3.6\", and nothing else. A zip tie's width as sold: \"2.5\", \"3.6\", \"4.8\" or \"7.6\", and nothing else. An O-ring's size: an AS568 dash number like \"AS568-030\", or a metric ring as inside diameter by cross-section, \"20x2\", and nothing else. A bearing's number off the box, like \"608\" or \"LM8UU\", and nothing else. A steel pin or rod's diameter in mm, like \"3\", with its length. For washers use the thread. For other components give the full size or model as sold, including important dimensions and units, like GT2 20T 5 mm bore for a pulley. For other include the part name as well."
     },
     "length": {
      "type": "number",
@@ -947,14 +976,29 @@
      "type": "string",
      "enum": [
       "socket",
+      "button",
       "flat",
-      "tapping"
+      "pan",
+      "round",
+      "hex",
+      "truss",
+      "low",
+      "flange",
+      "set",
+      "shoulder",
+      "thumb",
+      "tapping",
+      "wood"
      ],
-     "description": "A screw's head. socket when not said."
+     "description": "Screw head or type. Use button for hex socket button head. Use tapping for self-tapping."
     },
     "note": {
      "type": "string",
      "description": "Plain words for the transcript: what this change is for."
+    },
+    "style": {
+     "type": "string",
+     "description": "For nuts: hex, lock, nyloc, square, flange, wing, cap, jam, coupling, tee, knurled. For washers: flat, lock, fender, spring, wave, star, nylon, shim."
     }
    }
   },

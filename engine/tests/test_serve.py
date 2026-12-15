@@ -2226,7 +2226,7 @@ def test_photo_scan_previews_then_adds_only_new_hardware(home):
         insert = {"kind": "insert", "size": "M3", "length": 4, "od": 5}
         screw = {"kind": "screw", "size": "m4", "length": 8}
         rows = [
-            insert, screw, None, {"kind": "nut", "size": "M7"},
+            insert, screw, None, {"kind": "nut", "size": "unknown"},
             {**screw, "kind": "Screw"},
             {**screw, "head": "flat", "length": True},
             {**screw, "head": "flat", "length": 0.001},
@@ -2246,6 +2246,19 @@ def test_photo_scan_previews_then_adds_only_new_hardware(home):
         assert result["additions"] == [second] and result["duplicates"] == 1
         saved, added = json.loads(get(path)[2])["hardware"]
         assert saved["hole"] == 4.3 and added == second
+
+
+def test_chat_and_settings_share_imperial_washers(home):
+    project_id, _ = a_slab()
+    with serving(home, free_port()) as url:
+        item = {"kind": "washer", "style": "lock", "size": "1/4"}
+        failed, text = call_mcp(url, home, "save_hardware", {"project_id": project_id, **item})
+        assert not failed, text
+        path = f"{url}/api/hardware"
+        (saved,) = json.loads(get(path)[2])["hardware"]
+        assert saved["name"] == "1/4 lock washer"
+        assert json.loads(post(path + "/import", {"items": [item], "save": True})[2])["duplicates"] == 1
+        assert json.loads(delete(f"{path}/{urllib.parse.quote(saved['name'], safe='')}")[2])["hardware"] == []
 
 
 def test_the_workshop_holds_the_hardware(home):
