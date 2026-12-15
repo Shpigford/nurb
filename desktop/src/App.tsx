@@ -51,6 +51,8 @@ import { isDraft, moveTargets, titleCase } from "./parts";
 import ProjectPicker from "./ProjectPicker";
 import SharedPartDialog from "./SharedPartDialog";
 import Setup from "./Setup";
+import BenchmarkToolbar from "./BenchmarkToolbar";
+import { BenchmarkProvider } from "./BenchmarkSession";
 import HeaderTabs, { type TabView } from "./HeaderTabs";
 import WindowControls from "./WindowControls";
 import { closeTab, keepProjects, openTab, readTabs, renameInTabs, settleActive, stepTab, writeTabs, type Tab, type Tabs } from "./tabs";
@@ -1134,24 +1136,29 @@ function App() {
 
   // The same cells head the library and the workspace, so switching reads as one bar.
   const headerTabs = (
-    <HeaderTabs
-      tabs={tabViews}
-      active={screen === "workspace" ? tabs.active : null}
-      onLibrary={() => setScreen("library")}
-      onSelect={(index) =>
-        // A project's tab clicked again goes back to its overview, as the breadcrumb's first step did.
-        screen === "workspace" && index === tabs.active && tabViews[index]?.folder ? showPart(null) : showTabs({ ...tabs, active: index })
-      }
-      onClose={closeTabAt}
-      onNewPart={() => void newPart(openFolder)}
-      onRename={(index, name) => {
-        const part = tabParts[index];
-        if (!part) return;
-        renamePart(part.id, name)
-          .then((renamed) => partRenamed(part.project_id, renamed.was, renamed.name))
-          .catch((e) => setError(e instanceof Error ? e.message : String(e)));
-      }}
-    />
+    <>
+      <HeaderTabs
+        tabs={tabViews}
+        active={screen === "workspace" ? tabs.active : null}
+        onLibrary={() => setScreen("library")}
+        onSelect={(index) =>
+          // A project's tab clicked again goes back to its overview, as the breadcrumb's first step did.
+          screen === "workspace" && index === tabs.active && tabViews[index]?.folder ? showPart(null) : showTabs({ ...tabs, active: index })
+        }
+        onClose={closeTabAt}
+        onNewPart={() => void newPart(openFolder)}
+        onRename={(index, name) => {
+          const part = tabParts[index];
+          if (!part) return;
+          renamePart(part.id, name)
+            .then((renamed) => partRenamed(part.project_id, renamed.was, renamed.name))
+            .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+        }}
+      />
+      <BenchmarkToolbar agents={chatAgents.filter((agent) => agent.loggedIn)} local={ownEngine !== false}
+        onDetails={() => setSettingsSection("benchmarks")}
+        onSetup={() => setSettingsSection(ownEngine !== false ? "agents" : "connect")} />
+    </>
   );
 
   const app = (
@@ -1314,7 +1321,6 @@ function App() {
             void loadProjects();
           }}
           syncProblem={Boolean(syncStatus?.problems.length)}
-          onBenchmarks={() => setSettingsSection("benchmarks")}
           onSettings={() => setSettingsSection(syncStatus?.problems.length ? "general" : "agents")}
           onOpenProject={(id, name) => setProjectPanel({ id, name })}
           tabs={headerTabs}
@@ -1422,7 +1428,7 @@ function App() {
         ) : gate === "engine" ? (
           <EngineStarting error={serveError} log={serveLog} onRetry={() => void startServe()} />
         ) : (
-          app
+          <BenchmarkProvider>{app}</BenchmarkProvider>
         )}
       </motion.div>
     </AnimatePresence>

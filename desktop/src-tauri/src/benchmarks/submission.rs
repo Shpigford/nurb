@@ -24,19 +24,20 @@ pub(super) fn public_name(s: &str) -> bool {
 }
 
 fn summary(report: &Report) -> Result<Value, String> {
-    let suite = if report.suite.starts_with("advanced-") {
-        Suite::Advanced
-    } else {
-        Suite::Standard
-    };
-    let current = fresh(String::new(), suite);
+    let catalog = catalog::get();
+    let set = catalog
+        .sets
+        .get(&report.suite)
+        .ok_or("Unknown challenge set.")?;
+    let graded = report.cases.iter().take_while(|c| c.graded()).count();
     if report.running
-        || !report.complete()
-        || report.suite != current.suite
-        || report.cases.len() != current.cases.len()
+        || graded == 0
+        || report.cases[graded..].iter().any(Case::graded)
+        || (!set.incremental && graded != set.parts.len())
     {
-        return Err("Only finished Standard or Advanced runs can join the leaderboard.".into());
+        return Err("Only finished parts can join the leaderboard.".into());
     }
+    let current = catalog::cases();
     let mut results = BTreeMap::new();
     let mut elapsed = 0;
     let first = &report.cases[0].actual;
@@ -56,16 +57,22 @@ fn summary(report: &Report) -> Result<Value, String> {
         Some("off") => Some(false),
         _ => None,
     };
-    for (case, expected) in report.cases.iter().zip(current.cases) {
+    for case in &report.cases[..graded] {
+        let revision = set.parts.get(&case.id).ok_or("Unknown challenge.")?;
+        if catalog.sets[&catalog.current].parts.get(&case.id) == Some(revision)
+            && !current
+                .iter()
+                .any(|c| c.id == case.id && c.prompt == case.prompt && c.fixture == case.fixture)
+        {
+            return Err("This report doesn't match the challenge.".into());
+        }
         if settings(&case.actual) != settings(first) {
             return Err(
                 "The agent did not report the same model and settings for every part.".into(),
             );
         }
         let passed = case.state == "passed";
-        if case.id != expected.id
-            || case.prompt != expected.prompt
-            || case.fixture != expected.fixture
+        if results.contains_key(&case.id)
             || case.checks.is_empty()
             || passed != case.checks.values().all(|ok| *ok)
             || case.elapsed > LIMIT.as_millis() as u64
@@ -121,31 +128,34 @@ pub(crate) struct Coverage {
     agent: String,
     model: String,
     effort: Option<String>,
-    runs: u64,
+    attempts: u64,
+    #[serde(skip_serializing)]
+    totals: Vec<u64>,
+    #[serde(skip_deserializing)]
+    counts: BTreeMap<String, u64>,
+    #[serde(skip_deserializing)]
+    community: bool,
 }
 
 #[derive(Deserialize)]
 struct Board {
     suite: String,
     source: String,
+    cases: Vec<Case>,
     rows: Vec<Coverage>,
 }
 
 // Fetch public counts only. The signed-in agents and their catalogs stay local.
 #[tauri::command]
-pub(crate) async fn benchmark_coverage(suite: Suite) -> Result<Vec<Coverage>, String> {
+pub(crate) async fn benchmark_coverage() -> Result<Vec<Coverage>, String> {
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .build()
         .map_err(|e| e.to_string())?;
     let read = |source: &'static str| {
-        let request = http.get(format!(
-            "{}?suite={}&source={source}",
-            endpoint(),
-            suite.id()
-        ));
+        let request = http.get(format!("{}?source={source}", endpoint()));
         async move {
-            let board = request
+            let mut board = request
                 .send()
                 .await
                 .ok()?
@@ -154,7 +164,22 @@ pub(crate) async fn benchmark_coverage(suite: Suite) -> Result<Vec<Coverage>, St
                 .json::<Board>()
                 .await
                 .ok()?;
-            (board.suite == suite.id() && board.source == source).then_some(board.rows)
+            if board.suite != catalog::get().current || board.source != source {
+                return None;
+            }
+            for row in &mut board.rows {
+                if board.cases.len() != row.totals.len() {
+                    return None;
+                }
+                row.counts = board
+                    .cases
+                    .iter()
+                    .map(|c| c.id.clone())
+                    .zip(row.totals.drain(..))
+                    .collect();
+                row.community = source == "community";
+            }
+            Some(board.rows)
         }
     };
     let (community, verified) = tokio::join!(read("community"), read("verified"));
@@ -200,6 +225,19 @@ pub(crate) async fn benchmark_share(
     send(&app, &report, publish).await?;
     if report.submission_error.take().is_some() {
         history::save(&history::folder(&app), &report).map_err(|e| e.to_string())?;
+        let Some(service) = app.try_state::<Benchmarks>() else {
+            return Ok(());
+        };
+        let mut job = service.0.lock().unwrap();
+        if job
+            .report
+            .as_ref()
+            .is_some_and(|latest| latest.id == report.id)
+        {
+            job.report = Some(report.clone());
+            drop(job);
+            let _ = app.emit("benchmark", report);
+        }
     }
     Ok(())
 }
@@ -260,11 +298,7 @@ mod tests {
     use super::*;
 
     fn report() -> Report {
-        finished(Suite::Standard)
-    }
-
-    fn finished(suite: Suite) -> Report {
-        let mut r = fresh("1.36.0".into(), suite);
+        let mut r = fresh("1.36.0".into());
         r.agent = "codex".into();
         for c in &mut r.cases {
             c.state = "passed".into();
@@ -276,8 +310,27 @@ mod tests {
     }
 
     #[test]
+    fn stopped_run_counts_only_graded_parts_including_failures() {
+        let mut r = report();
+        r.cases.truncate(4);
+        r.cases.swap(1, 2);
+        r.cases[0].state = "failed".into();
+        r.cases[0].checks.clear();
+        r.cases[0].checks.insert("shape".into(), false);
+        r.cases[2].state = "stopped".into();
+        r.cases[3].state.clear();
+        let data = summary(&r).unwrap();
+        assert_eq!(data["results"], json!({"tray": true, "plate": false}));
+        assert_eq!(data["seconds"], 2);
+        r.cases.drain(..2);
+        assert!(summary(&r).is_err());
+    }
+
+    #[test]
     fn advanced_requires_the_three_advanced_challenges() {
-        let mut r = finished(Suite::Advanced);
+        let mut r = report();
+        r.suite = "advanced-1".into();
+        r.cases.drain(..15);
         let data = summary(&r).unwrap();
         assert_eq!(data["suite"], "advanced-1");
         assert_eq!(data["results"]["enclosure"], true);
@@ -287,10 +340,12 @@ mod tests {
 
     #[test]
     fn use_the_selected_thinking_level_when_the_agent_only_reports_its_model() {
-        let mut r = finished(Suite::Advanced);
+        let mut r = report();
         r.requested = vec![("thought_level".into(), "low".into())];
         assert_eq!(summary(&r).unwrap()["effort"], "low");
-        r.cases[0].actual.push(("thought_level".into(), "high".into()));
+        r.cases[0]
+            .actual
+            .push(("thought_level".into(), "high".into()));
         assert!(summary(&r).is_err());
     }
 
@@ -305,9 +360,9 @@ mod tests {
         });
         let data = summary(&r).unwrap();
         assert_eq!(data.as_object().unwrap().len(), 8);
-        assert_eq!(data["results"].as_object().unwrap().len(), 15);
+        assert_eq!(data["results"].as_object().unwrap().len(), 18);
         assert_eq!(data["results"]["bracket"], false);
-        assert_eq!(data["seconds"], 15);
+        assert_eq!(data["seconds"], 18);
         assert!(!data.to_string().contains("private"));
         assert!(!data.to_string().contains(&r.id));
     }
@@ -323,7 +378,7 @@ mod tests {
         r.cases[1].actual.clear();
         assert!(summary(&r).is_err());
         let mut r = report();
-        r.cases.swap(1, 2);
+        r.cases[1] = r.cases[2].clone();
         assert!(summary(&r).is_err());
         let mut r = report();
         r.suite = "quick-1".into();

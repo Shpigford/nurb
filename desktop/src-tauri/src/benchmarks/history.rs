@@ -30,6 +30,10 @@ pub(super) fn save(dir: &Path, report: &Report) -> io::Result<()> {
 pub(super) fn interrupted(mut report: Report) -> Report {
     if report.running {
         report.running = false;
+        if report.cases.iter().any(Case::graded) && report.submission_error.is_none() {
+            report.submission_error =
+                Some("Run interrupted before submission was confirmed.".into());
+        }
         for case in &mut report.cases {
             if matches!(case.state.as_str(), "running" | "grading") {
                 case.state = "interrupted".into();
@@ -79,6 +83,7 @@ pub(crate) struct Summary {
     version: String,
     requested: Picks,
     actual: Vec<Picks>,
+    ids: Vec<String>,
     passed: usize,
     total: usize,
     complete: bool,
@@ -109,6 +114,7 @@ pub(super) fn list(dir: &Path) -> Vec<Summary> {
             version: report.version,
             started: report.cases.first().map_or(0, |c| c.started),
             requested: report.requested,
+            ids: report.cases.iter().map(|c| c.id.clone()).collect(),
             passed: report.cases.iter().filter(|c| c.state == "passed").count(),
             total: report.cases.len(),
             actual,
@@ -139,11 +145,12 @@ mod tests {
         let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
         let lock = acquire(&dir).unwrap();
         assert!(acquire(&dir).is_err());
-        let mut a = fresh("1".into(), Suite::Advanced);
+        let mut a = fresh("1".into());
+        a.cases.truncate(3);
         a.cases[0].state = "passed".into();
         a.cases[0].started = 1;
         save(&dir, &a).unwrap();
-        let mut b = fresh("1".into(), Suite::Standard);
+        let mut b = fresh("1".into());
         b.running = true;
         b.cases[0].state = "running".into();
         b.cases[0].started = 2;
@@ -152,7 +159,7 @@ mod tests {
         lock.unlock().unwrap();
         let rows = list(&dir);
         assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].total, 15);
+        assert_eq!(rows[0].total, 18);
         assert_eq!(rows[1].passed, 1);
         assert_eq!(read(&dir, &b.id).unwrap().cases[0].state, "interrupted");
         assert!(read(&dir, "../other").is_err());

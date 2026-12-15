@@ -116,7 +116,6 @@ type Props = {
   /** The library and the open parts, the same cells the workspace header carries. */
   tabs: ReactNode;
   syncProblem?: boolean;
-  onBenchmarks: () => void;
   onSettings: () => void;
 };
 
@@ -148,7 +147,6 @@ export default function Library({
   onOpenProject,
   tabs,
   syncProblem = false,
-  onBenchmarks,
   onSettings,
 }: Props) {
   const [confirm, setConfirm] = useState<Removal | null>(null);
@@ -563,9 +561,6 @@ export default function Library({
           </div>
         ) : null}
         <Printers />
-        <button type="button" onClick={onBenchmarks} className="mono-value shrink-0 border-t border-line-soft px-5 py-3 text-left text-muted uppercase hover:bg-raised hover:text-ink">
-          Benchmarks
-        </button>
         <div className="flex h-10 shrink-0 items-center gap-2 border-t border-line-soft px-4">
           {updateReady ? (
             <button

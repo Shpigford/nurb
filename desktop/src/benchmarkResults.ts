@@ -22,6 +22,7 @@ export type Summary = Run & {
   started: number;
   actual: Picks[];
   passed: number;
+  ids: string[];
   total: number;
   complete: boolean;
 };
@@ -48,5 +49,5 @@ type Comparison = Pick<Report, "id" | "suite" | "running"> & { cases: Pick<Chall
 export function comparable(a: Comparison, b: Comparison) {
   return a.id !== b.id && !a.running && !b.running && a.suite === b.suite
     && tally(a.cases).complete && tally(b.cases).complete && a.cases.length === b.cases.length
-    && a.cases.every((c, i) => c.id === b.cases[i].id);
+    && a.cases.every((c) => b.cases.some((other) => other.id === c.id));
 }

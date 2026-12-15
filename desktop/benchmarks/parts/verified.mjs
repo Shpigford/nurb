@@ -1,7 +1,7 @@
 // Maintainer tool. Only run against manually reviewed local previews. No
 // credentials, report IDs or per-run data belong in the site snapshot.
 import { readFileSync, realpathSync } from "node:fs";
-import { add, casesFor, ranked, valid } from "../../../functions/_benchmarks.js";
+import { idsFor, valid } from "../../../functions/_benchmarks.js";
 
 const [measuredOn, ...files] = process.argv.slice(2);
 if (!/^\d{4}-\d{2}-\d{2}$/.test(measuredOn) || files.length === 0) {
@@ -14,11 +14,25 @@ for (const file of files) {
   if (seen.has(path)) throw new Error("Each run can be included only once.");
   seen.add(path);
   const { summary } = JSON.parse(readFileSync(path, "utf8"));
-  if (!valid(summary)) throw new Error("Expected a complete benchmark preview.");
-  if (!bySuite.has(summary.suite)) bySuite.set(summary.suite, new Map());
-  add(bySuite.get(summary.suite), summary);
+  if (!valid(summary)) throw new Error("Expected a benchmark summary.");
+  const { agent, model, effort, fast, version, seconds, suite, results } = summary;
+  const key = JSON.stringify([agent, model, effort, fast, version]);
+  const ids = idsFor(suite).filter((id) => Object.hasOwn(results, id));
+  const batch = JSON.stringify([suite, ids]);
+  if (!bySuite.has(batch)) bySuite.set(batch, { suite, caseIds: ids, groups: new Map() });
+  const { groups } = bySuite.get(batch);
+  const row = groups.get(key) ?? { agent, model, effort, fast, version, runs: 0, passed: 0, seconds: 0, passes: ids.map(() => 0) };
+  row.runs++;
+  row.seconds += seconds;
+  ids.forEach((id, i) => {
+    if (results[id]) {
+      row.passed++;
+      row.passes[i]++;
+    }
+  });
+  groups.set(key, row);
 }
-const suites = [...bySuite].map(([suite, groups]) => ({
-  suite, caseIds: casesFor(suite).map((c) => c.id), rows: ranked(groups),
+const suites = [...bySuite.values()].map(({ suite, caseIds, groups }) => ({
+  suite, caseIds, rows: [...groups.values()],
 }));
 console.log(JSON.stringify({ measuredOn, suites }, null, 2));

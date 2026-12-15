@@ -12,7 +12,7 @@ test("only different finished runs with matching suites and challenges compare",
   assert.equal(comparable(a, a), false);
   assert.equal(comparable(a, { ...b, suite: "standard-2" }), false);
   assert.equal(comparable(a, { ...b, cases: b.cases.slice(1) }), false);
-  assert.equal(comparable(a, { ...b, cases: b.cases.toReversed() }), false);
+  assert.equal(comparable(a, { ...b, cases: b.cases.toReversed() }), true);
   assert.equal(comparable(a, { ...b, running: true }), false);
   for (const state of ["stopped", "interrupted", "timeout", "error", "grading", ""]) {
     const cases = [...b.cases, { id: "bracket", state }];
@@ -23,7 +23,7 @@ test("only different finished runs with matching suites and challenges compare",
 
 test("history shows reported models including a change mid-run", () => {
   const run: Summary = { id: a.id, suite: a.suite, version: "1", started: 1, requested: [["model", "alias"]],
-    actual: [], total: 2, passed: 1, complete: true, agent: "claude" };
+    actual: [], ids: ["plate", "tray"], total: 2, passed: 1, complete: true, agent: "claude" };
   assert.equal(settings(run), "alias");
   run.actual = [[["model", "model-1"]], [["model", "model-2"]]];
   assert.equal(settings(run), "model-1 / model-2");

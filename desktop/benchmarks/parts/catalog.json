@@ -1,0 +1,97 @@
+{
+  "current": "parts-1",
+  "sets": {
+    "standard-1": {
+      "generation": 1,
+      "parts": {
+        "plate": "9c0e9379a88badcb",
+        "bracket": "91c28db3f5b50cec",
+        "tray": "3eb7a07c720145d3",
+        "spacer": "74e5f0f74c0f9eef",
+        "counterbore": "a3bd069fa054ade3",
+        "slot": "891aed753d1d5d3c",
+        "socket": "f20e48e44129f211",
+        "riser": "a584a252e3074f88",
+        "saddle": "bb645a3991b50dfc",
+        "pocket": "b7a28079b33b95a5",
+        "flange": "945e6f64df159097",
+        "drain": "57fc4fc2af1246e9",
+        "rail": "1fceb2bb8f5351e7",
+        "cap": "bcc936e2f81b9e65",
+        "mount": "ba1f7f6cad1979c0"
+      }
+    },
+    "advanced-1": {
+      "generation": 1,
+      "parts": {
+        "enclosure": "a28b72424454f1f6",
+        "clevis": "07e84c9f477bee30",
+        "elbow": "2f302df0965670f9"
+      }
+    },
+    "parts-1": {
+      "generation": 1,
+      "parts": {
+        "plate": "9c0e9379a88badcb",
+        "bracket": "91c28db3f5b50cec",
+        "tray": "3eb7a07c720145d3",
+        "spacer": "74e5f0f74c0f9eef",
+        "counterbore": "a3bd069fa054ade3",
+        "slot": "891aed753d1d5d3c",
+        "socket": "f20e48e44129f211",
+        "riser": "a584a252e3074f88",
+        "saddle": "bb645a3991b50dfc",
+        "pocket": "b7a28079b33b95a5",
+        "flange": "945e6f64df159097",
+        "drain": "57fc4fc2af1246e9",
+        "rail": "1fceb2bb8f5351e7",
+        "cap": "bcc936e2f81b9e65",
+        "mount": "ba1f7f6cad1979c0",
+        "enclosure": "a28b72424454f1f6",
+        "clevis": "07e84c9f477bee30",
+        "elbow": "2f302df0965670f9"
+      },
+      "incremental": true
+    }
+  },
+  "mix": [
+    [
+      "plate",
+      "bracket",
+      "slot",
+      "socket",
+      "riser",
+      "flange"
+    ],
+    [
+      "tray",
+      "spacer",
+      "counterbore",
+      "saddle",
+      "drain",
+      "cap"
+    ],
+    [
+      "pocket",
+      "enclosure",
+      "clevis",
+      "elbow",
+      "rail",
+      "mount"
+    ]
+  ],
+  "budgets": [
+    {
+      "minutes": 5,
+      "turns": 3
+    },
+    {
+      "minutes": 15,
+      "turns": 6
+    },
+    {
+      "minutes": 30,
+      "turns": 18
+    }
+  ]
+}

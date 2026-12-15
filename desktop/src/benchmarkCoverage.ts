@@ -1,6 +1,6 @@
 import type { ConfigRow } from "./useModelPicker";
 
-export type Coverage = { agent: string; model: string; effort: string | null; runs: number };
+export type Coverage = { agent: string; model: string; effort: string | null; attempts: number; counts: Record<string, number>; community: boolean };
 export type Catalog = Record<string, ConfigRow[]>;
 export type Target = { agent: string; model: string; effort: string | null };
 
@@ -43,11 +43,11 @@ function family(agent: string, model: string) {
 export function counts(rows: Coverage[], agent: string, model: string, effort?: string | null) {
   const id = family(agent, model);
   return rows.reduce((sum, row) => row.agent === agent && family(agent, row.model) === id
-    && (!effort || row.effort === effort) ? sum + row.runs : sum, 0);
+    && (!effort || row.effort === effort) ? sum + row.attempts : sum, 0);
 }
 
 // One stable draw per setup. Always choosing the first tie would send everyone
-// to the same model when a suite is new.
+// to the same model when a model is new.
 function least<T>(items: T[], runs: (item: T) => number, draw: number): T | undefined {
   const scores = items.map(runs);
   const min = Math.min(...scores);
@@ -63,4 +63,14 @@ export function recommend(catalog: Catalog, rows: Coverage[], draw: number) {
 
 export function thinking(rows: Coverage[], agent: string, model: string, levels: string[], draw: number) {
   return least(levels, (effort) => counts(rows, agent, model, effort), draw) ?? null;
+}
+
+// Prefer gaps on the community board. The runner already mixed the parts,
+// so ties keep a variety of challenges even on the shortest run.
+export function planParts<T extends { id: string }>(cases: T[], rows: Coverage[], target: Target, turns: number) {
+  const { agent, model, effort } = target;
+  const matches = rows.filter((r) => r.community && r.agent === agent &&
+    family(agent, r.model) === family(agent, model) && (!effort || r.effort === effort));
+  const count = (part: T) => matches.reduce((sum, row) => sum + (row.counts[part.id] ?? 0), 0);
+  return [...cases].sort((a, b) => count(a) - count(b)).slice(0, turns);
 }

@@ -67,12 +67,11 @@ function Score({ run }: { run: Report }) {
       <p className="break-words text-[14px] font-medium text-ink">{AGENT_LABEL[run.agent]} · {settings(run)}</p>
       <div className="mono-caption mt-1 flex flex-wrap justify-between gap-1 text-muted">
         <span className="text-ink">{passed}{complete && "/" + run.cases.length} passed · {complete ? duration(run.cases.reduce((sum, c) => sum + c.elapsed, 0)) : scored + " of " + run.cases.length + " checked"}</span>
-        <span>nurb {run.version}</span>
       </div>
       {!!run.requested.length && picks(run.requested) !== settings(run) && (
         <p className="mono-caption mt-1 break-words text-muted">Requested {picks(run.requested)}</p>
       )}
-      {!run.running && !run.saveError && complete && <BenchmarkShare run={run} />}
+      {!run.running && !run.saveError && scored > 0 && <BenchmarkShare run={run} />}
     </div>
   );
 }
@@ -90,7 +89,7 @@ export default function BenchmarkReport({ report, baseline }: { report: Report; 
       {report.saveError && <p role="alert" className="text-fail">{report.saveError}</p>}
       <div className="flex gap-4">{runs.map((r) => <Score key={r.id} run={r} />)}</div>
       <ol>
-        {report.cases.map((item, i) => (
+        {report.cases.filter((c) => report.running || c.state).map((item, i) => (
           <li className="border-t border-line-soft py-3" key={item.id}>
             {baseline && (
               <details className="mb-2 text-[13px] text-muted">
@@ -99,7 +98,7 @@ export default function BenchmarkReport({ report, baseline }: { report: Report; 
               </details>
             )}
             <div className={baseline ? "grid grid-cols-2 gap-4" : ""}>
-              {runs.map((r) => <Result key={r.id} item={r.cases[i]} index={i} now={now} paired={!!baseline} />)}
+              {runs.map((r) => <Result key={r.id} item={r.cases.find((c) => c.id === item.id)!} index={i} now={now} paired={!!baseline} />)}
             </div>
           </li>
         ))}

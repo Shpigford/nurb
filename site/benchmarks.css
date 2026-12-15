@@ -30,8 +30,8 @@ h2 { font-size: 36px; line-height: 1.15; }
 .entry summary:hover, .entry[open] { background: #f6f9fd; }
 .entry summary::after { content: "+"; font: 18px var(--mono); color: var(--muted); text-align: center; }
 .entry[open] summary::after { content: "−"; }
-.rank, .runs, .time, .rate, .part-score { font: 14px var(--mono); }
-.rank { color: var(--muted); }
+.rank, .attempts, .coverage, .rate, .part-score { font: 14px var(--mono); }
+.rank, .pending { color: var(--muted); }
 .model { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
 .model small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
 .rate { display: flex; align-items: center; gap: 16px; }
@@ -56,7 +56,7 @@ h2 { font-size: 36px; line-height: 1.15; }
   .heading { gap: 12px; }
   .intro { padding-block: 32px 44px; }
   .intro svg { width: 32%; }
-  .columns, .entry summary { gap: 12px; grid-template-columns: 22px 1.4fr 54px 1fr 82px 16px; }
+  .columns, .entry summary { gap: 12px; grid-template-columns: 22px 1.4fr 64px 1fr 90px 16px; }
   .breakdown { padding-inline: 22px; }
   .breakdown ol { grid-template-columns: repeat(2, 1fr); }
   .split { grid-template-columns: 1fr; gap: 16px; padding-block: 40px; }
@@ -74,12 +74,12 @@ h2 { font-size: 36px; line-height: 1.15; }
   .rank { grid-row: 1; }
   .model { grid-column: 2/4; }
   .rate { grid-row: 2; grid-column: 2/4; }
-  .runs, .time { grid-row: 3; font-size: 12px; color: var(--muted); }
-  .runs { grid-column: 2; }
-  .time { grid-column: 3; }
-  .time::before { content: "Avg. "; }
-  .runs::after { content: " runs"; }
-  .runs.single::after { content: " run"; }
+  .attempts, .coverage { grid-row: 3; font-size: 12px; color: var(--muted); }
+  .attempts { grid-column: 2; }
+  .coverage { grid-column: 3; }
+  .coverage::before { content: "Parts "; }
+  .attempts::after { content: " attempts"; }
+  .attempts.single::after { content: " attempt"; }
   .breakdown { padding-inline: 12px; }
   .breakdown ol { grid-template-columns: 1fr; }
 }

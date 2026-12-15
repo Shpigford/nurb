@@ -2,14 +2,14 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@nurb/ui";
 import { AGENT_LABEL } from "./Chat";
-import { choices, counts, modelsFor, recommend, thinking, type Catalog, type Coverage, type Target } from "./benchmarkCoverage";
+import { choices, counts, modelsFor, planParts, recommend, thinking, type Catalog, type Coverage, type Target } from "./benchmarkCoverage";
 import type { Challenge } from "./benchmarkResults";
 import type { ConfigRow } from "./useModelPicker";
+import { budgets } from "../benchmarks/parts/catalog.json";
+import { useBenchmark } from "./BenchmarkSession";
 
-const suites = [
-  { id: "standard", name: "Standard", parts: 15, help: "Build, edit and repair everyday parts like brackets and trays." },
-  { id: "advanced", name: "Advanced", parts: 3, help: "Build a controller enclosure, adjustable hinge mount and hollow elbow." },
-];
+// Mean across the first 96 graded attempts, including setup.
+const secondsPerTurn = 35;
 const field = "mt-1 h-9 w-full min-w-0 truncate rounded-[3px] border border-line bg-ground px-2 text-[14px] text-ink disabled:text-muted";
 
 async function config(agent: string, model: string | null) {
@@ -45,22 +45,12 @@ function useLevels(agent: string, model: string | null) {
   return data?.agent === agent && data.model === model ? data.rows : undefined;
 }
 
-function useCoverage(suite: string) {
-  const [data, setData] = useState<{ suite: string; rows: Coverage[] | null }>();
-  useEffect(() => {
-    let current = true;
-    void invoke<Coverage[]>("benchmark_coverage", { suite }).catch(() => null).then((rows) => {
-      if (current) setData({ suite, rows });
-    });
-    return () => { current = false; };
-  }, [suite]);
-  return data?.suite === suite ? data.rows : undefined;
-}
-
-export default function BenchmarkSetup({ agents, initial, suite, setSuite, onStart, disabled }: {
-  agents: { id: string }[]; initial?: string; suite: string; setSuite: (id: string) => void;
-  onStart: (target: Target) => void; disabled: boolean;
+export default function BenchmarkSetup({ agents, initial, compact }: {
+  agents: { id: string }[]; initial?: string; compact?: boolean;
 }) {
+  const { toggle, busy } = useBenchmark();
+  const [budget, setBudget] = useState(budgets[0]);
+  const [coverage, setCoverage] = useState<Coverage[] | null>();
   const [manual, setManual] = useState<Partial<Target> | undefined>(initial ? { agent: initial } : undefined);
   const [modelDraw] = useState(Math.random);
   const [levelDraw] = useState(Math.random);
@@ -68,15 +58,15 @@ export default function BenchmarkSetup({ agents, initial, suite, setSuite, onSta
   const [error, setError] = useState("");
   useEffect(() => {
     let current = true;
-    setCases([]);
-    setError("");
-    void invoke<Challenge[]>("benchmark_cases", { suite })
+    void invoke<Coverage[]>("benchmark_coverage").catch(() => null).then((rows) => {
+      if (current) setCoverage(rows);
+    });
+    void invoke<Challenge[]>("benchmark_cases")
       .then((rows) => { if (current) setCases(rows); }).catch((e) => { if (current) setError(String(e)); });
     return () => { current = false; };
-  }, [suite]);
+  }, []);
 
   const catalog = useCatalog(agents.map((a) => a.id).join(","));
-  const coverage = useCoverage(suite);
   const available = agents.filter(({ id }) => choices(catalog?.[id] ?? [], "model").length);
   const override = available.some((a) => a.id === manual?.agent) ? manual : undefined;
   const pinned = override?.agent;
@@ -89,43 +79,46 @@ export default function BenchmarkSetup({ agents, initial, suite, setSuite, onSta
   const levels = choices(options ?? [], "thought_level");
   const effort = levels.find((o) => o.value === override?.effort)?.value
     ?? (model && thinking(coverage ?? [], agent, model, levels.map((o) => o.value), levelDraw));
-  const selected = suites.find((s) => s.id === suite)!;
-  const runs = model && coverage ? counts(coverage, agent, model, effort) : null;
+  const target = model ? { agent, model, effort } : null;
+  const parts = target ? planParts(cases, coverage ?? [], target, budget.turns) : [];
+  const attempts = model && coverage ? counts(coverage, agent, model, effort) : null;
   const loading = !catalog || coverage === undefined || options === undefined;
 
   return (
     <>
       <p className="text-[14px] leading-5 text-ink-soft">
-        Help build the community leaderboard. Each completed run automatically adds its model, settings and score to nurb.app.
+        Run one part at a time in the background. Stop anytime. Finished parts count toward the community leaderboard.
       </p>
-      <fieldset className="flex flex-col divide-y divide-line-soft rounded-[5px] border border-line" aria-label="Benchmark">
-        {suites.map(({ id, name, parts, help }) => (
-          <label key={id} className={"flex cursor-pointer items-center gap-3 px-3.5 py-2.5 " +
-            (suite === id ? "bg-accent-wash" : "hover:bg-raised/60")}>
-            <input type="radio" name="suite" className="accent-accent" value={id} checked={suite === id} onChange={() => setSuite(id)} />
-            <span className="grow">
-              <span className="block text-[15px] font-medium text-ink">{name}</span>
-              <span className="block text-[13px] leading-[18px] text-muted">{help}</span>
-            </span>
-            <span className="mono-caption shrink-0 text-ink-soft">{parts} parts</span>
-          </label>
-        ))}
+      <fieldset>
+        <legend className="mono-caption mb-1.5 uppercase text-muted">Run for up to</legend>
+        <div className="grid grid-cols-3 gap-2">
+          {budgets.map((item) => (
+            <button type="button" key={item.minutes} aria-pressed={item === budget}
+              onClick={() => setBudget(item)}
+              className={"cursor-pointer rounded-[4px] border py-2 " + (item === budget
+                ? "border-accent bg-accent-wash text-accent-ink"
+                : "border-line text-ink hover:bg-raised")}>
+              <span className="block font-display text-[18px]">{item.minutes} min</span>
+              <span className="block text-[13px]">{item.turns} turns max</span>
+            </button>
+          ))}
+        </div>
       </fieldset>
-      <div className="flex min-h-[96px] flex-col gap-2">
+      <div className="flex flex-col gap-2">
         <div className="flex min-h-6 items-center justify-between gap-2 text-[13px] text-muted" aria-live="polite">
           <span>{!catalog || coverage === undefined ? "Checking available models…"
             : !model ? "No specific models available. Check your agent connection and try again."
             : options === undefined ? "Checking thinking levels…"
             : options === null ? "Couldn’t check thinking levels. Choose another model."
-            : runs === null ? "Published run counts unavailable."
+            : attempts === null ? "Community counts unavailable."
             : <>
               {!override && <strong className="mr-2 font-medium text-accent-ink">Most needed</strong>}
-              {runs} published {selected.name} {runs === 1 ? "run" : "runs"} with {effort ? "these settings" : "this model"}.
+              {attempts} {attempts === 1 ? "attempt" : "attempts"} so far.
             </>}</span>
           {override && coverage && <button type="button" className="shrink-0 font-medium text-accent-ink hover:underline" onClick={() => setManual(undefined)}>Use most needed</button>}
         </div>
         {model && (
-          <div className={"grid gap-3 " + (levels.length || options === undefined ? "grid-cols-[1fr_1.65fr_1fr]" : "grid-cols-[1fr_2fr]")}>
+          <div className={"grid gap-2 " + (levels.length || options === undefined ? "grid-cols-[1fr_1.45fr_1fr]" : "grid-cols-[1fr_2fr]")}>
             <label className="min-w-0"><span className="mono-caption uppercase text-muted">Agent</span>
               <select className={field} aria-label="Agent" value={agent} onChange={(e) => setManual({ agent: e.target.value })}>
                 {available.map((a) => <option key={a.id} value={a.id}>{AGENT_LABEL[a.id]}</option>)}
@@ -148,16 +141,16 @@ export default function BenchmarkSetup({ agents, initial, suite, setSuite, onSta
       </div>
       <div className="flex items-center justify-between gap-6 border-t border-line-soft pt-4">
         <p className="text-[13px] leading-[18px] text-muted">
-          {selected.parts} agent turns · Up to 10 minutes per part. Provider limits or charges may apply. You can keep working during the run.
+          About {Math.round(budget.turns * secondsPerTurn / 60)} min based on early runs. Uses your agent quota. Token usage varies.
         </p>
-        <Button variant="accent" size="md" disabled={disabled || loading || !model || options === null || cases.length !== selected.parts}
-          onClick={() => model && onStart({ agent, model, effort })}>Run {selected.parts} parts</Button>
+        <Button variant="accent" size="md" disabled={busy || loading || !target || options === null || parts.length !== budget.turns}
+          onClick={() => target && toggle({ target, parts: parts.map((p) => p.id), minutes: budget.minutes })}>Run {budget.turns} parts</Button>
       </div>
       {error && <p role="alert" className="text-fail">{error}</p>}
-      <details key={suite}>
+      {!compact && <details>
         <summary className="mb-2 cursor-pointer text-[14px] font-medium text-ink-soft">Preview requests</summary>
         <ol>
-          {cases.map((item, index) => (
+          {parts.map((item, index) => (
             <li key={item.id} className="flex items-start gap-4 border-t border-line-soft py-3">
               <span className="font-display text-[24px] leading-7 text-muted">{String(index + 1).padStart(2, "0")}</span>
               <div>
@@ -167,7 +160,7 @@ export default function BenchmarkSetup({ agents, initial, suite, setSuite, onSta
             </li>
           ))}
         </ol>
-      </details>
+      </details>}
     </>
   );
 }

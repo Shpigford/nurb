@@ -2,8 +2,8 @@
 //! updater, pairing, or single-instance handoff to a running window.
 use super::*;
 
-const HELP: &str = "nurb bench list [standard|advanced]
-nurb bench run <standard|advanced> <agent> --model ID [--effort LEVEL]
+const HELP: &str = "nurb bench list
+nurb bench run <agent> --model ID [--effort LEVEL] [--minutes 5|15|30]
 nurb bench history
 nurb bench show <id>
 nurb bench summary <id>
@@ -11,36 +11,35 @@ nurb bench retry <id>
 nurb bench withdraw <id>
 
 Completed scores, model IDs and settings automatically join the community leaderboard on nurb.app.
-Runs use your signed-in agent and can consume quota. Each case allows ten minutes.
+Runs use your signed-in agent and can consume quota. Limits are 5 min or 3 turns (default), 15 min or 6 turns, 30 min or 18 turns.
 Agents: claude, codex, cursor, grok, opencode, antigravity, own.";
 
-fn suite(name: &str) -> Result<Suite, String> {
-    match name {
-        "standard" => Ok(Suite::Standard),
-        "advanced" => Ok(Suite::Advanced),
-        _ => Err(HELP.into()),
-    }
-}
-
-fn target(agent: &str, options: &[String]) -> Result<Target, String> {
+fn target(agent: &str, options: &[String]) -> Result<(Target, u64), String> {
     AgentKind::parse(agent)?;
     let mut model = None;
+    let mut minutes = None;
     let mut effort = None;
     for pair in options.chunks(2) {
         let [flag, value] = pair else {
             return Err(HELP.into());
         };
         match flag.as_str() {
+            "--minutes" if minutes.is_none() => minutes = Some(value.parse().map_err(|_| HELP)?),
             "--model" if model.is_none() => model = Some(value.clone()),
             "--effort" if effort.is_none() => effort = Some(value.clone()),
             _ => return Err(HELP.into()),
         }
     }
-    Ok(Target {
-        agent: agent.into(),
-        model: model.ok_or(HELP)?,
-        effort,
-    })
+    let minutes = minutes.unwrap_or(5);
+    catalog::limit(minutes)?;
+    Ok((
+        Target {
+            agent: agent.into(),
+            model: model.ok_or(HELP)?,
+            effort,
+        },
+        minutes,
+    ))
 }
 
 pub(crate) fn main(
@@ -56,8 +55,8 @@ pub(crate) fn main(
             println!("{HELP}");
             return Ok(0);
         }
-        [cmd, rest @ ..] if cmd == "list" && rest.len() <= 1 => {
-            let cases = benchmark_cases(suite(rest.first().map_or("standard", String::as_str))?);
+        [cmd] if cmd == "list" => {
+            let cases = catalog::cases();
             let items: Vec<_> = cases
                 .iter()
                 .map(|c| json!({"id":c.id,"title":c.title,"prompt":c.prompt}))
@@ -88,9 +87,8 @@ pub(crate) fn main(
         }
         [cmd, id] if cmd == "retry" => change(handle, id, true)?,
         [cmd, id] if cmd == "withdraw" => change(handle, id, false)?,
-        [cmd, name, agent, options @ ..] if cmd == "run" => {
-            let choice = target(agent, options)?;
-            let suite = suite(name)?;
+        [cmd, agent, options @ ..] if cmd == "run" => {
+            let (choice, minutes) = target(agent, options)?;
             let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
             app.manage(Launcher::resolve(dir.clone()));
             app.manage(PrefStore::load(&dir));
@@ -98,7 +96,7 @@ pub(crate) fn main(
             app.manage(Benchmarks::default());
             app.manage(acp::Chats::new());
             app.manage(crate::claude::Drivers::new());
-            let result = tauri::async_runtime::block_on(execute(handle, suite, choice));
+            let result = tauri::async_runtime::block_on(execute(handle, minutes, choice));
             app.state::<Benchmarks>().shutdown();
             app.state::<acp::Chats>().shutdown();
             app.state::<crate::claude::Drivers>().shutdown();
@@ -122,20 +120,21 @@ pub(crate) fn main(
 
 fn change(app: &AppHandle, id: &str, publish: bool) -> Result<(), String> {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-    tauri::async_runtime::block_on(submission::benchmark_share(
-        app.clone(),
-        id.into(),
-        publish,
-    ))?;
+    tauri::async_runtime::block_on(submission::benchmark_share(app.clone(), id.into(), publish))?;
     println!("{}", json!({"published":publish}));
     Ok(())
 }
 
-async fn execute(app: &AppHandle, suite: Suite, choice: Target) -> Result<Report, String> {
+async fn execute(app: &AppHandle, minutes: u64, choice: Target) -> Result<Report, String> {
     if !crate::provision::provision_status(app.clone()).await? {
         return Err("Open nurb once to finish installing the engine and agents.".into());
     }
-    let report = prepare(app, suite, choice)?;
+    let parts = benchmark_cases()
+        .into_iter()
+        .take(catalog::limit(minutes)?)
+        .map(|case| case.id)
+        .collect();
+    let report = prepare(app, choice, parts, minutes)?;
     let _lock = history::acquire(&history::folder(app))?;
     diagnostic!(
         "Running {} cases with {}. Completed scores, model IDs and settings go to the community leaderboard on nurb.app.",
@@ -143,7 +142,7 @@ async fn execute(app: &AppHandle, suite: Suite, choice: Target) -> Result<Report
         report.agent
     );
     let (stop, mut cancel) = oneshot::channel();
-    let work = run(app, report, &mut cancel);
+    let work = run(app, report, &mut cancel, minutes);
     tokio::pin!(work);
     let report = tokio::select! {
         finished = &mut work => finished,
@@ -160,8 +159,16 @@ mod tests {
     use super::*;
     #[test]
     fn malformed_cli_options_never_start_a_run() {
-        assert!(suite("all").is_err());
-        assert!(suite("quick").is_err());
+        assert!(target(
+            "codex",
+            &[
+                "--model".into(),
+                "a".into(),
+                "--minutes".into(),
+                "90".into()
+            ]
+        )
+        .is_err());
         assert!(target("codex", &[]).is_err());
         assert!(target("unknown", &[]).is_err());
         assert!(target("codex", &["--model".into()]).is_err());

@@ -2,7 +2,8 @@ use super::*;
 
 #[test]
 fn an_interrupted_run_recovers_results_but_does_not_resume() {
-    let mut report = fresh("1".into(), Suite::Advanced);
+    let mut report = fresh("1".into());
+    report.cases.drain(..15);
     assert_eq!(
         report
             .cases
@@ -21,6 +22,7 @@ fn an_interrupted_run_recovers_results_but_does_not_resume() {
     let saved = serde_json::to_vec(&report).unwrap();
     let recovered = history::interrupted(serde_json::from_slice(&saved).unwrap());
     assert!(!recovered.running);
+    assert!(recovered.submission_error.is_some());
     assert_eq!(recovered.cases[0].state, "passed");
     let preview = recovered.cases[0].preview.as_ref().unwrap();
     assert_eq!(preview.light, "day");

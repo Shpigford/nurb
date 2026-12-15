@@ -22,6 +22,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
+mod catalog;
 pub(crate) mod cli;
 pub(crate) mod history;
 mod preview;
@@ -95,33 +96,13 @@ pub(crate) struct Report {
     running: bool,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum Suite {
-    Standard,
-    Advanced,
-}
-
-impl Suite {
-    fn id(self) -> &'static str {
-        match self {
-            Self::Standard => "standard-1",
-            Self::Advanced => "advanced-1",
-        }
-    }
-}
-
-fn fresh(version: String, suite: Suite) -> Report {
-    let source = match suite {
-        Suite::Standard => CASES,
-        Suite::Advanced => include_str!("../../benchmarks/parts/advanced.json"),
-    };
-    let cases: Vec<Case> = serde_json::from_str(source).expect("checked benchmark suite");
+fn fresh(version: String) -> Report {
+    let cases = catalog::cases();
     Report {
         id: Uuid::new_v4().simple().to_string(),
         save_error: None,
         submission_error: None,
-        suite: suite.id().into(),
+        suite: catalog::get().current.clone(),
         version,
         agent: String::new(),
         adapter: None,
@@ -160,8 +141,8 @@ pub(crate) fn benchmark_status(app: AppHandle) -> Option<Report> {
 }
 
 #[tauri::command]
-pub(crate) fn benchmark_cases(suite: Suite) -> Vec<Case> {
-    fresh(String::new(), suite).cases
+pub(crate) fn benchmark_cases() -> Vec<Case> {
+    catalog::mixed()
 }
 
 fn checkpoint(app: &AppHandle, report: &mut Report) {
@@ -193,9 +174,15 @@ pub(crate) struct Target {
     effort: Option<String>,
 }
 
-fn prepare(app: &AppHandle, suite: Suite, target: Target) -> Result<Report, String> {
+fn prepare(
+    app: &AppHandle,
+    target: Target,
+    parts: Vec<String>,
+    minutes: u64,
+) -> Result<Report, String> {
     let kind = AgentKind::parse(&target.agent)?;
-    let mut report = fresh(app.package_info().version.to_string(), suite);
+    let mut report = fresh(app.package_info().version.to_string());
+    report.cases = catalog::select(report.cases, parts, minutes)?;
     report.agent = target.agent;
     report.adapter = kind.adapter().map(String::from);
     if kind == AgentKind::Own {
@@ -205,9 +192,14 @@ fn prepare(app: &AppHandle, suite: Suite, target: Target) -> Result<Report, Stri
         }
     }
     if !submission::public_name(&target.model)
-        || target.effort.as_ref().is_some_and(|v| !submission::public_name(v) || v.len() > 24)
+        || target
+            .effort
+            .as_ref()
+            .is_some_and(|v| !submission::public_name(v) || v.len() > 24)
     {
-        return Err("Choose a specific model and thinking level that the leaderboard accepts.".into());
+        return Err(
+            "Choose a specific model and thinking level that the leaderboard accepts.".into(),
+        );
     }
     report.requested = vec![("model".into(), target.model)];
     if let Some(effort) = target.effort {
@@ -218,11 +210,16 @@ fn prepare(app: &AppHandle, suite: Suite, target: Target) -> Result<Report, Stri
 }
 
 #[tauri::command]
-pub(crate) fn benchmark_start(app: AppHandle, suite: Suite, target: Target) -> Result<(), String> {
+pub(crate) fn benchmark_start(
+    app: AppHandle,
+    target: Target,
+    parts: Vec<String>,
+    minutes: u64,
+) -> Result<(), String> {
     if crate::phone::using_remote(&app) {
         return Err("Switch to this computer’s engine before running a benchmark.".into());
     }
-    let pending = prepare(&app, suite, target)?;
+    let pending = prepare(&app, target, parts, minutes)?;
     let lock = history::acquire(&history::folder(&app))?;
     let (tx, mut rx) = oneshot::channel();
     {
@@ -232,21 +229,31 @@ pub(crate) fn benchmark_start(app: AppHandle, suite: Suite, target: Target) -> R
         job.report = Some(pending.clone());
     }
     tauri::async_runtime::spawn(async move {
-        run(&app, pending, &mut rx).await;
+        run(&app, pending, &mut rx, minutes).await;
         drop(lock);
     });
     Ok(())
 }
 
-impl Report {
-    fn complete(&self) -> bool {
-        self.cases
-            .iter()
-            .all(|c| matches!(c.state.as_str(), "passed" | "failed"))
+impl Case {
+    fn graded(&self) -> bool {
+        matches!(self.state.as_str(), "passed" | "failed")
     }
 }
 
-async fn run(app: &AppHandle, mut report: Report, stop: &mut oneshot::Receiver<()>) -> Report {
+impl Report {
+    fn complete(&self) -> bool {
+        self.cases.iter().all(Case::graded)
+    }
+}
+
+async fn run(
+    app: &AppHandle,
+    mut report: Report,
+    stop: &mut oneshot::Receiver<()>,
+    minutes: u64,
+) -> Report {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(minutes * 60);
     let launcher = app.state::<Launcher>().inner().clone();
     for index in 0..report.cases.len() {
         diagnostic!(
@@ -276,6 +283,7 @@ async fn run(app: &AppHandle, mut report: Report, stop: &mut oneshot::Receiver<(
         let result = tokio::select! {
             biased;
             _ = &mut *stop => None,
+            _ = tokio::time::sleep_until(deadline) => None,
             _ = tokio::time::sleep(LIMIT) => Some(Err("Time limit reached after 10 minutes.".into())),
             result = attempt(app, &mut report, index, root.clone(), engine.clone()) => Some(result),
         };
@@ -302,7 +310,7 @@ async fn run(app: &AppHandle, mut report: Report, stop: &mut oneshot::Receiver<(
                 case.checks = checks;
             }
         }
-        let done = !matches!(case.state.as_str(), "passed" | "failed");
+        let done = !case.graded();
         checkpoint(app, &mut report);
         let _ = tauri::async_runtime::spawn_blocking(move || {
             engine.shutdown();
@@ -316,7 +324,7 @@ async fn run(app: &AppHandle, mut report: Report, stop: &mut oneshot::Receiver<(
     }
     report.running = false;
     // The last checkpoint already holds the graded cases if the app quits during upload.
-    if report.complete() {
+    if report.cases.iter().any(Case::graded) {
         report.submission_error = submission::send(app, &report, true).await.err();
     }
     checkpoint(app, &mut report);

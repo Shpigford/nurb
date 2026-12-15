@@ -5,11 +5,11 @@ set -eu
 
 if [ "$#" -eq 0 ]; then
   cat <<'MSG'
-Open Benchmarks in the nurb desktop library. Pick Standard for 15 parts or Advanced for three harder designs.
-Your provider may charge for the run. Use History to review and share a result.
+Open Benchmarks in the desktop toolbar. Choose a time and turn limit, then press Run.
+Your provider may charge for the run. Finished parts automatically join the community leaderboard.
 
 For terminal use, pass the bench command arguments to this script.
-  curl -fsSL https://nurb.app/bench.sh | sh -s -- list standard
+  curl -fsSL https://nurb.app/bench.sh | sh -s -- list
 
 Download nurb and see the leaderboard at https://nurb.app/benchmarks
 MSG

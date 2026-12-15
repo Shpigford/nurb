@@ -1,18 +1,18 @@
 // No public report IDs. A random withdrawal key, kept by the contributor,
 // addresses one immutable score. Retries always hit the same object.
-import { add, advancedSuite, casesFor, fields, ranked, suite, valid } from "../_benchmarks.js";
+import { cases, current, fields, idsFor, scoreboard, valid } from "../_benchmarks.js";
 import data from "../_benchmarkData.cjs";
 import { digest, json } from "../_shares.js";
 
 // Withdrawal keys must keep working when the board moves to a new suite.
 const prefix = "benchmarks/results/";
 const maxBytes = 2048;
-const boardUrl = (request, id) => new URL("/api/benchmarks?suite=" + id, request.url).href;
+const boardUrl = (request) => new URL("/api/benchmarks?board=" + current, request.url).href;
 
 // One cached aggregate per edge location. Never cache individual submissions.
 async function invalidate(request) {
   const cache = globalThis.caches?.default;
-  if (cache) await Promise.all([suite, advancedSuite].map((id) => cache.delete(boardUrl(request, id)).catch(() => {})));
+  if (cache) await cache.delete(boardUrl(request)).catch(() => {});
 }
 
 // Expand :: before taking the /64. Its position can vary within a subnet.
@@ -54,11 +54,11 @@ export async function onRequestPut({ request, env }) {
   const length = Number(request.headers.get("Content-Length"));
   if (!length || length > maxBytes) return json({ error: "Expected a small score summary." }, 413);
   const run = await request.json().catch(() => null);
-  if (!valid(run)) return json({ error: "Expected a complete Standard or Advanced result." }, 400);
+  if (!valid(run)) return json({ error: "Expected a score for one or more benchmark parts." }, 400);
 
   // The bounded score fits in metadata, so listing the board needs no
   // per-submission reads and never opens shared part files.
-  const score = JSON.stringify(run, [...fields, ...casesFor(run.suite).map(({ id }) => id)]);
+  const score = JSON.stringify(run, [...fields, ...idsFor(run.suite)]);
   const existing = (object) => object?.customMetadata?.score === score
     ? json({ published: true })
     : json({ error: "Withdraw the previous result before changing it." }, 409);
@@ -89,28 +89,24 @@ export async function onRequestDelete({ request, env }) {
 
 export async function onRequestGet({ request, env, waitUntil }) {
   const params = new URL(request.url).searchParams;
-  const id = params.get("suite") ?? suite;
   const source = params.get("source") ?? "community";
-  const cases = casesFor(id);
-  if (!cases || !["community", "verified"].includes(source)) {
+  if ((params.has("suite") && params.get("suite") !== current) || !["community", "verified"].includes(source)) {
     return json({ error: "Unknown leaderboard." }, 400);
   }
-  const tasks = cases.map(({ title, prompt }) => ({ title, prompt }));
-  // Only a reviewed site change can update this snapshot. No public write
-  // or R2 object participates, even if the model and settings are identical.
+  const scores = scoreboard();
+  const result = () => json({ suite: current, source,
+    cases: cases.map(({ id, title, prompt }) => ({ id, title, prompt })), rows: scores.ranked() });
   if (source === "verified") {
-    const verified = data.verified();
-    const snapshot = verified.suites.find((s) => s.suite === id);
-    if (!snapshot || snapshot.caseIds.length !== cases.length ||
-        cases.some((c, i) => c.id !== snapshot.caseIds[i])) {
-      return json({ error: "Verified scores are out of date." }, 503);
+    try {
+      scores.reviewed(data.verified());
+      return result();
+    } catch {
+      return json({ error: "Verified scores are unavailable." }, 503);
     }
-    return json({ suite: id, cases: tasks, source, measuredOn: verified.measuredOn, rows: snapshot.rows });
   }
   const cache = globalThis.caches?.default;
-  const cached = await cache?.match(boardUrl(request, id));
+  const cached = await cache?.match(boardUrl(request));
   if (cached) return cached;
-  const groups = new Map();
   let cursor;
   do {
     const page = await env.SHARES.list({ prefix, cursor, include: ["customMetadata"] });
@@ -121,15 +117,15 @@ export async function onRequestGet({ request, env, waitUntil }) {
       } catch {
         continue;
       }
-      if (run?.suite === id && valid(run)) add(groups, run);
+      scores.community(run);
     }
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
 
-  const result = json({ suite: id, cases: tasks, source, rows: ranked(groups) });
+  const response = result();
   if (cache) {
-    result.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
-    waitUntil(cache.put(boardUrl(request, id), result.clone()));
+    response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60");
+    waitUntil(cache.put(boardUrl(request), response.clone()));
   }
-  return result;
+  return response;
 }

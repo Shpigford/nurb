@@ -6,9 +6,9 @@ import type { Report } from "./benchmarkResults";
 
 type Submission = { state: "local" | "pending" | "published" };
 
-export function LeaderboardLink({ suite, result }: { suite: string; result?: boolean }) {
+export function LeaderboardLink({ result }: { result?: boolean }) {
   const [failed, setFailed] = useState(false);
-  const query = "?source=community" + (suite.startsWith("advanced") ? "&suite=advanced" : "");
+  const query = "?source=community";
   return (
     <button type="button" className="text-[13px] text-accent-ink hover:underline"
       onClick={() => openUrl("https://nurb.app/benchmarks" + query).catch(() => setFailed(true))}>
@@ -53,7 +53,7 @@ export default function BenchmarkShare({ run }: { run: Report }) {
         <Button disabled={busy} onClick={() => change(true)}>Retry submission</Button>
       </>}
       {state === "published" && <>
-        <LeaderboardLink suite={run.suite} result />
+        <LeaderboardLink result />
         <button type="button" className="ml-auto text-muted hover:underline" disabled={busy} onClick={() => change(false)}>Withdraw</button>
       </>}
     </div>

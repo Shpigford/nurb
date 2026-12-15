@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Model benchmarks · nurb</title>
-<meta name="description" content="See how AI models build and edit 15 measured parts in nurb. Run the same tests in the desktop app.">
+<meta name="description" content="Compare AI models on real 3D printing tasks, from editing a bracket to building an enclosure.">
 <meta property="og:title" content="Model benchmarks · nurb">
-<meta property="og:description" content="See how AI models build and edit 15 measured parts in nurb. Run the same tests in the desktop app.">
+<meta property="og:description" content="Compare AI models on real 3D printing tasks, from editing a bracket to building an enclosure.">
 <meta property="og:url" content="https://nurb.app/benchmarks">
 <meta property="og:image" content="https://nurb.app/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -37,7 +37,7 @@
     <div class="copy">
       <div class="label">Model benchmarks</div>
       <h1>Model leaderboard</h1>
-      <p class="lede">Which AI gets the part right? Try 15 everyday parts or three advanced designs. nurb measures the solids, down to the last hole.</p>
+      <p class="lede">Which AI gets the part right? From a simple mounting plate to a hollow elbow, we measure what each model builds, down to the last hole.</p>
       <div class="actions">
         <a class="btn ink" href="#contribute">Run a benchmark</a>
         <a class="link" href="#method">How we score</a>
@@ -63,7 +63,7 @@
           <text x="-210" y="30">Ø 5</text>
         </g>
       </g>
-      <text x="228" y="258" fill="#556174" text-anchor="middle" font-size="11" letter-spacing="1.2">01 / 15 · MOUNTING PLATE</text>
+      <text x="228" y="258" fill="#556174" text-anchor="middle" font-size="11" letter-spacing="1.2">01 · MOUNTING PLATE</text>
     </svg>
   </div>
 </div>
@@ -71,10 +71,6 @@
   <section class="board" aria-labelledby="results">
     <div class="heading">
       <h2 id="results">Results</h2>
-      <nav aria-label="Challenge suite" class="sources">
-        <a href="/benchmarks" data-suite="standard">Standard · 15 parts</a>
-        <a href="/benchmarks?suite=advanced" data-suite="advanced">Advanced · 3 parts</a>
-      </nav>
       <nav aria-label="Score source" class="sources">
         <a href="/benchmarks" data-source="verified">Verified by nurb</a>
         <a href="/benchmarks?source=community" data-source="community">Community</a>
@@ -90,18 +86,18 @@
   <section class="split" id="method">
     <h2>How we score</h2>
     <div>
-      <p>Each suite gives every model the same requests. Each part gets a fresh library, one conversation turn and ten minutes. A model can revise its work during that turn.</p>
+      <p>Every model gets the same request for a given part. Each attempt starts in a fresh library with one agent turn and up to ten minutes. A model can revise its work during that turn.</p>
       <p>nurb exports the design as a STEP file and compares it with a reference solid. A pass requires the right dimensions and the right material in the right places. Adjustable parts must also pass at two other settings. The score measures geometry alone.</p>
-      <p>Verified results come from runs we conducted and reviewed. Community results come from completed benchmarks in the app and command line. Each suite and source gets its own ranking. The community board refreshes within a minute.</p>
-      <p>The score is the share of parts that passed across all runs with the same model, agent, settings and nurb version. We include failed parts. Only completed runs count. Time is the average for a full run, including setup and scoring. Our trials shared a Mac with other work, so times are approximate.</p>
-      <details id="tasks" hidden><summary>Read the 15 requests</summary><ol></ol></details>
+      <p>We calculate a pass rate for each part and average those rates. A mounting plate tested ten times carries the same weight as an enclosure tested once. A model and settings combination earns a score once it has tried every part. Until then, you can see which parts still need testing.</p>
+      <p>Verified results come from tests we ran and reviewed. Community results come directly from contributors. We rank the two groups separately. When a request or its checks change, we keep the results for unchanged parts.</p>
+      <details id="tasks" hidden><summary>Read the requests</summary><ol></ol></details>
     </div>
   </section>
   <section class="split" id="contribute">
     <h2>Run a benchmark</h2>
     <div>
-      <p>Open <strong>Benchmarks</strong> in the nurb library. Choose <strong>Standard</strong> for 15 everyday parts or <strong>Advanced</strong> for three more involved designs. <strong>Most needed</strong> suggests a model and thinking level with the fewest published runs. You can change either selection and keep designing during the run. Your provider’s limits and charges apply.</p>
-      <p>Every completed run automatically adds the model, settings and score to the community leaderboard. Compare runs in History without using another turn.</p>
+      <p>Open <strong>Benchmarks</strong> in the desktop toolbar, choose a time limit and press <strong>Run</strong>. We suggest a model and thinking level that need more results, then pick a mix of parts with the fewest attempts.</p>
+      <p>Each part uses one agent turn. Your provider’s limits and charges apply. Keep working while the benchmark runs or stop it anytime. Finished parts automatically join the community results, including failed attempts.</p>
       <div class="actions">
         <a class="btn" href="/#start">Download nurb</a>
         <a class="link" href="https://github.com/Shpigford/nurb/tree/main/desktop/benchmarks/parts">Command line and scoring</a>

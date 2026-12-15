@@ -1,50 +1,101 @@
 import data from "./_benchmarkData.cjs";
 
-const { cases, advanced } = data;
-export const suite = "standard-1";
-export const advancedSuite = "advanced-1";
-export const casesFor = (id) => id === suite ? cases : id === advancedSuite ? advanced : null;
+export const { catalog } = data;
+export const current = catalog.current;
+export const cases = [...data.cases, ...data.advanced];
+export const idsFor = (id, registry = catalog) => typeof id === "string" && Object.hasOwn(registry.sets, id)
+  ? Object.keys(registry.sets[id].parts) : null;
 export const fields = ["suite", "version", "agent", "model", "effort", "fast", "seconds", "results"];
 const agents = ["claude", "codex", "cursor", "grok", "opencode", "antigravity", "own"];
 
 const validName = (s) => typeof s === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._:+/-]{0,95}$/.test(s)
   && !s.includes("//") && !s.includes("..") && !["auto", "default", "unknown"].includes(s.toLowerCase());
 
-export function valid(run) {
-  const tasks = casesFor(run?.suite);
-  return !!tasks && Object.keys(run).length === fields.length && fields.every((f) => Object.hasOwn(run, f))
+function matchingIds(ids, suite, registry) {
+  const tasks = idsFor(suite, registry);
+  return !!tasks && ids.length > 0 && new Set(ids).size === ids.length
+    && (registry.sets[suite].incremental === true || ids.length === tasks.length)
+    && ids.every((id) => tasks.includes(id));
+}
+
+export function valid(run, registry = catalog) {
+  if (!run?.results || typeof run.results !== "object" || Array.isArray(run.results)) return false;
+  const ids = Object.keys(run.results);
+  return matchingIds(ids, run.suite, registry) && Object.keys(run).length === fields.length && fields.every((f) => Object.hasOwn(run, f))
     && agents.includes(run.agent) && validName(run.model)
     && (run.effort === null || validName(run.effort) && run.effort.length <= 24)
     && (run.fast === null || typeof run.fast === "boolean")
     && typeof run.version === "string" && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(run.version)
-    && Number.isInteger(run.seconds) && run.seconds > 0 && run.seconds <= tasks.length * 600
-    && run.results && Object.keys(run.results).length === tasks.length
-    && tasks.every(({ id }) => typeof run.results[id] === "boolean");
+    && Number.isInteger(run.seconds) && run.seconds > 0 && run.seconds <= ids.length * 600
+    && ids.every((id) => typeof run.results[id] === "boolean");
 }
 
-// Rank only within one suite and source.
-export function add(groups, run) {
-  const { agent, model, effort, fast, version } = run;
-  const tasks = casesFor(run.suite);
-  const id = JSON.stringify([run.suite, agent, model, effort, fast, version]);
-  if (!groups.has(id)) {
-    groups.set(id, {
-      agent, model, effort, fast, version, runs: 0, passed: 0, seconds: 0,
-      passes: tasks.map(() => 0),
+// Project old submissions and reviewed counts onto the active challenges by
+// identity, never by array position or by the desktop release that ran them.
+export function scoreboard(registry = catalog) {
+  const active = registry.sets[registry.current];
+  const ids = Object.keys(active.parts);
+  const groups = new Map();
+
+  function add(run, caseIds, passes, count) {
+    const set = registry.sets[run.suite];
+    if (!set || set.generation !== active.generation) return;
+    const { agent, model, effort, fast } = run;
+    const key = JSON.stringify([agent, model, effort, fast]);
+    let row = groups.get(key);
+    let used = 0;
+    caseIds.forEach((id, index) => {
+      const i = ids.indexOf(id);
+      if (i < 0 || active.parts[id] !== set.parts[id]) return;
+      if (!row) {
+        row = { agent, model, effort, fast, attempts: 0, passed: 0, seconds: 0, timed: 0,
+          totals: ids.map(() => 0), passes: ids.map(() => 0) };
+        groups.set(key, row);
+      }
+      row.totals[i] += count;
+      row.passes[i] += passes[index];
+      row.attempts += count;
+      row.passed += passes[index];
+      used++;
     });
-  }
-  const group = groups.get(id);
-  group.runs++;
-  group.seconds += run.seconds;
-  tasks.forEach(({ id }, i) => {
-    if (run.results[id]) {
-      group.passes[i]++;
-      group.passed++;
+    // Historical reports have only a total time. It can't be divided into
+    // compatible and retired challenges when only part of a run survives.
+    if (used && used === caseIds.length) {
+      row.seconds += run.seconds;
+      row.timed += used * count;
     }
-  });
-}
+  }
 
-export function ranked(groups) {
-  return [...groups.values()].sort((a, b) =>
-    b.passed / b.runs - a.passed / a.runs || b.runs - a.runs || a.model.localeCompare(b.model));
+  function community(run) {
+    if (!valid(run, registry)) return;
+    const keys = Object.keys(run.results);
+    add(run, keys, keys.map((key) => Number(run.results[key])), 1);
+  }
+
+  function reviewed(snapshot) {
+    for (const { suite, caseIds, rows } of snapshot.suites) {
+      if (!matchingIds(caseIds, suite, registry)) {
+        throw Error("Reviewed challenge IDs do not match the recorded set.");
+      }
+      for (const row of rows) {
+        if (row.passes.length !== caseIds.length || !Number.isInteger(row.runs) || row.runs <= 0 ||
+          !row.passes.every((n) => Number.isInteger(n) && n >= 0 && n <= row.runs)) {
+          throw Error("Invalid reviewed results.");
+        }
+        add({ ...row, suite }, caseIds, row.passes, row.runs);
+      }
+    }
+  }
+
+  function ranked() {
+    return [...groups.values()].map((row) => {
+      const covered = row.totals.filter(Boolean).length;
+      const score = covered === ids.length
+        ? row.passes.reduce((sum, n, i) => sum + n / row.totals[i], 0) / ids.length : null;
+      return { ...row, covered, score };
+    }).sort((a, b) => (b.score ?? -1) - (a.score ?? -1) ||
+      b.covered - a.covered || b.attempts - a.attempts || a.model.localeCompare(b.model));
+  }
+
+  return { community, reviewed, ranked };
 }
