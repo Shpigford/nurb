@@ -5,11 +5,15 @@ on:
     branches: [main]
     paths:
       - "engine/**"
+      - "desktop/benchmarks/hardware/*.py"
+      - "desktop/benchmarks/hardware/*.jsonl"
       - "packages/workbench/**"
       - ".github/workflows/engine.yml"
   pull_request:
     paths:
       - "engine/**"
+      - "desktop/benchmarks/hardware/*.py"
+      - "desktop/benchmarks/hardware/*.jsonl"
       - "packages/workbench/**"
       - ".github/workflows/engine.yml"
 

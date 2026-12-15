@@ -2227,6 +2227,8 @@ def test_photo_scan_previews_then_adds_only_new_hardware(home):
         screw = {"kind": "screw", "size": "m4", "length": 8}
         rows = [
             insert, screw, None, {"kind": "nut", "size": "unknown"},
+            {"status": "unsupported", "label": "Breadboard"},
+            {**screw, "head": "flat", "status": "clarify", "reason": "Which length?"},
             {**screw, "kind": "Screw"},
             {**screw, "head": "flat", "length": True},
             {**screw, "head": "flat", "length": 0.001},
@@ -2235,7 +2237,10 @@ def test_photo_scan_previews_then_adds_only_new_hardware(home):
             {"kind": "bearing", "size": "608"},
         ]
         scan = json.loads(post(f"{path}/import", {"items": rows})[2])
-        assert scan["skipped"] == 6 and scan["duplicates"] == 1
+        assert scan["skipped"] == 8 and scan["duplicates"] == 1
+        assert [q["label"] for q in scan["unsupported"]] == ["Breadboard"]
+        assert len(scan["clarify"]) == 7
+        assert any(q["reason"] == "Which length?" for q in scan["clarify"])
         first, second, bearing = scan["additions"]
         assert bearing["size"] == "608"
         assert second["name"] == "M4 × 8 mm flat-head screw"

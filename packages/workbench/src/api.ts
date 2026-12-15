@@ -781,10 +781,18 @@ export function fetchHardware(): Promise<{ hardware: HardwareItem[] }> {
   return get("/api/hardware")
 }
 
+export interface HardwareQuestion {
+  kind: string
+  label: string
+  reason: string
+}
+
 export function importHardware(items: unknown[], save = false): Promise<{
   hardware: HardwareItem[]
   additions: HardwareItem[]
   skipped: number
+  clarify: HardwareQuestion[]
+  unsupported: HardwareQuestion[]
   duplicates: number
 }> {
   return post("/api/hardware/import", { items, save })

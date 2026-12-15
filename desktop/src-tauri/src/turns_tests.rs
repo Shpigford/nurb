@@ -108,7 +108,9 @@ impl Host for FakeHost {
                 return Ok(json!({ "say": say }));
             }
             if path == "/api/hardware/import" {
-                let report = json!({"additions": body["items"], "duplicates": 1, "skipped": 2});
+                let report = json!({"additions": body["items"], "duplicates": 1, "skipped": 2,
+                    "clarify": [{"label":"untrusted label","reason":"What size?"}],
+                    "unsupported": [{"label":"untrusted component","reason":"Unknown type"}]});
                 fake.posts.lock().unwrap().push((path, body));
                 return Ok(report);
             }
@@ -1205,6 +1207,14 @@ async fn chat_imports_labeled_photos_before_prompt_even_if_one_batch_failed() {
     assert!(!project.live().status.scanning);
     assert!(asked.text.contains("Added 1 size"));
     assert!(asked.text.contains("Skipped 2"));
+    assert!(!asked.text.contains("untrusted"));
+    assert!(project.live().entries.iter().any(|entry| matches!(
+        &entry.event,
+        ChatEvent::Note { text } if text.contains("Needs clarification (1)")
+            && text.contains("untrusted label. What size?")
+            && text.contains("Unsupported (1)")
+            && text.contains("untrusted component. Unknown type")
+    )));
     assert!(asked.text.contains("already saved"));
     assert!(asked.text.contains("Retry in Settings"));
     assert!(fake.posts.lock().unwrap().contains(&("/api/hardware/import".into(), json!({"items":[item],"save":true}))));

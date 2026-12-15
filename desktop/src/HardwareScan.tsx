@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Icon, type HardwareItem } from "@nurb/ui";
-import { importHardware } from "@nurb/workbench/api";
+import { importHardware, type HardwareQuestion } from "@nurb/workbench/api";
 import PixelStatus from "@nurb/workbench/PixelStatus";
 import { openFileDialog } from "./dialogs";
 import { HardwareName } from "./HardwareDrawer";
@@ -12,17 +12,20 @@ type Props = {
   checking: boolean;
   onAgents: () => void;
   take: (items: HardwareItem[]) => void;
+  complete: (item: HardwareQuestion, resolved: () => void) => void;
   busy: boolean;
   setBusy: (busy: boolean) => void;
 };
 
 const primary = "chrome mono-label flex h-8 shrink-0 items-center gap-2 rounded bg-accent px-3 text-white hover:bg-accent-hover disabled:opacity-50";
 
-export default function HardwareScan({ agents, checking, onAgents, take, busy, setBusy }: Props) {
+export default function HardwareScan({ agents, checking, onAgents, take, complete, busy, setBusy }: Props) {
   const agent = photoAgent(agents);
   const [reading, setReading] = useState("");
   const [review, setReview] = useState<HardwareItem[]>([]);
   const [selected, setSelected] = useState<HardwareItem[]>([]);
+  const [questions, setQuestions] = useState<HardwareQuestion[]>([]);
+  const [unsupported, setUnsupported] = useState<HardwareQuestion[]>([]);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
 
@@ -71,10 +74,11 @@ export default function HardwareScan({ agents, checking, onAgents, take, busy, s
       take(result.hardware);
       setReview(result.additions);
       setSelected(result.additions);
+      setQuestions(result.clarify);
+      setUnsupported(result.unsupported);
       setStatus([
         !rows.length && !failed.length && "No sizes found. Try a close-up of the label.",
         result.duplicates > 0 && `Skipped ${result.duplicates} duplicate${result.duplicates === 1 ? "" : "s"}.`,
-        result.skipped > 0 && `Skipped ${result.skipped} incomplete or unsupported size${result.skipped === 1 ? "" : "s"}.`,
       ].filter(Boolean).join(" "));
     } catch (e) {
       setStatus("");
@@ -144,10 +148,31 @@ export default function HardwareScan({ agents, checking, onAgents, take, busy, s
               <Icon name={more.below ? "chevron-down" : "chevron-up"} /> Scroll for more
             </span>
           )}
-          <button className="chrome mono-label hover:text-ink" disabled={busy} onClick={() => { setReview([]); setStatus(""); setError(""); }}>Cancel</button>
+          <button className="chrome mono-label hover:text-ink" disabled={busy} onClick={() => { setReview([]); setQuestions([]); setUnsupported([]); setStatus(""); setError(""); }}>Cancel</button>
           <button className={primary} disabled={!selected.length || busy} onClick={save}>Add selected ({selected.length})</button>
         </div>
       </>}
+      {([["Needs clarification", questions, setQuestions], ["Unsupported", unsupported, setUnsupported]] as const).map(([title, items, update]) =>
+        items.length > 0 && (
+          <details key={title} className="border-t border-line-soft pt-2">
+            <summary className="cursor-pointer font-medium text-ink">{title} ({items.length})</summary>
+            <ul className="mt-1 divide-y divide-line-soft">
+              {items.map((item, i) => (
+                <li className="flex items-center gap-3 py-2" key={i}>
+                  <div className="min-w-0 flex-1 break-words">
+                    <p className="text-ink">{item.label}</p>
+                    <p>{item.reason}</p>
+                  </div>
+                  <button type="button" className="chrome mono-label text-accent-ink hover:text-accent" disabled={busy}
+                    onClick={() => complete(item, () => update((rows) => rows.filter((row) => row !== item)))}>{items === questions ? "Add details" : "Add manually"}</button>
+                  <button type="button" className="text-muted hover:text-ink" aria-label={`Dismiss ${item.label}`} disabled={busy}
+                    onClick={() => update(items.filter((q) => q !== item))}><Icon name="xmark" /></button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )
+      )}
       {error && <p role="alert" className="text-fail">{error}</p>}
     </div>
   );

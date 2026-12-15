@@ -880,8 +880,8 @@ impl Project {
             if self.live().stopped {
                 return End::Failed(None);
             }
-            if let Some(summary) = notice {
-                self.live().log(ChatEvent::Note { text: summary.clone() }, None);
+            if let Some((summary, details)) = notice {
+                self.live().log(ChatEvent::Note { text: format!("{summary}{details}") }, None);
                 format!("{text}\n\n(Nurb checked the attached photos. {summary} Do not save these photos' hardware again. Check get_project for the exact inventory.)")
             } else {
                 text
@@ -897,7 +897,7 @@ impl Project {
 
     // Run once per accepted turn, even if its chat closes. Keep photos with the
     // agent the person chose. The same import as Settings protects measured sizes.
-    async fn import_photos(&self, agent: &str, message: &Message) -> Option<String> {
+    async fn import_photos(&self, agent: &str, message: &Message) -> Option<(String, String)> {
         let photos: Vec<_> = message.files.iter()
             .filter(|path| crate::acp::photo_type(std::path::Path::new(path)).is_some())
             .cloned()
@@ -919,18 +919,22 @@ impl Project {
             }
         }
         let mut notes = Vec::new();
+        let mut details = String::new();
         if !rows.is_empty() && !self.live().stopped {
             let body = json!({ "items": rows, "save": true });
             let response = self.host.post("/api/hardware/import".into(), body).await;
             match response.ok().as_ref().and_then(crate::hardware::summary) {
-                Some(summary) => notes.push(summary),
+                Some((summary, questions)) => {
+                    notes.push(summary);
+                    details = questions;
+                }
                 None => failed = true,
             }
         }
         if failed {
             notes.push("Some photos couldn’t be imported. Retry in Settings → Hardware.".into());
         }
-        (!notes.is_empty()).then(|| notes.join(" "))
+        (!notes.is_empty()).then(|| (notes.join(" "), details))
     }
 
     /// Writes what the person said, which is also what puts a new part in the

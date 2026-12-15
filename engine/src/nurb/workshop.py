@@ -536,39 +536,51 @@ def _write_hardware(items):
     return saved_hardware()
 
 
-def import_hardware(rows, *, save=False):
-    """Preview a photo scan or add the selected sizes in one write. Never replace measured hardware."""
+def review_hardware(rows, have):
+    """Partition a photo scan before preview or save, without touching the library."""
     from .holes import hardware_name
 
     if not isinstance(rows, list):
         raise ValueError("Choose hardware to add.")
-    have = saved_hardware()
-    seen = {item["name"] for item in have}
-    additions = []
-    skipped = duplicates = 0
-    for raw in rows:
+    seen = {item["name"].casefold() for item in have}
+    additions, clarify, unsupported = [], [], []
+    duplicates = 0
+    for row in rows:
+        raw = row if isinstance(row, dict) else {}
+        kind = str(raw.get("kind", "")).strip().lower()
+        status = raw.get("status", "recognized")
+        if status == "unsupported" or kind == "other" or (kind and kind not in HARDWARE_KINDS):
+            unsupported.append(inventory.issue(raw, "This hardware type isn’t in the catalog."))
+            continue
+        if question := inventory.scan_question(kind, raw):
+            clarify.append(inventory.issue(raw, question))
+            continue
         try:
-            if not isinstance(raw, dict) or any(isinstance(v, bool) for v in raw.values()):
-                raise ValueError
             item = _clean(raw)
-            # Manual entry defaults to a socket head. A photo must identify it.
-            if kind_field := {"screw": "head", "washer": "style"}.get(item["kind"]):
-                if not str(raw.get(kind_field) or "").strip():
-                    raise ValueError
             if item.get("length") == 0:
                 raise ValueError
             name = hardware_name(item)
         except (ValueError, TypeError, OverflowError):
-            skipped += 1
+            clarify.append(inventory.issue(raw, "Check the size or model on the label."))
             continue
-        if name in seen:
+        if name.casefold() in seen:
             duplicates += 1
             continue
-        seen.add(name)
+        seen.add(name.casefold())
         additions.append({**item, "name": name, "count": 0})
-    if save and additions:
-        have = _write_hardware([{k: v for k, v in h.items() if k not in ("name", "count")} for h in have + additions])
-    return {"hardware": have, "additions": additions, "skipped": skipped, "duplicates": duplicates}
+    return {
+        "additions": additions, "duplicates": duplicates, "skipped": len(clarify) + len(unsupported),
+        "clarify": clarify, "unsupported": unsupported,
+    }
+
+
+def import_hardware(rows, *, save=False):
+    """Preview a scan or add the selected sizes. Never replace measured hardware."""
+    have = saved_hardware()
+    result = review_hardware(rows, have)
+    if save and result["additions"]:
+        have = _write_hardware([{k: v for k, v in h.items() if k not in ("name", "count")} for h in have + result["additions"]])
+    return {"hardware": have, **result}
 
 
 def save_hardware(raw):

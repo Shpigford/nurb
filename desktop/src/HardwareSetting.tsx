@@ -1,6 +1,6 @@
-import { useState, type ComponentProps } from "react";
+import { useRef, useState, type ComponentProps } from "react";
 import type { HardwareItem } from "@nurb/ui";
-import { removeHardware, saveHardware } from "@nurb/workbench/api";
+import { removeHardware, saveHardware, type HardwareQuestion } from "@nurb/workbench/api";
 import HardwareDrawer from "./HardwareDrawer";
 import HardwareScan from "./HardwareScan";
 import { catalog, hardwareTypes } from "./hardware";
@@ -31,6 +31,8 @@ type Props = Pick<ComponentProps<typeof HardwareScan>, "agents" | "checking" | "
 
 export default function HardwareSetting({ items, take, ...scan }: Props) {
   const [adding, setAdding] = useState(false);
+  const [question, setQuestion] = useState<HardwareQuestion & { resolved: () => void }>();
+  const form = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [kind, setKind] = useState<Kind>("insert");
@@ -51,6 +53,34 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
   const [ring, setRing] = useState("");
   const [number, setNumber] = useState("");
   const [dia, setDia] = useState("");
+
+  function clearFields() {
+    setModel("");
+    setLength("");
+    setOd("");
+    setHole("");
+    setAcross("");
+    setWide("");
+    setThick("");
+    setRing("");
+    setNumber("");
+    setDia("");
+  }
+
+  function complete(item: HardwareQuestion, resolved: () => void) {
+    const next = types.find(([key]) => key === item.kind)?.[0] as Kind | undefined;
+    setKind(next ?? "other");
+    setStyle(next === "washer" ? "flat" : "hex");
+    clearFields();
+    setSize("");
+    setError(null);
+    setQuestion({ ...item, resolved });
+    setAdding(true);
+    requestAnimationFrame(() => {
+      form.current?.scrollIntoView({ block: "nearest" });
+      form.current?.querySelector<HTMLElement>("input, select")?.focus();
+    });
+  }
 
   const act = async (run: () => Promise<{ hardware: HardwareItem[] }>, done?: () => void) => {
     setBusy(true);
@@ -83,16 +113,9 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
         }),
       () => {
         setAdding(false);
-        setLength("");
-        setModel("");
-        setOd("");
-        setHole("");
-        setAcross("");
-        setWide("");
-        setThick("");
-        setRing("");
-        setNumber("");
-        setDia("");
+        question?.resolved();
+        setQuestion(undefined);
+        clearFields();
       },
     );
 
@@ -123,18 +146,19 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
         <h2 className="font-display text-[17px] leading-[22px] tracking-tight text-ink">Hardware</h2>
         {!adding && <button type="button" disabled={busy || !items}
           className="chrome mono-label text-accent-ink hover:text-accent disabled:opacity-50"
-          onClick={() => setAdding(true)}>+ Add manually</button>}
+          onClick={() => { setQuestion(undefined); setAdding(true); }}>+ Add manually</button>}
       </div>
       <p className="-mt-2.5 text-[13.5px] leading-[18px] text-muted">Nurb saves labeled hardware from chat photos here so you can use it across your projects.</p>
-      {items && <HardwareScan {...scan} take={take} busy={busy} setBusy={setBusy} />}
+      {items && <HardwareScan {...scan} complete={complete} take={take} busy={busy} setBusy={setBusy} />}
       {adding ? (
-        <form
+        <form ref={form}
           className="flex flex-col gap-2.5 rounded-[4px] border border-line p-3.5"
           onSubmit={(e) => {
             e.preventDefault();
             if (!busy) void add();
           }}
         >
+          {question && <p className="text-[13px] text-muted"><strong className="text-ink">{question.label}</strong> {question.reason}</p>}
           <div className="flex flex-wrap items-end gap-2">
             <Field label="Hardware type" width="w-44">
               <select className={field} value={kind} onChange={(e) => {

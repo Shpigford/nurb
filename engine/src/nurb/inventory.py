@@ -16,7 +16,40 @@ def label(kind, value):
     size = " ".join(value.split()).replace("×", "x")
     if not re.fullmatch(r'[\w .+/#()°"%-]{1,72}', size) or not any(c.isdigit() for c in size):
         raise ValueError(f"Use a short size or model like {PARTS[kind][2]}.")
+    if kind in ("sensor", "battery", "servo", "camera") and re.fullmatch(r"[A-Za-z]+[ -]?\d+[a-zA-Z0-9]*", size):
+        # A sensor prefix and part number often sit on separate lines. Scanners
+        # transcribe that break as a space, hyphen or nothing.
+        size = size.upper().replace(" ", "")
+        if kind == "sensor":
+            size = size.replace("-", "")
     return size
+
+
+def scan_question(kind, row):
+    """A scan needs evidence for fields the manual form would fill by default."""
+    if row.get("status", "recognized") != "recognized" or row.get("reason") or any(isinstance(v, bool) for v in row.values()):
+        return "Check the size or model on the label."
+    if kind == "screw" and not str(row.get("head") or "").strip():
+        return "What head style does this screw have?"
+    if kind == "washer" and not str(row.get("style") or "").strip():
+        return "What style of washer is it?"
+    if kind in PARTS and re.fullmatch(r"(?:[0-9.]+ *(?:V|mAh|Ah|W|mA|A) *)+", str(row.get("size", "")).strip(), re.I):
+        return "What model is printed alongside the electrical rating?"
+
+
+def issue(row, fallback):
+    """Only short display text crosses from an untrusted photo into the review."""
+    def text(key):
+        value = row.get(key)
+        return " ".join(value.split()) if isinstance(value, str) else ""
+
+    kind = text("kind").lower()
+    label = text("label") or f"{text('size')} {kind.replace('_', ' ')}".strip()
+    return {
+        "kind": kind[:32],
+        "label": (label or "Unknown item")[:90],
+        "reason": (text("reason") or fallback)[:160],
+    }
 
 
 def thread_size(value):

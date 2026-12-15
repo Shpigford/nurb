@@ -94,7 +94,44 @@ def components():
     yield "other", Compound([Box(18, 14, 9) - Pos(0, 0, 2) * Box(15, 11, 10), Pos(0, 0, 1) * Box(1.5, 11, 7)])
 
 
+def supplies():
+    yield "rivet_nut", Compound([ring(5, 3, 14), Pos(0, 0, 7) * ring(8, 3, 1.4), *radial(Pos(5, 0, 3) * Cylinder(.32, 6), 26)])
+    yield "barrel", Rot(0, 35, 0) * Compound([ring(3, 2, 15), Pos(0, 0, -8) * Cylinder(6, 1.8)])
+    yield "ball_joint", Compound([ring(7, 5, 6), Sphere(5) - Cylinder(2.5, 12), Pos(0, -11, 0) * Rot(90, 0, 0) * ring(3.8, 2, 11)])
+    yield "plunger", Compound([thread(8, 12)[0], Pos(0, 0, 12) * Sphere(3)])
+    yield "shaft_collar", Compound([ring(10, 5, 7) - Pos(7, 0, 0) * Box(7, 1.5, 10), Pos(7, -5, 0) * Rot(90, 0, 0) * Cylinder(2, 5)])
+    plate = Box(16, 16, 2) - Cylinder(3, 4)
+    yield "bracket", Compound([plate, Pos(0, 7, 9) * Rot(90, 0, 0) * plate])
+    yield "wheel", Rot(60, 0, 0) * Compound([ring(11, 8, 7), ring(4, 2, 8), *radial(Pos(6, 0, 0) * Box(5, 2, 3), 6)])
+    yield "roller", Rot(0, 72, 0) * Compound([Cylinder(6, 20), Cylinder(2, 29)])
+    yield "grommet", Compound([ring(7, 5, 6), *[Pos(0, 0, z) * ring(10, 5, 2) for z in (-3, 3)]])
+    yield "seal", Compound([ring(11, 8, 4), ring(8, 6, 3), Torus(6.4, .85)])
+    band = ring(10, 9, 5)
+    for i in range(12):
+        band -= Rot(0, 0, -15 + i * 12) * Pos(9, 0, 0) * Box(4, .8, 3)
+    yield "hose_clamp", Compound([band, Pos(1, -10, 1) * Box(8, 4, 6), Pos(2, -10, 1) * Rot(0, 90, 0) * Cylinder(2, 11)])
+    yield "pump", Compound([Cylinder(6, 17), Pos(0, 0, 6) * Cylinder(7, 6), Pos(0, 0, 12) * ring(2.6, 1.7, 7), Pos(9, 0, 6) * Rot(0, 90, 0) * ring(2.6, 1.7, 6)])
+    yield "valve", Compound([Sphere(6), Rot(0, 90, 0) * ring(4, 3, 22), Cylinder(2, 15), Pos(5, 0, 8) * Box(17, 4, 2)])
+    yield "adhesive", Compound([ring(11, 8, 5), Pos(11, 6, 0) * Box(.6, 12, 5)])
+    board = Box(20, 14, 1.5)
+    for x in (-8, 8):
+        for y in (-5, 5):
+            board -= Pos(x, y, 0) * Cylinder(1.1, 3)
+    pins = [Pos(x, -5, 2) * Box(1, 1, 7) for x in (-4.5, -1.5, 1.5, 4.5)]
+    yield "sensor", Compound([board, *pins, *[Pos(x, 1.5, 4) * ring(3.6, 3, 7) for x in (-5, 5)]])
+    yield "display", Compound([board, Pos(0, 0, 1.8) * Box(14, 10, 2), Pos(0, 0, 3) * Box(12, 8, .5)])
+    cell = Compound([Cylinder(4, 21), Pos(0, 0, 11) * Cylinder(2, 1.2), Pos(0, 0, 8) * Cylinder(4.2, 1)])
+    yield "battery", Rot(0, 50, 0) * Compound([Pos(0, y, 0) * cell for y in (-4.4, 4.4)])
+    yield "relay", Compound([board, Pos(-3, 0, 5) * Box(10, 11, 9), *[Pos(6, y, 3) * (Box(5, 4, 5) - Cylinder(1, 6)) for y in (-4, 0, 4)]])
+    yield "solenoid", Rot(0, 65, 0) * Compound([Box(12, 11, 18) - Box(10, 14, 15), Cylinder(5, 14), Pos(0, 0, 4) * Cylinder(2, 27)])
+    yield "cable", Compound([*[Pos(0, 0, z) * Torus(8, 1) for z in range(0, 6, 2)], Pos(6, -8, 4) * Box(9, 4, 3), Pos(12, -8, 4) * Box(4, 3, 2)])
+    hex_nut = extrude(RegularPolygon(7, 6), 4) - Cylinder(3, 10)
+    yield "cable_gland", Compound([ring(5, 3, 18), Pos(0, 0, -5) * hex_nut, Pos(0, 0, 4) * hex_nut, Pos(0, 0, 8) * Torus(4.6, 1.5)])
+    yield "camera", Compound([board, Pos(0, 0, 2) * Box(10, 10, 3), Pos(0, 0, 6) * ring(5, 3, 6), Pos(0, 0, 6) * Sphere(3)])
+
+
 def shapes():
+    yield from supplies()
     yield from components()
     yield "screw", screw()
     yield "nut", hardware_solid({"kind": "nut", "size": "M6"})

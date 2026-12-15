@@ -1270,7 +1270,7 @@ function Chat({
         );
       case "note":
         return (
-          <p key={index} className="text-chat text-muted">
+          <p key={index} className="text-chat whitespace-pre-line break-words text-muted">
             {item.text}
           </p>
         );
