@@ -1,3 +1,12 @@
+// A launcher can close its log pipe while the app is still running.
+// eprintln! would panic and take the calling thread down with it.
+macro_rules! diagnostic {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 mod acp;
 mod agents;
 mod background;
@@ -160,7 +169,7 @@ fn take_v1_folders(data: State<AppData>) -> Vec<String> {
 #[cfg(debug_assertions)]
 #[tauri::command]
 fn debug_log(text: String) {
-    eprintln!("[page] {text}");
+    diagnostic!("[page] {text}");
 }
 
 #[tauri::command]
@@ -220,7 +229,7 @@ fn test_hook(app: AppHandle) {
         // its own port instead of silently losing 7399 to the first.
         let port = std::env::var("NURB_TEST_HOOK_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(7399u16);
         let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", port)) else {
-            eprintln!("test hook: 127.0.0.1:{port} is taken, so this app has no hook; set NURB_TEST_HOOK_PORT");
+            diagnostic!("test hook: 127.0.0.1:{port} is taken, so this app has no hook; set NURB_TEST_HOOK_PORT");
             return;
         };
         for stream in listener.incoming().flatten() {

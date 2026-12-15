@@ -22,20 +22,20 @@ pub fn take_folders(dir: &Path) -> Vec<String> {
         return Vec::new();
     };
     if let Err(e) = fs::rename(&file, dir.join("projects.v1-imported.json")) {
-        eprintln!("[v1] could not mark {} imported: {e}", file.display());
+        diagnostic!("[v1] could not mark {} imported: {e}", file.display());
         return Vec::new();
     }
     let projects: Vec<V1Project> = match serde_json::from_str(&text) {
         Ok(projects) => projects,
         Err(e) => {
-            eprintln!("[v1] could not read {}: {e}", file.display());
+            diagnostic!("[v1] could not read {}: {e}", file.display());
             return Vec::new();
         }
     };
     let mut folders: Vec<String> = Vec::new();
     for project in projects {
         if !project.path.join("parts").is_dir() {
-            eprintln!("[v1] skipping {}: no parts/ there", project.path.display());
+            diagnostic!("[v1] skipping {}: no parts/ there", project.path.display());
             continue;
         }
         let path = project.path.to_string_lossy().into_owned();

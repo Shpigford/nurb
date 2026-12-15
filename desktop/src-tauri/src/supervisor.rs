@@ -328,9 +328,8 @@ impl Supervisor {
         command
             .args(["--port", &port.to_string()])
             .stdin(Stdio::null())
-            // The serve keeps its own <home>/serve.log; letting it share the
-            // app's stderr means a `tauri dev` run sees it without tailing.
-            .stdout(Stdio::inherit())
+            // Python's first print aborts startup if it inherits a broken pipe.
+            .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         if let Some(home) = &self.home {
             std::fs::create_dir_all(home)
@@ -340,6 +339,14 @@ impl Supervisor {
         let mut process = command
             .spawn()
             .map_err(|e| format!("could not start the serve: {e}"))?;
+        if let Some(mut stdout) = process.stdout.take() {
+            thread::spawn(move || {
+                // Keep dev output visible, and keep draining if the terminal goes away.
+                if std::io::copy(&mut stdout, &mut std::io::stdout()).is_err() {
+                    let _ = std::io::copy(&mut stdout, &mut std::io::sink());
+                }
+            });
+        }
         if let Some(stderr) = process.stderr.take() {
             watch_stderr(stderr, Arc::clone(&self.tail));
         }
@@ -422,7 +429,7 @@ impl Supervisor {
             #[cfg(windows)]
             if let Some(info) = _info {
                 if let Err(error) = crate::engine_shutdown::push(info.port, &info.token, Duration::from_secs(5)) {
-                    eprintln!("[shutdown] could not finish syncing: {error}");
+                    diagnostic!("[shutdown] could not finish syncing: {error}");
                 }
             }
             kill_tree(&child);
@@ -445,7 +452,7 @@ fn last_words(tail: &VecDeque<String>) -> Option<String> {
 /// traceback uvicorn logs for an exception the serve did not handle. Reads
 /// bytes rather than lines: a line that is not UTF-8 must not stop the reader,
 /// or the pipe fills and the serve blocks on its next write.
-fn watch_stderr(stderr: ChildStderr, tail: Arc<Mutex<VecDeque<String>>>) {
+fn watch_stderr(stderr: ChildStderr, tail: Arc<Mutex<VecDeque<String>>>) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let mut reader = BufReader::new(stderr);
         let mut buf = Vec::new();
@@ -457,7 +464,7 @@ fn watch_stderr(stderr: ChildStderr, tail: Arc<Mutex<VecDeque<String>>>) {
                 Ok(_) => {}
             }
             let line = String::from_utf8_lossy(&buf).trim_end().to_string();
-            eprintln!("{line}");
+            diagnostic!("{line}");
             {
                 let mut tail = tail.lock().unwrap();
                 if tail.len() == TAIL_LINES {
@@ -469,7 +476,7 @@ fn watch_stderr(stderr: ChildStderr, tail: Arc<Mutex<VecDeque<String>>>) {
                 crash::engine_error(&title, &text, None);
             }
         }
-    });
+    })
 }
 
 /// Collects one unhandled-exception traceback out of uvicorn's log. The block
@@ -855,6 +862,37 @@ mod tests {
             PathBuf::from("/test/data"),
             "1.2.0".into(),
         )
+    }
+
+    #[test]
+    fn engine_diagnostics_survive_a_broken_stderr_pipe() {
+        const CHILD: &str = "NURB_ENGINE_BROKEN_STDERR";
+        if std::env::var_os(CHILD).is_some() {
+            // Mirror panics to the one pipe that still has a reader.
+            std::panic::set_hook(Box::new(|info| {
+                let _ = writeln!(std::io::stdout(), "{info}");
+            }));
+            let mut engine = Command::new("sh")
+                .args(["-c", "echo starting >&2; echo 'RuntimeError: stopped' >&2"])
+                .stderr(Stdio::piped())
+                .spawn().unwrap();
+            let tail = Arc::default();
+            let reader = watch_stderr(engine.stderr.take().unwrap(), Arc::clone(&tail));
+            assert!(engine.wait().unwrap().success());
+            reader.join().unwrap();
+            assert_eq!(last_words(&tail.lock().unwrap()).as_deref(), Some("stopped"));
+            return;
+        }
+
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "supervisor::tests::engine_diagnostics_survive_a_broken_stderr_pipe", "--nocapture"])
+            .env(CHILD, "1")
+            .stderr(writer)
+            .output().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success() && stdout.contains("1 passed"), "{stdout}");
     }
 
     #[test]

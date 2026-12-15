@@ -744,7 +744,7 @@ async fn read_stream(
                         );
                     }
                     if id != session_id {
-                        eprintln!("[claude] session {id} answered for {session_id}");
+                        diagnostic!("[claude] session {id} answered for {session_id}");
                     }
                 }
                 Signal::Result {
