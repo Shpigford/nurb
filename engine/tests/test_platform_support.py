@@ -111,6 +111,98 @@ def test_windows_slicers_and_profile_trees_are_found_without_shells(tmp_path, mo
     assert slicing.prusaslicer() == prusa
 
 
+class _FakeRegKey:
+    """Stands in for winreg.OpenKey's context manager in the registry test."""
+
+    def __init__(self, path, entries):
+        self.path = path
+        self.entries = entries
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+def test_windows_registry_finds_a_slicer_outside_the_known_folders(tmp_path, monkeypatch):
+    """An app the fixed paths do not know is found through what its own uninstall
+    entry says: the DisplayIcon executable, or the known names in InstallLocation."""
+    exe = tmp_path / "Somewhere Else" / "snapmaker-orca.exe"
+    exe.parent.mkdir()
+    exe.write_bytes(b"MZ")
+    folder = tmp_path / "Another Place"
+    folder.mkdir()
+    other = folder / "snapmaker-orca.exe"
+    other.write_bytes(b"MZ")
+
+    uninstall = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+    entries = {
+        uninstall: {"Snapmaker_Orca": {}},
+        rf"{uninstall}\Snapmaker_Orca": {
+            "DisplayIcon": f'"{exe}",0',
+            "InstallLocation": str(folder),
+        },
+    }
+
+    def open_key(hive, path, accessed=0, view=0):
+        if path not in entries:
+            raise KeyError(path)
+        return _FakeRegKey(path, entries[path])
+
+    def query_info_key(key):
+        return (len(key.entries), -1, 0)
+
+    def enum_key(key, index):
+        return list(key.entries)[index]
+
+    def query_value(key, name):
+        if name not in key.entries:
+            raise KeyError(name)
+        return (key.entries[name], 1)
+
+    fake_winreg = SimpleNamespace(
+        HKEY_LOCAL_MACHINE="hklm",
+        HKEY_CURRENT_USER="hkcu",
+        KEY_READ=0x20019,
+        KEY_WOW64_64KEY=0x100,
+        KEY_WOW64_32KEY=0x101,
+        OpenKey=open_key,
+        QueryInfoKey=query_info_key,
+        EnumKey=enum_key,
+        QueryValueEx=query_value,
+    )
+    monkeypatch.setattr(slicing, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setitem(sys.modules, "winreg", fake_winreg)
+
+    assert slicing._windows_registry_slicer("SnapmakerOrca") == exe
+    assert slicing._windows_registry_slicer("OrcaSlicer") is None
+
+    # InstallLocation alone still finds it: the known names, looked for inside.
+    entries = {
+        uninstall: {"Thing": {}},
+        rf"{uninstall}\Thing": {"InstallLocation": str(folder)},
+    }
+    assert slicing._windows_registry_slicer("SnapmakerOrca") == other
+
+
+def test_windows_snapmaker_orca_is_found_in_its_real_install_folder(tmp_path, monkeypatch):
+    """Snapmaker's installer puts the app in a folder the fixed paths did not know,
+    with `snapmaker-orca.exe` inside: `Program Files` plus an underscore, where the
+    table used to guess at a space instead."""
+    program_files = tmp_path / "Program Files"
+    exe = program_files / "Snapmaker_Orca" / "snapmaker-orca.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"MZ")
+    monkeypatch.setattr(slicing, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(slicing.shutil, "which", lambda _: None)
+    for key in ("ProgramW6432", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("ProgramFiles", str(program_files))
+    assert slicing._installed("SnapmakerOrca") == exe
+    assert ("SnapmakerOrca", exe) in slicing.installed()
+    assert slicing._flavor(exe) == "SnapmakerOrca"
+
 def test_windows_profiles_use_the_current_users_roaming_appdata(tmp_path, monkeypatch):
     monkeypatch.setattr(slicing, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setenv("APPDATA", str(tmp_path))

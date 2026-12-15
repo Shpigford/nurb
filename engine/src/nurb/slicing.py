@@ -79,7 +79,7 @@ WINDOWS_INSTALLS = {
     "BambuStudio": (("Bambu Studio", "bambu-studio.exe"), ("Bambu Studio", "BambuStudio.exe"), ("BambuStudio", "bambu-studio.exe")),
     "PrusaSlicer": (("Prusa3D", "PrusaSlicer", "prusa-slicer.exe"), ("PrusaSlicer", "prusa-slicer.exe")),
     "ElegooSlicer": (("ElegooSlicer", "elegoo-slicer.exe"), ("Elegoo Slicer", "elegoo-slicer.exe"), ("ElegooSlicer", "ElegooSlicer.exe")),
-    "SnapmakerOrca": (("Snapmaker Orca", "snapmaker-orca.exe"), ("Snapmaker Orca", "SnapmakerOrca.exe"), ("SnapmakerOrca", "snapmaker-orca.exe")),
+    "SnapmakerOrca": (("Snapmaker Orca", "snapmaker-orca.exe"), ("Snapmaker Orca", "SnapmakerOrca.exe"), ("Snapmaker_Orca", "snapmaker-orca.exe"), ("Snapmaker_Orca", "SnapmakerOrca.exe"), ("SnapmakerOrca", "snapmaker-orca.exe")),
     "CrealityPrint": (("Creality", "Creality Print", "CrealityPrint.exe"), ("Creality Print", "CrealityPrint.exe")),
     "AnycubicSlicerNext": (("AnycubicSlicerNext", "AnycubicSlicerNext.exe"), ("Anycubic Slicer Next", "AnycubicSlicerNext.exe")),
     "QIDIStudio": (("QIDIStudio", "qidi-studio.exe"), ("QIDI Studio", "qidi-studio.exe"), ("QIDIStudio", "QIDIStudio.exe")),
@@ -312,7 +312,8 @@ def _installed(name):
         if found:
             return pathlib.Path(found)
     if sys.platform == "win32":
-        return next((path for path in _windows_installs(name) if path.is_file()), None)
+        found = next((path for path in _windows_installs(name) if path.is_file()), None)
+        return found if found is not None else _windows_registry_slicer(name)
     # AppImage filenames carry a version, so `which` cannot name one exactly.
     # Looking only on PATH keeps discovery explicit and bounded.
     patterns = (f"{name}*.AppImage", f"{name.replace('Studio', '_Studio')}*.AppImage")
@@ -333,6 +334,105 @@ def _windows_installs(name):
     if local := os.environ.get("LOCALAPPDATA"):
         roots.append(pathlib.Path(local) / "Programs")
     return [root.joinpath(*relative) for root in dict.fromkeys(roots) for relative in WINDOWS_INSTALLS.get(name, ())]
+
+
+# The executable names each slicer's Windows build ships, lowercased. The fixed
+# paths above cover the install folders this code knows; the registry covers the
+# rest, because a Windows installer is required to say where it put the app.
+WINDOWS_EXES = {
+    "OrcaSlicer": ("orca-slicer.exe", "orcaslicer.exe"),
+    "BambuStudio": ("bambu-studio.exe", "bambustudio.exe"),
+    "PrusaSlicer": ("prusa-slicer.exe", "prusaslicer.exe"),
+    "ElegooSlicer": ("elegoo-slicer.exe", "elegooslicer.exe"),
+    "SnapmakerOrca": ("snapmaker-orca.exe", "snapmakerorca.exe", "snapmaker_orca.exe"),
+    "CrealityPrint": ("crealityprint.exe", "creality-print.exe"),
+    "AnycubicSlicerNext": ("anycubicslicernext.exe", "anycubic-slicer-next.exe"),
+    "QIDIStudio": ("qidi-studio.exe", "qidistudio.exe"),
+}
+
+
+def _registry_paths():
+    """(exe paths, directories) the Windows registry names for installed apps.
+
+    Uninstall entries carry DisplayIcon and InstallLocation, and the URL protocols
+    an installer registers carry the executable in their open command. Snapmaker's
+    installer, for one, puts the app somewhere the fixed paths never guessed.
+    Read-only lookups that answer None when anything at all goes wrong:
+    discovery must never crash over the registry.
+    """
+    if sys.platform != "win32":
+        return [], []
+    try:
+        import winreg
+    except ImportError:
+        return [], []
+    exes, dirs = [], []
+    # (hive, access mask). The mask carries the registry view: without it both
+    # HKLM passes would read the process default view twice.
+    roots = (
+        (winreg.HKEY_LOCAL_MACHINE, int(winreg.KEY_WOW64_64KEY) | int(winreg.KEY_READ)),
+        (winreg.HKEY_LOCAL_MACHINE, int(winreg.KEY_WOW64_32KEY) | int(winreg.KEY_READ)),
+        (winreg.HKEY_CURRENT_USER, int(winreg.KEY_READ)),
+    )
+
+    def subkeys(hive, access, path):
+        try:
+            with winreg.OpenKey(hive, path, 0, access) as key:
+                count = winreg.QueryInfoKey(key)[0]
+                for index in range(count):
+                    yield winreg.EnumKey(key, index)
+        except OSError:
+            return
+
+    def value(hive, access, key_path, name):
+        try:
+            with winreg.OpenKey(hive, key_path, 0, access) as handle:
+                found, _ = winreg.QueryValueEx(handle, name)
+                return str(found)
+        except (KeyError, OSError):
+            return None
+
+    uninstall = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+    for hive, access in roots:
+        for entry in dict.fromkeys(subkeys(hive, access, uninstall)):
+            icon = value(hive, access, f"{uninstall}\\{entry}", "DisplayIcon") or ""
+            # DisplayIcon may be `"C:\path\app.exe",0` or a bare folder.
+            icon = icon.strip('"').split('",')[0].split(",")[0].strip()
+            if icon.lower().endswith(".exe"):
+                exes.append(pathlib.Path(icon))
+            location = value(hive, access, f"{uninstall}\\{entry}", "InstallLocation")
+            if location:
+                dirs.append(pathlib.Path(location.strip('"')).resolve())
+    # A slicer that registered its URL protocol pointed its open command at its exe.
+    for hive, access in roots:
+        for scheme in ("snapmaker-orca", "Snapmaker_Orca", "orcaslicer", "OrcaSlicer"):
+            command = None
+            try:
+                with winreg.OpenKey(hive, rf"SOFTWARE\Classes\{scheme}\shell\open\command", 0, access) as key:
+                    command, _ = winreg.QueryValueEx(key, "")
+            except (KeyError, OSError):
+                continue
+            if command:
+                found = re.match(r'^\s*"?(.+?\.exe)"?', command.strip(), re.IGNORECASE)
+                if found:
+                    exes.append(pathlib.Path(found.group(1)))
+    return exes, dirs
+
+
+def _windows_registry_slicer(name):
+    """The installed slicer's exe, from what the registry says, or None."""
+    wanted = WINDOWS_EXES.get(name, ())
+    exes, dirs = _registry_paths()
+    for exe in exes:
+        if exe.name.lower() in wanted and exe.is_file():
+            return exe
+    # InstallLocation alone: look for the known names inside the folder.
+    for folder in dirs:
+        for exe_name in wanted:
+            candidate = folder / exe_name
+            if candidate.is_file():
+                return candidate
+    return None
 
 
 def _cli_command(exe, *paths):
