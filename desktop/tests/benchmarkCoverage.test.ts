@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { choices, counts, recommend, thinking } from "../src/benchmarkCoverage.ts";
+import { choices, counts, modelsFor, recommend, thinking } from "../src/benchmarkCoverage.ts";
 
 function models(...values: string[]) {
   return [{ category: "model", id: "model", name: "Model", value: values[0],
@@ -47,4 +47,32 @@ test("only offered levels compete, and an unreported level counts only for the m
   assert.equal(counts(runs, "claude", "opus", "high"), 0);
   assert.equal(counts(runs, "claude", "opus"), 3);
   assert.equal(counts(runs, "codex", "gpt", "medium"), 3);
+});
+
+test("ChatGPT names each family once and keeps the newest exact ID regardless of menu order", () => {
+  const rows = models("gpt-6-sol", "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol",
+    "gpt-6.2-sol", "gpt-6-astra", "gpt-5.6-luna", "gpt-6-luna");
+  rows[0].options.forEach((option, i) => {
+    option.name = ["6 Sol", "6.3 Astra", "6.2 Astra", "6.1 Terra", "6.1 Sol", "6.2 Sol", "6 Astra", "5.6 Luna", "6 Luna"][i];
+  });
+  assert.deepEqual(modelsFor("codex", rows), [
+    { name: "Sol (6.2)", value: "gpt-6.2-sol" },
+    { name: "Astra (6.3)", value: "gpt-6.3-astra" },
+    { name: "Terra (6.1)", value: "gpt-6.1-terra" },
+    { name: "Luna (6)", value: "gpt-6-luna" },
+  ]);
+  assert.equal(rows[0].options.length, 9);
+  assert.equal(rows[0].options[1].name, "6.3 Astra");
+});
+
+test("numeric versions stay separate from other families, providers and non-versioned choices", () => {
+  const rows = models("gpt-6.9-sol", "gpt-6.10-sol", "gpt-6-sol-mini", "local-model");
+  assert.deepEqual(modelsFor("codex", rows).map((o) => o.value), ["gpt-6.10-sol", "gpt-6-sol-mini", "local-model"]);
+  assert.deepEqual(modelsFor("own", rows), rows[0].options);
+  assert.deepEqual(modelsFor("claude", catalog.claude).map((o) => o.value), ["opus", "sonnet"]);
+  const older = [{ agent: "codex", model: "gpt-6.9-sol", effort: "low", runs: 12 }];
+  assert.equal(recommend({ codex: rows }, older, 0)?.model, "gpt-6.10-sol");
+  assert.equal(counts(older, "codex", "gpt-6.10-sol"), 0);
+  const current = [{ ...older[0], model: "gpt-6.10-sol" }];
+  assert.equal(recommend({ codex: rows }, current, 0)?.model, "gpt-6-sol-mini");
 });

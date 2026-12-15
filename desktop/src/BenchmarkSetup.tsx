@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@nurb/ui";
 import { AGENT_LABEL } from "./Chat";
-import { choices, counts, recommend, thinking, type Catalog, type Coverage, type Target } from "./benchmarkCoverage";
+import { choices, counts, modelsFor, recommend, thinking, type Catalog, type Coverage, type Target } from "./benchmarkCoverage";
 import type { Challenge } from "./benchmarkResults";
 import type { ConfigRow } from "./useModelPicker";
 
@@ -83,7 +83,7 @@ export default function BenchmarkSetup({ agents, initial, suite, setSuite, onSta
   const candidates = pinned && catalog ? { [pinned]: catalog[pinned] } : catalog;
   const pick = candidates && coverage !== undefined ? recommend(candidates, coverage ?? [], modelDraw) : undefined;
   const agent = pick?.agent ?? "";
-  const models = choices(catalog?.[agent] ?? [], "model");
+  const models = modelsFor(agent, catalog?.[agent] ?? []);
   const model = models.find((o) => o.value === override?.model)?.value ?? pick?.model ?? null;
   const options = useLevels(agent, model);
   const levels = choices(options ?? [], "thought_level");

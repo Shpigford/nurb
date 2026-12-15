@@ -11,6 +11,29 @@ export function choices(rows: ConfigRow[], category: string) {
       && !value.includes("//") && !value.includes("..") && (category !== "thought_level" || value.length <= 24)) ?? [];
 }
 
+// ChatGPT advertises versioned IDs, not aliases. Keep the exact ID as the
+// option value so a new generation gets its own counts and thinking menu.
+export function modelsFor(agent: string, rows: ConfigRow[]) {
+  const models = choices(rows, "model");
+  if (agent !== "codex") return models;
+
+  const families = new Map<string, { version: string; option: typeof models[number] }>();
+  for (const option of models) {
+    const match = /^gpt-(\d+(?:\.\d+)*)-([a-z][a-z0-9-]*)$/i.exec(option.value);
+    if (!match) {
+      families.set(option.value, { version: "", option });
+      continue;
+    }
+    const [, version, family] = match;
+    const key = `gpt-*/${family.toLowerCase()}`;
+    const previous = families.get(key);
+    if (previous && version.localeCompare(previous.version, "en", { numeric: true }) <= 0) continue;
+    const label = option.name.replace(/^(?:GPT[- ])?\d+(?:\.\d+)*[- ]/i, "");
+    families.set(key, { version, option: { ...option, name: `${label} (${version})` } });
+  }
+  return Array.from(families.values(), ({ option }) => option);
+}
+
 // Claude's picker uses family aliases, but its completed runs report versioned IDs.
 function family(agent: string, model: string) {
   const id = model.toLowerCase();
@@ -34,7 +57,7 @@ function least<T>(items: T[], runs: (item: T) => number, draw: number): T | unde
 
 export function recommend(catalog: Catalog, rows: Coverage[], draw: number) {
   const models = Object.entries(catalog).flatMap(([agent, options]) =>
-    choices(options, "model").map(({ value }) => ({ agent, model: value })));
+    modelsFor(agent, options).map(({ value }) => ({ agent, model: value })));
   return least(models, ({ agent, model }) => counts(rows, agent, model), draw);
 }
 

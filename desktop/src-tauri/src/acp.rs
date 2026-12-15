@@ -1919,10 +1919,10 @@ pub(crate) async fn benchmark_config(
             options: vec![ConfigChoice { name: value.clone(), value, description: None }],
         }]);
     }
-    let cached = chat_config(app.clone(), agent, None)?;
-    if kind == AgentKind::Claude || (model.is_none() && cached.iter().any(|r| r.category == "model" && !r.options.is_empty())) {
-        return Ok(cached);
+    if kind == AgentKind::Claude {
+        return chat_config(app, agent, None);
     }
+    // A cached chat menu can predate a newer model in the same family.
     let dir = app.state::<crate::AppData>().0.join("probe").join(kind.id());
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let launcher = app.state::<crate::env::Launcher>().inner().clone();
