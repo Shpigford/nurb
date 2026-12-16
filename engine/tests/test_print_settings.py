@@ -324,7 +324,6 @@ def test_slicer_arrangement_cannot_silently_drop_pauses(tmp_path, monkeypatch):
         out = pathlib.Path(args[args.index("--outputdir") + 1])
         with zipfile.ZipFile(out / "project.3mf", "w") as archive:
             archive.writestr("Metadata/model_settings.config", "<plate></plate>" * plates)
-            archive.writestr("Metadata/project_settings.config", "{}")
         return subprocess.CompletedProcess(args, 0)
 
     monkeypatch.setattr(slicing, "_preset_args", lambda *args, **kwargs: [])

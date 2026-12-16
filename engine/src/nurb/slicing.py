@@ -1270,8 +1270,9 @@ def keep_clear(machine):
     gcode = gcode if isinstance(gcode, str) else "".join(gcode)
     if not area:
         return stock
-    xs, ys = zip(*(tuple(float(v) for v in corner.split("x")) for corner in area))
-    front = None
+    xs, ys = zip(*_points(area))
+    left, right, near = min(xs), max(xs), min(ys)
+    hits = []
     x = y = None
     relative = False
     for line in gcode.splitlines():
@@ -1289,22 +1290,25 @@ def keep_clear(machine):
                 y = float(value)
         extrudes = re.search(r"\bE([\d.]+)", line)
         if extrudes and float(extrudes.group(1)) > 0 and x is not None and y is not None:
-            if min(xs) <= x <= max(xs) and min(ys) <= y < min(ys) + FRONT_STRIP:
-                front = max(front or 0.0, y)
-    if front is None:
+            if left <= x <= right and near <= y < near + FRONT_STRIP:
+                hits.append(y)
+    if not hits:
         return stock
-    edge = front + START_LINE_CLEARANCE
-    strip = [(min(xs), min(ys)), (max(xs), min(ys)), (max(xs), edge), (min(xs), edge)]
-    if not stock:
-        return [f"{a:g}x{b:g}" for a, b in strip]
-    # One polygon is all the profile holds: the strip and the corner, which share the
-    # front edge, become one outline.
-    import manifold3d
+    edge = max(hits) + START_LINE_CLEARANCE
+    outline = [(left, near), (right, near), (right, edge), (left, edge)]
+    if stock:
+        # One polygon is all the profile holds: the strip and the corner, which share
+        # the front edge, become one outline.
+        import manifold3d
 
-    corner = [tuple(float(v) for v in point.split("x")) for point in stock]
-    joined = manifold3d.CrossSection([strip]) + manifold3d.CrossSection([corner])
-    (outline,) = joined.to_polygons()
+        joined = manifold3d.CrossSection([outline]) + manifold3d.CrossSection([_points(stock)])
+        (outline,) = joined.to_polygons()
     return [f"{a:g}x{b:g}" for a, b in outline]
+
+
+def _points(corners):
+    """A profile's "AxB" corner strings as (x, y) pairs."""
+    return [tuple(float(v) for v in corner.split("x")) for corner in corners]
 
 
 def _restore_exclusion(project, stock):
