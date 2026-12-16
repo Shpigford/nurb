@@ -155,3 +155,44 @@ test('only decided picks count and same-model matches stay out of the model tabl
   for(const excluded of ['private','ticket','sequence',direct.a.id,different.b.id])assert.ok(!json.includes(excluded))
   db.close()
 })
+
+test('one long history and a new voter get equal weight, without exposing their IDs',async()=>{
+  const {db,community}=local()
+  const {a,b,job}=[...poolFor(catalog).byKey.values()].find(c=>c.a.model!==c.b.model)
+  db.exec("INSERT INTO games(id,sequence,edition,next_game) VALUES (10001,'[]',1,10002),(10002,'[]',2,NULL),(10003,'[]',1,NULL)")
+  const vote=db.prepare('INSERT INTO votes VALUES (?,?,?,?,?,?)')
+  for(let i=0;i<14;i++)vote.run(i<12?10001:10002,i%12,job,a.id,b.id,'A')
+  vote.run(10003,0,job,a.id,b.id,'B')
+  const report=await community()
+  for(const group of [report.insights.all,report.insights[job]]){
+    assert.deepEqual(group.models[a.model],{rate:.5,histories:2,wins:14,seen:15})
+    assert.equal(group.configs[b.model+':'+b.effort].rate,.5)
+    assert.deepEqual(group.direct,{})
+  }
+  assert.doesNotMatch(JSON.stringify(report.insights),/10001|10002|10003|root/)
+  db.close()
+})
+
+test('a personal breakdown includes only the requested chain, with direct comparisons separated',async()=>{
+  const {db,community,post}=local()
+  const insert=db.prepare('INSERT INTO games(ticket,sequence) VALUES (?,?) RETURNING id')
+  const pool=poolFor(catalog)
+  const same=[...pool.byKey.values()].find(c=>c.job==='vase'&&c.a.model===c.b.model)
+  const mixed=[...pool.byKey.values()].find(c=>c.job==='phone'&&c.a.model!==c.b.model)
+  const ticket=crypto.randomUUID()
+  const cards=Array.from({length:12},(_,i)=>i%2?same:mixed)
+  for(const [token,choice] of [[ticket,'A'],[crypto.randomUUID(),'B']]){
+    insert.get(token,JSON.stringify(cards))
+    for(let i=0;i<cards.length;i++)await post('pick',{ticket:token,position:i,choice})
+  }
+  const {insights}=await community()
+  assert.deepEqual(insights.functional.models,insights.phone.models)
+  assert.deepEqual(insights.decorative.direct,insights.vase.direct)
+  assert.deepEqual(insights.decorative.models,{})
+  assert.equal(insights.all.within[same.a.model+':'+same.a.effort].rate,.5)
+  const profile=await post('profile',{ticket,breakdown:true})
+  assert.deepEqual(profile.insights.all.models[mixed.a.model],{wins:6,seen:6,histories:1,rate:1})
+  assert.deepEqual(profile.insights.vase.within,{})
+  assert.deepEqual(profile.insights.all.direct,{})
+  db.close()
+})

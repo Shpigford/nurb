@@ -227,6 +227,14 @@ def test_a_cut_past_the_part_says_where_the_part_is():
         raster.render(_box_glb(), cut=("z", 40.0))
 
 
+def test_shadowless_preview_preserves_silhouette_coverage():
+    image = raster.frame(_box_glb(), width=240, height=160, ghost=False, shadow=None)
+    assert raster.SHADOW not in _tones(image)
+    alpha = image[..., 3]
+    assert alpha.min() == 0 and alpha.max() == 255
+    assert np.any((alpha > 0) & (alpha < 255))
+
+
 def test_a_dark_ground_gets_a_dark_shadow():
     image = raster.frame(_box_glb(), width=240, height=160, ghost=False, shadow=raster.SHADOW_DARK)
     tones = _tones(image)

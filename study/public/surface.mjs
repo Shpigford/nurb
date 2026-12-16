@@ -62,7 +62,7 @@ export function surface(onLoss) {
   canvas.width = 840
   canvas.height = 730
   canvas.setAttribute('aria-hidden', 'true')
-  const gl = canvas.getContext('webgl2', { alpha: false, antialias: true })
+  const gl = canvas.getContext('webgl2', { alpha: true, antialias: true })
   if (!gl) throw Error('WebGL unavailable')
   canvas.addEventListener('webglcontextlost', onLoss)
   const program = gl.createProgram()
@@ -78,7 +78,7 @@ export function surface(onLoss) {
   gl.useProgram(program)
   gl.enable(gl.DEPTH_TEST)
   gl.enable(gl.CULL_FACE)
-  gl.clearColor(1, 1, 1, 1)
+  gl.clearColor(0, 0, 0, 0)
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer())
   gl.enableVertexAttribArray(0)

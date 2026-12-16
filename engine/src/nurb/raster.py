@@ -291,7 +291,7 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
     # shows past the near edges the way a pool of shade does under a lit part.
     # A camera under the floor or straight above it gets no shadow: there is
     # no near edge for it to show past.
-    if view[2] > 1e-6 and np.linalg.norm(view[:2]) > 1e-6:
+    if shadow is not None and view[2] > 1e-6 and np.linalg.norm(view[:2]) > 1e-6:
         ex, ey = (hi - lo)[:2] / 2
         grow = 0.12 * max(ex, ey, 1e-9)
         towards_eye = view[:2] / np.linalg.norm(view[:2]) * 0.16 * max(ex, ey)

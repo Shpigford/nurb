@@ -1,3 +1,4 @@
+import StudyProvider from "./study/StudyProvider";
 import { desktopPlatform, isMac, shortcut, shortcutAction, updates, type PlatformCapabilities } from "./platform";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -1404,37 +1405,39 @@ function App() {
   );
 
   return (
-    <AnimatePresence mode="wait" initial={false}>
-      <motion.div
-        key={gate}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: reduced ? 0 : duration.arrive, ease: OUT }}
-      >
-        {gate === "setup" ? (
-          <Setup
-            onDone={() => setReady(true)}
-            picker={setupStatuses && needsConnect(setupStatuses) ? { picked, onPick: setPicked } : undefined}
-          />
-        ) : gate === "connect" ? (
-          <ConnectAI
-            statuses={agentStatuses}
-            pending={picked}
-            onSignIn={signInAgent}
-            onRefresh={refreshAgents}
-            onConnected={(id) => {
-              if (id) chooseAgent(id);
-              setConnected(true);
-            }}
-          />
-        ) : gate === "engine" ? (
-          <EngineStarting error={serveError} log={serveLog} onRetry={() => void startServe()} />
-        ) : (
-          app
-        )}
-      </motion.div>
-    </AnimatePresence>
+    <StudyProvider agents={chatAgents} choose={chooseAgent}>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={gate}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: reduced ? 0 : duration.arrive, ease: OUT }}
+        >
+          {gate === "setup" ? (
+            <Setup
+              onDone={() => setReady(true)}
+              picker={setupStatuses && needsConnect(setupStatuses) ? { picked, onPick: setPicked } : undefined}
+            />
+          ) : gate === "connect" ? (
+            <ConnectAI
+              statuses={agentStatuses}
+              pending={picked}
+              onSignIn={signInAgent}
+              onRefresh={refreshAgents}
+              onConnected={(id) => {
+                if (id) chooseAgent(id);
+                setConnected(true);
+              }}
+            />
+          ) : gate === "engine" ? (
+            <EngineStarting error={serveError} log={serveLog} onRetry={() => void startServe()} />
+          ) : (
+            app
+          )}
+        </motion.div>
+      </AnimatePresence>
+    </StudyProvider>
   );
 }
 

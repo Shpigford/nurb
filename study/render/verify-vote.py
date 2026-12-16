@@ -39,6 +39,8 @@ for job,data in catalog.items():
     assert im.size==(840,730) and im.format=='WEBP' and not im.getexif()
     assert not {'exif','xmp','icc_profile'} & im.info.keys()
     im.load()
+    assert im.mode=='RGBA' and im.getchannel('A').getextrema()==(0,255)
+    assert any(im.getchannel('A').histogram()[1:255]), 'Missing antialiased edges'
  count += sum(len(a)*len(b) for a,b in combinations(d.values(),2))
  print(job, {k:len(b) for k,b in d.items()})
 print('Designs',len(lookup),'distinct matchups',count)

@@ -89,7 +89,7 @@ Source codes in the private mapping use D for the drawer design ID, E and R for 
 
 ## Rotate a design
 
-The voting page shows both WebPs as soon as they decode. It starts loading the current pair's geometry after 900 ms, or immediately for a design someone drags. With data saver enabled it waits for a drag. Each side creates a WebGL canvas on first use and draws only when the angle changes. Reset view restores the original images. Switching views replaces both scenes, including props and moving parts.
+The preview renderer saves lossless WebPs with antialiased transparency. The rotating canvas also clears to transparent so the website can use a white background and desktop can use either theme. The voting page shows both WebPs as soon as they decode. It starts loading the current pair's geometry after 900 ms, or immediately for a design someone drags. With data saver enabled it waits for a drag. Each side creates a WebGL canvas on first use and draws only when the angle changes. Reset view restores the original images. Switching views replaces both scenes, including props and moving parts.
 
 ### Preview without the private data
 
@@ -134,3 +134,17 @@ Every design pair is from the same job and two different model or level combinat
 Run the private tally from the owner's Mac with the existing Cloudflare login. `node study/results.mjs` reads anonymized aggregates. It reports original Medium sessions separately, the full continuous game, the first 12 exposures including partial sets, and later exposures. Votes count immediately. The same person can submit many decisions. The model-only table excludes comparisons of a model against itself. The thinking-only table uses only those comparisons. Opus, Fable and Sol have separate keys. The original keys claude and gpt always mean Sonnet 5.5 and GPT-6.3 Astra. The model and setting table counts all matchups. Check per-job results and denominators before comparing win rates. Test tickets have negative editions throughout their successor chain and are excluded.
 
 The game measures visual preferences among available outputs. Comparisons do not establish physical printability, buying behavior, relative completion rates or equal computation. We requested all three levels for all 12 jobs. The catalog includes only designs that passed review. The agents had different time budgets across batches. Claude accepted the effort flag without echoing its applied value. Other providers confirmed selections. Participants can recognize designs as they vote more or look at earlier results.
+
+## Desktop study
+
+The desktop app imports only the public model names, version IDs and rotation viewer. It uses the same anonymous deals and immutable ballots as the website. The Library invitation can be dismissed permanently on that device. The agent menu still opens voting and results. No account, chat, prompt or part data goes to the study. A local ticket resumes a deal for up to 30 days. The last personal report and public results are cached locally. The app refreshes public data once a minute while visible.
+
+The public site keeps its raw totals. Desktop uses the extra aggregates on `/api/community`. Each linked voting history contributes one win rate per model or setting it saw in the selected group. Only A and B picks count. Model comparisons omit pairs from the same model. Direct thinking comparisons include only pairs from the same model. Personal breakdowns require the current ticket and 12 picks. Direct personal comparisons unlock at 25 picks, and desktop shows the top prints at 50.
+
+Desktop shows a community favorite only after 50 comparisons from at least 20 histories, a win rate of at least 55% and a lead of at least five percentage points. The onboarding highlight needs 200 histories. These display rules do not change a selected provider, model or thinking level. They are not confidence estimates. Different tickets can belong to the same person.
+
+`desktop/src/study/reliability.json` contains only aggregate counts. Its study column counts eligible runs across the four versioned audits, including held and missing runs in the denominator. The independent technical benchmark counts first-attempt passes across tasks and harness revisions from Shpigford/nurb-benchmarks at `5cce80a4ae6e42f90525da6ee853f4090d6d2a0d`. Do not transfer a result between model versions. From the repository root, regenerate with the corresponding private audits and public report.
+
+```sh
+python3 study/reliability.py "$NURB_STUDY_DATA/print-preference/levels/private" "$BENCHMARKS/REPORT.md" > desktop/src/study/reliability.json
+```

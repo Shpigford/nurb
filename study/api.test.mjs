@@ -65,7 +65,8 @@ test('continuous play unlocks a private result only for real picks, keeps scores
       if(round===0&&position===11)assert.equal((await request('profile',{ticket,total:500})).status,403)
       if(round===1&&position===2)assert.equal((await request('profile',{ticket})).status,403)
       if(round===1&&position===3){
-        const report=await ok('profile',{ticket})
+        const report=await ok('profile',{ticket,breakdown:true})
+        assert.deepEqual(report.insights.all.direct,{})
         assert.equal(report.count,12)
         assert.equal(report.direct,null)
         assert.deepEqual(report.picks[0].ids,[cards[3].a,cards[3].b])
@@ -78,7 +79,11 @@ test('continuous play unlocks a private result only for real picks, keeps scores
     const retry=await open(ticket)
     assert.deepEqual(retry,hand)
   }
-  const report=await ok('profile',{ticket:hand.ticket})
+  const report=await ok('profile',{ticket:hand.ticket,breakdown:true})
+  for(const [key,score] of Object.entries(report.scores)){
+    assert.equal(report.insights.all.configs[key].seen,score.seen)
+    assert.equal(report.insights.all.configs[key].wins,score.wins)
+  }
   assert.equal(report.count,30)
   assert.ok(report.direct)
   assert.equal(report.picks.length,12)
@@ -93,11 +98,34 @@ test('community endpoint is read-only, public, cached and aggregate only',async(
   assert.equal(response.status,200)
   assert.match(response.headers.get('cache-control'),/s-maxage=60/)
   const report=await response.json()
-  assert.deepEqual(Object.keys(report).sort(),['objects','total','updated'])
+  assert.deepEqual(Object.keys(report).sort(),['insights','objects','total','updated','versions'])
   assert.equal(Object.keys(report.objects).length,13)
   const wins=table=>Object.values(table).reduce((n,r)=>n+r.wins,0)
   const {models,configs,direct}=report.objects.all
   assert.equal(wins(models)+wins(direct),report.total)
   assert.equal(wins(configs),report.total)
   assert.ok(!JSON.stringify(report).match(/ticket|[a-f0-9]{14}|game|sequence/))
+})
+
+test('desktop origins can vote and fetch rotations, arbitrary sites cannot submit',async()=>{
+  for(const origin of ['tauri://localhost','http://tauri.localhost','http://localhost:1420']){
+    const options=await fetch(base+'/api/play',{method:'OPTIONS',headers:{origin}})
+    assert.equal(options.status,204)
+    assert.equal(options.headers.get('Access-Control-Allow-Origin'),origin)
+    const res=await request('play',{continuous:true},origin)
+    assert.equal(res.status,200)
+    assert.equal(res.headers.get('Access-Control-Allow-Origin'),origin)
+    const {cards}=await res.json()
+    const view=await fetch(base+'/rotation/'+cards[0].a+'-0.bin',{headers:{origin}})
+    assert.equal(view.headers.get('Access-Control-Allow-Origin'),'*')
+    await view.body.cancel()
+    const stats=await fetch(base+'/api/community',{headers:{origin}})
+    assert.equal(stats.headers.get('Access-Control-Allow-Origin'),origin)
+    await stats.body.cancel()
+  }
+  for(const origin of ['null','tauri://evil','http://localhost:1421']){
+    const res=await request('play',{},origin)
+    assert.equal(res.status,403)
+    assert.equal(res.headers.get('Access-Control-Allow-Origin'),null)
+  }
 })
