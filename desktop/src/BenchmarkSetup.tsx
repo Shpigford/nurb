@@ -2,14 +2,12 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@nurb/ui";
 import { AGENT_LABEL } from "./Chat";
-import { choices, counts, modelsFor, recommend, thinking, type Catalog, type Coverage, type Target } from "./benchmarkCoverage";
+import { choices, counts, estimate, modelsFor, recommend, thinking, type Catalog, type Coverage, type Target } from "./benchmarkCoverage";
 import type { Challenge } from "./benchmarkResults";
 import type { ConfigRow } from "./useModelPicker";
 import { budgets } from "../benchmarks/parts/catalog.json";
 import { useBenchmark } from "./BenchmarkSession";
 
-// Mean across the first 96 graded attempts, including setup.
-const secondsPerTurn = 35;
 const field = "mt-1 h-9 w-full min-w-0 truncate rounded-[3px] border border-line bg-ground px-2 text-[14px] text-ink disabled:text-muted";
 
 async function config(agent: string, model: string | null) {
@@ -81,6 +79,7 @@ export default function BenchmarkSetup({ agents, initial, compact }: {
   const effort = levels.find((o) => o.value === override?.effort)?.value
     ?? (model && thinking(coverage ?? [], agent, model, levels.map((o) => o.value), levelDraw));
   const target = model ? { agent, model, effort } : null;
+  const minutes = estimate(coverage ?? [], target, cases.length, budget.turns);
   const attempts = model && coverage ? counts(coverage, agent, model, effort) : null;
   const loading = !catalog || coverage === undefined || options === undefined;
 
@@ -142,7 +141,8 @@ export default function BenchmarkSetup({ agents, initial, compact }: {
       </div>
       <div className="flex items-center justify-between gap-6 border-t border-line-soft pt-4">
         <p className="text-[13px] leading-[18px] text-muted">
-          About {Math.round(budget.turns * secondsPerTurn / 60)} min based on early runs. Uses your agent quota. Token usage varies.
+          {minutes && minutes < budget.minutes ? `About ${minutes} min at this model’s recorded pace. ` : ""}
+          Uses your agent quota. Token usage varies.
         </p>
         <Button variant="accent" size="md" disabled={busy || loading || !board || (local && coverage === null) || !target || options === null || cases.length < budget.turns}
           onClick={() => target && toggle({ target, minutes: budget.minutes })}>{busy ? "Starting…" : "Run " + budget.turns + " parts"}</Button>

@@ -9,7 +9,7 @@ import { digest, json, newToken } from "../_shares.js";
 // Withdrawal keys must keep working when the board moves to a new suite.
 const prefixFor = (request, env) => localBoard(request, env) ? "benchmarks/local/" : "benchmarks/published/";
 const maxBytes = 2048;
-const boardUrl = (request) => new URL("/api/benchmarks?ranking=" + current, request.url).href;
+const boardUrl = (request) => new URL("/api/benchmarks?ranking=time-" + current, request.url).href;
 
 // One cached aggregate per edge location. Never cache individual submissions.
 async function invalidate(request) {
@@ -120,9 +120,11 @@ export async function onRequestPut({ request, env }) {
   }
   // Replace the assignment itself. Exactly one result can win a race, and
   // withdrawal removes both the score and the ability to submit it again.
+  // The elapsed array is in assignment order. The results map is sorted by ID.
+  const timings = JSON.stringify(Object.fromEntries(body.milliseconds.map((ms, i) => [ticket.parts[i], ms])));
   const stored = await env.SHARES.put(path, score, {
     onlyIf: { etagMatches: prior.etag },
-    customMetadata: keyForRun ? { score, buildKey: keyForRun } : { score },
+    customMetadata: keyForRun ? { score, timings, buildKey: keyForRun } : { score, timings },
   });
   if (!stored) return existing(await env.SHARES.head(path));
   await invalidate(request);
@@ -157,13 +159,14 @@ export async function onRequestGet({ request, env, waitUntil }) {
         if (Date.now() - issued > lifetime) waitUntil(env.SHARES.delete(item.key));
         continue;
       }
-      let run;
+      let run, timings;
       try {
         run = JSON.parse(item.customMetadata?.score);
+        timings = JSON.parse(item.customMetadata?.timings ?? "{}");
       } catch {
         continue;
       }
-      scores.community(run);
+      scores.community(run, timings);
     }
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);

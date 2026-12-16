@@ -118,11 +118,14 @@ fn save(path: &Path, value: &Receipt) -> Result<(), String> {
 }
 
 #[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Coverage {
     agent: String,
     model: String,
     effort: Option<String>,
     attempts: u64,
+    time_seconds: Option<u64>,
+    fast: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -249,7 +252,13 @@ pub(crate) fn benchmark_submission(app: AppHandle, id: String) -> Result<Value, 
         Err(_) if state == "published" => Value::Null,
         Err(e) => return Err(e),
     };
-    Ok(json!({"state":state, "summary":data}))
+    let timings: BTreeMap<_, _> = report
+        .cases
+        .iter()
+        .filter(|c| c.graded())
+        .map(|c| (&c.id, c.elapsed))
+        .collect();
+    Ok(json!({"state":state, "summary":data, "timings":timings}))
 }
 
 #[tauri::command]

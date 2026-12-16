@@ -34,6 +34,13 @@ export function valid(run, registry = catalog) {
     && ids.every((id) => typeof run.results[id] === "boolean");
 }
 
+function median(values) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
 // Project old submissions and reviewed counts onto the active challenges by
 // identity, never by array position or by the desktop release that ran them.
 export function scoreboard(registry = catalog) {
@@ -41,18 +48,17 @@ export function scoreboard(registry = catalog) {
   const ids = Object.keys(active.parts);
   const groups = new Map();
 
-  function add(run, caseIds, passes, count) {
+  function add(run, caseIds, passes, count, samples) {
     const set = registry.sets[run.suite];
     if (!set || set.generation !== active.generation) return;
     const { agent, model, effort, fast } = run;
     const key = JSON.stringify([agent, model, effort, fast]);
     let row = groups.get(key);
-    let used = 0;
     caseIds.forEach((id, index) => {
       const i = ids.indexOf(id);
       if (i < 0 || active.parts[id] !== set.parts[id]) return;
       if (!row) {
-        row = { agent, model, effort, fast, attempts: 0, passed: 0, seconds: 0, timed: 0,
+        row = { agent, model, effort, fast, attempts: 0, passed: 0, durations: ids.map(() => []),
           totals: ids.map(() => 0), passes: ids.map(() => 0) };
         groups.set(key, row);
       }
@@ -60,20 +66,17 @@ export function scoreboard(registry = catalog) {
       row.passes[i] += passes[index];
       row.attempts += count;
       row.passed += passes[index];
-      used++;
+      for (const ms of samples?.[index] ?? []) {
+        if (Number.isInteger(ms) && ms >= 1000 && ms <= 600000) row.durations[i].push(ms);
+      }
     });
-    // Historical reports have only a total time. It can't be divided into
-    // compatible and retired challenges when only part of a run survives.
-    if (used && used === caseIds.length) {
-      row.seconds += run.seconds;
-      row.timed += used * count;
-    }
   }
 
-  function community(run) {
+  function community(run, timings = {}) {
     if (!valid(run, registry)) return;
     const keys = Object.keys(run.results);
-    add(run, keys, keys.map((key) => Number(run.results[key])), 1);
+    add(run, keys, keys.map((key) => Number(run.results[key])), 1,
+      keys.map((key) => run.results[key] ? [timings[key]] : []));
   }
 
   function reviewed(snapshot) {
@@ -86,19 +89,36 @@ export function scoreboard(registry = catalog) {
           !row.passes.every((n) => Number.isInteger(n) && n >= 0 && n <= row.runs)) {
           throw Error("Invalid reviewed results.");
         }
-        add({ ...row, suite }, caseIds, row.passes, row.runs);
+        if (row.samples && (row.samples.length !== caseIds.length ||
+          row.samples.some((series, i) => !Array.isArray(series) || series.length !== row.passes[i]))) {
+          throw Error("Reviewed times do not match successful attempts.");
+        }
+        add({ ...row, suite }, caseIds, row.passes, row.runs, row.samples);
       }
     }
   }
 
   function ranked() {
-    return [...groups.values()].map((row) => {
+    const rows = [...groups.values()].map(({ durations, ...row }) => {
       const covered = row.totals.filter(Boolean).length;
       const score = covered === ids.length
         ? row.passes.reduce((sum, n, i) => sum + n / row.totals[i], 0) / ids.length : null;
-      return { ...row, covered, score };
-    }).sort((a, b) => (b.score ?? -1) - (a.score ?? -1) ||
-      b.covered - a.covered || b.attempts - a.attempts || a.model.localeCompare(b.model));
+      const partMs = durations.map(median);
+      const timeSeconds = partMs.every((ms) => ms != null)
+        ? Math.round(partMs.reduce((a, b) => a + b, 0) / 1000) : null;
+      return { ...row, score, covered, partMs, timeSeconds, rank: null };
+    });
+    // No timing advantage for failing fast, missing a hard part or repeating easy ones.
+    // Only compare speed when every model tied on accuracy has a full set of pass times.
+    const accuracy = (r) => Math.round((r.score ?? -1) * 1e12);
+    const untimed = new Set(rows.filter((r) => r.timeSeconds == null).map(accuracy));
+    const compare = (a, b) => accuracy(b) - accuracy(a) ||
+      (untimed.has(accuracy(a)) ? 0 : a.timeSeconds - b.timeSeconds);
+    rows.sort((a, b) => compare(a, b) || b.covered - a.covered || b.attempts - a.attempts || a.model.localeCompare(b.model));
+    rows.forEach((row, i) => {
+      if (row.score != null) row.rank = i && !compare(rows[i - 1], row) ? rows[i - 1].rank : i + 1;
+    });
+    return rows;
   }
 
   return { community, reviewed, ranked };

@@ -31,7 +31,7 @@ function bucket() {
       } else {
         assert.match(path, /^benchmarks\/(local|published)\/[0-9a-f]{64}$/);
         assert.equal(options.customMetadata.score ?? options.customMetadata.ticket, body);
-        assert.equal(Object.keys(options.customMetadata).length, options.customMetadata.buildKey ? 2 : 1);
+        assert.equal(Object.keys(options.customMetadata).length, options.customMetadata.buildKey ? 3 : options.customMetadata.score ? 2 : 1);
       }
       objects.set(path, { etag: body, customMetadata: options.customMetadata });
       return objects.get(path);
@@ -335,7 +335,7 @@ test("changing one part preserves all other results and requires only the new ch
   const prior = board.ranked()[0];
   assert.equal(prior.covered, 17);
   assert.equal(prior.attempts, 17);
-  assert.equal(prior.timed, 0);
+  assert.equal(prior.timeSeconds, null);
   assert.equal(prior.score, null);
   board.community({ ...score, suite: registry.current, results: { plate: false } });
   assert.equal(board.ranked()[0].score, 17 / 18);
@@ -356,4 +356,68 @@ test("reviewed subsets follow IDs as parts are reordered, added and retired", ()
   assert.deepEqual(board.ranked()[0].totals, [2, 0, 2]);
   assert.deepEqual(board.ranked()[0].passes, [2, 0, 1]);
   assert.throws(() => board.reviewed({ suites: [{ ...batch, caseIds: ["plate", "plate", "cap"] }] }));
+});
+
+test("submission timings follow the assignment even when result keys are sorted", async (t) => {
+  const { assign, write, board, advance, withdraw } = service(t);
+  const { token, parts } = await assign();
+  const results = Object.fromEntries([...parts].reverse().map((id) => [id, id !== parts[1]]));
+  const run = report(parts, { results });
+  run.milliseconds = [2000, 3000, 7000];
+  advance();
+  assert.equal((await write(token, run)).status, 201);
+  const data = await board();
+  const row = data.rows.find((r) => r.model === score.model);
+  assert.deepEqual(parts.map((id) => row.partMs[data.cases.findIndex((c) => c.id === id)]), [2000, null, 7000]);
+  assert.equal(row.timeSeconds, null);
+  assert.equal(row.rank, null);
+  assert.ok(!("durations" in row));
+  await withdraw(token);
+  assert.ok(!(await board()).rows.some((r) => r.model === score.model));
+});
+
+test("accuracy leads, then the sum of successful per-part medians, with true ties sharing rank", () => {
+  const board = scoreboard();
+  const ids = Object.keys(catalog.sets[current].parts);
+  function add(model: string, time: number, parts = ids, pass = true) {
+    const results = Object.fromEntries(parts.map((id) => [id, pass]));
+    const ms = Object.fromEntries(parts.map((id) => [id, time]));
+    board.community({ ...score, suite: current, model, seconds: time * parts.length / 1000, results }, ms);
+  }
+  add("slow", 30000);
+  add("fast", 10000);
+  add("tie", 10000);
+  add("fast", 600000, ["tray"]);
+  add("fast", 10000, ["tray"]);
+  add("inaccurate", 4000);
+  add("inaccurate", 1000, ["plate"], false);
+  add("partial", 1000, ["plate"]);
+  const rows = board.ranked();
+  assert.deepEqual(rows.map((r) => [r.model, r.rank, r.timeSeconds]), [
+    ["fast", 1, 180], ["tie", 1, 180], ["slow", 3, 540], ["inaccurate", 4, 72], ["partial", null, null],
+  ]);
+  add("fast", 12000, ["plate"]);
+  assert.equal(board.ranked().find((r) => r.model === "fast").timeSeconds, 181);
+});
+
+test("missing successful timings keep accuracy ties intact, and changed revisions lose their old time", () => {
+  const registry = structuredClone(catalog);
+  const results = Object.fromEntries(Object.keys(registry.sets[current].parts).map((key) => [key, true]));
+  const timings = Object.fromEntries(Object.keys(results).map((key) => [key, 10000]));
+  const run = { ...score, suite: current, results, seconds: 180 };
+  const board = scoreboard(registry);
+  board.community(run, timings);
+  board.community({ ...run, model: "unmeasured" });
+  assert.deepEqual(board.ranked().map((r) => r.rank), [1, 1]);
+  registry.sets["next"] = structuredClone(registry.sets[current]);
+  registry.current = "next";
+  registry.sets.next.parts.plate = "changed";
+  const updated = scoreboard(registry);
+  updated.community(run, timings);
+  const row = updated.ranked()[0];
+  assert.equal(row.partMs[0], null);
+  assert.equal(row.partMs[1], 10000);
+  assert.equal(row.timeSeconds, null);
+  updated.community({ ...run, suite: "next", seconds: 5, results: { plate: true } }, { plate: 5000 });
+  assert.equal(updated.ranked()[0].timeSeconds, 175);
 });

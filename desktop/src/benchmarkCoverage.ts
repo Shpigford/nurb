@@ -1,6 +1,6 @@
 import type { ConfigRow } from "./useModelPicker";
 
-export type Coverage = { agent: string; model: string; effort: string | null; attempts: number };
+export type Coverage = { agent: string; model: string; effort: string | null; attempts: number; timeSeconds?: number | null; fast?: boolean | null };
 export type Catalog = Record<string, ConfigRow[]>;
 export type Target = { agent: string; model: string; effort: string | null };
 
@@ -44,6 +44,15 @@ export function counts(rows: Coverage[], agent: string, model: string, effort?: 
   const id = family(agent, model);
   return rows.reduce((sum, row) => row.agent === agent && family(agent, row.model) === id
     && (!effort || row.effort === effort) ? sum + row.attempts : sum, 0);
+}
+
+// The assignment is unknown until Start. Estimate only for a single matching setting.
+export function estimate(rows: Coverage[], target: Target | null, parts: number, turns: number) {
+  if (!target || !parts) return null;
+  const matches = rows.filter((r) => r.agent === target.agent && r.effort === target.effort && !r.fast
+    && family(r.agent, r.model) === family(r.agent, target.model));
+  const seconds = matches.length === 1 && matches[0].timeSeconds;
+  return seconds ? Math.max(1, Math.round(seconds * turns / parts / 60)) : null;
 }
 
 // One stable draw per setup. Always choosing the first tie would send everyone

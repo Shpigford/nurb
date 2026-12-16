@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { choices, counts, modelsFor, recommend, thinking } from "../src/benchmarkCoverage.ts";
+import { choices, counts, estimate, modelsFor, recommend, thinking } from "../src/benchmarkCoverage.ts";
 
 function models(...values: string[]) {
   return [{ category: "model", id: "model", name: "Model", value: values[0],
@@ -75,4 +75,14 @@ test("numeric versions stay separate from other families, providers and non-vers
   assert.equal(counts(older, "codex", "gpt-6.10-sol"), 0);
   const current = [{ ...older[0], model: "gpt-6.10-sol" }];
   assert.equal(recommend({ codex: rows }, current, 0)?.model, "gpt-6-sol-mini");
+});
+
+test("pace estimates require an unambiguous, measured model and effort", () => {
+  const target = { agent: "claude", model: "opus", effort: "medium" };
+  const row = { ...runs[0], effort: "medium", timeSeconds: 720 };
+  assert.equal(estimate([row], target, 18, 6), 4);
+  assert.equal(estimate([row], { ...target, effort: "low" }, 18, 6), null);
+  assert.equal(estimate([{ ...row, fast: true }], target, 18, 6), null);
+  assert.equal(estimate([row, { ...row, model: "claude-opus-5-4" }], target, 18, 6), null);
+  assert.equal(estimate(runs, target, 18, 6), null);
 });

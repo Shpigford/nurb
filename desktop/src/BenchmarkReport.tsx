@@ -71,7 +71,7 @@ function Score({ run }: { run: Report }) {
       {!!run.requested.length && picks(run.requested) !== settings(run) && (
         <p className="mono-caption mt-1 break-words text-muted">Requested {picks(run.requested)}</p>
       )}
-      {!run.running && !run.saveError && scored > 0 && <BenchmarkShare run={run} />}
+      {!run.suite.startsWith("calibration-") && !run.running && !run.saveError && scored > 0 && <BenchmarkShare run={run} />}
     </div>
   );
 }

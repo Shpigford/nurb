@@ -24,7 +24,7 @@ When the run finishes or stops early, the desktop sends the token and a small su
 
 If the connection fails after the run starts, choose **Retry submission** in History within 24 hours of starting. It sends the saved score without running the benchmark again. Retries count once. **Withdraw** deletes a submission using a key stored separately in the app data directory on that computer.
 
-The [leaderboard](https://nurb.app/benchmarks) groups results by exact model, agent and settings across app versions. Each part gets one vote. The score is the mean of the per-part pass rates. Until the model has attempted every active part, the board displays coverage and individual results without a rank. The board combines the initial calibration and accepted submissions. The server checks the run token, settings, assigned parts and timing. Stopped runs can report only consecutive parts starting with the first assignment. Atomic writes prevent duplicate scores on retries. The server cannot independently verify the model or geometry reported by a contributor’s computer.
+The [leaderboard](https://nurb.app/benchmarks) groups results by exact model, agent and settings across app versions. Each part gets one vote. The score is the mean of the per-part pass rates. Until the model has attempted every active part, the board displays coverage and individual results without a rank. The board combines the initial calibration and accepted submissions. Faster estimated time breaks an accuracy tie only when all tied models have passed every part at least once. Each part contributes its median successful time, including local setup, revisions and grading. Summing those medians estimates a full set without over-weighting frequently tested parts. The desktop uses that pace for a rough estimate when it has an unambiguous model and effort match. The server checks the run token, settings, assigned parts and timing. Stopped runs can report only consecutive parts starting with the first assignment. Atomic writes prevent duplicate scores on retries. The server cannot independently verify the model or geometry reported by a contributor’s computer.
 
 ## Command line
 
@@ -57,6 +57,14 @@ The leaderboard reuses each attempt with a matching challenge ID, digest and gen
 
 Offline checks require no agent credentials. Run `uv run pytest tests/test_benchmark.py` in `engine`, `cargo test benchmarks` in `desktop/src-tauri` and `npm test` in `desktop`.
 
+## Candidate challenges
+
+The ten [calibration requests](calibration/cases.json) are separate from the scored set. Three test assemblies with multiple mating parts, two modify a starter and five test new single parts. The grader varies five designs within the requested ranges without giving the model the sampled dimensions. No public ranking changes while testing a candidate. The candidate files stay out of the distributed app and the engine wheel.
+
+From a source checkout with the desktop staged, run `cargo build --locked` in `desktop/src-tauri`. From the repository root, use the debug executable with scratch `NURB_DESKTOP_DATA` and `NURB_HOME` directories. Each invocation uses one signed-in agent turn with a ten-minute limit. For example, `desktop/src-tauri/target/debug/nurb bench calibrate dovetail claude --model sonnet --effort low` tests the sliding pair. The CLI writes the report to stdout and saves a copy visible in the debug app’s History using that same data directory. This maintainer check has no assignment or submission. Run `uv run pytest tests/test_benchmark_calibration.py` in `engine` for controls requiring no model calls.
+
+Compare identical requests across settings on the same computer. Inspect failures for ambiguity or grader errors before promoting any design. Keep the unrounded pass counts and per-part times, and check slow cases independently of failures to start. A single pass through the pilot measures the difficulty of the requests and cannot establish a reliable model ranking.
+
 ## Initial calibration
 
 We tested fifteen parts three times and three harder designs once per model on a Mac. Trials shared the computer with each other and other work. Use the timings as context. A starter part timed out before Claude received its final request in a fifteen-part run. We restored the 14 completed results from the checkpoint, ran only the missing challenge and included the setup delay. Each model received exactly 48 turns. Both passed every part, so these runs cannot tell us which model is more accurate on more complex designs.
@@ -69,7 +77,7 @@ The server checks the start signature and request time, then looks up the public
 
 ## Local leaderboard verification
 
-The Pages Function stores assignments and accepted scores in the existing `SHARES` R2 bucket under `benchmarks/published/` in production and `benchmarks/local/` in development, separate from shared parts. A score replaces its assignment. The individual timings are checked and dropped, leaving only the total for graded parts. The leaderboard and desktop recommendations both read aggregates from `GET /api/benchmarks`, cached for up to a minute. Raw reports and individual submissions stay outside the site build.
+The Pages Function stores assignments and accepted scores in the existing `SHARES` R2 bucket under `benchmarks/published/` in production and `benchmarks/local/` in development, separate from shared parts. A score replaces its assignment. The server associates each duration with its assigned part before storage. Only successful attempts enter the timing medians. Withdrawal removes those measurements along with the score. The leaderboard and desktop recommendations both read aggregates from `GET /api/benchmarks`, cached for up to a minute. Raw reports and individual submissions stay outside the site build.
 
 To reproduce the initial calibration, review each local report, its agent settings, builds and any failures. Include only measurements that have never been submitted to the live board. Export a separate local preview with `bench summary RUN_ID` for each reviewed run. From the root, run `node desktop/benchmarks/parts/verified.mjs YYYY-MM-DD reviewed-previews/*.json > functions/_verified.json`. Check the totals and date before committing the aggregate.
 

@@ -1,0 +1,54 @@
+[
+  {
+    "id": "bayonet",
+    "title": "Twist-lock collar",
+    "prompt": "Make a twist-lock collar in mm, coaxial with Z, bottom at Z=0. A 4-thick flange of diameter 64 supports a tube of OD 48 up to Z=30. The 40 diameter bore runs all the way through. Drill three vertical 4 diameter through holes in the flange at radius 28, angles 60°, 180°, 300°. Cut three L-shaped slots all the way through the tube wall for bayonet pins. At each of 0°, 120°, 240°, cut an entry from Z=20 to the top spanning ±6° about that angle. Extend the bottom of that entry in the positive angular direction only, from Z=20 to 24, starting at the entry's negative edge and ending at +travel degrees relative to its center. All angular edges are radial planes, all angles measured from +X toward +Y. Make travel adjustable from 24 to 70 degrees, default 42. Build one solid at default. Leave edges sharp and add nothing else."
+  },
+  {
+    "id": "lid",
+    "title": "Matched box and recessed lid",
+    "prompt": "Build two separate one-solid parts named case_body and lid in their assembled positions, in mm. Center both on the Z axis. The open box is 76 along X by 48 along Y, from Z=0 to 22. Round its four vertical corners to radius 6. Use a uniform 2 wall and floor including at curves. Inside put four 8 diameter posts on the floor, axes 8 from both adjacent outer faces, tops at Z=16, with blind 2.6 diameter bores down to the intact floor. The lid is a 3-thick plate starting at Z=22 with exactly the box's outside footprint. A continuous hollow locating lip hangs 4 below it. Offset the lip's outside inward by 0.3 from the inside contour of the box, then give it a uniform 1.6 wall, maintaining both offsets through every corner. Above each post put a 3.4 through hole in the lid with a 6 diameter counterbore 1.5 deep from the top. The lip must stay hollow, the center of the lid closed. No extra features or edge treatments."
+  },
+  {
+    "id": "duct",
+    "title": "Compound tube with two bends",
+    "prompt": "Make one hollow tube in mm following this 3D centerline. From (0,0,0) run straight to (18,0,0). Bend upward in XZ, a quarter circle centered at (18,0,26) ending at (44,0,26). Continue straight to (44,0,42). Turn through another quarter circle in YZ centered at (44,22,42), ending at (44,22,64) tangent to +Y. Run straight to (44,42,64). Maintain a circular 16 diameter clear bore through both bends and both ends, and an outside diameter of 20. Enlarge the outside to diameter 26 for only the first 8 and last 8 of the path, with square shoulders. Add an annular groove 2 wide and 1 deep radially on each enlarged outside, centered 4 from its open end. No other changes. Build as one solid."
+  },
+  {
+    "id": "rack",
+    "title": "Repair a variable tool rack",
+    "fixture": "rack",
+    "prompt": "Repair the existing tool rack in place. Keep its parameter names, defaults, 34 depth along Y, Y center at 0, bottom at Z=0 and height 14. The count of sockets can be any integer from 2 to 8, diameter from 10 to 24 mm. Center the row on both X and Y. The cylindrical sockets must be open from the top with exactly 2 mm of floor, 4 mm of material between adjacent sockets and 6 mm from the end sockets to the X ends. Let the overall length follow the row, centered on X. Keep the two horizontal mounting bores along Y, diameter 3, at Z=7 and centered in each 6 mm end margin, through the full depth. All of this must hold when both settings change together. Dimensions in mm. Build one solid at default, no other features."
+  },
+  {
+    "id": "dovetail",
+    "title": "Sliding dovetail pair",
+    "prompt": "Build two separate solid parts named guide and slide in the assembled position, all dimensions in mm. The guide starts with a 38 wide X by 72 long Y bed centered on XY from Z=0 to 6. Down its full Y length runs a centered dovetail rail with straight sloping sides. It widens from 12 across X at Z=6 to 18 at its flat top Z=11. Drill four vertical 4 diameter through holes through the bed at X=±14, Y=±26, counterbored from the underside to 7 diameter and depth 2.5. The slide starts from a centered block 32 wide by 28 long whose bottom is 0.25 above the bed top and whose top is at Z=17. Cut a matching dovetail slot open through both Y ends and the bottom of the slide. Allow 0.25 horizontal clearance per side at every shared Z and 0.25 vertical clearance above the rail. Continue the same slopes to meet the slot ceiling. Sharp edges, no other features."
+  },
+  {
+    "id": "indexer",
+    "title": "Arcuate adjustment slots",
+    "prompt": "Make a circular adjustment plate 96 diameter and 6 thick, centered on the Z axis with bottom Z=0, in mm. Add a concentric 28 diameter boss reaching Z=15. Cut a central 14 diameter through bore and a keyway 4 wide along Y from the bore center to X=9, through the whole height. Cut three identical curved through slots at radius 34. Their centerlines are circular arcs sweeping from −20° to +40°, repeated every 120°. Width 6 constant normal to the arc, with fully round ends centered exactly on its endpoints. Put a shallow recess around each slot on the top of the plate. Same centerline and endpoints, 10 wide with round ends and 2 deep. Finally drill three 5 diameter vertical through holes at radius 42 and angles 70°, 190°, 310°. Angles run from +X toward +Y. One solid, no extra features."
+  },
+  {
+    "id": "hinge",
+    "title": "Five-knuckle hinge and pin",
+    "prompt": "Build a hinge as three separate one-solid parts leaf_a, leaf_b and pin in their assembled positions, in mm. The pivot is the X axis. Both rectangular leaves span X=−30 to 30 and Z=−2 to 2. Leaf A runs from Y=5.5 to 25, leaf B from Y=−25 to −5.5. Use five knuckles centered at X=−24, −12, 0, 12, 24, alternating A, B, A, B, A. Each is a cylinder of radius 5 along X and length 11.6. Join it to its own leaf with a rectangular web that has the same X span as that knuckle, spans Z=−2 to 2 and extends from Y=0 to the leaf. Cut a continuous coaxial 4.4 diameter bore through every knuckle and web. Each leaf also has two vertical 4 diameter through holes at X=±18 and |Y|=16 with diameter 7 counterbores 1.5 deep on the +Z face. Pin is a diameter 4 rod from X=−31 to 31 plus a diameter 8 head from X=−34 to −31. No other geometry."
+  },
+  {
+    "id": "dock",
+    "title": "Angled tool dock retrofit",
+    "fixture": "dock",
+    "prompt": "Retrofit the existing dock in place. Keep the entire base and its mounting holes. Add two outward-leaning cylindrical tool holders. Their axes meet the top of the base at X=±18, Y=0. Each axis tilts from vertical toward its own X end by the same angle in degrees, controlled by a new tilt parameter, default 20, range 10 to 35. Each tube has outside diameter 20 and bore 14. Trim the tube bottoms flush at the horizontal top of the base and leave the floor intact. The top is a plane normal to the tube axis 32 mm along it from the intersection. Enlarge the last 6 mm of each tube to outside diameter 24, with a square shoulder. Bores stay clear down to the horizontal base surface. Build one solid at default. No other changes."
+  },
+  {
+    "id": "vent",
+    "title": "Staggered vent around fasteners",
+    "prompt": "Build one perforated rectangular panel, centered on XY, 64 along Y, bottom Z=0, thickness 3. All dimensions in mm. Make its X width a parameter named width, default 92, adjustable from 72 to 124. Round just the four outside vertical corners to radius 6. Four through holes of diameter 4 are 8 mm in from both adjacent outer edges at every width. Cut a staggered array of regular hexagon through holes with horizontal top and bottom edges, each 8 across flats. Rows lie at Y=9j for every integer j. Even rows use X=11i and odd rows X=11i+5.5 for all integers i, including negative indices. Keep a hexagon only if its center is at least 9 from every straight outer edge line and at least 11 from every screw hole center. Recompute the array whenever the width changes. Keep all qualifying holes, no partial holes, no other features. Build at default."
+  },
+  {
+    "id": "branch",
+    "title": "Angled branch with a clear bore",
+    "prompt": "Make a hollow pipe junction in mm. The main pipe runs on the X axis from X=−42 to +42. Center a branch at the origin pointing diagonally up and toward +X at 60° above +X in the XZ plane. The branch ends 48 along its axis from the origin, with a square end perpendicular to that axis. Both pipes have the same inside diameter named bore, default 18 mm and adjustable from 14 to 24. Both have 3 mm walls. Fit a coaxial flange of diameter 52 around the last 6 mm of the branch, flush with its end. Drill four 4 diameter bolt holes parallel to the branch axis, equally spaced on a 42 diameter circle centered on the branch, one toward +Y. Keep both flow passages fully open through their intersection, with three open ends, no internal dividers or external caps. Build one solid at default. No other features."
+  }
+]

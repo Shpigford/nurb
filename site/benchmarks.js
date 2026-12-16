@@ -8,7 +8,13 @@ function el(tag, text, className) {
   return node;
 }
 
-function entry(row, rank, cases) {
+function time(seconds) {
+  if (seconds == null) return "–";
+  const minutes = Math.floor(seconds / 60);
+  return minutes ? minutes + "m " + String(seconds % 60).padStart(2, "0") + "s" : seconds + "s";
+}
+
+function entry(row, cases) {
   const out = el("details", null, "entry");
   const summary = el("summary");
   const model = el("span", row.model, "model");
@@ -27,8 +33,9 @@ function entry(row, rank, cases) {
     track.append(fill);
     rate.append(track, el("b", percentage));
   }
-  summary.append(el("span", row.score == null ? "" : String(rank).padStart(2, "0"), "rank"), model,
+  summary.append(el("span", row.score == null ? "" : String(row.rank).padStart(2, "0"), "rank"), model,
     el("span", row.attempts, row.attempts === 1 ? "attempts single" : "attempts"), rate,
+    el("span", time(row.timeSeconds), "time"),
     el("span", row.covered + "/" + cases.length, "coverage"));
   const details = el("div", null, "breakdown");
   const list = el("ol");
@@ -36,11 +43,15 @@ function entry(row, rank, cases) {
     const li = el("li", title);
     const passes = row.passes[i];
     const total = row.totals[i];
+    const ms = row.partMs[i];
+    li.append(el("span", ms == null ? "" : time(Math.round(ms / 1000)), "part-time"));
     li.append(el("span", total ? passes + "/" + total : "Untested", "part-score" + (total && passes === total ? " perfect" : "")));
     list.append(li);
   });
-  const speed = row.timed ? " Averaged " + Math.round(row.seconds / row.timed) + " seconds per timed attempt." : "";
-  details.append(el("p", row.passed + " of " + row.attempts + " attempts passed." + speed), list);
+  const explanation = row.timeSeconds == null
+    ? "The time estimate needs a successful attempt on every part."
+    : "Times below are the median for each part’s successful attempts.";
+  details.append(el("p", row.passed + " of " + row.attempts + " attempts passed. " + explanation), list);
   out.append(summary, details);
   return out;
 }
@@ -69,14 +80,9 @@ async function load() {
     const attempts = rows.reduce((sum, row) => sum + row.attempts, 0);
     document.getElementById("count").textContent = attempts + (attempts === 1 ? " attempt" : " attempts") + " · " + cases.length + " parts";
     const header = el("div", null, "columns mono-cap");
-    for (const label of ["#", "Model and settings", "Attempts", "Score", "Parts tested", ""]) header.append(el("span", label));
+    for (const label of ["#", "Model and settings", "Attempts", "Accuracy", "Est. time", "Parts tested", ""]) header.append(el("span", label));
     board.replaceChildren(header);
-    let rank = 1;
-    rows.forEach((row, i) => {
-      const prev = rows[i - 1];
-      if (prev && row.score != null && Math.abs(prev.score - row.score) > 1e-12) rank = i + 1;
-      board.append(entry(row, rank, cases));
-    });
+    for (const row of rows) board.append(entry(row, cases));
   } catch {
     const error = el("p", "Couldn’t load the leaderboard.", "notice");
     const link = el("a", "Reload", "link");

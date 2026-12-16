@@ -75,7 +75,7 @@ def score(case, parts, export):
     return checks
 
 
-def evaluate(port, project, case):
+def evaluate(port, project, case, grader=score):
     def request(path, body=None):
         conn = HTTPConnection("127.0.0.1", port, timeout=90)
         try:
@@ -94,7 +94,7 @@ def evaluate(port, project, case):
         return request(f"/api/parts/{part_id}/export", {"format": "step", "values": values})
 
     parts = json.loads(request(f"/api/projects/{project}"))["parts"]
-    return score(case, parts, export)
+    return grader(case, parts, export)
 
 
 if __name__ == "__main__":

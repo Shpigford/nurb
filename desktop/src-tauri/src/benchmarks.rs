@@ -22,6 +22,8 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
+#[cfg(debug_assertions)]
+mod calibration;
 mod catalog;
 pub(crate) mod cli;
 pub(crate) mod distribution;
@@ -176,9 +178,15 @@ pub(crate) struct Target {
 }
 
 async fn prepare(app: &AppHandle, target: Target, minutes: u64) -> Result<Report, String> {
-    let kind = AgentKind::parse(&target.agent)?;
-    let mut report = fresh(app.package_info().version.to_string());
     catalog::limit(minutes)?;
+    let mut report = configured(app.package_info().version.to_string(), target)?;
+    submission::assign(app, &mut report, minutes).await?;
+    Ok(report)
+}
+
+fn configured(version: String, target: Target) -> Result<Report, String> {
+    let kind = AgentKind::parse(&target.agent)?;
+    let mut report = fresh(version);
     report.agent = target.agent;
     report.adapter = kind.adapter().map(String::from);
     if kind == AgentKind::Own {
@@ -201,7 +209,6 @@ async fn prepare(app: &AppHandle, target: Target, minutes: u64) -> Result<Report
     if let Some(effort) = target.effort {
         report.requested.push(("thought_level".into(), effort));
     }
-    submission::assign(app, &mut report, minutes).await?;
     report.running = true;
     Ok(report)
 }
@@ -320,7 +327,7 @@ async fn run(
     }
     report.running = false;
     // The last checkpoint already holds the graded cases if the app quits during upload.
-    if report.cases.iter().any(Case::graded) {
+    if catalog::get().sets.contains_key(&report.suite) && report.cases.iter().any(Case::graded) {
         report.submission_error = submission::send(app, &report, submission::Action::Finish)
             .await
             .err();
@@ -385,16 +392,22 @@ async fn attempt(
     }
     let case = &report.cases[index];
     let id = Uuid::new_v4().simple().to_string();
+    #[cfg(debug_assertions)]
+    let assembly = calibration::assembly(&case.id);
+    #[cfg(not(debug_assertions))]
+    let assembly = false;
     acp::mcp::post(
         &serve,
         "/api/projects".into(),
-        json!({"id":id,"name":case.title}),
+        json!({"id":id,"name":case.title,"folder":assembly}),
     )
     .await?;
     if let Some(name) = &case.fixture {
         let source = match name.as_str() {
             "bracket" => BRACKET,
             "pocket" => include_str!("../../benchmarks/parts/pocket.py"),
+            #[cfg(debug_assertions)]
+            "dock" | "rack" => calibration::starter(name),
             _ => return Err("Missing benchmark fixture.".into()),
         };
         // Saving a starter part includes its first build. Give it the same
@@ -426,7 +439,7 @@ async fn attempt(
         agent: report.agent.clone(),
         new_part: false,
         chat_id: None,
-        whole_project: false,
+        whole_project: assembly,
         on_stage: None,
         from: None,
     });
@@ -459,7 +472,12 @@ async fn attempt(
     case.actual = trial.actual.lock().unwrap().clone();
     case.state = "grading".into();
     checkpoint(app, report);
-    let mut command = app.state::<Launcher>().module("nurb.benchmark");
+    let launcher = app.state::<Launcher>();
+    let mut command = launcher.module("nurb.benchmark");
+    #[cfg(debug_assertions)]
+    if report.suite == calibration::SUITE {
+        command = calibration::grader(&launcher);
+    }
     command
         .env("NURB_HOME", &trial.home)
         .env("XDG_CONFIG_HOME", trial.home.join("config"))

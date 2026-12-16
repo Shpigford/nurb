@@ -30,7 +30,10 @@ pub(super) fn save(dir: &Path, report: &Report) -> io::Result<()> {
 pub(super) fn interrupted(mut report: Report) -> Report {
     if report.running {
         report.running = false;
-        if report.cases.iter().any(Case::graded) && report.submission_error.is_none() {
+        if catalog::get().sets.contains_key(&report.suite)
+            && report.cases.iter().any(Case::graded)
+            && report.submission_error.is_none()
+        {
             report.submission_error =
                 Some("Run interrupted before submission was confirmed.".into());
         }
