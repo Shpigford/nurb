@@ -52,14 +52,14 @@ export default function PlateView({
   const busy = pending > 0
   const latest = useRef(0)
 
-  // The slicer the plates open in can take the whole set and pack it onto its own
-  // plates, tighter than rows, so the count on screen is the most it will take. Once
-  // the set is split, the plates on screen are the ones chosen, so each opens as shown.
   const openerFor = (plate?: PlateLayout["plates"][number]) => {
     if (plate?.opener === undefined) return slicer
     const app = plate.opener
     return app ? { name: slicerName(app.name, app.label), app: app.name } : null
   }
+  // The slicer the plates open in can take the whole set and pack it onto its own
+  // plates, tighter than rows, so the count on screen is the most it will take. Once
+  // the set is split, the plates on screen are the ones chosen, so each opens as shown.
   // Each plate names its own arranger: the layout's is set only when one printer takes the set.
   const arrangesWith = (laid: PlateLayout | null, arranger?: string | null, plate?: PlateLayout["plates"][number]) =>
     Boolean(arranger && !laid?.split && slicerName(arranger) === openerFor(plate)?.name)
