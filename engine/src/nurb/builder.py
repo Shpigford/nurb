@@ -711,11 +711,19 @@ def plates(pieces, bed=(256.0, 256.0, 256.0), gap=5.0, split=False, front=0.0):
     for placed in layout:
         width = max((px + box.size.X for _, _, box, px, _ in placed), default=0.0)
         depth = max((py + box.size.Y for _, _, box, _, py in placed), default=0.0)
-        # A set deeper than the room starts at the band, so the rows that do not fit
-        # are the last ones rather than half at each end.
-        start = (min(depth, room) - front) / 2
+        if depth <= room:
+            begin = (front - depth) / 2
+        elif depth <= bed[1]:
+            # One piece deeper than the band leaves still fits the bed: it goes to the
+            # back and into the band only as far as it must, for the slicer to place
+            # around the lines, rather than hanging off as if it did not fit.
+            begin = bed[1] / 2 - depth
+        else:
+            # A set deeper than the bed starts at the band, so the rows that do not
+            # fit are the last ones rather than half at each end.
+            begin = front - bed[1] / 2
         out.append([
-            (key, carried(solid, Pos(px - box.min.X - width / 2, py - box.min.Y - start, -box.min.Z)))
+            (key, carried(solid, Pos(px - box.min.X - width / 2, py - box.min.Y + begin, -box.min.Z)))
             for key, solid, box, px, py in placed
         ])
     return out

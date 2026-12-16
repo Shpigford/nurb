@@ -80,6 +80,11 @@ def test_rows_leave_the_band_a_printer_keeps_clear_along_its_front():
     (one,) = builder.plates(boxes(8), bed, front=20)
     assert min(s.bounding_box().min.Y for _, s in one) == pytest.approx(-bed[1] / 2 + 20)
     assert sum(builder.on_plate(s, bed) for _, s in one) == 2
+    # A piece the band leaves too little room for still fits the bed, so it stays on it.
+    (deep,) = builder.plates(boxes(1, size=90), bed, split=True, front=20)
+    (_, piece), = deep
+    assert builder.on_plate(piece, bed)
+    assert piece.bounding_box().max.Y == pytest.approx(bed[1] / 2)
 
 
 def test_rows_wrap_at_the_width_and_split_at_the_depth():
