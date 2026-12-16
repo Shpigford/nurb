@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Which AI would you print with? · nurb</title>
+<meta name="description" content="Compare prints from Opus, Fable, Sonnet, Astra, Sol, Gemini and Grok. Make 12 blind picks to reveal your favorite model and thinking level.">
+<link rel="canonical" href="https://study.nurb.app/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="nurb">
+<meta property="og:title" content="Which AI designs the things you’d print?">
+<meta property="og:description" content="Seven models. Three thinking levels. Pick 12 designs to reveal your match, then keep voting.">
+<meta property="og:url" content="https://study.nurb.app/">
+<meta property="og:image" content="https://study.nurb.app/duel.png?v=3">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Which AI designs the things you’d print? · nurb">
+<meta name="twitter:description" content="Which of seven models fits you? 12 blind picks reveal your match. See how it changes as you vote.">
+<meta name="twitter:image" content="https://study.nurb.app/duel.png?v=3">
+<meta name="twitter:image:alt" content="Two orange pencil cups shaped like animals. Which would you print?">
+<link rel="icon" href="/vendor/brand/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://api.fontshare.com" crossorigin>
+<link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/play.css?v=4">
+<script type="module" src="/play.js?v=5"></script>
+</head>
+<body class="stage">
+<header>
+  <a href="https://nurb.app/"><img src="/vendor/brand/nurb-lockup.svg" width="88" height="25" alt="nurb"></a>
+  <a id="community" href="/results" aria-label="Community results" title="Community results"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 17V9m7 8V3m7 14v-5"/></svg><span>Community<span> results</span></span></a>
+  <div class="progress">
+    <span id="number">0 picks</span>
+    <progress id="track" aria-label="Picks to next milestone" value="0" max="12"></progress>
+    <button id="report" hidden>My results</button>
+  </div>
+  <button id="info" aria-label="How it works">?</button>
+</header>
+<main>
+  <div id="game">
+    <h1>Which would you print?</h1>
+    <p class="prompt" id="brief" aria-live="polite">Loading your matchup…</p>
+    <noscript>Turn on JavaScript to play.</noscript>
+    <div class="pair" id="pair">
+      <button class="pick" data-pick="A" disabled><span class="frame"></span><span class="label"><kbd>←</kbd> Pick A</span></button>
+      <button class="pick" data-pick="B" disabled><span class="frame"></span><span class="label">Pick B <kbd>→</kbd></span></button>
+    </div>
+    <div class="actions">
+      <button id="view" disabled><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2 22 7.5v9L12 22 2 16.5v-9zM2 7.5 12 13l10-5.5M12 13v9"/></svg> <span>Other view</span></button>
+      <button data-pick="neither" disabled>Neither</button>
+      <button data-pick="skip" disabled>Skip</button>
+    </div>
+    <div id="hint" aria-live="polite"><b>Which of seven models fits you?</b> <span>Pick 12 designs to reveal your favorite AI and thinking level.</span> <button id="reveal" class="link" hidden>See my results →</button></div>
+  </div>
+  <div id="result" hidden tabindex="-1"></div>
+  <div id="error" hidden role="alert"><span></span> <button id="retry">Try again</button></div>
+</main>
+<dialog aria-labelledby="how">
+  <button id="close" aria-label="Close">×</button>
+  <h2 id="how">How it works</h2>
+  <p>Seven models designed these objects in nurb. We requested Medium, High and XHigh thinking. Each pair answers the same request. Sometimes it’s the same AI at two different settings.</p>
+  <p>We tested Claude Opus 5.5, Fable 5.2 and Sonnet 5.5, GPT-6.3 Astra and GPT-6.2 Sol, Gemini 4 Neon, and Grok 4.7.</p>
+  <p>Tap a design or use the arrow keys. <b>12 picks</b> reveal your favorite combination. At <b>25</b>, compare thinking levels on the same AI. At <b>50</b>, see your most picked prints.</p>
+  <p><b>Neither</b> means you wouldn’t print either. <b>Skip</b> leaves the pair out. Only A and B advance your count. Once you’ve seen every pairing, they shuffle again.</p>
+  <p>Orange shows the design. Blue objects show how it’s used. These are digital concepts. We haven’t physically tested them.</p>
+  <p>Thinking levels are the settings we requested. Medium and High had up to 15 minutes per design. XHigh had up to 25.</p>
+  <p>We save anonymous votes and a random ID. This browser can resume for up to 30 days per set of matchups. No sign-in or email.</p>
+  <p><a class="link" href="/results">Community results →</a></p>
+  <p><a class="link" href="https://nurb.app/">About nurb</a></p>
+</dialog>
+</body></html>
