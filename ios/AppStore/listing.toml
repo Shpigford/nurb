@@ -39,7 +39,7 @@ Your Mac has to be awake with nurb open. While it isn't, you can still look at y
 
 # What's new, from the second version on. Apple takes none for the first.
 whats_new = """
-Print alerts. Your library now shows the printers on your computer with live progress, and your phone tells you when a print finishes or stops. Turn them on with Enable part and print alerts. Needs nurb 1.35 or later on your computer.
+Guided scanning. When you scan an object, nurb now shows where to aim and how to move, marks the angles you've covered, and points out gaps before you finish. A size review lets you enter the measurements you know, and the scan's photos go to your computer with the shape. Measurement questions now show a picture of what to measure. Scan photos and measurement pictures need nurb 1.37 or later on your computer.
 """
 
 review_notes = """
@@ -51,7 +51,7 @@ WITH A MAC: 1. Install nurb on a Mac with Apple silicon or Intel. 2. Open Settin
 
 This is not a remote desktop and shows no screen of the Mac. Every screen is native, over the person's own parts and messages. The app downloads no code: it receives text, pictures and 3D meshes.
 
-The camera reads the pairing code, takes photos for a part, and on a device with LiDAR scans an object in 3D with Apple's Object Capture, built on the device. The scan button is next to the message field, so it is not in the demo. The app asks for notification permission when you tap "Enable part and print alerts". With older computers the button says "Tell me when it's ready" and covers part alerts only.
+The camera reads the pairing code, takes photos for a part, and on a device with LiDAR scans an object in 3D with Apple's Object Capture, built on the device. While scanning, the app shows where to aim and which angles are still missing. After the scan, a size review lets the person enter measurements they know, and a few photos from the scan go to their Mac with the shape; the screen says so before anything is sent. The scan button is next to the message field, so it is not in the demo. The app asks for notification permission when you tap "Enable part and print alerts". With older computers the button says "Tell me when it's ready" and covers part alerts only.
 
 nurb appears in the share sheet for one to three images, and on iOS 26 and later in Visual Intelligence as "Make a part for this". Either one opens the app with the pictures in a new part's message, and nothing is sent until the person presses send. Visual Intelligence offers nurb only on a phone paired with a Mac. Pictures shared before pairing wait in the app and appear after pairing, so neither shows in the demo.
 """
