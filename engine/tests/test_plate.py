@@ -85,6 +85,9 @@ def test_rows_leave_the_band_a_printer_keeps_clear_along_its_front():
     ((_, piece),) = deep
     assert builder.on_plate(piece, bed)
     assert piece.bounding_box().max.Y == pytest.approx(bed[1] / 2)
+    # Two rows that only fit by reaching into the band need another plate instead.
+    (rows,) = builder.plates(boxes(4), bed, front=20)
+    assert not all(builder.on_plate(s, bed) for _, s in rows)
 
 
 def test_rows_wrap_at_the_width_and_split_at_the_depth():
