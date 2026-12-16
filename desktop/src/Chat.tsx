@@ -342,7 +342,7 @@ function Said({ text }: { text: string }) {
           ))}
         </span>
       )}
-      {rest && <p className="text-chat whitespace-pre-wrap text-ink-soft">{rest}</p>}
+      {rest && <p className="text-chat whitespace-pre-wrap text-ink-soft select-text">{rest}</p>}
     </>
   );
 }
@@ -361,7 +361,7 @@ function Stored({ projectId, message, who, n, goBack }: { projectId: string; mes
               ) : null}
             </>
           ) : (
-            <div className="text-chat text-ink-soft">
+            <div className="text-chat text-ink-soft select-text">
               <AssistantMarkdown content={message.content ?? ""} />
             </div>
           )}
@@ -1141,7 +1141,7 @@ function Chat({
       case "agent":
         return (
           <Turn key={index} who={label} n={nextTurn()} text={item.text}>
-            <div className="text-chat text-ink-soft">
+            <div className="text-chat text-ink-soft select-text">
               <AssistantMarkdown
                 content={item.text}
                 streaming={busy && index === items.length - 1}
@@ -1176,7 +1176,7 @@ function Chat({
         );
       case "note":
         return (
-          <p key={index} className="text-chat whitespace-pre-line break-words text-muted">
+          <p key={index} className="text-chat whitespace-pre-line break-words text-muted select-text">
             {item.text}
           </p>
         );
@@ -1482,7 +1482,7 @@ function Chat({
             {label} is {activity(items, Math.max(0, clock - quietSince))}…
           </p>
         )}
-        {[troubleNote, note].map((text) => text && <p key={text} className="text-chat text-muted">{text}</p>)}
+        {[troubleNote, note].map((text) => text && <p key={text} className="text-chat text-muted select-text">{text}</p>)}
         {signInNeeded && (
           <div className="flex flex-col items-start gap-2 rounded-[6px] bg-raised p-3">
             <p className="text-chat text-muted">

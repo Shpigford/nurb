@@ -19,6 +19,12 @@ startTextSize();
 console.log("%cnurb — parts that fit.", "color:#ff5230;font-weight:700");
 console.log("Don't print this in PLA if it's going in a car.");
 
+// Native Select All starts on the body, even with selection disabled in CSS.
+// Leave selections that start inside a field or message alone.
+document.addEventListener("selectstart", (e) => {
+  if (e.target === document.body || e.target === document.documentElement) e.preventDefault();
+});
+
 // The webview's own menu offers only Reload, which throws away the session. Keep
 // it where it does something: text you can edit, and text you have selected.
 document.addEventListener("contextmenu", (e) => {

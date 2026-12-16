@@ -12,6 +12,10 @@
    app up and shows white beneath it. */
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--color-stage); }
 
+/* Dragging across the window shouldn't highlight controls or thumbnails. */
+body, button { @apply chrome; }
+input, textarea, [contenteditable="true"], pre, code, [role="alert"] { @apply select-text; }
+
 /* The indeterminate setup bar: a 96px accent segment crossing the 384px track
    inside the 440px panel (sheet 23). */
 @theme {
