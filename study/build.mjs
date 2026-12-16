@@ -1,6 +1,6 @@
 // Offline only. Never send CAD files, identifiers from the runs or model names.
-import { cp, readFile, readdir, mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { copyFile, readFile, readdir, mkdir, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { MeshoptSimplifier as meshopt } from 'three/addons/libs/meshopt_simplifier.module.js'
 
@@ -55,6 +55,11 @@ if (import.meta.main) {
     const mesh = pack(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength))
     await writeFile(join(dest, name.replace('.webp', '.bin')), mesh)
   }
-  await cp(new URL('./public/', import.meta.url), assets, { recursive: true })
+  const client = join(import.meta.dirname, 'public')
+  if (resolve(assets) !== client) {
+    for (const file of ['index.html', 'play.css', 'play.js', 'models.mjs', 'report.mjs', 'rotate.mjs', 'surface.mjs']) {
+      await copyFile(join(client, file), join(assets, file))
+    }
+  }
   console.log(`Built the voting page with ${files.length} rotatable views`)
 }

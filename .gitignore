@@ -52,3 +52,11 @@ android/local.properties
 android/*.jks
 android/*.keystore
 android/signing.properties
+
+# Blind study answer key and private research snapshots
+/study/catalog.mjs
+/study/sources.json
+/study/*.sqlite*
+/study/*.tar.gz
+/study/snapshots/
+/study/print-preference/
