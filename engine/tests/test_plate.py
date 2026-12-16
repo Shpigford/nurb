@@ -68,6 +68,28 @@ def boxes(n, size=40):
     return [(f"b{i}", Box(size, size, 3)) for i in range(n)]
 
 
+def test_rows_leave_the_band_a_printer_keeps_clear_along_its_front():
+    bed = (100, 100, 100)
+    # A 20 mm band leaves 80 of the 100: two 40 mm rows no longer fit one plate.
+    split = builder.plates(boxes(8), bed, split=True, front=20)
+    assert [len(p) for p in split] == [2, 2, 2, 2]
+    for plate in split:
+        assert min(s.bounding_box().min.Y for _, s in plate) >= -bed[1] / 2 + 20 - 1e-6
+        assert all(builder.on_plate(s, bed) for _, s in plate)
+    # Unsplit, the set starts at the band and what does not fit hangs off the back.
+    (one,) = builder.plates(boxes(8), bed, front=20)
+    assert min(s.bounding_box().min.Y for _, s in one) == pytest.approx(-bed[1] / 2 + 20)
+    assert sum(builder.on_plate(s, bed) for _, s in one) == 2
+    # A piece the band leaves too little room for still fits the bed, so it stays on it.
+    (deep,) = builder.plates(boxes(1, size=90), bed, split=True, front=20)
+    ((_, piece),) = deep
+    assert builder.on_plate(piece, bed)
+    assert piece.bounding_box().max.Y == pytest.approx(bed[1] / 2)
+    # Two rows that only fit by reaching into the band need another plate instead.
+    (rows,) = builder.plates(boxes(4), bed, front=20)
+    assert not all(builder.on_plate(s, bed) for _, s in rows)
+
+
 def test_rows_wrap_at_the_width_and_split_at_the_depth():
     bed = (100, 100, 100)
     # Two 40mm boxes to a row on a 100mm bed, two rows deep: eight is two plates.

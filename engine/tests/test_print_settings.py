@@ -317,6 +317,7 @@ def test_slicer_arrangement_cannot_silently_drop_pauses(tmp_path, monkeypatch):
         "    return Cylinder(20, 10) - Cylinder(14, 12)\n"
     )
     monkeypatch.setattr(slicing, "kit", lambda *a: (("machine", "process", "filament", "exe"), None))
+    monkeypatch.setattr(slicing, "front_band", lambda machine: 0.0)
     result = engine_run._plate_in_process(tmp_path, [("ring", 2)], fmt="3mf", plate="all")
     assert result["finish"]["pauses"] == [7.45]
 

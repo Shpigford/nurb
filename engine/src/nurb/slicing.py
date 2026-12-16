@@ -1307,6 +1307,20 @@ def keep_clear(machine):
     return stock + [f"{a:g}x{b:g}" for a, b in strip]
 
 
+def front_band(machine_path):
+    """How deep a band along the bed's front edge a plate's rows leave empty, in mm:
+    the deepest point of the printer's keep-clear area when that area starts at the
+    front edge, since rows run the bed's full width and cannot step around a corner."""
+    machine = _flatten(machine_path)
+    outline = _points(keep_clear(machine))
+    area = machine.get("printable_area")
+    if not outline or not area:
+        return 0.0
+    front = min(y for _, y in _points(area))
+    ys = [y for _, y in outline]
+    return max(ys) - front if min(ys) <= front < max(ys) else 0.0
+
+
 def _points(corners):
     """A profile's "AxB" corner strings as (x, y) pairs."""
     return [tuple(float(v) for v in corner.split("x")) for corner in corners]

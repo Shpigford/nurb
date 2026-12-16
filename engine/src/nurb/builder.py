@@ -678,7 +678,7 @@ def print_set(shape, bed=(256.0, 256.0, 256.0), gap=5.0):
     return [solid for _, solid in placed]
 
 
-def plates(pieces, bed=(256.0, 256.0, 256.0), gap=5.0, split=False):
+def plates(pieces, bed=(256.0, 256.0, 256.0), gap=5.0, split=False, front=0.0):
     """`pieces`, (key, solid) pairs, laid out flat: [[(key, moved solid), ...], ...].
 
     Rows run along X in the order given and wrap at the bed's width; each plate is
@@ -687,17 +687,21 @@ def plates(pieces, bed=(256.0, 256.0, 256.0), gap=5.0, split=False):
     run past it starts the next plate. Rows and not a tighter packing, because the
     slicer's own arrange packs better than anything here would, and rows are what a
     person can predict.
+
+    `front` is a band along the bed's front edge (-Y) the rows leave empty, where the
+    printer draws its start lines, so a plate here is one plate in the slicer too.
     """
     from build123d import Pos
 
     from .color import moved as carried
 
+    room = bed[1] - front
     layout, x, y, row = [[]], 0.0, 0.0, 0.0
     for key, solid in pieces:
         box = solid.bounding_box()
         if x and x + box.size.X > bed[0]:
             x, y, row = 0.0, y + row + gap, 0.0
-        if split and y and y + box.size.Y > bed[1]:
+        if split and y and y + box.size.Y > room:
             layout.append([])
             x, y, row = 0.0, 0.0, 0.0
         layout[-1].append((key, solid, box, x, y))
@@ -707,11 +711,19 @@ def plates(pieces, bed=(256.0, 256.0, 256.0), gap=5.0, split=False):
     for placed in layout:
         width = max((px + box.size.X for _, _, box, px, _ in placed), default=0.0)
         depth = max((py + box.size.Y for _, _, box, _, py in placed), default=0.0)
-        # A set deeper than the bed starts at its edge, so the rows that do not fit
-        # are the last ones rather than half at each end.
-        start = min(depth, bed[1]) / 2
+        if depth <= room:
+            begin = (front - depth) / 2
+        elif depth <= bed[1] and all(py == 0 for *_, py in placed):
+            # One row deeper than the band leaves but no deeper than the bed still fits:
+            # it goes to the back and into the band only as far as it must, for the
+            # slicer to place around the lines. More rows than that need another plate.
+            begin = bed[1] / 2 - depth
+        else:
+            # A set deeper than the bed starts at the band, so the rows that do not
+            # fit are the last ones rather than half at each end.
+            begin = front - bed[1] / 2
         out.append([
-            (key, carried(solid, Pos(px - box.min.X - width / 2, py - box.min.Y - start, -box.min.Z)))
+            (key, carried(solid, Pos(px - box.min.X - width / 2, py - box.min.Y + begin, -box.min.Z)))
             for key, solid, box, px, py in placed
         ])
     return out
