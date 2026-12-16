@@ -1111,15 +1111,15 @@ def test_the_arrange_keeps_clear_of_the_lines_a_printer_draws_along_its_front():
 
 
 def test_rows_leave_the_deepest_point_of_a_keep_clear_area_that_starts_at_the_front(tmp_path):
-    def profile(**fields):
-        path = tmp_path / f"{len(list(tmp_path.iterdir()))}.json"
+    def band(**fields):
+        path = tmp_path / "machine.json"
         path.write_text(json.dumps({"printable_area": BED, **fields}))
-        return path
+        return slicing.front_band(path)
 
     corner = ["0x0", "18x0", "18x28", "0x28"]
     # The X1's strip is 15 mm deep, its corner 28: rows across the bed clear both.
-    assert slicing.front_band(profile(bed_exclude_area=corner, machine_start_gcode=X1_START)) == 28
-    assert slicing.front_band(profile(machine_start_gcode=X1_START)) == 15
-    assert slicing.front_band(profile()) == 0
+    assert band(bed_exclude_area=corner, machine_start_gcode=X1_START) == 28
+    assert band(machine_start_gcode=X1_START) == 15
+    assert band() == 0
     # An area at the back is the slicer's to step around, not the rows'.
-    assert slicing.front_band(profile(bed_exclude_area=["0x230", "30x230", "30x256", "0x256"])) == 0
+    assert band(bed_exclude_area=["0x230", "30x230", "30x256", "0x256"]) == 0
