@@ -1302,7 +1302,9 @@ function Chat({
                       ? `Describe the new part for ${subject}…`
                       : wholeProject && onStage
                         ? `Change ${parts?.find((p) => p.name === onStage)?.title ?? titleCase(onStage)}…`
-                        : `Describe or change ${subject}…`
+                        : wholeProject
+                          ? "Ask about a decision or change the project…"
+                          : `Describe or change ${subject}…`
               }
               rows={2}
               readOnly={dictation.state !== "off"}
@@ -1373,7 +1375,7 @@ function Chat({
               : wholeProject && onStage
               ? `Ask ${named} about ${parts?.find((p) => p.name === onStage)?.title ?? titleCase(onStage)}. For changes across ${subject}, open Overview.`
               : wholeProject
-              ? `Ask ${named} for a change across ${subject}. Open a part for its own chat.`
+              ? `Ask ${named} for a change across ${subject}, or ask why a part was designed that way. ${named} can look back through the part chats.`
               : `You're chatting with ${subject}. Describe it or ask for changes, and ${named} will model it in the viewer.`}
           </p>
         )}
