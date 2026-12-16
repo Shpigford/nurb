@@ -72,7 +72,8 @@ async function refresh(){
   busy=true
   $('#retry').disabled=true
   try{
-    const r=await fetch('/api/community',{credentials:'omit',signal:AbortSignal.timeout(12000)})
+    // Cloudflare cache hits can set a four-hour browser TTL. Poll the shared edge cache every time.
+    const r=await fetch('/api/community',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(12000)})
     if(!r.ok)throw Error()
     const data=await r.json()
     const current=select.value||params.get('object')
