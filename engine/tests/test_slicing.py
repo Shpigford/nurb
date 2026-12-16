@@ -1096,15 +1096,44 @@ G1 X128 Y128 Z10
 
 def test_the_arrange_keeps_clear_of_the_lines_a_printer_draws_along_its_front():
     corner = ["0x0", "18x0", "18x28", "0x28"]
-    x1 = slicing.keep_clear({"printable_area": BED, "bed_exclude_area": corner, "machine_start_gcode": X1_START})
-    # The corner the printer already excludes and the strip, as the one outline a profile holds:
-    # 256 x 15 along the front, and the corner's 18 x 13 above it.
-    points = slicing._points(x1)
-    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1])) / 2
-    assert area == 256 * 15 + 18 * 13
-    assert "0x28" in x1 and "256x15" in x1
-    alone = slicing.keep_clear({"printable_area": BED, "machine_start_gcode": X1_START})
-    assert alone == ["0x0", "256x0", "256x15", "0x15"]
-    # A printer that purges off the bed keeps its own area as it is.
+    x1 = {"printer_model": "Bambu Lab X1 Carbon", "printable_area": BED, "machine_start_gcode": X1_START}
+    assert slicing.keep_clear(dict(x1, bed_exclude_area=corner)) == corner + ["18x0", "256x0", "256x15", "18x15"]
+    assert slicing.keep_clear(x1) == ["0x0", "256x0", "256x15", "0x15"]
+    p1 = dict(x1, printer_model="Bambu Lab P1S", machine_start_gcode="G1 X240 Y1.5 E15")
+    assert slicing.keep_clear(p1) == ["0x0", "256x0", "256x4.5", "0x4.5"]
     off_bed = "G90\nG1 X-13 Y10 E5\nG1 X128 Y250 Z5\n"
-    assert slicing.keep_clear({"printable_area": BED, "bed_exclude_area": corner, "machine_start_gcode": off_bed}) == corner
+    assert slicing.keep_clear(dict(x1, bed_exclude_area=corner, machine_start_gcode=off_bed)) == corner
+
+
+def test_a_side_purge_does_not_reserve_the_front_of_the_bed():
+    ender = {
+        "printer_model": "Creality Ender-3 V2",
+        "printable_area": ["0x0", "220x0", "220x220", "0x220"],
+        "bed_exclude_area": ["0x0"],
+        "machine_start_gcode": "G90\nG1 X2 Y10\nG1 Y140 E10\nG1 X2.3\nG1 Y10 E10",
+    }
+    assert slicing.keep_clear(ender) == ["0x0"]
+
+
+BAMBU_STUDIO = slicing.app(search=("BambuStudio",))
+
+
+@pytest.mark.skipif(not BAMBU_STUDIO, reason="needs Bambu Studio")
+def test_bambu_can_slice_the_arranged_tiles_with_the_stock_corner_restored(tmp_path):
+    import subprocess
+    import zipfile
+
+    from build123d import Box, Pos
+    from nurb import builder
+
+    exe = BAMBU_STUDIO
+    machine = slicing.machine(slicing.vendors(exe), "Bambu Lab X1 Carbon")
+    model = tmp_path / "tiles.3mf"
+    tiles = [Pos(x, y, 1) * Box(110, 110, 2) for x in (0, 115) for y in (0, 115)]
+    builder.write_3mf(tiles, model)
+    slicing.write_project(model, model, machine, *slicing.profiles_for(machine), exe, timeout=60)
+    with zipfile.ZipFile(model) as archive:
+        settings = json.loads(archive.read("Metadata/project_settings.config"))
+        assert settings["bed_exclude_area"] == slicing._flatten(machine)["bed_exclude_area"]
+    command = slicing._cli_command(exe, tmp_path, model)
+    subprocess.run([*command, "--slice", "0", "--outputdir", str(tmp_path), str(model)], check=True, timeout=60)

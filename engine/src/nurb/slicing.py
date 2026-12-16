@@ -1266,7 +1266,11 @@ def keep_clear(machine):
     line at 1.5 mm, and a part arranged over them prints on top of them."""
     stock = machine.get("bed_exclude_area") or []
     area = machine.get("printable_area") or []
-    if not area:
+    # Other printers can prime down the side and finish near the front (Ender-3 V2).
+    # Only interpret the start sequences we know draw across the front.
+    if not area or machine.get("printer_model") not in (
+        "Bambu Lab X1", "Bambu Lab X1 Carbon", "Bambu Lab X1E", "Bambu Lab P1P", "Bambu Lab P1S",
+    ):
         return stock
     gcode = machine.get("machine_start_gcode") or ""
     gcode = gcode if isinstance(gcode, str) else "".join(gcode)
@@ -1295,15 +1299,12 @@ def keep_clear(machine):
     if not hits:
         return stock
     back = max(hits) + START_LINE_CLEARANCE
-    outline = [(left, front), (right, front), (right, back), (left, back)]
+    # Bambu Studio reads groups of four corners. A single L-shaped polygon
+    # lets the arranger place parts inside the printer's front-left cutout.
     if stock:
-        # One polygon is all the profile holds: the strip and the corner, which share
-        # the front edge, become one outline.
-        import manifold3d
-
-        joined = manifold3d.CrossSection([outline]) + manifold3d.CrossSection([_points(stock)])
-        (outline,) = joined.to_polygons()
-    return [f"{a:g}x{b:g}" for a, b in outline]
+        left = max(x for x, _ in _points(stock))
+    strip = [(left, front), (right, front), (right, back), (left, back)]
+    return stock + [f"{a:g}x{b:g}" for a, b in strip]
 
 
 def _points(corners):
