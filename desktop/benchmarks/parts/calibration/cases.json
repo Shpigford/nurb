@@ -50,5 +50,20 @@
     "id": "branch",
     "title": "Angled branch with a clear bore",
     "prompt": "Make a hollow pipe junction in mm. The main pipe runs on the X axis from X=−42 to +42. Center a branch at the origin pointing diagonally up and toward +X at 60° above +X in the XZ plane. The branch ends 48 along its axis from the origin, with a square end perpendicular to that axis. Both pipes have the same inside diameter named bore, default 18 mm and adjustable from 14 to 24. Both have 3 mm walls. Fit a coaxial flange of diameter 52 around the last 6 mm of the branch, flush with its end. Drill four 4 diameter bolt holes parallel to the branch axis, equally spaced on a 42 diameter circle centered on the branch, one toward +Y. Keep both flow passages fully open through their intersection, with three open ends, no internal dividers or external caps. Build one solid at default. No other features."
+  },
+  {
+    "id": "sockets",
+    "title": "Maximum capacity socket tray",
+    "prompt": "I need the most capacity possible from a small tool tray. Start with a rectangular block 64 along X by 48 along Y by 10 high, centered on XY with bottom at Z=0. It bolts down through three vertical holes of diameter 4 at (−18,12), (0,−10) and (18,12). Fit the maximum possible number of vertical cylindrical sockets of diameter 12, each 8 deep from the top. Socket centers must lie on my jig's square grid, so both X and Y must be integer multiples of 4. Leave at least 2 mm of solid material between every pair of sockets, between sockets and bolt holes, and from sockets to the outer sides. Any layout achieving the maximum is fine. Dimensions in mm. Return one solid with no other features."
+  },
+  {
+    "id": "linkage",
+    "title": "Sliding crank follower",
+    "prompt": "Design just the slotted plate of a moving linkage, in its home position. It starts as a rectangular plate 104 along X by 86 along Y, centered on XY, from Z=0 to 6. A vertical pin of diameter 8 on a crank passes through it. In the fixed machine frame the crank pivots at the origin, starts pointing along +X and turns 120 degrees toward +Y. Simultaneously the plate translates 18 mm along +X at a constant rate per degree, without rotating. The pin center is an adjustable distance named throw from the pivot, default 28 mm, range 22 to 32 mm. Cut a through slot so the pin can move freely throughout this motion, including both endpoints. Leave at least 0.25 mm radial clearance around the pin at every instant. To keep the plate strong, remove no material more than 0.6 mm outside the region swept by the pin relative to the plate. This must work as throw changes. All dimensions in mm. Return only the plate as one solid, with no other changes."
+  },
+  {
+    "id": "pencup",
+    "title": "A pen cup for a writing desk",
+    "prompt": "Design a pen cup for a quiet, contemporary writing desk. Give it a distinct identity in a single matte material. Choose the silhouette, proportions of the exterior details and surface treatment yourself. No lettering, logos or other objects. Make one solid, upright and 94 mm high, centered on XY with its bottom at Z=0. The open well is a straight circular bore of diameter 56 on the Z axis, from Z=3 through the top. Keep at least 2 mm of wall all the way around it up to the rim, and a solid flat base at least 60 mm in diameter underneath. Fit inside an 86 by 86 mm square centered on XY. Build at default. All dimensions are in mm."
   }
 ]

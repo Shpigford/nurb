@@ -59,7 +59,13 @@ Offline checks require no agent credentials. Run `uv run pytest tests/test_bench
 
 ## Candidate challenges
 
-The ten [calibration requests](calibration/cases.json) are separate from the scored set. Three test assemblies with multiple mating parts, two modify a starter and five test new single parts. The grader varies five designs within the requested ranges without giving the model the sampled dimensions. No public ranking changes while testing a candidate. The candidate files stay out of the distributed app and the engine wheel.
+The [calibration requests](calibration/cases.json) are separate from the scored set. Ten compare geometry with exact references, including assemblies, repairs and unannounced parameter changes within the requested ranges. Three allow multiple correct designs. The candidate requests and graders stay out of the distributed app and the engine wheel.
+
+- `sockets` asks for maximum capacity around mounting holes. An exhaustive grid search in the tests proves that ten sockets fit in nine distinct layouts. The grader checks the actual cuts and accepts all nine.
+- `linkage` checks a moving pin against both the required opening and the material that must remain throughout its stroke at three crank radii. The sampled boundaries allow 0.01 mm for the curves.
+- `pencup` leaves the exterior open to interpretation. The checks cover the usable well, wall, base and envelope. For a design comparison, show only passing work under identical lighting, scale and viewpoint. Hide model names and settings until after the choice and allow a tie. Preferences are separate from the geometry score.
+
+The moving plate and pen cup use native CAD solids from an isolated build worker because STEP conversion can lose curved walls. When a result seems surprising, inspect the saved geometry, check the grader against independent examples and repeat the comparison in fresh sessions before drawing conclusions.
 
 From a source checkout with the desktop staged, run `cargo build --locked` in `desktop/src-tauri`. From the repository root, use the debug executable with scratch `NURB_DESKTOP_DATA` and `NURB_HOME` directories. Each invocation uses one signed-in agent turn with a ten-minute limit. For example, `desktop/src-tauri/target/debug/nurb bench calibrate dovetail claude --model sonnet --effort low` tests the sliding pair. The CLI writes the report to stdout and saves a copy visible in the debug app’s History using that same data directory. This maintainer check has no assignment or submission. Run `uv run pytest tests/test_benchmark_calibration.py` in `engine` for controls requiring no model calls.
 

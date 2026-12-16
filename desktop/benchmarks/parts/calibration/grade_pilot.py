@@ -1,13 +1,16 @@
 """Score candidate challenges offline. No assignments, upload, or public rankings."""
 
 import json
+import os
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from build123d import import_step
+from build123d import import_brep, import_step
+from nurb import db, engine_run
 from nurb.benchmark import evaluate
 
+import functional
 import solids
 
 
@@ -39,9 +42,10 @@ def matches(actual, target, case):
     return (actual - target).volume < 0.01 and (target - actual).volume < 0.01
 
 
-def score(case, parts, export):
-    reference, defaults, variations = CASES[case]
-    initial = reference()
+def score(case, parts, export, reader=import_step):
+    by_function = case in functional.CASES
+    reference, defaults, variations = (functional.CASES if by_function else CASES)[case]
+    initial = None if by_function else reference()
     assembly = isinstance(initial, dict)
     if assembly:
         if len(parts) != len(initial) or {p["name"] for p in parts} != set(initial):
@@ -60,7 +64,8 @@ def score(case, parts, export):
             )
         for overrides in [{}, *variations]:
             label = ", ".join(f"{k}={v}" for k, v in overrides.items()) or "default"
-            check = f"{name} · {label} · shape and placement"
+            prefix = f"{name} · {label} · "
+            check = prefix + ("One valid solid" if by_function else "shape and placement")
             if not overrides.keys() <= params.keys():
                 checks[check] = False
                 continue
@@ -69,12 +74,42 @@ def score(case, parts, export):
                 checks[check] = False
                 continue
             with TemporaryDirectory() as folder:
-                path = Path(folder) / "candidate.step"
+                path = Path(folder) / "candidate"
                 path.write_bytes(data)
+                shape = reader(path)
+            if by_function:
+                checks[check] = shape.is_valid and len(shape.solids()) == 1
+                if checks[check]:
+                    checks.update({prefix + k: v for k, v in reference(shape, **overrides).items()})
+            else:
                 target = initial[name] if assembly else reference(**overrides) if overrides else initial
-                checks[check] = matches(import_step(path), target, case)
+                checks[check] = matches(shape, target, case)
     return checks
 
 
+def grade(port, project, case):
+    if case not in {"linkage", "pencup"}:
+        return evaluate(port, project, case, score)
+
+    # The STEP writer can drop both slot walls for a valid offset spline.
+    # Keep the native surfaces and still build in the isolated engine worker.
+    if not os.environ.get("NURB_HOME"):
+        raise RuntimeError("Calibration requires a scratch library.")
+
+    def native(case, parts, _export):
+        names = {part["id"]: part["name"] for part in parts}
+
+        def build(part_id, values):
+            identity = str(db.path()), project, names[part_id]
+            try:
+                return engine_run._geometry_result(identity, "brep", overrides=values)["bytes"]
+            except ValueError:
+                return None
+
+        return score(case, parts, build, import_brep)
+
+    return evaluate(port, project, case, native)
+
+
 if __name__ == "__main__":
-    print(json.dumps(evaluate(int(sys.argv[1]), sys.argv[2], sys.argv[3], score)), flush=True)
+    print(json.dumps(grade(int(sys.argv[1]), sys.argv[2], sys.argv[3])), flush=True)

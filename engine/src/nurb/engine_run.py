@@ -461,6 +461,11 @@ def _export_in_process(
         elif fmt == "glb":
             # The viewer's geometry for a picture, as the build would store it.
             target.write_bytes(builder.to_glb(shape, tolerance, up=ctx.up))
+        elif fmt == "brep":
+            # Internal only. STEP exchange can drop the walls of offset splines.
+            from build123d import export_brep
+
+            export_brep(shape, str(target))
         elif fmt == "step":
             from .meshpart import Mesh
 

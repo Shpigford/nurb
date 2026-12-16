@@ -49,7 +49,7 @@ mod tests {
         let sets = &catalog::get().sets;
         assert!(!sets.contains_key(SUITE));
         let cases: Vec<Case> = serde_json::from_str(PILOT).unwrap();
-        assert_eq!(cases.len(), 10);
+        assert_eq!(cases.len(), 13);
         let mut ids = std::collections::BTreeSet::new();
         for case in cases {
             assert!(ids.insert(case.id.clone()));
