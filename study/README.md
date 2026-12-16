@@ -27,13 +27,22 @@ If the port is taken, change the dev port and set `STUDY_PORT` to the same numbe
 
 ## Deploy on merge
 
-The [Study workflow](../.github/workflows/study.yml) deploys the Worker and its public assets after a push to `main` changes `study/` or the workflow. It checks the private catalog, runs the tests against a fresh local D1 database and deploys only on success. It never applies schema.sql to production. The marketing site's Pages deployment is independent. To retry a failed release, run Study from Actions on `main`.
+Use Cloudflare Workers Builds for `nurb-print-study`. The marketing site has its own Pages deployment. Connect the Worker to `Shpigford/nurb` with these settings.
 
-GitHub's `study-production` environment allows only the main branch. It holds the `CLOUDFLARE_ACCOUNT_ID` variable and two secrets, `CLOUDFLARE_API_TOKEN` for deployment and `STUDY_CATALOG_BASE64` for the blind answer key. Keep the source ledger, voter data and R2 backups out of CI. When changing the catalog, update its secret just before merging the matching checksums and images. From this directory run
+| Setting | Value |
+| --- | --- |
+| Production branch | `main` |
+| Non-production branch builds | Disabled |
+| Root directory | `study` |
+| Include paths | `study/*`, `package.json`, `package-lock.json` |
+| Build command | `bash ci.sh` |
+| Deploy command | `npx --yes wrangler@4.170.0 deploy` |
+| Build variables | `NODE_VERSION=26`, `SKIP_DEPENDENCY_INSTALL=true` |
+| Build secret | `STUDY_CATALOG_BR` |
 
-```sh
-base64 < catalog.mjs | tr -d '\n' | gh secret set STUDY_CATALOG_BASE64 -R Shpigford/nurb --env study-production
-```
+The build checks the catalog digest, installs the root dependencies and tests against a temporary local D1 database. Cloudflare runs the deploy command only after a successful build. The production database schema is managed separately. Never apply the test setup to production.
+
+Use the Worker’s build secrets for the compressed blind catalog. To update it, run `node study/build-secret.mjs | pbcopy` on the Mac after preparing the correct catalog. Save the value as an encrypted build secret just before merging the matching checksums and assets. The source ledger, voter data and R2 archive stay outside CI. Keep previews disabled so branch code cannot read the key.
 
 ## Private research and recovery
 
