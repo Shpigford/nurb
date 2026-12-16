@@ -94,6 +94,7 @@
     { "section": "print", "name": "Download STL, 3MF or STEP", "line": "For any slicer or any other CAD tool.", "words": ["stl", "3mf", "step", "export", "download", "file"] },
 
     { "section": "share", "name": "Parts that match each other", "line": "A set of bins and rails that share their sizes.", "add": "sizes shared with my other parts", "topic": "shared-files", "words": ["set", "matching", "system", "series", "family", "together"] },
+    { "section": "share", "name": "Project chats", "line": "Ask why a part was designed that way and find the original discussion in your project's chats.", "topic": "project-chats", "words": ["chat", "project", "history", "conversation", "decision", "design", "why"] },
     { "section": "share", "name": "Variants of a part", "line": "Small, medium and large, kept side by side.", "add": "small, medium and large variants", "words": ["variant", "variants", "sizes", "small", "medium", "large", "versions"] },
     { "section": "share", "name": "Assembly instructions", "line": "Pages with pictures and a parts list, as a PDF.", "add": "assembly instructions as a PDF", "topic": "instructions", "words": ["instructions", "manual", "pdf", "assembly", "parts list", "sheet"] },
     { "section": "share", "name": "Hardware lists", "line": "Every screw, insert, magnet and bearing it needs, counted.", "words": ["hardware", "bom", "screws", "parts list", "shopping"] },
