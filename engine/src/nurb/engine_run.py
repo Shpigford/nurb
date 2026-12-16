@@ -1080,8 +1080,8 @@ def plate_geometry(database_path, project_id, items, part_names, *, split=False,
     if plate == "all" and arranged:
         note = f"{note}, arranged onto {arranged} {'plate' if arranged == 1 else 'plates'}"
     elif arranged and arranged > 1:
-        # The rows here know the bed's size but not the corners a printer keeps clear,
-        # so the slicer can need another plate for what fits on screen.
+        # The rows here know the bed's size but not the corners and start lines a printer
+        # keeps clear, so the slicer can need another plate for what fits on screen.
         note = f"{note}, the slicer needed {arranged} plates for it"
     return data, result["filename"], note
 

@@ -1099,9 +1099,10 @@ def test_the_arrange_keeps_clear_of_the_lines_a_printer_draws_along_its_front():
     x1 = slicing.keep_clear({"printable_area": BED, "bed_exclude_area": corner, "machine_start_gcode": X1_START})
     # The corner the printer already excludes and the strip, as the one outline a profile holds:
     # 256 x 15 along the front, and the corner's 18 x 13 above it.
-    points = [tuple(float(v) for v in p.split("x")) for p in x1]
+    points = slicing._points(x1)
     area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1])) / 2
-    assert area == 256 * 15 + 18 * 13 and ("0x28" in x1 and "256x15" in x1)
+    assert area == 256 * 15 + 18 * 13
+    assert "0x28" in x1 and "256x15" in x1
     alone = slicing.keep_clear({"printable_area": BED, "machine_start_gcode": X1_START})
     assert alone == ["0x0", "256x0", "256x15", "0x15"]
     # A printer that purges off the bed keeps its own area as it is.

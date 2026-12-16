@@ -1266,12 +1266,12 @@ def keep_clear(machine):
     line at 1.5 mm, and a part arranged over them prints on top of them."""
     stock = machine.get("bed_exclude_area") or []
     area = machine.get("printable_area") or []
-    gcode = machine.get("machine_start_gcode") or ""
-    gcode = gcode if isinstance(gcode, str) else "".join(gcode)
     if not area:
         return stock
+    gcode = machine.get("machine_start_gcode") or ""
+    gcode = gcode if isinstance(gcode, str) else "".join(gcode)
     xs, ys = zip(*_points(area))
-    left, right, near = min(xs), max(xs), min(ys)
+    left, right, front = min(xs), max(xs), min(ys)
     hits = []
     x = y = None
     relative = False
@@ -1290,12 +1290,12 @@ def keep_clear(machine):
                 y = float(value)
         extrudes = re.search(r"\bE([\d.]+)", line)
         if extrudes and float(extrudes.group(1)) > 0 and x is not None and y is not None:
-            if left <= x <= right and near <= y < near + FRONT_STRIP:
+            if left <= x <= right and front <= y < front + FRONT_STRIP:
                 hits.append(y)
     if not hits:
         return stock
-    edge = max(hits) + START_LINE_CLEARANCE
-    outline = [(left, near), (right, near), (right, edge), (left, edge)]
+    back = max(hits) + START_LINE_CLEARANCE
+    outline = [(left, front), (right, front), (right, back), (left, back)]
     if stock:
         # One polygon is all the profile holds: the strip and the corner, which share
         # the front edge, become one outline.
