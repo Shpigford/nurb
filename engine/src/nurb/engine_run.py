@@ -671,10 +671,13 @@ def _plate_in_process(
         pieces += [(row, p) for _ in range(count) for p in built]
     if strict and (broken or oversize):
         raise ValueError("Cannot include " + ", ".join(list(oversize) + [b["name"] for b in broken]) + ". Check the build and printer size.")
+    # The rows keep clear of where the printer draws its start lines, which only the
+    # slicer's profile for it knows.
+    kit, _ = slicing.kit(root, None, target)
+    front = slicing.front_band(kit[0]) if kit else 0.0
     # The whole set goes to the slicer unsplit, for it to arrange onto its own plates.
-    laid = builder.plates(pieces, bed, split=split and plate != "all")
+    laid = builder.plates(pieces, bed, split=split and plate != "all", front=front)
     if fmt == "glb":
-        kit, _ = slicing.kit(root, None, target)
         return {
             "bed": [bed[0], bed[1]],
             # The slicer that can take the whole set and arrange it onto its own plates,
@@ -683,7 +686,7 @@ def _plate_in_process(
             "oversize": oversize,
             "broken": broken,
             # How many plates splitting would take, which the overflow offer names.
-            "needed": len(laid) if split else len(builder.plates(pieces, bed, split=True)),
+            "needed": len(laid) if split else len(builder.plates(pieces, bed, split=True, front=front)),
             # Pieces per part, so keeping what fits can count whole sets of an assembly.
             "pieces": {row: len(built) for row, built in shapes.items()},
             "plates": [
