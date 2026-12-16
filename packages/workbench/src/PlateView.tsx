@@ -53,14 +53,15 @@ export default function PlateView({
   const latest = useRef(0)
 
   // The slicer the plates open in can take the whole set and pack it onto its own
-  // plates, tighter than rows, so the count on screen is the most it will take.
+  // plates, tighter than rows, so the count on screen is the most it will take. Once
+  // the set is split, the plates on screen are the ones chosen, so each opens as shown.
   const openerFor = (plate?: PlateLayout["plates"][number]) => {
     if (plate?.opener === undefined) return slicer
     const app = plate.opener
     return app ? { name: slicerName(app.name, app.label), app: app.name } : null
   }
   const arrangesIn = (laid: PlateLayout | null) =>
-    Boolean(laid?.arranger && slicerName(laid.arranger) === openerFor(laid.plates[0])?.name)
+    Boolean(laid?.arranger && !laid.split && slicerName(laid.arranger) === openerFor(laid.plates[0])?.name)
 
   const apply = (laid: PlateLayout) => {
     laidFrom.current = JSON.stringify(laid.settings)
@@ -184,7 +185,7 @@ export default function PlateView({
                 const size = plate.bed ?? bed
                 const span = size && multi ? Math.max(...size) : 0
                 const opener = openerFor(plate)
-                const arrange = opener && plate.arranger && slicerName(plate.arranger) === opener.name
+                const arrange = opener && plate.arranger && !layout?.split && slicerName(plate.arranger) === opener.name
                 return (
                   <section key={mid} aria-label={multi ? printerName(mid) : "Print plate"} className={clsx("relative flex min-h-0 min-w-0 flex-col", multi && "self-center h-full max-h-[520px]")}>
                     {(multi || status) && size ? (

@@ -445,6 +445,28 @@ describe("the print plate", () => {
     expect(asked).toEqual([JSON.stringify({ plate: "all" })])
   })
 
+  it("opens the plate on screen in the slicer once the set is split", async () => {
+    const asked: string[] = []
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/printers")) {
+        return new Response(JSON.stringify({ printers: [], catalogue: [], slicers: [], opener: { name: "BambuStudio", path: "/Applications/BambuStudio.app" } }))
+      }
+      if (url === "/api/projects/p1/plate/export") {
+        asked.push(String(init?.body))
+        return new Response("3mf", { headers: { "Content-Disposition": 'attachment; filename="shelf_plate_2.3mf"' } })
+      }
+      return new Response(JSON.stringify({ ...split, arranger: "BambuStudio" }))
+    })
+    const opened = vi.fn(async () => {})
+    render(<PartView project={shelf} partName={null} onSelectPart={() => {}} onOpenInSlicer={opened} />)
+    await openPlate()
+    fireEvent.click(await screen.findByRole("tab", { name: "Plate 2" }))
+    expect(screen.queryByText(/arranges the whole set/)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Open plate 2 in Bambu Studio" }))
+    await waitFor(() => expect(opened).toHaveBeenCalledWith("shelf_plate_2.3mf", expect.anything(), "BambuStudio"))
+    expect(asked).toEqual([JSON.stringify({ plate: 1 })])
+  })
+
   it("does not lay its own change out twice when the project echoes it back", async () => {
     let reads = 0
     let sets = 0
