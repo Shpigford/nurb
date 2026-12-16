@@ -270,6 +270,23 @@ def test_a_project_file_says_how_many_plates_the_slicer_made():
     assert engine_run._plates_in(project.getvalue()) == 2
 
 
+def test_one_plate_says_when_the_slicer_needed_more(monkeypatch):
+    # The rows know the bed's size but not the corner a printer keeps clear, so the
+    # slicer can split what fit on screen, and the person should hear it.
+    from nurb import engine_run
+
+    def project(plates):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as bundle:
+            bundle.writestr("Metadata/model_settings.config", "<config>" + "<plate></plate>" * plates + "</config>")
+        return out.getvalue()
+
+    for plates, said in ((2, "3 parts on this plate, the slicer needed 2 plates for it"), (1, "3 parts on this plate")):
+        monkeypatch.setattr(engine_run, "_on_worker", lambda *_: {"bytes": project(plates), "note": "3 parts on this plate", "finish": None, "filename": "x.3mf"})
+        _, _, note = engine_run.plate_geometry("db", "p", [], [], split=True, fmt="3mf", plate=1)
+        assert note == said
+
+
 @pytest.mark.skipif(not __import__("nurb.slicing", fromlist=["app"]).app(printer="Bambu Lab P1S"), reason="needs Bambu Studio or OrcaSlicer")
 def test_a_slicer_arranges_an_overflowing_set_onto_its_own_plates(conn, client):
     project_id = db.create_project(conn, "Bins", folder=True)

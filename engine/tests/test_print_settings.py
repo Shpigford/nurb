@@ -326,7 +326,7 @@ def test_slicer_arrangement_cannot_silently_drop_pauses(tmp_path, monkeypatch):
             archive.writestr("Metadata/model_settings.config", "<plate></plate>" * plates)
         return subprocess.CompletedProcess(args, 0)
 
-    monkeypatch.setattr(slicing, "_preset_args", lambda *args: [])
+    monkeypatch.setattr(slicing, "_preset_args", lambda *args, **kwargs: [])
     monkeypatch.setattr(slicing, "_flatten", lambda path: {})
     monkeypatch.setattr(subprocess, "run", arrange)
     target = tmp_path / "ring.3mf"
