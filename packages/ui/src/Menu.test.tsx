@@ -24,6 +24,17 @@ describe("Menu", () => {
     expect(screen.queryByRole("menu")).toBeNull()
   })
 
+  it("closes when Escape comes from the focused trigger", () => {
+    render(<Menu label="View" items={[{ label: "Grid", onSelect: vi.fn() }]} />)
+    const trigger = screen.getByRole("button", { name: "View" })
+    trigger.focus()
+    fireEvent.click(trigger)
+    expect(screen.getByRole("menu")).toBeInTheDocument()
+    fireEvent.keyDown(trigger, { key: "Escape" })
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect(trigger).toHaveFocus()
+  })
+
   it("filters a long list by name and takes the first match on Enter", () => {
     const pick = vi.fn()
     render(

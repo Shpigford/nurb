@@ -1444,12 +1444,14 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         className="mono-caption pointer-events-none absolute top-0 left-0 z-10 rounded-[3px] border border-line bg-ground px-2 py-1 text-ink"
         style={{ visibility: "hidden" }}
       />
-      {props.viewCube && <ViewCube cube={cubeRef} snap={snap} free={!!props.freeOrbit} />}
-      {gridfinity && props.floorGrid !== false && (
-        <div className="mono-caption pointer-events-none absolute bottom-3 left-3 text-faint [letter-spacing:0.12em]">
-          GRID 42.0 MM
-        </div>
-      )}
+      <div className="pointer-events-none absolute bottom-4 left-2 z-20 flex flex-col items-center gap-1">
+        {gridfinity && props.floorGrid !== false && (
+          <div className="mono-caption text-faint [letter-spacing:0.12em]">
+            GRID 42.0 MM
+          </div>
+        )}
+        {props.viewCube && <ViewCube cube={cubeRef} snap={snap} free={!!props.freeOrbit} />}
+      </div>
     </div>
   )
 }

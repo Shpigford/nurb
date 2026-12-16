@@ -64,15 +64,43 @@ it("pulls the pieces apart from a slider, which only an assembly the viewer can 
   expect(screen.queryByRole("slider", { name: "Pull apart" })).toBeNull()
 })
 
-it("keeps View and Measure on one row when the measurement prompt grows", () => {
+it("keeps every tool in one row and restores the assembly sliders after picking", () => {
   seen.pieces = 2
   render(<PartView project={home} partName="chore_chart" onPointAt={() => {}} />)
-  fireEvent.click(screen.getByRole("button", { name: "Measure" }))
-  const row = screen.getByRole("button", { name: "Click first spot" }).parentElement!
+  fireEvent.change(screen.getByRole("slider", { name: "Pull apart" }), { target: { value: "0.6" } })
+  fireEvent.keyDown(window, { key: "s" })
+  const row = screen.getByRole("group", { name: "Part tools" })
   expect(row).toHaveClass("flex")
   expect(row).not.toHaveClass("flex-wrap")
-  const view = screen.getByRole("button", { name: "View" })
-  expect(row).toContainElement(view)
-  fireEvent.click(view)
+  for (const name of ["View", "Measure", "Label a spot", "Hang on a board", "Point at the part"]) {
+    expect(row).toContainElement(screen.getByRole("button", { name }))
+  }
+  expect(row).not.toContainElement(screen.getByRole("slider", { name: "Section position" }))
+  const measure = screen.getByRole("button", { name: "Measure" })
+  fireEvent.click(measure)
+  expect(measure).toHaveAttribute("aria-pressed", "true")
+  expect(row).not.toContainElement(screen.getByText("Click first spot"))
+  expect(screen.getByTestId("viewer").dataset.explode).toBe("0")
+  expect(screen.queryByRole("slider", { name: "Pull apart" })).toBeNull()
+  expect(screen.queryByRole("slider", { name: "Section position" })).toBeNull()
+  fireEvent.click(measure)
+  expect(screen.getByRole("slider", { name: "Pull apart" })).toHaveValue("0.6")
+  expect(screen.getByRole("slider", { name: "Section position" })).toBeInTheDocument()
+  expect(screen.getByTestId("viewer").dataset.explode).toBe("0.6")
+  fireEvent.click(screen.getByRole("button", { name: "View" }))
   expect(screen.getByRole("menu")).toHaveClass("left-0")
+})
+
+it("keeps the board tool available to cancel a face pick", () => {
+  const ask = vi.fn()
+  render(<PartView project={home} partName="chore_chart" onPointAt={ask} />)
+  const board = () => screen.getByRole("button", { name: "Hang on a board" })
+  fireEvent.click(board())
+  fireEvent.click(screen.getByRole("menuitem", { name: "Multiboard wall" }))
+  expect(board()).toHaveAttribute("aria-pressed", "true")
+  expect(screen.getByText("Click the face that goes on the board")).toBeVisible()
+  fireEvent.click(board())
+  expect(screen.queryByText("Click the face that goes on the board")).toBeNull()
+  expect(board()).toHaveAttribute("aria-haspopup", "menu")
+  expect(ask).not.toHaveBeenCalled()
 })

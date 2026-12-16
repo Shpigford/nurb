@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import {
   BuildFailedBanner,
   Button,
@@ -17,7 +17,6 @@ import {
   ParamsPanel,
   RailDisclosure,
   HardwareList,
-  SegmentedControl,
   Stage,
   StageBuilding,
   StageColumn,
@@ -46,6 +45,7 @@ import {
 import { EarlierChats } from "./Transcript"
 import ApproveBuild, { APPROVAL_CAPTION } from "./ApproveBuild"
 import DesignWait from "./DesignWait"
+import StageTools from "./StageTools"
 import Starters from "./Starters"
 import {
   addArtwork,
@@ -1415,151 +1415,39 @@ export default function PartView({
           </div>
         )}
         {glbUrl ? (
-          <div ref={tools} className="pointer-events-none absolute right-4 bottom-4 left-4 z-10 flex flex-wrap items-center justify-end gap-2 [&>*]:pointer-events-auto">
-            {section && !picking ? (
-              // Its own line above the buttons, so a narrow stage never strands one button below it.
-              <div className="pointer-events-none! flex basis-full justify-end">
-                <div
-                  role="group"
-                  aria-label="Section cut"
-                  className="flex h-9 shrink-0 items-center gap-2.5 rounded-[3px] border border-line bg-ground pointer-events-auto pr-1.5 pl-[2px] text-ink-soft"
-                >
-                  <SegmentedControl
-                    label="Section axis"
-                    value={section.axis}
-                    onValueChange={(axis) => setSection((was) => (was ? { ...was, axis: axis as Section["axis"] } : null))}
-                    options={[
-                      { value: "x", label: "X" },
-                      { value: "y", label: "Y" },
-                      { value: "z", label: "Z" },
-                    ]}
-                  />
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    value={section.t}
-                    onChange={(e) => setSection((was) => (was ? { ...was, t: Number(e.target.value) } : null))}
-                    aria-label="Section position"
-                    className="param-slider w-28"
-                    style={{ "--pct": section.t } as CSSProperties}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setSection(null)}
-                    aria-label="Close section cut"
-                    title="Close section cut (S)"
-                    className="flex h-6 w-6 items-center justify-center rounded-[2px] text-muted transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-                  >
-                    <Icon name="xmark" />
-                  </button>
-                </div>
-              </div>
-            ) : null}
-            {pieces >= 2 && !viewing ? (
-              <label
-                className="flex h-9 items-center gap-2.5 rounded-[3px] border border-line bg-ground px-3 text-ink-soft hover:border-panel-edge hover:text-ink"
-                title="Pull the pieces apart to see how they fit"
-              >
-                <span className="btn-label">Pull apart</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={apart}
-                  onChange={(e) => setSplit({ ...split, apart: Number(e.target.value) })}
-                  aria-label="Pull apart"
-                  className="param-slider w-28"
-                  style={{ "--pct": apart } as CSSProperties}
-                />
-              </label>
-            ) : null}
-            {/* Wrap View with Measure so the menu always has room to open to the right. */}
-            <div className="flex items-center gap-2">
-              <Menu
-                label="View"
-                align="left"
-                above
-                trigger={() => (
-                  <span className="btn-label flex items-center gap-2">
-                    <Icon name="eye" />
-                    View
-                  </span>
-                )}
-                triggerClassName="h-9 rounded-[3px] border border-line bg-ground pr-3 pl-2.5 text-ink-soft hover:border-panel-edge hover:text-ink"
-                items={[
-                  ...(chat
-                    ? [{ label: "Conversation", checkbox: true, checked: !chatHidden, keepOpen: true, trailing: <Shortcut keys={"⌘\\"} />, onSelect: () => setChatHidden(!chatHidden) }]
-                    : []),
-                  { label: "Floor grid", checkbox: true, checked: !gridHidden, keepOpen: true, onSelect: () => setGridHidden((v) => !v) },
-                  { label: "Free orbit", checkbox: true, checked: !orbitLocked, keepOpen: true, onSelect: () => setOrbitLocked((v) => !v) },
-                  { label: "Spot labels", checkbox: true, checked: !labelsHidden, keepOpen: true, onSelect: () => setLabelsHidden((v) => !v) },
-                  { label: "Check markers", checkbox: true, checked: !markersHidden, keepOpen: true, onSelect: () => setMarkersHidden((v) => !v) },
-                  { label: "Stand-in objects", checkbox: true, checked: !sceneryHidden, keepOpen: true, onSelect: () => setSceneryHidden((v) => !v) },
-                  { label: "Size handles", checkbox: true, checked: !sizesHidden, keepOpen: true, onSelect: () => setSizesHidden((v) => !v) },
-                  { label: "Hardware", checkbox: true, checked: !hardwareHidden, keepOpen: true, onSelect: () => setHardwareHidden((v) => !v) },
-                  { label: "Section cut", checkbox: true, checked: section !== null, trailing: <Shortcut keys="S" />, onSelect: toggleSection },
-                ]}
-              />
-              <Button
-                variant={measuring ? "accent" : "outline"}
-                size="md"
-                icon="ruler"
-                className="shrink!"
-                title="Measure between two spots (M)"
-                onClick={toggleMeasuring}
-              >
-                {!measuring ? "Measure" : measurePoints?.length === 1 ? "Click second spot" : measurePoints?.length === 2 ? "Measure" : "Click first spot"}
-              </Button>
-            </div>
-            {viewing ? null : (
-            <Button
-              variant={labelling ? "accent" : "outline"}
-              size="md"
-              icon="tag"
-              title="Label a spot (L)"
-              onClick={toggleLabelling}
-            >
-              {!labelling ? "Label a spot" : moving ? `Click the new spot for ${moving}` : "Click a spot to name it"}
-            </Button>
-            )}
-            {onPointAt && !viewing ? (
-              hanging ? (
-                <Button variant="accent" size="md" icon="pointer" title="Stop choosing a face (Esc)" onClick={() => setHanging(null)}>
-                  Click the face that goes on the board
-                </Button>
-              ) : (
-                <Menu
-                  label="Hang on a board"
-                  above
-                  trigger={() => (
-                    <span className="btn-label flex items-center gap-2">
-                      <Icon name="pegboard" />
-                      Hang on a board
-                    </span>
-                  )}
-                  triggerClassName="h-9 rounded-[3px] border border-line bg-ground pr-3 pl-2.5 text-ink-soft hover:border-panel-edge hover:text-ink"
-                  items={(Object.keys(BOARDS) as (keyof typeof BOARDS)[]).map((board) => ({
-                    label: BOARDS[board].label,
-                    onSelect: () => startHanging(board),
-                  }))}
-                />
-              )
-            ) : null}
-            {onPointAt && !viewing ? (
-              <Button
-                variant={pointing ? "accent" : "outline"}
-                size="md"
-                icon="pointer"
-                title="Point at the part (P)"
-                onClick={togglePointing}
-              >
-                {pointing ? "Click a spot on the part" : "Point at the part"}
-              </Button>
-            ) : null}
-          </div>
+          <StageTools
+            ref={tools}
+            viewItems={[
+              ...(chat
+                ? [{ label: "Conversation", checkbox: true, checked: !chatHidden, keepOpen: true, trailing: <Shortcut keys={"⌘\\"} />, onSelect: () => setChatHidden(!chatHidden) }]
+                : []),
+              { label: "Floor grid", checkbox: true, checked: !gridHidden, keepOpen: true, onSelect: () => setGridHidden((v) => !v) },
+              { label: "Free orbit", checkbox: true, checked: !orbitLocked, keepOpen: true, onSelect: () => setOrbitLocked((v) => !v) },
+              { label: "Spot labels", checkbox: true, checked: !labelsHidden, keepOpen: true, onSelect: () => setLabelsHidden((v) => !v) },
+              { label: "Check markers", checkbox: true, checked: !markersHidden, keepOpen: true, onSelect: () => setMarkersHidden((v) => !v) },
+              { label: "Stand-in objects", checkbox: true, checked: !sceneryHidden, keepOpen: true, onSelect: () => setSceneryHidden((v) => !v) },
+              { label: "Size handles", checkbox: true, checked: !sizesHidden, keepOpen: true, onSelect: () => setSizesHidden((v) => !v) },
+              { label: "Hardware", checkbox: true, checked: !hardwareHidden, keepOpen: true, onSelect: () => setHardwareHidden((v) => !v) },
+              { label: "Section cut", checkbox: true, checked: section !== null, trailing: <Shortcut keys="S" />, onSelect: toggleSection },
+            ]}
+            section={picking ? null : section}
+            setSection={setSection}
+            apart={pieces >= 2 && !viewing && !picking ? apart : null}
+            setApart={(apart) => setSplit({ ...split, apart })}
+            measuring={measuring}
+            measureCount={measurePoints?.length ?? 0}
+            toggleMeasuring={toggleMeasuring}
+            labelling={labelling}
+            moving={moving}
+            toggleLabelling={viewing ? undefined : toggleLabelling}
+            boards={onPointAt && !viewing ? (Object.keys(BOARDS) as (keyof typeof BOARDS)[]).map((board) => ({
+              label: BOARDS[board].label,
+              onSelect: () => startHanging(board),
+            })) : []}
+            stopHanging={hanging ? () => setHanging(null) : undefined}
+            pointing={pointing}
+            togglePointing={onPointAt && !viewing ? togglePointing : undefined}
+          />
         ) : null}
         {onSelectPart && !part?.archived ? (
           <AssemblyStrip

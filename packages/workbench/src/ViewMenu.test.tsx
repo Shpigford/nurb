@@ -282,7 +282,7 @@ describe("the View menu", () => {
     // Its controls would move nothing while it is hidden.
     expect(screen.queryByRole("group", { name: "Section cut" })).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole("button", { name: "Click a spot on the part" }))
+    fireEvent.click(screen.getByRole("button", { name: "Point at the part", pressed: true }))
     expect(viewer()).toHaveAttribute("data-section", "z:0.5")
     expect(screen.getByRole("group", { name: "Section cut" })).toBeInTheDocument()
   })
@@ -294,9 +294,9 @@ describe("the stage keys", () => {
   it("starts and stops labelling with L and Escape", () => {
     render(<PartView project={bracket} partName="bracket" />)
     press("l")
-    expect(screen.getByRole("button", { name: "Click a spot to name it" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Label a spot", pressed: true })).toBeInTheDocument()
     press("Escape")
-    expect(screen.getByRole("button", { name: "Label a spot" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Label a spot", pressed: false })).toBeInTheDocument()
   })
 
   it("hides the section cut while measuring, and Escape stops measuring before it closes the cut", () => {
@@ -336,11 +336,11 @@ describe("the stage keys", () => {
     Object.defineProperty(document, "elementFromPoint", { value: at, configurable: true })
     try {
       press("l")
-      expect(screen.getByRole("button", { name: "Click a spot to name it" })).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Label a spot", pressed: true })).toBeInTheDocument()
       // Something laid over the controls still takes the keys away.
       at.mockImplementation(() => canvas)
       press("Escape")
-      expect(screen.getByRole("button", { name: "Click a spot to name it" })).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Label a spot", pressed: true })).toBeInTheDocument()
     } finally {
       delete (document as { elementFromPoint?: unknown }).elementFromPoint
       canvas.remove()
@@ -351,11 +351,11 @@ describe("the stage keys", () => {
     const onPointAt = vi.fn()
     render(<PartView project={bracket} partName="bracket" chat={<p>Conversation text</p>} onPointAt={onPointAt} />)
     press("m")
-    expect(screen.getByRole("button", { name: "Click first spot" })).toBeInTheDocument()
+    expect(screen.getByText("Click first spot")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Pick a spot" }))
     expect(viewer()).toHaveAttribute("data-measure", "1")
-    expect(screen.getByRole("button", { name: "Click second spot" })).toBeInTheDocument()
+    expect(screen.getByText("Click second spot")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Pick second spot" }))
     expect(viewer()).toHaveAttribute("data-measure", "2")
@@ -368,15 +368,15 @@ describe("the stage keys", () => {
     press("Escape")
     expect(viewer()).toHaveAttribute("data-measure", "0")
     expect(screen.queryByRole("status", { name: "Measurement readout" })).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Measure" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Measure", pressed: false })).toBeInTheDocument()
   })
 
   it("points at the part with P when the host can take the question", () => {
     render(<PartView project={bracket} partName="bracket" onPointAt={() => {}} />)
     press("p")
-    expect(screen.getByRole("button", { name: "Click a spot on the part" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Point at the part", pressed: true })).toBeInTheDocument()
     press("p")
-    expect(screen.getByRole("button", { name: "Point at the part" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Point at the part", pressed: false })).toBeInTheDocument()
   })
 
   it("hides the conversation with Cmd+Backslash", () => {
@@ -396,11 +396,11 @@ describe("the stage keys", () => {
     )
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Draft" }), { key: "l" })
     press("l", { metaKey: true })
-    expect(screen.getByRole("button", { name: "Label a spot" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Label a spot", pressed: false })).toBeInTheDocument()
 
     container.firstElementChild!.setAttribute("hidden", "")
     press("l")
-    expect(screen.getByRole("button", { name: "Label a spot", hidden: true })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Label a spot", pressed: false, hidden: true })).toBeInTheDocument()
   })
 })
 
