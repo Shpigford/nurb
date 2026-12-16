@@ -10,8 +10,8 @@ def prepare():
     if not (source / "catalog.mjs").is_file():
         raise SystemExit("Restore the private research archive first. See study/README.md.")
     files = {name: (source / name).read_bytes() for name in ("catalog.mjs", "sources.json")}
-    digest = hashlib.sha256(b"".join(files.values())).hexdigest()
-    if digest != (study / "catalog.sha256").read_text().strip():
+    checksums = "".join(f"{hashlib.sha256(content).hexdigest()}  {name}\n" for name, content in files.items())
+    if checksums != (study / "catalog.sha256").read_text():
         raise SystemExit("This answer key does not match the study version in this checkout.")
     ids = json.loads(files["sources.json"])
     assets = {p.name for p in (study / "public/models").glob("*.webp")}

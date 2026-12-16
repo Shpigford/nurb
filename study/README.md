@@ -23,13 +23,23 @@ node results.mjs --local
 npx --yes wrangler@4.170.0 deploy --dry-run
 ```
 
-If the port is taken, change the dev port and set `STUDY_PORT` to the same number for the tests. Use a separate local database in each checkout. Never run the voting tests against production. Deploy only from this directory after verifying the answer key, tests and dry run. Keep design IDs stable for existing votes.
+If the port is taken, change the dev port and set `STUDY_PORT` to the same number for the tests. Use a separate local database in each checkout. Never run the voting tests against production. Keep design IDs stable for existing votes.
+
+## Deploy on merge
+
+The [Study workflow](../.github/workflows/study.yml) deploys the Worker and its public assets after a push to `main` changes `study/` or the workflow. It checks the private catalog, runs the tests against a fresh local D1 database and deploys only on success. It never applies schema.sql to production. The marketing site's Pages deployment is independent. To retry a failed release, run Study from Actions on `main`.
+
+GitHub's `study-production` environment allows only the main branch. It holds the `CLOUDFLARE_ACCOUNT_ID` variable and two secrets, `CLOUDFLARE_API_TOKEN` for deployment and `STUDY_CATALOG_BASE64` for the blind answer key. Keep the source ledger, voter data and R2 backups out of CI. When changing the catalog, update its secret just before merging the matching checksums and images. From this directory run
+
+```sh
+base64 < catalog.mjs | tr -d '\n' | gh secret set STUDY_CATALOG_BASE64 -R Shpigford/nurb --env study-production
+```
 
 ## Private research and recovery
 
 Use `$HOME/Development/nurb-study-data` outside Conductor or set `NURB_STUDY_DATA` to an absolute path outside the checkout. Keep new study runs here from the start. Never commit raw logs, ballots or the answer key. This repository is public.
 
-- `print-preference/` holds briefs, submissions, source designs, exports, run logs, slice measurements, ledgers and approval lists. Start at `gauntlet/results.md` inside it. The files in `vote/` are historical. Only the private answer key files `catalog.mjs` and `sources.json` are needed for normal development. `prepare.py` verifies their combined digest and image set before copying them into ignored paths in this checkout.
+- `print-preference/` holds briefs, submissions, source designs, exports, run logs, slice measurements, ledgers and approval lists. Start at `gauntlet/results.md` inside it. The files in `vote/` are historical. Only the private answer key files `catalog.mjs` and `sources.json` are needed for normal development. `prepare.py` verifies their SHA-256 digests and image set before copying them into ignored paths in this checkout.
 - `tmp/runs/` inside the private data directory holds the original build evidence and completion markers. Despite the historical name, keep it. Other directories under `tmp/` contain the original experiment scripts. `artifacts/` contains earlier reports.
 - `snapshots/` holds dated archives and ticket-free SQLite copies of the ballots. The research archive contains the answer key. Keep the matching archive with each catalog release.
 
@@ -64,7 +74,7 @@ node study/build.mjs .context/tmp/study/raw study/public
 engine/.venv/bin/python study/render/verify-vote.py
 ```
 
-The publish argument assembles files locally. Review all changed images and ledger entries. When the catalog changes, preserve the previous private snapshot, copy the verified key files into the private `print-preference/vote/` directory, then refresh `study/catalog.sha256` with `cat study/catalog.mjs study/sources.json | shasum -a 256 | cut -d' ' -f1 > study/catalog.sha256`. Back up the new records before deploying.
+The publish argument assembles files locally. Review all changed images and ledger entries. When the catalog changes, preserve the previous private snapshot, copy the verified key files into the private `print-preference/vote/` directory, then refresh `study/catalog.sha256` with `(cd study && shasum -a 256 catalog.mjs sources.json > catalog.sha256)`. Back up the new records before deploying.
 
 Source codes in the private mapping use D for the drawer design ID, E and R for one-based expansion and rapid key rows, H for thinking, L for levels, C for community and G for the remaining six objects. The reviewed lists in `levels/` select checked meshes. Each views.json lists printable parts and two views. Some builds fit on separate plates. A few assemblies use rigid positioning for the camera. All comparisons share scale, camera, lighting and material per job and view.
 
