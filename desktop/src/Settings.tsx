@@ -51,6 +51,7 @@ import { connectCommands, maskToken } from "./connect";
 import { readCrashReports, setCrashReports } from "./crashReports";
 import { syncWindowTheme } from "./windowTheme";
 import { setTextSize, TEXT_SIZES, useTextSize } from "./textSize";
+import GeminiKeyForm from "./GeminiKeyForm";
 import About from "./About";
 import PhonesSetting from "./PhonesSetting";
 import { onPhones, readPhones, type PhonesState } from "./phones";
@@ -64,6 +65,8 @@ type SettingsAgent = {
   id: string;
   label: string;
   loggedIn: boolean | null;
+  usesGeminiKey: boolean;
+  installed: boolean;
   account: string | null;
   detail: string | null;
 };
@@ -109,6 +112,7 @@ type Props = {
   // Which section opens first, so the printer row in the rail lands on Printers.
   initialSection?: SettingsSection;
   onSignIn: (id: string) => Promise<boolean>;
+  onGeminiKey: (key: string | null) => Promise<void>;
   onSignOut: (id: string) => Promise<void>;
   onMoreAgents: () => void;
   onHome: () => void;
@@ -138,6 +142,7 @@ export default function Settings({
   initialSection = "agents",
   onSignIn,
   onSignOut,
+  onGeminiKey,
   onMoreAgents,
   onHome,
   onClose,
@@ -150,6 +155,7 @@ export default function Settings({
   const [crashReports, setCrashReportsShown] = useState<boolean | null>(null);
   // The rail's error line is on another screen, so a failed sign-in reports here.
   const [signInError, setSignInError] = useState<string | null>(null);
+  const [editingKey, setEditingKey] = useState(false);
   // Which agent is signing out, so only its row waits.
   const [signingOut, setSigningOut] = useState<string | null>(null);
   // One key per copyable row, so only the row you pressed says so.
@@ -412,6 +418,21 @@ export default function Settings({
                     <>
                       <div className="flex flex-col">
                         {agents.map((agent, index) => {
+                          const google = agent.id === "antigravity";
+                          if (google && editingKey) {
+                            return (
+                              <GeminiKeyForm
+                                key={agent.id}
+                                installed={agent.installed}
+                                busy={signingIn !== null || signingOut !== null}
+                                onSave={async (key) => {
+                                  await onGeminiKey(key);
+                                  setEditingKey(false);
+                                }}
+                                onCancel={() => setEditingKey(false)}
+                              />
+                            );
+                          }
                           const identity = agent.loggedIn
                             ? [agent.account, agent.detail].filter(Boolean).join(" · ") || null
                             : agent.id === "opencode" && agent.loggedIn === false
@@ -419,10 +440,10 @@ export default function Settings({
                               : null;
                           return (
                             <div
+                              key={agent.id}
                               className={`flex h-12 shrink-0 items-center justify-between gap-4 ${
                                 index === agents.length - 1 ? "" : "border-b border-line-soft"
                               }`}
-                              key={agent.id}
                             >
                               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                                 <span className="truncate font-mono text-[11px] leading-4 text-ink">
@@ -437,7 +458,33 @@ export default function Settings({
                                   </span>
                                 ) : null}
                               </div>
-                              {agent.loggedIn === false ? (
+                              {google && (
+                                <Button
+                                  variant="ghost"
+                                  disabled={signingIn !== null || signingOut !== null}
+                                  onClick={() => {
+                                    setSignInError(null);
+                                    setEditingKey(true);
+                                  }}
+                                >
+                                  {agent.usesGeminiKey ? "Change key" : "Use API key"}
+                                </Button>
+                              )}
+                              {agent.usesGeminiKey ? (
+                                <Button
+                                  disabled={signingIn !== null || signingOut !== null}
+                                  onClick={async () => {
+                                    setSignInError(null);
+                                    try {
+                                      await onGeminiKey(null);
+                                    } catch (e) {
+                                      setSignInError(String(e));
+                                    }
+                                  }}
+                                >
+                                  {signingIn === agent.id ? "Removing" : "Remove key"}
+                                </Button>
+                              ) : agent.loggedIn === false ? (
                                 agent.id === "opencode" ? (
                                   <Button
                                     aria-live="polite"
@@ -448,7 +495,7 @@ export default function Settings({
                                   </Button>
                                 ) : (
                                   <LoadingButton
-                                    label={agent.id === "own" ? "Set up" : "Sign in"}
+                                    label={agent.id === "own" ? "Set up" : google ? "Sign in with Google" : "Sign in"}
                                     pendingLabel={agent.id === "own" ? "Setting up" : "Signing in"}
                                     successLabel={agent.id === "own" ? "Ready" : "Signed in"}
                                     errorLabel="Try again"

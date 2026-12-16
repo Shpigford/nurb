@@ -1402,7 +1402,7 @@ impl Turns {
         let projects: Vec<_> = self.projects.lock().unwrap().values().cloned().collect();
         let theirs = |project: &Arc<Project>| project.live().status.agent.as_deref() == Some(agent);
         if projects.iter().any(|project| theirs(project) && project.live().status.phase != Phase::Idle) {
-            return Err("Wait for the agent to finish answering, then sign out.".into());
+            return Err("Wait for the agent to finish answering, then try again.".into());
         }
         for project in projects.iter().filter(|project| theirs(project)) {
             project.release(|live| live.status.phase == Phase::Idle);

@@ -104,8 +104,14 @@ pub(crate) const FIRST_WORD: &str = " When the part has no design yet, planning 
 
 /// How every hosted agent is spawned for a session: the provisioned PATH,
 /// your own model's isolated home and key, and OpenCode's per-session tool policy.
-fn agent_config(launcher: &crate::env::Launcher, kind: AgentKind, program: String, args: Vec<String>) -> AcpAgentConfig {
+fn agent_config(launcher: &crate::env::Launcher, kind: AgentKind, cwd: &Path) -> Result<AcpAgentConfig, String> {
+    let (program, mut args) = launcher.adapter(kind);
+    let key = crate::gemini::configure(kind, &mut args)?;
+    let (program, args) = sandbox::wrap(program, args, cwd, &launcher.engine_root());
     let mut config = AcpAgentConfig::new(program).args(args);
+    if let Some(key) = key {
+        config = config.env(crate::gemini::KEY_ENV, key);
+    }
     if let Some(path) = launcher.adapter_path() {
         config = config.env("PATH", path);
     }
@@ -118,7 +124,7 @@ fn agent_config(launcher: &crate::env::Launcher, kind: AgentKind, program: Strin
             config = config.env(name, value);
         }
     }
-    config
+    Ok(config)
 }
 
 /// The project id an agent working directory belongs to; the app hands agents
@@ -303,9 +309,7 @@ pub(crate) async fn single_prompt(
     blocks: Vec<ContentBlock>,
 ) -> Option<(String, String, bool)> {
     std::fs::create_dir_all(&cwd).ok()?;
-    let (program, args) = launcher.adapter(kind);
-    let (program, args) = sandbox::wrap(program, args, &cwd, &launcher.engine_root());
-    let config = agent_config(&launcher, kind, program, args);
+    let config = agent_config(&launcher, kind, &cwd).ok()?;
     let (stdin, stdout, stderr, child) = AcpAgent::new(config).spawn_process().ok()?;
     let pgid = child.id() as i32;
     // A stopped photo scan drops this future before the usual reap below.
@@ -613,9 +617,7 @@ async fn agent_sessions(
     ),
     String,
 > {
-    let (program, args) = launcher.adapter(kind);
-    let (program, args) = sandbox::wrap(program, args, &project, &launcher.engine_root());
-    let config = agent_config(&launcher, kind, program, args);
+    let config = agent_config(&launcher, kind, &project)?;
     let agent = AcpAgent::new(config);
     let (stdin, stdout, stderr, child) = agent
         .spawn_process()
@@ -2072,9 +2074,15 @@ async fn run_chat(
         Some(capture) => mcp::session_cwd(false, &project, &capture.root),
         None => project.clone(),
     };
-    let (program, args) = launcher.adapter(kind);
-    let (program, args) = sandbox::wrap(program, args, &cwd, &launcher.engine_root());
-    let config = agent_config(&launcher, kind, program, args);
+    let config = match agent_config(&launcher, kind, &cwd) {
+        Ok(config) => config,
+        Err(message) => {
+            let mut error = agent_client_protocol::Error::internal_error();
+            error.message = message;
+            let _ = ready_tx.send(Err(error));
+            return;
+        }
+    };
     let agent = AcpAgent::new(config);
     let (stdin, stdout, stderr, child) = match agent.spawn_process() {
         Ok(spawned) => spawned,

@@ -73,6 +73,7 @@ type AgentStatus = {
   id: string;
   label: string;
   installed: boolean;
+  usesGeminiKey: boolean;
   loggedIn: boolean | null;
   account: string | null;
   detail: string | null;
@@ -1341,7 +1342,7 @@ function App() {
         <div data-screen="settings" className="fixed inset-0 z-30">
           <Settings
             onHome={goHome}
-            agents={agentStatuses.filter((status) => status.installed)}
+            agents={agentStatuses.filter((status) => status.installed || status.id === "antigravity")}
             agentStatusState={agentStatusState}
             signingIn={signingIn}
             serve={serveInfo}
@@ -1353,6 +1354,15 @@ function App() {
             initialSection={settingsSection}
             onSignIn={signInAgent}
             onSignOut={signOutAgent}
+            onGeminiKey={async (key) => {
+              setSigningIn("antigravity");
+              try {
+                await invoke("set_gemini_key", { key });
+                await refreshAgents();
+              } finally {
+                setSigningIn(null);
+              }
+            }}
             onMoreAgents={() => setShowAddAgent(true)}
             onClose={() => setSettingsSection(null)}
           />

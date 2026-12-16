@@ -30,6 +30,7 @@ mod login;
 mod naming;
 mod export_settings;
 mod hardware;
+mod gemini;
 mod own_model;
 mod phone;
 mod prefs;
@@ -631,6 +632,7 @@ pub fn run() {
             login::set_login_item,
             agents::agent_statuses,
             agents::agent_login,
+            gemini::set_gemini_key,
             agents::agent_install,
             agents::agent_login_cancel,
             agents::agent_logout,
