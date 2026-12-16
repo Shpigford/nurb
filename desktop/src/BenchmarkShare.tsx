@@ -2,16 +2,19 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button } from "@nurb/ui";
+import { useBenchmark } from "./BenchmarkSession";
 import type { Report } from "./benchmarkResults";
 
 type Submission = { state: "local" | "pending" | "published" | "rejected" };
 
 export function LeaderboardLink({ result }: { result?: boolean }) {
   const [failed, setFailed] = useState(false);
+  const { board } = useBenchmark();
+  if (!board) return null;
   return (
     <button type="button" className="text-[13px] text-accent-ink hover:underline"
-      onClick={() => openUrl("https://nurb.app/benchmarks").catch(() => setFailed(true))}>
-      {failed ? "nurb.app/benchmarks" : result ? "Community scores ↗" : "View leaderboard ↗"}
+      onClick={() => openUrl(board).catch(() => setFailed(true))}>
+      {failed ? board : board.startsWith("http://127.0.0.1:") ? "Local leaderboard ↗" : result ? "Community scores ↗" : "View leaderboard ↗"}
     </button>
   );
 }

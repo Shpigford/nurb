@@ -7,6 +7,7 @@ import type { Report } from "./benchmarkResults";
 export type Plan = { target: Target; minutes: number };
 type Session = {
   live?: Report;
+  board?: string;
   busy: boolean;
   error: string;
   toggle: (plan?: Plan) => Promise<void>;
@@ -20,12 +21,14 @@ export function useBenchmark() {
 // One subscription for the library, part toolbar and Settings. The runner
 // owns the job even while every benchmark surface is closed.
 export function BenchmarkProvider({ children }: { children: ReactNode }) {
+  const [board, setBoard] = useState<string>();
   const [live, setLive] = useState<Report>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let closed = false;
     let received = false;
+    void invoke<string>("benchmark_board").then((url) => { if (!closed) setBoard(url); }).catch((e) => setError(String(e)));
     const off = listen<Report>("benchmark", ({ payload }) => {
       received = true;
       if (!closed) setLive(payload);
@@ -49,5 +52,5 @@ export function BenchmarkProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  return <Context.Provider value={{ live, error, busy, toggle }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ board, live, error, busy, toggle }}>{children}</Context.Provider>;
 }

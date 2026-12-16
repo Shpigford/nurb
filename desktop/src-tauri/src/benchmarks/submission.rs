@@ -1,6 +1,7 @@
 // Only this projection crosses the network. The report, previews and
 // withdrawal key never appear in public responses or CLI history.
 use super::*;
+use distribution::{client, endpoint, local_port};
 use std::path::Path;
 
 fn field<'a>(picks: &'a Picks, key: &str) -> Option<&'a str> {
@@ -95,6 +96,8 @@ struct Receipt {
     published: bool,
     #[serde(default)]
     rejected: bool,
+    #[serde(default)]
+    proof: Option<String>,
 }
 
 fn receipt(path: &Path) -> Result<Option<Receipt>, String> {
@@ -114,17 +117,6 @@ fn save(path: &Path, value: &Receipt) -> Result<(), String> {
         .map_err(|e| format!("Could not save the withdrawal key. {e}"))
 }
 
-fn endpoint() -> String {
-    #[cfg(debug_assertions)]
-    if let Ok(port) = std::env::var("NURB_BENCHMARK_PORT") {
-        return format!(
-            "http://127.0.0.1:{port}/api/benchmarks",
-            port = port.parse::<u16>().unwrap_or(0)
-        );
-    }
-    "https://nurb.app/api/benchmarks".into()
-}
-
 #[derive(Deserialize, Serialize)]
 pub(crate) struct Coverage {
     agent: String,
@@ -142,7 +134,9 @@ struct Board {
 #[tauri::command]
 pub(crate) async fn benchmark_coverage() -> Result<Vec<Coverage>, String> {
     let error = "Published attempt counts unavailable.";
-    let board = reqwest::Client::new()
+    let board = client()
+        .build()
+        .map_err(|_| error)?
         .get(endpoint())
         .timeout(Duration::from_secs(5))
         .send()
@@ -171,24 +165,38 @@ pub(super) async fn assign(
     report: &mut Report,
     minutes: u64,
 ) -> Result<(), String> {
-    let error = "Couldn’t get benchmark parts. Check your connection and try again.";
-    let response = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
+    let error = if local_port().is_some() {
+        "Run npm run bench:local in the repository or use the official nurb download."
+    } else {
+        "Couldn’t get benchmark parts. Check your connection and try again."
+    };
+    let request = client()
         .timeout(Duration::from_secs(12))
         .build()
         .map_err(|e| e.to_string())?
-        .post(endpoint())
-        .json(&json!({
-            "suite": report.suite, "agent": report.agent,
-            "model": field(&report.requested, "model"),
-            "effort": field(&report.requested, "thought_level"), "minutes": minutes,
-        }))
+        .post(endpoint());
+    let body = json!({
+        "suite": report.suite, "agent": report.agent,
+        "model": field(&report.requested, "model"),
+        "effort": field(&report.requested, "thought_level"), "minutes": minutes,
+    })
+    .to_string();
+    let response = distribution::admission(request, &report.version, body)
+        .await?
         .send()
         .await
         .map_err(|_| error)?;
     match response.status() {
         reqwest::StatusCode::TOO_MANY_REQUESTS => {
             return Err("Too many benchmark starts on this network. Try again in an hour.".into())
+        }
+        reqwest::StatusCode::FORBIDDEN => {
+            return Err(if local_port().is_some() {
+                "Start the local leaderboard with local submissions enabled."
+            } else {
+                "Couldn’t verify this build. Check your clock or download nurb again."
+            }
+            .into());
         }
         reqwest::StatusCode::BAD_REQUEST => {
             return Err("This benchmark is unavailable. Check for a nurb update.".into())
@@ -213,12 +221,17 @@ pub(super) async fn assign(
             key: assignment.token,
             published: false,
             rejected: false,
+            proof: None,
         },
     )
 }
 
 fn receipts(app: &AppHandle) -> PathBuf {
-    app.state::<AppData>().0.join("benchmarks").join("receipts")
+    let dir = app.state::<AppData>().0.join("benchmarks");
+    match local_port() {
+        Some(port) => dir.join(format!("local-receipts-{port}")),
+        None => dir.join("receipts"),
+    }
 }
 
 #[tauri::command]
@@ -227,7 +240,7 @@ pub(crate) fn benchmark_submission(app: AppHandle, id: String) -> Result<Value, 
     let state = match receipt(&receipts(&app).join(id))? {
         None => "local",
         Some(r) if r.published => "published",
-        Some(r) if r.rejected => "rejected",
+        Some(r) if r.rejected || (local_port().is_none() && r.proof.is_none()) => "rejected",
         Some(_) => "pending",
     };
     // Withdrawal stays available if a future suite can no longer score this run.
@@ -246,7 +259,16 @@ pub(crate) async fn benchmark_share(
     publish: bool,
 ) -> Result<(), String> {
     let mut report = history::benchmark_report(app.clone(), id)?;
-    send(&app, &report, publish).await?;
+    send(
+        &app,
+        &report,
+        if publish {
+            Action::Retry
+        } else {
+            Action::Withdraw
+        },
+    )
+    .await?;
     if report.submission_error.take().is_some() {
         history::save(&history::folder(&app), &report).map_err(|e| e.to_string())?;
         let Some(service) = app.try_state::<Benchmarks>() else {
@@ -266,7 +288,14 @@ pub(crate) async fn benchmark_share(
     Ok(())
 }
 
-pub(super) async fn send(app: &AppHandle, report: &Report, publish: bool) -> Result<(), String> {
+pub(super) enum Action {
+    Finish,
+    Retry,
+    Withdraw,
+}
+
+pub(super) async fn send(app: &AppHandle, report: &Report, action: Action) -> Result<(), String> {
+    let publish = !matches!(action, Action::Withdraw);
     let dir = receipts(app);
     let _lock = history::acquire(&dir)
         .map_err(|_| "Could not access submissions. Try again in a moment.")?;
@@ -278,8 +307,7 @@ pub(super) async fn send(app: &AppHandle, report: &Report, publish: bool) -> Res
             Ok(())
         };
     };
-    let http = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
+    let http = client()
         .timeout(Duration::from_secs(20))
         .build()
         .map_err(|e| e.to_string())?;
@@ -291,12 +319,30 @@ pub(super) async fn send(app: &AppHandle, report: &Report, publish: bool) -> Res
             .filter(|c| c.graded())
             .map(|c| c.elapsed)
             .collect();
-        http.put(endpoint())
-            .json(&json!({"summary":data,"milliseconds":milliseconds}))
+        let body = json!({"summary":data,"milliseconds":milliseconds}).to_string();
+        let mut request = http
+            .put(endpoint())
+            .header("Content-Type", "application/json");
+        if local_port().is_none() {
+            // Sign only in the live runner. History can retry the exact result,
+            // even after an app update, without signing an edited report.
+            if matches!(action, Action::Finish) {
+                local.proof = Some(distribution::result(&local.key, &body).await?);
+                save(&path, &local)?;
+            }
+            request = request.header(
+                "X-Nurb-Proof",
+                local
+                    .proof
+                    .as_deref()
+                    .ok_or("This run stopped before signing. Start a new benchmark.")?,
+            );
+        }
+        request.body(body)
     } else {
         http.delete(endpoint())
     };
-    let error = "Couldn’t reach the community leaderboard.";
+    let error = "Couldn’t reach the leaderboard.";
     let response = request
         .bearer_auth(&local.key)
         .send()

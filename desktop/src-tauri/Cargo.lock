@@ -3091,6 +3091,7 @@ version = "0.1.0"
 dependencies = [
  "agent-client-protocol",
  "async-process",
+ "aws-lc-rs",
  "base64 0.22.1",
  "block2",
  "futures-lite",

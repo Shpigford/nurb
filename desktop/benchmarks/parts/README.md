@@ -16,7 +16,9 @@ Keep working in the app during a run. Each challenge has its own local engine, t
 
 ## Community leaderboard
 
-Before spending any turns, the app or CLI requests an assignment from `POST /api/benchmarks` on nurb.app. It sends the challenge set, agent, selected model, thinking level and time limit. The response contains a one-use token and an ordered list of part IDs. The desktop accepts only known IDs within the chosen limit and runs its bundled prompts and graders. Starting a run requires a connection. Each network bucket can start six runs per hour.
+Use an [official download](https://nurb.app/#start) to contribute from the app or its bundled command line. Source builds, including optimized builds, use the [local leaderboard](#local-leaderboard-verification) only.
+
+Before spending any turns, the downloaded app or CLI requests an assignment from `POST /api/benchmarks` on nurb.app. It sends the challenge set, agent, selected model, thinking level and time limit. Request headers include the app version, build key, request time and signature. The response contains a one-use token and an ordered list of part IDs. The desktop accepts only known IDs within the chosen limit and runs its bundled prompts and graders. Starting a run requires a connection. Each network bucket can start six runs per hour.
 
 When the run finishes or stops early, the desktop sends the token and a small summary to `PUT /api/benchmarks`. The summary includes the challenge set and app versions, agent, reported model, thinking level and fast mode when available, elapsed time for each graded part and pass or fail results. No part source, previews, messages, local paths, timestamps or account details are included. The agent must report the same specific model and settings on every graded part.
 
@@ -59,10 +61,16 @@ Offline checks require no agent credentials. Run `uv run pytest tests/test_bench
 
 We tested fifteen parts three times and three harder designs once per model on a Mac. Trials shared the computer with each other and other work. Use the timings as context. A starter part timed out before Claude received its final request in a fifteen-part run. We restored the 14 completed results from the checkpoint, ran only the missing challenge and included the setup delay. Each model received exactly 48 turns. Both passed every part, so these runs cannot tell us which model is more accurate on more complex designs.
 
+## Checking the build
+
+The distribution process sets `NURB_DISTRIBUTION=1` at compile time and publishes `benchmark-keys.json` alongside the downloads. Each key comes from a final executable, including both Mac architectures and the separate Windows, AppImage and Debian binaries. The app derives an Ed25519 key from a domain-separated SHA-256 hash of its executable once, when a benchmark starts. No updater keys are used.
+
+The server checks the start signature and request time, then looks up the public key in the release for that version. It caches the file for an hour. If verification fails, the benchmark stops before using any agent turns. The same build signs the result together with its assignment token. History retries the original signature, including after an app update. Anyone with a copy of the distributed executable can reproduce its signing key. This check filters ordinary custom builds. It cannot prove which code ran or what a model produced.
+
 ## Local leaderboard verification
 
-The Pages Function stores assignments and accepted scores in the existing `SHARES` R2 bucket under `benchmarks/assigned/`, separate from shared parts. A score replaces its assignment. The individual timings are checked and dropped, leaving only the total for graded parts. The leaderboard and desktop recommendations both read aggregates from `GET /api/benchmarks`, cached for up to a minute. Raw reports and individual submissions stay outside the site build.
+The Pages Function stores assignments and accepted scores in the existing `SHARES` R2 bucket under `benchmarks/published/` in production and `benchmarks/local/` in development, separate from shared parts. A score replaces its assignment. The individual timings are checked and dropped, leaving only the total for graded parts. The leaderboard and desktop recommendations both read aggregates from `GET /api/benchmarks`, cached for up to a minute. Raw reports and individual submissions stay outside the site build.
 
 To reproduce the initial calibration, review each local report, its agent settings, builds and any failures. Include only measurements that have never been submitted to the live board. Export a separate local preview with `bench summary RUN_ID` for each reviewed run. From the root, run `node desktop/benchmarks/parts/verified.mjs YYYY-MM-DD reviewed-previews/*.json > functions/_verified.json`. Check the totals and date before committing the aggregate.
 
-From the repo root, run `wrangler pages dev site --r2 SHARES --port 8788` with the repository's Wrangler version. Use a debug desktop build with `NURB_BENCHMARK_PORT=8788` and scratch `NURB_DESKTOP_DATA` and `NURB_HOME` directories. This routes publication and withdrawal to loopback. Without the port override, the desktop automatically sends completed scores to nurb.app. Verify the scores at `http://127.0.0.1:8788/benchmarks`.
+Run `npm run bench:local` from the repo root. It starts Pages with local R2 storage and a test binding that permits unsigned requests only on `127.0.0.1`. Run a source build with scratch `NURB_DESKTOP_DATA` and `NURB_HOME` directories. The toolbar and CLI both use `http://127.0.0.1:8788/benchmarks`. Set `NURB_BENCHMARK_PORT` to match a different local server port if needed. Source builds have no public fallback. Official downloads ignore the port override.

@@ -45,8 +45,11 @@ if [ "$1 $2" = "run download" ]; then
       mkdir -p "$2"
       if [ "$GH_DOWNLOAD_NAME" = nurb-linux-x64 ]; then
         mkdir -p "$2/appimage" "$2/deb"
+        printf '["%043d","%043d"]' 1 2 > "$2/benchmark-linux.json"
+        if [ "$GH_KEYS" = incomplete ]; then printf '[]' > "$2/benchmark-linux.json"; fi
         printf appimage > "$2/appimage/nurb_${VERSION}_amd64.AppImage"; printf deb > "$2/deb/nurb_${VERSION}_amd64.deb"
       else
+        printf '["%043d"]' 3 > "$2/benchmark-windows.json"
         printf installer > "$2/nurb_${VERSION}_x64-setup.exe"
       fi
       exit 0
@@ -90,7 +93,7 @@ if [ "$1 $2" = "release view" ]; then
     exit 0
   fi
   if [ "$GH_ASSETS" = complete ]; then
-    printf '%s\\n' nurb.dmg nurb-intel.dmg nurb-aarch64.app.tar.gz nurb-aarch64.app.tar.gz.sig \\
+    printf '%s\\n' benchmark-keys.json nurb.dmg nurb-intel.dmg nurb-aarch64.app.tar.gz nurb-aarch64.app.tar.gz.sig \\
       nurb-x86_64.app.tar.gz nurb-x86_64.app.tar.gz.sig nurb-windows-x64-setup.exe nurb-windows-x64-setup.exe.sig \\
       nurb-linux-x86_64.AppImage nurb-linux-x86_64.AppImage.sig nurb-linux-amd64.deb
   else
@@ -127,6 +130,8 @@ def release_fixture(
     copied_script = desktop / "scripts" / "release.sh"
     copied_script.write_bytes(script.read_bytes())
     copied_script.chmod(0o755)
+    keys = script.with_name("benchmark-keys.mjs")
+    (copied_script.parent / keys.name).write_bytes(keys.read_bytes())
     (desktop / "src-tauri" / "tauri.conf.json").write_text(
         json.dumps({"version": VERSION}), encoding="utf-8"
     )
@@ -153,7 +158,9 @@ fi
 arch="${{target%%-*}}"
 [ "$arch" = aarch64 ] && dmg_arch=aarch64 || dmg_arch=x64
 bundle="src-tauri/target/$target/release/bundle"
-mkdir -p "$bundle/macos/nurb.app" "$bundle/dmg"
+[ "$NURB_DISTRIBUTION" = 1 ]
+mkdir -p "$bundle/macos/nurb.app/Contents/MacOS" "$bundle/dmg"
+printf '%s' "$arch" > "$bundle/macos/nurb.app/Contents/MacOS/nurb"
 printf archive > "$bundle/macos/nurb.app.tar.gz"
 printf "signature-$arch" > "$bundle/macos/nurb.app.tar.gz.sig"
 printf dmg > "$bundle/dmg/nurb_{VERSION}_${{dmg_arch}}.dmg"
@@ -190,6 +197,7 @@ exit 0
         "GH_WINDOWS": windows,
         "GH_LINUX_RUN": linux_run,
         "GH_LINUX": linux,
+        "GH_KEYS": "complete",
         "VERSION": VERSION,
         "RELEASE_LOCKED": "0",
         "TMPDIR": str(tmp_path),
@@ -223,7 +231,7 @@ def test_first_release_uploads_to_a_draft_then_publishes_and_moves_the_feed(tmp_
     assert "--draft" in calls[create] and "--verify-tag" in calls[create]
     assert create < upload < publish < feed
     assert "--draft=false" in calls[publish]
-    for name in ("nurb.dmg", "nurb-intel.dmg", "nurb-aarch64.app.tar.gz.sig", "nurb-x86_64.app.tar.gz.sig"):
+    for name in ("benchmark-keys.json", "nurb.dmg", "nurb-intel.dmg", "nurb-aarch64.app.tar.gz.sig", "nurb-x86_64.app.tar.gz.sig"):
         assert f"/{name} " in calls[upload]
 
     uploaded = json.loads((tmp_path / "uploaded-latest.json").read_text(encoding="utf-8"))
@@ -250,6 +258,17 @@ def test_a_missing_windows_build_stops_before_the_mac_build(tmp_path):
     assert result.returncode == 1
     assert "No Windows build ran" in result.stdout
     assert not logs["npm"].exists()
+
+
+def test_missing_build_keys_stop_before_any_upload(tmp_path):
+    desktop, env, logs = release_fixture(tmp_path)
+    env["GH_KEYS"] = "incomplete"
+
+    result = run(desktop, env)
+
+    assert result.returncode != 0
+    assert "Invalid benchmark keys" in result.stderr
+    assert not any(c.startswith(("release create", "release upload")) for c in gh_calls(logs))
 
 
 def test_a_failed_windows_build_never_publishes(tmp_path):

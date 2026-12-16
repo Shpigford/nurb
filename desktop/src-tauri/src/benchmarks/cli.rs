@@ -10,8 +10,8 @@ nurb bench summary <id>
 nurb bench retry <id>
 nurb bench withdraw <id>
 
-Completed scores, model IDs and settings automatically join the community leaderboard on nurb.app.
-Runs require a connection to nurb.app, use your signed-in agent and can consume quota. Limits are 5 min or 3 turns (default), 15 min or 6 turns, 30 min or 18 turns.
+Completed scores, model IDs and settings automatically join the selected leaderboard.
+Runs require a connection to the leaderboard, use your signed-in agent and can consume quota. Limits are 5 min or 3 turns (default), 15 min or 6 turns, 30 min or 18 turns.
 Agents: claude, codex, cursor, grok, opencode, antigravity, own.";
 
 fn target(agent: &str, options: &[String]) -> Result<(Target, u64), String> {
@@ -48,11 +48,11 @@ pub(crate) fn main(
 ) -> Result<i32, String> {
     match args {
         [] => {
-            println!("{HELP}");
+            println!("{HELP}\nLeaderboard: {}", distribution::benchmark_board());
             return Ok(0);
         }
         [arg] if arg == "--help" || arg == "help" => {
-            println!("{HELP}");
+            println!("{HELP}\nLeaderboard: {}", distribution::benchmark_board());
             return Ok(0);
         }
         [cmd] if cmd == "list" => {
@@ -132,9 +132,10 @@ async fn execute(app: &AppHandle, minutes: u64, choice: Target) -> Result<Report
     let _lock = history::acquire(&history::folder(app))?;
     let report = prepare(app, choice, minutes).await?;
     diagnostic!(
-        "Running {} cases with {}. Completed scores, model IDs and settings go to the community leaderboard on nurb.app.",
+        "Running {} cases with {}. Completed scores, model IDs and settings go to {}.",
         report.cases.len(),
-        report.agent
+        report.agent,
+        distribution::benchmark_board()
     );
     let (stop, mut cancel) = oneshot::channel();
     let work = run(app, report, &mut cancel, minutes);

@@ -97,7 +97,7 @@ TAG="v$PYVERSION"
 WINDOWS=nurb-windows-x64-setup.exe
 APPIMAGE=nurb-linux-x86_64.AppImage
 DEB=nurb-linux-amd64.deb
-FILES=(nurb.dmg nurb-intel.dmg nurb-aarch64.app.tar.gz nurb-aarch64.app.tar.gz.sig nurb-x86_64.app.tar.gz nurb-x86_64.app.tar.gz.sig "$WINDOWS" "$WINDOWS.sig" "$APPIMAGE" "$APPIMAGE.sig" "$DEB")
+FILES=(benchmark-keys.json nurb.dmg nurb-intel.dmg nurb-aarch64.app.tar.gz nurb-aarch64.app.tar.gz.sig nurb-x86_64.app.tar.gz nurb-x86_64.app.tar.gz.sig "$WINDOWS" "$WINDOWS.sig" "$APPIMAGE" "$APPIMAGE.sig" "$DEB")
 
 # The tag goes on HEAD and the build reads the working tree, so both must be main.
 git fetch -q origin main
@@ -314,7 +314,7 @@ for target in aarch64-apple-darwin x86_64-apple-darwin; do
     # A cross-target build needs its Rust standard library even when the host is
     # Apple silicon. Xcode supplies the macOS SDK and linker for both slices.
     rustup target add "$target"
-    npm run tauri build -- --target "$target"
+    NURB_DISTRIBUTION=1 npm run tauri build -- --target "$target"
     { echo "$VERSION $COMMIT"; shasum -a 256 "$TARGZ" "$TARGZ.sig"; } > "$STAMP"
   fi
 
@@ -343,6 +343,7 @@ for target in aarch64-apple-darwin x86_64-apple-darwin; do
   cp "$TARGZ" "$ARTIFACTS/$UPDATE"
   cp "$TARGZ.sig" "$ARTIFACTS/$UPDATE.sig"
   cp "$DMG" "$ARTIFACTS/$dmg_name"
+  node scripts/benchmark-keys.mjs "$ARTIFACTS/$arch.json" "$APP/Contents/MacOS/nurb"
 done
 
 echo "🪟 Fetching the Windows installer from its build..."
@@ -376,6 +377,20 @@ fi
 mv "${APPIMAGES[0]}" "$ARTIFACTS/$APPIMAGE"
 mv "${DEBS[0]}" "$ARTIFACTS/$DEB"
 env -u TAURI_SIGNING_PRIVATE_KEY npm run tauri signer sign -- -f "$TAURI_SIGNING_PRIVATE_KEY" "$ARTIFACTS/$APPIMAGE"
+
+# Only these public keys go on the versioned release. The updater key
+# remains entirely separate from benchmark requests.
+python3 - "$ARTIFACTS" <<'PYKEYS'
+import json, pathlib, re, sys
+root = pathlib.Path(sys.argv[1])
+keys = []
+for file, count in [("aarch64.json", 1), ("x86_64.json", 1), ("windows/benchmark-windows.json", 1), ("linux/benchmark-linux.json", 2)]:
+    batch = json.loads((root / file).read_text())
+    if not isinstance(batch, list) or len(batch) != count or not all(re.fullmatch(r"[A-Za-z0-9_-]{43}", k) for k in batch):
+        raise SystemExit(f"Invalid benchmark keys in {file}")
+    keys.extend(batch)
+(root / "benchmark-keys.json").write_text(json.dumps(keys))
+PYKEYS
 
 echo "📡 Writing latest.json..."
 write_feed "$ARTIFACTS"
@@ -411,7 +426,7 @@ fi
 # unpublished draft, which is how a partial upload resumes.
 echo "🚀 Uploading to the $TAG release..."
 gh release upload "$TAG" \
-  "$ARTIFACTS/nurb.dmg" "$ARTIFACTS/nurb-intel.dmg" \
+  "$ARTIFACTS/benchmark-keys.json" "$ARTIFACTS/nurb.dmg" "$ARTIFACTS/nurb-intel.dmg" \
   "$ARTIFACTS/nurb-aarch64.app.tar.gz" "$ARTIFACTS/nurb-aarch64.app.tar.gz.sig" \
   "$ARTIFACTS/nurb-x86_64.app.tar.gz" "$ARTIFACTS/nurb-x86_64.app.tar.gz.sig" \
   "$ARTIFACTS/$WINDOWS" "$ARTIFACTS/$WINDOWS.sig" \

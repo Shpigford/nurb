@@ -1,6 +1,9 @@
 {
   "name": "nurb-workspace",
   "private": true,
+  "scripts": {
+    "bench:local": "npx --yes wrangler@4.170.0 pages dev site --ip 127.0.0.1 --port 8788 --r2 SHARES --binding NURB_LOCAL_BENCHMARKS=1 --compatibility-date=2026-06-01"
+  },
   "workspaces": [
     "desktop",
     "packages/*"

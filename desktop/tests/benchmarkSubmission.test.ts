@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { createHash, createPrivateKey, sign } from "node:crypto";
+import { verificationKey } from "../scripts/benchmark-keys.mjs";
 import test, { type TestContext } from "node:test";
 import { catalog, current, scoreboard, valid } from "../../functions/_benchmarks.js";
 import { revisions } from "../benchmarks/parts/revisions.mjs";
@@ -27,15 +29,15 @@ function bucket() {
         assert.match(path, /^benchmarks\/limits\/[0-9a-f]{4}$/);
         assert.deepEqual(Object.keys(options.customMetadata).sort(), ["count", "hour"]);
       } else {
-        assert.match(path, /^benchmarks\/assigned\/[0-9a-f]{64}$/);
+        assert.match(path, /^benchmarks\/(local|published)\/[0-9a-f]{64}$/);
         assert.equal(options.customMetadata.score ?? options.customMetadata.ticket, body);
-        assert.equal(Object.keys(options.customMetadata).length, 1);
+        assert.equal(Object.keys(options.customMetadata).length, options.customMetadata.buildKey ? 2 : 1);
       }
       objects.set(path, { etag: body, customMetadata: options.customMetadata });
       return objects.get(path);
     },
     list({ prefix, cursor = "0", include }: { prefix: string; cursor?: string; include: string[] }) {
-      assert.equal(prefix, "benchmarks/assigned/");
+      assert.match(prefix, /^benchmarks\/(local|published)\/$/);
       assert.deepEqual(include, ["customMetadata"]);
       const i = Number(cursor);
       const rows = [...objects].filter(([path]) => path.startsWith(prefix)).map(([key, row]) => ({ key, ...row }));
@@ -46,19 +48,19 @@ function bucket() {
 
 const plan = { suite: current, agent: score.agent, model: score.model, effort: score.effort, minutes: 5 };
 
-function service(t: TestContext) {
-  let now = 3600000;
+function service(t: TestContext, local = true) {
+  let now = 1800000000000;
   t.mock.method(Date, "now", () => now);
   const advance = (ms = 30000) => { now += ms; };
-  const env = { SHARES: bucket() };
-  const url = "https://example.com/api/benchmarks";
+  const env = { SHARES: bucket(), NURB_LOCAL_BENCHMARKS: local ? "1" : "" };
+  const url = (local ? "http://127.0.0.1:8788" : "https://nurb.app") + "/api/benchmarks";
   const context = (method: string, token = "", data?: unknown, ip = "192.0.2.1") => {
     const body = JSON.stringify(data);
     const headers = { "CF-Connecting-IP": ip, Authorization: "Bearer " + token, "Content-Type": "application/json", "Content-Length": String(body?.length || 0) };
     return { request: new Request(url, { method, headers, body }), env, waitUntil: () => {} };
   };
   const start = (data: unknown = plan, ip?: string) => onRequestPost(context("POST", "", data, ip));
-  return { start, advance,
+  return { start, advance, context,
     assign: async (overrides = {}) => {
       const response = await start({ ...plan, ...overrides });
       assert.equal(response.status, 201);
@@ -74,6 +76,104 @@ function report(parts: string[], overrides = {}) {
   return { summary: { ...score, suite: current, seconds: parts.length * 4,
     results: Object.fromEntries(parts.map((id) => [id, true])), ...overrides }, milliseconds: parts.map(() => 4000) };
 }
+
+function executable(name: string) {
+  const bytes = Buffer.from(name);
+  const seed = createHash("sha256").update("nurb benchmark executable v1\n").update(bytes).digest();
+  const key = createPrivateKey({ key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]), format: "der", type: "pkcs8" });
+  const id = verificationKey(bytes);
+  const proof = (context: string, body: string) => sign(null, Buffer.from("nurb benchmark v1\n" + context + "\n" + body), key).toString("base64url");
+  return { id, proof, async authorize(ctx: ReturnType<ReturnType<typeof service>["context"]>, version = score.version) {
+    const { request } = ctx;
+    const time = String(Math.floor(Date.now() / 1000));
+    const start = request.method === "POST";
+    if (start) {
+      request.headers.set("X-Nurb-Version", version);
+      request.headers.set("X-Nurb-Time", time);
+      request.headers.set("X-Nurb-Key", id);
+    }
+    const context = start ? "start\n" + version + "\n" + time : "score\n" + request.headers.get("Authorization");
+    request.headers.set("X-Nurb-Proof", proof(context, await request.clone().text()));
+    return ctx;
+  } };
+}
+
+test("only a loopback server with the local binding can issue unsigned assignments", async (t) => {
+  const { context } = service(t);
+  const ctx = context("POST", "", plan);
+  assert.equal((await onRequestPost({ ...ctx, env: { SHARES: ctx.env.SHARES } })).status, 403);
+  const hosted = context("POST", "", plan);
+  hosted.request = new Request("https://nurb.app/api/benchmarks", hosted.request);
+  assert.equal((await onRequestPost(hosted)).status, 403);
+  const { token } = await (await onRequestPost(context("POST", "", plan))).json();
+  const del = context("DELETE", token);
+  assert.equal((await onRequestDelete({ ...del, env: { SHARES: del.env.SHARES } })).status, 200);
+  assert.equal(del.env.SHARES.list({ prefix: "benchmarks/local/", include: ["customMetadata"] }).objects.length, 1);
+});
+
+test("a published executable signs the assignment and each exact result with the same key", async (t) => {
+  const { context, start, advance, write, board, withdraw } = service(t, false);
+  const app = executable("test executable");
+  const other = executable("other build");
+  // Also checked by the Rust client against the same byte sequence.
+  assert.equal(app.id, "nE40iDgXgonHxSxwPSgLxk5YGonwz-Bm-TYFWdGyhrA");
+  assert.equal(app.proof("score\nBearer fixture", "{}"), "QVmx6NbSdzaN3N4_gt_GehEH7VN9kW6unc0Q9vlqkX-vtUtCqy9u4_tmW1471OAgmdznoNbBpyaCDtxfHTTPDw");
+  const fetchKeys = t.mock.method(globalThis, "fetch", async (url) => {
+    assert.equal(url, "https://github.com/Shpigford/nurb/releases/download/v1.36.0/benchmark-keys.json");
+    return Response.json([app.id]);
+  });
+  const initial = await board();
+  assert.equal((await start()).status, 403);
+  const post = () => context("POST", "", plan);
+  const stale = await app.authorize(post());
+  advance(301000);
+  assert.equal((await onRequestPost(stale)).status, 403);
+  assert.equal((await onRequestPost(await app.authorize(post(), "../test"))).status, 403);
+  const changed = await app.authorize(post());
+  changed.request = new Request(changed.request.url, { method: "POST", headers: changed.request.headers, body: JSON.stringify({ ...plan, minutes: 15 }) });
+  assert.equal((await onRequestPost(changed)).status, 403);
+  assert.equal(fetchKeys.mock.callCount(), 0);
+  assert.equal((await onRequestPost(await other.authorize(post()))).status, 403);
+  const accepted = await onRequestPost(await app.authorize(post()));
+  assert.equal(accepted.status, 201);
+  const { parts, token } = await accepted.json();
+  const run = report(parts);
+  const put = () => context("PUT", token, run);
+  advance();
+  assert.equal((await write(token, run)).status, 403);
+  assert.equal((await onRequestPut(await other.authorize(put()))).status, 403);
+  assert.equal((await onRequestPut(await app.authorize(context("PUT", token, report(parts, { version: "1.36.1" }))))).status, 403);
+  const replay = await app.authorize(context("PUT", "a".repeat(64), run));
+  replay.request.headers.set("Authorization", "Bearer " + token);
+  assert.equal((await onRequestPut(replay)).status, 403);
+  const altered = await app.authorize(put());
+  const edited = report(parts);
+  edited.summary.results[parts[0]] = false;
+  altered.request = new Request(altered.request.url, { method: "PUT", headers: altered.request.headers, body: JSON.stringify(edited) });
+  assert.equal((await onRequestPut(altered)).status, 403);
+  assert.deepEqual(await board(), initial);
+  assert.equal((await onRequestPut(await app.authorize(put()))).status, 201);
+  assert.equal((await write(token, run)).status, 403);
+  assert.equal((await onRequestPut(await app.authorize(put()))).status, 200);
+  const scores = await board();
+  assert.ok(!JSON.stringify(scores).includes(app.id));
+  assert.equal(scores.rows.find((r) => r.model === score.model).attempts, 3);
+  assert.equal((await withdraw(token)).status, 200);
+  assert.deepEqual(await board(), initial);
+});
+
+test("missing, malformed and unreachable release files fail closed", async (t) => {
+  const { context } = service(t, false);
+  const app = executable("test executable");
+  const responses = [new Response(null, { status: 404 }), Response.json([app.id, ""]), new Response(null, { status: 503 })];
+  const urls: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url) => { urls.push(url); return responses.shift(); });
+  for (const status of [403, 403, 503]) {
+    const ctx = await app.authorize(context("POST", "", plan), "1.37.0-beta.2");
+    assert.equal((await onRequestPost(ctx)).status, status);
+    assert.equal(urls.at(-1), "https://github.com/Shpigford/nurb/releases/download/v1.37.0b2/benchmark-keys.json");
+  }
+});
 
 test("an assignment is required and neither a free choice of parts nor a model change is accepted", async (t) => {
   const { start, assign, write, board, advance } = service(t);

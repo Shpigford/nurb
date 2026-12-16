@@ -109,8 +109,16 @@ jobs:
         working-directory: desktop
         shell: pwsh
         run: |
+          $env:NURB_DISTRIBUTION = "1"
           $signing = if ($env:NURB_SIGNING) { @("--config", $env:NURB_SIGNING) } else { @() }
           npm run tauri -- build --target x86_64-pc-windows-msvc --config src-tauri/tauri.windows.conf.json @signing --bundles nsis
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Tauri restores the original executable after patching it for NSIS.
+          $bundle = "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis"
+          $installer = Get-Item "$bundle/*.exe"
+          7z e -y "-o$env:RUNNER_TEMP/benchmark" $installer.FullName nurb.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/benchmark-keys.mjs "$bundle/benchmark-windows.json" "$env:RUNNER_TEMP/benchmark/nurb.exe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Check the installer is signed
         if: github.event_name != 'pull_request' && env.NURB_SIGNING != ''
@@ -125,5 +133,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nurb-windows-x64
-          path: desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          path: |
+            desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/benchmark-windows.json
           if-no-files-found: error

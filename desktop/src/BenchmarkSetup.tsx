@@ -48,7 +48,8 @@ function useLevels(agent: string, model: string | null) {
 export default function BenchmarkSetup({ agents, initial, compact }: {
   agents: { id: string }[]; initial?: string; compact?: boolean;
 }) {
-  const { toggle, busy } = useBenchmark();
+  const { toggle, busy, board } = useBenchmark();
+  const local = board?.startsWith("http://127.0.0.1:");
   const [budget, setBudget] = useState(budgets[0]);
   const [coverage, setCoverage] = useState<Coverage[] | null>();
   const [manual, setManual] = useState<Partial<Target> | undefined>(initial ? { agent: initial } : undefined);
@@ -86,7 +87,8 @@ export default function BenchmarkSetup({ agents, initial, compact }: {
   return (
     <>
       <p className="text-[14px] leading-5 text-ink-soft">
-        Run one part at a time in the background. Stop anytime. Finished parts count toward the community leaderboard.
+        Run one part at a time in the background. Stop anytime.{" "}
+        {local ? "This build sends scores only to your local leaderboard." : board && "Finished parts count toward the community leaderboard."}
       </p>
       <fieldset>
         <legend className="mono-caption mb-1.5 uppercase text-muted">Run for up to</legend>
@@ -109,7 +111,7 @@ export default function BenchmarkSetup({ agents, initial, compact }: {
             : !model ? "No specific models available. Check your agent connection and try again."
             : options === undefined ? "Checking thinking levels…"
             : options === null ? "Couldn’t check thinking levels. Choose another model."
-            : attempts === null ? "Attempt counts unavailable."
+            : attempts === null ? local ? "Start the local leaderboard with npm run bench:local, then reopen Benchmarks." : "Attempt counts unavailable."
             : <>
               {!override && <strong className="mr-2 font-medium text-accent-ink">Most needed</strong>}
               {attempts} {attempts === 1 ? "attempt" : "attempts"} so far.
@@ -142,7 +144,7 @@ export default function BenchmarkSetup({ agents, initial, compact }: {
         <p className="text-[13px] leading-[18px] text-muted">
           About {Math.round(budget.turns * secondsPerTurn / 60)} min based on early runs. Uses your agent quota. Token usage varies.
         </p>
-        <Button variant="accent" size="md" disabled={busy || loading || !target || options === null || cases.length < budget.turns}
+        <Button variant="accent" size="md" disabled={busy || loading || !board || (local && coverage === null) || !target || options === null || cases.length < budget.turns}
           onClick={() => target && toggle({ target, minutes: budget.minutes })}>{busy ? "Starting…" : "Run " + budget.turns + " parts"}</Button>
       </div>
       {error && <p role="alert" className="text-fail">{error}</p>}

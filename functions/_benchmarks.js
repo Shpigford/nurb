@@ -29,7 +29,7 @@ export function valid(run, registry = catalog) {
   return matchingIds(ids, run.suite, registry) && Object.keys(run).length === fields.length && fields.every((f) => Object.hasOwn(run, f))
     && validSettings(run)
     && (run.fast === null || typeof run.fast === "boolean")
-    && typeof run.version === "string" && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(run.version)
+    && typeof run.version === "string" && /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)\.\d{1,4})?$/.test(run.version)
     && Number.isInteger(run.seconds) && run.seconds > 0 && run.seconds <= ids.length * 600
     && ids.every((id) => typeof run.results[id] === "boolean");
 }

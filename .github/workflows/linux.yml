@@ -71,7 +71,15 @@ jobs:
         run: cargo test --locked
       - name: Build the AppImage and .deb
         if: github.event_name != 'pull_request'
-        run: npm run tauri --workspace desktop -- build --bundles deb,appimage
+        env:
+          NURB_DISTRIBUTION: "1"
+        run: |
+          npm run tauri --workspace desktop -- build --bundles deb,appimage
+          # linuxdeploy can rewrite the ELF during packaging. Use the binaries people install.
+          bundle="$PWD/desktop/src-tauri/target/release/bundle"
+          (cd "$RUNNER_TEMP" && "$bundle"/appimage/*.AppImage --appimage-extract usr/bin/nurb)
+          dpkg-deb -x "$bundle"/deb/*.deb "$RUNNER_TEMP/deb"
+          node desktop/scripts/benchmark-keys.mjs "$bundle/benchmark-linux.json" "$RUNNER_TEMP/squashfs-root/usr/bin/nurb" "$RUNNER_TEMP/deb/usr/bin/nurb"
       - name: Upload the Linux bundles
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
@@ -80,3 +88,4 @@ jobs:
           path: |
             desktop/src-tauri/target/release/bundle/appimage/*.AppImage
             desktop/src-tauri/target/release/bundle/deb/*.deb
+            desktop/src-tauri/target/release/bundle/benchmark-linux.json

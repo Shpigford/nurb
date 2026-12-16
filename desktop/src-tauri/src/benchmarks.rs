@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 mod catalog;
 pub(crate) mod cli;
+pub(crate) mod distribution;
 pub(crate) mod history;
 mod preview;
 pub(crate) mod submission;
@@ -320,7 +321,9 @@ async fn run(
     report.running = false;
     // The last checkpoint already holds the graded cases if the app quits during upload.
     if report.cases.iter().any(Case::graded) {
-        report.submission_error = submission::send(app, &report, true).await.err();
+        report.submission_error = submission::send(app, &report, submission::Action::Finish)
+            .await
+            .err();
     }
     checkpoint(app, &mut report);
     report
