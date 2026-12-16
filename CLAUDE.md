@@ -49,6 +49,7 @@ engine/     the Python engine and the local serve process (uv project; run every
 packages/   @nurb/ui (tokens, viewer, panels, cards) and @nurb/workbench (the part page the engine serves and the app embeds)
 desktop/    the Tauri app: Rust core, React shell, bundles the engine wheel
 site/       nurb.app marketing pages
+study/      study.nurb.app, the blind design vote, results, Worker and research tools. See study/README.md for the private data store and backups. Never put research records or answer keys in Git or rely on a workspace for storage.
 relay/      the Cloudflare Worker a phone and a computer meet at; its own lockfile and wrangler.jsonc, outside the npm workspace
 ios/        the iPhone and iPad app: SwiftUI, RealityKit, no packages (ios/README.md)
 android/    the Android phone app: Kotlin, Jetpack Compose, its own Gradle build (docs/android-app/PROGRESS.md)

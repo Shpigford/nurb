@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Community results · Which would you print? · nurb</title>
+<meta name="description" content="See which AI designs people would print. Compare seven models and three thinking levels across 12 design briefs.">
+<link rel="canonical" href="https://study.nurb.app/results">
+<meta property="og:title" content="Which AI designs would people print?">
+<meta property="og:description" content="See the community’s blind picks by model, thinking level and object. Add your own votes.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://study.nurb.app/results">
+<meta property="og:image" content="https://study.nurb.app/duel.png?v=3">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image:alt" content="Two animal pencil cups made in nurb. Which would you print?">
+<link rel="icon" href="/vendor/brand/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://api.fontshare.com" crossorigin>
+<link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/results.css?v=3">
+<script type="module" src="/results.js?v=3"></script>
+</head>
+<body class="stage">
+<header>
+  <a href="https://nurb.app/"><img src="/vendor/brand/nurb-lockup.svg" width="88" height="25" alt="nurb"></a>
+  <a href="/" class="btn ink">Vote now →</a>
+</header>
+<main>
+  <div class="intro">
+    <div>
+      <h1>Community results</h1>
+      <p id="total" aria-live="polite">Counting blind picks…</p>
+      <noscript>Turn on JavaScript to see the results.</noscript>
+    </div>
+    <div class="objects" aria-hidden="true">
+      <img src="/models/02b7daeb1a5a14-0.webp" alt="">
+      <img src="/models/8809c73ae91bfe-0.webp" alt="">
+    </div>
+  </div>
+  <p id="warning" role="alert" hidden><span></span> <button type="button" class="link" id="retry">Try again</button></p>
+  <section aria-label="Community standings" id="standings" hidden>
+    <div class="tools">
+      <div role="group" aria-label="Compare by">
+        <button type="button" data-view="models" aria-pressed="true">Models</button>
+        <button type="button" data-view="configs" aria-pressed="false">Model + level</button>
+        <button type="button" data-view="direct" aria-pressed="false">Thinking levels</button>
+      </div>
+      <span class="object-filter">
+        <select id="object" name="object" aria-label="Filter by object"></select>
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 5.75 4.5 4.5 4.5-4.5"/></svg>
+      </span>
+    </div>
+    <p id="context" role="status"></p>
+    <p id="note"></p>
+    <table aria-describedby="context note">
+      <thead><tr><th scope="col" id="label">Model</th><th scope="col">Wins</th><th scope="col">Duels</th><th scope="col">Win rate</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p id="empty" hidden>No picks in this view yet. Vote on a few designs or try another filter.</p>
+  </section>
+  <details>
+    <summary>How we count votes</summary>
+    <p>Each A or B pick gives one design a win. Both designs get one appearance. A duel is an appearance with an A or B pick. Win rate is wins divided by duels. We count every public pick, including early Medium rounds. Neither and Skip stay out of these numbers.</p>
+    <p>People can vote as often as they like. A pick represents one decision. Different models face different opponents, and new entries have had less time to collect votes.</p>
+    <p>We requested Medium, High and XHigh for all 12 objects. Some attempts didn’t produce a usable design. Claude confirms the model but doesn’t report the applied level. We allowed 15 minutes for Medium and High and 25 for XHigh.</p>
+    <p>The vote measures visual preference among finished designs. We checked exported files and sliced the parts digitally. We haven’t physically tested them.</p>
+  </details>
+</main>
+</body>
+</html>

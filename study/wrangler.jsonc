@@ -1,0 +1,12 @@
+{
+  "name":"nurb-print-study",
+  "main":"worker.mjs",
+  "compatibility_date":"2026-11-30",
+  "workers_dev":false,
+  "preview_urls":false,
+  "routes":[{"pattern":"study.nurb.app","custom_domain":true}],
+  "assets":{"directory":"./public","run_worker_first":["/api/*","/join"]},
+  "d1_databases":[{"binding":"POLL","database_name":"nurb-drawer-votes","database_id":"ee5b24cd-4f99-44a5-b146-4f432ca356ab"}],
+  "ratelimits":[{"name":"REQUESTS","namespace_id":"7391","simple":{"limit":180,"period":60}}],
+  "observability":{"enabled":false}
+}
