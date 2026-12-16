@@ -23,8 +23,9 @@
 <link rel="preconnect" href="https://api.fontshare.com" crossorigin>
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <link rel="stylesheet" href="/site.css">
-<link rel="stylesheet" href="/play.css?v=4">
-<script type="module" src="/play.js?v=5"></script>
+<link rel="stylesheet" href="/play.css?v=6">
+<link rel="modulepreload" href="/rotate.mjs">
+<script type="module" src="/play.js?v=6"></script>
 </head>
 <body class="stage">
 <header>
@@ -42,6 +43,10 @@
     <h1>Which would you print?</h1>
     <p class="prompt" id="brief" aria-live="polite">Loading your matchup…</p>
     <noscript>Turn on JavaScript to play.</noscript>
+    <button id="turn" disabled>
+      <svg aria-hidden="true" width="22" height="18" viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M8 15c-4-1-6-3-6-5 0-3 4.5-5.5 10-5.5S22 7 22 10s-4.5 5.5-10 5.5m3-3-3 3 3 3"/></svg>
+      <span>Drag to rotate</span>
+    </button>
     <div class="pair" id="pair">
       <button class="pick" data-pick="A" disabled><span class="frame"></span><span class="label"><kbd>←</kbd> Pick A</span></button>
       <button class="pick" data-pick="B" disabled><span class="frame"></span><span class="label">Pick B <kbd>→</kbd></span></button>
@@ -61,7 +66,7 @@
   <h2 id="how">How it works</h2>
   <p>Seven models designed these objects in nurb. We requested Medium, High and XHigh thinking. Each pair answers the same request. Sometimes it’s the same AI at two different settings.</p>
   <p>We tested Claude Opus 5.5, Fable 5.2 and Sonnet 5.5, GPT-6.3 Astra and GPT-6.2 Sol, Gemini 4 Neon, and Grok 4.7.</p>
-  <p>Tap a design or use the arrow keys. <b>12 picks</b> reveal your favorite combination. At <b>25</b>, compare thinking levels on the same AI. At <b>50</b>, see your most picked prints.</p>
+  <p>Drag either design to rotate it. Tap to vote or use the arrow keys. <b>12 picks</b> reveal your favorite combination. At <b>25</b>, compare thinking levels on the same AI. At <b>50</b>, see your most picked prints.</p>
   <p><b>Neither</b> means you wouldn’t print either. <b>Skip</b> leaves the pair out. Only A and B advance your count. Once you’ve seen every pairing, they shuffle again.</p>
   <p>Orange shows the design. Blue objects show how it’s used. These are digital concepts. We haven’t physically tested them.</p>
   <p>Thinking levels are the settings we requested. Medium and High had up to 15 minutes per design. XHigh had up to 25.</p>

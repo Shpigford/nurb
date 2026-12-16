@@ -1,7 +1,20 @@
 import {renderReport,goal} from './report.mjs?v=5'
+import {rotation} from './rotate.mjs'
 
 const $ = sel=>document.querySelector(sel)
 const all = sel=>[...document.querySelectorAll(sel)]
+const turnButton = $('#turn')
+function turned(active) {
+  turnButton.disabled = !active
+  $('#turn span').textContent = active ? 'Reset view' : 'Drag to rotate'
+}
+const rotations = all('.frame').map(frame => rotation(frame, () => {
+  if (turnButton.disabled) turned(true)
+}))
+turnButton.onclick = () => {
+  rotations.forEach(side => side.reset())
+  turned(false)
+}
 const key='nurb-picks-1', pendingKey=key+'-pending'
 let session, ticket, position, view=0, count=0
 let ready=false, sending=false, loading=false, reviewing=false, sequence=0, lastTap=-Infinity
@@ -39,6 +52,10 @@ async function api(action,body){
 }
 function enable(on){
   ready=on
+  if (!on) {
+    rotations.forEach(side => side.clear())
+    turned(false)
+  }
   for(const el of all('[data-pick],#view'))el.disabled=!on
 }
 function problem(message,fn){
@@ -98,6 +115,7 @@ async function draw(){
     const img=current[i]
     img.alt=card.title+' '+('AB'[i])+', '+card.views[view]
     f.replaceChildren(img)
+    rotations[i].show('/rotation/'+(i ? card.b : card.a)+'-'+view+'.bin')
     f.parentElement.classList.remove('chosen')
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches)img.animate([{opacity:.45,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:145})
   })
