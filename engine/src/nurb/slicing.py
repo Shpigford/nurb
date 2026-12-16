@@ -1283,11 +1283,18 @@ def keep_clear(machine):
         # moves are wipes and nudges from a position that was never on the bed.
         if not re.match(r"G[0123]\b", line) or "{" in line or relative:
             continue
+        start_x, start_y = x, y
         for axis, value in re.findall(r"([XY])(-?[\d.]+)", line):
             if axis == "X":
                 x = float(value)
             else:
                 y = float(value)
+        # A purge down the side can end near the front. Only count moves
+        # within the strip, including the short turns of a calibration line.
+        if x == start_x and y == start_y:
+            continue
+        if start_y is not None and not front <= start_y < front + FRONT_STRIP:
+            continue
         extrudes = re.search(r"\bE([\d.]+)", line)
         if extrudes and float(extrudes.group(1)) > 0 and x is not None and y is not None:
             if left <= x <= right and front <= y < front + FRONT_STRIP:
@@ -1317,7 +1324,7 @@ def front_band(machine_path):
         return 0.0
     front = min(y for _, y in _points(area))
     ys = [y for _, y in outline]
-    return max(ys) - front if min(ys) <= front else 0.0
+    return max(ys) - front if min(ys) <= front < max(ys) else 0.0
 
 
 def _points(corners):

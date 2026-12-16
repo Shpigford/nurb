@@ -1110,6 +1110,28 @@ def test_the_arrange_keeps_clear_of_the_lines_a_printer_draws_along_its_front():
     assert slicing.keep_clear({"printable_area": BED, "bed_exclude_area": corner, "machine_start_gcode": off_bed}) == corner
 
 
+def test_side_purge_return_does_not_reserve_the_whole_front():
+    # Ender-3 V2 primes up and down the left edge, ending near the front.
+    start = "G1 X2 Y10\nG1 Y140 E10\nG1 X2.3\nG1 Y10 E10\nG1 E2"
+    machine = {"printable_area": BED, "bed_exclude_area": ["0x0"], "machine_start_gcode": start}
+    assert slicing.keep_clear(machine) == ["0x0"]
+
+
+def test_short_purge_turn_within_the_front_strip_still_counts():
+    # The P1 turns within the strip before returning across the bed.
+    start = "G0 X239.5 Y11\nG0 Y1.5 E0.7\nG0 X18 E15 F{speed * 60}"
+    assert slicing.keep_clear({"printable_area": BED, "machine_start_gcode": start}) == [
+        "0x0", "256x0", "256x4.5", "0x4.5",
+    ]
+
+
+def test_front_band_ignores_exclusion_outside_the_printable_area(tmp_path):
+    # The CR-6 Max uses 0x0 for no exclusion, but its printable bed starts at 5x5.
+    path = tmp_path / "machine.json"
+    path.write_text(json.dumps({"printable_area": ["5x5", "395x5", "395x395", "5x395"], "bed_exclude_area": ["0x0"]}))
+    assert slicing.front_band(path) == 0
+
+
 def test_rows_leave_the_deepest_point_of_a_keep_clear_area_that_starts_at_the_front(tmp_path):
     def band(**fields):
         path = tmp_path / "machine.json"
