@@ -467,6 +467,36 @@ describe("the print plate", () => {
     expect(asked).toEqual([JSON.stringify({ plate: 1 })])
   })
 
+  it("opens a printer's own plate in the slicer once the set is split", async () => {
+    const layout: PlateLayout = {
+      ...split, bed: null, project_machine_id: "big",
+      printers: [{ id: "big", name: "Studio" }, { id: "small", name: "Mini" }],
+      plates: [
+        { machine_id: "big", index: 0, arranger: "BambuStudio", pieces: [{ name: "bin", on: true }], glb_url: "/big/0" },
+        { machine_id: "big", index: 1, arranger: "BambuStudio", pieces: [{ name: "bin", on: true }], glb_url: "/big/1" },
+        { machine_id: "small", index: 0, arranger: "BambuStudio", pieces: [{ name: "lid", on: true }], glb_url: "/small/0" },
+      ],
+    }
+    const asked: string[] = []
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/printers")) {
+        return new Response(JSON.stringify({ printers: [], catalogue: [], slicers: [], opener: { name: "BambuStudio", path: "/Applications/BambuStudio.app" } }))
+      }
+      if (url === "/api/projects/p1/plate/export") {
+        asked.push(String(init?.body))
+        return new Response("3mf", { headers: { "Content-Disposition": 'attachment; filename="shelf_studio_2.3mf"' } })
+      }
+      return new Response(JSON.stringify(layout))
+    })
+    const opened = vi.fn(async () => {})
+    render(<PartView project={shelf} partName={null} onSelectPart={() => {}} onOpenInSlicer={opened} />)
+    await openPlate()
+    fireEvent.click(await screen.findByRole("tab", { name: "Plate 2" }))
+    fireEvent.click(screen.getByRole("button", { name: "Open plate 2 in Bambu Studio" }))
+    await waitFor(() => expect(opened).toHaveBeenCalledWith("shelf_studio_2.3mf", expect.anything(), "BambuStudio"))
+    expect(asked).toEqual([JSON.stringify({ plate: 1, machine_id: "big" })])
+  })
+
   it("does not lay its own change out twice when the project echoes it back", async () => {
     let reads = 0
     let sets = 0
