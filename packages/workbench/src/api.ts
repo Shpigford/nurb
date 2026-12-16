@@ -1097,6 +1097,10 @@ export interface ExportSettings {
   infill?: number
   layer?: number
   supports?: boolean
+  brim?: "preset" | "none" | "outer" | "inner" | "both"
+  seam?: "preset" | "nearest" | "aligned" | "back" | "random"
+  wall_generator?: "preset" | "classic" | "arachne"
+  support_regions?: "preset" | "critical" | "all"
 }
 
 export interface ExportOptions {
@@ -1121,7 +1125,7 @@ export function exportOptions(id: string): Promise<ExportOptions> {
   return get(projectUrl(id, "export"))
 }
 
-export function exportPresets(profile: string, nozzle: string): Promise<{ processes: string[]; filaments: string[] }> {
+export function exportPresets(profile: string, nozzle: string): Promise<{ available: boolean; processes: string[]; filaments: string[] }> {
   return get(`/api/export-presets?${new URLSearchParams({ profile, nozzle })}`)
 }
 
