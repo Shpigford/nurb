@@ -1078,3 +1078,32 @@ def test_custom_slicer_is_preferred_by_opener_and_slices_when_orca_compatible(tm
     assert slicing.app(printer="Snapmaker U1", preferred=snap_id) == exe
     assert slicing.opener("Snapmaker U1", "Snapmaker", preferred=cura_id) == (cura_id, cura_app)
     assert slicing.opener("Snapmaker U1", "Snapmaker", preferred=snap_id) == (snap_id, app_bundle)
+
+
+BED = ["0x0", "256x0", "256x256", "0x256"]
+# An X1's start: calibration lines drawn up to 12 mm in from the front edge, then a
+# templated move and relative nudges, none of which say where on the bed they land.
+X1_START = """G90
+G0 X231 Y12 Z0.2 E0.577
+G0 X226 Y1.5 Z0.2 E0.577
+G0 X{first_layer_x} Y{first_layer_y} E2
+G91
+G1 Y80 E3
+G90
+G1 X128 Y128 Z10
+"""
+
+
+def test_the_arrange_keeps_clear_of_the_lines_a_printer_draws_along_its_front():
+    corner = ["0x0", "18x0", "18x28", "0x28"]
+    x1 = slicing.keep_clear({"printable_area": BED, "bed_exclude_area": corner, "machine_start_gcode": X1_START})
+    # The corner the printer already excludes and the strip, as the one outline a profile holds:
+    # 256 x 15 along the front, and the corner's 18 x 13 above it.
+    points = [tuple(float(v) for v in p.split("x")) for p in x1]
+    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1])) / 2
+    assert area == 256 * 15 + 18 * 13 and ("0x28" in x1 and "256x15" in x1)
+    alone = slicing.keep_clear({"printable_area": BED, "machine_start_gcode": X1_START})
+    assert alone == ["0x0", "256x0", "256x15", "0x15"]
+    # A printer that purges off the bed keeps its own area as it is.
+    off_bed = "G90\nG1 X-13 Y10 E5\nG1 X128 Y250 Z5\n"
+    assert slicing.keep_clear({"printable_area": BED, "bed_exclude_area": corner, "machine_start_gcode": off_bed}) == corner

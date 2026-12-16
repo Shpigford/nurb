@@ -96,6 +96,10 @@ FLATPAKS = {
 # a profile becomes check settings.
 NOZZLE = "0.4"
 PLATE = "Textured PEI Plate"
+# How far in from the front edge a start line counts as drawn along it, and how much
+# room an arranged part leaves beyond the farthest one.
+FRONT_STRIP = 30.0
+START_LINE_CLEARANCE = 3.0
 
 
 class Unavailable(Exception):
@@ -1008,7 +1012,7 @@ def profiles_for(machine_path, layer="0.20", filament="PLA"):
     return process, stock
 
 
-def _preset_args(out_dir, machine_path, process, filament, settings=None, colors=None):
+def _preset_args(out_dir, machine_path, process, filament, settings=None, colors=None, exclude=None):
     """The `--load-*` arguments, with the presets flattened into `out_dir` first.
 
     `settings` lays over the flattened process profile, which is how `tuned` reaches
@@ -1019,11 +1023,13 @@ def _preset_args(out_dir, machine_path, process, filament, settings=None, colors
     the entry is not None. A part on extruder 2 with one filament loaded prints on
     filament 1 without a word, so a part with text always gets its second filament.
     `filament` can be a list instead, one preset per entry, for a plate whose parts
-    print in different materials.
+    print in different materials. `exclude` replaces the machine's bed_exclude_area.
     """
     flattened = []
     for kind, source in (("machine", machine_path), ("process", process)):
         data = _flatten(source)
+        if kind == "machine" and exclude is not None:
+            data["bed_exclude_area"] = exclude
         if kind == "process" and settings:
             data.update(settings)
             # On open Bambu Studio refreshes unmarked keys from the stock preset.
@@ -1211,11 +1217,15 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
     out_dir.mkdir(parents=True)
     try:
         command = _cli_command(exe, out_dir, model)
+        # The arrange keeps clear of the start lines only when they are excluded.
+        machine = _flatten(machine_path)
+        stock = machine.get("bed_exclude_area") or []
+        kept = keep_clear(machine)
         done = subprocess.run(
             [
                 *command,
                 "--curr-bed-type", plate,
-                *_preset_args(out_dir, machine_path, process, filament, settings, colors),
+                *_preset_args(out_dir, machine_path, process, filament, settings, colors, exclude=kept),
                 "--arrange", "1",
                 "--export-3mf", "project.3mf",
                 "--outputdir", str(out_dir),
@@ -1229,6 +1239,8 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
         written = out_dir / "project.3mf"
         if done.returncode != 0 or not written.is_file():
             raise Unavailable(f"the slicer refused this model: {_why(done, out_dir)}")
+        if kept != stock:
+            _restore_exclusion(written, stock)
         import zipfile
 
         if pauses:
@@ -1245,6 +1257,72 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
     finally:
         shutil.rmtree(out_dir, ignore_errors=True)
     return target
+
+
+def keep_clear(machine):
+    """The bed_exclude_area to arrange against: the printer's own, grown to cover the
+    strip along the bed's front edge where its start G-code draws purge and
+    calibration lines before every print. An X1 draws them up to 12 mm in, a P1 a
+    line at 1.5 mm, and a part arranged over them prints on top of them."""
+    stock = machine.get("bed_exclude_area") or []
+    area = machine.get("printable_area") or []
+    gcode = machine.get("machine_start_gcode") or ""
+    gcode = gcode if isinstance(gcode, str) else "".join(gcode)
+    if not area:
+        return stock
+    xs, ys = zip(*(tuple(float(v) for v in corner.split("x")) for corner in area))
+    front = None
+    x = y = None
+    relative = False
+    for line in gcode.splitlines():
+        line = line.split(";")[0].strip()
+        if line.startswith(("G90", "G91")):
+            relative = line.startswith("G91")
+        # A templated move's position is only known at slice time, and relative
+        # moves are wipes and nudges from a position that was never on the bed.
+        if not re.match(r"G[0123]\b", line) or "{" in line or relative:
+            continue
+        for axis, value in re.findall(r"([XY])(-?[\d.]+)", line):
+            if axis == "X":
+                x = float(value)
+            else:
+                y = float(value)
+        extrudes = re.search(r"\bE([\d.]+)", line)
+        if extrudes and float(extrudes.group(1)) > 0 and x is not None and y is not None:
+            if min(xs) <= x <= max(xs) and min(ys) <= y < min(ys) + FRONT_STRIP:
+                front = max(front or 0.0, y)
+    if front is None:
+        return stock
+    edge = front + START_LINE_CLEARANCE
+    strip = [(min(xs), min(ys)), (max(xs), min(ys)), (max(xs), edge), (min(xs), edge)]
+    if not stock:
+        return [f"{a:g}x{b:g}" for a, b in strip]
+    # One polygon is all the profile holds: the strip and the corner, which share the
+    # front edge, become one outline.
+    import manifold3d
+
+    corner = [tuple(float(v) for v in point.split("x")) for point in stock]
+    joined = manifold3d.CrossSection([strip]) + manifold3d.CrossSection([corner])
+    (outline,) = joined.to_polygons()
+    return [f"{a:g}x{b:g}" for a, b in outline]
+
+
+def _restore_exclusion(project, stock):
+    """Put the printer's own bed_exclude_area back into a project the slicer wrote, so
+    the person sees their printer as it is, not the strip the arrange avoided."""
+    import zipfile
+
+    name = "Metadata/project_settings.config"
+    rewritten = project.with_suffix(".restored")
+    with zipfile.ZipFile(project) as source, zipfile.ZipFile(rewritten, "w", zipfile.ZIP_DEFLATED) as copy:
+        for entry in source.infolist():
+            data = source.read(entry)
+            if entry.filename == name:
+                settings = json.loads(data)
+                settings["bed_exclude_area"] = stock
+                data = json.dumps(settings, indent=4).encode()
+            copy.writestr(entry, data)
+    os.replace(rewritten, project)
 
 
 def _flatten(path, seen=None, templates=None):
