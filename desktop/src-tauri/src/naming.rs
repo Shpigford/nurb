@@ -75,12 +75,16 @@ pub(crate) async fn name_part(app: tauri::AppHandle, agent: String, text: String
 }
 
 pub(crate) async fn single_answer(launcher: &crate::env::Launcher, kind: AgentKind, prompt: String) -> Option<String> {
-    let (program, args) = command(launcher, kind, prompt)?;
+    let (program, mut args) = command(launcher, kind, prompt)?;
+    let key = crate::gemini::configure(kind, &mut args).ok()?;
     // A scratch folder to stand in, under the same sandbox every agent runs in.
     let cwd = std::env::temp_dir().join("nurb-naming");
     std::fs::create_dir_all(&cwd).ok()?;
     let (program, args) = sandbox::wrap(program, args, &cwd, &launcher.engine_root());
     let mut command = tokio::process::Command::new(program);
+    if let Some(key) = key {
+        command.env(crate::gemini::KEY_ENV, key);
+    }
     command
         .args(args)
         .env("PATH", launcher.adapter_path().unwrap_or_else(|| crate::env::user_path().into()))

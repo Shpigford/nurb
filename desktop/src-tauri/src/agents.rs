@@ -2,12 +2,7 @@
 //! how their ACP process starts, display name, sign-in state, and the login
 //! flow.
 //!
-//! Codex runs through an npm adapter the app provisions, and that adapter
-//! bundles its agent's real CLI (codex-acp carries @openai/codex), so nothing
-//! has to be on the user's PATH except node/npx. Cursor, Grok, Antigravity and OpenCode ship CLIs that speak ACP natively, and Claude's CLI is driven directly in stream-json (see claude.rs), so the app never installs those five: it finds the binary the
-//! vendor's own installer put on the machine. Signing in through the app
-//! shares credentials with any terminal install either way, because every
-//! agent reads its own store (~/.claude, ~/.codex, Cursor's, ~/.grok, Antigravity's Keychain entry, and OpenCode's XDG data store).
+//! Codex runs through a provisioned npm adapter. Claude runs directly in stream-json. Cursor, Grok, Antigravity and OpenCode speak ACP natively. Browser sign-in shares credentials with the terminal. Antigravity can also use a separate Google AI Studio key just for nurb.
 
 #[cfg_attr(target_os = "linux", allow(unused_imports))]
 use std::io::Write;
@@ -24,7 +19,7 @@ pub enum AgentKind {
     Codex,
     Cursor,
     Grok,
-    /// Google's Antigravity CLI, `agy`, which signs in with a Google account.
+    /// Google's Antigravity CLI, `agy`, with Google sign-in or a Gemini API key.
     Antigravity,
     /// The user's own OpenCode CLI, `opencode acp`, reusing their configured
     /// providers and credentials.
@@ -223,6 +218,7 @@ pub struct AgentStatus {
     /// Whether the adapter can run at all: npx on PATH in dev, the
     /// provisioned node and adapter install otherwise.
     installed: bool,
+    uses_gemini_key: bool,
     /// None means the check itself failed, not signed out.
     logged_in: Option<bool>,
     /// Who is signed in (usually an email address, or a masked API key tail),
@@ -252,23 +248,26 @@ pub async fn agent_statuses(app: tauri::AppHandle) -> Vec<AgentStatus> {
         tauri::async_runtime::spawn_blocking(move || {
             // Your own model is always offered: setting it up is what downloads it.
             let installed = agent == AgentKind::Own || launcher.adapter_available(agent);
-            let auth = if installed {
-                match agent {
-                    AgentKind::Claude => driver_auth_status(),
-                    AgentKind::Codex => codex_auth_status(),
-                    AgentKind::Cursor => cursor_auth_status(agent),
-                    AgentKind::Grok => grok_auth_status(),
-                    AgentKind::Antigravity => antigravity_auth_status(),
-                    AgentKind::Opencode => opencode_auth_status(),
-                    AgentKind::Own => own_model_auth_status(&launcher),
+            let mut uses_gemini_key = false;
+            let auth = match agent {
+                AgentKind::Antigravity => {
+                    let (status, using_key) = antigravity_status(installed, crate::gemini::key());
+                    uses_gemini_key = using_key;
+                    status
                 }
-            } else {
-                AuthCheck::default()
+                _ if !installed => AuthCheck::default(),
+                AgentKind::Claude => driver_auth_status(),
+                AgentKind::Codex => codex_auth_status(),
+                AgentKind::Cursor => cursor_auth_status(agent),
+                AgentKind::Grok => grok_auth_status(),
+                AgentKind::Opencode => opencode_auth_status(),
+                AgentKind::Own => own_model_auth_status(&launcher),
             };
             AgentStatus {
                 id: agent.id(),
                 label: agent.label(),
                 installed,
+                uses_gemini_key,
                 logged_in: auth.logged_in,
                 account: auth.account,
                 detail: auth.detail,
@@ -283,6 +282,7 @@ pub async fn agent_statuses(app: tauri::AppHandle) -> Vec<AgentStatus> {
             id: agent.id(),
             label: agent.label(),
             installed: false,
+            uses_gemini_key: false,
             logged_in: None,
             account: None,
             detail: None,
@@ -547,7 +547,12 @@ pub(crate) fn read_secret(service: &str, account: &str) -> Result<Option<String>
         .output()
         .map_err(|error| format!("could not read the Keychain: {error}"))?;
     if !output.status.success() {
-        return Ok(None);
+        // Only errSecItemNotFound means we can safely use another account.
+        return if output.status.code() == Some(44) {
+            Ok(None)
+        } else {
+            Err("Could not read the Keychain. Unlock it and try again.".into())
+        };
     }
     let value = String::from_utf8(output.stdout).map_err(|_| "a saved key is not valid text".to_string())?;
     let value = value.trim();
@@ -665,6 +670,19 @@ fn parse_cursor_auth_status(stdout: &str, success: bool) -> AuthCheck {
         }
     } else {
         AuthCheck::default()
+    }
+}
+
+fn antigravity_status(installed: bool, key: Result<Option<String>, String>) -> (AuthCheck, bool) {
+    match key {
+        Ok(Some(key)) => (AuthCheck {
+            logged_in: Some(installed),
+            account: mask_api_key(&key),
+            detail: Some("Google AI Studio".into()),
+        }, true),
+        Ok(None) if installed => (antigravity_auth_status(), false),
+        Ok(None) => (AuthCheck { logged_in: Some(false), ..Default::default() }, false),
+        Err(error) => (AuthCheck { detail: Some(error), ..Default::default() }, false),
     }
 }
 
@@ -945,6 +963,9 @@ async fn login_agent(app: tauri::AppHandle, kind: AgentKind) -> Result<(), Strin
     // versions, opening Google's sign-in in the browser and answering once it
     // lands in the credential store.
     if kind == AgentKind::Antigravity {
+        if crate::gemini::key()?.is_some() {
+            return Err("Change or remove your Google AI Studio key in Settings under Agents.".into());
+        }
         return crate::acp::authenticate(app, kind, "oauth-personal").await;
     }
     let launcher = app.state::<crate::env::Launcher>();
@@ -1035,7 +1056,7 @@ pub async fn agent_install(agent: String) -> Result<(), String> {
     install_if_missing(kind).await
 }
 
-async fn install_if_missing(kind: AgentKind) -> Result<(), String> {
+pub(crate) async fn install_if_missing(kind: AgentKind) -> Result<(), String> {
     let Some(line) = kind.install_command() else { return Ok(()) };
     if kind.native_bin().is_some() {
         return Ok(());
@@ -1101,6 +1122,9 @@ fn logout(kind: AgentKind) -> Result<(), String> {
             output.status.success().then_some(()).ok_or_else(failed)
         }
         AgentKind::Antigravity => {
+            if crate::gemini::key()?.is_some() {
+                return Err("Remove your Google AI Studio key in Settings under Agents.".into());
+            }
             let bin = kind.native_bin().ok_or_else(failed)?;
             antigravity_logout_with(&bin)
         }
@@ -1388,6 +1412,19 @@ mod tests {
     fn mask_api_key_keeps_only_the_tail_and_skips_short_keys() {
         assert_eq!(super::mask_api_key("AIzaSyDummyKeyValue4x9Q"), Some("Key …4x9Q".into()));
         assert_eq!(super::mask_api_key("short"), None);
+    }
+
+    #[test]
+    fn antigravity_shows_only_the_saved_key_tail_and_never_guesses_on_read_errors() {
+        let (status, using_key) = super::antigravity_status(true, Ok(Some("fake-key-1234".into())));
+        assert!(using_key);
+        assert_eq!(status.logged_in, Some(true));
+        assert_eq!(status.account.as_deref(), Some("Key …1234"));
+        assert_eq!(status.detail.as_deref(), Some("Google AI Studio"));
+        let (locked, _) = super::antigravity_status(true, Err("locked".into()));
+        assert_eq!(locked.logged_in, None);
+        assert_eq!(locked.detail.as_deref(), Some("locked"));
+        assert_eq!(super::antigravity_status(false, Ok(None)).0.logged_in, Some(false));
     }
 
     #[test]
