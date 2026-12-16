@@ -7,13 +7,18 @@ for(const [job,data] of Object.entries(catalog)){
     for(const id of ids)lookup.set(id,{model,effort,combo,job})
   }
 }
+export function matchup({a,b,job}){
+  const left=lookup.get(a),right=lookup.get(b)
+  if(left?.job!==job||right?.job!==job||left.combo===right.combo)throw Error('Unmapped matchup in '+job)
+  return [left,right]
+}
+
 export const pct=(n,total)=>total?(100*n/total).toFixed(1)+'%':'–'
 export function summarize(rows){
   const models={},configs={},direct={},jobs={},pairings={},efforts={}
   let left=0,right=0,neither=0,skips=0,complete=0
   for(const r of rows){
-    const a=lookup.get(r.a),b=lookup.get(r.b)
-    if(a?.job!==r.job||b?.job!==r.job||a.combo===b.combo)throw Error('Unmapped matchup in '+r.job)
+    const [a,b]=matchup(r)
     left+=r.left_wins
     right+=r.right_wins
     neither+=r.neither

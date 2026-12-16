@@ -1,3 +1,5 @@
+import {versions} from './public/models.mjs'
+import {personal} from './insights.mjs'
 import {community} from './community.mjs'
 import catalog from './catalog.mjs'
 import {deal, decode, fresh, handSize, poolFor, profile, record, show} from './match.mjs'
@@ -52,6 +54,14 @@ async function session(db,data,results){
   let hand=await read(db,row)
   if(results){
     const report=profile(hand,votes,catalog,pool)
+    if(report&&data.breakdown===true){
+      report.versions=versions
+      report.insights=await personal(db,row.id)
+      if(report.count<25)for(const group of Object.values(report.insights)){
+        group.direct={}
+        group.within={}
+      }
+    }
     return report?reply(200,report):reject(403)
   }
   if(votes.length===handSize&&(data.continuous===true||data.again===true)){
@@ -63,7 +73,8 @@ async function session(db,data,results){
   }
   return reply(200,show(row.ticket,hand,votes,catalog,data.continuous!==true))
 }
-async function poll(request,env,ctx){
+const desktop=new Set(['tauri://localhost','http://tauri.localhost','https://tauri.localhost','http://localhost:1420'])
+async function poll(request,env,ctx,allowed){
   const url=new URL(request.url)
   if(url.pathname==='/api/community'){
     if(request.method!=='GET')return reject(405)
@@ -71,7 +82,7 @@ async function poll(request,env,ctx){
   }
   if(!['/api/play','/api/profile','/api/pick'].includes(url.pathname))return reject(404)
   if(request.method!=='POST')return reject(405)
-  if(request.headers.get('Origin')!==url.origin)return reject(403)
+  if(!allowed&&request.headers.get('Origin')!==url.origin)return reject(403)
   if(request.headers.get('Content-Type')?.split(';')[0]!=='application/json')return reject(415)
   if(Number(request.headers.get('Content-Length'))>512)return reject(413)
   const {success}=await env.REQUESTS.limit({key:request.headers.get('CF-Connecting-IP')||'local'})
@@ -95,6 +106,20 @@ async function poll(request,env,ctx){
   return check.results[0]?.choice===choice?reply(200,{ok:true}):reject(409)
 }
 export default {async fetch(request,env,ctx) {
-  try {return await poll(request,env,ctx)}
-  catch {return reject(503)}
+  const origin=request.headers.get('Origin')
+  const allowed=desktop.has(origin)
+  let response
+  try {
+    response=allowed&&request.method==='OPTIONS'?new Response(null,{status:204}):await poll(request,env,ctx,allowed)
+  }catch {response=reject(503)}
+  // Add origin-specific headers after the shared cache lookup.
+  const out=new Response(response.body,response)
+  out.headers.append('Vary','Origin')
+  if(allowed){
+    out.headers.set('Access-Control-Allow-Origin',origin)
+    out.headers.set('Access-Control-Allow-Methods','GET, POST, OPTIONS')
+    out.headers.set('Access-Control-Allow-Headers','Content-Type')
+    out.headers.set('Access-Control-Max-Age','3600')
+  }
+  return out
 }}

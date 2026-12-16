@@ -7,3 +7,8 @@ export const levels={medium:'Medium',high:'High',xhigh:'XHigh'}
 export const getName=key=>models[key.split(':')[0]]
 export const getLevel=key=>levels[key.split(':')[1]]
 export const label=key=>getName(key)+' · '+getLevel(key)
+
+export const versions={
+  claude:'claude-sonnet-5-5',opus:'claude-opus-5-5',fable:'claude-fable-5-2',
+  gpt:'gpt-6.3-astra',sol:'gpt-6.2-sol',antigravity:'gemini-4-neon',grok:'grok-4.7'
+}

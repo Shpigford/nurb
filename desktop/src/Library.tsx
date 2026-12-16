@@ -1,3 +1,4 @@
+import { StudyCard } from "./study/Vote";
 import Printers from "./Printers";
 import { isMac, shortcut } from "./platform";
 import WindowControls from "./WindowControls";
@@ -601,6 +602,7 @@ export default function Library({
           ])
         }
       >
+        {!showArchived && !query && <StudyCard />}
         {importing ? (
           <div className="shrink-0 pr-4 pb-3">
             <ProgressBar value={null} label="Importing folder" pendingLabel="Reading the parts" />

@@ -87,8 +87,9 @@ def render(job,ids,slot):
   write_view(raw/f'{uid}-{slot}.raw',m,view,span,raster.PAD)
   center=rect(m)[0]
   frame=(center+np.array([[-.5,-.5],[.5,.5]])*span)@axes.T
-  rgb=raster._flatten(raster._frame(m,None,None,840,730,view,shadow=(255,255,255),bounds=frame),ground=(255,255,255))
-  Image.fromarray(rgb).save(out/f'{uid}-{slot}.webp',quality=94,method=5)
+  # Preserve coverage from the supersampled silhouette on both desktop themes.
+  rgba=raster._frame(m,None,None,840,730,view,shadow=None,bounds=frame)
+  Image.fromarray(rgba).save(out/f'{uid}-{slot}.webp',lossless=True,method=4)
 def build(job):
  title,prompt=spec[job]
  designs={}
@@ -117,7 +118,8 @@ def build(job):
  for i,(uid,(kind,n)) in enumerate(ids.items()):
   for slot in [0,1]:
    x=(2*(i%2)+slot)*202;y=i//2*178
-   sheet.paste(Image.open(out/f'{uid}-{slot}.webp').resize((199,173)),(x,y))
+   tile=Image.open(out/f'{uid}-{slot}.webp').resize((199,173))
+   sheet.paste(tile,(x,y),tile)
    if not slot:ImageDraw.Draw(sheet).text((x+1,y+1),kind+str(n)[:3],fill='black')
  sheet.save(staging/(job+'-sheet.png'))
  print(job,list(ids.values()),flush=True)

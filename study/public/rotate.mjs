@@ -1,6 +1,6 @@
 // Keep native button clicks for taps, keyboards and assistive technology.
 // A drag remains a drag even if the pointer returns to where it started.
-export function gestures(button, rotate) {
+export function gestures(button, rotate, signal) {
   let pointer, x, y, moved
   function cancel() {
     if (pointer != null) moved = true
@@ -22,30 +22,31 @@ export function gestures(button, rotate) {
     y = event.clientY
     moved = false
     button.setPointerCapture(pointer)
-  })
-  button.addEventListener('pointermove', move)
+  }, { signal })
+  button.addEventListener('pointermove', move, { signal })
   button.addEventListener('pointerup', event => {
     if (pointer !== event.pointerId) return
     move(event)
     pointer = null
-  })
+  }, { signal })
   for (const type of ['pointercancel', 'lostpointercapture']) {
     button.addEventListener(type, event => {
       if (event.pointerId === pointer) cancel()
-    })
+    }, { signal })
   }
   button.addEventListener('click', event => {
     if (moved && event.detail) {
       event.preventDefault()
       event.stopImmediatePropagation()
     }
-  }, true)
+  }, { capture: true, signal })
   return cancel
 }
 
 export function rotation(frame, onTurn) {
   let controller, timer, animation, draw, surface, mesh, url
   let turn = 0, tilt = 0, loading = false, active = false, failed = false
+  const events = new AbortController()
   const cancel = gestures(frame.parentElement, (dx, dy) => {
     if (failed) return
     const sensitivity = Math.PI / Math.min(frame.clientWidth, frame.clientHeight)
@@ -58,7 +59,7 @@ export function rotation(frame, onTurn) {
       frame.dataset.status = 'Loading 3D…'
       load()
     }
-  })
+  }, events.signal)
 
   function unavailable() {
     failed = true
@@ -133,5 +134,5 @@ export function rotation(frame, onTurn) {
     // Fast voters only fetch images. A deliberate drag always takes priority.
     if (!navigator.connection?.saveData) timer = setTimeout(load, 900)
   }
-  return { show, reset, clear }
+  return { show, reset, clear, destroy() { clear(); reset(); events.abort() } }
 }

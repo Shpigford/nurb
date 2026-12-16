@@ -1,3 +1,4 @@
+import { useGuidance } from "./study/Guidance";
 import {
   ClipboardEvent,
   DragEvent,
@@ -900,7 +901,18 @@ function Chat({
   const orderedRows = shownRows.some((row) => row.category === "model" && row.options.length > 12)
     ? [...shownRows.filter((row) => row.category !== "model"), ...shownRows.filter((row) => row.category === "model")]
     : shownRows;
+  const study = useGuidance();
+  const viewedModel = shownRows.find(row => row.category === "model")?.value;
   const pickerItems: MenuItem[] = [
+    // Cancel an agent preview before the menu closes and commits it.
+    { section: "Design study", label: "Find your favorite model", onSelect: () => {
+      setFocus(null);
+      study.open("vote");
+    } },
+    { label: "Compare model results", onSelect: () => {
+      setFocus(null);
+      study.open("results");
+    } },
     // Starting over belongs beside the agent, because switching agents starts a
     // fresh conversation too.
     ...(said
@@ -958,9 +970,9 @@ function Chat({
             label: option.name,
             checked: option.value === row.value,
             keepOpen: true,
-            trailing: short ? (
+            trailing: study.hint(looking, row.category, option.value, viewedModel) ?? (short ? (
               <span className="mono-caption text-faint">{option.description}</span>
-            ) : undefined,
+            ) : undefined),
             title: short ? undefined : option.description,
             onSelect: () => pickFor(row.category, option.value),
           };
@@ -1185,6 +1197,7 @@ function Chat({
 
   const picker = (
         <Menu
+          portal
           label={config.length > 0 ? `${label} is set to ${summarize(config)}` : "switch agents"}
           disabled={!turn || busy || restoring}
           triggerClassName="mono-caption h-[22px] max-w-[212px] gap-1.5 border border-line pr-1.5 pl-2 font-medium text-ink [letter-spacing:0.1em] hover:border-panel-edge disabled:opacity-40"
@@ -1200,8 +1213,8 @@ function Chat({
           filter={pickerItems.length > 14 ? "Find a model" : undefined}
           menuClassName={
             pickerItems.length > 14
-              ? "w-[272px] max-h-[min(600px,calc(100vh-120px))] overflow-y-auto! normal-case"
-              : "w-[240px] max-h-[min(480px,70vh)] overflow-y-auto! normal-case"
+              ? "w-[360px] max-h-[min(600px,calc(100vh-120px))] overflow-y-auto! normal-case"
+              : "w-[360px] max-h-[min(480px,70vh)] overflow-y-auto! normal-case"
           }
           items={pickerItems}
           footer={footer}
