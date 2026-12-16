@@ -1,28 +1,25 @@
 """One reviewed export at a time. Project defaults and plate choices stay untouched."""
 
+import io
 import json
 import pathlib
 import subprocess
 import tempfile
+import zipfile
 
 from . import checks, db, engine_run, plate, slicing, variants, workshop
 
 
 def printers(project):
     """Use the workshop's own identities, including an imported project's model."""
-    from . import mcp_server, serve
+    from . import machines, mcp_server
 
     current = mcp_server._printer_summary(project["printer_toml"])
     model = current["profile"] or workshop.default_printer()
     selected = current.get("machine_id") or model
     choices = {}
-    for entry in serve._workshop()["printers"]:
-        profile = entry.get("profile", entry["name"])
-        key = entry.get("id", profile)
-        choices[key] = {
-            "profile": profile, "name": entry["name"] if entry.get("id") else entry["label"],
-            "nozzle": entry.get("nozzle", "0.4"), "bed": entry["bed"],
-        }
+    for entry in machines.listed():
+        choices[entry["id"]] = {k: entry[k] for k in ("profile", "name", "nozzle", "bed")}
     models = checks.profiles()
     if model in models and selected not in choices:
         choices[selected] = {"profile": model, "name": models[model].get("label", model),
@@ -62,9 +59,26 @@ def options(conn, project):
     return {**printers(project), "proposal": json.loads(saved[0]).get("proposal") if saved else None}
 
 
+# "preset" lets one part clear a shared override, including after saving the setup.
+ADVANCED = {
+    "brim": ("brim_type", {"none": "no_brim", "outer": "outer_only", "inner": "inner_only", "both": "outer_and_inner"}),
+    "seam": ("seam_position", {v: v for v in ("nearest", "aligned", "back", "random")}),
+    "wall_generator": ("wall_generator", {"classic": "classic", "arachne": "arachne"}),
+    "support_regions": ("support_critical_regions_only", {"critical": "1", "all": "0"}),
+}
+
+
+def advanced_settings(settings):
+    return {
+        field: values[settings[key]]
+        for key, (field, values) in ADVANCED.items()
+        if settings.get(key, "preset") != "preset"
+    }
+
+
 def validate(settings, choices):
     if not isinstance(settings, dict) or settings.keys() - {
-        "printer", "material", "nozzle", "process", "filament", "walls", "infill", "layer", "supports"
+        "printer", "material", "nozzle", "process", "filament", "walls", "infill", "layer", "supports", *ADVANCED
     }:
         raise ValueError("Choose print settings from the export panel.")
     key = settings.get("printer")
@@ -83,6 +97,12 @@ def validate(settings, choices):
             raise ValueError(f"Choose {name} between {low} and {high}.")
     if "supports" in settings and type(settings["supports"]) is not bool:
         raise ValueError("Turn supports on or off.")
+    for name, (_, values) in ADVANCED.items():
+        value = settings.get(name, "preset")
+        if not isinstance(value, str) or (value != "preset" and value not in values):
+            raise ValueError(f"Choose {name.replace('_', ' ')} from Advanced in Export.")
+    if settings.get("support_regions", "preset") != "preset" and not settings.get("supports"):
+        raise ValueError("Choose tree supports before selecting support regions.")
     if "layer" in settings:
         layer = settings["layer"]
         if type(layer) not in (float, int) or not 0.04 <= layer <= float(settings["nozzle"]) * .8:
@@ -179,6 +199,10 @@ def render(request, estimate=False):
     for key, field in (("layer", "layer_height"), ("walls", "wall_loops"), ("infill", "sparse_infill_density")):
         if key in settings:
             tuned[field] = str(settings[key]) + ("%" if key == "infill" else "")
+    advanced = advanced_settings(settings)
+    if advanced.get("brim_type") == "no_brim":
+        tuned.pop("brim_width", None)
+    tuned.update(advanced)
     if estimate:
         with tempfile.TemporaryDirectory() as scratch:
             model = pathlib.Path(scratch) / "parts.3mf"
@@ -194,4 +218,13 @@ def render(request, estimate=False):
                 raise ValueError("The slicer did not return a complete estimate.")
             return {"seconds": seconds, "grams": grams}
     data, _ = engine_run._with_settings(result["bytes"], result["filename"], finish, timeout, required=True)
+    if advanced:
+        # A successful CLI exit alone cannot tell us whether a fork kept each option.
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                config = json.loads(archive.read("Metadata/project_settings.config"))
+        except (KeyError, ValueError, zipfile.BadZipFile):
+            config = {}
+        if not isinstance(config, dict) or not advanced.items() <= config.items():
+            raise ValueError("The slicer did not keep all advanced settings. Reset them in Export or use another slicer.")
     return data

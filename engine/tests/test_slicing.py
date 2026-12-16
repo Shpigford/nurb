@@ -1096,33 +1096,23 @@ G1 X128 Y128 Z10
 
 def test_the_arrange_keeps_clear_of_the_lines_a_printer_draws_along_its_front():
     corner = ["0x0", "18x0", "18x28", "0x28"]
-    x1 = slicing.keep_clear({"printable_area": BED, "bed_exclude_area": corner, "machine_start_gcode": X1_START})
-    # The corner the printer already excludes and the strip, as the one outline a profile holds:
-    # 256 x 15 along the front, and the corner's 18 x 13 above it.
-    points = slicing._points(x1)
-    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1])) / 2
-    assert area == 256 * 15 + 18 * 13
-    assert "0x28" in x1 and "256x15" in x1
-    alone = slicing.keep_clear({"printable_area": BED, "machine_start_gcode": X1_START})
-    assert alone == ["0x0", "256x0", "256x15", "0x15"]
-    # A printer that purges off the bed keeps its own area as it is.
+    x1 = {"printer_model": "Bambu Lab X1 Carbon", "printable_area": BED, "machine_start_gcode": X1_START}
+    assert slicing.keep_clear(dict(x1, bed_exclude_area=corner)) == corner + ["18x0", "256x0", "256x15", "18x15"]
+    assert slicing.keep_clear(x1) == ["0x0", "256x0", "256x15", "0x15"]
+    p1 = dict(x1, printer_model="Bambu Lab P1S", machine_start_gcode="G1 X240 Y1.5 E15")
+    assert slicing.keep_clear(p1) == ["0x0", "256x0", "256x4.5", "0x4.5"]
     off_bed = "G90\nG1 X-13 Y10 E5\nG1 X128 Y250 Z5\n"
-    assert slicing.keep_clear({"printable_area": BED, "bed_exclude_area": corner, "machine_start_gcode": off_bed}) == corner
+    assert slicing.keep_clear(dict(x1, bed_exclude_area=corner, machine_start_gcode=off_bed)) == corner
 
 
-def test_side_purge_return_does_not_reserve_the_whole_front():
-    # Ender-3 V2 primes up and down the left edge, ending near the front.
-    start = "G1 X2 Y10\nG1 Y140 E10\nG1 X2.3\nG1 Y10 E10\nG1 E2"
-    machine = {"printable_area": BED, "bed_exclude_area": ["0x0"], "machine_start_gcode": start}
-    assert slicing.keep_clear(machine) == ["0x0"]
-
-
-def test_short_purge_turn_within_the_front_strip_still_counts():
-    # The P1 turns within the strip before returning across the bed.
-    start = "G0 X239.5 Y11\nG0 Y1.5 E0.7\nG0 X18 E15 F{speed * 60}"
-    assert slicing.keep_clear({"printable_area": BED, "machine_start_gcode": start}) == [
-        "0x0", "256x0", "256x4.5", "0x4.5",
-    ]
+def test_a_side_purge_does_not_reserve_the_front_of_the_bed():
+    ender = {
+        "printer_model": "Creality Ender-3 V2",
+        "printable_area": ["0x0", "220x0", "220x220", "0x220"],
+        "bed_exclude_area": ["0x0"],
+        "machine_start_gcode": "G90\nG1 X2 Y10\nG1 Y140 E10\nG1 X2.3\nG1 Y10 E10",
+    }
+    assert slicing.keep_clear(ender) == ["0x0"]
 
 
 def test_front_band_ignores_exclusion_outside_the_printable_area(tmp_path):
@@ -1135,7 +1125,7 @@ def test_front_band_ignores_exclusion_outside_the_printable_area(tmp_path):
 def test_rows_leave_the_deepest_point_of_a_keep_clear_area_that_starts_at_the_front(tmp_path):
     def band(**fields):
         path = tmp_path / "machine.json"
-        path.write_text(json.dumps({"printable_area": BED, **fields}))
+        path.write_text(json.dumps({"printer_model": "Bambu Lab X1 Carbon", "printable_area": BED, **fields}))
         return slicing.front_band(path)
 
     corner = ["0x0", "18x0", "18x28", "0x28"]
@@ -1145,3 +1135,27 @@ def test_rows_leave_the_deepest_point_of_a_keep_clear_area_that_starts_at_the_fr
     assert band() == 0
     # An area at the back is the slicer's to step around, not the rows'.
     assert band(bed_exclude_area=["0x230", "30x230", "30x256", "0x256"]) == 0
+
+
+BAMBU_STUDIO = slicing.app(search=("BambuStudio",))
+
+
+@pytest.mark.skipif(not BAMBU_STUDIO, reason="needs Bambu Studio")
+def test_bambu_can_slice_the_arranged_tiles_with_the_stock_corner_restored(tmp_path):
+    import subprocess
+    import zipfile
+
+    from build123d import Box, Pos
+    from nurb import builder
+
+    exe = BAMBU_STUDIO
+    machine = slicing.machine(slicing.vendors(exe), "Bambu Lab X1 Carbon")
+    model = tmp_path / "tiles.3mf"
+    tiles = [Pos(x, y, 1) * Box(110, 110, 2) for x in (0, 115) for y in (0, 115)]
+    builder.write_3mf(tiles, model)
+    slicing.write_project(model, model, machine, *slicing.profiles_for(machine), exe, timeout=60)
+    with zipfile.ZipFile(model) as archive:
+        settings = json.loads(archive.read("Metadata/project_settings.config"))
+        assert settings["bed_exclude_area"] == slicing._flatten(machine)["bed_exclude_area"]
+    command = slicing._cli_command(exe, tmp_path, model)
+    subprocess.run([*command, "--slice", "0", "--outputdir", str(tmp_path), str(model)], check=True, timeout=60)

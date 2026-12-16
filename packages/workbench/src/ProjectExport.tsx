@@ -89,6 +89,7 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
     const override = combined ? undefined : overrides[part.name]
     if (!override) return settings
     const next = { ...settings, ...override }
+    if (!next.supports) delete next.support_regions
     const machineChanged = next.printer !== settings.printer || next.nozzle !== settings.nozzle
     if (machineChanged) next.process = override.process
     if (machineChanged || next.material !== settings.material) next.filament = override.filament
@@ -190,7 +191,8 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
       <button type="button" disabled={busy} className="mx-5 mt-2 text-left text-xs text-accent"
         onClick={() => apply(proposal, true)}>Use chat suggestion · {proposal.summary}</button> : null}
     <form className="flex min-h-0 flex-col" onSubmit={e => { e.preventDefault(); if (canExport) void start() }}>
-    <fieldset disabled={locked} className="grid min-h-0 min-w-0 overflow-y-auto text-xs accent-accent sm:grid-cols-[1.1fr_1fr]">
+    <div className="min-h-0 overflow-y-auto">
+    <fieldset disabled={locked} className="grid min-w-0 text-xs accent-accent sm:grid-cols-[1.1fr_1fr]">
       <section className="flex min-w-0 flex-col gap-3 border-r border-line-soft p-5">
         <div className="flex items-center justify-between">
           <span className="mono-label text-muted">Parts · {selected.length} of {rows.length}</span>
@@ -254,6 +256,9 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
                 else setSettings(next)
               }} />
           </div>
+          {selected.some(row => row.settings?.brim === "none") && <p className="text-warn">
+            With no brim, corners may lift and tall parts may tip. Nurb won’t add one automatically.
+          </p>}
           {!edit && <div className="flex justify-between">
             <button type="button" className="text-accent" onClick={() => fetchPrinters().then(setWorkshop).catch(e => setStatus(e.message))}>+ Add printer</button>
             {manage && <button type="button" onClick={() => { close(); manage() }}>Manage printers</button>}
@@ -274,6 +279,7 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
         </> : <p className="text-muted">{format === "step" ? "CAD solids only. Mesh parts need STL or 3MF." : "Each STL contains geometry only."}</p>}
       </section>
     </fieldset>
+    </div>
     <footer className="flex shrink-0 items-center gap-3 border-t border-line-soft px-5 py-3">
       <p className="max-h-28 min-w-0 flex-1 overflow-auto whitespace-pre-line break-words text-xs text-muted" role="status">
         {status || (estimate?.key === estimateKey && estimate.text) || (choose ? "Choose a destination next. Existing files stay intact." : jobs.length > 1 ? "One ZIP download with separate files." : "One file download.")}

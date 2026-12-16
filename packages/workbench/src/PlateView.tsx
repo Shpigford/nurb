@@ -52,15 +52,18 @@ export default function PlateView({
   const busy = pending > 0
   const latest = useRef(0)
 
-  // The slicer the plates open in can take the whole set and pack it onto its own
-  // plates, tighter than rows, so the count on screen is the most it will take.
   const openerFor = (plate?: PlateLayout["plates"][number]) => {
     if (plate?.opener === undefined) return slicer
     const app = plate.opener
     return app ? { name: slicerName(app.name, app.label), app: app.name } : null
   }
-  const arrangesIn = (laid: PlateLayout | null) =>
-    Boolean(laid?.arranger && slicerName(laid.arranger) === openerFor(laid.plates[0])?.name)
+  // The slicer the plates open in can take the whole set and pack it onto its own
+  // plates, tighter than rows, so the count on screen is the most it will take. Once
+  // the set is split, the plates on screen are the ones chosen, so each opens as shown.
+  // Each plate names its own arranger: the layout's is set only when one printer takes the set.
+  const arrangesWith = (laid: PlateLayout | null, arranger?: string | null, plate?: PlateLayout["plates"][number]) =>
+    Boolean(arranger && !laid?.split && slicerName(arranger) === openerFor(plate)?.name)
+  const arrangesIn = (laid: PlateLayout | null) => arrangesWith(laid, laid?.arranger, laid?.plates[0])
 
   const apply = (laid: PlateLayout) => {
     laidFrom.current = JSON.stringify(laid.settings)
@@ -184,7 +187,7 @@ export default function PlateView({
                 const size = plate.bed ?? bed
                 const span = size && multi ? Math.max(...size) : 0
                 const opener = openerFor(plate)
-                const arrange = opener && plate.arranger && slicerName(plate.arranger) === opener.name
+                const arrange = arrangesWith(layout, plate.arranger, plate)
                 return (
                   <section key={mid} aria-label={multi ? printerName(mid) : "Print plate"} className={clsx("relative flex min-h-0 min-w-0 flex-col", multi && "self-center h-full max-h-[520px]")}>
                     {(multi || status) && size ? (
@@ -222,7 +225,7 @@ export default function PlateView({
                     {groups.size > 1 && opener && onOpenInSlicer ? (
                       <div className="flex justify-center gap-2">
                         <Button variant="outline" size="md" disabled={busy || (!arrange && plate.pieces.some((p) => !p.on))}
-                          onClick={() => void exportOne(plate, true, Boolean(arrange))}>
+                          onClick={() => void exportOne(plate, true, arrange)}>
                           {arrange || group.length === 1 ? `Open in ${opener.name}` : `Open plate ${current + 1} in ${opener.name}`}
                         </Button>
                       </div>
