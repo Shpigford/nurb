@@ -82,7 +82,7 @@ def test_rows_leave_the_band_a_printer_keeps_clear_along_its_front():
     assert sum(builder.on_plate(s, bed) for _, s in one) == 2
     # A piece the band leaves too little room for still fits the bed, so it stays on it.
     (deep,) = builder.plates(boxes(1, size=90), bed, split=True, front=20)
-    (_, piece), = deep
+    ((_, piece),) = deep
     assert builder.on_plate(piece, bed)
     assert piece.bounding_box().max.Y == pytest.approx(bed[1] / 2)
 

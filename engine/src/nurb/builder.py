@@ -714,9 +714,9 @@ def plates(pieces, bed=(256.0, 256.0, 256.0), gap=5.0, split=False, front=0.0):
         if depth <= room:
             begin = (front - depth) / 2
         elif depth <= bed[1]:
-            # One piece deeper than the band leaves still fits the bed: it goes to the
-            # back and into the band only as far as it must, for the slicer to place
-            # around the lines, rather than hanging off as if it did not fit.
+            # Deeper than the band leaves but no deeper than the bed still fits: it goes
+            # to the back and into the band only as far as it must, for the slicer to
+            # place around the lines, rather than hanging off as if it did not fit.
             begin = bed[1] / 2 - depth
         else:
             # A set deeper than the bed starts at the band, so the rows that do not
