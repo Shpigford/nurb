@@ -210,3 +210,10 @@ test("thinking between tool calls stays one Thinking row", () => {
     { kind: "thought", text: "Checking it." },
   ]);
 });
+
+test("looking up a past decision tells the person which history is being checked", () => {
+  const items = fold([
+    [{ type: "tool_call", id: "lookup", title: "read_project_chat", kind: "nurb", status: "in_progress" }, START],
+  ]);
+  assert.equal(activity(items, 0), "checking earlier chats");
+});

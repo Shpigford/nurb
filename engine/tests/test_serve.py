@@ -3305,6 +3305,12 @@ def test_part_chats_follow_renames_and_never_cross_projects(home):
         assert post(link, {"part_name": "slab", "turn_id": messages[3]["id"]})[0] == 200
         linked = json.loads(get(f"{url}/api/projects/{project}")[2])["messages"][-1]
         assert linked["project_chat"] and linked["payload"]["part_id"] == hook
+        say(None, "What changed on the slab?")
+        failed, text = call_mcp(url, home, "read_project_chat", {"project_id": project, "part_name": "slab"})
+        assert not failed, text
+        assert [m["content"] for m in json.loads(text)["messages"]] == ["hook", "taller", "done"]
+        step = json.loads(get(f"{url}/api/projects/{project}")[2])["messages"][-1]
+        assert step["project_chat"] and "taller" not in json.dumps(step)
     conn.close()
 
 

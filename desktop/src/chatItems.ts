@@ -83,6 +83,7 @@ export function describe(title: string, kind: string | undefined, mode: 0 | 1): 
 // What the working line says while a tool runs, in the person's words. The chat no
 // longer lists the calls, so this is the one place the work shows.
 const ACTIVITY: [RegExp, string][] = [
+  [/^read_project_chat$/, "checking earlier chats"],
   [/^(pin|amend)_spec$/, "planning the part"],
   [/^record_measurement$/, "noting the sizes"],
   [/^profile_object$/, "checking the scan"],

@@ -151,8 +151,12 @@ def test_get_project_can_recover_one_large_source_in_bounded_chunks():
     assert properties["source_limit"]["maximum"] <= 100000
 
 
-def test_every_part_name_is_constrained_the_same_way():
+def test_part_name_constraints_allow_imported_names_for_project_and_chat_lookup():
     for tool in mcp_server.TOOLS:
         field = tool.input_schema.get("properties", {}).get("part_name")
-        if field is not None and tool.name != "get_project":
+        if field is None:
+            continue
+        if tool.name in {"get_project", "read_project_chat"}:
+            assert "pattern" not in field and field["minLength"] == 1
+        else:
             assert field["pattern"] == "^[a-z][a-z0-9_]*$", tool.name
