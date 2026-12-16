@@ -9553,7 +9553,9 @@ function Vi({
         onClick: (w) => {
           w.preventDefault(), w.stopPropagation(), p((_) => !_);
         },
-        onKeyDown: (w) => w.stopPropagation(),
+        onKeyDown: (w) => {
+          w.stopPropagation(), w.key === "Escape" && p(!1);
+        },
         className: I(
           "chrome inline-flex items-center justify-center rounded-[3px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
           d ?? (s ? "rounded-full" : "size-5"),
@@ -9753,16 +9755,16 @@ function Sb({ cube: e, snap: t, free: n }) {
   return /* @__PURE__ */ g(
     "div",
     {
-      className: "absolute top-1 right-1 z-20 flex w-28 flex-col items-center text-ink-soft",
+      className: "pointer-events-auto flex w-24 flex-col items-center text-ink-soft",
       onPointerDown: (o) => o.stopPropagation(),
       onPointerUp: (o) => o.stopPropagation(),
       onPointerMove: (o) => o.stopPropagation(),
       children: [
-        /* @__PURE__ */ u("div", { className: "group grid size-28 place-items-center", children: /* @__PURE__ */ u("div", { ref: e, className: "pointer-events-none relative size-[66px]", style: { transformStyle: "preserve-3d" }, children: Nb.map(({ name: o, rotation: s, cells: a }) => /* @__PURE__ */ u(
+        /* @__PURE__ */ u("div", { className: "group grid size-24 place-items-center", children: /* @__PURE__ */ u("div", { ref: e, className: "pointer-events-none relative size-[56px]", style: { transformStyle: "preserve-3d" }, children: Nb.map(({ name: o, rotation: s, cells: a }) => /* @__PURE__ */ u(
           "div",
           {
-            className: "absolute inset-0 grid grid-cols-[14px_1fr_14px] grid-rows-[14px_1fr_14px] bg-ground ring-1 ring-inset ring-panel-edge",
-            style: { transform: `${s} translateZ(33px)`, backfaceVisibility: "hidden" },
+            className: "absolute inset-0 grid grid-cols-[12px_1fr_12px] grid-rows-[12px_1fr_12px] bg-ground ring-1 ring-inset ring-panel-edge",
+            style: { transform: `${s} translateZ(28px)`, backfaceVisibility: "hidden" },
             children: a.map(({ label: l, direction: c, center: d }) => /* @__PURE__ */ u(
               "button",
               {
@@ -9770,7 +9772,7 @@ function Sb({ cube: e, snap: t, free: n }) {
                 tabIndex: -1,
                 "aria-label": `${l} view`,
                 title: `${l} view`,
-                className: `pointer-events-auto cursor-pointer group-hover:ring-1 group-hover:ring-inset group-hover:ring-panel-edge/40 ${i === l ? "bg-accent text-white" : ""}`,
+                className: `pointer-events-auto flex min-w-0 cursor-pointer items-center justify-center group-hover:ring-1 group-hover:ring-inset group-hover:ring-panel-edge/40 ${i === l ? "bg-accent text-white" : ""}`,
                 onPointerEnter: () => r(l),
                 onPointerLeave: () => r(""),
                 onClick: () => {
@@ -9789,7 +9791,9 @@ function Sb({ cube: e, snap: t, free: n }) {
             Vi,
             {
               label: "Camera views",
-              trigger: () => /* @__PURE__ */ u(H, { name: "chevron-down" }),
+              align: "left",
+              above: !0,
+              trigger: () => /* @__PURE__ */ u(H, { name: "chevron-up" }),
               triggerClassName: "size-6 border-l border-line",
               items: [
                 ...Cd.map((o) => ({ label: o, onSelect: () => t(ve[o]) })),
@@ -10806,8 +10810,10 @@ function P2(e) {
             style: { visibility: "hidden" }
           }
         ),
-        e.viewCube && /* @__PURE__ */ u(Sb, { cube: v, snap: U, free: !!e.freeOrbit }),
-        N && e.floorGrid !== !1 && /* @__PURE__ */ u("div", { className: "mono-caption pointer-events-none absolute bottom-3 left-3 text-faint [letter-spacing:0.12em]", children: "GRID 42.0 MM" })
+        /* @__PURE__ */ g("div", { className: "pointer-events-none absolute bottom-4 left-2 z-20 flex flex-col items-center gap-1", children: [
+          N && e.floorGrid !== !1 && /* @__PURE__ */ u("div", { className: "mono-caption text-faint [letter-spacing:0.12em]", children: "GRID 42.0 MM" }),
+          e.viewCube && /* @__PURE__ */ u(Sb, { cube: v, snap: U, free: !!e.freeOrbit })
+        ] })
       ]
     }
   );

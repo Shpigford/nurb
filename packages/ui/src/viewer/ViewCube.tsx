@@ -49,18 +49,18 @@ export function ViewCube({ cube, snap, free }: { cube: Ref<HTMLDivElement>; snap
   const [hover, setHover] = useState("")
   return (
     <div
-      className="absolute top-1 right-1 z-20 flex w-28 flex-col items-center text-ink-soft"
+      className="pointer-events-auto flex w-24 flex-col items-center text-ink-soft"
       onPointerDown={(e) => e.stopPropagation()}
       onPointerUp={(e) => e.stopPropagation()}
       onPointerMove={(e) => e.stopPropagation()}
     >
-      <div className="group grid size-28 place-items-center">
-        <div ref={cube} className="pointer-events-none relative size-[66px]" style={{ transformStyle: "preserve-3d" }}>
+      <div className="group grid size-24 place-items-center">
+        <div ref={cube} className="pointer-events-none relative size-[56px]" style={{ transformStyle: "preserve-3d" }}>
           {faces.map(({ name, rotation, cells }) => (
             <div
               key={name}
-              className="absolute inset-0 grid grid-cols-[14px_1fr_14px] grid-rows-[14px_1fr_14px] bg-ground ring-1 ring-inset ring-panel-edge"
-              style={{ transform: `${rotation} translateZ(33px)`, backfaceVisibility: "hidden" }}
+              className="absolute inset-0 grid grid-cols-[12px_1fr_12px] grid-rows-[12px_1fr_12px] bg-ground ring-1 ring-inset ring-panel-edge"
+              style={{ transform: `${rotation} translateZ(28px)`, backfaceVisibility: "hidden" }}
             >
               {cells.map(({ label, direction, center }) => (
                 <button
@@ -69,7 +69,7 @@ export function ViewCube({ cube, snap, free }: { cube: Ref<HTMLDivElement>; snap
                   tabIndex={-1}
                   aria-label={`${label} view`}
                   title={`${label} view`}
-                  className={`pointer-events-auto cursor-pointer group-hover:ring-1 group-hover:ring-inset group-hover:ring-panel-edge/40 ${hover === label ? "bg-accent text-white" : ""}`}
+                  className={`pointer-events-auto flex min-w-0 cursor-pointer items-center justify-center group-hover:ring-1 group-hover:ring-inset group-hover:ring-panel-edge/40 ${hover === label ? "bg-accent text-white" : ""}`}
                   onPointerEnter={() => setHover(label)}
                   onPointerLeave={() => setHover("")}
                   onClick={() => {
@@ -88,7 +88,9 @@ export function ViewCube({ cube, snap, free }: { cube: Ref<HTMLDivElement>; snap
         <button type="button" className="btn-label h-6 px-2 hover:text-ink" title="Reset camera" onClick={() => snap("home")}>Home</button>
         <Menu
           label="Camera views"
-          trigger={() => <Icon name="chevron-down" />}
+          align="left"
+          above
+          trigger={() => <Icon name="chevron-up" />}
           triggerClassName="size-6 border-l border-line"
           items={[
             ...names.map((name) => ({ label: name, onSelect: () => snap(directions[name]) })),

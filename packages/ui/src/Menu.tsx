@@ -148,7 +148,10 @@ export default function Menu({
           setOpen((v) => !v)
         }}
         // A row that handles keys (the library's project list) must not swallow the trigger's own.
-        onKeyDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          e.stopPropagation()
+          if (e.key === "Escape") setOpen(false)
+        }}
         className={clsx(
           "chrome inline-flex items-center justify-center rounded-[3px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
           triggerClassName ?? (trigger ? "rounded-full" : "size-5"),
