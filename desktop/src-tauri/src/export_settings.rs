@@ -7,6 +7,7 @@ const INSTRUCTIONS: &str = r#"Adjust this 3D print export. Use only the supplied
 Return only a JSON object: {"summary":"Short sentence explaining the changes","settings":{"printer":"id","nozzle":"0.4","material":"pla"},"overrides":[{"part":"part_name","settings":{"walls":5}}]}.
 Return the complete updated shared settings and list of overrides. Preserve unrelated settings. Use exact printer IDs, available nozzle strings and material IDs. Drop incompatible presets when switching printers, nozzles or materials. Never invent preset names.
 Optional fields: layer (mm, 0.04 to 80% of nozzle diameter), walls (integer 1 to 20), infill (integer percent 0 to 100), supports (boolean, true for tree supports from bed), process and filament (existing presets only). Omit unset fields.
+Advanced fields: brim (none, outer, inner, both), seam (nearest, aligned, back, random), wall_generator (classic, arachne), support_regions (critical for critical regions only, all to disable that restriction). Set supports true for either support_regions choice. Remove support_regions when turning supports off. Use "preset" to clear a shared advanced choice for one part.
 Overrides are partial settings for selected part names only. Combined files have no overrides. Respect design-specific materials. If the request cannot be met return {"error":"Short reason"}."#;
 
 fn parse(text: &str) -> Result<Value, String> {

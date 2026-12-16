@@ -9,7 +9,7 @@ import trimesh
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-from nurb import db, engine_run, machines, mcp_server, serve, slicing, variants, workshop
+from nurb import db, engine_run, machines, mcp_server, project_export, serve, slicing, variants, workshop
 
 TILE = """from nurb import *
 
@@ -20,6 +20,33 @@ def tile(size=40.0):
 
 # Workshop printers are named by machine id, filled in by the fixture.
 IDS = {}
+ADVANCED = {"brim": "none", "seam": "back", "wall_generator": "arachne", "supports": True, "support_regions": "critical"}
+
+
+def test_advanced_choices():
+    assert project_export.advanced_settings({}) == {}
+    assert project_export.advanced_settings(dict.fromkeys(project_export.ADVANCED, "preset")) == {}
+    assert project_export.advanced_settings(ADVANCED) == {
+        "brim_type": "no_brim", "seam_position": "back", "wall_generator": "arachne", "support_critical_regions_only": "1",
+    }
+    for brim, key in (("both", "outer_and_inner"), ("outer", "outer_only"), ("inner", "inner_only")):
+        assert project_export.advanced_settings({"brim": brim, "support_regions": "all"}) == {
+            "brim_type": key, "support_critical_regions_only": "0",
+        }
+
+
+def test_no_brim_overrides_automatic_brim_and_refuses_a_dropped_setting(monkeypatch):
+    tuned = {"brim_type": "outer_only", "brim_width": "5"}
+    finish = {"settings": tuned, "kit": [], "colors": []}
+    result = {"finish": finish, "bytes": b"", "filename": "part.3mf"}
+    monkeypatch.setattr(engine_run, "_on_worker", lambda *args: result)
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w") as archive:
+        archive.writestr("Metadata/project_settings.config", '{"brim_type": "outer_only"}')
+    monkeypatch.setattr(engine_run, "_with_settings", lambda *args, **kwargs: (output.getvalue(), ""))
+    with pytest.raises(ValueError, match="did not keep"):
+        project_export.render({"items": ["part"], "settings": {"brim": "none"}})
+    assert tuned == {"brim_type": "no_brim"}
 
 
 @pytest.fixture
@@ -72,15 +99,17 @@ def test_proposal_and_machine_limits(project):
         return mcp_server.dispatch(conn, "propose_export", {"project_id": pid, **args}, "http://localhost")
 
     choices = json.loads(call().content[0].text)
-    assert IDS["bambu_x1c"] in choices["printers"]
+    assert choices["printers"][IDS["bambu_x1c"]]["name"] == "X1C"
+    assert not client.get("/api/export-presets?profile=bambu_x1c&nozzle=0.4").json()["available"]
     assert choices["default_dimensions_mm"]["long_tile"] == [300, 300, 3]
     assert choices["default_dimensions_mm"]["tile"] is None
-    settings = {"printer": IDS["bambu_x1c"], "material": "pla", "nozzle": "0.4", "walls": 5, "infill": 22, "layer": 0.16}
+    settings = {"printer": IDS["bambu_x1c"], "material": "pla", "nozzle": "0.4", "walls": 5, "infill": 22, "layer": 0.16, **ADVANCED}
     data = {"format": "3mf", "settings": settings, "parts": [picks["long_tile"]]}
     assert call(settings={**settings, "walls": 45}, summary="Heavy").is_error
     assert call(settings=settings, summary="Heavy", overrides=[{"part": "gone", "settings": {}}]).is_error
-    assert not call(settings=settings, summary="Heavy", overrides=[{"part": "long_tile", "settings": {"printer": IDS["bambu_h2c"]}}]).is_error
-    assert client.get(url).json()["proposal"]["overrides"]["long_tile"]["printer"] == IDS["bambu_h2c"]
+    override = {"printer": IDS["bambu_h2c"], "seam": "random"}
+    assert not call(settings=settings, summary="Heavy", overrides=[{"part": "long_tile", "settings": override}]).is_error
+    assert client.get(url).json()["proposal"]["overrides"]["long_tile"] == override
     assert "build volume" in client.post(url, json=data).text
     data["parts"].append(picks["tile"])
     assert "long_tile" in client.post(url, json=data).text
@@ -92,7 +121,7 @@ def test_slicer_writes_requested_settings(project, monkeypatch):
     conn, client, pid, url, picks = project
     if not slicing.app(printer="Bambu Lab X1 Carbon", nozzle="0.4"):
         pytest.skip("Needs Bambu Studio or OrcaSlicer")
-    settings = {"printer": IDS["bambu_x1c"], "material": "pla", "nozzle": "0.4", "walls": 5, "infill": 22, "layer": 0.16}
+    settings = {"printer": IDS["bambu_x1c"], "material": "pla", "nozzle": "0.4", "walls": 5, "infill": 22, "layer": 0.16, **ADVANCED}
     estimate = client.post(url, json={"format": "3mf", "settings": settings, "parts": [picks["tile"]], "estimate": True})
     assert estimate.status_code == 200, estimate.text
     assert estimate.json()["seconds"] > 0 and estimate.json()["grams"] > 0
@@ -103,6 +132,9 @@ def test_slicer_writes_requested_settings(project, monkeypatch):
             config = json.loads(archive.read("Metadata/project_settings.config"))
             changed = config["different_settings_to_system"][0].split(";")
             assert {"wall_loops", "sparse_infill_density", "layer_height"} <= set(changed)
+            for key, value in project_export.advanced_settings(settings).items():
+                assert key in changed
+                assert config[key] == value
             assert config["wall_loops"] == "5"
             assert config["sparse_infill_density"] == "22%"
             assert config["layer_height"] == "0.16"
@@ -115,14 +147,15 @@ def test_inline_settings_change_no_project_state(project):
         return conn.execute("SELECT count(*) FROM messages WHERE project_id = ?", (pid,)).fetchone()[0]
 
     before = count()
-    settings = {"printer": IDS["bambu_x1c"], "nozzle": "0.4", "material": "petg", "walls": 4}
+    settings = {"printer": IDS["bambu_x1c"], "nozzle": "0.4", "material": "petg", "walls": 4, **ADVANCED}
     plan = {"summary": "PETG and four walls", "settings": settings,
             "overrides": [{"part": "long_tile", "settings": {"printer": IDS["bambu_h2c"]}}]}
     reply = client.post(url + "/check", json=plan)
     assert reply.status_code == 200
     assert reply.json()["settings"] == settings
     assert reply.json()["overrides"] == {"long_tile": {"printer": IDS["bambu_h2c"]}}
-    for bad in ({"walls": 0}, {"printer": "missing"}, {"layer": 1}, {"nozzle": "7"}, {"path": "file"}):
+    for bad in ({"brim": "glue"}, {"seam": []}, {"wall_generator": "random"}, {"support_regions": True},
+                {"supports": False}, {"walls": 0}, {"printer": "missing"}, {"layer": 1}, {"nozzle": "7"}, {"path": "file"}):
         assert client.post(url + "/check", json={**plan, "settings": {**settings, **bad}}).status_code == 400
     assert client.post(url + "/check", json={}).status_code == 400
     assert count() == before

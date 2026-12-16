@@ -18,6 +18,13 @@ export function forPrinter(options: ExportOptions, id: string): ExportSettings {
   return id ? readLocal(preference(id), defaults) : defaults
 }
 
+const advanced = [
+  ["brim", "Brim", { preset: "Automatic", none: "None", outer: "Outer", inner: "Inner", both: "Both" }],
+  ["seam", "Seam position", { preset: "From preset", nearest: "Nearest", aligned: "Aligned", back: "Back", random: "Random" }],
+  ["wall_generator", "Wall generator", { preset: "From preset", classic: "Classic", arachne: "Arachne" }],
+  ["support_regions", "Support regions", { preset: "From preset", critical: "Critical regions only", all: "All regions" }],
+] as const
+
 export function summary(settings: Partial<ExportSettings>, options: ExportOptions) {
   return [
     settings.printer && (options.printers[settings.printer]?.name ?? "Printer unavailable"),
@@ -25,6 +32,10 @@ export function summary(settings: Partial<ExportSettings>, options: ExportOption
     settings.process, settings.filament, settings.layer != null && settings.layer + " mm layers",
     settings.walls != null && settings.walls + " walls", settings.infill != null && settings.infill + "% infill",
     settings.supports != null && (settings.supports ? "Tree supports" : "Supports off"),
+    ...advanced.map(([key, label, choices]) => {
+      const choice = settings[key]
+      return choice && label + " · " + Object.entries(choices).find(([id]) => id === choice)?.[1]
+    }),
   ].filter(Boolean).join(" · ")
 }
 
@@ -34,7 +45,7 @@ export default function ExportSetup({ options, value, change, individual }: {
   change: (settings: ExportSettings) => void
   individual: boolean
 }) {
-  const [presets, setPresets] = useState<{ processes: string[]; filaments: string[] }>()
+  const [presets, setPresets] = useState<Awaited<ReturnType<typeof exportPresets>>>()
   const [note, setNote] = useState("")
   const machine = options.printers[value.printer]
   const profile = machine?.profile
@@ -93,10 +104,24 @@ export default function ExportSetup({ options, value, change, individual }: {
       <label>Supports
         <select className={control} value={String(value.supports)} onChange={e => update({
           supports: e.target.value === "undefined" ? undefined : e.target.value === "true",
+          support_regions: individual ? "preset" : undefined,
         })}>
           <option value="undefined">From design</option><option value="true">Tree, bed only</option><option value="false">Off</option>
         </select>
       </label>
+      {presets?.available && <details className="col-span-2 border-y border-line-soft py-2">
+        <summary className="cursor-pointer text-ink">Advanced</summary>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          {advanced.map(([key, label, choices]) => <label key={key}>{label}
+            <select className={control} value={value[key] ?? "preset"} disabled={key === "support_regions" && !value.supports}
+              onChange={e => update({ [key]: !individual && e.target.value === "preset" ? undefined : e.target.value })}>
+              {Object.entries(choices).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          </label>)}
+          {!value.supports && <p className="col-span-2">Choose tree supports to change support regions.</p>}
+        </div>
+      </details>}
+      {presets && !presets.available && <p className="col-span-2 text-warn">No compatible slicer found for this printer and nozzle.</p>}
       {!individual && <div className="col-span-2 flex flex-wrap justify-between gap-1">
         <button type="button" className="text-accent" onClick={() => {
           try {

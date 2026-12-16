@@ -11,6 +11,8 @@ covers: slicer settings carried in the 3MF: hardware pauses, stronger regions wi
 
 Use `propose_export` with only project_id to see the workshop's printers. For a project-wide request, use the same tool with a short summary, settings and any part overrides. Match the actual machine IDs and nozzle sizes. Respect each design's supports, material, pauses and local reinforcement. Give the person the reason for any exceptions. They can review the proposal in Overview under Export before choosing a destination. This leaves designs, printer defaults and print plates untouched.
 
+Advanced export settings include `brim` (none, outer, inner, both), `seam` (nearest, aligned, back, random), `wall_generator` (classic, arachne) and `support_regions` (critical or all, with `supports: true`). Omit these to keep automatic brim checks and preset values. Use `"preset"` on one part to clear a shared choice. Choosing no brim overrides even a brim recommended for warping or stability.
+
 ## Split a project across printers
 
 Call `list_printers` for machine ids, then `read_plate` for the current rows. In one `set_plate` call pass `parts` such as `[{"part_name":"base","machine_id":"…"},{"part_name":"lid","machine_id":"…"}]` with the actual ids. Name a variant to move just that row. Use null for the project printer. Check each row for `left_off` and the names in `fits`. Ask before splitting overflow or reducing counts. When asked for files, `export_plate` writes one 3MF per occupied plate, named by printer in a multi-printer workshop. To work on one printer, pass its `machine_id` to both read and export so the plate numbers match. Check the returned print settings before claiming the slicer embedded them.

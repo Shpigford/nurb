@@ -603,21 +603,23 @@ def _printer(printer_toml):
     }
 
 
-def _own_presets(slicer, nozzle):
+def _own_presets(slicer, nozzle, preferred=None):
     """The presets the person saved in their slicer that fit this machine and nozzle,
     as the picker offers them. Empty lists when there are none, or no slicer knows the
     machine, and the picker then shows nothing for them."""
     from . import slicing
 
     try:
-        exe = slicing.app(printer=slicer, nozzle=nozzle) if slicer else None
+        options = {"preferred": preferred} if preferred else {}
+        exe = slicing.app(printer=slicer, nozzle=nozzle, **options) if slicer else None
         bundle = slicing.vendors(exe) if exe else None
         machine = slicing.machine(bundle, slicer, nozzle) if bundle else None
     except slicing.Unavailable:
         machine = None
     if machine is None:
-        return {"processes": [], "filaments": []}
+        return {"processes": [], "filaments": [], "available": False}
     return {
+        "available": True,
         "processes": sorted(slicing.user_presets(exe, "process", machine)),
         "filaments": sorted(slicing.user_presets(exe, "filament", machine)),
     }
@@ -3330,7 +3332,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         nozzle = query_params.get("nozzle")
         if not profile or nozzle not in checks.NOZZLES:
             raise _Refused(400, "Choose a printer and nozzle.")
-        return JSONResponse(await anyio.to_thread.run_sync(lambda: _own_presets(profile.get("slicer"), nozzle)))
+        return JSONResponse(await anyio.to_thread.run_sync(
+            _own_presets, profile.get("slicer"), nozzle, profile.get("slicer_app"),
+        ))
 
     async def project_plate_export(request):
         """One plate as a 3MF, with print settings when the project can have them."""

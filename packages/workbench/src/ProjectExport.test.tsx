@@ -40,7 +40,7 @@ beforeEach(() => {
     getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value),
   })
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-    if (url.startsWith("/api/export-presets")) return Response.json({ processes: [], filaments: [] })
+    if (url.startsWith("/api/export-presets")) return Response.json({ available: true, processes: [], filaments: [] })
     if (url === "/api/projects/storage/export/check") {
       const reply = JSON.parse(String(init?.body))
       if (!reply.settings) return Response.json({ error: "Invalid print settings." }, { status: 400 })
@@ -225,4 +225,51 @@ it("keeps names portable and only remembers successful files after a partial fai
   const result = await runExport(home.id, jobs, { write, finish }, new AbortController().signal, vi.fn(), remember, true)
   expect(result).toContain("Bin.step · Disk full")
   expect(remember).toHaveBeenCalledExactlyOnceWith(jobs[1].history)
+})
+
+it("remembers advanced settings per printer and keeps a part's return to automatic after reopening", async () => {
+  await open()
+  const select = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  fireEvent.click(await screen.findByText("Advanced"))
+  expect(screen.getByLabelText("Support regions")).toBeDisabled()
+  select("Supports", "true")
+  select("Support regions", "critical")
+  select("Brim", "none")
+  select("Seam position", "back")
+  select("Wall generator", "arachne")
+  expect(screen.getByText(/corners may lift/)).toBeVisible()
+  click("Remember for X1C")
+  select("Printer", "h")
+  expect(await screen.findByLabelText("Brim")).toHaveValue("preset")
+  select("Printer", "x")
+  expect(await screen.findByLabelText("Brim")).toHaveValue("none")
+  click("Settings for Bin")
+  fireEvent.click(await screen.findByText("Advanced"))
+  select("Brim", "preset")
+  select("Supports", "false")
+  click("Export 2 files")
+  await screen.findByText("Saved")
+  expect(requests[0].settings).toMatchObject({ brim: "preset", supports: false })
+  expect(requests[0].settings).not.toHaveProperty("support_regions")
+  expect(requests[1].settings).toMatchObject({
+    brim: "none", seam: "back", wall_generator: "arachne", supports: true, support_regions: "critical",
+  })
+  click("Close")
+  click("Export")
+  fireEvent.click(await screen.findByRole("button", { name: "Settings for Bin" }))
+  expect(await screen.findByLabelText("Brim")).toHaveValue("preset")
+  expect(screen.getByLabelText("Support regions")).toBeDisabled()
+})
+
+it("uses advanced choices from typed requests for a combined file", async () => {
+  await open()
+  const advanced = { ...settings, brim: "none", seam: "back", wall_generator: "arachne", supports: true, support_regions: "critical" }
+  suggest.mockResolvedValueOnce({ ...inline, settings: advanced, summary: "Back seam and tree supports" })
+  fireEvent.change(screen.getByLabelText("File grouping"), { target: { value: "one" } })
+  await userEvent.type(screen.getByLabelText("Describe print settings"), "Use Arachne and a back seam{Enter}")
+  await screen.findByText("Back seam and tree supports")
+  expect(screen.getByLabelText("Seam position")).toHaveValue("back")
+  click("Export 1 file")
+  await screen.findByText("Saved")
+  expect(requests[0].settings).toEqual(advanced)
 })
