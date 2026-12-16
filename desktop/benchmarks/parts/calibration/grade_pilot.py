@@ -26,12 +26,17 @@ CASES = {
 }
 
 
-def matches(actual, target):
+def matches(actual, target, case):
     if not actual.is_valid or len(actual.solids()) != 1 or abs(actual.volume - target.volume) >= 0.01:
         return False
     a, b = actual.bounding_box(), target.bounding_box()
-    return ((a.min - b.min).length < 0.01 and (a.max - b.max).length < 0.01
-            and (actual - target).volume < 0.01 and (target - actual).volume < 0.01)
+    if (a.min - b.min).length >= 0.01 or (a.max - b.max).length >= 0.01:
+        return False
+    if case == "duct":
+        # Coincident torus seams can make OCCT return the entire swept duct as
+        # a difference after STEP exchange. Enclose its material to one micron.
+        return (actual - solids.duct(0.001)).volume < 0.01 and (solids.duct(-0.001) - actual).volume < 0.01
+    return (actual - target).volume < 0.01 and (target - actual).volume < 0.01
 
 
 def score(case, parts, export):
@@ -67,7 +72,7 @@ def score(case, parts, export):
                 path = Path(folder) / "candidate.step"
                 path.write_bytes(data)
                 target = initial[name] if assembly else reference(**overrides) if overrides else initial
-                checks[check] = matches(import_step(path), target)
+                checks[check] = matches(import_step(path), target, case)
     return checks
 
 

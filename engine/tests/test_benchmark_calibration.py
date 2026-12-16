@@ -57,7 +57,7 @@ def test_exact_solids_pass_and_plausible_wrong_parts_fail(name, pilot):
     assert checks and all(checks.values()), checks
     # A rigid shift keeps the volume and every feature but breaks placement.
     for shape in solids.values():
-        assert not pilot.matches(Pos(0.2, 0, 0) * shape, shape)
+        assert not pilot.matches(Pos(0.2, 0, 0) * shape, shape, name)
     if assembly:
         assert not all(pilot.score(name, parts[:-1], export).values())
         assert not all(pilot.score(name, parts, lambda *_: next(iter(exports.values()))).values())
@@ -83,5 +83,10 @@ def test_duct_can_be_built_as_a_single_sweep(pilot):
     assert tube.volume == pytest.approx(expected)
     parts = [{"name": "tube", "id": "tube", "params": []}]
     assert all(pilot.score("duct", parts, lambda *_: step(tube)).values())
+    # Same volume, area and bounding box, but the outlet groove is 1 mm off.
+    rebuilt = tube + Pos(44, 38, 64) * Rot(90, 0, 0) * (Cylinder(13, 2) - Cylinder(12, 4))
+    shifted = rebuilt - Pos(44, 37, 64) * Rot(90, 0, 0) * (Cylinder(14, 2) - Cylinder(12, 4))
+    assert shifted.volume == pytest.approx(expected)
+    assert not all(pilot.score("duct", parts, lambda *_: step(shifted)).values())
     blocked = tube + Pos(44, 0, 34) * Cylinder(9, 1)
     assert not all(pilot.score("duct", parts, lambda *_: step(blocked)).values())

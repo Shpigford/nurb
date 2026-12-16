@@ -39,21 +39,21 @@ def lid():
     return {"case_body": base, "lid": cover}
 
 
-def duct():
-    def path(r):
-        # Put the periodic seam away from the tangencies of the two bends.
-        profile = Rot(0, 0, 37) * Circle(r)
-        inlet = Pos(9, 0, 0) * Rot(0, 90, 0) * Cylinder(r, 18)
-        first = revolve(Pos(18, 0, 0) * (Plane.YZ * profile), Axis((18, 0, 26), (0, -1, 0)), 90)
+def duct(offset=0.0):
+    def path(r, extension):
+        inlet = Pos(9 - extension / 2, 0, 0) * Rot(0, 90, 0) * Cylinder(r, 18 + extension)
+        first = revolve(Pos(18, 0, 0) * (Plane.YZ * Circle(r)), Axis((18, 0, 26), (0, -1, 0)), 90)
         middle = Pos(44, 0, 34) * Cylinder(r, 16)
-        second = revolve(Pos(44, 0, 42) * profile, Axis((44, 22, 42), (-1, 0, 0)), 90)
-        outlet = Pos(44, 32, 64) * Rot(90, 0, 0) * Cylinder(r, 20)
+        second = revolve(Pos(44, 0, 42) * Circle(r), Axis((44, 22, 42), (-1, 0, 0)), 90)
+        outlet = Pos(44, 32 + extension / 2, 64) * Rot(90, 0, 0) * Cylinder(r, 20 + extension)
         return inlet + first + middle + second + outlet
 
-    collar = Cylinder(13, 8) - (Cylinder(14, 2) - Cylinder(12, 4))
-    outside = path(10) + Pos(4, 0, 0) * Rot(0, 90, 0) * collar
+    # Grow material outwards on every face, including both shoulders and both grooves.
+    groove = Cylinder(14, 2 - 2 * offset) - Cylinder(12 + offset, 4)
+    collar = Cylinder(13 + offset, 8 + 2 * offset) - groove
+    outside = path(10 + offset, offset) + Pos(4, 0, 0) * Rot(0, 90, 0) * collar
     outside += Pos(44, 38, 64) * Rot(90, 0, 0) * collar
-    return outside - path(8)
+    return outside - path(8 - offset, 1)
 
 
 def rack(count=4, diameter=16.0):
