@@ -1,0 +1,9 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+work="$PWD/.context/tmp/scan-bench"
+mkdir -p "$work"
+export NURB_HOME="$work/home"
+swiftc -O ios/nurb/Talk/{Attachment,Scan,ScanCheck,ScanViews,ScanPhotoBox,ScanAlignment,ScanModel,ScanGaps,ScanWall,ScanTip,ScanSpacing}.swift ios/scan-bench/main.swift -o "$work/replay"
+cd engine
+uv run python ../ios/scan-bench/bench.py "$work" "$@"

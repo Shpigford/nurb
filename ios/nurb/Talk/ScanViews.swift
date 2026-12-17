@@ -35,6 +35,9 @@ struct ScanViews: Sendable {
 
     let image: CGImage
     let views: [Viewpoint]
+    // Local candidates for checking an ambiguous silhouette. Only the
+    // original sheet and its viewpoints go into the attachment.
+    var unused: [Shot] = []
 
     static func make(_ poses: PhotogrammetrySession.Poses) -> ScanViews? {
         let urls = poses.urlsBySample
@@ -96,7 +99,7 @@ struct ScanViews: Sendable {
             }
         }
         guard !views.isEmpty, let image = canvas.makeImage() else { return nil }
-        return ScanViews(image: image, views: views)
+        return ScanViews(image: image, views: views, unused: remaining)
     }
 
     func attachment(for scan: Scan, yaw: Float) -> Attachment? {

@@ -110,7 +110,10 @@ struct ScanReviewTests {
 
     @MainActor @Test func sheetKeepsTheCameraForEachTileAndDropsPrivateMetadata() throws {
         let bytes = try #require(Scan.stl(obj: obj))
-        let model = try #require(ScanModel(stl: bytes, views: try makeSheet()))
+        let views = try makeSheet()
+        #expect(views.unused.count == 4)
+        #expect(views.unused.allSatisfy { shot in !views.views.contains { $0.translation == shot.position } })
+        let model = try #require(ScanModel(stl: bytes, views: views))
         let check = try #require(ScanCheck(size: model.size, inputs: ["40.8", "", "31.4"]))
         let scan = try #require(model.reviewed(check, canAttach: true))
         let attachment = try #require(scan.views)

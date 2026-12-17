@@ -43,6 +43,7 @@ struct ScanWall: Sendable {
     struct Inspection {
         var gap: ScanWall?
         var intactSlices = 0
+        var body: ScanAlignment.Rim?
     }
 
     static func check(_ points: [SIMD3<Float>], rim: ScanAlignment.Rim, low: Float, height: Float) -> Inspection {
@@ -75,17 +76,21 @@ struct ScanWall: Sendable {
         // recessed or solid section still counts as material along that ray.
         let n = directions.count
         var runs = [Int](repeating: 0, count: n)
+        var diameters = [Double]()
         for (j, row) in rows.enumerated() {
             var radii = [Double](repeating: 0, count: n)
+            var outside = [Bool](repeating: false, count: n)
             for (a, b) in row {
                 let delta = b - a
                 let normal = XY(-delta.y, delta.x)
                 let numerator = dot(a, normal)
                 for (k, ray) in directions.enumerated() {
                     let r = numerator / dot(ray, normal)
-                    guard r > 0, r < 1.1 * rim.radius else { continue }
+                    guard r > 0 else { continue }
                     let hit = ray * r
-                    if dot(hit - a, hit - b) <= 0 { radii[k] = max(radii[k], r) }
+                    guard dot(hit - a, hit - b) <= 0 else { continue }
+                    if r < 1.1 * rim.radius { radii[k] = max(radii[k], r) }
+                    else { outside[k] = true }
                 }
             }
             let wall = radii.filter { $0 > 0 }.sorted()
@@ -95,6 +100,18 @@ struct ScanWall: Sendable {
                 continue
             }
             if wall.count == n { result.intactSlices += 1 }
+            // Pair opposite sides at 30%, 50% and 70% to cancel small centre
+            // errors. Skip rays through a handle or a wider outer shell.
+            if j <= 16, j.isMultiple(of: 8), wall.count == n {
+                let widths = (0..<n/2).compactMap { i -> Double? in
+                    let other = i + n/2
+                    return outside[i] || outside[other] ? nil : radii[i] + radii[other]
+                }.sorted()
+                if widths.count >= n * 3 / 8,
+                    widths[widths.count * 9 / 10] - widths[widths.count / 10] < 0.1 * rim.radius {
+                    diameters.append(widths[widths.count / 2])
+                }
+            }
             for k in 0..<n { runs[k] = radii[k] == 0 ? runs[k] + 1 : 0 }
             // Only report gaps that persist through three adjacent slices.
             for k in 0..<n where runs[k] >= 3 && runs[(k + n - 1) % n] < 3 {
@@ -112,6 +129,10 @@ struct ScanWall: Sendable {
                 result.gap = ScanWall(height: h, centre: [rim.centre.x, rim.centre.y, Double(low) + h],
                                 segments: row, estimate: arc)
             }
+        }
+        if result.gap == nil, diameters.count == 3,
+            diameters.max()! - diameters.min()! < min(2, 0.05 * rim.radius) {
+            result.body = .init(centre: rim.centre, radius: diameters[1] / 2)
         }
         return result
     }

@@ -43,6 +43,13 @@ enum ScanPhotoBox {
             centre = low + axes.2 * (high - low)
         }
 
+        func ray(_ pixel: Pixel) -> Point {
+            let offset = pixel - centre
+            let x = right * (offset.x / length_squared(right))
+            let y = down * (offset.y / length_squared(down))
+            return normalize(forward + x + y)
+        }
+
         func project(_ point: Point) -> Pixel {
             let ray = point - eye
             return centre + Pixel(dot(ray, right), dot(ray, down)) / dot(ray, forward)
@@ -175,11 +182,11 @@ extension ScanPhotoBox {
         }
     }
 
-    static func withSheet<T>(_ views: ScanViews, yaw: Float, _ body: (Sheet, [Camera]) -> T?) -> T? {
+    static func withSheet<T>(_ views: ScanViews, yaw: Float, minimumViews: Int = 3, _ body: (Sheet, [Camera]) -> T?) -> T? {
         let image = views.image
         let w = image.width, h = image.height
         let cameras = views.views.compactMap { Camera($0, yaw: yaw, width: w, height: h) }
-        guard cameras.count >= 3,
+        guard cameras.count >= minimumViews,
             let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue), let data = context.data else { return nil }
         context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
@@ -213,9 +220,11 @@ extension ScanPhotoBox {
             return box
         }
 
-        // Hold out every third view in turn. Only offer an estimate if all
-        // three fits improve unseen outlines and agree on the dimensions.
+        // Hold out every third view. One dim side can leave a fold with fewer
+        // edges. Pool the unseen errors, but require support, a close outline
+        // and independent agreement on all three sizes in every fold.
         guard let all = fit(cameras) else { return nil }
+        var initial = [Double](), held = [Double]()
         for fold in 0..<3 {
             let train = cameras.indices.filter { $0 % 3 != fold }.map { cameras[$0] }
             let test = cameras.indices.filter { $0 % 3 == fold }.map { cameras[$0] }
@@ -224,11 +233,125 @@ extension ScanPhotoBox {
                 test.flatMap { sheet.matches(shape, $0, radius: 22) }.map { abs($0.offset) }.sorted()
             }
             let before = errors(start), after = errors(box)
-            guard before.count >= test.count * 6, after.count >= test.count * 6,
-                after[after.count / 2] < min(2, before[before.count / 2] * 0.8),
-                after[after.count * 4 / 5] < 3,
+            guard before.count >= test.count * 4, after.count >= test.count * 4,
+                after[after.count / 2] < 2,
+                after[after.count / 2] < before[before.count / 2] + 0.5,
                 abs((box.half - all.half) * 2).max() < 1 else { return nil }
+            initial += before
+            held += after
         }
+        initial.sort()
+        held.sort()
+        guard initial.count >= cameras.count * 6, held.count >= cameras.count * 6,
+            held[held.count * 4 / 5] < 3,
+            held[held.count / 2] < initial[initial.count / 2] * 0.8 else { return nil }
         return SIMD3<Float>(all.half * 2)
+    }
+
+    // An upright cylinder has two vertical tangent lines in each view.
+    // Pair opposite edges to cancel small errors in the centre of the rim.
+    static func diameters(_ body: Box, _ camera: Camera, _ sheet: Sheet) -> [Double] {
+        let radius = (body.half.x + body.half.y) / 2
+        var delta = camera.eye - body.centre
+        guard dot(-delta, camera.forward) > length(body.half) + 1 else { return [] }
+        delta.z = 0
+        guard length(delta) > 2 * radius else { return [] }
+        let u = normalize(delta), v = Point(-u.y, u.x, 0)
+        let cosine = radius / length(delta)
+        let vertical = Point(0, 0, body.half.z)
+        var values = [Double]()
+        for height in [-0.32, -0.16, 0, 0.16, 0.32] {
+            var diameter = 2 * radius
+            var sides = 0
+            for sign in [-1.0, 1.0] {
+                let outward = u * cosine + v * (sign * sqrt(1 - cosine * cosine))
+                let q = body.centre + outward * radius + vertical * height
+                let p = camera.project(q)
+                let edge = camera.project(q + vertical * 0.45) - camera.project(q - vertical * 0.45)
+                // Keep the full sampling strip and interpolation margin in this tile.
+                let margin = abs(edge) * 0.14 + Pixel(repeating: 15)
+                guard length(edge) > 12, (p - margin - camera.low).min() > 0,
+                    (camera.high - p - margin).min() > 0 else { continue }
+                let n = normalize(Pixel(edge.y, -edge.x))
+                let scale = dot(camera.project(q + outward) - p, n)
+                guard abs(scale) > 0.35,
+                    let shift = sheet.offset(at: p, along: edge, normal: n, radius: 10) else { continue }
+                diameter += shift / scale
+                sides += 1
+            }
+            if sides == 2 { values.append(diameter) }
+        }
+        return values.sorted()
+    }
+
+    static func diameter(_ body: Box, _ cameras: [Camera], _ sheet: Sheet) -> Float? {
+        var readings = [(direction: Point, width: Double)]()
+        for camera in cameras where readings.allSatisfy({ dot($0.direction, camera.forward) < 0.97 }) {
+            let widths = diameters(body, camera, sheet)
+            guard widths.count >= 3 else { continue }
+            let middle = widths[widths.count / 2]
+            if widths.filter({ abs($0 - middle) < 1 }).count >= 3 {
+                readings.append((camera.forward, middle))
+            }
+        }
+        guard readings.count >= 6 else { return nil }
+        let diameter = readings.map(\.width).sorted()[readings.count / 2]
+        let agreeing = readings.filter { abs($0.width - diameter) < 1 }
+        guard agreeing.count >= 6, agreeing.count * 3 >= readings.count * 2,
+            agreeing.contains(where: { dot($0.direction, agreeing[0].direction) < 0.5 }),
+            abs(diameter / (body.half.x + body.half.y) - 1) < 0.08 else { return nil }
+        return Float(diameter)
+    }
+
+    // A scan can lose the foot of a can. Seek the outer silhouette of each
+    // end separately, since measuring from the mesh floor preserves that loss.
+    static func bodyHeight(_ body: Box, diameter: Float, cameras: [Camera], sheet: Sheet) -> Float? {
+        let radius = Double(diameter) / 2
+        let vertical = Point(0, 0, 1)
+        var readings = [(direction: Point, height: Double)]()
+        for camera in cameras where abs(camera.forward.z) < 0.65 {
+            let delta = camera.eye - body.centre
+            let side = Point(delta.x, delta.y, 0)
+            guard length(side) > 2 * radius, dot(-delta, camera.forward) > body.half.z + 2 * radius + 1,
+                readings.allSatisfy({ dot($0.direction, camera.forward) < 0.97 }) else { continue }
+            let u = normalize(side), v = Point(-u.y, u.x, 0)
+            func end(_ z: Double) -> Double? {
+                // Above the rim the far arc outlines the top. Below it the
+                // near arc does. The bottom follows the opposite rule.
+                let reach = (delta.z - z) * z > 0 ? -radius : radius
+                var offsets = [Double]()
+                for i in -4...4 {
+                    let angle = Double(i) * 0.21
+                    let radial = u * cos(angle) + v * sin(angle)
+                    let tangent = Point(-radial.y, radial.x, 0) * (0.55 * radius)
+                    let q = body.centre + radial * reach + vertical * z
+                    let p = camera.project(q)
+                    let edge = camera.project(q + tangent) - camera.project(q - tangent)
+                    let margin = abs(edge) * 0.14 + Pixel(repeating: 24)
+                    guard length(edge) > 12, (p - margin - camera.low).min() > 0,
+                        (camera.high - p - margin).min() > 0 else { continue }
+                    let n = normalize(Pixel(edge.y, -edge.x))
+                    let scale = dot(camera.project(q + vertical) - p, n)
+                    guard abs(scale) > 0.32,
+                        let shift = sheet.offset(at: p, along: edge, normal: n, radius: z > 0 ? 10 : 19) else { continue }
+                    offsets.append(shift / scale)
+                }
+                guard offsets.count >= 5 else { return nil }
+                let mid = offsets.sorted()[offsets.count / 2]
+                guard offsets.filter({ abs($0 - mid) < 1.2 }).count >= 5 else { return nil }
+                return z + mid
+            }
+            if let bottom = end(-body.half.z), let top = end(body.half.z) {
+                readings.append((camera.forward, top - bottom))
+            }
+        }
+        guard readings.count >= 4 else { return nil }
+        let heights = readings.map(\.height).sorted()
+        let mid = (heights[heights.count / 2] + heights[(heights.count - 1) / 2]) / 2
+        let agreeing = readings.filter { abs($0.height - mid) < 1.5 }
+        guard agreeing.count >= 4, agreeing.count * 3 >= readings.count * 2,
+            agreeing.contains(where: { dot($0.direction, agreeing[0].direction) < 0.5 }),
+            abs(mid / (2 * body.half.z) - 1) < 0.12 else { return nil }
+        return Float(mid)
     }
 }
