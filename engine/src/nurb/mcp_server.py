@@ -27,7 +27,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, db, edit, engine_run, fit_tests, labels, machines, objects, plate, raster, spec as spec_module, variants, workshop
+from . import __version__, db, edit, engine_run, fit_tests, labels, machines, objects, plate, raster, requirements, spec as spec_module, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -386,10 +386,12 @@ def _build(conn, project_id, part_row, base_url, deadline):
         "passed": status == "ok" and not any(f["severity"] == "fail" for f in findings),
         "error": result.get("traceback") or result["error"],
         "findings": findings,
-        "stats": _agent_stats(result["stats"]),
         "inspect": "\n".join(result["inspect"]) if result["inspect"] else None,
         "total_findings": len(findings),
     }
+    run = {"status": status, "overrides": "{}", "revision_id": part_row["current_revision_id"]}
+    payload["requirements"] = requirements.current(conn, part_row, run, result["stats"]) or None
+    payload["stats"] = _agent_stats(result["stats"])
     payload["fit_note"] = _fit_note(payload["stats"])
     if result["params"]:
         payload.update(_controls(conn, project_id, part_row["name"], result["params"]))
@@ -989,6 +991,9 @@ def _last_build(conn, part_row):
         "findings": len(findings),
         "fails": len(fails),
     }
+    results = requirements.current(conn, part_row, run, json.loads(run["stats"]))
+    if results:
+        summary["requirements"] = results
     # The last price the app's print time row got for this build, when it has one.
     sliced = json.loads(run["slice"]) if run["slice"] else None
     if sliced:
@@ -2231,13 +2236,16 @@ def read_findings(conn, args, base_url):
     offset = max(int(args.get("offset") or 0), 0)
     limit = min(int(args.get("limit") or DEFAULT_FINDINGS), MAX_FINDINGS)
     findings = [{k: v for k, v in f.items() if k != "face"} for f in json.loads(run["findings"])]
+    stats = json.loads(run["stats"])
+    results = requirements.current(conn, row, run, stats)
     page = findings[offset : offset + limit]
     inspect = json.loads(run["inspect_report"])
     payload = {
         "status": run["status"],
         "error": run["error"],
         "findings": page,
-        "stats": _agent_stats(json.loads(run["stats"])),
+        "stats": _agent_stats(stats),
+        "requirements": results or None,
         "inspect": "\n".join(inspect) if inspect and offset == 0 else None,
         "offset": offset,
         "total_findings": len(findings),
@@ -2402,7 +2410,12 @@ def amend_spec(conn, args, base_url):
     base = spec_module.current(conn, project["id"], part_name)
     if base is None:
         raise Refused(f'No pinned spec for "{part_name}" to amend. pin_spec is for a new part.')
-    merged = spec_module.merge(base, _spec_input(args))
+    incoming = _spec_input(args)
+    if incoming.get("acceptance"):
+        problems = spec_module.errors({**base, "acceptance": incoming["acceptance"]})
+        if problems:
+            return _reject(problems)
+    merged = spec_module.merge(base, incoming)
     problems = spec_module.errors(merged)
     if problems:
         return _reject(problems)

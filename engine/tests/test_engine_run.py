@@ -278,7 +278,7 @@ def test_a_revision_is_built_once_when_two_callers_race(conn, monkeypatch, tmp_p
 
     builds = []
 
-    def slow_build(database_path, pid, part_name, overrides, profile, timeout, revision_id=None):
+    def slow_build(database_path, pid, part_name, overrides, profile, timeout, revision_id=None, measure=False):
         builds.append(part_name)
         time.sleep(0.5)
         return engine_run._empty_result(None)

@@ -1,0 +1,137 @@
+"""A request is evidence only for the inputs and spec revision that were built."""
+
+import hashlib
+import json
+import math
+
+from . import db, shared
+
+UNITS = {"x": "mm", "y": "mm", "z": "mm", "volume": "mm3", "solids": "count", "findings": "count"}
+
+
+def errors(items):
+    from .checks import RULES
+
+    seen = set()
+    for item in items:
+        p = item.get("predicate")
+        if not p:
+            continue
+        key, metric = p["id"], p["metric"]
+        if key in seen:
+            yield f"duplicate criterion id {key}"
+        seen.add(key)
+        if p["unit"] != UNITS[metric]:
+            yield f"{key} needs {UNITS[metric]}"
+        if not all(math.isfinite(p[k]) for k in ("target", "tolerance")):
+            yield f"{key} needs finite numbers"
+        if UNITS[metric] == "count" and (p["target"] % 1 or p["tolerance"]):
+            yield f"{key} needs an integer count and zero tolerance"
+        if metric == "findings":
+            if p.get("rule") not in RULES:
+                yield f"{key} needs a named print rule"
+        elif "rule" in p:
+            yield f"{key} only findings take a rule"
+
+
+def snapshot(conn, part, overrides):
+    project = part["project_id"]
+    row = conn.execute(
+        "SELECT id, spec FROM pinned_specs WHERE project_id=? AND json_extract(spec,'$.part_name')=?"
+        " ORDER BY created_at DESC, rowid DESC LIMIT 1", (project, part["name"])
+    ).fetchone()
+    if not row:
+        return None
+    items = json.loads(row["spec"]).get("acceptance", [])
+    if not any(item.get("predicate") for item in items):
+        return {"spec_id": row["id"], "items": items}
+    # Include shared inputs even when they change without a new part revision.
+    digest = hashlib.sha256()
+    parts = {r["name"]: r for r in db.parts_of(conn, project) if r["kind"] == "part"}
+    pending, seen = [part["name"]], set()
+    while pending:
+        name = pending.pop()
+        if name in seen or name not in parts:
+            continue
+        seen.add(name)
+        sibling = parts[name]
+        digest.update(json.dumps([sibling["current_revision_id"], sibling["card_md"]]).encode())
+        pending.extend(shared.placed(sibling["source"]))
+        pending.extend(shared.cut(sibling["source"]))
+    for query in (
+        "SELECT printer_toml FROM projects WHERE id=?",
+        "SELECT name, current_revision_id FROM parts WHERE project_id=? AND kind!='part' ORDER BY name",
+        "SELECT name, value, unit, how, provisional, value_changed_at FROM measurements WHERE project_id=? ORDER BY name",
+        "SELECT id, path, updated_at, length(content) FROM project_files WHERE project_id=? ORDER BY path",
+    ):
+        for record in conn.execute(query, (project,)):
+            digest.update(json.dumps(tuple(record)).encode())
+    return dict(version=1, part_id=part["id"], revision=part["current_revision_id"], spec_id=row["id"],
+                inputs=digest.hexdigest(), overrides=overrides or {}, items=items)
+
+
+def measure(shape):
+    from . import checks
+    from .meshpart import Mesh, mesh_rules
+
+    size = shape.bounding_box().size
+    values = dict(x=size.X, y=size.Y, z=size.Z, volume=shape.volume)
+    if isinstance(shape, Mesh):
+        values["rules"] = list(mesh_rules())
+        if shape.trimesh.is_volume:
+            values["solids"] = len(shape.bodies())
+        else:
+            values.pop("volume")
+    else:
+        values["solids"] = len(shape.solids())
+        values["rules"] = list(checks.RULES) if getattr(shape, "_nurb_scene", None) is None else []
+    return values
+
+
+def evaluate(plan, values, findings):
+    results = []
+    for item in plan["items"]:
+        p = item.get("predicate")
+        result = dict(criterion=item["criterion"], status="unevaluated")
+        results.append(result)
+        if not p:
+            continue
+        result.update(p)
+        actual = values.get(p["metric"])
+        if p["metric"] == "findings":
+            rules = [f["rule"] for f in findings]
+            checked = p["rule"] in values.get("rules", ()) and "solids" not in rules
+            if not {"card", "check"}.intersection(rules) and (p["rule"] in rules or checked):
+                actual = rules.count(p["rule"])
+        if actual is None or not math.isfinite(actual):
+            continue
+        delta = abs(actual - p["target"])
+        passed = delta <= p["tolerance"] + 1e-9
+        result.update(actual=actual, difference=delta, status="pass" if passed else "fail")
+    return results
+
+
+def current(conn, part, run, stats):
+    saved = stats.pop("_request", None)
+    # The store lock is released during a build. The caller may hold an old row.
+    latest = conn.execute("SELECT * FROM parts WHERE id=?", (part["id"],)).fetchone()
+    plan = snapshot(conn, latest, json.loads(run["overrides"])) if latest else None
+    if not plan:
+        return []
+    if saved and "revision" in plan and saved["plan"] == plan and run["status"] == "ok" and run["revision_id"] == plan["revision"]:
+        return saved["results"]
+    return evaluate(plan, {}, [])
+
+
+def notices(results):
+    for result in results:
+        if result["status"] == "pass":
+            continue
+        failed = result["status"] == "fail"
+        message = result["criterion"]
+        if failed:
+            unit = {"mm": " mm", "mm3": " mm³", "count": ""}[result["unit"]]
+            message += (f" Measured {result['actual']:.10g}{unit}, requested {result['target']:g}"
+                        f" ± {result['tolerance']:g}{unit}. Off by {result['difference']:.10g}{unit}.")
+        yield dict(rule="requirement", label="Request missed" if failed else "Request unchecked",
+                   severity="fail" if failed else "warn", message=message, where=None, face=None)

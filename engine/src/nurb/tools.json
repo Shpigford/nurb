@@ -265,7 +265,7 @@
     "acceptance": {
      "type": "array",
      "minItems": 1,
-     "description": "Acceptance criteria, each mapped to a concrete check the build can run.",
+     "description": "Use predicate for each measurable request. Text alone stays unchecked. Amend by stable predicate id, or by check for plain text. For no findings use target 0 and tolerance 0.",
      "items": {
       "type": "object",
       "additionalProperties": false,
@@ -281,6 +281,67 @@
        "check": {
         "type": "string",
         "description": "The check rule the build reports (min_wall, overhang, floating, stability, ...) or a measurable assertion on the build's bbox or volume. Never a CLI command."
+       },
+       "predicate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "id",
+         "metric",
+         "target",
+         "unit",
+         "tolerance",
+         "source"
+        ],
+        "properties": {
+         "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+         },
+         "metric": {
+          "type": "string",
+          "enum": [
+           "x",
+           "y",
+           "z",
+           "volume",
+           "solids",
+           "findings"
+          ],
+          "description": "Overall model axis extents in mm, volume in mm3, or exact counts (zero tolerance)."
+         },
+         "target": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1e+18
+         },
+         "unit": {
+          "type": "string",
+          "enum": [
+           "mm",
+           "mm3",
+           "count"
+          ]
+         },
+         "tolerance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1e+18
+         },
+         "source": {
+          "type": "string",
+          "enum": [
+           "asked",
+           "measured",
+           "standard",
+           "doctrine"
+          ]
+         },
+         "rule": {
+          "type": "string",
+          "description": "Only for findings. A named print rule such as min_wall or overhang."
+         }
+        }
        }
       }
      }
@@ -327,7 +388,7 @@
  {
   "name": "amend_spec",
   "title": "Amend the build spec",
-  "description": "Change the pinned spec of an existing part. Send only what changed: params, dimensions, acceptance entries and notes are matched by name and replaced, new ones are added. The merged spec supersedes the old one. Never re-pin a part with pin_spec to change it.",
+  "description": "Change the pinned spec of an existing part. Send only what changed: replace parameters and dimensions by name, measurable criteria by predicate id and prose by check. Notes accumulate. The merged spec supersedes the old one. Never re-pin a part with pin_spec to change it.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -396,6 +457,13 @@
       }
      }
     },
+    "remove_criteria": {
+     "type": "array",
+     "description": "Stable predicate ids to retire when the request changes.",
+     "items": {
+      "type": "string"
+     }
+    },
     "remove_params": {
      "type": "array",
      "items": {
@@ -447,7 +515,7 @@
     },
     "acceptance": {
      "type": "array",
-     "description": "Acceptance criteria to add or replace, matched by check.",
+     "description": "Use predicate for each measurable request. Text alone stays unchecked. Amend by stable predicate id, or by check for plain text. For no findings use target 0 and tolerance 0.",
      "items": {
       "type": "object",
       "additionalProperties": false,
@@ -463,6 +531,67 @@
        "check": {
         "type": "string",
         "description": "The check rule the build reports (min_wall, overhang, floating, stability, ...) or a measurable assertion on the build's bbox or volume. Never a CLI command."
+       },
+       "predicate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "id",
+         "metric",
+         "target",
+         "unit",
+         "tolerance",
+         "source"
+        ],
+        "properties": {
+         "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+         },
+         "metric": {
+          "type": "string",
+          "enum": [
+           "x",
+           "y",
+           "z",
+           "volume",
+           "solids",
+           "findings"
+          ],
+          "description": "Overall model axis extents in mm, volume in mm3, or exact counts (zero tolerance)."
+         },
+         "target": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1e+18
+         },
+         "unit": {
+          "type": "string",
+          "enum": [
+           "mm",
+           "mm3",
+           "count"
+          ]
+         },
+         "tolerance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1e+18
+         },
+         "source": {
+          "type": "string",
+          "enum": [
+           "asked",
+           "measured",
+           "standard",
+           "doctrine"
+          ]
+         },
+         "rule": {
+          "type": "string",
+          "description": "Only for findings. A named print rule such as min_wall or overhang."
+         }
+        }
        }
       }
      }
@@ -656,7 +785,7 @@
  {
   "name": "write_part_source",
   "title": "Write the part source",
-  "description": "Save the complete Python source for the part and build it: the result carries the build's status, findings, stats and inspect. Replaces the previous revision entirely; send the whole file, never a diff. For a fix to an existing source, prefer edit_part_source. A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",
+  "description": "Save the complete Python source for the part and build it: the result carries the build's status, findings, stats and inspect. Check requirements separately. A printable part can miss the request. Replaces the previous revision entirely; send the whole file, never a diff. For a fix to an existing source, prefer edit_part_source. A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -696,7 +825,7 @@
  {
   "name": "edit_part_source",
   "title": "Edit the part source",
-  "description": "Replace one exact snippet of the current part source with new text, save the result as a new revision and build it: the result carries the build's status, findings, stats and inspect. old_string must appear exactly once; include enough surrounding lines to make it unique. Use this for fixes instead of resending the whole file. A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",
+  "description": "Replace one exact snippet of the current part source with new text, save the result as a new revision and build it: the result carries the build's status, findings, stats and inspect. Check requirements separately. A printable part can miss the request. old_string must appear exactly once; include enough surrounding lines to make it unique. Use this for fixes instead of resending the whole file. A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -826,7 +955,7 @@
  {
   "name": "run_build",
   "title": "Build the part",
-  "description": "Build the current source again without changing it and run every check. Every write_part_source and edit_part_source already builds, so this is only for a rebuild of unchanged source. Returns status, findings, stats, sliders and set_by_plan (the controls the person sees: the parameters they can drag, and the sizes the plan fixed, which show locked), and inspect (the inspect report: findings resolved to faces, the edges polish left sharp with their midpoints, the largest faces, the concave edges). The build passes when there is no error and no finding with severity \"fail\". A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",
+  "description": "Build the current source again without changing it and run every check. Every write_part_source and edit_part_source already builds, so this is only for a rebuild of unchanged source. Returns status, findings, stats, sliders and set_by_plan (the controls the person sees: the parameters they can drag, and the sizes the plan fixed, which show locked), and inspect (the inspect report: findings resolved to faces, the edges polish left sharp with their midpoints, the largest faces, the concave edges). The passed flag covers print checks only. Read requirements separately for each requested measurement. Only pass proves a match. A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -1621,7 +1750,7 @@
  {
   "name": "read_findings",
   "title": "Read findings",
-  "description": "Read a page of diagnostic findings from the most recent build. Use next_offset to read every page; face triangle meshes are omitted.",
+  "description": "Read a page of diagnostic findings and any request checks (requirements) from the most recent build. Use next_offset to read every page; face triangle meshes are omitted.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

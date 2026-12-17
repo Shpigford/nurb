@@ -18,7 +18,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import builder, checks, db, materialize, pieces, probe, raster, registry, sandbox
+from . import builder, checks, db, materialize, pieces, probe, raster, registry, requirements, sandbox
 from .polish import stats as polish_stats
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -107,6 +107,7 @@ def _build_in_process(
     database_path=None,
     project_id=None,
     defer_render=False,
+    measure=False,
 ):
     """Build one part out of a materialized folder. Never raises for a bad part.
 
@@ -260,6 +261,8 @@ def _build_in_process(
         result["error"] = f"{type(exc).__name__}: {exc}"
         result["traceback"] = _user_traceback(exc, path)
         return result
+    if measure:
+        result["values"] = requirements.measure(shape)
     result["glb_bytes"] = glb
     result["stats"] = stats
 
@@ -1223,7 +1226,7 @@ def export_part(conn, part_id, fmt, overrides=None, profile=None, timeout=BUILD_
     )
 
 
-def _build_project(database_path, project_id, part_name, overrides, profile, timeout, revision_id=None):
+def _build_project(database_path, project_id, part_name, overrides, profile, timeout, revision_id=None, measure=False):
     request = {
         "op": "build",
         "scratch_root": None,
@@ -1233,6 +1236,7 @@ def _build_project(database_path, project_id, part_name, overrides, profile, tim
         # that window must not become the source this run is filed under.
         "revision_id": revision_id,
         "defer_render": bool(overrides),
+        "measure": measure,
         "part_name": part_name,
         "overrides": overrides,
         "profile": profile,
@@ -1261,8 +1265,10 @@ def run_build(
         deadline = time.monotonic() + timeout
     row = _part_row(conn, part_id)
     revision_id = row["current_revision_id"]
+    plan = requirements.snapshot(conn, row, overrides)
+    key = (revision_id, json.dumps(plan, sort_keys=True), str(profile))
     with _INFLIGHT_LOCK:
-        gate = _INFLIGHT.setdefault(revision_id, _Inflight())
+        gate = _INFLIGHT.setdefault(key, _Inflight())
         gate.waiters += 1
     try:
         with _taken(gate.lock):
@@ -1272,14 +1278,14 @@ def run_build(
                 ).fetchone()
                 if done is not None:
                     return gate.run_id, _result_of(done)
-            run_id, result = _build_and_record(conn, row, overrides, profile, timeout, deadline)
+            run_id, result = _build_and_record(conn, row, overrides, profile, timeout, deadline, plan)
             gate.run_id, gate.overrides = run_id, overrides or {}
             return run_id, result
     finally:
         with _INFLIGHT_LOCK:
             gate.waiters -= 1
             if gate.waiters == 0:
-                _INFLIGHT.pop(revision_id, None)
+                _INFLIGHT.pop(key, None)
 
 
 class _Inflight:
@@ -1310,7 +1316,7 @@ def _result_of(row):
     }
 
 
-def _build_and_record(conn, row, overrides, profile, timeout, deadline):
+def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan):
     started = db.now()
     remaining = deadline - time.monotonic()
     if remaining <= 0:
@@ -1328,8 +1334,12 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline):
             profile,
             remaining,
             row["current_revision_id"],
+            measure=bool(plan and "revision" in plan),
         )
 
+    if plan:
+        results = requirements.evaluate(plan, result.pop("values", {}), result["findings"])
+        result["stats"]["_request"] = {"plan": plan, "results": results}
     if conn.execute("SELECT 1 FROM part_revisions WHERE id = ?", (row["current_revision_id"],)).fetchone() is None:
         raise ValueError(f"{row['name']} was deleted while it built")
     run_id = db.new_id()

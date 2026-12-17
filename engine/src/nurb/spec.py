@@ -7,7 +7,7 @@ import re
 
 import jsonschema
 
-from . import db
+from . import db, requirements
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -69,6 +69,7 @@ def errors(spec):
     if found:
         return found
 
+    found.extend(requirements.errors(spec["acceptance"]))
     if spec.get("part_name") in PYTHON_KEYWORDS:
         found.append("part_name is a reserved Python keyword")
     params = spec.get("params") or []
@@ -94,11 +95,17 @@ def errors(spec):
 def _replace_by_key(existing, incoming, key):
     """Incoming items replace matching ones in place; the rest land at the end."""
     merged = list(existing)
-    by_key = {item.get(key): i for i, item in enumerate(merged)}
+
+    def identity(item):
+        if key == "check" and item.get("predicate"):
+            return ("id", item["predicate"]["id"])
+        return item.get(key)
+
+    by_key = {identity(item): i for i, item in enumerate(merged)}
     for item in incoming:
-        at = by_key.get(item.get(key))
+        at = by_key.get(identity(item))
         if at is None:
-            by_key[item.get(key)] = len(merged)
+            by_key[identity(item)] = len(merged)
             merged.append(item)
         else:
             merged[at] = item
@@ -114,6 +121,9 @@ def merge(base, input):
         incoming = input.get(field) or []
         if incoming:
             merged[field] = _replace_by_key(merged.get(field) or [], copy.deepcopy(incoming), key)
+    retired = set(input.get("remove_criteria") or [])
+    if retired:
+        merged["acceptance"] = [item for item in merged["acceptance"] if item.get("predicate", {}).get("id") not in retired]
     drop = set(input.get("remove_params") or [])
     if drop:
         merged["params"] = [p for p in (merged.get("params") or []) if p.get("name") not in drop]

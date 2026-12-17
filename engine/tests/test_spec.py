@@ -247,3 +247,123 @@ def test_a_whole_number_for_a_float_parameter_is_read_as_a_float():
     settled = spec.settle_numbers(sent)
     assert spec.errors(settled) == []
     assert [type(settled["params"][0][f]) for f in ("default", "min", "max")] == [float, float, float]
+
+
+def requested(**changes):
+    predicate = dict(id="width", metric="x", target=50, tolerance=0.1, unit="mm", source="asked")
+    return dict(criterion="The bracket is 50 mm wide.", check="width", predicate={**predicate, **changes})
+
+
+@pytest.mark.parametrize("bad", [
+    dict(unit="mm3"), dict(tolerance=-1), dict(id=" "), dict(source="guess"),
+    dict(metric="findings", unit="count", tolerance=0, rule="imaginary"),
+    dict(metric="solids", unit="count", target=1.5, tolerance=0),
+])
+def test_bad_predicates_refused_on_pin_and_amend(conn, bad):
+    project = new_project(conn)
+    args = dict(SPEC, project_id=project)
+    assert call(conn, "pin_spec", dict(args, acceptance=[requested(**bad)])).is_error
+    payload(call(conn, "pin_spec", args))
+    assert call(conn, "amend_spec", dict(project_id=project, part_name="bracket",
+                                         acceptance=[requested(**bad)])).is_error
+    assert spec.current(conn, project) == SPEC
+
+
+SOURCE = """from nurb import *
+@part
+def bracket(width=48.0):
+    return Box(width, 20, 10)
+"""
+
+
+def test_request_against_real_build(conn):
+    from nurb import engine_run, serve
+
+    project = new_project(conn)
+    address = dict(project_id=project, part_name="bracket")
+    items = [
+        requested(),
+        requested(id="mass", metric="volume", unit="mm3", target=9600),
+        requested(id="pieces", metric="solids", unit="count", target=1, tolerance=0),
+        requested(id="walls", metric="findings", rule="min_wall", unit="count", target=0, tolerance=0),
+        dict(criterion="Looks good", check="x == 48"),
+    ]
+    payload(call(conn, "pin_spec", dict(SPEC, **address, acceptance=items)))
+    part = db.create_part(conn, project, "bracket", SOURCE)
+
+    def view():
+        return serve._project(conn, project)["parts"][0]["build"]
+
+    def read():
+        return payload(call(conn, "read_findings", address))["requirements"]
+
+    built = payload(call(conn, "run_build", address))
+    assert built["passed"], built
+    assert built["requirements"] == read() == view()["requirements"]
+    miss, *others = read()
+    assert miss["actual"] == 48 and miss["difference"] == 2
+    assert [r["status"] for r in others] == ["pass", "pass", "pass", "unevaluated"]
+    assert view()["passed"] and "Off by 2 mm" in view()["findings"][-2]["message"]
+    assert "_request" not in view()["stats"]
+    payload(call(conn, "amend_spec", dict(address, acceptance=[requested(target=48)])))
+    assert read()[0]["status"] == view()["requirements"][0]["status"] == "unevaluated"
+    engine_run.run_build(conn, part)
+    assert read()[0]["status"] == "pass"
+    db.create_part(conn, project, "shared", "size = 10", kind="module")
+    assert read()[0]["status"] == "unevaluated"
+    engine_run.run_build(conn, part, {"width": 48.101})
+    assert read()[0]["status"] == "fail"
+    engine_run.run_build(conn, part)
+    assert read()[0]["status"] == "pass"
+    db.add_revision(conn, part, "broken(")
+    assert view()["requirements"][0]["status"] == "unevaluated"
+    engine_run.run_build(conn, part)
+    assert view()["glb_url"] and view()["stale"] and view()["status"] == "error"
+    assert all(item["status"] == "unevaluated" for item in read() + view()["requirements"])
+
+
+def test_requirement_inputs_and_identity(conn):
+    from nurb import requirements
+
+    project = new_project(conn)
+    spec.pin(conn, project, dict(SPEC, acceptance=[requested()]))
+    sibling = db.create_part(conn, project, "parent", "first")
+    part = db.create_part(conn, project, "bracket", 'cut_from("parent")')
+
+    def snapshot():
+        return requirements.snapshot(conn, mcp_server._part(conn, project, "bracket"), {})
+
+    original = snapshot()
+    db.add_revision(conn, sibling, "second")
+    changed = snapshot()
+    assert original != changed
+    db.edit_card(conn, part, lambda _: "changed settings")
+    card = snapshot()
+    assert changed != card
+    db.set_printer(conn, project, "bed = [12, 12, 12]")
+    assert card != snapshot()
+    db.rename_part(conn, part, "support")
+    assert spec.current(conn, project, "support")["acceptance"] == [requested()]
+    assert spec.current(conn, project, "bracket") is None
+    other = new_project(conn)
+    db.move_part(conn, part, other)
+    assert spec.current(conn, other, "support")["acceptance"] == [requested()]
+
+
+def test_mesh_cavity_and_unsupported_rules():
+    from nurb import Box, Mesh, requirements
+
+    values = requirements.measure(Mesh(Box(20, 20, 20)) - Mesh(Box(10, 10, 10)))
+    assert values["solids"] == 1
+    items = [requested(metric="findings", rule=rule, unit="count", tolerance=0, target=0)
+             for rule in ("min_wall", "stability")]
+    assert [r["status"] for r in requirements.evaluate({"items": items}, values, [])] == ["pass", "unevaluated"]
+
+
+def test_replace_and_retire_by_id(conn):
+    project = new_project(conn)
+    address = dict(project_id=project, part_name="bracket")
+    payload(call(conn, "pin_spec", dict(SPEC, **address, acceptance=[requested(), requested(id="second")])))
+    change = dict(requested(target=51), check="different")
+    result = payload(call(conn, "amend_spec", dict(address, acceptance=[change], remove_criteria=["second"])))
+    assert result["spec"]["acceptance"] == [change]

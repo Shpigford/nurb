@@ -301,6 +301,13 @@ def stats(mesh):
     }
 
 
+def mesh_rules():
+    return {
+        "solids": _pieces, "mesh": _closed, "build_volume": _fits, "overhang": _overhang,
+        "min_wall": _thin, "hole_ceiling": _pierced,
+    }
+
+
 def check(mesh, ctx, only=None, filled=None):
     """The rules a mesh can be judged by: one piece, closed, fits, overhangs, walls and
     hole ceilings. `filled` is the mesh with embedded hardware's cavities filled, which
@@ -309,10 +316,7 @@ def check(mesh, ctx, only=None, filled=None):
     from . import checks
 
     found = []
-    rules = {
-        "solids": _pieces, "mesh": _closed, "build_volume": _fits, "overhang": _overhang,
-        "min_wall": _thin, "hole_ceiling": _pierced,
-    }
+    rules = mesh_rules()
     if filled is not None and hasattr(mesh, "_nurb_print"):
         # Filling the pockets for the checks is a boolean, which drops build metadata.
         filled._nurb_print = mesh._nurb_print
