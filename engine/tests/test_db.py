@@ -142,6 +142,49 @@ def test_default_state_permissions_are_private(monkeypatch, tmp_path):
         conn.close()
 
 
+def test_home_repairs_scratch_once(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    root = tmp_path / "nurb"
+    profiles = root / "scratch" / "slicer-profiles"
+    profiles.mkdir(parents=True)
+    preset = profiles / "preset.json"
+    preset.touch(mode=0o600)
+    old = root / "scratch" / "part.py"
+    old.touch()
+    old.chmod(0o644)
+    changed = []
+    real_chmod = pathlib.Path.chmod
+
+    def chmod(self, mode, **kwargs):
+        changed.append(self)
+        return real_chmod(self, mode, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "chmod", chmod)
+    assert db.home() == root
+    if os.name != "nt":
+        assert stat.S_IMODE(old.stat().st_mode) == 0o600
+        assert preset not in changed
+
+    changed.clear()
+    monkeypatch.setattr(pathlib.Path, "rglob", lambda *_: pytest.fail("walked scratch again"))
+    assert db.path() == root / "nurb.db"
+    assert not changed
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits")
+def test_replaced_home_at_same_path_is_hardened(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    root = db.home()
+    root.rename(tmp_path / "previous")
+    root.mkdir()
+    log = root / "serve.log"
+    log.touch()
+    log.chmod(0o644)
+
+    assert db.home() == root
+    assert stat.S_IMODE(log.stat().st_mode) == 0o600
+
+
 def test_scratch_file_removed_mid_walk_is_not_an_error(monkeypatch, tmp_path):
     # A build deletes its .work files while another request walks scratch to fix
     # their modes, so a file can vanish between the listing and its chmod.
@@ -151,6 +194,7 @@ def test_scratch_file_removed_mid_walk_is_not_an_error(monkeypatch, tmp_path):
     work.mkdir(parents=True)
     doomed = work / "render.png"
     doomed.write_bytes(b"png")
+    doomed.chmod(0o644)
     real_chmod = pathlib.Path.chmod
 
     def chmod(self, mode, **kwargs):
@@ -171,6 +215,7 @@ def test_scratch_file_being_deleted_on_windows_is_not_an_error(monkeypatch, tmp_
     meshes.mkdir(parents=True)
     doomed = meshes / "part.stl"
     doomed.write_bytes(b"stl")
+    doomed.chmod(0o644)
     real_chmod = pathlib.Path.chmod
 
     def chmod(self, mode, **kwargs):
@@ -179,11 +224,11 @@ def test_scratch_file_being_deleted_on_windows_is_not_an_error(monkeypatch, tmp_
         return real_chmod(self, mode, **kwargs)
 
     monkeypatch.setattr(pathlib.Path, "chmod", chmod)
-    monkeypatch.setattr(db, "_WINDOWS", True)
-    assert db.home() == tmp_path / "config" / "nurb"
     monkeypatch.setattr(db, "_WINDOWS", False)
     with pytest.raises(PermissionError):
         db.home()
+    monkeypatch.setattr(db, "_WINDOWS", True)
+    assert db.home() == tmp_path / "config" / "nurb"
 
 
 def test_explicit_home_keeps_shared_permissions(monkeypatch, tmp_path):

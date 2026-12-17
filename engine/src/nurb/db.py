@@ -16,6 +16,7 @@ import pathlib
 import random
 import re
 import sqlite3
+import stat
 import threading
 import time
 import uuid
@@ -364,17 +365,30 @@ def _add_archived(conn):
 RUN_RESULTS = ("slice", "fit_export")
 
 
+_home_lock = threading.Lock()
+_hardened_home = None
+
+
 def home():
     """Where nurb keeps its own state, next to the machine's config.toml."""
+    global _hardened_home
     override = os.environ.get("NURB_HOME")
     if override:
         return pathlib.Path(override)
     from . import checks
 
     root = checks.global_file().parent
-    root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    root.chmod(0o700)
-    _harden_existing_state(root)
+    # Several serve threads ask for the home. Repair legacy state once, even
+    # when they start together: scratch can contain thousands of slicer presets.
+    with _home_lock:
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        info = root.stat()
+        identity = (root, info.st_dev, info.st_ino)
+        if stat.S_IMODE(info.st_mode) != 0o700 and (not _WINDOWS or identity != _hardened_home):
+            root.chmod(0o700)
+        if identity != _hardened_home:
+            _harden_existing_state(root)
+            _hardened_home = identity
     return root
 
 
@@ -392,7 +406,7 @@ def _harden_existing_state(root):
             _chmod_if_present(candidate, 0o600)
     scratch = root / "scratch"
     if scratch.is_dir() and not scratch.is_symlink():
-        scratch.chmod(0o700)
+        _chmod_if_present(scratch, 0o700)
         for candidate in scratch.rglob("*"):
             if candidate.is_symlink():
                 continue
@@ -408,7 +422,8 @@ def _chmod_if_present(candidate, mode):
     # Windows answers "Access is denied" for a file whose delete is still pending,
     # and its chmod only flips the read-only bit, so there is nothing to lose there.
     try:
-        candidate.chmod(mode)
+        if stat.S_IMODE(candidate.stat().st_mode) != mode:
+            candidate.chmod(mode)
     except FileNotFoundError:
         pass
     except PermissionError:
