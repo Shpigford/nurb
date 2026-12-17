@@ -46,6 +46,9 @@ if [ "$1 $2" = "run download" ]; then
       if [ "$GH_DOWNLOAD_NAME" = nurb-linux-x64 ]; then
         mkdir -p "$2/appimage" "$2/deb"
         printf appimage > "$2/appimage/nurb_${VERSION}_amd64.AppImage"; printf deb > "$2/deb/nurb_${VERSION}_amd64.deb"
+      elif [ "$GH_DOWNLOAD_NAME" = nurb-windows-runtime ]; then
+        [ -n "${GH_SKIP_RUNTIME:-}" ] && exit 0
+        printf runtime > "$2/nurb-windows-x64-runtime.zip"
       else
         printf installer > "$2/nurb_${VERSION}_x64-setup.exe"
       fi
@@ -92,7 +95,7 @@ if [ "$1 $2" = "release view" ]; then
   if [ "$GH_ASSETS" = complete ]; then
     printf '%s\\n' nurb.dmg nurb-intel.dmg nurb-aarch64.app.tar.gz nurb-aarch64.app.tar.gz.sig \\
       nurb-x86_64.app.tar.gz nurb-x86_64.app.tar.gz.sig nurb-windows-x64-setup.exe nurb-windows-x64-setup.exe.sig \\
-      nurb-linux-x86_64.AppImage nurb-linux-x86_64.AppImage.sig nurb-linux-amd64.deb
+      nurb-windows-x64-runtime.zip nurb-linux-x86_64.AppImage nurb-linux-x86_64.AppImage.sig nurb-linux-amd64.deb
   else
     echo nurb.dmg
   fi
@@ -234,6 +237,7 @@ def test_first_release_uploads_to_a_draft_then_publishes_and_moves_the_feed(tmp_
     assert uploaded["platforms"]["darwin-x86_64"]["signature"] == "signature-x86_64"
     windows = uploaded["platforms"]["windows-x86_64"]
     assert windows["url"] == f"https://github.com/Shpigford/nurb/releases/download/{TAG}/nurb-windows-x64-setup.exe"
+    assert "/nurb-windows-x64-runtime.zip " in calls[upload]
     assert windows["signature"] == "signature-windows"
     assert "/nurb-windows-x64-setup.exe " in calls[upload] and "/nurb-windows-x64-setup.exe.sig " in calls[upload]
     linux = uploaded["platforms"]["linux-x86_64"]
@@ -259,6 +263,17 @@ def test_a_failed_windows_build_never_publishes(tmp_path):
 
     assert result.returncode == 1
     assert "The Windows build failed" in result.stdout
+    assert not any(c.startswith(f"release create {TAG}") for c in gh_calls(logs))
+
+
+def test_missing_runtime_never_publishes_the_installer(tmp_path):
+    desktop, env, logs = release_fixture(tmp_path)
+    env["GH_SKIP_RUNTIME"] = "1"
+
+    result = run(desktop, env)
+
+    assert result.returncode == 1
+    assert "Missing Windows CAD runtime" in result.stdout
     assert not any(c.startswith(f"release create {TAG}") for c in gh_calls(logs))
 
 

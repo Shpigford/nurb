@@ -29,3 +29,10 @@ export function setupReportUrl(version: string, error: string): string {
   params.set("output", characters.slice(0, low).join("") + TRUNCATED);
   return build();
 }
+
+export function setupErrorMessage(error: string): string {
+  if (error.includes("(os error 4551)")) {
+    return "Windows Application Control blocked a file nurb needs to run (4551). If your organization manages this PC, ask your IT team to review the block. Otherwise, choose Report this to share the details with nurb.";
+  }
+  return error;
+}

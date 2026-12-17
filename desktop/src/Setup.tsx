@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button, TaskSteps } from "@nurb/ui";
-import { setupReportUrl } from "./setupReport";
+import { setupErrorMessage, setupReportUrl } from "./setupReport";
 import { AIChoices, choiceName, FirstRunPanel } from "./ConnectAI";
 
 type ProvisionEvent =
@@ -138,7 +138,7 @@ export default function Setup({
         <div className="mt-5 flex flex-col">
           <div className="flex flex-col rounded-content bg-fail-wash p-3">
             <div className="btn-label text-fail">Setup did not finish</div>
-            <p className="mt-1.5 text-[13px] leading-5 text-ink-soft">{error}</p>
+            <p className="mt-1.5 text-[13px] leading-5 text-ink-soft">{setupErrorMessage(error)}</p>
           </div>
           <div className="mt-5 flex items-center gap-2">
             <Button variant="accent" size="md" className="px-[18px]" onClick={start}>

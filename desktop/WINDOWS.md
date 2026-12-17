@@ -16,7 +16,9 @@ npm run tauri --workspace desktop -- build --target x86_64-pc-windows-msvc --con
 
 The installer is written to `desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`. It installs for the current user and offers the WebView2 bootstrapper when needed. The build does not require a POSIX shell. The staging script builds the engine wheel, exports the locked Python dependencies, copies the adapter metadata, and downloads a checksum-verified Windows uv sidecar.
 
-A local build is unsigned. On main, the `windows` workflow signs the app and installer through Azure Artifact Signing, and `desktop/scripts/release.sh` adds the installer and its `windows-x86_64` entry to the update feed.
+A local build is unsigned and uses uv for setup. On main, the `windows` workflow assembles standalone Python 3.13, the locked binary wheels and the nurb wheel. Azure Artifact Signing signs unsigned EXEs, DLLs and PYDs. Existing valid signatures stay in place. Packaging checks signatures again and embeds the archive SHA-256 in the desktop executable before signing the app and installer. The release script publishes `nurb-windows-x64-runtime.zip` with the installer under the same version tag. Only the installer goes into the update feed.
+
+First launch, an upgrade from the old environment, or a changed archive downloads the runtime. Setup checks the archive before clearing the previous environment and records success only after importing the CAD engine. Each new signed archive requires a fresh download. The app keeps its existing Python path, with the standard library and packages beside the interpreter. A Windows Application Control policy may still require administrator approval.
 
 For development, first build the workbench and install the locked Python environment as above. Use a scratch app data directory so tests and experiments do not touch your own library:
 
@@ -29,7 +31,7 @@ Debug builds run the engine from the checkout and use the installed development 
 
 ## Windows integration
 
-The Windows runtime uses `python.exe` in the venv's `Scripts` directory, a checksum-pinned Windows Node distribution, JavaScript entry points for npm and hosted adapters, and native executables for installed CLIs. Managed engine and agent processes run in a Windows Job Object so cancelling the owning process or exiting the app can stop their descendants. The app keeps the computer awake while making a part; idle pairing does not keep it awake.
+The Windows runtime uses `python.exe` in the runtime's `Scripts` directory, a checksum-pinned Windows Node distribution, JavaScript entry points for npm and hosted adapters, and native executables for installed CLIs. Managed engine and agent processes run in a Windows Job Object so cancelling the owning process or exiting the app can stop their descendants. The app keeps the computer awake while making a part; idle pairing does not keep it awake.
 
 Windows Credential Manager stores the phone host identity and your own model's API key under the signed-in account. These entries stay outside the library and sync folder. Other processes running as the same Windows user can access this credential store; it is not an application-specific security boundary.
 
@@ -47,7 +49,7 @@ PNG, JPEG, GIF, WebP, BMP and TIFF reference images use native Rust decoding on 
 
 ## Tests and CI
 
-The `windows` GitHub Actions workflow builds on `windows-2022` for `x86_64-pc-windows-msvc`. It runs the UI and staging checks, installs the locked Python environment, exercises real CAD build/export and engine serving, runs Rust tests including process lifecycle integration tests, and builds an NSIS installer. The resulting artifact is named `nurb-windows-x64`. A workflow definition is not evidence of a successful workflow run; the verification record lists execution results separately.
+The `windows` GitHub Actions workflow builds on `windows-2022` for `x86_64-pc-windows-msvc`. It runs the UI and staging checks, installs the locked Python environment, exercises real CAD build/export and engine serving, runs Rust tests including process lifecycle integration tests, and builds an NSIS installer. Pull requests exercise the installer code with an unsigned runtime in a scratch directory, including a CAD volume check. The resulting artifact is named `nurb-windows-x64`. A workflow definition is not evidence of a successful workflow run; the verification record lists execution results separately.
 
 The Credential Manager test is deliberately opt-in. It writes a random test target and deletes it without opening existing app credentials:
 
@@ -57,4 +59,4 @@ cargo test --locked --target x86_64-pc-windows-msvc
 cargo test --locked --target x86_64-pc-windows-msvc credentials::tests::windows_credentials_round_trip_and_delete -- --ignored --exact
 ```
 
-Before publishing, exercise the installer, first-run provisioning, tray reopen/quit, a generated part and export, agent sign-in and cancellation, a shared link, and an encrypted phone pairing on a native Windows machine. Run those checks in a scratch app data directory and record the exact build commit.
+Before publishing, exercise the signed installer and first-run provisioning with Smart App Control enabled on a clean Windows 11 machine. Check the CodeIntegrity Operational log for blocked files. Also check tray reopen/quit, a generated part and export, agent sign-in and cancellation, a shared link, and an encrypted phone pairing on a native Windows machine. Run those checks in a scratch app data directory and record the exact build commit.

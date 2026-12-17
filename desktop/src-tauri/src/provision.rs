@@ -1,10 +1,10 @@
-//! First-launch provisioning: the bundled uv sidecar installs a managed
+//! Windows releases download a prebuilt signed CAD runtime. Elsewhere, the bundled uv sidecar installs a managed
 //! Python, syncs the bundled hash-pinned lock, and installs the bundled nurb
 //! wheel into a venv under app data; a downloaded Node LTS plus `npm ci`
 //! from the bundled adapter lock gives chat a runtime. Everything
 //! streams phase events to the setup screen, and every component is checked
 //! and redone independently so an app update or a half-finished install
-//! repairs itself instead of wedging. Every release changes the wheel, so a new
+//! repairs itself instead of wedging. On the uv path a new
 //! wheel on an unchanged lock replaces nurb alone and keeps the environment.
 
 use std::collections::VecDeque;
@@ -21,6 +21,10 @@ use tauri::Manager;
 
 use crate::agents;
 use crate::env::{uv_sidecar, Launcher, Paths, NODE_VERSION};
+
+#[cfg(windows)]
+#[path = "windows_runtime.rs"]
+mod windows_runtime;
 
 const PYTHON_VERSION: &str = "3.13";
 // Generous, because a slow check costs only time while a failed one throws the
@@ -132,6 +136,8 @@ fn resources(app: &tauri::AppHandle) -> Result<Resources, String> {
         .join("resources");
     let lock = dir.join("requirements.lock");
     let lock_hash = file_hash(&lock, "lock")?;
+    #[cfg(windows)]
+    let lock_hash = windows_runtime::SHA.unwrap_or(&lock_hash).to_owned();
     let adapter_package = dir.join("adapter-package.json");
     let adapter_lock = dir.join("adapter-package-lock.json");
     let adapter_lock_hash = file_hash(&adapter_lock, "adapter lock")?;
@@ -167,7 +173,7 @@ fn write_stamp(paths: &Paths, stamp: &Stamp) -> Result<(), String> {
 }
 
 fn venv_runs(paths: &Paths, code: &str) -> bool {
-    crate::process::command(paths.venv_python())
+    paths.python_command()
         .args(["-c", code])
         .env("PYTHONUTF8", "1")
         .stdin(Stdio::null())
@@ -572,17 +578,7 @@ fn run(
     std::fs::create_dir_all(paths.data()).map_err(|e| format!("could not create app data: {e}"))?;
     let mut stamp = read_stamp(paths);
     if !parts_import(paths, &res, &stamp) {
-        // Installing nurb needs no network, so an update works offline. If the
-        // environment turns out to be damaged, the import fails and it rebuilds.
-        let kept = env_reusable(paths, &res, &stamp)
-            && install_nurb(&provisioner, paths, &res, channel)
-                .map_err(|why| {
-                    let _ = writeln!(std::io::stderr(), "[provision] rebuilding: {why}");
-                })
-                .is_ok();
-        if !kept {
-            provision_parts(&provisioner, paths, &res, &mut stamp, channel)?;
-        }
+        install_parts(&provisioner, paths, &res, &mut stamp, channel)?;
         stamp.lock = res.lock_hash.clone();
         stamp.wheel = res.wheel_hash.clone();
         write_stamp(paths, &stamp)?;
@@ -613,6 +609,32 @@ fn uv(paths: &Paths) -> Result<Command, String> {
         .env("PYTHONUTF8", "1")
         .current_dir(paths.data());
     Ok(command)
+}
+
+fn install_parts(
+    provisioner: &Provisioner,
+    paths: &Paths,
+    res: &Resources,
+    stamp: &mut Stamp,
+    channel: &Channel<ProvisionEvent>,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    if let Some(sha) = windows_runtime::SHA {
+        let url = windows_runtime::release_url(&res.wheel)?;
+        return windows_runtime::install(provisioner, paths, stamp, channel, &url, sha);
+    }
+    // Installing nurb needs no network, so an update works offline. If the
+    // environment turns out to be damaged, the import fails and it rebuilds.
+    let kept = env_reusable(paths, res, stamp)
+        && install_nurb(provisioner, paths, res, channel)
+            .map_err(|why| {
+                let _ = writeln!(std::io::stderr(), "[provision] rebuilding: {why}");
+            })
+            .is_ok();
+    if !kept {
+        provision_parts(provisioner, paths, res, stamp, channel)?;
+    }
+    Ok(())
 }
 
 fn provision_parts(
@@ -683,8 +705,16 @@ fn install_nurb(
         .arg(&res.wheel);
     run_step(provisioner, channel, wheel, "the nurb install", None)?;
 
+    warmup(provisioner, paths, channel)
+}
+
+fn warmup(
+    provisioner: &Provisioner,
+    paths: &Paths,
+    channel: &Channel<ProvisionEvent>,
+) -> Result<(), String> {
     stage(channel, "warmup");
-    let mut warmup = crate::process::command(paths.venv_python());
+    let mut warmup = paths.python_command();
     // The first OCCT import is the slow one; do it here, never on the first
     // project open.
     // `nurb.serve` is what the engine runs, so it is what this proves.
