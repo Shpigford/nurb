@@ -4,7 +4,7 @@ import { emit } from "@tauri-apps/api/event";
 import { Button, Icon } from "@nurb/ui";
 import type { ConfigRow } from "../useModelPicker";
 import { levels, models, versions } from "../../../study/public/models.mjs";
-import { effortLeader, goal, leader, percent, provider, ranked, type Score, type Scores } from "./evidence";
+import { effortLeader, favoriteChoice, leader, percent, personalFavorite, provider, type Score, type Scores } from "./evidence";
 import { useStudy } from "./context";
 import { host } from "./session";
 import reliability from "./reliability.json";
@@ -20,7 +20,7 @@ const select = "h-7 rounded-[3px] border border-line bg-ground pr-1 pl-2 text-[1
 
 function UseFavorite({ model, agents, choose }: Access & { model: string }) {
   const agent = provider[model];
-  const value = versions[model];
+  const [choice, setChoice] = useState<ReturnType<typeof favoriteChoice>>();
   const connected = agents.some(a => a.id === agent && a.loggedIn === true);
   const [status, setStatus] = useState("checking");
   useEffect(() => {
@@ -28,32 +28,38 @@ function UseFavorite({ model, agents, choose }: Access & { model: string }) {
     let cancelled = false;
     void (async () => {
       try {
-        const [path] = await invoke<[string, string]>("library_chat");
-        const rows = await invoke<ConfigRow[]>("probe_chat_config", { agent, sessionId: null, path });
-        const found = rows.some(r => r.category === "model" && r.options.some(o => o.value === value));
-        if (!cancelled) setStatus(found ? "available" : "missing");
+        const args = { agent, sessionId: null };
+        const rows = agent === "claude"
+          ? await invoke<ConfigRow[]>("chat_config", args)
+          : await invoke<ConfigRow[]>("probe_chat_config", { ...args, path: (await invoke<[string, string]>("library_chat"))[0] });
+        if (cancelled) return;
+        const found = favoriteChoice(model, rows.find(row => row.category === "model")?.options ?? []);
+        setChoice(found);
+        setStatus(found ? "available" : "missing");
       } catch {
-        if (!cancelled) setStatus("missing");
+        if (!cancelled) setStatus("failed");
       }
     })();
     return () => { cancelled = true; };
-  }, [agent, connected, value]);
+  }, [agent, connected, model]);
   async function apply() {
+    if (!choice) return;
     setStatus("saving");
     try {
-      await invoke("set_chat_config", { agent, sessionId: null, category: "model", value });
+      await invoke("set_chat_config", { agent, sessionId: null, category: "model", value: choice.value });
       choose(agent);
       void emit("agent-config").catch(() => {});
       setStatus("saved");
     } catch { setStatus("error"); }
   }
   if (!connected || status === "missing") return <p className={note}>This version isn’t available from your connected agents.</p>;
-  if (status === "checking") return <p className={note}>Checking availability…</p>;
+  if (status === "failed") return <p className={note}>Couldn’t check model availability.</p>;
+  if (!choice) return <p className={note}>Checking availability…</p>;
   if (status === "saved") return <p role="status" className="flex items-center gap-1.5 text-xs leading-4 font-medium text-pass">
-    <Icon name="check" />New chats use {models[model]}.
+    <Icon name="check" />New chats use {choice.name}.
   </p>;
   return <Button variant="accent" size="md" disabled={status === "saving"} onClick={apply}>
-    {status === "error" ? "Retry selection" : "Use " + models[model] + " for new chats"}
+    {status === "error" ? "Retry selection" : "Use " + choice.name + " for new chats"}
   </Button>;
 }
 
@@ -106,26 +112,29 @@ export function Personal(access: Access) {
   if (!profile && count >= 12) return reportFailed
     ? <Waiting title="Your picks are saved" action="Refresh your results" onAction={refreshReport}>Your results didn’t load.</Waiting>
     : <Waiting title="Counting picks…" />;
-  if (!profile) return <Waiting title="Your favorite shows up after 12 picks" action={"Make " + (12 - count) + " more " + (12 - count === 1 ? "pick" : "picks")}
+  if (!profile) return <Waiting title="See your breakdown after 12 picks" action={"Make " + (12 - count) + " more " + (12 - count === 1 ? "pick" : "picks")}
     onAction={() => open("vote")}>Compare two designs for the same object and choose the one you’d print. The model names stay hidden while you vote.</Waiting>;
   const group = profile.insights.all;
-  const [best, second] = ranked(group.models).filter(([, s]) => s.seen >= 2);
-  const favorite = leader(group.models, "personal");
-  const match = best && best[1].rate > (second?.[1].rate ?? 0) ? best[0] : undefined;
-  const next = goal(count);
+  const match = personalFavorite(profile, count);
+  const best = match && group.models[match];
+  const remaining = 50 - count;
   return <div className="flex flex-col gap-7">
     <section className="flex flex-col items-start">
       {profile.count !== count && <p className={note} role="status">
         Showing saved results for {profile.count} of {count} picks.{" "}
         {!offline && (reportFailed ? <button className="study-link" onClick={refreshReport}>Refresh results</button> : "Updating…")}
       </p>}
-      <p className="mono-caption text-muted">{favorite ? "Your favorite" : "Early results"} · {profile.count} blind picks</p>
-      <h2 className="mt-1.5 font-display text-[26px] leading-8 font-bold tracking-[-0.022em]">{match ? models[match] : "No clear favorite yet"}</h2>
-      <p className="mt-0.5 text-ink-soft">{match ? "You picked it " + best[1].wins + " out of " + best[1].seen + " times against other models." : "Keep picking to break the tie."}</p>
+      <p className="mono-caption text-muted">{match ? "Your favorite" : "Your picks"} · {profile.count} blind picks</p>
+      <h2 className="mt-1.5 font-display text-[26px] leading-8 font-bold tracking-[-0.022em]">{match ? models[match] : remaining > 0 ? "Still gathering picks" : "No clear favorite yet"}</h2>
+      <p className="mt-0.5 text-ink-soft">
+        {best ? `You picked it ${best.wins} out of ${best.seen} times against other models.`
+          : remaining > 0 ? `${remaining} more ${remaining === 1 ? "pick" : "picks"} to see if you have a clear favorite.`
+          : "Keep voting to see if one model pulls ahead."}
+      </p>
       <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
         {match && <UseFavorite key={match} model={match} {...access} />}
         <Button size="md" onClick={() => open("vote")}>Keep voting</Button>
-        {next && <span className={note}>{next - count} more {next - count === 1 ? "pick" : "picks"} to see your {next === 25 ? "thinking preferences" : "top prints"}</span>}
+        {count < 25 && <span className={note}>Compare thinking levels at 25 picks</span>}
       </div>
     </section>
     {profile.count >= 50 && !offline && <Block title="Your most picked prints">

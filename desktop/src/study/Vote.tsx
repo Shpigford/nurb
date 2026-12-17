@@ -108,7 +108,7 @@ function Notice({ children, action, onAction }: { children: string; action?: str
   );
 }
 
-const unlocks: Record<number, string> = { 12: "your favorite", 25: "your thinking levels", 50: "your top prints" };
+const unlocks: Record<number, string> = { 12: "your breakdown", 25: "your thinking levels", 50: "your model results" };
 
 export function Vote() {
   const { card, count, start, offline, failed, play } = useStudy();

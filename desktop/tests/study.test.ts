@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
-import { compatible, effortLeader, goal, leader, modelKey, reachedGoal, sameRoster } from "../src/study/evidence.ts";
+import { compatible, effortLeader, favoriteChoice, goal, leader, modelKey, personalFavorite, reachedGoal, sameRoster } from "../src/study/evidence.ts";
 import { versions } from "../../study/public/models.mjs";
 
 function score(rate: number, histories = 20, seen = 60) {
@@ -16,6 +16,17 @@ test("study model identity requires the exact model and provider", () => {
   assert.ok(!sameRoster({ insights: {}, versions: { ...versions, gpt: "gpt-next" } }));
 });
 
+test("new chats can use Claude picker aliases without attributing votes to them", () => {
+  const options = ["Default", "Fable", "Opus", "Sonnet"].map(name => ({ value: name.toLowerCase(), name }));
+  assert.deepEqual(favoriteChoice("opus", options), { value: "opus", name: "Claude Opus" });
+  assert.deepEqual(favoriteChoice("claude", options), { value: "sonnet", name: "Claude Sonnet" });
+  assert.deepEqual(favoriteChoice("fable", options), { value: "fable", name: "Claude Fable" });
+  assert.equal(favoriteChoice("opus", options.slice(0, 2)), undefined);
+  assert.equal(favoriteChoice("gpt", options), undefined);
+  assert.deepEqual(favoriteChoice("opus", [...options, { value: versions.opus, name: "Opus" }]),
+    { value: versions.opus, name: "Claude Opus 5.5" });
+});
+
 test("badge requires a lead with enough histories and comparisons", () => {
   const other = score(.56);
   assert.equal(leader({ other, gpt: score(.59) }), undefined);
@@ -26,11 +37,17 @@ test("badge requires a lead with enough histories and comparisons", () => {
   assert.equal(leader({ other, gpt: score(.8, 200, 500) }, "default"), "gpt");
 });
 
-test("personal favorites need repeat exposure and breakable ties", () => {
-  const other = score(.6, 1, 5);
-  assert.equal(leader({ other, sol: score(1, 1, 2) }, "personal"), undefined);
-  assert.equal(leader({ other, sol: score(.6, 1, 5) }, "personal"), undefined);
-  assert.equal(leader({ other, sol: score(.8, 1, 5) }, "personal"), "sol");
+test("a personal favorite needs 50 current picks, repeated exposure and a clear lead", () => {
+  function favorite(count: number, sol = score(.8, 1, 5), current = count) {
+    const all = { models: { other: score(.6, 1, 5), sol }, configs: {}, direct: {}, within: {} };
+    return personalFavorite({ count, insights: { all }, versions, favorites: [] }, current);
+  }
+  for (const n of [12, 25, 49]) assert.equal(favorite(n), undefined);
+  assert.equal(favorite(50), "sol");
+  assert.equal(favorite(50, undefined, 51), undefined);
+  assert.equal(favorite(51, score(1, 1, 2)), undefined);
+  assert.equal(favorite(51, score(.6, 1, 5)), undefined);
+  assert.equal(favorite(51, score(.65, 1, 20)), undefined);
   assert.deepEqual([0, 11, 12, 24, 25, 49, 50].map(goal), [12, 12, 25, 25, 50, 50, undefined]);
 });
 

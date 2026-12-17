@@ -37,14 +37,17 @@ function recentCard({title,names,ids,choice}){
   return '<article><h3>'+title+'</h3><div class="name">'+sides.join('')+'</div></article>'
 }
 export function renderReport(node,data,back){
-  const {rows,top}=rank(data.scores)
+  const {rows,top:leaders}=rank(data.scores)
+  const remaining=50-data.count
+  const top=remaining>0?[]:leaders
   const leader=top[0]
   const one=top.length===1
-  const headline=one?getName(leader.key)+' <span>'+getLevel(leader.key)+' thinking</span>':top.length?'Your top picks tied.':'Still wide open.'
+  const headline=remaining>0?'Your picks so far':one?getName(leader.key)+' <span>'+getLevel(leader.key)+' thinking</span>':top.length?'Your top picks tied.':'Still wide open.'
   let summary=one?'You picked it '+leader.wins+' out of '+leader.seen+' times.':top.map(r=>label(r.key)).join(' / ')
-  if(!summary)summary='Keep voting to give each combination another chance.'
+  if(remaining>0)summary=remaining+' more '+(remaining===1?'pick':'picks')+' to see which model and thinking level you prefer.'
+  else if(!summary)summary='Keep voting to give each combination another chance.'
   const counts=data.count.toLocaleString()+' blind picks'
-  const examples=one?data.favorites.filter(d=>d.name===leader.key).slice(0,2):
+  const examples=remaining>0?[]:one?data.favorites.filter(d=>d.name===leader.key).slice(0,2):
     top.length?top.slice(0,2).map(r=>data.favorites.find(d=>d.name===r.key)):data.favorites.slice(0,2)
   if(top.length===2)summary=top.map(r=>label(r.key)).join(' and ')+' each won '+leader.wins+' of '+leader.seen+' times.'
   if(top.length>2)summary=top.length+' combinations each won '+leader.wins+' of '+leader.seen+' times. Keep voting to break the tie.'
@@ -53,10 +56,10 @@ export function renderReport(node,data,back){
   const tweet='https://twitter.com/intent/tweet?text='+encodeURIComponent(result+' Which AI designs things you’d actually print?')+'&url='+encodeURIComponent(url)
   node.innerHTML='<section class="hero"><div><p><b>'+(one?'Your strongest match so far':counts)+'</b></p><h1>'+headline+'</h1><p>'+summary+'</p>'+
     '<div class="ctas"><a class="btn ink" target="_blank" rel="noopener noreferrer" href="'+tweet+'">Share on X ↗</a><button id="copy" class="link">Copy link</button></div>'+
-    '</div><div class="examples">'+images+'</div></section>'+
+    '</div>'+(images?'<div class="examples">'+images+'</div>':'')+'</section>'+
     '<p class="compare"><a class="link" href="/results">See community results →</a></p>'+
     '<div class="breakdown"><section><h2>Your head-to-heads</h2>'+
-    '<p>Picks out of appearances. Your best rate wins after at least two appearances. More appearances break a tie.</p>'+
+    '<p>Picks out of appearances. After 50 picks, we compare rates for combinations you’ve seen at least twice. More appearances break a tie.</p>'+
     chart(rows,label)+'</section><div><section>'+levelReport(data)+'</section><section>'+gallery(data)+'</section></div></div>'+
     '<h2>Your last 12 picks</h2><p>Orange outlines mark your picks. Only A and B votes count here.</p>'+
     '<div id="list">'+data.picks.map(recentCard).join('')+'</div>'+

@@ -115,9 +115,9 @@ The public game has no finish screen. Each decision immediately advances to anot
 
 ## What people see
 
-- At 12 A or B picks, My results reveals the model and requested thinking level with the highest pick rate among combinations with at least two decided appearances. More appearances break equal rates. Exact ties stay tied. The personal sample is small and updates with each pick. Results show the last 12 picks and identify both designs.
+- At 12 A or B picks, My results shows pick rates and identifies both designs in the last 12 picks.
 - At 25 picks, Thinking levels compares Medium, High and XHigh using only pairs from the same model. Only settings seen in these comparisons are displayed. Each has its own denominator.
-- At 50 picks, Top prints shows the designs chosen most often. Further goals are at 100 picks and every 100 thereafter.
+- At 50 picks, Top prints shows the designs chosen most often. The site highlights the model and thinking level combination with the highest pick rate among combinations with at least two decided appearances. More appearances break equal rates. Exact ties stay tied. Further goals are at 100 picks and every 100 thereafter.
 - Neither and Skip are recorded separately. Neither says the visitor would print neither, while Skip supplies no preference. Both advance the matchup. Neither contributes to the private tally's pick rate. Neither and Skip leave personal totals and unlock progress unchanged.
 - Share on X opens a composer with the personal result and the common link. Copy link copies just the public URL. No automatic posts or personal tokens in URLs.
 
@@ -139,7 +139,7 @@ The game measures visual preferences among available outputs. Comparisons do not
 
 The desktop app imports only the public model names, version IDs and rotation viewer. It uses the same anonymous deals and immutable ballots as the website. The Library invitation can be dismissed permanently on that device. The agent menu still opens voting and results. No account, chat, prompt or part data goes to the study. A local ticket resumes a deal for up to 30 days. The last personal report and public results are cached locally. The app refreshes public data once a minute while visible.
 
-The public site keeps its raw totals. Desktop uses the extra aggregates on `/api/community`. Each linked voting history contributes one win rate per model or setting it saw in the selected group. Only A and B picks count. Model comparisons omit pairs from the same model. Direct thinking comparisons include only pairs from the same model. Personal breakdowns require the current ticket and 12 picks. Direct personal comparisons unlock at 25 picks, and desktop shows the top prints at 50.
+The public site keeps its raw totals. Desktop uses the extra aggregates on `/api/community`. Each linked voting history contributes one win rate per model or setting it saw in the selected group. Only A and B picks count. Model comparisons omit pairs from the same model. Direct thinking comparisons include only pairs from the same model. Personal breakdowns require the current ticket and 12 picks. Direct personal comparisons unlock at 25 picks, and desktop shows the top prints at 50. Desktop recommends a personal favorite only after 50 picks, with at least five appearances, a win rate of at least 60% and a lead of at least ten percentage points over the runner-up among models seen at least twice.
 
 Desktop shows a community favorite only after 50 comparisons from at least 20 histories, a win rate of at least 55% and a lead of at least five percentage points. The onboarding highlight needs 200 histories. These display rules do not change a selected provider, model or thinking level. They are not confidence estimates. Different tickets can belong to the same person.
 

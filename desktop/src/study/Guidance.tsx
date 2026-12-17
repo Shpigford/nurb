@@ -1,12 +1,12 @@
 import { models } from "../../../study/public/models.mjs";
-import { effortLeader, leader, modelKey, percent, provider, ranked } from "./evidence";
+import { effortLeader, leader, modelKey, percent, personalFavorite, provider, ranked } from "./evidence";
 import { useStudy } from "./context";
 
 export function useGuidance() {
   const { community, profile, count, open, offline, stale } = useStudy();
   const scores = community?.insights.all?.models;
   const favorite = leader(scores);
-  const personal = profile?.count === count && leader(profile.insights.all.models, "personal");
+  const personal = personalFavorite(profile, count);
   const suggested = !offline && !stale && leader(scores, "default");
   return {
     open,

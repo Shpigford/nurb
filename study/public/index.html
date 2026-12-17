@@ -4,19 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Which AI would you print with? · nurb</title>
-<meta name="description" content="Compare prints from Opus, Fable, Sonnet, Astra, Sol, Gemini and Grok. Make 12 blind picks to reveal your favorite model and thinking level.">
+<meta name="description" content="Compare prints from Opus, Fable, Sonnet, Astra, Sol, Gemini and Grok. Make 50 blind picks to see which model and thinking level you prefer.">
 <link rel="canonical" href="https://study.nurb.app/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="nurb">
 <meta property="og:title" content="Which AI designs the things you’d print?">
-<meta property="og:description" content="Seven models. Three thinking levels. Pick 12 designs to reveal your match, then keep voting.">
+<meta property="og:description" content="Seven models. Three thinking levels. Make 50 picks to see your strongest match.">
 <meta property="og:url" content="https://study.nurb.app/">
 <meta property="og:image" content="https://study.nurb.app/duel.png?v=3">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Which AI designs the things you’d print? · nurb">
-<meta name="twitter:description" content="Which of seven models fits you? 12 blind picks reveal your match. See how it changes as you vote.">
+<meta name="twitter:description" content="Which of seven models fits you? See your strongest match after 50 blind picks. See how it changes as you vote.">
 <meta name="twitter:image" content="https://study.nurb.app/duel.png?v=3">
 <meta name="twitter:image:alt" content="Two orange pencil cups shaped like animals. Which would you print?">
 <link rel="icon" href="/vendor/brand/favicon.svg" type="image/svg+xml">
@@ -25,7 +25,7 @@
 <link rel="stylesheet" href="/site.css">
 <link rel="stylesheet" href="/play.css?v=6">
 <link rel="modulepreload" href="/rotate.mjs">
-<script type="module" src="/play.js?v=6"></script>
+<script type="module" src="/play.js?v=7"></script>
 </head>
 <body class="stage">
 <header>
@@ -56,7 +56,7 @@
       <button data-pick="neither" disabled>Neither</button>
       <button data-pick="skip" disabled>Skip</button>
     </div>
-    <div id="hint" aria-live="polite"><b>Which of seven models fits you?</b> <span>Pick 12 designs to reveal your favorite AI and thinking level.</span> <button id="reveal" class="link" hidden>See my results →</button></div>
+    <div id="hint" aria-live="polite"><b>Which of seven models fits you?</b> <span>Pick 12 designs to see your breakdown.</span> <button id="reveal" class="link" hidden>See my results →</button></div>
   </div>
   <div id="result" hidden tabindex="-1"></div>
   <div id="error" hidden role="alert"><span></span> <button id="retry">Try again</button></div>
@@ -66,7 +66,7 @@
   <h2 id="how">How it works</h2>
   <p>Seven models designed these objects in nurb. We requested Medium, High and XHigh thinking. Each pair answers the same request. Sometimes it’s the same AI at two different settings.</p>
   <p>We tested Claude Opus 5.5, Fable 5.2 and Sonnet 5.5, GPT-6.3 Astra and GPT-6.2 Sol, Gemini 4 Neon, and Grok 4.7.</p>
-  <p>Drag either design to rotate it. Tap to vote or use the arrow keys. <b>12 picks</b> reveal your favorite combination. At <b>25</b>, compare thinking levels on the same AI. At <b>50</b>, see your most picked prints.</p>
+  <p>Drag either design to rotate it. Tap to vote or use the arrow keys. After <b>12 picks</b>, see how often you chose each combination. At <b>25</b>, compare thinking levels on the same AI. At <b>50</b>, see your strongest match and most picked prints.</p>
   <p><b>Neither</b> means you wouldn’t print either. <b>Skip</b> leaves the pair out. Only A and B advance your count. Once you’ve seen every pairing, they shuffle again.</p>
   <p>Orange shows the design. Blue objects show how it’s used. These are digital concepts. We haven’t physically tested them.</p>
   <p>Thinking levels are the settings we requested. Medium and High had up to 15 minutes per design. XHigh had up to 25.</p>
