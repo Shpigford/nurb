@@ -31,7 +31,7 @@ export function useStudySession() {
   const [profile, setProfile] = useState(() => cached<Profile>("profile"));
   const [hand, setHand] = useState<Hand>();
   const [offline, setOffline] = useState(!navigator.onLine);
-  const [stale, setStale] = useState(false);
+  const [stale, setStale] = useState(!!community);
   const [outdated, setOutdated] = useState(false);
   const [reportFailed, setReportFailed] = useState(false);
   const [attempt, retry] = useState(0);

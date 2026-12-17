@@ -1,4 +1,4 @@
-import {renderReport,goal} from './report.mjs?v=5'
+import {renderReport,goal} from './report.mjs?v=6'
 import {rotation} from './rotate.mjs'
 
 const $ = sel=>document.querySelector(sel)
@@ -79,14 +79,14 @@ function progress(){
   $('#reveal').hidden=!unlocked
   let message
   const left=target-count
-  if(!count)message='Pick 12 designs to reveal your favorite AI and thinking level.'
-  else if(!unlocked)message=left+' more '+(left===1?'pick':'picks')+' to reveal your favorite AI and thinking level.'
-  else if(count===session.unlock)message='Your match is ready.'
+  if(!count)message='Pick 12 designs to see your breakdown.'
+  else if(!unlocked)message=left+' more '+(left===1?'pick':'picks')+' to see your breakdown.'
+  else if(count===session.unlock)message='Your breakdown is ready.'
   else if(count===25)message='Your thinking level comparison is ready.'
-  else if(count===50)message='Your most picked prints are ready.'
+  else if(count===50)message='See your model results and top prints.'
   else if(count%100===0)message=count.toLocaleString()+' picks and counting!'
   else if(count<25)message=left+' more to compare thinking levels.'
-  else if(count<50)message=left+' more to see your top prints.'
+  else if(count<50)message=left+' more to see your strongest match and top prints.'
   else message='Next milestone at '+target.toLocaleString()+' picks.'
   $('#hint b').hidden=count>0
   $('#hint span').textContent=message

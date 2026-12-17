@@ -26,9 +26,7 @@ use crate::prefs::{ConfigChoice, ConfigRow, PrefStore};
 const MINIMUM: (u32, u32, u32) = (2, 1, 221);
 
 /// The models the picker offers. The CLI resolves an alias against the user's
-/// plan, which is why there is no hardcoded model id here. Fable is the
-/// suggestion: on nurb's own parts it holds one coherent form where Opus
-/// builds a plinth and a cradle.
+/// plan, which is why there is no hardcoded model id here.
 const MODELS: [(&str, &str); 4] = [
     ("default", "Default"),
     ("fable", "Fable"),
@@ -915,7 +913,7 @@ fn rows_for(chosen: Vec<(String, String)>) -> Vec<ConfigRow> {
             .unwrap_or_else(|| fallback.into())
     };
     // `noted` is the one option that gets a word beside it.
-    let row = |category: &str, name: &str, options: &[(&str, &str)], noted: (&str, &str), fallback: &str| ConfigRow {
+    let row = |category: &str, name: &str, options: &[(&str, &str)], noted: Option<(&str, &str)>, fallback: &str| ConfigRow {
         id: category.into(),
         category: category.into(),
         name: name.into(),
@@ -925,14 +923,14 @@ fn rows_for(chosen: Vec<(String, String)>) -> Vec<ConfigRow> {
             .map(|(value, label)| ConfigChoice {
                 value: (*value).into(),
                 name: (*label).into(),
-                description: (*value == noted.0).then(|| noted.1.into()),
+                description: noted.filter(|(id, _)| id == value).map(|(_, note)| note.into()),
             })
             .collect(),
     };
     vec![
-        row("model", "Model", &MODELS, ("fable", "recommended"), "default"),
-        row("thought_level", "Thinking", &EFFORTS, ("default", "recommended"), "default"),
-        row("fast", "Fast mode", &SPEEDS, ("on", "extra usage"), "off"),
+        row("model", "Model", &MODELS, None, "default"),
+        row("thought_level", "Thinking", &EFFORTS, Some(("default", "recommended")), "default"),
+        row("fast", "Fast mode", &SPEEDS, Some(("on", "extra usage")), "off"),
     ]
 }
 
@@ -943,6 +941,13 @@ mod tests {
         user_content, with_note, Pipe, Session, Signal,
     };
     use crate::acp::Meshes;
+
+    #[test]
+    fn model_choices_leave_recommendations_to_the_study() {
+        let rows = super::rows_for(vec![]);
+        assert!(rows[0].options.iter().all(|choice| choice.description.is_none()));
+        assert_eq!(rows[1].options[0].description.as_deref(), Some("recommended"));
+    }
 
     #[test]
     fn a_note_follows_the_users_words_and_never_replaces_them() {
