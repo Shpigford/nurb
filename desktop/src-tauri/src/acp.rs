@@ -312,7 +312,7 @@ pub(crate) async fn single_answer(
     serve: Option<crate::supervisor::ServeInfo>,
     prompt: String,
 ) -> Option<(String, String, bool)> {
-    single_prompt(launcher, kind, cwd, serve, vec![ContentBlock::Text(TextContent::new(prompt))]).await
+    single_prompt(launcher, kind, cwd, serve, vec![ContentBlock::Text(TextContent::new(prompt))], None).await
 }
 
 pub(crate) async fn single_prompt(
@@ -321,6 +321,7 @@ pub(crate) async fn single_prompt(
     cwd: PathBuf,
     serve: Option<crate::supervisor::ServeInfo>,
     blocks: Vec<ContentBlock>,
+    photo_model: Option<String>,
 ) -> Option<(String, String, bool)> {
     std::fs::create_dir_all(&cwd).ok()?;
     let config = agent_config(&launcher, kind, &cwd).ok()?;
@@ -354,7 +355,14 @@ pub(crate) async fn single_prompt(
                     match notification.update {
                         SessionUpdate::AgentMessageChunk(chunk) => {
                             if let ContentBlock::Text(text) = chunk.content {
-                                heard.lock().unwrap().push_str(&text.text);
+                                let mut reply = heard.lock().unwrap();
+                                if !photos || reply.len() + text.text.len() <= 64 * 1024 {
+                                    reply.push_str(&text.text);
+                                } else {
+                                    // Invalidate the entire result, even if it began with a complete array.
+                                    reply.clear();
+                                    reply.push('\0');
+                                }
                             }
                         }
                         SessionUpdate::ToolCall(call) => {
@@ -397,8 +405,17 @@ pub(crate) async fn single_prompt(
                     let session = cx.send_request(opening).block_task().await?;
                     if photos {
                         let config = rows(session.config_options.as_deref().unwrap_or_default());
-                        let choices = crate::hardware::vision_choices(kind, &config);
-                        apply_choices(&cx, &session.session_id, config, choices, kind, &[]).await;
+                        let choices = match &photo_model {
+                            Some(model) => vec![("model".into(), model.clone())],
+                            None => crate::hardware::vision_choices(kind, &config),
+                        };
+                        let applied = apply_choices(&cx, &session.session_id, config, choices, kind, &[]).await;
+                        if let Some(model) = photo_model {
+                            // Never send the photo to OpenCode's default provider on a failed pick.
+                            if !applied.iter().any(|row| row.category == "model" && row.value == model) {
+                                return Ok(());
+                            }
+                        }
                     }
                     cx.send_request(PromptRequest::new(session.session_id, blocks))
                     .block_task()
@@ -1864,6 +1881,15 @@ async fn apply_choices(
     current
 }
 
+pub(crate) fn session_model(app: &tauri::AppHandle, id: Option<&str>) -> Option<String> {
+    use tauri::Manager;
+    let chats = app.state::<Chats>();
+    let sessions = chats.sessions.lock().unwrap();
+    let chat = sessions.get(id?)?;
+    let config = chat.config.lock().unwrap();
+    Some(config.iter().find(|row| row.category == "model" && !row.value.is_empty())?.value.clone())
+}
+
 /// What the picker draws. A part's chat has no adapter until its first message,
 /// so with no session running this answers from the remembered lists.
 #[tauri::command]
@@ -1965,6 +1991,11 @@ pub async fn set_chat_config(
 ) -> Result<Vec<ConfigRow>, String> {
     use tauri::Manager;
     let kind = AgentKind::parse(&agent)?;
+    let _changing = if category == "model" {
+        Some(app.state::<crate::turns::Turns>().provider_change(kind.id(), false)?)
+    } else {
+        None
+    };
     app.state::<PrefStore>()
         .remember(kind.id(), &category, &value);
     // The driver passes every pick at spawn. The model and fast mode also
@@ -1986,7 +2017,7 @@ pub async fn set_chat_config(
     let live = session_id.and_then(|id| {
         let sessions = app.state::<Chats>();
         let sessions = sessions.sessions.lock().unwrap();
-        sessions.get(&id).and_then(|chat| {
+        sessions.get(&id).filter(|chat| chat.agent == kind).and_then(|chat| {
             let current = chat.config.lock().unwrap().clone();
             let config_id = current
                 .iter()

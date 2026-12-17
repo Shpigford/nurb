@@ -5,15 +5,16 @@ use base64::Engine;
 use serde_json::{json, Value};
 use std::{path::Path, process::Stdio, time::Duration};
 use tauri::Manager;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[cfg(test)]
 mod benchmark;
 
+pub(crate) const RETRY: &str = "\nReview silently. Return exactly one JSON array and stop. No explanation, alternate readings or corrections outside the array.";
 const ASK: &str = include_str!("hardware/labels.txt");
 const CATALOG: &str = include_str!("../../../engine/src/nurb/hardware.json");
 
-fn instructions(chat: Option<&str>) -> String {
+pub(crate) fn instructions(chat: Option<&str>) -> String {
     let mut prompt = format!("{ASK}\n{CATALOG}");
     if let Some(text) = chat {
         prompt.push_str(&format!(
@@ -76,6 +77,10 @@ async fn claude(launcher: &Launcher, cwd: &Path, images: Vec<ImageContent>, ask:
     let bin = AgentKind::Claude.native_bin()?;
     let args = [
         "-p",
+        "--safe-mode",
+        "--disable-slash-commands",
+        "--max-turns",
+        "1",
         "--tools",
         "",
         "--no-session-persistence",
@@ -97,29 +102,51 @@ async fn claude(launcher: &Launcher, cwd: &Path, images: Vec<ImageContent>, ask:
         &launcher.engine_root(),
     );
     std::fs::create_dir_all(cwd).ok()?;
-    let mut child = tokio::process::Command::new(program)
+    let mut command = tokio::process::Command::new(program);
+    #[cfg(unix)]
+    command.process_group(0);
+    let mut child = command
         .args(args)
         .current_dir(cwd)
+        .env("PATH", crate::env::user_path())
         .kill_on_drop(true)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    struct Group(i32);
+    impl Drop for Group {
+        fn drop(&mut self) {
+            crate::process::signal_tree(self.0, crate::process::KILL);
+        }
+    }
+    let group = Group(child.id()? as i32);
     child
         .stdin
         .take()?
         .write_all(format!("{message}\n").as_bytes())
         .await
         .ok()?;
-    let output = child.wait_with_output().await.ok()?;
-    if !output.status.success() {
+    let mut output = Vec::new();
+    child.stdout.take()?.take(256 * 1024).read_to_end(&mut output).await.ok()?;
+    if output.len() >= 256 * 1024 {
         return None;
     }
-    for line in String::from_utf8(output.stdout).ok()?.lines() {
-        let Ok(value) = serde_json::from_str(line) else {
-            continue;
-        };
+    let status = child.wait().await.ok()?;
+    std::mem::forget(group);
+    if !status.success() {
+        return None;
+    }
+    let mut isolated = false;
+    for line in String::from_utf8(output).ok()?.lines() {
+        let value: Value = serde_json::from_str(line).ok()?;
+        if value["subtype"] == "init" {
+            if value["tools"] != json!([]) {
+                return None;
+            }
+            isolated = true;
+        }
         for signal in crate::claude::map_line(&value) {
             if let crate::claude::Signal::Result {
                 is_error: false,
@@ -127,14 +154,14 @@ async fn claude(launcher: &Launcher, cwd: &Path, images: Vec<ImageContent>, ask:
                 ..
             } = signal
             {
-                return Some(text);
+                return (isolated && text.len() <= 64 * 1024).then_some(text);
             }
         }
     }
     None
 }
 
-fn parse(reply: &str) -> Result<Vec<Value>, String> {
+pub(crate) fn parse(reply: &str) -> Result<Vec<Value>, String> {
     let text = reply.trim();
     let body = text
         .strip_prefix("```json")
@@ -171,33 +198,39 @@ async fn recognize(
     chat: Option<&str>,
 ) -> Result<Vec<Value>, String> {
     let mut ask = instructions(chat);
-    let first = scan_once(launcher, kind, paths, &ask).await?;
+    let first = scan_once(launcher, kind, paths, &ask, None).await?;
     if let Ok(items) = parse(&first) {
         return Ok(items);
     }
     // A model may narrate a correction after its array. Never pick between
     // competing answers. Retry only a formatting failure, once.
-    ask.push_str("\nReview silently. Return exactly one JSON array and stop. No explanation, alternate readings or corrections outside the array.");
-    parse(&scan_once(launcher, kind, paths, &ask).await?)
+    ask.push_str(RETRY);
+    parse(&scan_once(launcher, kind, paths, &ask, None).await?)
 }
 
-async fn scan_once(
+pub(crate) async fn scan_once(
     launcher: &Launcher,
     kind: AgentKind,
     paths: &[String],
     ask: &str,
+    model: Option<String>,
 ) -> Result<String, String> {
     let images = photos(paths)?;
     let cwd = std::env::temp_dir().join("nurb-hardware").join(kind.id());
     let reply = if kind == AgentKind::Claude {
-        tokio::time::timeout(Duration::from_secs(180), claude(launcher, &cwd, images, ask))
-            .await
-            .ok()
-            .flatten()
+        struct Scratch(std::path::PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir(&self.0);
+            }
+        }
+        let scratch = Scratch(cwd.join(uuid::Uuid::new_v4().simple().to_string()));
+        tokio::time::timeout(Duration::from_secs(180), claude(launcher, &scratch.0, images, ask))
+            .await.ok().flatten()
     } else {
         let mut blocks = vec![ContentBlock::Text(TextContent::new(ask))];
         blocks.extend(images.into_iter().map(ContentBlock::Image));
-        acp::single_prompt(launcher, kind, cwd, None, blocks)
+        acp::single_prompt(launcher, kind, cwd, None, blocks, model)
             .await
             .map(|a| a.0)
     };

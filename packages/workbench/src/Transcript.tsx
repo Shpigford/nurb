@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { AssistantMarkdown, IconButton, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, type Message } from "@nurb/ui"
+import { AssistantMarkdown, IconButton, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, photoDescription, type Message } from "@nurb/ui"
 
 // Tool calls, the builds they ran, and sizes first written down (the plan lists those)
 // are how the part got made; the page shows what was said and what changed.
@@ -52,9 +52,12 @@ export default function Transcript({ messages }: { messages: Message[] }) {
           ) : null}
           {message.files?.length ? (
             <div className="ml-8 flex flex-wrap gap-2">
-              {message.files.map((name, i) => message.thumbnails?.[i]
-                ? <img key={i} src={message.thumbnails[i]!} alt={name} className="size-20 rounded-control object-cover" />
-                : <span key={i} className="mono-id text-muted">{name}</span>)}
+              {message.files.map((name, i) => {
+                const description = photoDescription(name, i, message.photo_readings)
+                return message.thumbnails?.[i]
+                  ? <img key={i} src={message.thumbnails[i]!} alt={description} title={description} className="size-20 rounded-control object-cover" />
+                  : <span key={i} className="mono-id text-muted">{description}</span>
+              })}
             </div>
           ) : null}
           <Payload message={message} />

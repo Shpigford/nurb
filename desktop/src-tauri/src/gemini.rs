@@ -89,7 +89,7 @@ pub async fn set_gemini_key(app: tauri::AppHandle, key: Option<String>) -> Resul
         agents::install_if_missing(kind).await?;
         profile(&crate::env::home_dir().ok_or("Could not find your home folder.")?)?;
     }
-    app.state::<crate::turns::Turns>().let_go_of(kind.id())?;
+    let _changing = app.state::<crate::turns::Turns>().let_go_of(kind.id())?;
     match key {
         Some(key) => agents::save_secret(SERVICE, ACCOUNT, key)?,
         None => agents::remove_secret(SERVICE, ACCOUNT)?,

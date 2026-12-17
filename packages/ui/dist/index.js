@@ -15189,6 +15189,10 @@ function vk({
     r % e.length
   ) }) });
 }
+function wk(e, t, n) {
+  const i = n?.find((r) => r.index === t)?.opening;
+  return i ? i === "unclear" ? `${e}. The opening is hard to see in this photo.` : `${e}. The opening appears to face ${i} in this photo.` : e;
+}
 export {
   db as ASSISTANT_MARKDOWN_DISALLOWED_ELEMENTS,
   $2 as AddPrinterDialog,
@@ -15274,6 +15278,7 @@ export {
   S2 as initials,
   Zl as isDark,
   Gl as keywordDefaults,
+  wk as photoDescription,
   Hd as rangeFor,
   x2 as readSoundPrefs,
   Hf as readThemeChoice,
