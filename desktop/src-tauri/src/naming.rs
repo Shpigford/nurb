@@ -29,6 +29,9 @@ fn command(launcher: &crate::env::Launcher, kind: AgentKind, prompt: String) -> 
         }
         AgentKind::Codex => {
             let mut a = args(&["exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "-c", "model_reasoning_effort=\"low\""]);
+            // Skip the same Git marketplace refresh as chat.
+            #[cfg(target_os = "macos")]
+            a.extend(args(&["--disable", "plugins"]));
             a.push(prompt);
             match launcher.paths() {
                 // Windows installs a native executable; Unix uses the npm
@@ -118,6 +121,8 @@ mod tests {
             assert_eq!(args[1], "exec");
         }
         assert!(args.windows(2).any(|pair| pair == ["-s", "read-only"]));
+        #[cfg(target_os = "macos")]
+        assert!(args.windows(2).any(|pair| pair == ["--disable", "plugins"]));
         assert_eq!(args.last().unwrap(), "a hook");
     }
 

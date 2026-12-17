@@ -67,6 +67,7 @@ export async function stage() {
   run(["export", "--project", engine, "--locked", "--no-dev", "--no-emit-project", "--no-header", "--no-annotate", "--format", "requirements-txt", "-q", "-o", path.join(resources, "requirements.lock")]);
   await copyFile(path.join(desktop, "adapter-runtime/package.json"), path.join(resources, "adapter-package.json"));
   await copyFile(path.join(desktop, "adapter-runtime/package-lock.json"), path.join(resources, "adapter-package-lock.json"));
+  if (process.platform === "darwin") await copyFile(path.join(desktop, "adapter-runtime/codex.sh"), path.join(resources, "codex.sh"));
   for (const target of targets()) await stageUv(binaries, target);
 }
 

@@ -122,7 +122,7 @@ fn private_folders() -> Vec<PathBuf> {
 
 /// The .app the running binary lives in. Opened straight from the mounted DMG it
 /// sits under /Volumes, and the adapters it bundles still have to be readable.
-fn app_bundle() -> Option<PathBuf> {
+pub(super) fn app_bundle() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
     exe.ancestors()
         .find(|dir| dir.extension().is_some_and(|ext| ext == "app"))

@@ -115,6 +115,20 @@ fn agent_config(launcher: &crate::env::Launcher, kind: AgentKind, cwd: &Path) ->
     if let Some(path) = launcher.adapter_path() {
         config = config.env("PATH", path);
     }
+    #[cfg(target_os = "macos")]
+    if kind == AgentKind::Codex {
+        let script = match sandbox::app_bundle() {
+            Some(bundle) => bundle.join("Contents/Resources/resources/codex.sh"),
+            #[cfg(any(debug_assertions, test))]
+            None => Path::new(env!("CARGO_MANIFEST_DIR")).join("../adapter-runtime/codex.sh"),
+            #[cfg(not(any(debug_assertions, test)))]
+            None => return Err("Open nurb from the app to use ChatGPT.".into()),
+        };
+        // npx puts the adapter's dependencies on PATH in a checkout.
+        let cli = launcher.paths().map(crate::env::Paths::codex_cli).unwrap_or_else(|| "codex".into());
+        config = config.env("CODEX_PATH", script.to_string_lossy())
+            .env("NURB_CODEX_CLI", cli.to_string_lossy());
+    }
     if kind == AgentKind::Own {
         for (name, value) in crate::own_model::env(launcher) {
             config = config.env(name, value);
@@ -2467,6 +2481,24 @@ mod tests {
     use agent_client_protocol::schema::v1::{
         ContentBlock, Meta, SessionConfigOption, SessionMode, SessionModeState,
     };
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn codex_starts_without_marketplace_updates() {
+        let cwd = std::env::temp_dir().join("nurb codex runtime");
+        let paths = crate::env::Paths::new(cwd.clone());
+        let launcher = crate::env::Launcher::Provisioned { paths: paths.clone() };
+        let config = super::agent_config(&launcher, AgentKind::Codex, &cwd).unwrap();
+        let env = config.environment();
+        assert_eq!(env.get("NURB_CODEX_CLI").map(String::as_str), paths.codex_cli().to_str());
+        let output = std::process::Command::new(&env["CODEX_PATH"])
+            .env("NURB_CODEX_CLI", "/bin/echo")
+            .args(["app-server", "-c", "model=example"])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout, b"--disable plugins app-server -c model=example\n");
+    }
 
     /// The exact message a revoked token produces (#115): an internal error,
     /// not -32000, so only the message can route it to the sign-in button.
