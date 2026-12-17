@@ -3343,6 +3343,29 @@ def test_machines_migrate_duplicate_select_edit_and_remove(home):
         assert json.loads(get(project)[2])["printer"]["id"] == initial[0]["id"]
 
 
+def test_same_model_connections_and_removal_use_machine_ids(home):
+    command = [sys.executable, "-c", """
+import asyncio, sys
+from nurb import bambu, serve
+
+async def reports(config):
+    yield bambu.status({"gcode_state": "FINISH"}), "test"
+    await asyncio.Event().wait()
+
+bambu.reports = reports
+serve.main(int(sys.argv[-1]))
+"""]
+    with serving(home, free_port(), command) as url:
+        bench = f"{url}/api/printers"
+        first, second = [json.loads(post(bench, {"profile": "bambu_h2c"})[2])["id"] for _ in range(2)]
+        for key in (first, second):
+            post(f"{bench}/{key}/connect", {"host": "127.0.0.1", "serial": key, "code": "test"})
+        rows = json.loads(post(f"{bench}/{second}/connect", {"disconnect": True})[2])["machines"]
+        assert [(p["name"], bool(p["status"])) for p in rows] == [("H2C", True), ("H2C 2", False)]
+        remaining = json.loads(delete(f"{bench}/{second}")[2])["machines"]
+        assert [(p["id"], p["status"]["state"]) for p in remaining] == [(first, "finished")]
+
+
 def test_a_slice_in_flight_cannot_restore_a_previous_machines_estimate(home):
     from concurrent.futures import ThreadPoolExecutor
 
