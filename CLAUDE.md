@@ -65,6 +65,8 @@ uv run python -m nurb.serve   serve the workbench, the API and the MCP endpoint 
 uv run pytest                 run the suite
 ```
 
+The default suite skips integrations that launch installed slicers. Use `uv run pytest --installed-slicers` only for an intentional slicer integration run. On macOS, point `NURB_SLICER_APPLICATIONS` at an empty directory when exercising the desktop or serve with scratch data so automatic estimates do not launch Bambu Studio.
+
 The suite includes the parts in `engine/examples/`. The npm workspace (`desktop/`, `packages/*`) is rooted at the repo root: `npm ci` there, then `npm run build --workspace packages/workbench` writes the page into `engine/src/nurb/workbench/`.
 
 `sh .claude/scripts/session-setup.sh` does that bootstrap for you: it installs whatever a fresh checkout is missing (`npm ci`, `uv sync`, the workbench build) in the background and prints the log path, and it does nothing when everything is already in place. Wait for `SESSION_SETUP_DONE` in `.claude/session-setup.log` before running the suite, a build or the serve. `--sync` also fetches origin and fast-forwards the branch onto `origin/main`, but only when the branch is clean and has no commits of its own; with local work it reports how far behind it is and leaves the merge to you. `--json` reports as Claude Code `SessionStart` hook output, for anyone who wants it wired to session start in their own settings.
