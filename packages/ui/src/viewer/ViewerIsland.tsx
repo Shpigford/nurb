@@ -17,6 +17,7 @@ import {
   WebGLRenderer,
 } from "three"
 import type { BufferGeometry, Material, Object3D } from "three"
+import { bindTouch } from "./touch"
 import { PartControls } from "./PartControls"
 import { ViewCube, orientCube, type CameraView } from "./ViewCube"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
@@ -884,6 +885,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     }
 
     const canvas = h.renderer?.domElement ?? null
+    let unbindTouch: (() => void) | undefined
     if (h.renderer && canvas) {
       h.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
       h.renderer.localClippingEnabled = true // per material, never renderer.clippingPlanes
@@ -894,6 +896,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       canvas.className = "block h-full w-full"
       container.appendChild(canvas)
       h.controls = new PartControls(view, canvas)
+      unbindTouch = bindTouch(canvas, h.controls, () => { downRef.current = null })
     }
 
     // Render on demand. Damping needs frames, so the loop keeps going only while
@@ -1007,6 +1010,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       h.generation++
       h.targetGeneration++
       h.controls?.removeEventListener("change", onChange)
+      unbindTouch?.()
       h.controls?.dispose()
       clearWriters(h)
       dropPurge(h)
@@ -1352,7 +1356,11 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       ref={containerRef}
       className={clsx("relative block h-full w-full", props.onPick && "cursor-crosshair", className)}
       onPointerDown={(e) => {
-        downRef.current = [e.clientX, e.clientY]
+        const dragging = e.isPrimary === false || holderRef.current?.controls?.enabled === false
+        downRef.current = dragging ? null : [e.clientX, e.clientY]
+      }}
+      onPointerCancel={() => {
+        downRef.current = null
       }}
       onPointerMove={(e) => {
         const h = holderRef.current
@@ -1448,6 +1456,11 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         {gridfinity && props.floorGrid !== false && (
           <div className="mono-caption text-faint [letter-spacing:0.12em]">
             GRID 42.0 MM
+          </div>
+        )}
+        {props.viewCube && (
+          <div className="hidden rounded-[3px] bg-stage/90 px-1 text-center text-[12px] leading-4 text-on-stage-muted [@media(any-pointer:coarse)]:block">
+            Two-finger pan<br />Pinch to zoom
           </div>
         )}
         {props.viewCube && <ViewCube cube={cubeRef} snap={snap} free={!!props.freeOrbit} />}

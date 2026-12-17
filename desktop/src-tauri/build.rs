@@ -3,7 +3,7 @@ use std::process::Command;
 
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
-        speech();
+        mac_helpers();
     }
     tauri_build::build()
 }
@@ -14,11 +14,11 @@ fn xcrun(args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().to_string()
 }
 
-// speech/Dictation.swift becomes a static library linked into the app. It targets
-// macOS 12, the first with Swift concurrency in the OS; the app runs from 11, so the
-// concurrency runtime is linked weak and the code only runs behind its macOS 26 check.
-fn speech() {
+// Both Swift helpers share a static library. Target 12 for Swift concurrency,
+// link it weakly for macOS 11 and guard each entry point at runtime.
+fn mac_helpers() {
     let src = "speech/Dictation.swift";
+    println!("cargo:rerun-if-changed=ViewerTouch.swift");
     println!("cargo:rerun-if-changed={src}");
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
@@ -29,7 +29,7 @@ fn speech() {
     let target = format!("{arch}-apple-macos12");
     xcrun(&[
         "swiftc", "-emit-library", "-static", "-parse-as-library", "-O", "-swift-version", "5",
-        "-module-name", "NurbSpeech", "-target", &target, "-o", lib.to_str().unwrap(), src,
+        "-module-name", "NurbSpeech", "-target", &target, "-o", lib.to_str().unwrap(), src, "ViewerTouch.swift",
     ]);
     let sdk = xcrun(&["--sdk", "macosx", "--show-sdk-path"]);
     let swiftc = PathBuf::from(xcrun(&["--find", "swiftc"]));
