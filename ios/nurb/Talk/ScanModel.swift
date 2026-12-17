@@ -10,6 +10,10 @@ struct ScanModel: Sendable {
     var wall: ScanWall? { inspection.gap }
     let needsRetry: Bool
     let photoSize: SIMD3<Float>?
+    let bodyDiameter: Float?
+    let bodyPhotoHeight: Float?
+    let spacing: ScanSpacing?
+    let tip: ScanTip?
     let points: [SIMD3<Float>]
     let low: SIMD3<Float>
     let size: SIMD3<Float>
@@ -52,19 +56,39 @@ struct ScanModel: Sendable {
         }
         inspection = result ?? ScanWall.Inspection()
         let section = inspection.gap
+        let body = inspection.body.map {
+            ScanPhotoBox.Box(centre: .init($0.centre, Double(low.z + size.z / 2)),
+                             half: .init($0.radius, $0.radius, Double(size.z) / 2))
+        }
         original = stl
         yaw = angle
         let analysis = views.flatMap { views in
             ScanPhotoBox.withSheet(views, yaw: angle) { sheet, cameras in
                 let gaps = ScanGaps(points: points, sheet: sheet, cameras: cameras)
-                let box = ScanAlignment.flatCoverage(points, low: low, size: size) >= 0.35
+                var box = ScanAlignment.flatCoverage(points, low: low, size: size) >= 0.35
                     ? ScanPhotoBox.estimate(sheet, cameras: cameras, low: low, size: size) : nil
-                return (gaps, box, section?.blendsIntoWall(sheet, cameras: cameras) == true)
+                if box == nil, let (origin, span) = ScanAlignment.faceBounds(points, low: low, size: size) {
+                    box = ScanPhotoBox.estimate(sheet, cameras: cameras, low: origin, size: span)
+                }
+                let diameter = body.flatMap { ScanPhotoBox.diameter($0, cameras, sheet) }
+                var height: Float?
+                if let body, let diameter, box == nil, !gaps.likelyMissing {
+                    height = ScanPhotoBox.bodyHeight(body, diameter: diameter, cameras: cameras, sheet: sheet)
+                }
+                let retry = section?.blendsIntoWall(sheet, cameras: cameras) == true
+                let spacing = ScanSpacing.find(sheet, cameras: cameras, low: low, size: size)
+                let tip = ScanTip.find(sheet, cameras: cameras, low: low, size: size, yaw: angle, unused: views.unused)
+                return (tip: tip, gaps: gaps, box: box, retry: retry, diameter: diameter, height: height, spacing: spacing)
             }
         }
-        gaps = analysis?.0 ?? ScanGaps()
-        needsRetry = gaps.likelyMissing || analysis?.2 == true
-        photoSize = analysis?.1
+        gaps = analysis?.gaps ?? ScanGaps()
+        needsRetry = gaps.likelyMissing || analysis?.retry == true
+        photoSize = analysis?.box
+        let diameter = analysis?.diameter ?? body.map { Float(2 * $0.half.x) }
+        bodyDiameter = gaps.likelyMissing || photoSize != nil ? nil : diameter
+        bodyPhotoHeight = analysis?.height
+        spacing = analysis?.spacing
+        tip = analysis?.tip
         self.points = points
         self.low = low
         self.size = size
@@ -79,6 +103,17 @@ struct ScanModel: Sendable {
 
     var estimate: SIMD3<Float> { photoSize ?? size }
 
+    func checkingBody(_ input: ScanCheck) -> ScanCheck {
+        var check = input
+        // A manual change to one horizontal axis can turn a circle into an ellipse.
+        let round = check.scale.x == 1 && check.scale.y == 1
+        check.bodyPhotoHeightMM = round ? bodyPhotoHeight : nil
+        check.bodyDiameterMM = round ? bodyDiameter.map { $0 * (check.diameterScale ?? 1) } : nil
+        check.missingTip = tip?.estimate
+        check.photoSpacingMM = check.scale == .one ? spacing?.spans : nil
+        return check
+    }
+
     func reviewed(_ check: ScanCheck, canAttach: Bool) -> Scan? {
         guard check.scannedMM == size, check.photoMM == photoSize, check.exportSize.max() >= 10 else { return nil }
         let scale = check.scale
@@ -86,7 +121,7 @@ struct ScanModel: Sendable {
         if canAttach && scale != .one {
             scan.original = Attachment(name: "original-scan-\(scan.id).stl", data: stl)
         }
-        scan.check = check
+        scan.check = checkingBody(check)
         if gaps.likelyMissing || wall != nil { scan.check?.possibleGaps = true }
         if canAttach, let views {
             guard let sheet = views.attachment(for: scan, yaw: yaw) else { return nil }

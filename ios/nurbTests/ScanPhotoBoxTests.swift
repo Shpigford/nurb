@@ -72,6 +72,73 @@ import simd
         #expect(sent.data == bytes && sent.views != nil && sent.check?.report == nil)
     }
 
+    @Test func strayTrianglesDoNotSetTheStartingThicknessOrDisappearFromTheExport() throws {
+        // The two tiny outliers inflate depth by 38%. The measured surfaces are still broad.
+        var points = ScanAlignment.box(low: -size / 2, size: size)
+        for y: Float in [-20, 20] {
+            points += [[-1, y, 0], [1, y, 0], [0, y, 1]]
+        }
+        let bytes = Scan.stl(triangles: points.count / 3) { i in (points[3*i], points[3*i+1], points[3*i+2]) }
+        let views = try sheet()
+        let model = try #require(ScanModel(stl: bytes, views: views))
+        #expect(model.size.y == 40)
+        #expect(ScanPhotoBox.estimate(views, low: model.low, size: model.size, yaw: 0) == nil)
+        let photo = try #require(model.photoSize)
+        #expect(abs(photo - actual).max() < 0.5)
+        let check = try #require(ScanCheck(size: model.size, inputs: ["", "", ""], photoMM: photo))
+        let saved = try #require(model.reviewed(check, canAttach: true))
+        #expect(saved.data == bytes)
+        #expect(saved.check?.report?.contains("may miss protrusions") == true)
+        let conflicting = try #require(ScanModel(stl: bytes, views: try sheet(disagree: true)))
+        #expect(conflicting.photoSize == nil)
+    }
+
+    @Test func oneLongMeasurementRefinesOnlyEstimates() throws {
+        let photo = SIMD3<Float>(52.50, 25.68, 78.81)
+        let check = try #require(ScanCheck(size: size, inputs: ["", "", "76.2"], photoMM: photo))
+        #expect(abs(check.estimate(0) - 50.76) < 0.01)
+        #expect(abs(check.estimate(1) - 24.83) < 0.01)
+        #expect(check.estimate(2) == photo.z)
+        #expect(check.photoMM == photo)
+        #expect(check.exportSize == [54, 29, 76.2])
+        #expect(check.measuredMM == [nil, nil, 76.2])
+        #expect(check.report?.contains("scaled photo estimate") == true)
+        #expect(check.report?.contains("Height 76.2 mm (measured)") == true)
+        let saved = try JSONEncoder().encode(check)
+        #expect(try JSONDecoder().decode(ScanCheck.self, from: saved) == check)
+        for inputs in [["", "26", ""], ["", "", "60"], ["50", "", "76.2"], ["", "", ""]] {
+            let independent = try #require(ScanCheck(size: size, inputs: inputs, photoMM: photo))
+            #expect(independent.photoScale == nil)
+            #expect(independent.estimate(1) == photo.y)
+        }
+    }
+
+    @Test func earlierPhotoChecksStayUnscaledAfterRestoringADraft() throws {
+        let old = #"{"scannedMM":[54,29,78],"measuredMM":[null,null,76.2],"photoMM":[52.5,25.68,78.81]}"#
+        let check = try JSONDecoder().decode(ScanCheck.self, from: Data(old.utf8))
+        #expect(check.photoScale == nil)
+        #expect(check.estimate(0) == 52.5)
+        #expect(check.exportSize == [54, 29, 76.2])
+    }
+
+    @Test func narrowProtrusionsRemainInTheScanAndOverrideOnlyWithAMeasurement() throws {
+        let body = ScanAlignment.box(low: -size / 2, size: size)
+        let button = ScanAlignment.box(low: [-4, 14.5, -5], size: [8, 8, 10])
+        let points = body + button
+        let bytes = Scan.stl(triangles: points.count / 3) { i in (points[3*i], points[3*i+1], points[3*i+2]) }
+        let model = try #require(ScanModel(stl: bytes, views: try sheet()))
+        #expect(model.size.y == 37)
+        let photo = try #require(model.photoSize)
+        let check = try #require(ScanCheck(size: model.size, inputs: ["", "", "75"], photoMM: photo))
+        #expect(check.exportSize.y == 37)
+        #expect(check.report?.contains("may miss protrusions") == true)
+        let sent = try #require(model.reviewed(check, canAttach: true))
+        #expect(sent.original?.data == bytes)
+        let restored = try #require(ScanModel(stl: sent.data))
+        #expect(restored.size.y == 37)
+        #expect(restored.size.z == 75)
+    }
+
     @Test func skipsInconsistentAndRepeatedViews() throws {
         let views = try sheet(disagree: true)
         let repeated = ScanViews(image: views.image, views: Array(repeating: views.views[0], count: 12))
