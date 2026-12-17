@@ -11,7 +11,12 @@ export class PartControls extends OrbitControls {
   private declare _sphericalDelta: Spherical
   private declare _panOffset: Vector3
   private declare _scale: number
+  private declare _pointers: number[]
   free = false
+
+  hasTouchPair() {
+    return this._pointers.length >= 2
+  }
 
   stopMotion() {
     this._sphericalDelta.set(0, 0, 0)

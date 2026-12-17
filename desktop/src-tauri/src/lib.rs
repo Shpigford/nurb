@@ -556,7 +556,18 @@ pub fn run() {
             // menu bar is a pale strip over the dark app; the window's keydown answers
             // the shortcuts the macOS menu carries.
             #[cfg(target_os = "macos")]
-            install_menu(app.handle())?;
+            {
+                install_menu(app.handle())?;
+                if let Some(window) = app.get_webview_window("main") {
+                    window.with_webview(|web| {
+                        extern "C" {
+                            fn nurb_attach_viewer_touch(web: *mut std::ffi::c_void);
+                        }
+                        // with_webview lends the WKWebView on the main thread.
+                        unsafe { nurb_attach_viewer_touch(web.inner()) };
+                    })?;
+                }
+            }
             #[cfg(not(target_os = "macos"))]
             {
                 use tauri_plugin_deep_link::DeepLinkExt;

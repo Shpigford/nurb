@@ -709,3 +709,124 @@ it("snaps every patch of the cube to its face, edge or corner without changing z
   }
   expect(unique.size).toBe(26)
 })
+
+function touchViewer() {
+  const pick = vi.fn()
+  const view = render(<ViewerIsland glbUrl="/a.glb" freeOrbit onPick={pick} />)
+  const canvas = view.container.querySelector("canvas")!
+  const stage = canvas.parentElement!
+  stage.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600)
+  Object.defineProperty(canvas, "clientHeight", { value: 600 })
+  canvas.setPointerCapture = canvas.releasePointerCapture = vi.fn()
+  const h = viewer(view.container) as Holder & { camera: PerspectiveCamera; controls: { target: Vector3 } }
+  const distance = () => h.camera.position.distanceTo(h.controls.target)
+  const pointer = (type: string, id: number, x: number) =>
+    canvas.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, clientX: x, clientY: 300 }), {
+      pointerId: id, pointerType: "touch", isPrimary: id === 1,
+    }))
+  const touch = (type: string, ...xs: number[]) =>
+    canvas.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), {
+      targetTouches: xs.map((clientX) => ({ clientX, clientY: 300 })),
+    }))
+  const gesture = (type: string, scale: number, x = 400) =>
+    canvas.dispatchEvent(Object.assign(new MouseEvent(type, { cancelable: true, clientX: x, clientY: 300 }), { scale }))
+  return { ...view, pick, pointer, touch, gesture, distance, target: h.controls.target }
+}
+
+it("pans and pinches from cumulative WebKit gestures, then releases the canvas", async () => {
+  const { gesture, distance, target, unmount } = touchViewer()
+  await settle()
+  const start = distance()
+  const aim = target.clone()
+  expect(gesture("gesturestart", 1)).toBe(false)
+  gesture("gesturechange", 1.25, 412)
+  gesture("gesturechange", 2, 430)
+  gesture("gestureend", 2, 430)
+  expect(distance()).toBeCloseTo(start / 2)
+  expect(target.distanceTo(aim)).toBeGreaterThan(0)
+  gesture("gesturestart", 1)
+  gesture("gesturechange", 0.5)
+  expect(distance()).toBeCloseTo(start)
+  unmount()
+  expect(gesture("gesturechange", 3)).toBe(true)
+})
+
+it("uses touch contacts once even when WebKit also reports the pinch", async () => {
+  const { touch, gesture, distance, target } = touchViewer()
+  await settle()
+  const start = distance()
+  const aim = target.clone()
+  touch("touchstart", 350, 450)
+  gesture("gesturestart", 1)
+  touch("touchmove", 330, 530)
+  gesture("gesturechange", 2)
+  expect(distance()).toBeCloseTo(start / 2)
+  expect(target.distanceTo(aim)).toBeGreaterThan(0)
+  touch("touchcancel")
+  gesture("gestureend", 2)
+  touch("touchstart", 200, 300)
+  touch("touchmove", 225, 275)
+  expect(distance()).toBeCloseTo(start)
+})
+
+it("leaves paired pointers to OrbitControls and never picks with the resting finger", async () => {
+  const { pointer, touch, distance, pick } = touchViewer()
+  await settle()
+  const start = distance()
+  pointer("pointerdown", 1, 300)
+  pointer("pointerdown", 2, 400)
+  touch("touchstart", 300, 400)
+  pointer("pointermove", 1, 200)
+  touch("touchmove", 200, 400)
+  expect(distance()).toBeCloseTo(start / 2)
+  pointer("pointerup", 2, 400)
+  touch("touchend", 200)
+  pointer("pointerup", 1, 200)
+  touch("touchend")
+  expect(pick).not.toHaveBeenCalled()
+
+  // A pointer-only browser never sends a touchstart to cancel the tap.
+  pointer("pointerdown", 1, 300)
+  pointer("pointerdown", 2, 400)
+  pointer("pointerup", 2, 400)
+  pointer("pointerup", 1, 300)
+  expect(pick).not.toHaveBeenCalled()
+  pointer("pointerdown", 1, 400)
+  pointer("pointerup", 1, 400)
+  expect(pick).toHaveBeenCalledOnce()
+})
+
+it("uses Mac screen contacts over an emulated mouse drag and releases the camera afterward", async () => {
+  const { container, pointer, gesture, distance, pick, target } = touchViewer()
+  await settle()
+  const canvas = container.querySelector("canvas")!
+  const hit = vi.fn().mockReturnValue(canvas)
+  Object.defineProperty(document, "elementFromPoint", { configurable: true, value: hit })
+  const send = (start: boolean, points: number[][] | null) =>
+    window.dispatchEvent(new CustomEvent("nurb-touch", { detail: { start, points } }))
+  const home = distance()
+  const aim = target.clone()
+  try {
+    hit.mockReturnValueOnce(document.body)
+    send(true, [[0.1, 0.5], [0.5, 0.5]])
+    send(false, [[0.3, 0.5], [0.5, 0.5]])
+    expect(distance()).toBeCloseTo(home)
+    send(true, [[0.4, 0.5], [0.6, 0.5]])
+    pointer("pointerdown", 1, 400)
+    pointer("pointerup", 1, 400)
+    expect(pick).not.toHaveBeenCalled()
+    send(false, [[0.45, 0.5], [0.65, 0.5]])
+    expect(target.distanceTo(aim)).toBeGreaterThan(0)
+    expect(distance()).toBeCloseTo(home)
+    gesture("gesturestart", 1)
+    gesture("gesturechange", 2)
+    send(false, [[0.35, 0.5], [0.75, 0.5]])
+    expect(distance()).toBeCloseTo(home / 2)
+    send(false, null)
+    gesture("gesturestart", 1)
+    gesture("gesturechange", 0.5)
+    expect(distance()).toBeCloseTo(home)
+  } finally {
+    Reflect.deleteProperty(document, "elementFromPoint")
+  }
+})
