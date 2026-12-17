@@ -26,6 +26,8 @@ For every row, check each affected client with an older peer. Keep new fields op
 
 ## Phase summary
 
+Phases 1 and 2 are complete on main. Phase 3 depends on the remaining [verification checks](PROGRESS.md).
+
 | Phase | Idea | Release | Requires | Route |
 | --- | --- | --- | --- | --- |
 | 1 | 1 | [Read the reference before modeling](#phase-1-read-the-reference-before-modeling) | None | Turn |
@@ -56,6 +58,8 @@ For every row, check each affected client with an older peer. Keep new fields op
 
 ## Phase 1: Read the reference before modeling
 
+**Status:** Complete (#744). Verification remains open.
+
 **Objective** Keep the opening of a photographed clip on the correct side. **Rationale** A second look after building can repeat the builder's first mistake.
 
 ### Tasks
@@ -74,6 +78,8 @@ For every row, check each affected client with an older peer. Keep new fields op
 **Files likely affected** `desktop/src-tauri/src/turns.rs`, `desktop/src-tauri/src/turns_tests.rs`, `desktop/src-tauri/src/hardware.rs`, `desktop/src-tauri/src/acp.rs`, `desktop/src-tauri/src/claude.rs`, `engine/src/nurb/mcp_server.py`, `engine/src/nurb/tools.json`, `engine/tests/test_photos.py`
 
 ## Phase 2: Check the part against the request
+
+**Status:** Complete (#747). Verification remains open.
 
 **Objective** Show when a printable part misses a requested dimension. **Rationale** Checks need an independent target before any automatic repair is trustworthy.
 
