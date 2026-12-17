@@ -104,6 +104,40 @@ jobs:
           $command = "artifact-signing-cli -e $env:AZURE_SIGNING_ENDPOINT -a $env:AZURE_SIGNING_ACCOUNT -c $env:AZURE_SIGNING_PROFILE -d nurb %1"
           @{ bundle = @{ windows = @{ signCommand = $command } } } | ConvertTo-Json -Depth 4 | Set-Content "$env:RUNNER_TEMP\signing.json"
           "NURB_SIGNING=$env:RUNNER_TEMP\signing.json" >> $env:GITHUB_ENV
+      - name: Assemble the portable CAD runtime
+        shell: pwsh
+        run: ./desktop/scripts/windows-runtime.ps1 -OutputDir "$env:RUNNER_TEMP/cad"
+      - name: Sign unsigned CAD binaries
+        if: github.event_name != 'pull_request' && env.NURB_SIGNING != ''
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2
+        with:
+          azure-tenant-id: ${{ env.AZURE_TENANT_ID }}
+          azure-client-id: ${{ env.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ env.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ env.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ env.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ env.AZURE_SIGNING_PROFILE }}
+          files-catalog: ${{ runner.temp }}/cad/unsigned.txt
+      - name: Verify and package the CAD runtime
+        shell: pwsh
+        run: |
+          $release = "${{ github.event_name }}" -ne "pull_request"
+          ./desktop/scripts/windows-runtime.ps1 -Step pack -OutputDir "$env:RUNNER_TEMP/cad" -RequireSignatures:$release
+      - name: Exercise the desktop runtime installer
+        working-directory: desktop/src-tauri
+        shell: pwsh
+        run: |
+          $env:NURB_TEST_ARCHIVE = "$env:RUNNER_TEMP/cad/nurb-windows-x64-runtime.zip"
+          $env:NURB_HOME = "$env:RUNNER_TEMP/cad/home"
+          cargo test --locked --target x86_64-pc-windows-msvc --lib provision::windows_runtime::tests::install_staged_runtime -- --ignored --exact
+      - name: Upload Windows CAD runtime
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nurb-windows-runtime
+          path: ${{ runner.temp }}/cad/nurb-windows-x64-runtime.zip
+          compression-level: 0
+          if-no-files-found: error
       - name: Build Windows installer
         if: github.event_name != 'pull_request'
         working-directory: desktop

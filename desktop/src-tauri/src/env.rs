@@ -54,7 +54,7 @@ impl Launcher {
                 command
             }
             Self::Provisioned { paths } => {
-                let mut command = crate::process::command(paths.venv_python());
+                let mut command = paths.python_command();
                 command.args(["-m", "nurb.serve"]);
                 command
             }
@@ -170,6 +170,15 @@ impl Paths {
 
     pub fn venv(&self) -> PathBuf {
         self.data.join("env")
+    }
+
+    pub fn python_command(&self) -> Command {
+        let mut command = crate::process::command(self.venv_python());
+        // Standalone Python would otherwise import packages from the user's installation.
+        if cfg!(windows) {
+            command.env("PYTHONNOUSERSITE", "1").env_remove("PYTHONHOME").env_remove("PYTHONPATH");
+        }
+        command
     }
 
     pub fn venv_python(&self) -> PathBuf {
