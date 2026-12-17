@@ -78,9 +78,9 @@ For every row, check each affected client with an older peer. Keep new fields op
 **Objective** Show when a printable part misses a requested dimension. **Rationale** Checks need an independent target before any automatic repair is trustworthy.
 
 ### Tasks
-- [ ] Add optional typed predicates for extents, solid count, volume and named print findings. Validate units, tolerance, source and criterion ID on pin or amend. Keep prose inert.
-- [ ] Evaluate against the built object on all build paths. Persist actual and target with provenance. Invalidate on changed spec, shared input, override or failed build. Keep ordinary print verdicts distinct.
-- [ ] Show mismatches in existing checks and agent results. Distinguish missing proof from success in phone replies, notification readiness and last-good previews. Exercise legacy payloads.
+- [x] Add optional typed predicates for extents, solid count, volume and named print findings. Validate units, tolerance, source and criterion ID on pin or amend. Keep prose inert.
+- [x] Evaluate against the built object on all build paths. Persist actual and target with provenance. Invalidate on changed spec, shared input, override or failed build. Keep ordinary print verdicts distinct.
+- [x] Show mismatches in existing checks and agent results. Distinguish missing proof from success in phone replies, notification readiness and last-good previews. Exercise legacy payloads.
 
 ### Success criteria
 - A 48 mm body requested at 50 ± 0.1 mm exposes a 2 mm miss even with passing print checks.

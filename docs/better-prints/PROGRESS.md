@@ -1,6 +1,6 @@
 # Better prints progress
 
-## Status: Phase 1 - Not Started
+## Status: Phase 2 in verification. Phase 1 remains open.
 
 ## Quick reference
 
@@ -29,21 +29,28 @@
 - None recorded.
 
 ### Phase 2: Check the part against the request
-**Status:** Not Started
+**Status:** Implemented. Platform verification incomplete.
 
 **Verified:** No
 
 #### Tasks completed
-- None yet.
+- Typed predicates on pin and amend, stored run evidence, existing Checks and phone findings, notification readiness.
 
 #### Evidence
-- Pending. Part route.
+- Baseline fixture, one bracket at 48 mm requested at 50 ± 0.1 mm. Print checks passed. Observed a 2 mm miss in the served workbench and MCP. See [Checks](screenshots/phase-2-miss.png). No population or physical fit claim.
+- Focused spec, build and mesh runs on macOS, Linux and Windows passed 72 tests each. Desktop typecheck and 102 tests passed. Rust passed 264 with 2 ignored. Android unit tests, lint and debug build passed.
+- Independent failed rebuild verification passed across eight failure modes, including stale geometry, bad slider values and a simulated worker crash.
+- Independent checks passed for all four criteria. A write returned print success and a 2 mm request miss. At 49.9 and 50.1 mm the requirement passed, at 49.899 and 50.101 it failed. A target amendment cleared the result immediately, including during a running build. Four plain text checks remained unevaluated even when their text looked executable.
+- Observed the same mismatch on [macOS desktop](screenshots/phase-2-desktop.png), [paired iPhone](screenshots/phase-2-iphone.png) and [paired iPad](screenshots/phase-2-ipad.png). The [previous result](screenshots/phase-2-unchecked.png) was unchecked on iPhone until the desktop rebuilt. iOS passed 79 tests, relay passed 19.
+- An interrupted engine run passed 1,575 tests before stopping after three installed-slicer failures. All three reproduced on clean HEAD. After isolation, plate, export, slicing and spec tests passed 140 with four live integrations and one platform test skipped. The remaining engine batch passed 549 with five skips and exposed a lost build deadline error. Removed the redundant run lookup and reran tool boundaries, tools and specs successfully (110 passed). The slicing and spec batch also passed on Linux (106 passed, one skipped) and Windows (103 passed, four skipped).
 
 #### Decisions made
-- None yet.
+- Reuse existing Checks, phone finding rows and chat cards. No new layout, markup or interactions. Keep print success separate from request evidence. Released phones treat warnings as printable, so missed and unevaluated requests block readiness and get distinct messages.
+- Amend a typed check by id or retire it with remove_criteria. Keep prose inert. Build evidence lives in local run stats, outside sync and public shares. Changing a shared module, project file, measurement or printer conservatively invalidates evidence even for parts that do not read that input.
 
 #### Blockers
-- None recorded.
+- Android emulator discovery was restored by registering the existing JDK for the macOS user. The debug app launched and displayed the demo library on a dedicated Android 15 emulator. Live Android pairing and the request fixture remain unverified. No live remote computer or Linux and Windows desktop UI verification. Accessibility and split view checks remain open.
+- The iOS end-to-end script passed pairing, library, rebuild and handoff, then missed the permission button before the simulated turn ended. Separate paired iPhone and iPad checks passed. The stub now declares a measurable width for its ready case.
 
 ### Phase 3: Review the result independently
 **Status:** Not Started
@@ -439,6 +446,9 @@
 ## Session log
 
 ### 2026-12-17
+- Implemented phase 2 independently of phase 1. Verified the measured mismatch and invalidation behavior. Reviewed mesh shells, referenced parts, in-flight changes, print profiles and legacy clients.
+
+### 2026-12-17
 
 - Researched the current engine, desktop, browser, mobile clients and share service. Mapped 22 ideas to 25 proposed phases. No product phase has run.
 - Run extra passes automatically when relevant with a strict shared cap on the same provider. Rebuild arbitrary published designs on an isolated host. Two additional calls per turn is the initial proposed limit.
@@ -447,7 +457,7 @@
 
 ## Files changed
 
-- Planning only. `RESEARCH.md`, `IMPLEMENTATION.md` and `PROGRESS.md` in this directory.
+- Phase 2 touched the engine spec, tool schemas, requirement evaluator, mesh rules, build storage, serve and MCP readers, phone verdicts, relay documentation, test fixtures, screenshots and these trackers.
 
 ## Architectural decisions
 
@@ -456,4 +466,4 @@
 
 ## Lessons learned
 
-- Add one entry per confirmed implementation lesson, with evidence and the reason it matters.
+- Compare raw geometry before display rounding. The 48.101 mm override would otherwise appear within a 0.1 mm tolerance. Check the run against live inputs after the build returns from the worker.

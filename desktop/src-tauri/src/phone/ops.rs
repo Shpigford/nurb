@@ -522,7 +522,9 @@ fn entry(part: &Value) -> Value {
         "built"
     };
     let found = findings(part);
-    let verdict = if failed || found.iter().any(|f| f["severity"] == "fail") {
+    // Released phones treat even a warning as ready to print.
+    let unproven = build["stale"] == true || found.iter().any(|f| f["rule"] == "requirement");
+    let verdict = if failed || unproven || found.iter().any(|f| f["severity"] == "fail") {
         "fail"
     } else if build.is_null() {
         "none"
@@ -663,6 +665,18 @@ mod tests {
               "build": { "status": "error", "finished_at": "2026-12-02T10:00:00", "stats": {}, "findings": [],
                          "glb_url": "/glb/b3/lid.glb?run=r1" } },
         ] })
+    }
+
+    #[test]
+    fn a_missing_check_or_stale_preview_never_announces_ready() {
+        let mut data = read();
+        data["messages"] = json!([{"id":"start","payload":{"type":"build","build":{"part_name":"rail_bracket"}}}]);
+        assert_eq!(ended(&data, "a1", "start", None).0, "ready");
+        data["parts"][0]["build"]["findings"][0]["rule"] = json!("requirement");
+        assert_eq!(ended(&data, "a1", "start", None).0, "reply");
+        data["parts"][0]["build"]["findings"] = json!([]);
+        data["parts"][0]["build"]["stale"] = json!(true);
+        assert_eq!(ended(&data, "a1", "start", None).0, "reply");
     }
 
     #[test]

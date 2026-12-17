@@ -697,6 +697,10 @@ def move_part(conn, part_id, project_id):
                 f"that project already has {what} called {part['name']}; rename one of them first"
             )
         _carry_meshes(conn, was, project_id, part["source"], everything=not part["folder"])
+        conn.execute(
+            "UPDATE pinned_specs SET project_id=? WHERE project_id=? AND json_extract(spec,'$.part_name')=?",
+            (project_id, was, part["name"]),
+        )
         conn.execute("UPDATE parts SET project_id = ? WHERE id = ?", (project_id, part_id))
         last = conn.execute(
             "SELECT COALESCE(MAX(sequence_number), 0) FROM messages WHERE project_id = ?",
@@ -1075,6 +1079,10 @@ def delete_part(conn, part_id):
         if whole:
             conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
         else:
+            conn.execute(
+                "DELETE FROM pinned_specs WHERE project_id=? AND json_extract(spec,'$.part_name')="
+                "(SELECT name FROM parts WHERE id=? AND kind='part')", (project_id, part_id),
+            )
             conn.execute("DELETE FROM parts WHERE id = ?", (part_id,))
     if whole:
         changed("project", project_id, project_id)
@@ -1147,6 +1155,12 @@ def rename_part(conn, part_id, name, title=None):
         if taken:
             what = "an archived part" if taken["archived"] else "a part"
             raise ValueError(f"this project already has {what} called {name}")
+        if part["kind"] == "part":
+            conn.execute(
+                "UPDATE pinned_specs SET spec=json_set(spec,'$.part_name',?)"
+                " WHERE project_id=? AND json_extract(spec,'$.part_name')=?",
+                (name, part["project_id"], old),
+            )
         conn.execute("UPDATE parts SET name = ? WHERE id = ?", (name, part_id))
         conn.execute(
             "UPDATE messages SET part = ? WHERE project_id = ? AND part = ?", (name, part["project_id"], old)

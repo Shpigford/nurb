@@ -130,7 +130,7 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 | `file.begin` | `file`, `name`, `size`, `sha256` | `offset`, how much of it is here already |
 | `file.put` | `file`, `offset`, then one `0x02` piece with the same request id | `offset`, how much is here now |
 
-`state` is `draft`, `unbuilt`, `building`, `built` or `failed`. `verdict` is `none`, `pass`, `warn` or `fail`. After a failed build the blobs are still those of the last one that worked.
+`state` is `draft`, `unbuilt`, `building`, `built` or `failed`. `verdict` is `none`, `pass`, `warn` or `fail`. After a failed build the blobs are still those of the last one that worked. A stale preview or a missed or unchecked request gives a fail verdict so older phones never call it ready. Findings distinguish a missed target from a request the engine could not check.
 
 A blob's name is opaque to the phone and never means different bytes later, so the phone keeps what it has read. A piece shorter than 65,000 bytes is the last one, and an offset past the end gets an empty piece. A phone has at most 8 pieces on the way at once, and the computer drops one that has more than 24 requests running.
 

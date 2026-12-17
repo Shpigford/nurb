@@ -84,7 +84,9 @@ for line in sys.stdin:
                 {"name": "cable_width", "value_mm": 6, "how": "user stated", "source": "asked", "provisional": False},
                 {"name": "screw_hole", "value_mm": 4, "how": "a common wood screw", "source": "doctrine", "provisional": True},
             ],
-            "acceptance": [{"criterion": "The cable stays in when you pull on it.", "check": "min_wall"}],
+            "acceptance": [{"criterion": "The clip is 40 mm wide.", "check": "width", "predicate": {
+                "id": "width", "metric": "x", "target": 40, "tolerance": 0.1, "unit": "mm", "source": "asked",
+            }}],
             "conventions": {"expose_params": True, "parameter_style": "plain words"},
         })
         # Long enough to look at the wait, on a busy Mac too.

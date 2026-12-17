@@ -327,7 +327,12 @@ def _build_stats(stats):
 
 def _build_event(conn, run, project_id, part_name, summary):
     """One build as the transcript draws it, from the stored row."""
+    from . import requirements
+
     findings = json.loads(run["findings"])
+    stats = json.loads(run["stats"])
+    # Transcript cards describe this historical run, never the current target.
+    findings.extend(requirements.notices(stats.get("_request", {}).get("results", [])))
     ok = run["status"] == "ok"
     failed = any(finding.get("severity") == "fail" for finding in findings)
     elapsed = _elapsed(run["started_at"], run["finished_at"])
@@ -351,7 +356,7 @@ def _build_event(conn, run, project_id, part_name, summary):
         ],
         # The card lists findings; the face is geometry only the viewer uses.
         "findings": [{k: v for k, v in f.items() if k != "face"} for f in findings],
-        "stats": _build_stats(json.loads(run["stats"])),
+        "stats": _build_stats(stats),
         "error": run["error"],
         "glb_url": _glb_url(project_id, part_name, run["id"]) if ok else None,
         "render_url": _render_url(project_id, part_name, run["id"]) if ok else None,
@@ -775,11 +780,15 @@ def _shown(conn, part, run):
 
 
 def _part_build(conn, project_id, part, run):
+    from . import requirements
+
     if run is None:
         return None
     findings = json.loads(run["findings"])
     ok = run["status"] == "ok"
     shown = _shown(conn, part, run)
+    stats = json.loads(run["stats"])
+    results = requirements.current(conn, part, run, stats)
     return {
         "id": run["id"],
         "status": run["status"],
@@ -788,8 +797,9 @@ def _part_build(conn, project_id, part, run):
         "finished_at": run["finished_at"],
         "error": run["error"],
         # With the face: the viewer glows the guilty triangles from it.
-        "findings": findings,
-        "stats": json.loads(run["stats"]),
+        "findings": [*findings, *requirements.notices(results)],
+        **({"requirements": results} if results else {}),
+        "stats": stats,
         # Measured from the geometry on screen, so it dies with it: a new good build
         # starts without it rather than carrying the last shape's numbers.
         "slice": _result(shown, "slice") if shown else None,
@@ -843,7 +853,7 @@ def _revision_view(conn, project_id, part, revision):
             "finished_at": run["finished_at"],
             "error": None,
             "findings": findings,
-            "stats": json.loads(run["stats"]),
+            "stats": {k: v for k, v in json.loads(run["stats"]).items() if k != "_request"},
             "slice": None,
             "glb_url": _glb_url(project_id, part["name"], run["id"]),
             "render_url": _render_url(project_id, part["name"], run["id"]),
