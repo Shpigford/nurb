@@ -353,7 +353,7 @@ def test_a_card_material_the_checks_do_not_know_falls_to_the_project_s(tmp_path)
     from nurb import checks, engine_run
 
     (tmp_path / "parts").mkdir()
-    (tmp_path / "parts" / "knob.md").write_text('```toml\n[printer]\nmaterial = "tpu"\n```\n')
+    (tmp_path / "parts" / "knob.md").write_text('```toml\n[printer]\nmaterial = "unknown"\n```\n')
     assert engine_run._part_material(tmp_path, "knob", checks.Context(material="petg")) == "petg"
 
 

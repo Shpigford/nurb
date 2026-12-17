@@ -3182,8 +3182,9 @@ def test_a_part_that_defaults_to_nan_still_reads_as_json(home):
     conn.close()
 
 
-def test_a_part_with_its_own_material_slices_in_it(home):
-    """The bracket in ASA prices as ASA, in a project that prints in PETG."""
+@pytest.mark.parametrize("material", ["asa", "tpu"])
+def test_a_part_with_its_own_material_slices_in_it(home, material):
+    """The part slices in its own material while the project stays in PETG."""
     from nurb import db
 
     project_id, part_id = a_slab()
@@ -3192,14 +3193,16 @@ def test_a_part_with_its_own_material_slices_in_it(home):
     conn.close()
     script = SLOW_SLICER[2].replace("    time.sleep(5)\n", "").replace(
         "slicing.profiles_for = lambda *a: (",
-        "slicing.profiles_for = lambda *a: a[2] == 'ASA' and (",
+        f"slicing.profiles_for = lambda *a: a[2] == {material.upper()!r} and (",
     )
     with serving(home, free_port(), command=[*SLOW_SLICER[:2], script]) as url:
-        status, _, body = post(f"{url}/api/parts/{part_id}/material", {"material": "asa"})
+        status, _, body = post(f"{url}/api/parts/{part_id}/material", {"material": material})
         assert status == 200, body
-        assert json.loads(body)["material"] == "asa"
+        assert json.loads(body)["material"] == material
         project = json.loads(get(f"{url}/api/projects/{project_id}")[2])
-        assert project["parts"][0]["material"] == "asa"
+        assert material in project["printer"]["materials"]
+        assert project["printer"]["material"] == "petg"
+        assert project["parts"][0]["material"] == material
         sliced = json.loads(post(f"{url}/api/parts/{part_id}/slice", {})[2])
         assert sliced["kind"] == "slice", sliced
         with pytest.raises(urllib.error.HTTPError) as refused:
