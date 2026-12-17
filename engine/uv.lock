@@ -735,7 +735,7 @@ wheels = [
 
 [[package]]
 name = "nurb"
-version = "1.38.2"
+version = "1.38.3"
 source = { editable = "." }
 dependencies = [
     { name = "build123d" },
