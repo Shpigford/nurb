@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { searchNetwork } from "./printerSearch";
-import { Button, IconButton } from "@nurb/ui";
-import { connectPrinter, discoverPrinters, fetchPrinters, type NearbyPrinter, type PrinterProfile, type PrinterCatalogueEntry } from "@nurb/workbench/api";
+import { Button, ConfirmDialog, IconButton } from "@nurb/ui";
+import { connectPrinter, discoverPrinters, fetchPrinters, removePrinter, type NearbyPrinter, type PrinterProfile, type PrinterCatalogueEntry } from "@nurb/workbench/api";
 import { progressText, usePrinters } from "@nurb/workbench/printerStatus";
 
 /// The rail's printers: a row each, under the projects. Most people have one or two,
@@ -20,13 +20,13 @@ export default function Printers() {
       </div>
       <ul className="flex flex-col px-1.5 pb-1.5">
         {printers.map(({ id, name, status }) => (
-          <li key={id}>
+          <li key={id} className="flex flex-wrap items-center">
             <button
               type="button"
               aria-haspopup="dialog"
               title={status ? `Manage connection for ${name}` : `Connect ${name}`}
               onClick={() => setEditing(id!)}
-              className="flex w-full cursor-default flex-col gap-1 rounded-[3px] px-2.5 py-1.5 text-left hover:bg-raised/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+              className="flex min-w-0 flex-1 cursor-default flex-col gap-1 rounded-[3px] px-2.5 py-1.5 text-left hover:bg-raised/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
             >
               <span className="flex w-full items-baseline gap-2">
                 <span className="mono-value min-w-0 flex-1 truncate uppercase text-ink">{name}</span>
@@ -39,6 +39,7 @@ export default function Printers() {
                 </span>
               ) : null}
             </button>
+            {id && !status ? <RemovePrinter id={id} name={name} /> : null}
           </li>
         ))}
       </ul>
@@ -46,6 +47,38 @@ export default function Printers() {
         <ConnectDialog printer={selected} printers={printers} close={() => setEditing(null)} />
       ) : null}
     </section>
+  );
+}
+
+function RemovePrinter({ id, name }: { id: string; name: string }) {
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function remove() {
+    setConfirm(false);
+    setBusy(true);
+    setError("");
+    try {
+      await removePrinter(id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <IconButton icon="xmark" label={`Remove ${name}`} className="size-6 hover:text-fail"
+        aria-haspopup="dialog" disabled={busy} onClick={() => setConfirm(true)} />
+      {confirm ? (
+        <ConfirmDialog title={`Remove ${name}?`} confirmLabel="Remove" onCancel={() => setConfirm(false)} onConfirm={remove}>
+          This clears the printer selection for any parts assigned to it.
+        </ConfirmDialog>
+      ) : null}
+      {error ? <p role="alert" className="w-full px-2.5 text-xs text-fail">{error}</p> : null}
+    </>
   );
 }
 

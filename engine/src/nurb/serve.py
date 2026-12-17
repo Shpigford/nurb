@@ -2928,7 +2928,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     profile = word(sent, "profile", "Choose your printer model.")
                     if not any(m["name"] == profile and m["brand"] == "Bambu Lab" for m in _workshop()["catalogue"]):
                         raise _Refused(400, "Choose your Bambu printer model.")
-                elif not any(m["id"] == key and "status" in m for m in _workshop()["printers"]):
+                elif not any(m["id"] == key and "status" in m for m in _workshop()["machines"]):
                     raise _Refused(400, "Choose a Bambu printer from your library.")
                 try:
                     config = bambu.connection(
