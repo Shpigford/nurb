@@ -12,7 +12,15 @@ export class PartControls extends OrbitControls {
   private declare _panOffset: Vector3
   private declare _scale: number
   private declare _pointers: number[]
+  private declare _updateZoomParameters: (x: number, y: number) => void
+  override zoomToCursor = true
   free = false
+
+  // WebKit gestures bypass Three's wheel and pointer handlers, which normally set the zoom ray.
+  pinchAt(x: number, y: number, ratio: number) {
+    this._updateZoomParameters(x, y)
+    this.dollyOut(ratio)
+  }
 
   hasTouchPair() {
     return this._pointers.length >= 2

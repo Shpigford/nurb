@@ -9494,7 +9494,7 @@ function kb(e, t, n) {
   function l(h, p) {
     (h.x !== p.x || h.y !== p.y) && t.pan(p.x - h.x, p.y - h.y);
     const m = p.span / h.span;
-    m > 0 && Number.isFinite(m) && m !== 1 && t.dollyOut(m);
+    m > 0 && Number.isFinite(m) && m !== 1 && t.pinchAt(p.x, p.y, m);
   }
   function c(h) {
     const { start: p, points: m } = h.detail;
@@ -9540,7 +9540,11 @@ function kb(e, t, n) {
 const ll = new re(0, 1, 0);
 class Nb extends Pf {
   constructor() {
-    super(...arguments), this.free = !1;
+    super(...arguments), this.zoomToCursor = !0, this.free = !1;
+  }
+  // WebKit gestures bypass Three's wheel and pointer handlers, which normally set the zoom ray.
+  pinchAt(t, n, i) {
+    this._updateZoomParameters(t, n), this.dollyOut(i);
   }
   hasTouchPair() {
     return this._pointers.length >= 2;
