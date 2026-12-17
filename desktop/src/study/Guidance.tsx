@@ -1,34 +1,40 @@
-import { models } from "../../../study/public/models.mjs";
-import { effortLeader, leader, modelKey, percent, personalFavorite, provider, ranked } from "./evidence";
+import { effortLeader, leader, modelKey, onboardingResult, percent, personalFavorite, pickerStudy, provider } from "./evidence";
 import { useStudy } from "./context";
 
 export function useGuidance() {
   const { community, profile, count, open, offline, stale } = useStudy();
-  const scores = community?.insights.all?.models;
+  const scores = offline || stale ? undefined : community?.insights.all?.models;
   const favorite = leader(scores);
   const personal = personalFavorite(profile, count);
-  const suggested = !offline && !stale && leader(scores, "default");
+  const suggested = leader(scores, "default");
   return {
     open,
     suggested: suggested && provider[suggested] !== "grok" ? provider[suggested] : "codex",
     onboarding(agent: string) {
-      const best = ranked(scores).find(([key, s]) => provider[key] === agent && s.histories >= 5);
-      return best && models[best[0]] + " · " + percent(best[1].rate) + " blind wins · " + best[1].seen + " picks";
+      return onboardingResult(agent, scores);
     },
     hint(agent: string, category: string, value: string, active?: string) {
-      const key = modelKey(agent, category === "model" ? value : active ?? "");
-      if (!key) return;
-      if (category === "thought_level" && effortLeader(community?.insights.all?.within, key) === value) {
-        return <span className="mono-caption text-accent-ink" title="Leads in direct comparisons for this model">Preferred</span>;
+      if (category === "thought_level") {
+        const key = modelKey(agent, active ?? "");
+        if (key && effortLeader(community?.insights.all?.within, key) === value) {
+          return <span className="mono-caption text-accent-ink" title="Leads in direct comparisons for this model">Preferred</span>;
+        }
       }
       if (category !== "model") return;
+      const study = pickerStudy(agent, value);
+      if (!study) return;
+      const { key, tested } = study;
       const score = scores?.[key];
       const badge = key === personal ? "Your favorite" : key === favorite ? "Community favorite" : "";
       if (!score && !badge) return;
-      return <span className="mono-caption flex items-center gap-2" title={score &&
-        "Blind win rate across " + score.histories + " equally weighted histories and " + score.seen + " picks"}>
+      const title = [
+        tested && `The study used Claude ${tested}. Your plan determines the version.`,
+        score && `Blind win rate across ${score.histories} equally weighted histories and ${score.seen} picks.`,
+      ].filter(Boolean).join(" ");
+      return <span className="mono-caption flex items-center gap-2" title={title}>
         {badge && <span className="font-medium text-accent-ink">{badge}</span>}
-        {score && <span className="text-faint">{percent(score.rate)} · {score.seen} {score.seen === 1 ? "pick" : "picks"}</span>}
+        {tested && <span className="text-muted">{tested.split(" ").pop()} in study</span>}
+        {score && <span className="text-muted">{percent(score.rate)}{!badge && ` · ${score.seen} ${score.seen === 1 ? "pick" : "picks"}`}</span>}
       </span>;
     },
   };

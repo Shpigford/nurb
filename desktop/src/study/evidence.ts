@@ -36,6 +36,17 @@ export function modelKey(agent: string, value: string) {
 // Claude resolves these picker choices against the user's plan. Offer the
 // family for new chats without promising the version that won the study.
 const claudeAliases: Record<string, string> = { claude: "sonnet", opus: "opus", fable: "fable" };
+
+// Only the model menu can show a study result beside an alias. Name the
+// tested version there and keep thinking advice tied to exact IDs.
+export function pickerStudy(agent: string, value: string) {
+  const exact = modelKey(agent, value);
+  if (exact) return { key: exact };
+  if (agent !== "claude") return;
+  const key = Object.keys(claudeAliases).find(k => claudeAliases[k] === value);
+  if (key) return { key, tested: models[key].replace("Claude ", "") };
+}
+
 export function favoriteChoice(model: string, options: { value: string; name: string }[]) {
   const value = versions[model];
   if (options.some(option => option.value === value)) return { value, name: models[model] };
@@ -79,6 +90,14 @@ export function leader(scores?: Scores, kind: "community" | "default" = "communi
   if (score.histories < (kind === "default" ? 200 : 20) || score.seen < 50) return;
   if (score.rate < .55 || score.rate - next[1].rate < .05 - 1e-9) return;
   return key;
+}
+
+export function onboardingResult(agent: string, scores?: Scores) {
+  const best = ranked(scores).find(([key, s]) => provider[key] === agent && s.histories >= 5);
+  if (!best) return;
+  const [key, score] = best;
+  const result = models[key] + " · " + percent(score.rate) + " blind wins";
+  return key === leader(scores) ? "Community favorite · " + result : result + " · " + score.seen + " picks";
 }
 
 export function effortLeader(within: Scores | undefined, key: string) {
