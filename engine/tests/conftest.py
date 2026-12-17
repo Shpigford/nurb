@@ -44,11 +44,38 @@ def hermetic_global_config(monkeypatch, tmp_path_factory):
     monkeypatch.delenv("NURB_HOME", raising=False)
 
 
+def pytest_addoption(parser):
+    parser.addoption("--installed-slicers", action="store_true", help="Run integration tests that launch installed slicers")
+
+
 @pytest.fixture(autouse=True)
-def no_installed_slicers(monkeypatch, tmp_path_factory):
+def no_installed_slicers(monkeypatch, tmp_path, request):
     """The slicers in the developer's /Applications must not answer for the ones a
     test lays out: a real PrusaSlicer or Bambu Studio turns up in every discovery
     assertion on a Mac that has one."""
     from nurb import slicing
 
-    monkeypatch.setattr(slicing, "APPLICATIONS", tmp_path_factory.mktemp("Applications"))
+    if request.config.getoption("--installed-slicers") and "installed_slicer" in request.fixturenames:
+        return
+    # A spawned engine or serve imports slicing again, outside this monkeypatch.
+    empty = tmp_path / "empty-applications"
+    monkeypatch.setenv("NURB_SLICER_APPLICATIONS", str(empty))
+    monkeypatch.setattr(slicing, "APPLICATIONS", empty)
+
+
+@pytest.fixture
+def installed_slicer(request, monkeypatch):
+    if not request.config.getoption("--installed-slicers"):
+        pytest.skip("use --installed-slicers to launch a local slicer")
+    from nurb import engine_run, slicing
+
+    exe = slicing.app(**request.param)
+    if not exe:
+        pytest.skip("no compatible slicer installed")
+    # A warm worker from an ordinary test still has its isolated environment.
+    worker = engine_run._EngineWorker()
+    monkeypatch.setattr(engine_run, "_WORKER", worker)
+    try:
+        yield exe
+    finally:
+        worker._stop()

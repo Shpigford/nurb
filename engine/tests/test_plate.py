@@ -309,8 +309,8 @@ def test_one_plate_says_when_the_slicer_needed_more(monkeypatch):
         assert note == said
 
 
-@pytest.mark.skipif(not __import__("nurb.slicing", fromlist=["app"]).app(printer="Bambu Lab P1S"), reason="needs Bambu Studio or OrcaSlicer")
-def test_a_slicer_arranges_an_overflowing_set_onto_its_own_plates(conn, client):
+@pytest.mark.parametrize("installed_slicer", [{"printer": "Bambu Lab P1S"}], indirect=True)
+def test_a_slicer_arranges_an_overflowing_set_onto_its_own_plates(installed_slicer, conn, client):
     project_id = db.create_project(conn, "Bins", folder=True)
     db.set_printer(conn, project_id, 'profile = "bambu_p1s"\n')
     write(conn, project_id, "tile", TILE.replace("size=40.0", "size=120.0"))
@@ -412,8 +412,8 @@ def test_oversize_names_only_printers_with_room(conn, dimensions):
     assert moved["plates"][0]["pieces"]["slab"] == 1
 
 
-@pytest.mark.skipif(not __import__("nurb.slicing", fromlist=["app"]).app(printer="Bambu Lab A1 mini"), reason="needs Bambu Studio or OrcaSlicer")
-def test_each_export_carries_its_printer_and_nozzle(conn, client):
+@pytest.mark.parametrize("installed_slicer", [{"printer": "Bambu Lab A1 mini"}], indirect=True)
+def test_each_export_carries_its_printer_and_nozzle(installed_slicer, conn, client):
     pid, big, small = workshop_plate(conn)
     path = f"/api/projects/{pid}/plate"
     tile = next(r["id"] for r in db.parts_of(conn, pid) if r["name"] == "tile")
