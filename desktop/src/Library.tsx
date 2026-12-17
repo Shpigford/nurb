@@ -1,4 +1,5 @@
 import { StudyCard } from "./study/Vote";
+import { useStudy } from "./study/context";
 import Printers from "./Printers";
 import { isMac, shortcut } from "./platform";
 import WindowControls from "./WindowControls";
@@ -150,6 +151,7 @@ export default function Library({
   syncProblem = false,
   onSettings,
 }: Props) {
+  const study = useStudy();
   const [confirm, setConfirm] = useState<Removal | null>(null);
   const context = useContextMenu();
   const [failure, setFailure] = useState<string | null>(null);
@@ -444,6 +446,15 @@ export default function Library({
               <span className="mono-caption shrink-0 text-muted">{archivedAll.length}</span>
             </button>
           ) : null}
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => study.open("vote")}
+            className="mt-0.5 flex h-[30px] w-full cursor-default items-center justify-between rounded-[3px] px-2.5 hover:bg-raised/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+          >
+            <span className="mono-value uppercase text-ink">Design study</span>
+            <span className="mono-caption text-accent-ink">Vote <span aria-hidden="true">→</span></span>
+          </button>
         </div>
         {/* Projects are rare, so the rail only names them once one exists. The empty list stays to hold the settings strip at the bottom. */}
         {rail.length > 0 || creating ? <PanelStrip label="Projects" inset={16} /> : null}
