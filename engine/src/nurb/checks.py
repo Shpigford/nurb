@@ -1552,6 +1552,7 @@ def _sharp_plan_corners(face, up, radius):
 SHRINK = {
     "pla": 0.3,
     "petg": 0.3,
+    "tpu": 0.5,  # 3DJake TPU A95 technical data sheet, ISO 294-4
     "abs": 1.5,
     "asa": 1.5,
     "pc": 2.0,

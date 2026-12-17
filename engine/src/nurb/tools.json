@@ -935,6 +935,7 @@
       "petg",
       "pla",
       "pp",
+      "tpu",
       null
      ],
      "description": "What the part prints in. PLA when never set. With part_name, null means the project's material."
