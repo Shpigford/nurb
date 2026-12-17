@@ -26,7 +26,7 @@ export function bindTouch(canvas: HTMLCanvasElement, controls: PartControls, can
   function move(from: TwoFingers, to: TwoFingers) {
     if (from.x !== to.x || from.y !== to.y) controls.pan(to.x - from.x, to.y - from.y)
     const ratio = to.span / from.span
-    if (ratio > 0 && Number.isFinite(ratio) && ratio !== 1) controls.dollyOut(ratio)
+    if (ratio > 0 && Number.isFinite(ratio) && ratio !== 1) controls.pinchAt(to.x, to.y, ratio)
   }
 
   // macOS may deliver a mouse drag alongside the two real contacts. Let

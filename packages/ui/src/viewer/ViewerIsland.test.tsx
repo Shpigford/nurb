@@ -715,7 +715,7 @@ function touchViewer() {
   const view = render(<ViewerIsland glbUrl="/a.glb" freeOrbit onPick={pick} />)
   const canvas = view.container.querySelector("canvas")!
   const stage = canvas.parentElement!
-  stage.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600)
+  stage.getBoundingClientRect = canvas.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600)
   Object.defineProperty(canvas, "clientHeight", { value: 600 })
   canvas.setPointerCapture = canvas.releasePointerCapture = vi.fn()
   const h = viewer(view.container) as Holder & { camera: PerspectiveCamera; controls: { target: Vector3 } }
@@ -730,8 +730,31 @@ function touchViewer() {
     }))
   const gesture = (type: string, scale: number, x = 400) =>
     canvas.dispatchEvent(Object.assign(new MouseEvent(type, { cancelable: true, clientX: x, clientY: 300 }), { scale }))
-  return { ...view, pick, pointer, touch, gesture, distance, target: h.controls.target }
+  return { ...view, pick, pointer, touch, gesture, distance, target: h.controls.target, camera: h.camera, canvas }
 }
+
+it.each(["WebKit pinch", "wheel"])("keeps the point under the cursor fixed during a %s", async (input) => {
+  const { canvas, camera, target, gesture, distance } = touchViewer()
+  await settle()
+  canvas.getBoundingClientRect = () => new DOMRect(100, 75, 800, 600)
+  camera.updateMatrixWorld()
+  // Client (600, 300) on the offset canvas, at the depth of the orbit target.
+  const point = new Vector3(0.25, 0.25, target.clone().project(camera).z).unproject(camera)
+  const start = distance()
+  if (input === "WebKit pinch") {
+    gesture("gesturestart", 1, 600)
+    gesture("gesturechange", 1.5, 600)
+    gesture("gesturechange", 2, 600)
+    gesture("gestureend", 2, 600)
+  } else {
+    canvas.dispatchEvent(new WheelEvent("wheel", { clientX: 600, clientY: 300, deltaY: -100, ctrlKey: true }))
+  }
+  expect(distance()).toBeLessThan(start)
+  camera.updateMatrixWorld()
+  point.project(camera)
+  expect(point.x).toBeCloseTo(0.25)
+  expect(point.y).toBeCloseTo(0.25)
+})
 
 it("pans and pinches from cumulative WebKit gestures, then releases the canvas", async () => {
   const { gesture, distance, target, unmount } = touchViewer()
