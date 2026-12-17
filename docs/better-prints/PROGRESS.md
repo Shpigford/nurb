@@ -1,32 +1,48 @@
 # Better prints progress
 
-## Status: Phase 1 - Not Started
+## Status: Phase 1 implemented, platform verification open
 
 ## Quick reference
 
 - [Research and decisions](RESEARCH.md)
 - [Implementation, prerequisites and release checks](IMPLEMENTATION.md)
-- Next run is `/build phase 1 better-prints`. For the full sequence use `/build phase all better-prints`. Resume at the first phase missing either completion or verification.
+- Resume platform verification with `/build phase 1 better-prints`. Phase 2 is independent. For the full sequence use `/build phase all better-prints`. Resume at the first phase missing either completion or verification.
 - As each task lands, tick the corresponding plan checkbox and record the evidence below. Include command output, platform, adverse case, design references and screenshots where applicable. Keep the top status current.
 
 ## Phase progress
 
 ### Phase 1: Read the reference before modeling
-**Status:** Not Started
+**Status:** In Progress
 
 **Verified:** No
 
 #### Tasks completed
-- None yet.
+- Added a bounded, tool-free Claude photo read before the main prompt. The runner acknowledges a new design first. Other providers keep the original design request. Disable the pass with `NURB_DISABLE_REFERENCE_READ=1`.
+- Kept observation metadata on the user message. Desktop and served photo descriptions use the original direction. MCP separates subsequent user corrections from the reading.
+- Capped Nurb helper dispatches per accepted message. Sign-in reuses the prior result. A partial hardware import says so and all attachments continue to the main prompt.
 
 #### Evidence
-- Pending. Turn route.
+- Baseline before implementation. A text spacer, width change and export require zero extra decisions or permanent controls. Reject any increase. Existing photo turns check inventory only. Compare two synthetic mirrored images against the same deterministic builder without the reading. Require both first solids to open on the photographed side, zero invented dimensions and zero cross-turn leaks. No population accuracy claim.
+- The runner tests started at 50 passing on macOS. The final `cargo test --locked --lib turns::` run passed 60. Closing the chat during the read preserved the acknowledgment and the main prompt. Stopping canceled the reader before a second part using the same agent could receive anything. The fake counts both naming and scans, and a text rename counted zero. Five photos, malformed output, a simulated review and sign-in replay counted two. The inventory note identified the incomplete import.
+- `uv run pytest -q tests/test_photos.py tests/test_serve.py -k photo` passed 8. An answer containing "left, 12 mm" was discarded. The API refused extra fields, invalid indexes, non-photo targets and cross-project writes. MCP showed no measurements. A correction survived a STEP and PDF attachment, a rename and a restart. A replacement image with the same name cleared the earlier reading. The previous engine returned 404 for the optional route and accepted the subsequent build.
+- `cargo test --locked --lib blinded_mirrored_clips -- --ignored --nocapture` with NURB_TEST_PYTHON set to the engine interpreter. Four first builds in 5.07 s on the initial macOS run. Synthetic pair with randomized file names, deterministic pixel reader and builder, real OCCT solids. The ordinary path missed the left opening, scoring 1/2. The assisted path scored 2/2. Zero paid model calls. The ordinary run used the Codex branch of the fake runner, the assisted run the Claude branch. This tests the transfer of evidence, not model accuracy.
+- Native library suites passed on Linux (276 passed, 3 ignored) and Windows (240 passed, 4 ignored). The separate mirrored test passed on macOS, Linux and Windows with opening directions right/right/right/left in baseline/assisted order per image. The macOS debug build passed. Focused macOS ACP, custom model and hardware suites passed 40, 7 and 2 tests respectively.
+- On macOS a stand-in reader slept for 75 seconds. The desktop killed it at the 30-second deadline and passed the original image without a reading to the main session. Stopping another such turn killed its reader immediately. The stopped transcript contained the request and acknowledgment only.
+- Tested model switching in the macOS app with a local fake OpenCode adapter advertising two providers. The adapter started on the first. The picker selected the second, then the runner refused a switch during the photo turn. Both the inventory helper and main prompt received one photo on the second provider. The queued, active and sign-in replay cases also passed in the runner.
+- macOS debug desktop with a local stand-in for Claude. Sent both images through the real runner and built through MCP. Repeated from a second desktop instance paired over a local relay. Host HTTP, host MCP and paired MCP agreed on both readings and empty measurements. The rebuilt 1,000 mm³ solids had opposite openings. A spacer exported as watertight 20 × 10 × 3 and 25 × 10 × 3 mm STL files with no new controls.
+- Desktop and workbench type checks passed, with 102 desktop and 205 workbench tests passing. The shared UI suite passed 366 tests and a new focused description test passed separately. The desktop and served transcript use the existing photo title and alternative text. Copy only, so no Paper artboard. Rendered in agent-browser at [1440 × 900](screenshots/phase-1-left.png) and [1100 × 760](screenshots/phase-1-right.png). The native debug hook confirmed the title and chat copy. Native window capture failed.
+- `cargo test --locked --lib phone::host` passed 32 on macOS. The encrypted phone upload reached the selected agent with its bytes intact. The reading carried the original message ID and SHA-256. Android unit tests and debug build passed. The iOS simulator app built.
+- `uv run pytest -n6 -q` reported 2,212 passed, 7 skipped and 4 failures in slicing and export. All four also failed on the untouched base in a scratch checkout. The Bambu slicer exited with -11 or left expected print settings missing.
 
 #### Decisions made
-- None yet.
+- Use Claude safe mode with no tools, no session persistence, no custom settings and a fresh directory. ACP permission refusal alone cannot guarantee isolation. Count helper dispatches by process launch. An adapter may make its own network retries.
+- Keep a provider change and admission of an attachment mutually exclusive. Hold the guard through the live model update. A corrected key for the same custom provider, endpoint and model can resume a failed turn. An OpenCode inventory scan must confirm the active chat model before sending the photo.
+- Use the original attachment digest and zero-based file index. Read one view per call for at most 30 seconds total. Store only image-relative direction or uncertainty. A later photo starts fresh. Explicit corrections such as “It opens to the right” take priority.
+- Detect design requests from words in the message and attachment names. Bare photos and hardware requests retain the existing label import. Mixed messages share the two calls. This heuristic can miss ambiguous requests.
 
 #### Blockers
-- None recorded.
+- Five criteria passed independent verification. The final provider-switch recheck is pending after the OpenCode change.
+- Mobile first builds and accessibility verification remain open. The iPad keyboard covered Connect and the device tool refused the tap twice. No iPhone or Android end-to-end result. The host test covers the protocol only. Desktop OS checks on Windows and Linux used the native test runner. No GUI pass on those systems or live provider accuracy test.
 
 ### Phase 2: Check the part against the request
 **Status:** Not Started
@@ -440,14 +456,15 @@
 
 ### 2026-12-17
 
-- Researched the current engine, desktop, browser, mobile clients and share service. Mapped 22 ideas to 25 proposed phases. No product phase has run.
+- Researched the current engine, desktop, browser, mobile clients and share service. Mapped 22 ideas to 25 proposed phases.
+- Implemented the Phase 1 photo read. Independent checks caught a custom provider save before the active-turn check, an unguarded interval during sign-in replay and model changes inside OpenCode. The adversarial pass also caught credential recovery, hardware routing, punctuation, non-photo correction retention and draft naming regressions. Added regression coverage.
 - Run extra passes automatically when relevant with a strict shared cap on the same provider. Rebuild arbitrary published designs on an isolated host. Two additional calls per turn is the initial proposed limit.
 - Begin with synthetic mirrored photo pairs and a fake runner. Measure the ordinary spacer workflow before adding any interface.
 - Before new sharing work, address unrelated project files in outgoing bundles. Phase 20 includes a regression gate that can be pulled forward independently.
 
 ## Files changed
 
-- Planning only. `RESEARCH.md`, `IMPLEMENTATION.md` and `PROGRESS.md` in this directory.
+- Phase 1 touches the desktop turn runner and photo tests, hardware and ACP adapters, provider settings, phone host tests, clip fixture and chat. The engine changes cover photo readings, serve, MCP, the tool contract and serve tests. Shared UI message types and descriptions, compiled UI output, the workbench transcript, plan, progress and screenshots complete the change.
 
 ## Architectural decisions
 
@@ -456,4 +473,4 @@
 
 ## Lessons learned
 
-- Add one entry per confirmed implementation lesson, with evidence and the reason it matters.
+- An agent ID alone cannot pin the provider. OpenCode and custom models can change providers without changing agent IDs. Check every in-app model update against queued, current and replayable attachments.

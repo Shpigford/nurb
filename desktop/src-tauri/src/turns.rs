@@ -18,6 +18,8 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::{mpsc, oneshot, Notify};
 
+mod photos;
+
 use crate::acp::{ChatEvent, PartWrite, PermissionChoice, Sink, PROJECT_CHAT};
 
 /// How long an agent nobody is watching stays up after its last turn. Its
@@ -51,7 +53,7 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn answer(&self, session: &str, request: u32, option: String) -> Result<(), String>;
     fn check_files(&self, agent: &str, files: Vec<String>) -> Later<Result<(), String>>;
     fn thumbnails(&self, files: Vec<String>) -> Later<Vec<Option<String>>>;
-    fn scan(&self, agent: &str, files: Vec<String>, text: &str) -> Later<Result<Vec<Value>, String>>;
+    fn scan(&self, agent: &str, session: Option<String>, files: Vec<String>, ask: &str) -> Later<Result<String, String>>;
     fn name(&self, agent: &str, text: String) -> Later<Option<String>>;
     fn post(&self, path: String, body: Value) -> Later<Result<Value, String>>;
     /// The session and agent that last answered in this chat.
@@ -221,6 +223,7 @@ struct Live {
     /// The message that ended the last quiet moment.
     first: String,
     last: Option<Message>,
+    extras: photos::Extras,
     seen: VecDeque<String>,
     /// The last agent that actually ran a turn (or owned the saved session) in
     /// this project, so switching to another agent mid-project can warn the user
@@ -237,6 +240,7 @@ struct Live {
 }
 
 pub(crate) struct Project {
+    providers: ProviderLocks,
     id: String,
     host: Arc<dyn Host>,
     live: Mutex<Live>,
@@ -246,7 +250,12 @@ pub(crate) struct Project {
     stop_scan: Notify,
 }
 
+// Model selection is shared across projects, including conversations that have no session yet.
+type ProviderLocks = HashMap<&'static str, Arc<tokio::sync::RwLock<()>>>;
+type ProviderChange = tokio::sync::OwnedRwLockWriteGuard<()>;
+
 pub struct Turns {
+    providers: ProviderLocks,
     host: Arc<dyn Host>,
     projects: Mutex<HashMap<String, Arc<Project>>>,
 }
@@ -386,12 +395,13 @@ fn finished_write(writes: &mut HashMap<String, Option<PartWrite>>, event: &ChatE
 }
 
 impl Project {
-    fn open(id: &str, host: Arc<dyn Host>) -> Arc<Self> {
+    fn open(id: &str, host: Arc<dyn Host>, providers: ProviderLocks) -> Arc<Self> {
         let saved = host.saved(id, PROJECT_CHAT);
         let saved_agent = saved.as_ref().map(|(_, agent)| agent.clone());
         let (jobs, waiting) = mpsc::unbounded_channel();
         let project = Arc::new(Self {
             id: id.to_string(),
+            providers,
             host,
             live: Mutex::new(Live {
                 status: Status {
@@ -424,6 +434,7 @@ impl Project {
                 linked: HashSet::new(),
                 first: String::new(),
                 last: None,
+                extras: photos::Extras::default(),
                 seen: VecDeque::new(),
                 last_agent: saved_agent,
                 switched_from: None,
@@ -617,6 +628,19 @@ impl Project {
             if live.seen.contains(&message.id) {
                 return;
             }
+            let _provider = if !message.files.is_empty() {
+                let Some(guard) = self.providers.get(message.agent.as_str()).and_then(|lock| lock.try_read().ok()) else {
+                    live.see(&message.id);
+                    live.status.paused |= message.from.is_none();
+                    live.returned.push(message);
+                    live.status.trouble = Some("Your model is changing. Send the attachments again once it’s ready.".into());
+                    live.tell_status();
+                    return;
+                };
+                Some(guard)
+            } else {
+                None
+            };
             live.see(&message.id);
             live.status.queue.push(message);
             if live.status.phase != Phase::Idle {
@@ -637,7 +661,8 @@ impl Project {
                 return;
             }
             let message = match first {
-                Some(message) => message,
+                Some(message) if live.status.retry && live.last.as_ref().is_some_and(|last| last.id == message.id) => message,
+                Some(_) => return,
                 None if live.status.queue.is_empty() => return,
                 None => live.status.queue.remove(0),
             };
@@ -792,8 +817,8 @@ impl Project {
 
     async fn turn(self: &Arc<Self>, message: &Message, stored: bool) -> End {
         let agent = self.live().status.agent.clone().unwrap_or_else(|| message.agent.clone());
-        // A phone's message names the agent its sender agreed to send it to.
-        if message.from.is_some() && message.agent != agent {
+        // Never redirect a queued attachment or a phone message to another agent.
+        if (message.from.is_some() || !message.files.is_empty()) && message.agent != agent {
             return End::Unsent(Some("That message was written for another agent. Send it again if this one should have it.".into()));
         }
         if !message.files.is_empty() {
@@ -851,7 +876,6 @@ impl Project {
                 notes.push(note);
             }
             live.told = message.whole_project.then_some(looking);
-            live.enter(Phase::Running);
             if notes.is_empty() {
                 message.text.clone()
             } else {
@@ -859,82 +883,33 @@ impl Project {
                 format!("{}\n\n{}", message.text, notes.join("\n\n"))
             }
         };
-        let text = if message.files.is_empty() {
-            text
-        } else {
-            let stopped = self.stop_scan.notified();
-            if self.live().stopped {
-                return End::Failed(None);
-            }
-            let notice = tokio::select! {
-                _ = stopped => None,
-                result = self.import_photos(&agent, message) => result,
-            };
-            {
-                let mut live = self.live();
-                if live.status.scanning {
-                    live.status.scanning = false;
-                    live.tell_status();
-                }
-            }
-            if self.live().stopped {
-                return End::Failed(None);
-            }
-            if let Some((summary, details)) = notice {
-                self.live().log(ChatEvent::Note { text: format!("{summary}{details}") }, None);
-                format!("{text}\n\n(Nurb checked the attached photos. {summary} Do not save these photos' hardware again. Check get_project for the exact inventory.)")
-            } else {
-                text
-            }
+        let stopped = self.stop_scan.notified();
+        if self.live().stopped {
+            return End::Failed(None);
+        }
+        let text = tokio::select! {
+            biased;
+            _ = stopped => None,
+            text = self.photos(&agent, message, stored, text) => Some(text),
         };
+        {
+            let mut live = self.live();
+            if live.status.scanning {
+                live.status.scanning = false;
+                live.tell_status();
+            }
+            if live.stopped {
+                return End::Failed(None);
+            }
+            live.enter(Phase::Running);
+        }
+        let Some(text) = text else { return End::Failed(None) };
         match self.host.prompt(&session, text, message.files.clone()).await {
             Ok(_) if self.live().stopped => End::Failed(None),
             Ok(_) => End::Done,
             Err(_) if self.live().stopped => End::Failed(None),
             Err(trouble) => End::Failed(Some(trouble)),
         }
-    }
-
-    // Run once per accepted turn, even if its chat closes. Keep photos with the
-    // agent the person chose. The same import as Settings protects measured sizes.
-    async fn import_photos(&self, agent: &str, message: &Message) -> Option<(String, String)> {
-        let photos: Vec<_> = message.files.iter()
-            .filter(|path| crate::acp::photo_type(std::path::Path::new(path)).is_some())
-            .cloned()
-            .collect();
-        if photos.is_empty() {
-            return None;
-        }
-        {
-            let mut live = self.live();
-            live.status.scanning = true;
-            live.tell_status();
-        }
-        let mut rows = Vec::new();
-        let mut failed = false;
-        for batch in photos.chunks(4) {
-            match self.host.scan(agent, batch.to_vec(), &message.text).await {
-                Ok(found) => rows.extend(found),
-                Err(_) => failed = true,
-            }
-        }
-        let mut notes = Vec::new();
-        let mut details = String::new();
-        if !rows.is_empty() && !self.live().stopped {
-            let body = json!({ "items": rows, "save": true });
-            let response = self.host.post("/api/hardware/import".into(), body).await;
-            match response.ok().as_ref().and_then(crate::hardware::summary) {
-                Some((summary, questions)) => {
-                    notes.push(summary);
-                    details = questions;
-                }
-                None => failed = true,
-            }
-        }
-        if failed {
-            notes.push("Some photos couldn’t be imported. Retry in Settings → Hardware.".into());
-        }
-        (!notes.is_empty()).then(|| (notes.join(" "), details))
     }
 
     /// Writes what the person said, which is also what puts a new part in the
@@ -969,7 +944,13 @@ impl Project {
             return Ok(false);
         }
         let part = said["part"].as_str().map(str::to_string);
-        if said["drafted"] == json!(true) && !message.text.trim().is_empty() {
+        let drafted = said["drafted"] == json!(true);
+        self.prepare(message, agent, drafted);
+        // Leave both slots for photos. A draft already has a usable title.
+        if drafted && !message.text.trim().is_empty()
+            && !message.files.iter().any(|file| crate::acp::photo_type(std::path::Path::new(file)).is_some())
+            && self.reserve(message, agent)
+        {
             // A short name from the same agent, while the real turn thinks. Best
             // effort: without one the card keeps the prompt's opening words.
             let project = self.clone();
@@ -1104,9 +1085,10 @@ impl Project {
             let mut live = self.live();
             match live.status.phase {
                 Phase::Idle | Phase::Restoring => return,
-                // Nothing is out yet, so the turn stands down on its own.
+                // Only a photo helper can be running. Leave the idle chat session alone.
                 Phase::Starting => {
                     live.stopped = true;
+                    self.stop_scan.notify_waiters();
                     return;
                 }
                 Phase::Running | Phase::Stopping => {}
@@ -1260,7 +1242,8 @@ impl Project {
                 return;
             }
             live.status.trouble = None;
-            let retry = std::mem::take(&mut live.status.retry);
+            // Keep the provider pinned until begin takes ownership of the replay.
+            let retry = live.status.retry;
             live.tell_status();
             live.last.clone().filter(|_| retry)
         };
@@ -1367,14 +1350,15 @@ async fn write_down(project: Weak<Project>, mut waiting: mpsc::UnboundedReceiver
 
 impl Turns {
     pub(crate) fn new(host: Arc<dyn Host>) -> Self {
-        Self { host, projects: Mutex::new(HashMap::new()) }
+        let providers = crate::agents::ALL.into_iter().map(|kind| (kind.id(), Default::default())).collect();
+        Self { host, providers, projects: Mutex::new(HashMap::new()) }
     }
 
     pub(crate) fn project(&self, id: &str) -> Arc<Project> {
         let mut projects = self.projects.lock().unwrap();
         projects
             .entry(id.to_string())
-            .or_insert_with(|| Project::open(id, self.host.clone()))
+            .or_insert_with(|| Project::open(id, self.host.clone(), self.providers.clone()))
             .clone()
     }
 
@@ -1396,9 +1380,32 @@ impl Turns {
             .collect()
     }
 
-    /// Every idle conversation with `agent` lets go of its process, so none keeps the
-    /// account it started with. Refused while one is mid-turn, before anything is let go.
-    pub(crate) fn let_go_of(&self, agent: &str) -> Result<(), String> {
+    /// Hold through both the preference write and the live session update. A photo
+    /// either enters the queue before this check or comes back to the composer.
+    pub(crate) fn provider_change(&self, agent: &str, refreshing_key: bool) -> Result<ProviderChange, String> {
+        let guard = self.providers[agent].clone().try_write_owned()
+            .map_err(|_| "The model is changing. Try again in a moment.".to_string())?;
+        let projects: Vec<_> = self.projects.lock().unwrap().values().cloned().collect();
+        for project in projects {
+            let live = project.live();
+            let attached = |m: &Message| m.agent == agent && !m.files.is_empty();
+            if live.status.queue.iter().any(attached) || live.status.current.as_ref().is_some_and(attached) {
+                return Err("Wait for the agent to finish with your attachments, then try again.".into());
+            }
+            if !refreshing_key && live.status.retry && live.last.as_ref().is_some_and(attached) {
+                return Err("Sign in to the same model to retry your attachments, or start a new conversation before switching.".into());
+            }
+        }
+        Ok(guard)
+    }
+
+    pub(crate) fn let_go_of(&self, agent: &str) -> Result<ProviderChange, String> {
+        self.release_agent(agent, agent != "own")
+    }
+
+    /// Idle conversations drop their processes before an account changes.
+    pub(crate) fn release_agent(&self, agent: &str, refreshing_key: bool) -> Result<ProviderChange, String> {
+        let guard = self.provider_change(agent, refreshing_key)?;
         let projects: Vec<_> = self.projects.lock().unwrap().values().cloned().collect();
         let theirs = |project: &Arc<Project>| project.live().status.agent.as_deref() == Some(agent);
         if projects.iter().any(|project| theirs(project) && project.live().status.phase != Phase::Idle) {
@@ -1407,7 +1414,7 @@ impl Turns {
         for project in projects.iter().filter(|project| theirs(project)) {
             project.release(|live| live.status.phase == Phase::Idle);
         }
-        Ok(())
+        Ok(guard)
     }
 
     fn forget(&self, id: &str) {
@@ -1454,8 +1461,20 @@ impl Host for AppHost {
         Box::pin(crate::acp::check_attachments(files, agent == "claude", crate::phone::using_remote(&self.0)))
     }
 
-    fn scan(&self, agent: &str, files: Vec<String>, text: &str) -> Later<Result<Vec<Value>, String>> {
-        Box::pin(crate::hardware::read(self.0.clone(), agent.into(), files, Some(text.into())))
+    fn scan(&self, agent: &str, session: Option<String>, files: Vec<String>, ask: &str) -> Later<Result<String, String>> {
+        let launcher = self.0.state::<crate::env::Launcher>().inner().clone();
+        let kind = crate::agents::AgentKind::parse(agent);
+        let ask = ask.to_owned();
+        let app = self.0.clone();
+        Box::pin(async move {
+            let kind = kind?;
+            let model = if kind == crate::agents::AgentKind::Opencode {
+                Some(crate::acp::session_model(&app, session.as_deref()).ok_or("Check your OpenCode model.")?)
+            } else {
+                None
+            };
+            crate::hardware::scan_once(&launcher, kind, &files, &ask, model).await
+        })
     }
 
     fn thumbnails(&self, files: Vec<String>) -> Later<Vec<Option<String>>> {

@@ -3486,3 +3486,49 @@ def test_legacy_printer_actions_never_use_a_display_name_as_the_profile(home):
         with pytest.raises(urllib.error.HTTPError, match="409"):
             post(project, {"profile": "bambu_x1c"})
         assert json.loads(post(project, {"machine_id": x1})[2])["printer"]["id"] == x1
+
+
+def test_photo_readings_stay_with_the_message_and_out_of_dimensions(home):
+    from nurb import db
+
+    conn = db.connect()
+    project = db.create_project(conn, "clips", folder=True)
+    part = db.create_part(conn, project, "slab", SLAB)
+    other = db.create_project(conn, "elsewhere")
+    conn.close()
+    with serving(home, free_port()) as url:
+        route = f"{url}/api/projects/{project}"
+        sent = {"role": "user", "content": "copy this clip", "agent": "claude", "files": ["clip.jpg"], "chat_id": part}
+        message = json.loads(post(route + "/messages", sent)[2])
+        reading = {"index": 0, "sha256": "b" * 64, "opening": "left", "reader": "claude-v1"}
+        body = {"id": message["id"], "readings": [reading]}
+        for bad in ({"mm": 15}, {"opening": "left 15 mm"}, {"index": -1}, {"index": 1}, {"index": False}):
+            with pytest.raises(urllib.error.HTTPError):
+                post(route + "/photo-readings", {**body, "readings": [{**reading, **bad}]})
+        with pytest.raises(urllib.error.HTTPError):
+            post(f"{url}/api/projects/{other}/photo-readings", body)
+        for _ in range(2):
+            assert post(route + "/photo-readings", body)[0] == 200
+        with pytest.raises(urllib.error.HTTPError):
+            post(route + "/photo-readings", {**body, "readings": [{**reading, "opening": "right"}]})
+        assert json.loads(get(route)[2])["messages"][0]["photo_readings"] == [reading]
+        post(route + "/messages", {"role": "user", "chat_id": part, "content": "No, it opens to the right."})
+        drawing = json.loads(post(route + "/messages", {
+            **sent, "content": "Make it taller", "files": ["part.step", "drawing.pdf"],
+        })[2])
+        with pytest.raises(urllib.error.HTTPError):
+            post(route + "/photo-readings", {**body, "id": drawing["id"]})
+        post(route + "/messages", {"role": "user", "content": "It opens down", "chat_id": None})
+
+    conn = db.connect()
+    db.rename_part(conn, part, "hook")
+    conn.close()
+    with serving(home, free_port()) as url:
+        args = {"project_id": project, "part_name": "hook"}
+        failed, text = call_mcp(url, home, "get_project", args)
+        assert not failed, text
+        detail = json.loads(text)
+        assert detail["measurements"] == []
+        assert detail["photo_readings"] == [{"part": "hook", "photos": [reading], "user_opening": "right"}]
+        post(f"{url}/api/projects/{project}/messages", sent)
+        assert "photo_readings" not in json.loads(call_mcp(url, home, "get_project", args)[1])

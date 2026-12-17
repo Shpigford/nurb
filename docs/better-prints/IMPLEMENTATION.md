@@ -59,9 +59,9 @@ For every row, check each affected client with an older peer. Keep new fields op
 **Objective** Keep the opening of a photographed clip on the correct side. **Rationale** A second look after building can repeat the builder's first mistake.
 
 ### Tasks
-- [ ] Route relevant reference photos to an isolated, read-only session before design. Supply the image and physical question only. Preserve the initial acknowledgment. Exclude receipts, inventory scans and unrelated attachments.
-- [ ] Reserve immediately before each auxiliary dispatch under the original message ID. Start with a two-call ceiling across hardware batches, format retries, sign-in replay, review, repair and alternatives. Preserve unprocessed attachments and report incomplete inventory scans. Pin provider, enforce cancellation, deadline and output bounds, and skip if isolation cannot be enforced.
-- [ ] Keep attributed observations separate from generated geometry. Preserve corrections across follow-ups. Surface only consequential uncertainty through chat. Compare first builds with the ordinary path on paired mirrored fixtures.
+- [x] Route relevant reference photos to an isolated, read-only session before design. Supply the image and physical question only. Preserve the initial acknowledgment. Exclude receipts, inventory scans and unrelated attachments.
+- [x] Reserve immediately before each auxiliary dispatch under the original message ID. Start with a two-call ceiling across hardware batches, format retries, sign-in replay, review, repair and alternatives. Preserve unprocessed attachments and report incomplete inventory scans. Pin provider, enforce cancellation, deadline and output bounds, and skip if isolation cannot be enforced.
+- [x] Keep attributed observations separate from generated geometry. Preserve corrections across follow-ups. Surface only consequential uncertainty through chat. Compare first builds with the ordinary path on paired mirrored fixtures.
 
 ### Success criteria
 - A blinded mirrored-clip pair produces opposite opening directions in the built solids.

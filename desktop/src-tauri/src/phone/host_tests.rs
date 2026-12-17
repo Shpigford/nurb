@@ -54,8 +54,9 @@ impl turns::Host for FakeHost {
     fn check_files(&self, _: &str, _: Vec<String>) -> Later<Result<(), String>> {
         Box::pin(async { Ok(()) })
     }
-    fn scan(&self, _: &str, _: Vec<String>, _: &str) -> Later<Result<Vec<Value>, String>> {
-        Box::pin(async { Ok(Vec::new()) })
+    fn scan(&self, agent: &str, _: Option<String>, _: Vec<String>, _: &str) -> Later<Result<String, String>> {
+        let answer = if agent == "claude" { "left" } else { "[]" };
+        Box::pin(async move { Ok(answer.into()) })
     }
     fn thumbnails(&self, files: Vec<String>) -> Later<Vec<Option<String>>> {
         Box::pin(async move { files.iter().map(|_| None).collect() })
@@ -542,6 +543,32 @@ async fn a_message_with_a_photo_starts_a_part_and_only_once() {
     let posts = computer.desk.posts.lock().unwrap();
     assert_eq!(posts[0], ("/api/projects".into(), json!({ "id": CHAT, "folder": false })));
     assert_eq!(posts.iter().filter(|(path, _)| path.ends_with("/messages")).map(|(_, body)| &body["id"]).collect::<Vec<_>>(), [MSG]);
+}
+
+#[tokio::test]
+async fn paired_photo_keeps_the_selected_agent_and_message() {
+    let mut computer = Computer::new();
+    let mut phone = paired(&mut computer, 1);
+    let agent = computer.desk.agent.clone();
+    let project = computer.desk.project(CHAT);
+    project.fresh(Some("claude".into()), None).unwrap();
+    let photo = [0xff, 0xd8, 0xff, 1, 2, 3];
+    let hash = hex(&Sha256::digest(photo));
+    assert_eq!(phone.upload(&mut computer, &photo, &hash).await["ok"]["offset"], photo.len());
+    let mut message = sent("Copy this clip");
+    message["agent"] = json!("claude");
+    message["photos"] = json!([PHOTO_ID]);
+    assert_eq!(phone.get(&mut computer, "chat.send", message).await["ok"], json!({}));
+    until("main prompt", || !agent.asked.lock().unwrap().is_empty()).await;
+    let asked = agent.asked.lock().unwrap().clone();
+    assert!(asked[0].0.contains("opening left"));
+    assert_eq!(std::fs::read(&asked[0].1[0]).unwrap(), photo);
+    agent.waiting.lock().unwrap().remove(0).send(()).unwrap();
+    until("it finished", || project.now().0.phase == turns::Phase::Idle).await;
+    let posts = computer.desk.posts.lock().unwrap();
+    let (_, body) = posts.iter().find(|(path, _)| path.ends_with("/photo-readings")).unwrap();
+    assert_eq!(body["id"], MSG);
+    assert_eq!(body["readings"][0]["sha256"], hash);
 }
 
 /// A binary STL with `count` triangles, the shape the phone sends.

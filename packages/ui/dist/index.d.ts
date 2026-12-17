@@ -101,3 +101,4 @@ export type { ApprovalAction, ApprovalQuestion } from './ApprovalCard';
 export { default as EditChips, diffDefaults, keywordDefaults, changedLines, sourceEdit } from './EditChips';
 export type { DiffLine } from './EditChips';
 export { DropHint, CyclingPlaceholder } from './ComposerHints';
+export { photoDescription } from './photoDescription';

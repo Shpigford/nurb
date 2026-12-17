@@ -490,13 +490,15 @@ pub async fn own_model_save(app: tauri::AppHandle, choice: Choice) -> Result<(),
         check(&choice)?;
         install(&launcher)?;
         let json = serde_json::to_string(&choice).map_err(|error| error.to_string())?;
+        let refreshing_key = load().is_some_and(|old| {
+            old.source == choice.source && old.model == choice.model && old.url == choice.url
+        });
+        let _changing = app.state::<crate::turns::Turns>().release_agent(crate::agents::AgentKind::Own.id(), refreshing_key)?;
         crate::agents::save_secret(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, &json)
             .map_err(|error| format!("Could not save the setting: {error}"))
     })
     .await
-    .map_err(|error| error.to_string())??;
-    // A running conversation keeps the model it started with.
-    app.state::<crate::turns::Turns>().let_go_of(crate::agents::AgentKind::Own.id())
+    .map_err(|error| error.to_string())?
 }
 
 pub fn remove() -> Result<(), String> {

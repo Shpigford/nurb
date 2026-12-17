@@ -2,6 +2,7 @@ use super::*;
 
 /// One prompt the fake agent was given, and how the test ends it.
 struct Asked {
+    files: Vec<String>,
     text: String,
     done: oneshot::Sender<Result<String, String>>,
 }
@@ -32,7 +33,8 @@ struct Fake {
     news: Mutex<Vec<News>>,
     title: Mutex<Option<String>>,
     bad_file: Mutex<Option<String>>,
-    scans: Mutex<VecDeque<Result<Vec<Value>, String>>>,
+    scans: Mutex<VecDeque<Result<String, String>>>,
+    calls: Mutex<Vec<(String, Vec<String>, String)>>,
     scan_wait: Mutex<Option<oneshot::Receiver<()>>>,
     /// What an answered size gives to tell the agent.
     say: Mutex<Option<String>>,
@@ -57,9 +59,9 @@ impl Host for FakeHost {
             fake.starts.lock().unwrap().pop_front().unwrap_or(Ok(format!("session-{count}")))
         })
     }
-    fn prompt(&self, _: &str, text: String, _: Vec<String>) -> Later<Result<String, String>> {
+    fn prompt(&self, _: &str, text: String, files: Vec<String>) -> Later<Result<String, String>> {
         let (done, wait) = oneshot::channel();
-        self.0.asked.lock().unwrap().push_back(Asked { text, done });
+        self.0.asked.lock().unwrap().push_back(Asked { text, files, done });
         Box::pin(async move { wait.await.unwrap_or(Err("the agent went away".into())) })
     }
     fn cancel(&self, session: &str) {
@@ -75,20 +77,22 @@ impl Host for FakeHost {
         let bad = self.0.bad_file.lock().unwrap().clone();
         Box::pin(async move { bad.map_or(Ok(()), Err) })
     }
-    fn scan(&self, _: &str, _: Vec<String>, _: &str) -> Later<Result<Vec<Value>, String>> {
+    fn scan(&self, agent: &str, _: Option<String>, files: Vec<String>, ask: &str) -> Later<Result<String, String>> {
+        self.0.calls.lock().unwrap().push((agent.into(), files, ask.into()));
         let wait = self.0.scan_wait.lock().unwrap().take();
-        let result = self.0.scans.lock().unwrap().pop_front().unwrap_or(Ok(Vec::new()));
+        let fake = self.0.clone();
         Box::pin(async move {
             if let Some(wait) = wait {
                 let _ = wait.await;
             }
-            result
+            fake.scans.lock().unwrap().pop_front().unwrap_or(Ok("[]".into()))
         })
     }
     fn thumbnails(&self, files: Vec<String>) -> Later<Vec<Option<String>>> {
         Box::pin(async move { files.iter().map(|_| Some("data:image/png;base64,x".into())).collect() })
     }
-    fn name(&self, _: &str, _: String) -> Later<Option<String>> {
+    fn name(&self, agent: &str, text: String) -> Later<Option<String>> {
+        self.0.calls.lock().unwrap().push((agent.into(), vec![], text));
         let title = self.0.title.lock().unwrap().clone();
         Box::pin(async move { title })
     }
@@ -706,12 +710,12 @@ async fn signing_out_lets_go_of_that_agent_and_waits_for_a_running_turn() {
 
     assert!(turns.let_go_of("claude").is_err());
     assert!(fake.closed.lock().unwrap().is_empty());
-    turns.let_go_of("codex").unwrap();
+    drop(turns.let_go_of("codex").unwrap());
     assert_eq!(*fake.closed.lock().unwrap(), ["session-1"]);
 
     running.done.send(Ok("end_turn".into())).unwrap();
     idle(&claude).await;
-    turns.let_go_of("claude").unwrap();
+    drop(turns.let_go_of("claude").unwrap());
     assert_eq!(*fake.closed.lock().unwrap(), ["session-1", "session-2"]);
     codex.send(said("three", "codex"));
     fake.next().await;
@@ -1198,7 +1202,7 @@ async fn chat_imports_labeled_photos_before_prompt_even_if_one_batch_failed() {
     let (fake, turns) = bench();
     let project = turns.project("p1");
     let item = json!({"kind":"washer","size":"M3","style":"lock"});
-    fake.scans.lock().unwrap().extend([Err("unreadable".into()), Ok(vec![item.clone()])]);
+    fake.scans.lock().unwrap().extend([Err("unreadable".into()), Ok(json!([item]).to_string())]);
     project.send(Message {
         files: (0..5).map(|i| format!("{i}.JPG")).collect(),
         ..said("my kit", "codex")
@@ -1228,7 +1232,7 @@ async fn stopping_during_a_scan_neither_imports_nor_prompts() {
     let project = turns.project("p1");
     let (_hold, wait) = oneshot::channel();
     *fake.scan_wait.lock().unwrap() = Some(wait);
-    fake.scans.lock().unwrap().push_back(Ok(vec![json!({"kind":"nut","size":"M3"})]));
+    fake.scans.lock().unwrap().push_back(Ok(json!([{"kind":"nut","size":"M3"}]).to_string()));
     project.send(Message { files: vec!["kit.jpg".into()], ..said("my kit", "codex") });
     until("scan", || fake.scan_wait.lock().unwrap().is_none().then_some(())).await;
     assert!(project.live().status.scanning);
@@ -1237,3 +1241,6 @@ async fn stopping_during_a_scan_neither_imports_nor_prompts() {
     assert!(fake.asked.lock().unwrap().is_empty());
     assert!(!fake.posts.lock().unwrap().iter().any(|(path, _)| path == "/api/hardware/import"));
 }
+
+#[path = "turns/photo_tests.rs"]
+mod photo_tests;
