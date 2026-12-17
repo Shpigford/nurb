@@ -14,11 +14,17 @@ filament and machine presets, each as its own settings plus what it inherits.
 import hashlib
 import json
 import math
+import os
 import pathlib
+import re
 import shutil
+import stat
 import struct
 import tempfile
+import time
 import zlib
+
+from .platform_support import take_lock
 
 MAGIC = b"ZCRO"
 VERSION = 2
@@ -192,6 +198,61 @@ def packs(root):
     return [p for p in sorted(root.glob("*.opc")) if not any((root / p.stem).glob("machine/**/*.json"))]
 
 
+# Readers keep paths after lookup, through preset selection and flattening. Renew
+# halfway through the grace period so even the last warm hit has 12 hours left.
+_GRACE = 24 * 60 * 60
+
+
+def _prune(tree, now):
+    """Retire only completed generations of this installation. Never touch a builder."""
+    if tree.parent.is_symlink() or tree.parent.is_junction():
+        return
+    for old in tree.parent.glob("*"):
+        if old == tree or not re.fullmatch(r"[0-9a-f]{16}(?:\.retired)?", old.name):
+            continue
+        try:
+            info = old.stat(follow_symlinks=False)
+            if not stat.S_ISDIR(info.st_mode) or old.is_junction():
+                continue
+            if old.suffix:  # Retry an interrupted deletion.
+                yield old
+            elif info.st_mtime < now - _GRACE:
+                yield old.rename(old.with_suffix(".retired"))
+        except OSError:
+            continue
+
+
+def _activate(tree, building=None):
+    """Publish or renew a tree. Return False if a lookup needs to unpack it."""
+    if building is None:
+        try:
+            info = tree.stat(follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        if not stat.S_ISDIR(info.st_mode):
+            raise FileExistsError(tree)
+        if info.st_mtime > time.time() - _GRACE / 2:
+            return True
+
+    # Serialize renewal with retirement across threads and processes. A rollback
+    # can ask for an old stamp just as another request is about to remove it.
+    while (fd := take_lock(tree.parent / ".lock")) is None:
+        time.sleep(0.01)
+    try:
+        if not tree.is_dir(follow_symlinks=False):
+            if building is None:
+                return False
+            building.rename(tree)
+        now = time.time()
+        os.utime(tree, (now, now))
+        retired = list(_prune(tree, now))
+    finally:
+        os.close(fd)
+    for path in retired:
+        shutil.rmtree(path, ignore_errors=True)
+    return True
+
+
 def unpacked(root, into):
     """`root` as the `<vendor>/<kind>/<name>.json` tree, written under `into` once per
     state of its packs, or `root` itself when nothing in it is packed. A vendor still in
@@ -206,13 +267,21 @@ def unpacked(root, into):
     stamp = hashlib.sha256(
         "\n".join(f"{p.resolve()}|{p.stat().st_size}|{p.stat().st_mtime_ns}" for p in found + loose).encode()
     ).hexdigest()[:16]
-    tree = pathlib.Path(into) / stamp
-    if tree.is_dir():
+    source = hashlib.sha256(os.fsencode(root.resolve())).hexdigest()[:16]
+    tree = pathlib.Path(into) / f"opc-{source}" / stamp
+    if _activate(tree):
         return tree
     # A folder of its own per call: the serve unpacks on several threads of one process,
     # so a name built from the pid alone was shared and torn down mid-write.
     tree.parent.mkdir(parents=True, exist_ok=True)
-    building = pathlib.Path(tempfile.mkdtemp(dir=tree.parent, prefix=f"{stamp}.", suffix=".tmp"))
+    with tempfile.TemporaryDirectory(dir=tree.parent, prefix=f"{stamp}.", suffix=".tmp", ignore_cleanup_errors=True) as tmp:
+        building = pathlib.Path(tmp)
+        _write_tree(building, root, loose, found)
+        _activate(tree, building)
+    return tree
+
+
+def _write_tree(building, root, loose, found):
     for vendor in loose:
         for kind in KINDS:
             if (root / vendor.stem / kind).is_dir():
@@ -228,8 +297,3 @@ def unpacked(root, into):
             for preset in items:
                 if "/" not in preset["name"] and "\\" not in preset["name"]:
                     (folder / f"{preset['name']}.json").write_text(json.dumps(preset), encoding="utf-8")
-    try:
-        building.rename(tree)
-    except OSError:  # another process finished the same tree first
-        shutil.rmtree(building, ignore_errors=True)
-    return tree
