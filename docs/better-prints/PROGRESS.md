@@ -1,18 +1,20 @@
 # Better prints progress
 
-## Status: Phases 1 and 2 implemented, platform verification open
+## Status: Phases 1 and 2 complete, verification still open
 
 ## Quick reference
 
 - [Research and decisions](RESEARCH.md)
 - [Implementation, prerequisites and release checks](IMPLEMENTATION.md)
-- Resume platform verification with `/build phase 1 better-prints`. Phase 2 is independent. For the full sequence use `/build phase all better-prints`. Resume at the first phase missing either completion or verification.
+- Phase 3 is next. Before starting it, finish the verification listed under Blockers for both phases. Use `/build phase 1 better-prints` and `/build phase 2 better-prints` for those checks.
 - As each task lands, tick the corresponding plan checkbox and record the evidence below. Include command output, platform, adverse case, design references and screenshots where applicable. Keep the top status current.
 
 ## Phase progress
 
 ### Phase 1: Read the reference before modeling
-**Status:** In Progress
+**Status:** Complete
+
+Merged into main in #744.
 
 **Verified:** No
 
@@ -45,7 +47,9 @@
 - Mobile first builds and accessibility verification remain open. The iPad keyboard covered Connect and the device tool refused the tap twice. No iPhone or Android end-to-end result. The host test covers the protocol only. Desktop OS checks on Windows and Linux used the native test runner. No GUI pass on those systems or live provider accuracy test.
 
 ### Phase 2: Check the part against the request
-**Status:** Implemented. Platform verification incomplete.
+**Status:** Complete
+
+Merged into main in #747.
 
 **Verified:** No
 
@@ -467,7 +471,6 @@
 - Implemented the Phase 1 photo read. Independent checks caught a custom provider save before the active-turn check, an unguarded interval during sign-in replay and model changes inside OpenCode. The adversarial pass also caught credential recovery, hardware routing, punctuation, non-photo correction retention and draft naming regressions. Added regression coverage.
 - Implemented phase 2 independently of phase 1. Verified the measured mismatch and invalidation behavior. Reviewed mesh shells, referenced parts, in-flight changes, print profiles and legacy clients.
 - Run extra passes automatically when relevant with a strict shared cap on the same provider. Rebuild arbitrary published designs on an isolated host. Two additional calls per turn is the initial proposed limit.
-- Begin with synthetic mirrored photo pairs and a fake runner. Measure the ordinary spacer workflow before adding any interface.
 - Before new sharing work, address unrelated project files in outgoing bundles. Phase 20 includes a regression gate that can be pulled forward independently.
 
 ## Files changed
