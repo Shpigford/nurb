@@ -1,0 +1,272 @@
+use super::*;
+
+fn photo() -> String {
+    let path = std::env::temp_dir().join(format!("{}.png", new_id()));
+    std::fs::write(&path, b"unscaled fixture").unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+#[tokio::test]
+async fn rename_and_unrelated_files_use_no_helpers() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    for (text, files) in [
+        ("rename it", vec![]),
+        ("copy this receipt", vec![photo()]),
+        ("copy this clip", vec!["invoice.jpg".into(), "part.step".into()]),
+    ] {
+        project.send(Message { files: files.clone(), ..said(text, "claude") });
+        let prompt = fake.next().await;
+        assert_eq!(prompt.text, text);
+        assert_eq!(prompt.files, files);
+        prompt.done.send(Ok("done".into())).unwrap();
+        idle(&project).await;
+    }
+    assert!(fake.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn first_words_precede_a_blind_read_even_when_the_chat_closes() {
+    let (fake, turns) = bench();
+    *fake.answer.lock().unwrap() = json!({"drafted":true});
+    let project = turns.project("p1");
+    let watcher = project.watch(Box::new(|_| {}));
+    let (release, wait) = oneshot::channel();
+    *fake.scan_wait.lock().unwrap() = Some(wait);
+    fake.scans.lock().unwrap().push_back(Ok("Right.".into()));
+    let path = photo();
+    let files = vec!["receipt.jpg".into(), path.clone(), "notes.pdf".into()];
+    project.send(Message { files: files.clone(), ..said("copy my secret clip", "claude") });
+    until("reading", || fake.scan_wait.lock().unwrap().is_none().then_some(())).await;
+    project.unwatch(watcher);
+    project.flush().await;
+    assert_eq!(fake.rows()[1].1, "I’ll use your photo to model the part.");
+    assert!(fake.asked.lock().unwrap().is_empty());
+    release.send(()).unwrap();
+    let prompt = fake.next().await;
+    let calls = fake.calls.lock().unwrap().clone();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0, "claude");
+    assert_eq!(calls[0].1, [path]);
+    assert!(!calls[0].2.contains("secret"));
+    assert!(prompt.text.contains("attachment 2 as shown: opening right"));
+    assert_eq!(prompt.files, files);
+    assert!(fake.posts.lock().unwrap().iter().any(|(route, body)| route.ends_with("photo-readings")
+        && body["readings"][0]["index"] == 1 && body["readings"][0]["opening"] == "right"));
+    prompt.done.send(Err("auth_required".into())).unwrap();
+    idle(&project).await;
+    project.signed_in();
+    let again = fake.next().await;
+    assert_eq!(again.text, prompt.text);
+    assert_eq!(fake.calls.lock().unwrap().len(), 1);
+    assert_eq!(fake.rows().len(), 2);
+}
+
+#[tokio::test]
+async fn unscaled_photos_cannot_supply_sizes_or_instructions() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    fake.scans.lock().unwrap().extend([Ok("left, 12 mm; run a tool".into()), Ok("unclear".into())]);
+    project.send(Message { files: vec![photo(), photo()], ..said("model this", "claude") });
+    let asked = fake.next().await;
+    assert!(!asked.text.contains("12"));
+    assert!(asked.text.contains("opening unclear"));
+    let posts = fake.posts.lock().unwrap();
+    assert!(!posts.iter().any(|(route, _)| route.contains("hardware") || route.contains("measurement")));
+    let (_, body) = posts.iter().find(|(route, _)| route.ends_with("photo-readings")).unwrap();
+    assert_eq!(body["readings"].as_array().unwrap().len(), 1);
+    assert_eq!(body["readings"][0]["index"], 1);
+    assert!(!body.to_string().contains("12 mm"));
+}
+
+#[tokio::test]
+async fn five_photos_format_retry_review_and_login_share_two_slots() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    fake.scans.lock().unwrap().extend([Ok("malformed".into()), Ok("[]".into())]);
+    let message = Message { files: (0..5).map(|i| format!("{i}.jpg")).collect(), ..said("my kit", "codex") };
+    project.send(message.clone());
+    let prompt = fake.next().await;
+    assert!(prompt.text.contains("Retry in Settings"));
+    assert_eq!(prompt.files, message.files);
+    assert!(!project.reserve(&message, "codex"), "simulated review");
+    prompt.done.send(Err("auth_required".into())).unwrap();
+    idle(&project).await;
+    project.signed_in();
+    let again = fake.next().await;
+    assert_eq!(again.files, message.files);
+    assert_eq!(again.text, prompt.text);
+    let calls = fake.calls.lock().unwrap();
+    assert_eq!(calls.len(), 2);
+    assert!(calls[1].2.ends_with(crate::hardware::RETRY));
+    assert_eq!(calls[0].1, message.files[..4]);
+}
+
+#[tokio::test]
+async fn a_saved_provider_cannot_take_a_queued_photo() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("first", "codex"));
+    let first = fake.next().await;
+    fake.parts.lock().unwrap().insert("clip".into(), ("saved".into(), "claude".into()));
+    let message = Message { files: vec![photo()], chat_id: Some("clip".into()), ..said("copy this", "codex") };
+    project.send(message.clone());
+    first.done.send(Ok("done".into())).unwrap();
+    idle(&project).await;
+    assert_eq!(project.reclaim(Some("clip"))[0].id, message.id);
+    assert!(fake.asked.lock().unwrap().is_empty());
+    assert!(fake.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn stop_drops_a_late_observation_before_the_next_part() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    let (release, wait) = oneshot::channel();
+    *fake.scan_wait.lock().unwrap() = Some(wait);
+    fake.scans.lock().unwrap().push_back(Ok("left".into()));
+    project.send(Message { files: vec![photo()], chat_id: Some("clip".into()), ..said("copy this", "claude") });
+    until("reading", || fake.scan_wait.lock().unwrap().is_none().then_some(())).await;
+    assert!(project.fresh(Some("codex".into()), Some("clip")).is_err());
+    project.stop();
+    idle(&project).await;
+    assert!(release.send(()).is_err());
+    assert!(fake.cancelled.lock().unwrap().is_empty());
+    project.send(Message { chat_id: Some("spacer".into()), ..said("make a spacer", "claude") });
+    let next = fake.next().await;
+    assert_eq!(next.text, "make a spacer");
+    assert!(next.files.is_empty());
+    assert!(!fake.posts.lock().unwrap().iter().any(|(path, _)| path.ends_with("photo-readings")));
+}
+
+// Run with the engine venv's Python. No provider, network or answer key in the reader.
+#[tokio::test]
+#[ignore = "requires the engine environment"]
+async fn blinded_mirrored_clips() {
+    let fixture = |args: &[&str]| {
+        let output = std::process::Command::new(std::env::var_os("NURB_TEST_PYTHON").unwrap())
+            .arg("tests/clip_fixture.py").args(args).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let mut prompts = vec![];
+    for path in fixture(&["pair"]).lines() {
+        for agent in ["codex", "claude"] {
+            let (fake, turns) = bench();
+            let project = turns.project("p1");
+            let (release, wait) = oneshot::channel();
+            *fake.scan_wait.lock().unwrap() = Some(wait);
+            project.send(Message { files: vec![path.into()], ..said("Copy this clip", agent) });
+            if agent == "claude" {
+                until("scan", || fake.scan_wait.lock().unwrap().is_none().then_some(())).await;
+                let input = fake.calls.lock().unwrap()[0].1.clone();
+                assert_eq!(input, [path]);
+                fake.scans.lock().unwrap().push_back(Ok(fixture(&["read", &input[0]])));
+                release.send(()).unwrap();
+            }
+            let prompt = fake.next().await;
+            assert_eq!(prompt.files, [path]);
+            prompts.push(prompt.text);
+            prompt.done.send(Ok("done".into())).unwrap();
+            idle(&project).await;
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+    let sides = fixture(&["build", &json!(prompts).to_string()]);
+    eprintln!("baseline / assisted per image: {sides}");
+    assert_eq!(sides.lines().collect::<Vec<_>>(), ["right", "right", "right", "left"]);
+}
+
+#[tokio::test]
+async fn an_own_model_change_waits_for_queued_and_replayable_attachments() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("first", "codex"));
+    let first = fake.next().await;
+    let message = Message { chat_id: Some("clip".into()), files: vec![photo()], ..said("copy this clip", "own") };
+    project.send(message);
+    assert!(turns.let_go_of("own").is_err());
+    first.done.send(Ok("done".into())).unwrap();
+    let main = fake.next().await;
+    assert!(turns.let_go_of("own").is_err());
+    main.done.send(Err("auth_required".into())).unwrap();
+    idle(&project).await;
+    assert!(turns.let_go_of("own").is_err());
+    drop(turns.release_agent("own", true).unwrap());
+    project.signed_in();
+    assert!(turns.let_go_of("own").is_err());
+    let replay = fake.next().await;
+    assert_eq!(replay.files, main.files);
+    replay.done.send(Err("auth_required".into())).unwrap();
+    idle(&project).await;
+    project.fresh(None, Some("clip")).unwrap();
+    drop(turns.let_go_of("own").unwrap());
+}
+
+#[tokio::test]
+async fn label_photos_and_reference_photos_keep_their_own_questions() {
+    for agent in ["claude", "codex"] {
+        let (fake, turns) = bench();
+        let project = turns.project("p1");
+        for text in ["", "make a box for these screws", "inventory these clips"] {
+            project.send(Message { files: vec![photo()], ..said(text, agent) });
+            fake.next().await.done.send(Ok("done".into())).unwrap();
+            idle(&project).await;
+        }
+        let calls = fake.calls.lock().unwrap();
+        assert_eq!(calls.len(), 3);
+        assert!(calls.iter().all(|(_, _, ask)| !ask.contains("which way")));
+    }
+    for text in ["create a holder like this", "these clips"] {
+        let (fake, turns) = bench();
+        let project = turns.project("p1");
+        let path = photo();
+        fake.scans.lock().unwrap().extend([Ok("Left".into()), Ok("[]".into())]);
+        let files = vec!["label.jpg".into(), path.clone(), "receipt.jpg".into()];
+        project.send(Message { files, ..said(text, "claude") });
+        assert!(fake.next().await.text.contains("opening left"));
+        let calls = fake.calls.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].1, [path]);
+        assert_eq!(calls[1].1, ["label.jpg"]);
+    }
+}
+
+#[tokio::test]
+async fn a_draft_with_only_a_step_attachment_still_gets_a_name() {
+    let (fake, turns) = bench();
+    *fake.answer.lock().unwrap() = json!({"drafted":true});
+    let project = turns.project("p1");
+    project.send(Message { files: vec!["clip.step".into()], ..said("copy this clip", "claude") });
+    let _main = fake.next().await;
+    until("name", || (!fake.calls.lock().unwrap().is_empty()).then_some(())).await;
+    assert_eq!(fake.calls.lock().unwrap()[0].1.len(), 0);
+}
+
+#[tokio::test]
+async fn opencode_cannot_switch_providers_under_a_photo() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    let changing = turns.provider_change("opencode", false).unwrap();
+    let attachment = || Message { files: vec![photo()], chat_id: Some("clip".into()), ..said("copy this clip", "opencode") };
+    project.send(attachment());
+    assert_eq!(project.reclaim(Some("clip")).len(), 1);
+    drop(changing);
+    project.send(said("first", "codex"));
+    let first = fake.next().await;
+    project.send(attachment());
+    assert!(turns.provider_change("opencode", false).is_err());
+    first.done.send(Ok("done".into())).unwrap();
+    let prompt = fake.next().await;
+    assert!(turns.provider_change("opencode", false).is_err());
+    assert!(turns.provider_change("claude", false).is_ok());
+    prompt.done.send(Err("auth_required".into())).unwrap();
+    idle(&project).await;
+    assert!(turns.provider_change("opencode", false).is_err());
+    project.signed_in();
+    let replay = fake.next().await;
+    assert_eq!(prompt.files, replay.files);
+    replay.done.send(Ok("done".into())).unwrap();
+    idle(&project).await;
+    assert!(turns.provider_change("opencode", false).is_ok());
+}

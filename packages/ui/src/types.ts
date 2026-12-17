@@ -218,6 +218,7 @@ export interface Message {
   files?: string[]
   /** A small picture for each of `files`, in order, or null for a file that is not a photo. */
   thumbnails?: (string | null)[]
+  photo_readings?: { index: number; sha256: string; opening: "left" | "right" | "up" | "down" | "unclear"; reader: string }[]
   sequence_number?: number
   /** The number the chat shows beside it, counted by the engine so a person and an agent quote the same one. Null on a line with nothing said. */
   number?: number | null

@@ -95,9 +95,10 @@ PY
 )
 TAG="v$PYVERSION"
 WINDOWS=nurb-windows-x64-setup.exe
+RUNTIME=nurb-windows-x64-runtime.zip
 APPIMAGE=nurb-linux-x86_64.AppImage
 DEB=nurb-linux-amd64.deb
-FILES=(nurb.dmg nurb-intel.dmg nurb-aarch64.app.tar.gz nurb-aarch64.app.tar.gz.sig nurb-x86_64.app.tar.gz nurb-x86_64.app.tar.gz.sig "$WINDOWS" "$WINDOWS.sig" "$APPIMAGE" "$APPIMAGE.sig" "$DEB")
+FILES=(nurb.dmg nurb-intel.dmg nurb-aarch64.app.tar.gz nurb-aarch64.app.tar.gz.sig nurb-x86_64.app.tar.gz nurb-x86_64.app.tar.gz.sig "$WINDOWS" "$WINDOWS.sig" "$RUNTIME" "$APPIMAGE" "$APPIMAGE.sig" "$DEB")
 
 # The tag goes on HEAD and the build reads the working tree, so both must be main.
 git fetch -q origin main
@@ -351,6 +352,8 @@ if ! gh run watch "$WINDOWS_RUN" --repo "$REPO" --exit-status >/dev/null; then
   exit 1
 fi
 gh run download "$WINDOWS_RUN" --repo "$REPO" --name nurb-windows-x64 --dir "$ARTIFACTS/windows"
+gh run download "$WINDOWS_RUN" --repo "$REPO" --name nurb-windows-runtime --dir "$ARTIFACTS"
+[ -s "$ARTIFACTS/$RUNTIME" ] || { echo "Missing Windows CAD runtime"; exit 1; }
 INSTALLERS=("$ARTIFACTS/windows/"*"_${VERSION}_x64-setup.exe")
 if [ "${#INSTALLERS[@]}" != 1 ] || [ ! -f "${INSTALLERS[0]}" ]; then
   echo "❌ The Windows build carries no installer for $VERSION."
@@ -414,7 +417,7 @@ gh release upload "$TAG" \
   "$ARTIFACTS/nurb.dmg" "$ARTIFACTS/nurb-intel.dmg" \
   "$ARTIFACTS/nurb-aarch64.app.tar.gz" "$ARTIFACTS/nurb-aarch64.app.tar.gz.sig" \
   "$ARTIFACTS/nurb-x86_64.app.tar.gz" "$ARTIFACTS/nurb-x86_64.app.tar.gz.sig" \
-  "$ARTIFACTS/$WINDOWS" "$ARTIFACTS/$WINDOWS.sig" \
+  "$ARTIFACTS/$WINDOWS" "$ARTIFACTS/$WINDOWS.sig" "$ARTIFACTS/$RUNTIME" \
   "$ARTIFACTS/$APPIMAGE" "$ARTIFACTS/$APPIMAGE.sig" "$ARTIFACTS/$DEB" \
   --repo "$REPO" --clobber
 gh release edit "$TAG" --repo "$REPO" --draft=false --latest

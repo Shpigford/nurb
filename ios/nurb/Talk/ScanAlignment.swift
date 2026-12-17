@@ -119,11 +119,40 @@ enum ScanAlignment {
             let centre = (a + b + c) / 3 - low
             for axis in 0..<3 where abs(area[axis]) > 0.94 * length {
                 let band = size[axis] * 0.08
-                if centre[axis] < band { negative[axis] += abs(area[axis]) }
-                if centre[axis] > size[axis] - band { positive[axis] += abs(area[axis]) }
+                if abs(centre[axis]) < band { negative[axis] += abs(area[axis]) }
+                if abs(centre[axis] - size[axis]) < band { positive[axis] += abs(area[axis]) }
             }
         }
         let faces = Point(size.y * size.z, size.x * size.z, size.x * size.y)
         return (simd_max(positive, negative) / faces).min()
+    }
+
+    // A few protruding triangles can put an entire face outside the search
+    // band. Find the broad surfaces themselves before checking the photos.
+    static func faceBounds(_ points: [Point], low: Point, size: Point) -> (Point, Point)? {
+        var area = [Point.zero, Point.zero], depth = area
+        for i in stride(from: 0, to: points.count, by: 3) {
+            let a = points[i], b = points[i + 1], c = points[i + 2]
+            let normal = abs(simd_cross(b - a, c - a)) * 0.5
+            let length = simd_length(normal)
+            let centre = (a + b + c) / 3 - low
+            for axis in 0..<3 where normal[axis] > 0.94 * length {
+                let side = centre[axis] < size[axis] / 2 ? 0 : 1
+                let inset = side == 0 ? centre[axis] : size[axis] - centre[axis]
+                guard inset < size[axis] * 0.25 else { continue }
+                area[side][axis] += normal[axis]
+                depth[side][axis] += normal[axis] * inset
+            }
+        }
+        let faces = Point(size.y * size.z, size.x * size.z, size.x * size.y)
+        var offset = Point.zero, span = size
+        for axis in 0..<3 {
+            guard min(area[0][axis], area[1][axis]) > faces[axis] * 0.25 else { continue }
+            offset[axis] = depth[0][axis] / area[0][axis]
+            span[axis] -= offset[axis] + depth[1][axis] / area[1][axis]
+        }
+        guard offset.max() > 0.5 || (size - span - offset).max() > 0.5 else { return nil }
+        guard flatCoverage(points, low: low + offset, size: span) >= 0.35 else { return nil }
+        return (low + offset, span)
     }
 }

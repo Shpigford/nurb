@@ -1303,6 +1303,11 @@ def get_project(conn, args, base_url):
         "meshes": db.mesh_paths(conn, project["id"]),
         "parts": parts,
     }
+    from . import photo_readings
+
+    if readings := photo_readings.latest(conn, project, part_name):
+        payload["photo_readings"] = readings
+        payload["photo_note"] = "Opening as seen in the original image, never a measurement. User corrections (user_opening) and the current request take priority."
     if part_name is None and archived_names:
         payload["archived_parts"] = archived_names
     found = objects.listed(conn, project["id"])

@@ -25,7 +25,7 @@ import time
 import urllib.parse
 import uuid
 
-from . import bambu, printer_status
+from . import bambu, photo_readings, printer_status
 from . import __version__, db, edit, engine_run, fit_tests, labels, machines, materialize, mcp_server, og, plate, sandbox, share, spec, sync, turntable, variants, workshop
 from .platform_support import migrate_windows_home, take_lock
 
@@ -476,6 +476,7 @@ def _message(conn, row, number=None):
         "agent": payload.get("agent"),
         "files": payload.get("files") or [],
         "thumbnails": payload.get("thumbnails") or [],
+        **({"photo_readings": payload["photo_readings"]} if payload.get("photo_readings") else {}),
         "payload": _shaped(conn, row, payload),
     }
 
@@ -1587,6 +1588,19 @@ def _routes(conn, lock, server, token, pid, lent=None):
             title = word(sent, "title", "title must be what to call the part", db.NAME_LIMIT)
             part = word(sent, "part", "part must be the draft's name") or None
             return {"named": db.title_draft(conn, project_id, part, title)}
+
+        return await acted(work)
+
+    async def project_photo_readings(request):
+        sent = await body_of(request)
+
+        def work(conn):
+            message_id = word(sent, "id", "id must name this message", 64)
+            try:
+                photo_readings.save(conn, request.path_params["project_id"], message_id, sent.get("readings"))
+            except ValueError:
+                raise _Refused(400, "The photo reading must match the original attachments.") from None
+            return {"saved": True}
 
         return await acted(work)
 
@@ -3638,6 +3652,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}", endpoint=answering(changing_shares(part_delete)), methods=["DELETE"]),
         Route("/api/parts/{part_id}", endpoint=answering(part_rename), methods=["PATCH"]),
         Route("/api/library/messages", endpoint=library_messages),
+        Route("/api/projects/{project_id}/photo-readings", endpoint=answering(project_photo_readings), methods=["POST"]),
         Route("/api/projects/{project_id}/messages", endpoint=answering(project_message), methods=["POST"]),
         Route("/api/projects/{project_id}/messages/import", endpoint=answering(project_import_chat), methods=["POST"]),
         Route("/api/projects/{project_id}/messages/{message_id}/restore", endpoint=answering(project_rewind), methods=["POST"]),

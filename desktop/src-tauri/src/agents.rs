@@ -1091,7 +1091,7 @@ pub(crate) async fn install_if_missing(kind: AgentKind) -> Result<(), String> {
 pub async fn agent_logout(app: tauri::AppHandle, agent: String) -> Result<(), String> {
     use tauri::Manager;
     let kind = AgentKind::parse(&agent)?;
-    app.state::<crate::turns::Turns>().let_go_of(kind.id())?;
+    let _changing = app.state::<crate::turns::Turns>().let_go_of(kind.id())?;
     app.state::<crate::acp::Chats>().account_changed(kind);
     tauri::async_runtime::spawn_blocking(move || logout(kind))
         .await

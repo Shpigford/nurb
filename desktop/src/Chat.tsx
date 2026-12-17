@@ -36,6 +36,7 @@ import {
   SizeCard,
   SpecCard,
   askedSizes,
+  photoDescription,
   cue,
   useIsDark,
   words,
@@ -213,11 +214,12 @@ function isWork(message: Message): boolean {
 }
 
 // What was sent with a turn: a photo as itself, anything else by name.
-function Attached({ projectId, names, thumbnails }: { projectId?: string; names: string[]; thumbnails?: (string | null)[] }) {
+function Attached({ projectId, names, thumbnails, readings }: { projectId?: string; names: string[]; thumbnails?: (string | null)[]; readings?: Message["photo_readings"] }) {
   return (
     <span className="mt-1.5 flex flex-wrap items-start gap-1.5">
       {names.map((name, i) => {
         const thumbnail = thumbnails?.[i];
+        const description = photoDescription(name, i, readings);
         if (projectId && /^scan-views-[0-9a-f]{32}\.jpg$/.test(name)) {
           return <ScanPhotos key={i} name={name} projectId={projectId} thumbnail={thumbnail} />;
         }
@@ -225,8 +227,8 @@ function Attached({ projectId, names, thumbnails }: { projectId?: string; names:
           <img
             key={i}
             src={thumbnail}
-            alt={name}
-            title={name}
+            alt={description}
+            title={description}
             className="size-20 rounded-[4px] border border-line object-cover"
           />
         ) : (
@@ -358,7 +360,7 @@ function Stored({ projectId, message, who, n, goBack }: { projectId: string; mes
             <>
               {message.content && <Said text={message.content} />}
               {message.files?.length ? (
-                <Attached projectId={projectId} names={message.files} thumbnails={message.thumbnails} />
+                <Attached projectId={projectId} names={message.files} thumbnails={message.thumbnails} readings={message.photo_readings} />
               ) : null}
             </>
           ) : (
@@ -1478,7 +1480,7 @@ function Chat({
             {current.files.length > 0 && <Attached names={current.files.map(basename)} />}
           </Turn>
         )}
-        {(restoring || phase === "starting") && (
+        {(restoring || (phase === "starting" && !status?.scanning)) && (
           <p className="mono-caption text-muted">
             {restoring ? "restoring conversation…" : `starting ${named}…`}
           </p>

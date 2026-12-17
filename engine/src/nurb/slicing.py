@@ -30,7 +30,7 @@ import sys
 
 # Where macOS apps live. The suite points it at an empty folder, so a slicer installed on
 # the Mac running the tests never stands in for the one a test laid out.
-APPLICATIONS = pathlib.Path("/Applications")
+APPLICATIONS = pathlib.Path(os.environ.get("NURB_SLICER_APPLICATIONS", "/Applications"))
 
 # Slicers that share the one CLI grammar this module speaks: `--load-settings`,
 # `--load-filaments`, `--slice`, `--outputdir`, and a bundled tree of vendor profiles

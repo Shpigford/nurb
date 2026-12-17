@@ -393,6 +393,15 @@ def test_an_unknown_profile_name_lists_the_real_ones(tmp_path):
 # --- finding the slicer -------------------------------------------------------
 
 
+def test_spawned_engine_inherits_empty_applications():
+    import subprocess
+
+    probe = "from nurb import slicing; print(slicing.APPLICATIONS)"
+    child = subprocess.check_output([sys.executable, "-c", probe], text=True)
+    assert pathlib.Path(child.strip()) == slicing.APPLICATIONS
+    assert not slicing.APPLICATIONS.exists()
+
+
 def test_no_slicer_installed_is_none_not_a_crash():
     assert slicing.app(search=("NoSuchSlicerExistsHere",)) is None
 
@@ -1224,18 +1233,15 @@ def test_rows_leave_the_deepest_point_of_a_keep_clear_area_that_starts_at_the_fr
     assert band(bed_exclude_area=["0x230", "30x230", "30x256", "0x256"]) == 0
 
 
-BAMBU_STUDIO = slicing.app(search=("BambuStudio",))
-
-
-@pytest.mark.skipif(not BAMBU_STUDIO, reason="needs Bambu Studio")
-def test_bambu_can_slice_the_arranged_tiles_with_the_stock_corner_restored(tmp_path):
+@pytest.mark.parametrize("installed_slicer", [{"search": ("BambuStudio",)}], indirect=True)
+def test_bambu_can_slice_the_arranged_tiles_with_the_stock_corner_restored(installed_slicer, tmp_path):
     import subprocess
     import zipfile
 
     from build123d import Box, Pos
     from nurb import builder
 
-    exe = BAMBU_STUDIO
+    exe = installed_slicer
     machine = slicing.machine(slicing.vendors(exe), "Bambu Lab X1 Carbon")
     model = tmp_path / "tiles.3mf"
     tiles = [Pos(x, y, 1) * Box(110, 110, 2) for x in (0, 115) for y in (0, 115)]

@@ -1,6 +1,5 @@
 import io
 import json
-import pathlib
 import threading
 import zipfile
 
@@ -9,7 +8,7 @@ import trimesh
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-from nurb import db, engine_run, machines, mcp_server, project_export, serve, slicing, variants, workshop
+from nurb import db, engine_run, machines, mcp_server, project_export, serve, variants, workshop
 
 TILE = """from nurb import *
 
@@ -116,11 +115,9 @@ def test_proposal_and_machine_limits(project):
     assert db.get_project(conn, pid)["printer_toml"] is None
 
 
-def test_slicer_writes_requested_settings(project, monkeypatch):
-    monkeypatch.setattr(slicing, "APPLICATIONS", pathlib.Path("/Applications"))
+@pytest.mark.parametrize("installed_slicer", [{"printer": "Bambu Lab X1 Carbon", "nozzle": "0.4"}], indirect=True)
+def test_slicer_writes_requested_settings(installed_slicer, project):
     conn, client, pid, url, picks = project
-    if not slicing.app(printer="Bambu Lab X1 Carbon", nozzle="0.4"):
-        pytest.skip("Needs Bambu Studio or OrcaSlicer")
     settings = {"printer": IDS["bambu_x1c"], "material": "pla", "nozzle": "0.4", "walls": 5, "infill": 22, "layer": 0.16, **ADVANCED}
     estimate = client.post(url, json={"format": "3mf", "settings": settings, "parts": [picks["tile"]], "estimate": True})
     assert estimate.status_code == 200, estimate.text
