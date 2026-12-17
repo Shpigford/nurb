@@ -962,6 +962,93 @@ def test_a_pack_in_a_format_this_nurb_does_not_read_is_left_out(tmp_path, monkey
         slicing.machine(tree, "Bambu Lab A1 mini")
 
 
+def test_packed_profile_cleanup_is_scoped_and_skips_recent_reads(tmp_path, monkeypatch):
+    from nurb import opc
+
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    root = tmp_path / "profiles"
+    other = tmp_path / "other"
+    now = 1_800_000_000
+    monkeypatch.setattr(opc, "time", SimpleNamespace(time=lambda: now))
+
+    def update(folder, version):
+        _pack(folder / "BBL.opc", "BBL" + "x" * version, PACK)
+        return slicing._tree(folder)
+
+    unrelated = update(other, 0)
+    first = update(root, 0)
+    recent = update(root, 1)
+    pending = first.with_name(first.name + ".worker.tmp")
+    pending.mkdir()
+    foreign = first.with_name("keep")
+    foreign.mkdir()
+    now += 2 * 86400
+    # A request for a previously cold tree must renew it before handing out paths.
+    machine = slicing.machine(slicing._tree(root), "Bambu Lab A1 mini")
+    current = update(root, 2)
+    assert not first.exists()
+    assert unrelated.is_dir() and pending.is_dir() and foreign.is_dir()
+    assert machine.is_relative_to(recent)
+    assert slicing._flatten(machine)["printable_height"] == "180"
+    assert slicing.machine(current, "Bambu Lab A1 mini").stem == A1M
+
+    now += 2 * 86400
+    assert slicing._tree(root) == current
+    assert not recent.exists()
+    assert unrelated.is_dir() and pending.is_dir() and foreign.is_dir()
+
+
+def test_rollback_can_rebuild_while_the_old_copy_is_being_deleted(tmp_path, monkeypatch):
+    import concurrent.futures
+    import threading
+
+    from nurb import opc
+
+    root, into = tmp_path / "profiles", tmp_path / "into"
+    pack = root / "BBL.opc"
+    _pack(pack, "BBL", PACK)
+    original = opc.unpacked(root, into)
+    stamp = pack.stat().st_mtime_ns
+    os.utime(original, (1, 1))
+    os.utime(pack, ns=(stamp, stamp + 10_000_000_000))
+    deleting, resume = threading.Event(), threading.Event()
+    rmtree = opc.shutil.rmtree
+
+    def pause(path, *args, **kwargs):
+        if pathlib.Path(path) == original.with_suffix(".retired"):
+            deleting.set()
+            assert resume.wait(10)
+            return  # Simulate a failed deletion. The next sweep can retry it.
+        rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(opc.shutil, "rmtree", pause)
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        update = pool.submit(opc.unpacked, root, into)
+        try:
+            assert deleting.wait(10)
+            os.utime(pack, ns=(stamp, stamp))
+            monkeypatch.setattr(opc.shutil, "rmtree", rmtree)
+            restored = pool.submit(opc.unpacked, root, into).result(timeout=10)
+        finally:
+            resume.set()
+        newer = update.result()
+    assert restored == original and newer != original
+    assert not original.with_suffix(".retired").exists()
+    for tree in (restored, newer):
+        assert slicing.machine(tree, "Bambu Lab A1 mini").stem == A1M
+
+
+def test_warm_packed_profile_hit_skips_cleanup_and_unpack(tmp_path, monkeypatch):
+    from nurb import opc
+
+    root = tmp_path / "profiles"
+    _pack(root / "BBL.opc", "BBL", PACK)
+    tree = opc.unpacked(root, tmp_path / "into")
+    monkeypatch.setattr(opc, "read", lambda *_: pytest.fail("unpacked again"))
+    monkeypatch.setattr(opc, "_prune", lambda *_: pytest.fail("scanned cache"))
+    assert opc.unpacked(root, tmp_path / "into") == tree
+
+
 def test_threads_unpacking_the_same_packs_do_not_trip_over_each_other(tmp_path):
     # NURB-DESKTOP-G and -H: the serve is one process, so two requests on its threads
     # shared one `<stamp>.<pid>.tmp` and removed or recreated each other's folder.
@@ -976,7 +1063,7 @@ def test_threads_unpacking_the_same_packs_do_not_trip_over_each_other(tmp_path):
             trees = list(pool.map(lambda _: opc.unpacked(tmp_path / "profiles", into), range(8)))
         assert len(set(trees)) == 1
         assert slicing.machine(trees[0], "Bambu Lab A1 mini").stem == A1M
-        assert [p.name for p in into.iterdir()] == [trees[0].name]  # no .tmp left behind
+        assert [p for p in trees[0].parent.iterdir() if p.is_dir()] == [trees[0]]  # no .tmp left behind
 
 
 def test_templates_scanned_once_per_directory_and_fresh_on_next_read(tmp_path, monkeypatch):
