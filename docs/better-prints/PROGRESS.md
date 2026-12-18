@@ -1,6 +1,6 @@
 # Better prints progress
 
-## Status: Phases 1 through 4, 6 through 17 and 20 verified, Phases 5 and 18 awaiting physical trials
+## Status: Phases 1 through 4, 6 through 17, 19 and 20 verified, Phases 5 and 18 awaiting physical trials
 
 ## Quick reference
 
@@ -38,6 +38,7 @@ Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#deli
 - [ ] Phase 16 (Part). Repeat Notch on Windows, Linux, a remote computer and paired iPhone, iPad and Android. Check agent confirmation, older peers, light mode, accessibility, tablet input and reconnect.
 - [ ] Phase 17 (Part). Repeat with physical prints and scans, native desktop on each OS, remote desktop, paired iPhone, iPad and Android chat. Check older hosts, screen readers, tablet input, light theme and reduced motion. Phase 5 physical validation is still open.
 - [ ] Phase 18 (Part). After physical validation, repeat approved cases on the desktop OS matrix, browser, remote computer and paired iPhone, iPad and Android. Check mixed versions, assistive technology, both themes, tablet controls and reconnect.
+- [ ] Phase 19 (Part). Repeat a saved and a refused reduction in native desktop chat on Windows and Linux, on a remote computer and through paired iPhone, iPad and Android chat. Try OrcaSlicer and PrusaSlicer, a colored part and several real household parts. Print one reduced part and check its fit. Repeat the flex limit after Phase 18's study. Check older engines, accessibility and both themes.
 - [ ] Phase 20 (Publish). Before release, exercise native desktop owners on macOS, Windows and Linux, remote computer, paired iPhone, iPad and Android, actual mobile browsers, old peers, accessibility and both themes. Review hardware isolation, native image provenance, cost, abuse controls, rights and retention before using any customer content.
 
 ## Phase progress
@@ -527,21 +528,40 @@ Merged into main in #747.
 - Phase 5 still lacks blinded fit repeats. Phase 18 lacks held-out beam measurements. Neither can be verified with synthetic data.
 
 ### Phase 19: Optimize against a stated goal
-**Status:** Not Started
+**Status:** Completed
 
-**Verified:** No
+**Verified:** Yes
 
 #### Tasks completed
-- None yet.
+- Added `reduce_filament`. It takes one part, up to three sizes with the furthest value for each, an optional saving in percent, what may move and an optional flex limit. It tries at most four steps for each size within 180 seconds. The outside, the inside and every round hole stay fixed unless the person lets a side move. Pinned requirements, measured sizes, print settings, stronger regions and the declared load always hold.
+- Each step is a full-quality build in the worker. The original and the finalist are sliced from the exact solids that were checked, with one slicer and one set of presets. A preset saved between the two slices cancels the comparison. The saved part must match the weighed one by geometry hash.
+- The answer gives both weights, the sizes and the limit that stopped it. Nothing is saved unless the call says apply and the goal is met. The save is one revision, with the original one step back in History. Added the less-filament guide, a “Use less filament” button under the estimate in Slice, and the feature list entry.
 
 #### Evidence
-- Pending. Part route.
+- Baseline. A 20 × 10 × 3 mm spacer weighs 0.6 g and [shows no new control](screenshots/phase-19-spacer.png). The button first appeared there because Slice opens by itself once a printer is set. It now needs an estimate of 5 g or more.
+- Real Bambu Studio, A1 0.4, 0.20mm Standard, Bambu PLA Basic. A 60 mm tray went from 22.21 to 15.46 g, 30.3% less, with the inside free to grow. A 60% goal with a 3.5 mm wall limit changed nothing. [Estimate with the button](screenshots/phase-19-priced.png), [History with the original](screenshots/phase-19-history.png) and [390 px](screenshots/phase-19-mobile.png).
+- Desktop pass. In the macOS debug bundle the button [filled the chat box without sending](screenshots/phase-19-mac-draft.png). A real Claude turn asked for 20% less, [saved 1.6 mm walls](screenshots/phase-19-mac-applied.png), gave both weights and said that strength and fit were not checked. The phones reach this through host chat, and the phone activity line names the tool. No paired hardware was used.
+- [Bonsai](https://mobbin.com/screens/7e15fb7c-c75e-4a68-b8f2-fe62c6b31d60) for an estimate and its action in one side panel. [Paper, nurb product design](https://app.paper.design/file/01M1ER2PDE9AWQFPCBWS2EZ30H/1-0), “Phase 19 · Use less filament” ([mockup](screenshots/phase-19-paper.jpg)). Taste favored high contrast and few elements. No saved design matched.
+- The first independent checks failed two criteria. The search could shrink the declared weight to pass the flex limit, and a preset edited mid-run or a smaller stronger region counted as a saving. All three are fixed with regression tests.
+- The adversarial review found that countersunk, chamfered and blind holes could move, that pocket depth and sloped walls were unprotected and that reading some cylinder faces crashed, which also broke design comparison. Holes are now read from their walls, and the inside is every surface set back from the convex outline. The outer shape is compared too. All 74 example parts read without an error.
+- Repeat checks with real Bambu Studio found that a two-color part was weighed by its first filament only. That parser predates this phase and also made ordinary two-color estimates too low. It now adds every filament. Assemblies could pass lower infill, a thinner unprintable wall or fewer pieces as a saving. Each printed piece is now compared on its own.
+- Real Bambu Studio after those fixes, reported percent against the totals in the slicer's own files. One color 30.2 (30.21), two colors 14.6 (14.70), stronger region 28.4 (28.49), infill and walls on the whole part 25.5 (25.50), two-piece assembly 30.2 (30.23), two plates 25.2 (25.23), split for the bed 40.9 (40.90). Every false saving found earlier is blocked.
+- Real PrusaSlicer 2.9.8 on an MK4S showed that it prints only the pieces that land on its bed and still succeeds. A four-piece kit was weighed as one bin and a 6.6% saving read as 26.2%. The plate is now centered on the bed, and a file with a missing piece gives no weight. The same kit then read 136.81 g against 136.96 g for the pieces sliced alone, and 6.5% was reported and not saved. The normal Prusa estimate for an assembly uses the same call, so it had the same fault and the same fix.
+- Bambu Studio also drops a piece that is too big for the plate and reports success. A 200 mm base with a small cup on an A1 mini was weighed as the cup alone and read as 27.6%. Estimates now count the pieces in the slicer's own files and refuse a short count, in the app's print time row too. A slicer that gives no count can still estimate a print but cannot support a saving.
+- The macOS app was rebuilt on the final code. A real Codex turn started from the button took a 60 mm tray from 22.21 to 14.74 g with real Bambu Studio and kept the outside and the screw hole.
+- `npm run check` passed on the final code with 2,462 Python tests (12 skips) and 291 Rust tests (four ignored), UI, workbench, desktop and bundles included.
+- A part that takes a minute to build could be saved with no time left to build it, leaving a revision without a shape. The save is now refused unless another build fits.
+
+- All four criteria passed fresh independent checks. The 20% claim needed six rounds. The last one compared 20 real Bambu Studio and PrusaSlicer reductions, with every percentage equal to the slicer's own totals rounded down. A stiffer limit, a limit equal to the flex and a load with no limit each behaved, using made-up stiffness. With no slicer, a crash, a missing weight or a failed second slice there was no number and no edit. An impossible goal left source, revision, build and shape unchanged, including parts that take 48 seconds to build.
+- Known and left alone. Swapping settings between two pieces of an assembly can count as a saving if the person lets both sides move. The flex and unavailable-slicer checks ran before the last piece-count fixes, which their regression tests cover.
 
 #### Decisions made
-- None yet.
+- The person waived the Phase 18 gate (“let's assume verified and carry on”). Phase 18 stays unverified and its stiffness table stays empty.
+- No phone or browser-only reduction screen. The choice of what may move is a conversation, so the button starts one.
+- A wide opening that ends inside the part, such as a cup, counts as its inside rather than a hole.
 
 #### Blockers
-- None recorded.
+- The flex limit was exercised only with made-up stiffness values in memory. Until Phase 18's study, every real request with a flex limit or a declared load ends as unverified and changes nothing.
 
 ### Phase 20: Prove a shared part can rebuild away from home
 **Status:** Completed
@@ -658,6 +678,7 @@ Merged into main in #747.
 
 ### 2026-12-18
 
+- Phase 19 ran with the Phase 18 gate waived by the person. Verification and review replaced the hole and inside checks and closed every reproduced way to report a false saving.
 - Phase 20 followed Phases 2 and 4 independently. Verified the outbound privacy boundary against synthetic helpers, corrected the guest file permissions after dropping privileges and bound publication to the inspected snapshot.
 - Phase 18 software work only. Keep Phase 5 and Phase 18 unverified until their separate physical studies pass. Do not use the analytic fixture to unlock Phase 19.
 - Phase 17 used Phase 13 alignment and kept suggestions separate from Phase 5 learning while its physical trial remains pending. Review caught bed layout gaps, inherited nozzle changes, ambiguous export labels and older engines.
@@ -692,6 +713,7 @@ Merged into main in #747.
 
 ## Files changed
 
+- Phase 19 adds reduce.py, the less-filament guide, reduction and Slice tests and screenshots. Updates features, engine_run, slicing, printsettings, designs, trials, the MCP tools, Slice, PartView, the phone activity line, the feature list and phase trackers.
 - Phase 20. Engine share, share dependencies, publication and serve, share regression tests, hosted test runner, workbench Share, PartView and API, desktop phone host and operations, relay protocol, iOS handoff and app state, Android part model, options and public link dialog.
 - Phase 18 adds bending.py, the bending topic, Bending, engine and workbench tests, evaluate_bending.py and BENDING.md. Updates exports, doctrine, build stats, evidence freshness, PartView, ParamRail, ParamsPanel, API types, the shared feature list, screenshots and phase trackers.
 - Phase 17 adds print_compare, PrintComparison and regression coverage. Updates the store, export worker, scan recovery, serve, MCP tools, fit guide, sync test, workbench API, History, PartView, plan, progress and screenshots.
@@ -719,6 +741,7 @@ Merged into main in #747.
 
 ## Architectural decisions
 
+- Phase 19 protects a part by its surfaces, never by its parameter names. Compare the recessed surfaces along their normals and the round holes by axis, radius and blind depth. An unreadable part is refused, not assumed unchanged.
 - Phase 20. A content fingerprint identifies the approved synthetic sample. The engine source digest must match across platforms. The remote validator accepts dimensions only. Sharing a fixed mesh is separate from approval to send source to a test host.
 - Phase 18 stores the setup with the build and resolves any reviewed interval only on read. Match the actual printed direction and the contents of the resolved printer, process and filament presets. The offline scorer never updates this list.
 - A physical comparison belongs to a particular file. Retain the file with its export inputs and printer identity. A suggested retest cannot confirm a clearance.
@@ -744,6 +767,10 @@ Merged into main in #747.
 
 ## Lessons learned
 
+- Volume is not filament weight. Steps that removed 27% of a tray's volume did not reach 20% in the slicer, because walls print solid and the core does not. Only two slices answer the question.
+- Any input can be the thing that shrinks. A search told to make a number smaller will shrink the load, the reinforcement or the limit itself unless each one is compared with the original.
+- A stub slicer proves the logic and hides the format. Only real Bambu Studio output showed one weight for each filament on the line.
+- A catalogue built for convenience is not a guard. The hole catalogue skips what it cannot name, which is fine for labels and wrong for a promise that nothing moved.
 - A Python package attribute can hide a same-named submodule. Check the explicit exports before collecting child files. A guessed import can publish private source.
 - The card can rotate a preview independently of the printed geometry. Check the exported dimensions before assigning a layer direction. The build response can also beat the change bus. Match the sliders to the returned run before showing bending evidence.
 - The outside dimensions of a print layout include the spacing between pieces. Check the piece count before offering a download for comparison.

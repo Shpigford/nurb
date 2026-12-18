@@ -88,6 +88,7 @@
     { "section": "print", "name": "Stronger where it matters", "line": "More walls or infill in one region, carried in the 3MF.", "add": "extra walls where it takes load", "topic": "slicer-settings", "words": ["strong", "stronger", "infill", "walls", "load", "heavy", "strength"] },
     { "section": "print", "name": "Vase mode", "line": "One continuous wall for planters and lamp shades.", "add": "vase mode", "words": ["vase", "planter", "lamp", "shade", "spiral", "pot"] },
     { "section": "print", "name": "Print time and filament", "line": "From your own slicer, before you print.", "words": ["time", "filament", "grams", "cost", "how long", "slicer"] },
+    { "section": "print", "name": "Use less filament", "line": "Thinner where it can be, with the fit kept and the saving checked in your slicer.", "topic": "less-filament", "words": ["less", "filament", "lighter", "weight", "save", "cheaper", "thinner", "grams"] },
     { "section": "print", "name": "Opens in your slicer", "line": "Bambu Studio, OrcaSlicer or PrusaSlicer, one click.", "words": ["bambu", "orca", "orcaslicer", "prusa", "prusaslicer", "slicer", "3mf"] },
     { "section": "print", "name": "Your printer's bed", "line": "Checked against the size of the printer you pick.", "words": ["printer", "bed", "size", "bambu", "prusa", "creality", "voron"] },
     { "section": "print", "name": "A whole plate at once", "line": "Every part in a project, laid out in rows.", "words": ["plate", "batch", "all", "together", "set", "layout"] },

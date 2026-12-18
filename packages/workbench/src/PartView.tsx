@@ -1851,6 +1851,8 @@ export default function PartView({
                       // stored price, so without this it closes under the hand that chose.
                       onChoose={() => (touched.current.slice = true)}
                       onManagePrinters={onManagePrinters}
+                      onAsk={ask}
+                      archived={part.archived}
                     />
                   ) : (
                     <p className="mono-caption text-muted">Build the part first.</p>

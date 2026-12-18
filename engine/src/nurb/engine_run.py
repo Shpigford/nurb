@@ -383,16 +383,34 @@ def _build_in_process(
             import tempfile
 
             from . import slicing
+            from .printsettings import asked
 
             plate = builder.print_set(shape, ctx.bed)
-            if len(plate) == 1 and not stats.get("print_settings") and not builder.by_filament(plate)[1]:
-                result["settings"] = slicing.tuned(plate, ctx, own=checks.presets(root)[0])[0]
-                with tempfile.TemporaryDirectory() as folder:
-                    target = pathlib.Path(folder) / "trial.stl"
+            result["settings"] = slicing.tuned(plate, ctx, own=checks.presets(root)[0])[0]
+            result["asked"] = [asked(piece) for piece in plate]
+            if comparison == "fit" and len(plate) > 1:
+                # The rules judge one part at a time, so nothing has looked at these walls yet.
+                found = [*found, *(f for piece in plate for f in checks.RULES["min_wall"](piece, ctx))]
+            fmt, bodies, result["colors"] = _to_slice(plate)
+            with tempfile.TemporaryDirectory() as folder:
+                target = pathlib.Path(folder) / f"trial.{fmt}"
+                if fmt == "stl":
                     builder.write_stl(plate[0], target)
-                    result["stl"] = target.read_bytes()
+                else:
+                    builder.write_3mf(bodies, target, result["colors"], [])
+                result[fmt] = target.read_bytes()
         except Exception:
             pass  # Missing estimates never invalidate a checked construction.
+        if comparison == "fit":
+            result["thinnest"], result["holes"], result["surfaces"] = {}, None, None
+            try:
+                result["thinnest"] = {
+                    rule: min(f.value for f in found if f.rule == rule)
+                    for rule in ("min_wall", "sliver") if any(f.rule == rule for f in found)
+                }
+                result["holes"], result["surfaces"] = features.holes(shape), features.surfaces(shape)
+            except Exception:
+                pass  # Nothing measured means nothing can be called unchanged, so the search stops there.
         return result
 
     # Keep rendering in the killable worker. The same deadline now bounds geometry,
@@ -419,6 +437,21 @@ def _build_in_process(
             "render_error": f"{type(exc).__name__}: {exc}",
         }
     return result
+
+
+def _to_slice(plate):
+    """(format, pieces, filament colors) of the file a slicer prices this plate from.
+
+    One filament slices from the STL, unless a region asks for more walls, which only a
+    3MF carries. An assembly stays a 3MF of separate uncolored parts: one STL is one mesh,
+    which the slicer cannot spread across plates when the parts outgrow one.
+    """
+    from .printsettings import regions
+
+    pieces, colors = builder.by_filament(plate)
+    if len(colors or []) > 1 or any(regions(p) for p in plate):
+        return "3mf", pieces, colors
+    return ("3mf" if len(plate) > 1 else "stl"), plate, None
 
 
 def _context(root, path, profile, params=None):
@@ -505,19 +538,14 @@ def _export_in_process(
         f"so {'it needs' if off == 1 else 'they need'} a second plate"
         if off else None
     )
-    if fmt == "3mf" or for_slice:
+    if for_slice and fmt == "3mf":
+        fmt, plate_by_filament, colors = _to_slice(plate)
+    elif for_slice and len(plate) > 1:
+        fmt, plate_by_filament = "3mf", plate
+    elif fmt == "3mf":
+        # PrusaSlicer is only ever handed one filament, so a colored part there still
+        # gets an estimate, one that leaves out the purge.
         plate_by_filament, colors = builder.by_filament(plate)
-    # One filament slices from the STL, unless a region asks for more walls, which only a
-    # 3MF carries. PrusaSlicer is only ever handed one filament, so a colored part there
-    # still gets an estimate, one that leaves out the purge.
-    from .printsettings import regions
-
-    if for_slice and (fmt == "stl" or (len(colors or []) <= 1 and not any(regions(p) for p in plate))):
-        fmt = "stl"
-        if len(plate) > 1:
-            # An assembly stays a 3MF of separate uncolored parts: one STL is one mesh,
-            # which the slicer cannot spread across plates when the parts outgrow one.
-            fmt, plate_by_filament, colors = "3mf", plate, None
     # The estimate slices with what the 3MF download embeds, so the number on the
     # print time row is the number the file prints in.
     tuned = None
@@ -1050,10 +1078,10 @@ def _on_worker(request, timeout):
         return _WORKER.run(request, timeout)
 
 
-def trial_build(root, name, values, measure, deadline, cancelled, *, check_mates=False):
+def trial_build(root, name, values, measure, deadline, cancelled, *, check_mates=False, comparison=False):
     """A pre-approved scratch copy. Time in the build queue counts against the trial."""
     request = dict(scratch_root=str(root), part_name=name, overrides=values, measure=measure, defer_render=True,
-                   check_mates=check_mates)
+                   check_mates=check_mates, comparison=comparison)
     with store_released():
         if not _WORKER_LOCK.acquire(timeout=max(0, deadline - time.monotonic())):
             return None

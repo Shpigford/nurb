@@ -107,6 +107,125 @@ def catalogue(shape, *, flats=None):
     return out + [f for f in planes if facing[f["axis"], f["sign"]] == 1]
 
 
+def holes(shape):
+    """Every round hole: which way it points, its radius, a point on its axis, and how deep a blind one is.
+
+    Read from the walls, so a countersink, a chamfered rim or a blind end hides nothing.
+    The last number is how much of the part the opening spans, for telling a cup from a
+    screw hole. None for a mesh, which has no cylinders to read.
+    """
+    from build123d import GeomType, Vector
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+
+    from .meshpart import Mesh
+
+    if isinstance(shape, Mesh):
+        return None
+    walls = {}
+    for face in shape.faces():
+        if face.geom_type != GeomType.CYLINDER:
+            continue
+        surface = BRepAdaptor_Surface(face.wrapped)
+        cylinder = surface.Cylinder()
+        at, way = cylinder.Axis().Location(), cylinder.Axis().Direction()
+        origin, axis = np.array([at.X(), at.Y(), at.Z()]), np.array([way.X(), way.Y(), way.Z()])
+        sample = face.position_at(0.5, 0.5)
+        out = np.array(tuple(sample)) - origin
+        out -= axis * out.dot(axis)
+        if np.array(tuple(face.normal_at(sample))).dot(out) >= 0:
+            continue  # a boss, or the outside of a round part
+        ends = origin.dot(axis) + np.array([surface.FirstVParameter(), surface.LastVParameter()])
+        if axis[np.flatnonzero(abs(axis) > 1e-6)[0]] < 0:
+            axis, ends = -axis, -ends[::-1]
+        foot = origin - axis * origin.dot(axis)
+        key = (*np.round(axis, 4) + 0.0, *np.round(foot, 2) + 0.0, round(cylinder.Radius(), 2))
+        walls.setdefault(key, []).append((axis, foot, cylinder.Radius(), surface.LastUParameter() - surface.FirstUParameter(), *ends))
+    solids, box = shape.solids(), shape.bounding_box()
+    found = []
+    for rows in walls.values():
+        axis, foot, radius = rows[0][:3]
+        # A quarter turn is the rounded corner of a pocket. Half is one end of a slot.
+        if sum(row[3] for row in rows) < np.pi - 0.01:
+            continue
+        lo, hi = min(row[4] for row in rows), max(row[5] for row in rows)
+        side = np.cross(axis, np.eye(3)[abs(axis).argmin()])
+        side *= 0.9 * radius / np.linalg.norm(side)
+        spots = [foot + axis * end + s * side for end in (lo - 0.02, hi + 0.02) for s in (1, -1)]
+        blind = any(solid.is_inside(Vector(*spot)) for solid in solids for spot in spots)
+        across = np.delete(np.array(tuple(box.size)), abs(axis).argmax()).min()
+        found.append([*axis, radius, *foot, hi - lo if blind else 0, 2 * radius / across])
+    return found
+
+
+def surfaces(shape):
+    """(outside, inside) as triangles measured from the part's corner.
+
+    Inside is every surface set back from the part's convex outline, where something else
+    goes into or against it: pockets, slots, trays and inner corners at any angle, and the
+    floor of each. Outside is the rest.
+    """
+    from . import builder
+
+    mesh = builder.to_mesh(shape, 0.02)
+    outline = mesh.convex_hull
+    planes = np.unique(np.round(np.column_stack([
+        outline.face_normals, np.einsum("ij,ij->i", outline.face_normals, outline.triangles[:, 0])]), 4), axis=0)
+    depth = np.full(len(mesh.faces), np.inf)
+    for at in range(0, len(planes), 256):
+        part = planes[at:at + 256]
+        depth = np.minimum(depth, (part[:, 3] - mesh.triangles_center @ part[:, :3].T).min(1))
+    triangles = mesh.triangles - mesh.bounds[0]
+    return triangles[depth <= 0.05], triangles[depth > 0.05]
+
+
+def shifted(before, after, loose=False):
+    """How far, in mm, the surfaces of one part sit from those of another.
+
+    Only movement along a surface's own normal counts, because a shorter hole through a
+    thinner plate is still the same hole. `loose` also tries the two lined up by their own
+    corners and middles, for when the outside they were measured from may change.
+    """
+    if not len(before) or not len(after):
+        return 0.0 if len(before) == len(after) else math.inf
+    spans = [(t.min((0, 1)), t.max((0, 1))) for t in (before, after)]
+    (lo, hi), (low, high) = spans
+    moves = [np.zeros(3)] + ([lo - low, hi - high, (lo + hi - low - high) / 2] if loose else [])
+    least = math.inf
+    for move in moves:
+        least = min(least, max(_off(before, after + move), _off(after + move, before)))
+        if least < 0.01:
+            break
+    return least
+
+
+def _flats(triangles):
+    """Each flat among these triangles once, as (normal and offset, a point on it, its normal).
+    The whole of a flat moves together, so one point speaks for it."""
+    normals = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+    size = np.linalg.norm(normals, axis=1)
+    centers, normals = triangles[size > 1e-9].mean(1), normals[size > 1e-9] / size[size > 1e-9, None]
+    keys = np.round(np.column_stack([normals, np.einsum("ij,ij->i", normals, centers)]), 3) + 0.0
+    keys, first = np.unique(keys, axis=0, return_index=True)
+    return keys, centers[first], normals[first]
+
+
+def _off(triangles, others):
+    import trimesh
+
+    from .compare import nearest
+
+    keys, centers, normals = _flats(triangles)
+    # A flat the other part also has did not move, which is nearly all of them.
+    same = set(map(tuple, _flats(others)[0]))
+    moved = np.flatnonzero([tuple(key) not in same for key in keys])
+    if not len(moved):
+        return 0.0
+    moved = moved[::math.ceil(len(moved) / 500)]
+    mesh = trimesh.Trimesh(others.reshape(-1, 3), np.arange(len(others) * 3).reshape(-1, 3), process=False)
+    _, closest, _ = nearest(centers[moved], mesh)
+    return float(abs(np.einsum("ij,ij->i", closest - centers[moved], normals[moved])).max())
+
+
 def _distance(feature, point):
     axis = feature["axis"]
     offset = np.array(point) - feature["center"]

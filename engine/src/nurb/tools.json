@@ -1037,6 +1037,87 @@
   }
  },
  {
+  "name": "reduce_filament",
+  "title": "Use less filament",
+  "description": "Make one existing part lighter without losing its fit. Name up to three sizes that may shrink and how far each may go. Every step is rebuilt at full quality and dropped if it breaks a requirement, adds a print finding, moves a round hole, changes a protected side or passes the flex limit. The weight comes only from slicing both versions with the same settings. Saves nothing unless apply is true and the goal is met. Read the less-filament guide first.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name",
+    "limits",
+    "apply"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore."
+    },
+    "limits": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 3,
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "name",
+       "to"
+      ],
+      "properties": {
+       "name": {
+        "type": "string",
+        "description": "The parameter, such as wall."
+       },
+       "to": {
+        "type": "number",
+        "description": "The furthest value it may reach."
+       }
+      }
+     },
+     "description": "Sizes that may shrink, the one that matters least first. Pick walls, floors and ribs. Never name a measured size or one the person asked for."
+    },
+    "target_percent": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "exclusiveMaximum": 100,
+     "description": "Only the percentage the person gave. Leave out for as light as the limits allow."
+    },
+    "can_change": {
+     "type": "array",
+     "uniqueItems": true,
+     "items": {
+      "type": "string",
+      "enum": [
+       "outside",
+       "inside"
+      ]
+     },
+     "description": "Only what the person said may change size. A thinner wall has to move one side of it. Leave out to protect both."
+    },
+    "max_flex_mm": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "description": "The most the part may bend, in mm, if the person gave one. Without a tested estimate nothing changes."
+    },
+    "apply": {
+     "type": "boolean",
+     "description": "True only when the person asked for the change itself. False when they asked what is possible, so you can show them first."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
   "name": "write_part_source",
   "title": "Write the part source",
   "description": "Supply exactly one of source or design_id. Save the complete Python source for the part and build it: the result carries the build's status, findings, stats and inspect. Check requirements separately. A printable part can miss the request. Replaces the previous revision entirely; send the whole file, never a diff. For a fix to an existing source, prefer edit_part_source. A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",

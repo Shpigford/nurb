@@ -28,7 +28,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, db, designs, edit, engine_run, family, fit_tests, labels, machines, objects, plate, raster, requirements, revision_compare, spec as spec_module, trials, variants, workshop
+from . import __version__, callouts, db, designs, edit, engine_run, family, fit_tests, labels, machines, objects, plate, raster, reduce, requirements, revision_compare, spec as spec_module, trials, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -62,7 +62,7 @@ SOURCE_PAGE_CHARS = 100000
 # The engine gets the time actually left after materialization, not a fresh 240 seconds.
 TOOL_TIMEOUT_SECONDS = 240
 TOOL_SAFETY_SECONDS = 15
-BUILD_TOOLS = {"apply_shared_settings", "compare_designs", "write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source", "run_build", "restore_revision", "read_plate", "set_plate", "export_document"}
+BUILD_TOOLS = {"apply_shared_settings", "compare_designs", "write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source", "run_build", "restore_revision", "read_plate", "set_plate", "export_document", "reduce_filament"}
 
 DEFAULT_FINDINGS = 5
 MAX_FINDINGS = 20
@@ -2070,6 +2070,27 @@ def compare_designs(conn, args, base_url, deadline=None):
     return _ok(designs.compare(conn, args, deadline))
 
 
+def reduce_filament(conn, args, base_url, deadline=None):
+    if deadline is None:
+        deadline = time.monotonic() + TOOL_TIMEOUT_SECONDS - TOOL_SAFETY_SECONDS
+    project = _project(conn, args["project_id"])["id"]
+    row = _part(conn, project, args["part_name"])
+    if row is None or row["source"] is None:
+        raise Refused(f"no source yet for {args['part_name']}; call write_part_source first")
+    if row["archived"]:
+        raise Refused(f"{args['part_name']} is archived; ask the person to unarchive it before editing it")
+    try:
+        answer, source = reduce.reduce(conn, row, args, deadline)
+    except (edit.EditError, ValueError) as exc:
+        raise Refused(str(exc)) from None
+    if source is None:
+        return _ok(answer)
+    said = reduce.note(answer)
+    db.add_revision(conn, row["id"], source, card_md=row["card_md"], note=said)
+    row = _part(conn, project, args["part_name"])
+    return _build_result(conn, project, row, base_url, "reduce_filament", said, deadline, answer)
+
+
 def write_part_source(conn, args, base_url, deadline=None):
     if deadline is None:
         deadline = time.monotonic() + TOOL_TIMEOUT_SECONDS - TOOL_SAFETY_SECONDS
@@ -2859,6 +2880,7 @@ HANDLERS = {
     "record_measurement": record_measurement,
     "ask_measurement": ask_measurement,
     "compare_designs": compare_designs,
+    "reduce_filament": reduce_filament,
     "write_part_source": write_part_source,
     "edit_part_source": edit_part_source,
     "write_shared_source": write_shared_source,
@@ -2982,6 +3004,7 @@ INSTRUCTIONS = (
     "with topic feature-labels. Derive positions in the part function and pin the relationship. "
     "Never relax a lock or relationship to make an edit pass. Explain the conflict and ask which can change. "
     "For an open choice between mechanisms, call compare_designs before writing either. "
+    "To use less filament, read the less-filament topic and call reduce_filament. Never claim a saving it did not confirm. "
     "Before recommending a size, use run_build with trial_values for that combination. "
     "These disposable samples prove no interval. Check each choice separately. "
     "When you name the controls, name the build result's `sliders` and `set_by_plan`: "
