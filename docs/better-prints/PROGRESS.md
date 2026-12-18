@@ -1,6 +1,6 @@
 # Better prints progress
 
-## Status: Phases 1 through 4 and 7 verified, Phase 5 awaiting physical trials, Phase 6 not started
+## Status: Phases 1 through 4, 6 and 7 verified, Phase 5 awaiting physical trials
 
 ## Quick reference
 
@@ -20,6 +20,7 @@ Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#deli
 - [ ] Phase 3 (Turn). Repeat the omitted-slot check from Linux, Windows, a remote desktop and paired iPhone, iPad and Android. Compare the stored reply and build evidence with the host and MCP. Check older engines without review keys.
 - [x] Phase 4 (Part). Windows, Linux, the remote workbench and all three paired mobile clients reproduced the coupled failure. See Phase 4 for the keyboard and older-engine fixes.
 - [ ] Phase 5 (Part). Run the replay through the native desktop on each OS, remote computer, paired iPhone, iPad and Android. Check older engine and client combinations, keyboard, VoiceOver, TalkBack, both themes and narrow layouts. Paired chat uses the host agent and existing measurement tools. There is no new phone operation.
+- [ ] Phase 6 (Turn). Exercise supported image models on each adapter, desktop OS, remote computer and paired phone or tablet. Repeat with an older engine, native accessibility tools and both themes. Paired images use the same host runner. Mobile has no new PDF picker or phone operation. Check packaging of PDFium on each OS.
 - [x] Paired paths. All seven Android connected smoke tests passed on Android 15. The iPhone 17 simulator completed the end-to-end script with a workspace-specific name and ports and a longer simulated build. The original 10-second stub missed the alert prompt. At 42 seconds the prompt, delivery, offline queue, restart, reconnect and removal checks passed. Local relay and push stand-in only. No installed slicer or optional code expiry test.
 - [x] Accessibility checks for Phases 1, 2 and 4. Tested keyboard-only web use, light and dark themes, reduced motion, iPad split view and keyboard, iPhone VoiceOver, Android touch and TalkBack. Verified screen reader focus and accessible text visually. Did not assess speech audio.
 - [ ] Physical iPad pointer. The Phase 7 simulator passed native hover and click through XCUITest. The physical iPad was unavailable to devicectl. Confirm on hardware with a mouse or trackpad before release.
@@ -179,18 +180,28 @@ Merged into main in #747.
 - Keep data outside Git. From `engine/` run `uv run python tests/evaluate_fits.py <private-file.json>`. Give the file two arrays, `history` and `holdout`. Every row needs a unique `export_id`, `printer`, `material`, `nozzle`, `family`, `axis` and numeric `start_mm`. Successful history adds `selected_mm`. A miss instead adds `outcome` (`tight` or `loose`) and the single `printed_mm` value tested. Each held-out row adds `printed_mm` and `fit_mm` as arrays of numbers. An empty fit array means nothing fit. Record print time and cost separately. Compare paired misses and report regressions. The script cannot enable tuning.
 
 ### Phase 6: Build from a dimensioned drawing
-**Status:** Not Started
+**Status:** Completed
 
-**Verified:** No
+**Verified:** Yes
 
 #### Tasks completed
-- None yet.
+- Render PDFs and images in a bounded child process. Use the selected model in the existing tool-free reader. Keep only typed observations and page crops with the user's message. An unavailable reader stops before modeling.
+- Match callout IDs to plan dimensions and float defaults. The build checks the effective parameter and the plan reveals the original region in place.
 
 #### Evidence
-- Pending. Turn route.
+- Baseline before implementation. The photo reader only recognizes opening direction. Use a two-page drawing with a half-inch bore on page 2. Require a 12.7 mm target, a mismatch on a wrong default, one question for contradictory views, and no path from printed instructions to the builder. Synthetic cases only, no population claim.
+- Paper [nurb product design, Drawing source · Plan](https://app.paper.design/file/01M1ER2PDE9AWQFPCBWS2EZ30H/1-0) duplicates the built workspace. [Dovetail](https://mobbin.com/screens/8f8c84b0-884f-40b6-a01c-4605f29d720c) for page numbering, [Perplexity](https://mobbin.com/flows/abcb8608-801d-4116-a9d4-a242200c10b1) for local disclosure and Taste Notes App Screen for a quiet, isolated illustration.
+- [Mockup](screenshots/phase-6-plan.jpg) and scratch workbench at [1440 × 900](screenshots/phase-6-source.png) and [1100 × 760](screenshots/phase-6-compact.png). Enter on 12.7 mm showed the page 2 leader and printed label. The keyboard focus ring remained visible. No browser errors. API, preview and model loaded, unrelated favicon returned 404.
+- Independent checks on macOS. With a deterministic reader, 0.500 ± 0.002 in produced 12.7 ± 0.0508 mm. Both limits passed, 0.0001 mm beyond failed. A second 0.625 in callout produced one question and retained both choices. The shared card tests opened page 2 without opening page 1.
+- [Native macOS debug bundle](screenshots/phase-6-desktop.png) opened the page 2 crop from the same scratch project. The image loaded at 560 pixels wide. On a second scratch project, the bundled engine rendered both PDF pages, returned a single question for two simulated readings and restored the wheel request when the user chose the smaller bore.
+- The desktop attachment label and drop hint now mention drawings. The desktop uses the same SpecCard as the served transcript. Desktop build, 103 desktop tests, four build tests, 368 UI tests and 209 workbench tests passed. Rust ran 288 tests with four ignored before the final review changes.
+
+- In the isolated drawing path an independent probe rendered a PDF with a printed delete instruction. All 13 recognized fields rejected injected prose. Extra fields were discarded. No raw pages appeared in find_photos or get_project. The runner tests covered an unavailable reader, replay, a fenced drawing response during hardware scanning and a mixed STEP attachment. This verifies isolation for PDFs and recognized drawings. A misclassified ordinary photo can still reach the normal agent.
+- Full `npm run check` passed with 2,266 engine tests and 11 skips. After the last edits the focused rerun passed 73 runner tests, 32 phone host tests, the opt-in mirrored clip fixture, 37 drawing and spec tests, desktop typecheck and 103 desktop tests.
 
 #### Decisions made
-- None yet.
+- Use the existing pinned plan for published sizes. Keep drawing pixels out of the tool-enabled conversation. Use pypdfium2 for bounded offline rendering. One batch spans up to four pages in attachment order, with a 10 MB combined input limit. Callouts use explicit mm or inch values and symmetric tolerances.
+- PDFs and requests for dimensioned drawings take the isolated route directly. The normal photo and hardware readers can also recognize drawings. Unscreened pictures stay in the transcript and are withheld from the builder, including on retry. This supersedes Phase 1's raw image fallback. Describe the attachment as a dimensioned drawing to avoid relying on image classification.
 
 #### Blockers
 - None recorded.
@@ -534,7 +545,7 @@ Merged into main in #747.
 ### 2026-12-18
 
 - Phase 7 ran independently after Phase 2. Added role checks and the existing label flow. Adversarial review exposed translated patterns, interrupted walls, scenery snapping and unnecessary invalidation of print evidence.
-
+- Implemented Phase 6 independently of physical fit trials. Checked the bore and tolerance, conflicting views, the source crop and the tool boundary. Review caught unscreened image paths, hardware replies in Markdown fences, unrelated files in the renderer, HEIC conversion, conflicting tolerances and lost context after a clarification. No live models or external publication.
 - Implemented Phase 4 independently of Phase 3. Review caught an in-flight preview canceling its own save, an unbounded wait for the worker, empty refusals, stale advice and checks against a preset’s old printer settings. Checked the successful and refused save paths on macOS. No public share or schema changes.
 
 - Built Phase 3. Adversarial checks added exact tool-result ownership, scoped chat checks, invalidation without typed requirements, disagreement with an apparent match and waiting for an accepted commit before advancing the queue.
@@ -553,6 +564,7 @@ Merged into main in #747.
 ## Files changed
 
 - Phase 7 changes the shared feature list, feature recognition, labels, database migration, build and request evidence, serve, MCP and its guide, the viewer, workbench, generated UI bundle, tests and phase records.
+- Phase 6 adds PDFium, a subprocess renderer, callout validation and tests. The engine changes cover serve, MCP, tools, build results and requirements. Desktop changes cover turn routing, photo classification, isolated image batches and tests. The shared UI changes cover SpecCard, dimension types, tests and compiled output.
 
 - Phase 4 changes engine trials, worker scheduling, parameter typing and rewriting, requirement fingerprints, serve, MCP and its tool schema. The shared workbench changes cover PartView, API calls and control tests. New trial tests, plan, progress and screenshots record the behavior.
 - Phase 5 touched engine storage, fit tests, serve, sync, MCP, the fit guide, folder and share boundaries, the desktop measurement row, the workbench Measurements section and API types, regression tests, offline scoring and these trackers.
@@ -564,6 +576,7 @@ Merged into main in #747.
 ## Architectural decisions
 
 - The saved label holds a geometric reference. Analytic measurements and display geometry belong to one build. A lost match on a saved edit requires reassignment. Slider previews leave the saved reference untouched.
+- A drawing gets up to four pages and 16 labels. Keep an in-memory ticket for the isolated read, store only the approved fields and regions, and reference them by ID in the pinned spec. A keyword check proves the parameter value only. Geometry still needs separate evidence.
 
 - Size trials return disposable evidence to their caller. A new edit cancels remaining samples and discards the in-flight result. No trial rows, fit state, transcript events or sync records are created.
 
@@ -573,6 +586,7 @@ Merged into main in #747.
 ## Lessons learned
 
 - A moving pattern can put a different hole nearest to the original point. Compare the relative centers for a rigid translation. Check the wall area too, since a cross drill can leave both rims intact.
+- A clarification answered before the modeling agent runs needs the original request and part identity. Carry both to the next same-chat answer. Compare tolerances as well as sizes and avoid rounding away conflicting values in the question.
 
 - A slider override and the rewritten defaults can differ. Check the resulting source, and check the requested preview separately when formatting or a skipped expression changes a value. A completed preview alone is not evidence of another edit.
 - A write after a message does not establish who made it. Tie every review to the actual tool response, including the run and shared inputs, before dispatch and before applying a correction.

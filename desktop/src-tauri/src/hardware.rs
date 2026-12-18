@@ -212,8 +212,9 @@ async fn recognize(
 }
 
 pub(crate) enum Image {
-    File(String),
+    Files(Vec<String>),
     Render(String),
+    Pages(Vec<String>),
 }
 
 pub(crate) async fn inspect(
@@ -224,7 +225,8 @@ pub(crate) async fn inspect(
     ask: &str,
 ) -> Option<String> {
     let images = match image {
-        Image::File(path) => photos(&[path]).ok()?,
+        Image::Files(paths) => photos(&paths).ok()?,
+        Image::Pages(pages) => pages.into_iter().map(|page| ImageContent::new(page, "image/jpeg")).collect(),
         Image::Render(png) => vec![ImageContent::new(png, "image/png")],
     };
     isolated(launcher, kind, images, ask, acp::Purpose::Inspect(model)).await

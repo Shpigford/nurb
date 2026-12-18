@@ -18,6 +18,7 @@ dependencies = [
     "manifold3d>=3.0",
     "mcp>=2.2.0",
     "pillow>=11.0",
+    "pypdfium2>=5,<6",
     "trimesh>=4.12.2",
     "websockets>=16.1.1",
 ]

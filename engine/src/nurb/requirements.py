@@ -4,7 +4,7 @@ import hashlib
 import json
 import math
 
-from . import db, features, shared
+from . import callouts, db, features, shared
 
 UNITS = {
     "x": "mm", "y": "mm", "z": "mm", "volume": "mm3", "solids": "count", "findings": "count",
@@ -49,12 +49,21 @@ def snapshot(conn, part, overrides):
     ).fetchone()
     if not row:
         return None
-    items = json.loads(row["spec"]).get("acceptance", [])
+    spec = json.loads(row["spec"])
+    items = spec.get("acceptance", [])
+    for dim in spec.get("dimensions", []):
+        if key := dim.get("callout"):
+            size = callouts.find(conn, project, key)
+            name = dim["name"]
+            items.append(dict(criterion=f'{name.replace("_", " ").capitalize()} parameter from the drawing',
+                              predicate=dict(id=f"drawing_{key}", metric="parameter", parameter=name,
+                                             target=dim["value_mm"], tolerance=size["tolerance_mm"],
+                                             unit="mm", source="standard") if size else None))
     if not any(item.get("predicate") for item in items):
         return {"spec_id": row["id"], "items": items}
     plan = dict(version=1, part_id=part["id"], revision=part["current_revision_id"], spec_id=row["id"],
                 inputs=input_digest(conn, part), overrides=overrides or {}, items=items)
-    ids = {key for item in items for key in item.get("predicate", {}).get("roles", [])}
+    ids = {key for item in items for key in (item.get("predicate") or {}).get("roles", [])}
     if ids:
         plan["roles"] = {r["id"]: json.loads(r["role"]) for r in db.labels_of(conn, part["id"])
                          if r["id"] in ids and r["role"]}
@@ -131,6 +140,8 @@ def evaluate(plan, values, findings):
         if p["metric"] in ROLE_COUNTS:
             refs = [plan.get("roles", {}).get(key) for key in p["roles"]]
             actual = features.measure(values.get("features", []), p["metric"], refs)
+        if p["metric"] == "parameter":
+            actual = values.get("parameters", {}).get(p["parameter"])
         if p["metric"] == "findings":
             rules = [f["rule"] for f in findings]
             checked = p["rule"] in values.get("rules", ()) and "solids" not in rules

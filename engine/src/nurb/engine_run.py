@@ -273,7 +273,9 @@ def _build_in_process(
     if catalogue:
         stats["_features"] = catalogue
     if measure:
-        result["values"] = dict(requirements.measure(shape), features=catalogue)
+        result["values"] = requirements.measure(shape)
+        result["values"]["features"] = catalogue
+        result["values"]["parameters"] = {p["name"]: p["value"] for p in params if type(p["value"]) in (int, float)}
     result["glb_bytes"] = glb
     result["stats"] = stats
 

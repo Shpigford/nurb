@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest"
-import { render, screen, cleanup } from "@testing-library/react"
+import { fireEvent, render, screen, cleanup } from "@testing-library/react"
 import SpecCard from "./SpecCard"
 import type { Spec } from "./types"
 
@@ -44,6 +44,17 @@ describe("SpecCard", () => {
     expect(screen.getByText("4 mm")).toBeInTheDocument()
     // Provisional dimensions carry the tilde.
     expect(screen.getByText("~2 mm")).toBeInTheDocument()
+  })
+
+  it("opens the page and region of the selected dimension", () => {
+    const dimensions = spec.dimensions.slice(0, 2).map((dim, i) => ({
+      ...dim, drawing: { page: i + 1, view: "front", label: "Ø0.5 in", leader: "center", hidden: false, preview: "crop" },
+    }))
+    render(<SpecCard spec={{ ...spec, dimensions }} />)
+    fireEvent.click(screen.getByText("180 mm"))
+    expect(screen.getByText("Page 2").closest("details")).toHaveAttribute("open")
+    expect(screen.getByText("Page 1").closest("details")).not.toHaveAttribute("open")
+    expect(screen.getByAltText(/page 2, center/)).toHaveAttribute("src", "data:image/jpeg;base64,crop")
   })
 
   it("labels one dimension per source", () => {
