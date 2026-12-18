@@ -679,6 +679,7 @@ def delete_variant(conn, args, base_url):
 def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, extra=None):
     writing = tool in {"write_part_source", "edit_part_source"}
     if writing:
+        engine_run.prepare_fits(conn, part_row)
         inputs = requirements.review_inputs(conn, part_row)
     run_id, payload, links, image, timed_out = _build(
         conn, project_id, part_row, base_url, deadline

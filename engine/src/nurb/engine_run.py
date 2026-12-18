@@ -1247,6 +1247,26 @@ def _build_project(database_path, project_id, part_name, overrides, profile, tim
     return _on_worker(request, timeout)
 
 
+def prepare_fits(conn, part):
+    """Resolve shared gaps before snapshotting a build or reviewing a write."""
+    pid = part["project_id"]
+    rows = conn.execute(
+        "SELECT fit_origin FROM measurements WHERE project_id = ? AND provisional AND fit_family IS NOT NULL",
+        (pid,),
+    ).fetchall()
+    if not rows:
+        return False
+    if any(row["fit_origin"] for row in rows):
+        # The part can acquire its own material after the agent records the gap.
+        with db.transaction(conn):
+            reset = fit_tests.reset_suggestions(conn, pid, db.get_project(conn, pid)["printer_toml"])
+        if reset:
+            siblings = [p["id"] for p in db.parts_of(conn, pid)
+                        if p["id"] != part["id"] and p["kind"] == "part" and not p["archived"]]
+            want_rebuild(siblings, pid)
+    return True
+
+
 def run_build(
     conn,
     part_id,
@@ -1267,7 +1287,7 @@ def run_build(
         deadline = time.monotonic() + timeout
     row = _part_row(conn, part_id)
     revision_id = row["current_revision_id"]
-    inputs = fit_tests.build_inputs(conn, row)
+    inputs = requirements.input_digest(conn, row) if prepare_fits(conn, row) else None
     plan = requirements.snapshot(conn, row, overrides)
     key = (revision_id, json.dumps(plan, sort_keys=True), str(profile), inputs)
     with _INFLIGHT_LOCK:

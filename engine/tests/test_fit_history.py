@@ -195,9 +195,16 @@ def test_card_material_and_mcp_acceptance(library):
     payload(call(conn, "record_measurement", args))
     assert not fit_tests.printed_before(conn, pid)
     other = db.create_project(conn, "other", SETUP.replace("0.4", "0.6"))
-    moving = db.create_part(conn, pid, "clip", SOURCE.replace("clip_fit_test", "clip"))
-    db.move_part(conn, moving, other)
+    moving = db.create_part(conn, pid, "clip", CLIP)
+    _, before = engine_run.run_build(conn, moving)
+    assert before["stats"]["bbox"][0] == pytest.approx(10.3)
+    while engine_run.take_rebuild():
+        pass
+    assert client.post(f"/api/parts/{moving}/project", json={"project_id": other}).status_code == 200
     assert db.measurements_of(conn, other)[0]["value"] == 0.2
+    assert engine_run.take_rebuild() == moving
+    _, after = engine_run.run_build(conn, moving)
+    assert after["stats"]["bbox"][0] == pytest.approx(10.2)
     mcp_server.choose_part_material(conn, db.parts_of(conn, pid)[0], "pla")
     assert db.measurements_of(conn, pid)[0]["value"] == 0.2
     assert not fit_tests.printed_before(conn, pid)
@@ -326,3 +333,29 @@ def test_fit_feedback_requires_one_current_download_in_this_chat(library):
     assert not conn.execute("SELECT * FROM fit_observations").fetchall()
     send(client, pid, "It fits", chat_id=clip)
     assert conn.execute("SELECT count(*) FROM fit_observations").fetchone()[0] == 1
+
+
+def test_material_override_in_a_new_reader_resets_before_review_and_rebuilds_siblings(library):
+    from nurb import card, requirements
+
+    conn, client = library
+    for _ in range(3):
+        report(conn, client)
+    pid = project(conn)
+    first = db.create_part(conn, pid, "clip", CLIP)
+    second = db.create_part(conn, pid, "base", 'from nurb import *\n@part\ndef base():\n    return Box(1, 2, 3)\n',
+                            card_md=card.with_material(None, "pla"))
+    _, before = engine_run.run_build(conn, first)
+    assert before["stats"]["bbox"][0] == pytest.approx(10.3)
+    while engine_run.take_rebuild():
+        pass
+    result = payload(call(conn, "write_part_source", dict(
+        project_id=pid, part_name="base", source=CLIP.replace("def clip(", "def base("),
+    )))
+    assert result["stats"]["bbox"][0] == pytest.approx(10.2)
+    run = db.latest_run(conn, second)
+    part = next(p for p in db.parts_of(conn, pid) if p["id"] == second)
+    assert result["review_key"] == requirements.review_key(run["id"], requirements.review_inputs(conn, part))
+    assert engine_run.take_rebuild() == first
+    _, after = engine_run.run_build(conn, first)
+    assert after["stats"]["bbox"][0] == pytest.approx(10.2)

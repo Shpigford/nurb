@@ -2164,12 +2164,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 raise _Refused(400, "project_id must be the project to move the part into")
             if conn.execute("SELECT 1 FROM parts WHERE id = ?", (part_id,)).fetchone() is None:
                 raise _Refused(404, "no such part")
-            if db.get_project(conn, project_id) is None:
+            target = db.get_project(conn, project_id)
+            if target is None:
                 raise _Refused(404, "no project")
             try:
-                db.move_part(conn, part_id, project_id)
+                with db.transaction(conn):
+                    source = db.move_part(conn, part_id, project_id)
+                    reset = source != project_id and fit_tests.reset_suggestions(conn, project_id, target["printer_toml"])
             except ValueError as exc:
                 raise _Refused(409, str(exc)) from None
+            if reset:
+                # The incoming material can also invalidate a gap shared with siblings.
+                mcp_server.rebuild_print_checks(conn, project_id)
             return {"id": part_id, "project_id": project_id}
 
         return await acted(work)

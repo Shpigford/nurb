@@ -747,8 +747,6 @@ def move_part(conn, part_id, project_id):
                 (new_id(), project_id, row["name"], row["value"], row["unit"], row["how"],
                  row["provisional"], row["value_changed_at"], row["fit_family"], row["fit_axis"], row["fit_origin"]),
             )
-        from . import fit_tests
-        fit_tests.reset_suggestions(conn, project_id, get_project(conn, project_id)["printer_toml"])
     changed("part", part_id, project_id)
     changed("project", was, was)
     changed("project", project_id, project_id)

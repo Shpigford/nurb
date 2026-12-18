@@ -24,22 +24,6 @@ def default_values(run, values):
     return all(name in defaults and defaults[name] == value for name, value in values.items())
 
 
-def build_inputs(conn, part):
-    """Only builds with a provisional clearance need a snapshot for chat feedback."""
-    pid = part["project_id"]
-    rows = conn.execute(
-        "SELECT fit_origin FROM measurements WHERE project_id = ? AND provisional AND fit_family IS NOT NULL",
-        (pid,),
-    ).fetchall()
-    if not rows:
-        return None
-    if any(row["fit_origin"] for row in rows):
-        # The part can acquire its own material after the agent records the gap.
-        with db.transaction(conn):
-            reset_suggestions(conn, pid, db.get_project(conn, pid)["printer_toml"])
-    return requirements.input_digest(conn, part)
-
-
 def basis(conn, part, run, measurements, names):
     """The measured values a successful, unmodified build can confirm."""
     if (
