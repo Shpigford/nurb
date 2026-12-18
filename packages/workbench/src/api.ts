@@ -319,8 +319,34 @@ export interface RevisionParam {
   default: Param["default"]
 }
 
+export interface RevisionComparison {
+  glb: string
+  before: ComparisonSide
+  after: ComparisonSide
+  added?: MaterialChange
+  removed?: MaterialChange
+  restorable: Record<string, number>
+  comparison_key?: string
+}
+
+interface MaterialChange {
+  mm3: number
+  bounds_mm: [number[], number[]] | null
+}
+
+interface ComparisonSide {
+  size_mm: number[] | null
+  holes: { center: number[]; diameter: number }[]
+  values: Record<string, unknown>
+}
+
+export function compareRevisions(partId: string, before: string, after: string): Promise<RevisionComparison> {
+  return get(partUrl(partId, `revisions/${encodeURIComponent(before)}/compare/${encodeURIComponent(after)}`))
+}
+
 /** An earlier revision, as the stage shows it: its own geometry, never a later one's. */
 export interface RevisionView {
+  can_compare?: boolean
   id: string
   revision: number
   created_at: string
@@ -481,8 +507,11 @@ export function fetchRevision(partId: string, revisionId: string): Promise<Revis
 
 /** Bring an earlier revision back as a new one. `expected` is the revision the page
  * showed as current; if another edit landed since, the server refuses with a 409. */
-export function restoreRevision(partId: string, revisionId: string, expected: string | null): Promise<RestoreResult> {
-  return post(partUrl(partId, `revisions/${encodeURIComponent(revisionId)}/restore`), {
+export function restoreRevision(partId: string, revisionId: string, expected: string | null,
+  choice?: { parameter: string; comparison_key: string }
+): Promise<RestoreResult> {
+  return post(partUrl(partId, `revisions/${encodeURIComponent(revisionId)}/${choice ? "reapply" : "restore"}`), {
+    ...choice,
     expected_revision_id: expected,
   })
 }

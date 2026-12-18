@@ -247,9 +247,9 @@ Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.m
 **Objective** See what changed and restore just one supported dimension. **Rationale** Selective restoration is safe where feature identity and input independence are known.
 
 ### Tasks
-- [ ] Compare any two available built revisions in the same coordinate frame. Keep read-only history independent of current labels and export.
-- [ ] Show additions, removals and measured differences with a tap toggle and text. Label render-only differences as approximate. Handle a revision without geometry.
-- [ ] Offer selective reapplication for independent mapped values only. Recheck current dependencies and base revision. Preserve full restore for coupled edits.
+- [x] Compare any two available built revisions in the same coordinate frame. Keep read-only history independent of current labels and export.
+- [x] Show additions, removals and measured differences with a tap toggle and text. Label render-only differences as approximate. Handle a revision without geometry.
+- [x] Offer selective reapplication for independent mapped values only. Recheck current dependencies and base revision. Preserve full restore for coupled edits.
 
 ### Success criteria
 - A moved hole shows material removed at its new location.

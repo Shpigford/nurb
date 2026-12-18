@@ -44,12 +44,13 @@ export function useRevisionHistory(
     /** The stage is about to show an older shape: stop anything acting on the current one. */
     enter: () => void
     /** The restore landed as a new revision. */
-    restored: (from: number, to: number) => void
+    restored: (from: number, to: number, parameter?: string) => void
     /** A revision did not open. */
     failed: (message: string) => void
   }
 ) {
-  const [viewing, setViewing] = useState<RevisionView | null>(null)
+  const [comparing, setComparing] = useState(false)
+  const [viewing, setViewing] = useState<(RevisionView & { targets: RevisionEntry[] }) | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [restoring, setRestoring] = useState(false)
   const op = useRef(0)
@@ -61,6 +62,7 @@ export function useRevisionHistory(
   const back = useCallback(() => {
     op.current += 1
     inFlight.current = false
+    setComparing(false)
     setViewing(null)
     setError(null)
     setRestoring(false)
@@ -74,7 +76,7 @@ export function useRevisionHistory(
   }, [part?.revision_id, back])
 
   const open = useCallback(
-    async (entry: RevisionEntry) => {
+    async (entry: RevisionEntry, rows: RevisionEntry[]) => {
       // A restore in flight decides what comes next; Back is the way out of it.
       if (!part || inFlight.current) return
       if (entry.current) return back()
@@ -83,7 +85,10 @@ export function useRevisionHistory(
       setError(null)
       try {
         const view = await fetchRevision(part.id, entry.id)
-        if (mine === op.current) setViewing(view)
+        if (mine === op.current) {
+          setComparing(false)
+          setViewing({ ...view, targets: rows.filter((r) => r.id !== entry.id && r.status === "ok") })
+        }
       } catch (failure) {
         if (mine === op.current) handlers.current.failed(failure instanceof Error ? failure.message : "That revision did not open.")
       }
@@ -91,17 +96,17 @@ export function useRevisionHistory(
     [part?.id, back]
   )
 
-  const restore = useCallback(async () => {
+  const restore = useCallback(async (choice?: { parameter: string; comparison_key: string }) => {
     if (!part || !viewing || inFlight.current) return
     const mine = ++op.current
     inFlight.current = true
     setRestoring(true)
     setError(null)
     try {
-      const result = await restoreRevision(part.id, viewing.id, part.revision_id)
+      const result = await restoreRevision(part.id, viewing.id, part.revision_id, choice)
       if (mine !== op.current) return
       back()
-      handlers.current.restored(viewing.revision, result.revision)
+      handlers.current.restored(viewing.revision, result.revision, choice?.parameter)
     } catch (failure) {
       if (mine !== op.current) return
       inFlight.current = false
@@ -110,7 +115,13 @@ export function useRevisionHistory(
     }
   }, [part?.id, part?.revision_id, viewing, back])
 
-  return { viewing, error, restoring, banner, open, back, restore }
+  const compare = () => {
+    setError(null)
+    setComparing(true)
+    handlers.current.enter()
+  }
+
+  return { viewing, error, restoring, banner, open, back, restore, comparing, compare }
 }
 
 interface Group {
@@ -251,6 +262,7 @@ export function HistoryMenu({
   partId,
   revision,
   viewing,
+  comparing,
   onView,
 }: {
   partId: string
@@ -258,7 +270,8 @@ export function HistoryMenu({
   revision: number
   /** The revision on stage instead of the current one, if any. */
   viewing: RevisionView | null
-  onView: (entry: RevisionEntry) => void
+  comparing: boolean
+  onView: (entry: RevisionEntry, rows: RevisionEntry[]) => void
 }) {
   const [open, setOpen] = useState(false)
   const [rows, setRows] = useState<RevisionEntry[] | null>(null)
@@ -316,7 +329,7 @@ export function HistoryMenu({
     }
   }, [open])
 
-  const label = viewing ? `Viewing ${rev(viewing.revision).toLowerCase()}` : "History"
+  const label = viewing ? `${comparing ? "Comparing" : "Viewing"} ${rev(viewing.revision).toLowerCase()}` : "History"
   return (
     <>
       <button
@@ -366,7 +379,7 @@ export function HistoryMenu({
                         }
                         onView={(entry) => {
                           setOpen(false)
-                          onView(entry)
+                          onView(entry, rows)
                         }}
                       />
                     ))
@@ -388,17 +401,21 @@ export function RevisionBanner({
   restoring,
   error,
   onBack,
+  onCompare,
   onRestore,
 }: {
   ref?: Ref<HTMLDivElement>
-  view: RevisionView
+  view: RevisionView & { targets: RevisionEntry[] }
   current: number
   restoring: boolean
   error: string | null
   onBack: () => void
+  onCompare: () => void
   onRestore: () => void
 }) {
   const when = relativeTime(view.created_at)
+  const target = view.targets[0]
+  const unavailable = !view.can_compare ? "This revision has no saved shape to compare." : !target ? "No other revision has a saved shape." : null
   return (
     <div
       ref={ref}
@@ -406,7 +423,7 @@ export function RevisionBanner({
       aria-label="Earlier revision on stage"
       className="panel chrome absolute inset-x-0 top-4 z-20 mx-auto flex w-fit max-w-[calc(100%-2rem)] flex-col gap-1 rounded-[6px] py-1.5 pr-1.5 pl-3"
     >
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <span className="size-1.5 shrink-0 rounded-full bg-accent" />
         <span className="flex min-w-[160px] flex-col">
           <span className="mono-label whitespace-nowrap text-ink">
@@ -417,15 +434,21 @@ export function RevisionBanner({
             {noteOf(view) ?? `The part is on ${rev(current).toLowerCase()} now`}
           </span>
         </span>
-        <span className="ml-2 flex shrink-0 gap-1.5">
+        <span className="flex flex-wrap gap-1.5">
           <Button variant="outline" size="sm" onClick={onBack}>
             Back to {rev(current).toLowerCase()}
           </Button>
+          {view.can_compare !== undefined ? (
+            <Button variant="outline" size="sm" disabled={restoring || !!unavailable} onClick={onCompare}>
+              {target ? `Compare with ${rev(target.revision).toLowerCase()}` : "Compare"}
+            </Button>
+          ) : null}
           <Button variant="accent" size="sm" disabled={restoring} onClick={onRestore}>
             {restoring ? "Restoring…" : `Restore ${rev(view.revision).toLowerCase()}`}
           </Button>
         </span>
       </div>
+      {view.can_compare !== undefined && unavailable ? <p className="pb-1 text-[13px] text-ink-soft">{unavailable}</p> : null}
       {error ? <p className="mono-caption pb-0.5 text-fail">{error}</p> : null}
     </div>
   )
