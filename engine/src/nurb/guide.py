@@ -20,10 +20,9 @@ TOPICS = pathlib.Path(__file__).with_name("topics")
 DROPPED = ("Cards",)
 
 PREAMBLE = (
-    "The doctrine below is binding, not advice; call get_project before you write part "
-    "source so you edit what is there rather than what you remember. "
-    "Only when the person faces a real tradeoff between different constructions, read_guide "
-    "with topic design-choices and call compare_designs before writing either."
+    "The doctrine is binding. Call get_project before writing part source. "
+    "For a real choice of construction, read_guide(topic=\"design-choices\") "
+    "and use compare_designs before saving either."
 )
 
 # Every line was measured against build123d 0.11.1, which is what nurb pins. A part
