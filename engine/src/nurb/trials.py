@@ -56,7 +56,7 @@ def _neighbors(params, values, locked):
     yield {}
 
 
-def _sample(conn, part, values, plan, deadline, cancelled, source, variant, *, files=None):
+def _sample(conn, part, values, plan, deadline, cancelled, source, variant, *, files=None, verify=None):
     # Materialize under the store lock so an edit cannot change the inputs
     # while this sample waits for the kernel. Never lend the worker the store.
     scratch = db.home() / "scratch"
@@ -87,6 +87,8 @@ def _sample(conn, part, values, plan, deadline, cancelled, source, variant, *, f
         error = (result["error"] or "").strip() or "This size did not build."
         sample.update(rule="build", message=error.splitlines()[-1][:240])
     else:
+        if verify:
+            verify(result["stats"])
         if plan:
             results = requirements.evaluate(plan, result["values"], result["findings"])
             sample["requirements"] = results
@@ -127,7 +129,7 @@ def _advice(params, values, samples):
     return f"Try {changes}. That combination passed." if changes else "Reset to the saved values."
 
 
-def check(conn, part, values, *, explore=False, source=None, deadline=None, variant=None):
+def check(conn, part, values, *, explore=False, source=None, deadline=None, variant=None, verify=None):
     """Always check the exact choice. Search nearby on failure or by explicit request."""
     deadline = min(deadline if deadline is not None else math.inf, time.monotonic() + SECONDS)
     params = db.params_of(conn, part["id"])
@@ -140,7 +142,8 @@ def check(conn, part, values, *, explore=False, source=None, deadline=None, vari
         return _active.get(key) is not token
 
     def build(point, rewritten=None):
-        result = _sample(conn, part, point, parent[1], deadline, cancelled, rewritten, variant if point else None)
+        result = _sample(conn, part, point, parent[1], deadline, cancelled, rewritten, variant if point else None,
+                         verify=verify if rewritten is not None else None)
         if cancelled() or _parent(conn, part) != parent:
             raise Refused("The part changed during the check. Check the new size again.")
         return result

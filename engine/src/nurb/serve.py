@@ -26,7 +26,7 @@ import time
 import urllib.parse
 import uuid
 
-from . import bambu, callouts, photo_readings, printer_status
+from . import bambu, callouts, photo_readings, printer_status, revision_compare
 from . import __version__, db, edit, engine_run, fit_tests, labels, machines, materialize, mcp_server, og, plate, sandbox, share, spec, sync, trials, turntable, variants, workshop
 from .platform_support import migrate_windows_home, take_lock
 
@@ -886,6 +886,7 @@ def _revision_view(conn, project_id, part, revision):
         "note": revision["note"],
         "current": revision["id"] == part["current_revision_id"],
         "status": db.revision_status(run, attempt),
+        "can_compare": run is not None,
         "error": _said(attempt, part["name"]) if run is None and attempt is not None else None,
         "source": revision["source"],
         "build": build,
@@ -2484,6 +2485,22 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    async def part_compare(request):
+        def read(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            try:
+                return revision_compare.prepare(conn, part, request.path_params["revision_id"],
+                                                request.path_params["other"])
+            except ValueError as exc:
+                raise _Refused(409, str(exc)) from None
+
+        data, blobs = await query(read)
+        try:
+            result, glb = await anyio.to_thread.run_sync(lambda: revision_compare.compare(data, blobs, render=True))
+        except ValueError as exc:
+            raise _Refused(409, str(exc)) from None
+        return JSONResponse({**result, "glb": base64.b64encode(glb).decode()}, headers={"Cache-Control": "no-store"})
+
     async def part_restore(request):
         """Bring an earlier revision back as a new one, and build it."""
         sent = await body_of(request)
@@ -2492,9 +2509,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
             part = _part_row(conn, request.path_params["part_id"])
             expected = word(sent, "expected_revision_id", "expected_revision_id must be a revision id") or None
             try:
-                revision_id = trials.restore(
-                    conn, part, request.path_params["revision_id"], expected=expected
-                )
+                before = request.path_params["revision_id"]
+                if request.url.path.endswith("/reapply"):
+                    if expected != part["current_revision_id"]:
+                        raise trials.Refused("The part changed. Compare the current revision again.")
+                    revision_id = revision_compare.reapply(
+                        conn, part, before, word(sent, "parameter", "Choose a dimension."), sent.get("comparison_key")
+                    )
+                else:
+                    revision_id = trials.restore(conn, part, before, expected=expected)
             except LookupError as exc:
                 raise _Refused(404, str(exc)) from None
             except (db.RevisionMoved, trials.Refused) as exc:
@@ -3823,6 +3846,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/material", endpoint=answering(part_material), methods=["POST"]),
         Route("/api/parts/{part_id}/revisions", endpoint=answering(part_revisions)),
         Route("/api/parts/{part_id}/revisions/{revision_id}", endpoint=answering(part_revision)),
+        Route("/api/parts/{part_id}/revisions/{revision_id}/compare/{other}", endpoint=answering(part_compare)),
+        Route("/api/parts/{part_id}/revisions/{revision_id}/reapply", endpoint=answering(part_restore), methods=["POST"]),
         Route("/api/parts/{part_id}/revisions/{revision_id}/restore", endpoint=answering(part_restore), methods=["POST"]),
         Route("/api/parts/{part_id}/export", endpoint=answering(part_export), methods=["POST"]),
         Route("/api/parts/{part_id}/instructions", endpoint=answering(part_instructions), methods=["POST"]),
