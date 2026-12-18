@@ -1408,7 +1408,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             try:
                 return mcp_server.rewind(conn, project_id, message_id, number)
             except mcp_server.Refused as exc:
-                raise _Refused(404, str(exc)) from None
+                raise _Refused(409, str(exc)) from None
 
         return await acted(work)
 
@@ -1932,6 +1932,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
             except ValueError as exc:
                 raise _Refused(400, str(exc)) from None
             if source != row["source"]:
+                try:
+                    mcp_server.guard_files(conn, project_id, {("module", file): source})
+                except trials.Refused as exc:
+                    raise _Refused(409, str(exc)) from None
                 db.add_revision(conn, row["id"], source, note=f"Set {name} to {sent['value']} from the project panel")
                 users = mcp_server.importers(conn, project_id, row["id"])
                 engine_run.want_rebuild([user["id"] for user in users], project_id)
@@ -2486,12 +2490,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
             part = _part_row(conn, request.path_params["part_id"])
             expected = word(sent, "expected_revision_id", "expected_revision_id must be a revision id") or None
             try:
-                revision_id = db.restore_revision(
-                    conn, part["id"], request.path_params["revision_id"], expected=expected
+                revision_id = trials.restore(
+                    conn, part, request.path_params["revision_id"], expected=expected
                 )
             except LookupError as exc:
                 raise _Refused(404, str(exc)) from None
-            except db.RevisionMoved as exc:
+            except (db.RevisionMoved, trials.Refused) as exc:
                 raise _Refused(409, str(exc)) from None
             except ValueError as exc:
                 raise _Refused(400, str(exc)) from None

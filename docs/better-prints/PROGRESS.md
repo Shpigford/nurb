@@ -1,6 +1,6 @@
 # Better prints progress
 
-## Status: Phases 1 through 4, 6, 7, 9 and 12 verified, Phase 5 awaiting physical trials
+## Status: Phases 1 through 4, 6 through 9 and 12 verified, Phase 5 awaiting physical trials
 
 ## Quick reference
 
@@ -27,7 +27,7 @@ Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#deli
 - [x] Older peers for Phases 1, 2 and 4. The current workbench blocks default and variant saves until the host supports checked saves. The current engine also checks requests from the v1.38.3 workbench.
 - [ ] Phase 3 accessibility. Check iPad split view, keyboard and pointer, iOS VoiceOver, Android touch and TalkBack, keyboard-only web use, reduced motion and both themes.
 - [x] Phase 7 (Part). Windows, Linux, Linux paired to macOS, iPhone, iPad and Android retained the label after the same 26 mm move. Checked both directions against the previous workbench and engine. See Phase 7 for accessibility coverage and limitations.
-
+- [ ] Phase 8 (Part). Repeat the resize and refusal in native desktop builds on each OS, remote computer and paired mobile clients. Check live agent interpretation, older peers, themes and accessibility before release.
 - [ ] Phase 9 (Part). Before release, repeat the plate on Windows, Linux, a paired computer and the existing iPhone, iPad and Android chat route. Compare old peers, native accessibility and tablet input. The phone clients have no local parameters panel. Paired chat can use the same host build evidence.
 - [ ] Phase 12 (Part). Repeat the STEP hole edit in native desktop chat on each OS, remote desktop, iPhone, iPad and Android. Check older engines, provider tool discovery, keyboard and accessibility with the existing controls.
 
@@ -238,18 +238,22 @@ Merged into main in #747.
 - None recorded.
 
 ### Phase 8: Keep everyday promises through edits
-**Status:** Not Started
+**Status:** Completed
 
-**Verified:** No
+**Verified:** Yes
 
 #### Tasks completed
-- None yet.
+- Added measured centering, equal spacing and fixed gaps for tracked features. Protected source edits, saved sizes, shared settings and restores. Documented how to amend or release a relationship in conversation.
 
 #### Evidence
-- Pending. Part route.
+- Part route. Baseline before editing. Resize and export a spacer without adding a decision or control. Measure a 60 mm pair on offset 80 and 100 mm plates against the actual plate midpoint. Refuse displacement, an impossible gap at a locked width and incompatible restores before saving. Release the rule, repeat the edit and compare revision history.
+- Independent scratch probes passed all three criteria. Circular edges on offset 80 and 100 mm plates gave 10 and 20 mm margins with 60 mm pitch. A frozen pair failed by 10 mm. A 21 mm gap requiring 112 mm width left a locked 92 mm plate at revision 2, including after a geometry-only rewrite, variant and restore attempt. Releasing a 36 mm rim gap admitted 46 mm on revision 2. The remaining centering check blocked a 4 mm shift until separately released. Revision 1 kept its original source.
+- macOS served workbench. [Saved 100 mm plate](screenshots/phase-8-centered.png) returned 0 mm center error, 60 mm pitch and 0 mm equal spacing error. A [3 mm shift](screenshots/phase-8-conflict.png) returned HTTP 409 with a verified reset suggestion. Browser console clean. Favicon returned 404. Resized a separate spacer from 24 to 32 mm and checked the downloaded 3MF with `unzip -t`. No added decisions or permanent controls.
+- Full engine suite on macOS with `uv run pytest -q -n 2 --dist loadfile` passed 2,291 tests with 11 skipped and two Starlette deprecation warnings. Ten new regression tests cover the criteria, edits during a trial, missing references, shared settings and both restore paths. The focused run exposed an assertion comparing the label deletion timestamp. Checked source and revision identity directly instead.
 
 #### Decisions made
-- None yet.
+- The modeling agent derives geometry in the existing part function. The engine checks the actual solid against the current brief, including when restoring old source. A parameter lock verifies the keyword, so pair it with a physical extent check for an outside dimension. Unsupported or missing roles cannot prove a match.
+- Desktop embeds the existing PartView, Checks and SpecCard. No visual or interaction redesign, new phone operation or shell change. The same host handles paired chat. No Paper mockup needed.
 
 #### Blockers
 - None recorded.
@@ -562,7 +566,8 @@ Merged into main in #747.
 
 ### 2026-12-18
 
-- Phase 9 follows Phase 7 independently of Phase 8. Review caught synthetic touch events, overlapping hover and focus, picks near fixed holes and Python pattern assignments. Phase 10 still needs Phase 8.
+- Phase 9 follows Phase 7 independently of Phase 8. Review caught synthetic touch events, overlapping hover and focus, picks near fixed holes and Python pattern assignments.
+- Phase 8 used the tracked features and existing size trials. Review found shared settings and helper rewinds could bypass a protected relationship. Limited checks to the affected parts and corrected the conflict response.
 - Phase 12 followed Phases 4 and 7. Review found tangent bores, rounding of translated STEP models and fractional grid spacing, and an override of declared phone units. Added guards and regression fixtures. No scan recovery in this phase.
 
 - Phase 7 ran independently after Phase 2. Added role checks and the existing label flow. Adversarial review exposed translated patterns, interrupted walls, scenery snapping and unnecessary invalidation of print evidence.
@@ -585,6 +590,7 @@ Merged into main in #747.
 ## Files changed
 
 - Phase 9 adds engine dimension recognition, build stats, the feature guide and tests. The shared UI changes cover parameter rows, viewer rim drawing and picking, styling, types, tests and generated output. Workbench changes cover PartView, API types and control tests. Updated plan, progress and screenshots.
+- Phase 8 changes engine features, requirements, spec, trials, revision storage, MCP, serve, tool schemas and the feature label guide. Added relationship tests and updated the plan, progress and screenshots.
 - Phase 12 adds engine recovery and its tests, the MCP handler and schema, attachment guidance, the mesh topic, plan, progress and two workbench captures.
 
 - Phase 7 changes the shared feature list, feature recognition, labels, database migration, build and request evidence, serve, MCP and its guide, the viewer, workbench, generated UI bundle, tests and phase records.
@@ -600,6 +606,7 @@ Merged into main in #747.
 ## Architectural decisions
 
 - Phase 9 links only direct, unambiguous cylinder sizes to exact through holes on the current build. No speculative execution or new storage. Older builds without mappings keep ordinary controls.
+- Check proposed source and restored helpers together in scratch before writing. Recheck the parent revisions, spec, references and approval after the worker returns. Keep ordinary print findings available for repair.
 - Run recovery on a copy of the kept asset outside the serve lock. Only emit generated plate source after a bidirectional comparison and a trial edit. No new storage or client protocol.
 
 - The saved label holds a geometric reference. Analytic measurements and display geometry belong to one build. A lost match on a saved edit requires reassignment. Slider previews leave the saved reference untouched.
@@ -613,6 +620,7 @@ Merged into main in #747.
 ## Lessons learned
 
 - A real touch sequence may send a compatibility mouse event after pointer up. Test both focus after the tap and dismissal with a second tap on empty space.
+- A centered pattern on a plate at the origin can pass even when the holes never move. Offset the plate and compare both margins after a resize.
 - A float32 STL can turn an evenly spaced row into alternating pitches after rounding. Fit spacing from the ends and check each intermediate center against that fit.
 
 - A moving pattern can put a different hole nearest to the original point. Compare the relative centers for a rigid translation. Check the wall area too, since a cross drill can leave both rims intact.

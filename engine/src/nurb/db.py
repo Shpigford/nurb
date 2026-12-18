@@ -1650,6 +1650,16 @@ def _names_then(conn, project_id, since):
     return names
 
 
+def restored_source(conn, part, old):
+    # Renames since then rewrote the current sources, and the old one still says the
+    # names of its day: its own function, which must match the part file it is written
+    # to, and any sibling it opens with use(). The same two rewrites rename_part makes.
+    names = _names_then(conn, part["project_id"], old["created_at"])
+    then, now = names.pop(part["id"], (part["name"], part["name"]))
+    source = _rename_function(old["source"], then, now) if then != now else old["source"]
+    return _rewire_uses(source, {was: name for was, name in names.values() if was != name})
+
+
 def restore_revision(conn, part_id, revision_id, expected=None):
     """Bring an earlier revision back as the newest one. Nothing is rewound: the old
     source is written again on top, so the revisions in between stay in the
@@ -1661,7 +1671,7 @@ def restore_revision(conn, part_id, revision_id, expected=None):
     """
     with transaction(conn):
         part = conn.execute(
-            "SELECT project_id, name, current_revision_id FROM parts WHERE id = ? AND kind = 'part'", (part_id,)
+            "SELECT id, project_id, name, current_revision_id FROM parts WHERE id = ? AND kind = 'part'", (part_id,)
         ).fetchone()
         if part is None:
             raise LookupError("no such part")
@@ -1675,13 +1685,7 @@ def restore_revision(conn, part_id, revision_id, expected=None):
             )
         if revision_id == part["current_revision_id"]:
             raise ValueError(f"rev {ordinal} is already the current revision")
-        # Renames since then rewrote the current sources, and the old one still says the
-        # names of its day: its own function, which must match the part file it is written
-        # to, and any sibling it opens with use(). The same two rewrites rename_part makes.
-        names = _names_then(conn, part["project_id"], old["created_at"])
-        then, now = names.pop(part_id, (part["name"], part["name"]))
-        source = _rename_function(old["source"], then, now) if then != now else old["source"]
-        source = _rewire_uses(source, {was: name for was, name in names.values() if was != name})
+        source = restored_source(conn, part, old)
         # The card as it is now, not as it was: it carries the part's variants, which
         # are about the part rather than its source, and bringing old code back must
         # not take the person's saved variants away with it.
@@ -1714,7 +1718,31 @@ def message_numbers(conn, project_id):
     return numbers
 
 
-def rewind_project(conn, project_id, message_id):
+def rewind_changes(conn, project_id, message_id):
+    message = conn.execute(
+        "SELECT created_at FROM messages WHERE id = ? AND project_id = ?", (message_id, project_id)
+    ).fetchone()
+    if message is None:
+        raise LookupError("this project has no such message")
+    at = message["created_at"]
+    changes, later = [], []
+    for row in parts_of(conn, project_id):
+        then = conn.execute(
+            "SELECT id, source, created_at FROM part_revisions WHERE part_id = ? AND created_at <= ?"
+            " ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            (row["id"], at),
+        ).fetchone()
+        if then is None:
+            if row["kind"] == "part":
+                later.append(row["name"])
+            continue
+        if then["id"] == row["current_revision_id"] or then["source"] == row["source"]:
+            continue
+        changes.append((row, then))
+    return changes, later
+
+
+def rewind_project(conn, project_id, message_id, check=None):
     """Put every part and shared file back the way it stood when the message was written.
 
     A part restore brings back one part's source, while a change often spans a part and
@@ -1724,26 +1752,16 @@ def rewind_project(conn, project_id, message_id):
     left alone. Returns (restored, later): the ids that changed, and the names that did
     not exist yet.
     """
+    changes, later = rewind_changes(conn, project_id, message_id)
+    if check and changes:
+        check({(row["kind"], row["name"]): restored_source(conn, row, then) if row["kind"] == "part"
+               else then["source"] for row, then in changes})
     with transaction(conn):
-        message = conn.execute(
-            "SELECT created_at FROM messages WHERE id = ? AND project_id = ?", (message_id, project_id)
-        ).fetchone()
-        if message is None:
-            raise LookupError("this project has no such message")
-        at = message["created_at"]
-        restored, later = [], []
-        for row in parts_of(conn, project_id):
-            then = conn.execute(
-                "SELECT id, source FROM part_revisions WHERE part_id = ? AND created_at <= ?"
-                " ORDER BY created_at DESC, rowid DESC LIMIT 1",
-                (row["id"], at),
-            ).fetchone()
-            if then is None:
-                if row["kind"] == "part":
-                    later.append(row["name"])
-                continue
-            if then["id"] == row["current_revision_id"] or then["source"] == row["source"]:
-                continue
+        # A scratch build may have released the store while checking these files.
+        if changes != rewind_changes(conn, project_id, message_id)[0]:
+            raise RevisionMoved("The project changed during the check. Open the history again.")
+        restored = []
+        for row, then in changes:
             if row["kind"] == "part":
                 restore_revision(conn, row["id"], then["id"])
             else:

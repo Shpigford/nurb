@@ -56,13 +56,18 @@ def _neighbors(params, values, locked):
     yield {}
 
 
-def _sample(conn, part, values, plan, deadline, cancelled, source, variant):
+def _sample(conn, part, values, plan, deadline, cancelled, source, variant, *, files=None):
     # Materialize under the store lock so an edit cannot change the inputs
     # while this sample waits for the kernel. Never lend the worker the store.
     scratch = db.home() / "scratch"
     scratch.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tempfile.TemporaryDirectory(dir=scratch) as folder:
         root = materialize.materialize(conn, part["project_id"], into=folder)
+        if files:
+            for (kind, name), text in files.items():
+                db._check_name(name, kind)
+                directory = root if kind == "module" else root / "parts"
+                (directory / f"{name}.py").write_text(text, encoding="utf-8")
         if source is not None:
             (root / "parts" / f"{part['name']}.py").write_text(source, encoding="utf-8")
         if variant:
@@ -89,6 +94,9 @@ def _sample(conn, part, values, plan, deadline, cancelled, source, variant):
                 if "metric" in check and check["status"] != "pass":
                     sample.update(rule=check["id"], message=next(requirements.notices([check]))["message"])
                     return sample
+        if files:
+            # A chat edit can still need print repairs. Only the protected brief gates it.
+            return sample
         for finding in result["findings"]:
             if finding["severity"] == "fail":
                 sample.update(rule=finding["rule"], message=finding["message"])
@@ -153,7 +161,8 @@ def check(conn, part, values, *, explore=False, source=None, deadline=None, vari
         if not explore:
             # Named presets can still be kept for repair when the part itself
             # cannot build. Never promote one of those to the defaults.
-            if (variant and first["rule"] == "build" and not samples[-1]["values"]
+            if (variant and not any(requirements.protected(parent[1]))
+                    and first["rule"] == "build" and not samples[-1]["values"]
                     and samples[-1].get("rule") == "build"):
                 return {"warning": "Saved for repair. These values and the defaults both failed to build."}
             raise Refused(f"Not saved. {first['message']} {first['advice']}")
@@ -161,3 +170,45 @@ def check(conn, part, values, *, explore=False, source=None, deadline=None, vari
     finally:
         if _active.get(key) is token:
             cancel(key)
+
+
+def guard_sources(conn, project, files, deadline=None, *, users=()):
+    """Check the proposed files together before saving any revision, including a rewind."""
+    affected = {name for kind, name in files if kind == "part"} | set(users)
+    if not affected:
+        return
+    deadline = min(deadline if deadline is not None else math.inf, time.monotonic() + SECONDS)
+
+    def state():
+        rows = db.parts_of(conn, project)
+        parts = {r["name"]: r for r in rows if r["kind"] == "part"}
+        plans = {}
+        for name in sorted(affected):
+            part = parts.get(name) or dict(name=name, id=None, project_id=project, current_revision_id=None)
+            plan = requirements.snapshot(conn, part, {})
+            checks = list(requirements.protected(plan))
+            if checks:
+                plans[name] = dict(plan, items=checks)
+        return [(r["id"], r["name"], r["current_revision_id"], r["archived"]) for r in rows], plans
+
+    before = state()
+    if not before[1]:
+        return
+    for name, plan in before[1].items():
+        if engine_run.needs_approval(conn, project):
+            raise engine_run.NeedsApproval(engine_run.NEEDS_APPROVAL)
+        result = _sample(conn, dict(name=name, project_id=project), {}, plan, deadline,
+                         lambda: False, None, None, files=files)
+        if state() != before or engine_run.needs_approval(conn, project):
+            raise Refused("The part changed during the check. Read it again before editing.")
+        if "rule" in result:
+            raise Refused(f"Not saved. {result['message']} Keep the fixed sizes or clarify which requirement can change.")
+
+
+def restore(conn, part, revision_id, expected=None, deadline=None):
+    old = db.get_revision(conn, part["id"], revision_id)
+    current = part["current_revision_id"]
+    if old and revision_id != current and expected in (None, current):
+        source = db.restored_source(conn, part, old)
+        guard_sources(conn, part["project_id"], {("part", part["name"]): source}, deadline)
+    return db.restore_revision(conn, part["id"], revision_id, expected=expected or current)

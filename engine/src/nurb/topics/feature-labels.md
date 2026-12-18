@@ -18,3 +18,13 @@ Only simple parts with direct cylinder radii such as `Cylinder(bore / 2, height)
 ## Check the request
 
 Use the label IDs from that part as `roles` in a `pin_spec` or `amend_spec` acceptance predicate. Use one hole ID for `bore_diameter` in mm. Use two distinct parallel holes for `center_spacing` in mm. Use one for `hole_count` with unit `count` and tolerance zero. This counts every supported parallel through hole of the same diameter, so only use it when that describes the whole requested pattern. Rebuild after changing a check or reassigning its label. An unresolved reference cannot establish a pass.
+
+## Keep a relationship through edits
+
+Translate the person's words into math in the part function and a separate acceptance check in the brief. Use existing confirmed labels or call set_label on the built part to identify the features. For a new part, build the derived geometry first, then attach the roles with amend_spec and run_build. Keep independent sizes as keyword defaults. Never add a second slider for a derived position.
+
+- “Keep the 60 mm pattern centered” means place the holes at the plate midpoint plus and minus half the pitch. For a plate starting at zero use `width / 2 - pitch / 2` and `width / 2 + pitch / 2`. Pin `centered` with target 0 and `center_spacing` with target 60 for those two roles. Centering measures the distance from their midpoint to the model bounding box center perpendicular to the hole axis.
+- “Space them evenly” means derive the step from the first and last centers. Use `equal_spacing` with target 0 for each consecutive triple in order. It measures how far the middle center is from the midpoint in that plane.
+- “Keep a 5 mm gap” means `fixed_gap` with target 5 for the clear distance between two parallel hole rims or between a hole rim and a side face, hole first. Ask which surfaces if unclear. Use mm and the agreed tolerance for each relationship.
+
+For “keep the width fixed”, set `locked: true` on the matching numeric dimension and on the physical extent predicate. Measured and standard sizes already protect matching parameters. A parameter alone cannot prove the outside size. Read get_project for this part before changing the brief. Keep fixed sizes intact. On a conflict, explain the numbers and ask which rule may change. Never drop a check to get a passing build. Only after the person changes a rule, amend by predicate id or retire it with remove_criteria, then change the formula if needed. To unlock a user-fixed parameter, amend its dimension with locked false. A measurement needs an actual correction. Rebuild and read the new evidence.

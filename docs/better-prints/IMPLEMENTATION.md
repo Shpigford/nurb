@@ -198,9 +198,9 @@ Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.m
 **Objective** Honor 'keep the holes centered' when the plate grows. **Rationale** Stable feature roles make relationships measurable without a sketch editor.
 
 ### Tasks
-- [ ] Translate plain requests into a small set of relationships such as center, equal spacing and fixed gap. Keep derived math in the part function and expected relations in the brief.
-- [ ] Apply the same rules to chat, slider, saved variant and restored geometry. Resolve conflicts against measured or explicitly locked dimensions before writing.
-- [ ] Use the existing conversational explanation for contradictory requests. Let a person amend a rule in words. Keep prior revisions reproducible.
+- [x] Translate plain requests into a small set of relationships such as center, equal spacing and fixed gap. Keep derived math in the part function and expected relations in the brief.
+- [x] Apply the same rules to chat, slider, saved variant and restored geometry. Resolve conflicts against measured or explicitly locked dimensions before writing.
+- [x] Use the existing conversational explanation for contradictory requests. Let a person amend a rule in words. Keep prior revisions reproducible.
 
 ### Success criteria
 - A 60 mm pattern remains centered on plates of 80 and 100 mm.
