@@ -15,6 +15,61 @@
   }
  },
  {
+  "name": "compare_print",
+  "title": "Compare a print",
+  "description": "List recent local STL and 3MF downloads first. Then pass the exact export_id with one outside axis and full measured span in mm, one attached photo name from find_photos (qualitative only), or one kept plate scan mesh path from get_project. Use units only for confirmed unitless scans. Report changed designs. Never infer dimensions from photos, apply a suggestion or record a fit from this result.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string"
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "export_id": {
+     "type": "string"
+    },
+    "axis": {
+     "type": "string",
+     "enum": [
+      "X",
+      "Y",
+      "Z"
+     ]
+    },
+    "measured_mm": {
+     "type": "number"
+    },
+    "photo": {
+     "type": "string"
+    },
+    "mesh": {
+     "type": "string"
+    },
+    "units": {
+     "type": "string",
+     "enum": [
+      "mm",
+      "cm",
+      "m",
+      "in"
+     ]
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false
+  }
+ },
+ {
   "name": "recover_part",
   "title": "Find editable dimensions",
   "description": "Recover an editable flat plate from a kept STEP or STL download. Use for changes to the plate itself, including hole diameter or pattern spacing. Returns checked source for write_part_source or a reason to keep using the original mesh. Saves nothing. For a scanned replacement use scan=true. Use the returned ask_measurement fields for missing scale, then retry after a confirmed answer. Record a new provisional bore before saving. Do not use for a holder made around an object.",

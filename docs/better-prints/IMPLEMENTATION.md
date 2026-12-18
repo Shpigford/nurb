@@ -351,9 +351,9 @@ Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.m
 **Objective** Explain why the physical lid sticks even though the model clears. **Rationale** A print can now be compared in the right frame with the right printer history.
 
 ### Tasks
-- [ ] Associate a photo, measured distance or scan with the exact printed revision, overrides and machine. Warn when the current design differs.
-- [ ] Reuse rigid alignment and coverage. Separate extra material, missing material and unseen regions. Keep ordinary photographs qualitative. Ask for one measurement only if it changes the remedy.
-- [ ] Propose a reversible correction with a small retest. Require confirmed evidence before feeding a printer-specific outcome back into learning.
+- [x] Associate a photo, measured distance or scan with the exact printed revision, overrides and machine. Warn when the current design differs.
+- [x] Reuse rigid alignment and coverage. Separate extra material, missing material and unseen regions. Keep ordinary photographs qualitative. Ask for one measurement only if it changes the remedy.
+- [x] Propose a reversible correction with a small retest. Require confirmed evidence before feeding a printer-specific outcome back into learning.
 
 ### Success criteria
 - A known oversize lip is reported in the correct direction.

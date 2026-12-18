@@ -170,7 +170,8 @@ def test_upgrade_keeps_legacy_provenance_without_creating_history(tmp_path, monk
 
     path = tmp_path / "old.db"
     with monkeypatch.context() as patch, closing(sqlite3.connect(path, autocommit=True)) as conn:
-        patch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:-3])
+        before = next(i for i, step in enumerate(db.MIGRATIONS) if callable(step) and "_add_fit_history" in step.__code__.co_names)
+        patch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:before])
         db.migrate(conn)
         pid = db.create_project(conn, "old", SETUP)
         note = "snug, started at 0.2 on bambu_a1 in petg" + fit_tests.PROVENANCE

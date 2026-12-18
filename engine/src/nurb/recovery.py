@@ -259,7 +259,7 @@ def width_name(digest):
     return f"plate_width_{digest[:8]}"
 
 
-def recover(path, units=None, *, capture=False, reference_mm=None):
+def recover(path, units=None, *, capture=False, reference_mm=None, inspect_print=False):
     mesh, unit, source = scan.load(path)
     phone = mesh.metadata.get("header") == scan.PHONE_HEADER
     capture = capture or phone or reference_mm is not None
@@ -275,7 +275,7 @@ def recover(path, units=None, *, capture=False, reference_mm=None):
             raise Unsupported("Use a positive measured length in millimeters.")
         with open(path, "rb") as file:
             digest = hashlib.file_digest(file, "sha256").hexdigest()
-        return scan_recovery.recover(mesh, unit, source, reference_mm, digest)
+        return scan_recovery.recover(mesh, unit, source, reference_mm, digest, inspect_print=inspect_print)
     if source == "guess":
         raise Unsupported("Confirm the STL units before recovering dimensions.")
     solid = mesh.metadata.get("brep")
@@ -303,7 +303,7 @@ def from_bytes(data, suffix, units, **options):
             return json.loads(result.stdout)
     except (subprocess.TimeoutExpired, ValueError):
         pass
-    return {"reason": "The plate could not be checked within the recovery limits."}
+    return {"reason": "Could not read the plate. Check the file or try a smaller mesh with just the plate."}
 
 
 if __name__ == "__main__":
