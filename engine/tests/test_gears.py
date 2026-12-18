@@ -385,3 +385,19 @@ def test_a_print_in_place_set_turned_over_is_judged_as_it_now_stands():
     flipped = Rot(180, 0, 0) * print_in_place(tall, short)
     found = checks.run(flipped, only={"in_place"})
     assert any("starts 6.00mm above the bed" in f.message for f in found)
+
+
+def test_linked_members_follow_the_same_drive_sample(gearbox):
+    import numpy as np
+
+    from nurb.assembly import _matrix
+
+    shape, _, _ = builder.build(gearbox)
+    checks.run(shape)
+    scene = shape._nurb_scene
+    track, = scene.tracks
+    assert len(track["pieces"]) >= 3
+    posed = scene.drive.repose(14)
+    for index, moves in zip(track["pieces"], track["matrices"]):
+        delta = np.array(moves[track["positions"].index(14)]).reshape(3, 4)
+        assert np.allclose(delta @ _matrix(scene.statics[index]), _matrix(posed[index])[:3])

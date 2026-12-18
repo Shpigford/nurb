@@ -47,6 +47,7 @@ import { FitMeasurements } from "./FitMeasurements"
 import { EarlierChats } from "./Transcript"
 import ApproveBuild, { APPROVAL_CAPTION } from "./ApproveBuild"
 import DesignWait from "./DesignWait"
+import { MotionBar, usePlayback } from "./MotionBar"
 import StageTools from "./StageTools"
 import Starters from "./Starters"
 import {
@@ -1080,7 +1081,13 @@ export default function PartView({
   const runBox = build?.stats?.bbox as [number, number, number] | undefined
   if (part && runBox) lastGood.current = { part: part.id, box: runBox, values: part.overrides ?? {} }
   const matched = lastGood.current?.part === part?.id ? lastGood.current : null
-  const ready = !viewing && !picking && !apart && !building && !buildError && !build?.stale && build?.status === "ok"
+  const currentBuild = !viewing && !picking && !building && !buildError && !build?.stale && build?.status === "ok"
+  const ready = currentBuild && !apart
+  const motion = currentBuild && !section && !part?.archived && build?.motion?.length ? build.motion : undefined
+  const playback = usePlayback(runId, apart ? undefined : motion)
+  const canSeparate = pieces >= 2 && !viewing && !picking
+  const setApart = (apart: number) => setSplit({ ...split, apart })
+  const previewing = playback && playback.track.positions[playback.frame] !== playback.track.at
   const holes = useMemo(() => {
     if (!ready) return
     return stats?.hole_controls?.filter((h) => draggable.some((p) =>
@@ -1406,8 +1413,9 @@ export default function PartView({
             // back, and a past revision shows assembled, with no slider to pull it apart.
             explode={picking || viewing ? 0 : apart}
             section={shownSection}
-            anchors={anchors}
-            sizes={sizes}
+            playback={playback}
+            anchors={previewing ? [] : anchors}
+            sizes={previewing ? [] : sizes}
             scenery={!sceneryHidden}
             hardware={!hardwareHidden}
             bed={bedOf(project)}
@@ -1497,6 +1505,9 @@ export default function PartView({
             ) : null}
           </div>
         )}
+        {glbUrl && motion && (
+          <MotionBar key={runId} playback={playback} apart={apart} setApart={canSeparate ? setApart : undefined} />
+        )}
         {glbUrl ? (
           <StageTools
             ref={tools}
@@ -1515,8 +1526,8 @@ export default function PartView({
             ]}
             section={picking ? null : section}
             setSection={setSection}
-            apart={pieces >= 2 && !viewing && !picking ? apart : null}
-            setApart={(apart) => setSplit({ ...split, apart })}
+            apart={canSeparate && !motion ? apart : null}
+            setApart={setApart}
             measuring={measuring}
             measureCount={measurePoints?.length ?? 0}
             toggleMeasuring={toggleMeasuring}

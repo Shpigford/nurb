@@ -298,9 +298,9 @@ Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.m
 **Objective** Drag the moving piece itself and see the first sampled interference. **Rationale** The engine already sweeps coupled motion. Make that result directly explorable.
 
 ### Tasks
-- [ ] Map a moving role to the existing hinge or drive range. Reuse assembly poses and clearance findings. Add a drawer and linked gear fixture.
-- [ ] Scrub by dragging the moving piece or entering a position. Distinguish intended contact, near clearance and overlap. Explain the sampled limit without implying continuous proof.
-- [ ] Keep playback transient. Stop on rebuild, support reduced motion and leave print orientation unchanged.
+- [x] Map a moving role to the existing hinge or drive range. Reuse assembly poses and clearance findings. Add a drawer and linked gear fixture.
+- [x] Scrub by dragging the moving piece or entering a position. Distinguish intended contact, near clearance and overlap. Explain the sampled limit without implying continuous proof.
+- [x] Keep playback transient. Stop on rebuild, support reduced motion and leave print orientation unchanged.
 
 ### Success criteria
 - The gearbox example moves its driven members from one gesture.
