@@ -173,6 +173,7 @@ def _build_in_process(
     ctx, card_error = _context(root, path, profile, params)
     # Read before anything rebuilds the shape: the steps ride on the part's own result.
     fit_steps = getattr(shape, "_nurb_fit_steps", None)
+    bending = getattr(shape, "_nurb_bending", None)
 
     try:
         # Read before pieces.apply, which hands back a new Compound without the log.
@@ -250,6 +251,10 @@ def _build_in_process(
             stats["hardware"] = hardware
         if snaps:
             stats["snaps"] = snap_fits.rows(shape, ctx.material)
+        if bending:
+            from .bending import report
+
+            stats["bending"] = report(shape, ctx, bending, card_error=card_error)
         if springs:
             stats["springs"] = flat_springs.rows(shape, ctx.material)
         if pegboards:
@@ -1375,7 +1380,12 @@ def run_build(
         deadline = time.monotonic() + timeout
     row = _part_row(conn, part_id)
     revision_id = row["current_revision_id"]
-    inputs = requirements.input_digest(conn, row) if prepare_fits(conn, row) else None
+    track = prepare_fits(conn, row) or conn.execute(
+        "SELECT 1 FROM parts p JOIN part_revisions r ON r.id=p.current_revision_id"
+        " WHERE p.project_id=? AND (p.id=? OR p.kind!='part') AND instr(r.source, 'check_bending') LIMIT 1",
+        (row["project_id"], part_id),
+    ).fetchone()
+    inputs = requirements.input_digest(conn, row) if track else None
     plan = requirements.snapshot(conn, row, overrides)
     key = (revision_id, json.dumps(plan, sort_keys=True), str(profile), inputs)
     with _INFLIGHT_LOCK:
@@ -1457,6 +1467,8 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, in
 
 def record_build(conn, row, result, started, overrides, tracked, plan, inputs):
     """Store a finished build, including a default promoted with its shared files."""
+    if "bending" in result["stats"]:
+        result["stats"]["_bending_inputs"] = inputs
     if inputs and result["stats"].get("_measurements_read"):
         result["stats"]["_fit_inputs"] = inputs
     else:

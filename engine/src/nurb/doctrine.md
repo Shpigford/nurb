@@ -131,17 +131,14 @@ Parts print the way they are modelled, +z up, and for most parts that is the end
 
 ## Load path
 
-Work out where the weight sits and what it does at the mount before drawing anything.
+Work out what the load does at the mount. For a bending question, ask only for missing weight or location and read `read_guide(topic="bending")`. Never give a load rating.
 
-- **Shear**, a straight down load close to the wall, is handled well and rarely needs reinforcement.
-- **Bending moment**, a load projecting forward, is the dominant failure mode. Load times distance levers the top of the part off its mount and concentrates stress at the inside corner where the platform meets the body.
-- **Lateral load and torsion** are answered by a second mount point, not by thickening. A single-mount part carrying an off-center load twists.
-- **FDM is anisotropic.** Layer bonds are the weak direction and a cantilever moment peels them apart. Spread load into the body with gussets rather than adding section thickness.
+- **Shear** acts straight down near the wall and rarely needs reinforcement.
+- **Bending moment** is load times distance. It pries the top off the mount and concentrates stress where the platform meets the body.
+- **Lateral load and torsion** need a second mount. An off-center load twists a single mount.
+- **FDM is anisotropic.** A cantilever moment peels layers apart. Use gussets to spread the load.
 
-**Projection-to-height ratio** decides the reinforcement. A loaded shelf pries at the
-wall as a force couple, and those forces scale with projection divided by the height of
-the supporting back. Doubling the height halves the pull-out force, and height in the
-wall plane is nearly free: no forward mass, almost no material.
+**Projection-to-height ratio** decides reinforcement. Pull-out force scales with projection divided by back height. Doubling the height halves the pull with little extra material and no forward mass.
 
 ```
 <= 1.5x    chamfers only

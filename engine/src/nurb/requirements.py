@@ -183,6 +183,14 @@ def current(conn, part, run, stats):
     # The store lock is released during a build. The caller may hold an old row.
     latest = conn.execute("SELECT * FROM parts WHERE id=?", (part["id"],)).fetchone()
     plan = snapshot(conn, latest, json.loads(run["overrides"])) if latest else None
+    if "bending" in stats:
+        from . import bending
+
+        if not latest or run["status"] != "ok" or stats.get("_bending_inputs") != input_digest(conn, latest):
+            stats.pop("bending")
+        else:
+            printer = db.get_project(conn, latest["project_id"])["printer_toml"]
+            stats["bending"] = bending.reviewed(stats["bending"], printer)
     review = stats.pop("_review", None)
     if review and latest and latest["current_revision_id"] == run["revision_id"] and review["key"] == review_key(run["id"], review_inputs(conn, latest, plan)):
         stats["review"] = review["verdict"]

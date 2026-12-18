@@ -1,6 +1,6 @@
 # Better prints progress
 
-## Status: Phases 1 through 4 and 6 through 17 verified, Phase 5 awaiting physical trials
+## Status: Phases 1 through 4 and 6 through 17 verified, Phases 5 and 18 awaiting physical trials
 
 ## Quick reference
 
@@ -37,6 +37,7 @@ Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#deli
 - [ ] Phase 15 (Turn). Repeat no drilling in native desktop chat on each OS, with chat closed mid-turn, on remote desktop and paired iPhone, iPad and Android. Compare the persisted answer and build evidence in the workbench and MCP. Check live agent adapters, older peers, installed slicers and the platform accessibility checklist.
 - [ ] Phase 16 (Part). Repeat Notch on Windows, Linux, a remote computer and paired iPhone, iPad and Android. Check agent confirmation, older peers, light mode, accessibility, tablet input and reconnect.
 - [ ] Phase 17 (Part). Repeat with physical prints and scans, native desktop on each OS, remote desktop, paired iPhone, iPad and Android chat. Check older hosts, screen readers, tablet input, light theme and reduced motion. Phase 5 physical validation is still open.
+- [ ] Phase 18 (Part). After physical validation, repeat approved cases on the desktop OS matrix, browser, remote computer and paired iPhone, iPad and Android. Check mixed versions, assistive technology, both themes, tablet controls and reconnect.
 
 ## Phase progress
 
@@ -496,21 +497,33 @@ Merged into main in #747.
 - Phase 5 physical holdout remains open. Keep comparison independent of learned estimates. No physical improvement claim.
 
 ### Phase 18: Estimate bending under a known load
-**Status:** Not Started
+**Status:** Model and gated readout implemented. Physical validation pending.
 
 **Verified:** No
 
 #### Tasks completed
-- None yet.
+- Froze the [fixture, numerical tolerance and physical release gate](BENDING.md) before testing.
+- Added an opt-in check for a single clamped strip, guide questions, numerical integration, private scorer and an optional Bending disclosure. The build reports the requested setup through MCP and the shared part view. A refusal has no prediction or strength verdict.
 
 #### Evidence
-- Pending. Part route.
+- Baseline. An ordinary spacer has no bending control or weight question. Resize from 20 to 25 mm and export without adding one. Compare the plain strip with an unsupported mount, a cutout and a changed layer direction.
+- [Paper](https://app.paper.design/file/01M1ER2PDE9AWQFPCBWS2EZ30H/1-0), nurb product design, “Phase 18 · Bending outcomes”. Reused the built workspace rail. [Lightfield](https://mobbin.com/screens/6c79daa2-03bd-44ac-897d-2504ed85189a) for compact details and [Sketch](https://mobbin.com/flows/3103008e-19f4-4289-99a0-4d113de82aab) for selection-specific evidence. Taste favored restrained contrast. No saved inspector match.
+- Independent SI calculation at 2,000 MPa. At 250 and 500 g the model gave 1.961281 and 3.922562 mm versus 1.961330 and 3.922660 mm. Both relative errors were 0.0025% against the 0.01% limit. No material accuracy claim.
+- Independent scratch builds for pinned, screwed and short clamp returned only the refusal through the workbench and MCP. The scorer rejected missing data. Eleven independent synthetic boundary checks passed after rounding relative errors at 12 decimal places. No real specimens, print time or cost data. Opus was unavailable. Independent checks used the available model.
+- Read back STL and 3MF from both orientations. Flat measured 120 × 20 × 5 mm, edge 120 × 5 × 20 mm. Both STLs watertight. Both 3MF files contained three walls and 100% infill in the modifier. Toolpaths unverified.
+- Scratch serve with Notch and the strips. Keyboard expansion at 1440 × 900. Changing the slider from 500 to 250 g hid the old value until the run matched, then reopened at 250 g. Ordinary spacer resized from 20 to 25 mm with no bending row or extra decision. Its exported STL measured 25 × 10 × 3 mm and was watertight. No browser exceptions. Favicon returned 404.
+- Independent scratch probe using synthetic reviewed settings. Workbench and MCP cleared the flat estimate before a card rotation or model rotation rebuilt. Mismatched preview refused. Edge required a separate study. Editing the filament preset in place removed the estimate without a rebuild. The database stored no prediction.
+- Desktop pass. The macOS debug bundle showed one Bending row after switching edge to flat to edge. The shell embeds PartView. [Needs input](screenshots/phase-18-mac.png) opens to [Answer in chat](screenshots/phase-18-answer.png). The button focused the composer with an unsent draft for the missing weight. No alerts. Paired clients use host chat.
+- Design audit follow-up. The closed row reports the outcome. See [Paper states](screenshots/phase-18-paper.jpg) (illustrative range only), [untested strip](screenshots/phase-18-updated.png), [test setup](screenshots/phase-18-setup.png) and [unsupported mount](screenshots/phase-18-pinned.png). At 390 px, [chat appears first](screenshots/phase-18-narrow.png) and [scrolling sideways reveals the rail](screenshots/phase-18-scrolled.png). Checked all four missing details with scratch builds in the browser. Entering 300 g named both unvalidated study weights. A spacer still had no row.
+- At 1200 × 640 with an unsaved 250 g edit and Bending open, the full 16 px slider was visible in Chromium with a simulated interval and in the Mac app with a real untested setup. Scroll the parameters to reach the save controls in a short window. The study table remains empty.
+- After the audit, 42 engine tests, 37 parameter tests, five Bending tests and 103 desktop tests passed. UI, workbench and desktop type checks passed. Rebuilt the workbench and macOS debug bundle.
+- Full `npm run check` passed 374 UI, 224 workbench, 103 desktop, four build checks and 291 Rust tests (four ignored). Engine had 2,383 passes, 11 skips, two warnings and two failures. The guide was missing from the feature list and the original orientation test ran against the revised worker. Added the searchable setup entry and tested rotation of the printed solid separately from the preview. Both failures passed in the final 88-test engine selection (bending, guide, API, feature list and spec). Workbench and desktop type checks passed along with one focused disclosure test and six feature list tests. No second full run.
 
 #### Decisions made
-- None yet.
+- Keep bending separate from print checks. No published profiles until physical review.
 
 #### Blockers
-- None recorded.
+- Phase 5 still lacks blinded fit repeats. Phase 18 lacks held-out beam measurements. Neither can be verified with synthetic data.
 
 ### Phase 19: Optimize against a stated goal
 **Status:** Not Started
@@ -635,6 +648,7 @@ Merged into main in #747.
 
 ### 2026-12-18
 
+- Phase 18 software work only. Keep Phase 5 and Phase 18 unverified until their separate physical studies pass. Do not use the analytic fixture to unlock Phase 19.
 - Phase 17 used Phase 13 alignment and kept suggestions separate from Phase 5 learning while its physical trial remains pending. Review caught bed layout gaps, inherited nozzle changes, ambiguous export labels and older engines.
 - Phase 16 followed Phases 4 and 8. The independent probes and adversarial review caught keyword sibling calls, sibling imports, in-place preset changes, retired fields, fixed overlaps in driven assemblies and cached scratch solids.
 - Phase 14 used the available Codex verifiers because Opus was unavailable. The touch run exposed a camera hint covering the note. Reserved the camera column. Distinguished touching from a tight gap and fixed hinge wording that called the last clear sample a jam.
@@ -667,6 +681,7 @@ Merged into main in #747.
 
 ## Files changed
 
+- Phase 18 adds bending.py, the bending topic, Bending, engine and workbench tests, evaluate_bending.py and BENDING.md. Updates exports, doctrine, build stats, evidence freshness, PartView, ParamRail, ParamsPanel, API types, the shared feature list, screenshots and phase trackers.
 - Phase 17 adds print_compare, PrintComparison and regression coverage. Updates the store, export worker, scan recovery, serve, MCP tools, fit guide, sync test, workbench API, History, PartView, plan, progress and screenshots.
 - Phase 16 adds family checks, engine and editor tests, SharedSettings and screenshots. Updates shared analysis, build recording, database rewind, serve, MCP, shared-files guide, ProjectPanel, workbench Overview, PartView, API and phase trackers.
 - Phase 14 adds engine motion tracks, workbench MotionBar and tests. Updates assembly sweeps, engine run, serve, assemblies topic, gear and clearance tests, viewer poses and gestures, UI build, PartView, API types, plan, progress and captures.
@@ -692,6 +707,7 @@ Merged into main in #747.
 
 ## Architectural decisions
 
+- Phase 18 stores the setup with the build and resolves any reviewed interval only on read. Match the actual printed direction and the contents of the resolved printer, process and filament presets. The offline scorer never updates this list.
 - A physical comparison belongs to a particular file. Retain the file with its export inputs and printer identity. A suggested retest cannot confirm a clearance.
 - Phase 16 publishes the checked geometry with the shared revisions. No second build queue or duplicate part revisions. Group undo uses the project transcript and current module parents.
 - Assembly previews use the existing sweep cache in GLB piece order. Stored build stats keep the viewer matrices out of agent results. A preview changes only local mesh transforms. Reset or leaving the assembled view restores the original pose. Older builds have no bar.
@@ -715,6 +731,7 @@ Merged into main in #747.
 
 ## Lessons learned
 
+- The card can rotate a preview independently of the printed geometry. Check the exported dimensions before assigning a layer direction. The build response can also beat the change bus. Match the sliders to the returned run before showing bending evidence.
 - The outside dimensions of a print layout include the spacing between pieces. Check the piece count before offering a download for comparison.
 - A saved variant can change the card in place without moving a revision. Include cards in the shared edit snapshot. Read active preset fields from the proposed defaults.
 - A collision bisection ends with two distinct samples. Check overlap volume at the actual jump position. An angle rounded for the findings panel can land on the other side.

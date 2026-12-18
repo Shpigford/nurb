@@ -72,7 +72,8 @@ export default function ParamRail({
     <aside className="panel flex w-[288px] shrink-0 flex-col overflow-hidden">
       <PanelStrip label="Parameters" inset={16} trailing={variantPicker ?? count} />
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      {/* Keep the controls reachable when the footer expands in a short window. */}
+      <div className="flex min-h-[min(10rem,40%)] flex-1 flex-col overflow-y-auto">
         {pinned && pinned.length > 0 ? (
           <>
             <Rule>Set by the plan</Rule>
