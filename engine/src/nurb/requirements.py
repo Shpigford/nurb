@@ -75,6 +75,17 @@ def input_digest(conn, part):
     return digest.hexdigest()
 
 
+def review_inputs(conn, part, plan=None):
+    """Bind a tool result to its run even without a measurable requirement."""
+    plan = plan or snapshot(conn, part, {}) or {}
+    inputs = plan.get("inputs") or input_digest(conn, part)
+    return inputs, plan.get("spec_id")
+
+
+def review_key(run_id, inputs):
+    return hashlib.sha256(json.dumps([run_id, inputs]).encode()).hexdigest()
+
+
 def measure(shape):
     from . import checks
     from .meshpart import Mesh, mesh_rules
@@ -121,6 +132,9 @@ def current(conn, part, run, stats):
     # The store lock is released during a build. The caller may hold an old row.
     latest = conn.execute("SELECT * FROM parts WHERE id=?", (part["id"],)).fetchone()
     plan = snapshot(conn, latest, json.loads(run["overrides"])) if latest else None
+    review = stats.pop("_review", None)
+    if review and latest and latest["current_revision_id"] == run["revision_id"] and review["key"] == review_key(run["id"], review_inputs(conn, latest, plan)):
+        stats["review"] = review["verdict"]
     if not plan:
         return []
     if saved and "revision" in plan and saved["plan"] == plan and run["status"] == "ok" and run["revision_id"] == plan["revision"]:

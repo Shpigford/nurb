@@ -77,6 +77,8 @@ pub(crate) enum ChatEvent {
         locations: Vec<String>,
     },
     PartWritten {
+        #[serde(skip)]
+        review_key: Option<String>,
         part_write: PartWrite,
     },
     Plan {
@@ -106,7 +108,8 @@ impl PartWrite {
         if title.is_some_and(|name| !matches!(name, "write_part_source" | "edit_part_source")) {
             return None;
         }
-        let input = input?;
+        let raw = input?;
+        let input = raw.get("arguments").unwrap_or(raw);
         Some(Self {
             project_id: input.get("project_id")?.as_str()?.into(),
             part_name: input.get("part_name")?.as_str()?.into(),
@@ -303,6 +306,17 @@ fn output_of(
     match raw? {
         serde_json::Value::String(text) => capped(text.clone()),
         object => {
+            // codex-acp puts MCP results in rawOutput.result. Keep images,
+            // metadata and unrelated raw fields out of the transcript.
+            let result = object.get("result").unwrap_or(object);
+            if let Some(key) = result.get("structuredContent").unwrap_or(result).get("review_key").and_then(|v| v.as_str()) {
+                return capped(serde_json::json!({"review_key":key}).to_string());
+            }
+            if let Some(block) = result.get("content").and_then(|v| v.as_array()).and_then(|blocks| blocks.first()) {
+                if block["type"] == "text" {
+                    return capped(block["text"].as_str()?.into());
+                }
+            }
             let parts: Vec<String> = ["output", "stdout", "stderr", "error"]
                 .iter()
                 .filter_map(|key| object.get(key).and_then(|v| v.as_str()))
@@ -378,6 +392,23 @@ mod tests {
         assert_eq!(output_of(&[], Some(&raw)).as_deref(), Some("built in 2.1s"));
         assert_eq!(output_of(&[], Some(&serde_json::json!({ "exitCode": 0 }))), None);
         assert_eq!(output_of(&[], None), None);
+    }
+
+    #[test]
+    fn codex_mcp_write_keeps_its_part_and_result_without_images() {
+        let raw = serde_json::json!({"server":"nurb_app","tool":"write_part_source",
+            "arguments":{"project_id":"p1","part_name":"clip"}});
+        let (tool, _) = super::super::mcp::named("nurb_app: write_part_source".into(), "execute".into());
+        let part = super::PartWrite::from_input(Some(&tool), Some(&raw)).unwrap();
+        assert_eq!(part.part_name, "clip");
+        let result = serde_json::json!({"review_key":"run"});
+        for raw in [
+            serde_json::json!({"result":{"content":[{"type":"text","text":result.to_string()},{"type":"image","data":"omit"}]}}),
+            serde_json::json!({"structuredContent":result}),
+            result.clone(),
+        ] {
+            assert_eq!(output_of(&[], Some(&raw)), Some(result.to_string()));
+        }
     }
 
     #[test]
