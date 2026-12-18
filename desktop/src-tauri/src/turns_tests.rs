@@ -33,6 +33,9 @@ struct Fake {
     news: Mutex<Vec<News>>,
     title: Mutex<Option<String>>,
     bad_file: Mutex<Option<String>>,
+    snapshot: Mutex<Value>,
+    committing: Mutex<Option<oneshot::Receiver<()>>>,
+    live_model: Option<String>,
     scans: Mutex<VecDeque<Result<String, String>>>,
     calls: Mutex<Vec<(String, Vec<String>, String)>>,
     scan_wait: Mutex<Option<oneshot::Receiver<()>>>,
@@ -78,7 +81,7 @@ impl Host for FakeHost {
         Box::pin(async move { bad.map_or(Ok(()), Err) })
     }
     fn scan(&self, agent: &str, _: Option<String>, files: Vec<String>, ask: &str) -> Later<Result<String, String>> {
-        self.0.calls.lock().unwrap().push((agent.into(), files, ask.into()));
+        self.0.calls.lock().unwrap().push((agent.into(), files.clone(), ask.into()));
         let wait = self.0.scan_wait.lock().unwrap().take();
         let fake = self.0.clone();
         Box::pin(async move {
@@ -86,6 +89,27 @@ impl Host for FakeHost {
                 let _ = wait.await;
             }
             fake.scans.lock().unwrap().pop_front().unwrap_or(Ok("[]".into()))
+        })
+    }
+    fn model(&self, agent: &str, _: &str) -> Option<String> {
+        Some(self.0.live_model.clone().unwrap_or_else(|| format!("{agent}/picked")))
+    }
+    fn inspect(&self, agent: &str, model: String, image: crate::hardware::Image, ask: String) -> Later<Option<String>> {
+        let files = match &image {
+            crate::hardware::Image::File(path) => vec![path.clone()],
+            crate::hardware::Image::Render(_) => vec![],
+        };
+        self.0.calls.lock().unwrap().push((agent.into(), files, ask.clone()));
+        let kind = crate::agents::AgentKind::parse(agent).unwrap();
+        let fake = self.0.clone();
+        let wait = fake.scan_wait.lock().unwrap().take();
+        Box::pin(async move {
+            if fake.live_model.is_some() {
+                return crate::hardware::inspect(&crate::env::Launcher::resolve(std::env::temp_dir()), kind, model, image, &ask).await;
+            }
+            assert_eq!(model, format!("{}/picked", kind.id()));
+            if let Some(wait) = wait { let _ = wait.await; }
+            fake.scans.lock().unwrap().pop_front()?.ok()
         })
     }
     fn thumbnails(&self, files: Vec<String>) -> Later<Vec<Option<String>>> {
@@ -110,6 +134,20 @@ impl Host for FakeHost {
                 let say = fake.say.lock().unwrap().clone();
                 fake.posts.lock().unwrap().push((path, body));
                 return Ok(json!({ "say": say }));
+            }
+            if path.ends_with("/review") {
+                fake.posts.lock().unwrap().push((path, body.clone()));
+                if !body["ticket"].is_null() {
+                    let waiting = fake.committing.lock().unwrap().take();
+                    if let Some(wait) = waiting { let _ = wait.await; }
+                }
+                return Ok(if body["stamp"].is_null() {
+                    fake.snapshot.lock().unwrap().clone()
+                } else if body["repair"] == true && body["ticket"].is_null() {
+                    json!({"ticket":"verified"})
+                } else {
+                    json!({"note":body["verdict"]})
+                });
             }
             if path == "/api/hardware/import" {
                 let report = json!({"additions": body["items"], "duplicates": 1, "skipped": 2,
@@ -1244,3 +1282,6 @@ async fn stopping_during_a_scan_neither_imports_nor_prompts() {
 
 #[path = "turns/photo_tests.rs"]
 mod photo_tests;
+
+#[path = "turns/review_tests.rs"]
+mod review_tests;

@@ -676,9 +676,14 @@ def delete_variant(conn, args, base_url):
 
 
 def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, extra=None):
+    writing = tool in {"write_part_source", "edit_part_source"}
+    if writing:
+        inputs = requirements.review_inputs(conn, part_row)
     run_id, payload, links, image, timed_out = _build(
         conn, project_id, part_row, base_url, deadline
     )
+    if writing:
+        payload = {"review_key": requirements.review_key(run_id, inputs), **payload}
     summary = f"{part_row['name']} built: {payload['status']}, {payload['total_findings']} findings"
     _record(
         conn, project_id, tool, note, summary, {"run_id": run_id, "part_name": part_row["name"]}

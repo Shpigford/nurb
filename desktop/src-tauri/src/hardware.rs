@@ -68,14 +68,14 @@ fn photos(paths: &[String]) -> Result<Vec<ImageContent>, String> {
 }
 
 // Claude speaks stream-json directly. Keep the image bytes off the command line.
-async fn claude(launcher: &Launcher, cwd: &Path, images: Vec<ImageContent>, ask: &str) -> Option<String> {
+async fn claude(launcher: &Launcher, cwd: &Path, images: Vec<ImageContent>, ask: &str, model: Option<&str>) -> Option<String> {
     let mut content = vec![json!({"type":"text", "text": ask})];
     for image in images {
         content.push(json!({"type":"image","source":{"type":"base64","media_type":image.mime_type,"data":image.data}}));
     }
     let message = json!({"type":"user","message":{"role":"user","content":content}});
     let bin = AgentKind::Claude.native_bin()?;
-    let args = [
+    let mut args = [
         "-p",
         "--safe-mode",
         "--disable-slash-commands",
@@ -95,6 +95,9 @@ async fn claude(launcher: &Launcher, cwd: &Path, images: Vec<ImageContent>, ask:
     ]
     .map(String::from)
     .to_vec();
+    if let Some(model) = model.filter(|id| *id != "default") {
+        args.extend(["--model".into(), model.into()]);
+    }
     let (program, args) = acp::sandbox::wrap(
         bin.to_string_lossy().into_owned(),
         args,
@@ -208,6 +211,53 @@ async fn recognize(
     parse(&scan_once(launcher, kind, paths, &ask, None).await?)
 }
 
+pub(crate) enum Image {
+    File(String),
+    Render(String),
+}
+
+pub(crate) async fn inspect(
+    launcher: &Launcher,
+    kind: AgentKind,
+    model: String,
+    image: Image,
+    ask: &str,
+) -> Option<String> {
+    let images = match image {
+        Image::File(path) => photos(&[path]).ok()?,
+        Image::Render(png) => vec![ImageContent::new(png, "image/png")],
+    };
+    isolated(launcher, kind, images, ask, acp::Purpose::Inspect(model)).await
+}
+
+async fn isolated(
+    launcher: &Launcher,
+    kind: AgentKind,
+    images: Vec<ImageContent>,
+    ask: &str,
+    purpose: acp::Purpose,
+) -> Option<String> {
+    struct Scratch(std::path::PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let cwd = std::env::temp_dir().join("nurb-hardware").join(kind.id());
+    let scratch = Scratch(cwd.join(uuid::Uuid::new_v4().simple().to_string()));
+    if kind == AgentKind::Claude {
+        let model = match &purpose {
+            acp::Purpose::Inspect(model) => Some(model.as_str()),
+            _ => None,
+        };
+        return tokio::time::timeout(Duration::from_secs(180), claude(launcher, &scratch.0, images, ask, model))
+            .await.ok().flatten();
+    }
+    let mut blocks = vec![ContentBlock::Text(TextContent::new(ask))];
+    blocks.extend(images.into_iter().map(ContentBlock::Image));
+    acp::single_prompt(launcher, kind, scratch.0.clone(), None, blocks, purpose).await.map(|a| a.0)
+}
+
 pub(crate) async fn scan_once(
     launcher: &Launcher,
     kind: AgentKind,
@@ -215,25 +265,7 @@ pub(crate) async fn scan_once(
     ask: &str,
     model: Option<String>,
 ) -> Result<String, String> {
-    let images = photos(paths)?;
-    let cwd = std::env::temp_dir().join("nurb-hardware").join(kind.id());
-    let reply = if kind == AgentKind::Claude {
-        struct Scratch(std::path::PathBuf);
-        impl Drop for Scratch {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir(&self.0);
-            }
-        }
-        let scratch = Scratch(cwd.join(uuid::Uuid::new_v4().simple().to_string()));
-        tokio::time::timeout(Duration::from_secs(180), claude(launcher, &scratch.0, images, ask))
-            .await.ok().flatten()
-    } else {
-        let mut blocks = vec![ContentBlock::Text(TextContent::new(ask))];
-        blocks.extend(images.into_iter().map(ContentBlock::Image));
-        acp::single_prompt(launcher, kind, cwd, None, blocks, model)
-            .await
-            .map(|a| a.0)
-    };
+    let reply = isolated(launcher, kind, photos(paths)?, ask, acp::Purpose::Inventory(model)).await;
     reply.ok_or_else(|| "Couldn’t scan the photos. Check your sign-in and image support in Agents.".into())
 }
 

@@ -12,6 +12,11 @@ pub(super) struct Extras {
     id: String,
     agent: String,
     calls: u8,
+    pub(super) model: Option<String>,
+    pub(super) review: bool,
+    pub(super) reviewing: bool,
+    pub(super) review_key: Option<String>,
+    pub(super) captured: bool,
     acknowledged: bool,
     summary: Option<String>,
     readings: Vec<Value>,
@@ -35,16 +40,25 @@ impl Project {
 
     pub(super) fn prepare(&self, message: &Message, agent: &str, drafted: bool) {
         let mut live = self.live();
-        live.extras = Extras { id: message.id.clone(), agent: agent.into(), ..Default::default() };
-        if drafted && !live.stopped && self.reference(agent, message) {
+        let reference = self.reference(message);
+        let review = self.id != LIBRARY
+            && std::env::var_os("NURB_DISABLE_REVIEW").is_none()
+            && (reference || super::review::consequential(&message.text));
+        let model = if review || reference {
+            live.status.session.as_deref().and_then(|id| self.host.model(agent, id))
+        } else {
+            None
+        };
+        live.extras = Extras { model, review, id: message.id.clone(), agent: agent.into(), ..Default::default() };
+        if drafted && !live.stopped && reference {
             live.text = "I’ll use your photo to model the part.".into();
             self.settle(&mut live);
             live.extras.acknowledged = true;
         }
     }
 
-    fn reference(&self, agent: &str, message: &Message) -> bool {
-        agent == "claude" && self.id != LIBRARY && design(&message.text) && !reference_files(message).is_empty()
+    fn reference(&self, message: &Message) -> bool {
+        self.id != LIBRARY && design(&message.text) && !reference_files(message).is_empty()
             && std::env::var_os("NURB_DISABLE_REFERENCE_READ").is_none()
     }
 
@@ -58,7 +72,7 @@ impl Project {
             return text;
         }
         if !stored && !self.live().stopped {
-            if self.reference(agent, message) {
+            if self.reference(message) {
                 self.observe(agent, message).await;
             }
             let design = design(&message.text);
@@ -93,15 +107,16 @@ impl Project {
 
     async fn observe(&self, agent: &str, message: &Message) {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        let Some(model) = self.live().extras.model.clone() else { return };
         for (index, path) in reference_files(message) {
             let Some(hash) = digest(path) else { continue };
             if tokio::time::Instant::now() >= deadline || !self.reserve(message, agent) {
                 break;
             }
-            let reply = self.host.scan(agent, self.live().status.session.clone(), vec![path.clone()], QUESTION);
+            let reply = self.host.inspect(agent, model.clone(), hardware::Image::File(path.clone()), QUESTION.into());
             let answer = match tokio::time::timeout_at(deadline, reply).await {
-                Ok(Ok(word)) => word,
-                Ok(Err(_)) => continue,
+                Ok(Some(word)) => word,
+                Ok(None) => continue,
                 Err(_) => break,
             };
             let word = answer.trim();
@@ -115,7 +130,7 @@ impl Project {
             if live.stopped {
                 return;
             }
-            live.extras.readings.push(json!({"index":index, "sha256":hash, "opening":side, "reader":"claude-v1"}));
+            live.extras.readings.push(json!({"index":index, "sha256":hash, "opening":side, "reader":format!("{agent}-v1")}));
         }
         let readings = self.live().extras.readings.clone();
         if !readings.is_empty() && !self.live().stopped {

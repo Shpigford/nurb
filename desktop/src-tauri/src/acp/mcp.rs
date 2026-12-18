@@ -471,7 +471,7 @@ pub(crate) async fn capture(
     part: &str,
     source: &str,
     label: &str,
-) -> Result<bool, String> {
+) -> Result<(bool, Option<String>), String> {
     let port = serve.port;
     let path = format!("/api/projects/{project_id}/parts/{part}/source");
     let request = serde_json::json!({
@@ -491,10 +491,7 @@ pub(crate) async fn capture(
                 .unwrap_or("The project would not take that part back.")
                 .to_string());
         }
-        Ok(body
-            .get("changed")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false))
+        Ok((body["changed"] == true, body["review_key"].as_str().map(str::to_owned)))
     })
     .await
     .map_err(|error| format!("Could not save the part back to the project: {error}"))?
@@ -726,7 +723,7 @@ mod tests {
         let body: serde_json::Value = serde_json::from_str(body).unwrap();
         assert_eq!(body["source"], "print(1)");
         assert_eq!(body["note"], "captured from Claude's working folder");
-        assert_eq!(changed, Ok(true));
+        assert_eq!(changed, Ok((true, None)));
     }
 
     /// A refusal is the serve's own sentence, because it knows why.
