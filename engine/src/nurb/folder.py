@@ -8,7 +8,7 @@ import os
 import pathlib
 import tomllib
 
-from . import db, materialize
+from . import db, fit_tests, materialize
 from .platform_support import check_case_collisions, portable_component, relative_file
 
 
@@ -112,14 +112,15 @@ def _read_into(conn, project_id, root, parts_dir):
                 raise ValueError(
                     f"{book.name}: {name} does not say how it was measured, so add a how line and import again"
                 )
+            how, provisional = fit_tests.portable(entry)
             db.set_measurement(
                 conn,
                 project_id,
                 name,
                 float(entry["value"]),
-                entry["how"],
+                how,
                 unit=entry.get("unit", "mm"),
-                provisional=bool(entry.get("provisional", False)),
+                provisional=provisional,
             )
 
     modeled = {*root_modules, *part_files, *cards, book, root / "printer.toml"}
@@ -203,8 +204,12 @@ def checkout(conn, project_id, directory):
 
     rows = db.measurements_of(conn, project_id)
     if rows:
+        portable = []
+        for row in rows:
+            how, provisional = fit_tests.portable(dict(row))
+            portable.append({**row, "how": how, "provisional": provisional})
         (root / "measurements.toml").write_text(
-            materialize.measurements_toml(rows), encoding="utf-8"
+            materialize.measurements_toml(portable), encoding="utf-8"
         )
     project = db.get_project(conn, project_id)
     if project and project["printer_toml"]:

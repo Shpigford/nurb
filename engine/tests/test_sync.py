@@ -1,6 +1,7 @@
 """Computers syncing through one folder: both cases of every merge rule."""
 
 import contextlib
+import json
 import os
 import sqlite3
 import threading
@@ -523,7 +524,7 @@ def test_sync_knows_every_table_and_every_unique_key(tmp_path):
         r[0]
         for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
     }
-    assert tables - {"deleted", "syncing", "changes", "build_runs"} == set(db.SYNCED)
+    assert tables - {"deleted", "syncing", "changes", "build_runs", "fit_observations"} == set(db.SYNCED)
     for table in db.SYNCED:
         # An edit to a column the trigger does not watch would never reach the others.
         trigger = conn.execute("SELECT sql FROM sqlite_master WHERE name = ?", (f"{table}_updated",)).fetchone()[0]
@@ -702,3 +703,32 @@ def test_library_conversation_stays_on_this_computer(pair):
     with contextlib.closing(sqlite3.connect(next(folder.glob("*.nurblib")))) as snapshot:
         assert snapshot.execute("SELECT id FROM projects").fetchall() == [(real,)]
         assert snapshot.execute("SELECT content FROM messages").fetchall() == [("Make a clip",)]
+
+
+def test_fit_description_syncs_but_print_observations_stay_local(pair):
+    studio, laptop, folder = pair
+    conn = studio.conn
+    pid = db.create_project(conn, "Stand")
+    db.set_measurement(conn, pid, "gap", 0.2, "table", provisional=True, fit_family="snug", fit_axis="x")
+    db.create_part(conn, pid, "stand_fit_test", SOURCE.format(name="stand_fit_test"))
+    revision = db.parts_of(conn, pid)[0]["current_revision_id"]
+    conn.execute("INSERT INTO fit_observations (export_id, revision_id, material, nozzle, stepped, reported_at)"
+                 " VALUES ('local-print', ?, 'pla', '0.4', 0, ?)", (revision, db.now()))
+    both_ways(studio, laptop)
+    [gap] = db.measurements_of(laptop.conn, pid)
+    assert (gap["fit_family"], gap["fit_axis"]) == ("snug", "x")
+    assert count(laptop.conn, "fit_observations") == 0
+    assert all(b"local-print" not in snapshot.read_bytes() for snapshot in folder.glob("*.nurblib"))
+
+
+def test_synced_suggestion_is_invalid_on_a_different_default_nozzle(pair):
+    studio, laptop, _ = pair
+    conn = studio.conn
+    pid = db.create_project(conn, "Stand", 'profile = "bambu_a1"')
+    db.set_measurement(conn, pid, "gap", 0.3, "Fit tests suggested 0.3 mm", provisional=True, fit_family="snug", fit_axis="x")
+    origin = {"machine": ["bambu_a1", "pla", "0.6"], "value": 0.2, "how": "table"}
+    conn.execute("UPDATE measurements SET fit_origin = ?", (json.dumps(origin),))
+    studio.sync()
+    laptop.sync()
+    [gap] = db.measurements_of(laptop.conn, pid)
+    assert (gap["value"], gap["how"], gap["fit_origin"]) == (0.2, "table", None)

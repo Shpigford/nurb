@@ -42,6 +42,7 @@ import {
   type ViewerAnchor,
   type ViewerSize,
 } from "@nurb/ui"
+import { FitMeasurements } from "./FitMeasurements"
 import { EarlierChats } from "./Transcript"
 import ApproveBuild, { APPROVAL_CAPTION } from "./ApproveBuild"
 import DesignWait from "./DesignWait"
@@ -1632,6 +1633,10 @@ export default function PartView({
                   />
                 ) : null}
               </RailDisclosure>
+
+              {project && !viewing && !part.archived ? (
+                <FitMeasurements key={part.id} project={project} part={part} onError={stageFail} />
+              ) : null}
 
               {hardware.length > 0 ? (
                 <RailDisclosure

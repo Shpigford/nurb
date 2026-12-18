@@ -1,12 +1,12 @@
 # Better prints progress
 
-## Status: Phases 1 through 4 verified, Phase 5 ready to start
+## Status: Phases 1 through 4 verified, Phase 5 awaiting physical trials
 
 ## Quick reference
 
 - [Research and decisions](RESEARCH.md)
 - [Implementation, prerequisites and release checks](IMPLEMENTATION.md)
-- Next up is `/build phase 5 better-prints` to learn from fit tests.
+- Phase 5 needs blinded repeat prints to evaluate the learned clearances.
 - **Verified: Yes** means every listed success criterion passed independent verification. Open [pre-release checks](#pre-release-checklist) block release only. Reopen a phase if a check disproves a success criterion.
 - As each task lands, tick the corresponding plan checkbox and record the evidence below. Include command output, platform, adverse case, design references and screenshots where applicable. Keep the top status current.
 
@@ -19,6 +19,7 @@ Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#deli
 - [ ] Phases 1 and 3. Repeat with each installed adapter and a supported image model. Verify model identity, restricted access and the unsupported-model path, including Cursor and custom endpoints.
 - [ ] Phase 3 (Turn). Repeat the omitted-slot check from Linux, Windows, a remote desktop and paired iPhone, iPad and Android. Compare the stored reply and build evidence with the host and MCP. Check older engines without review keys.
 - [x] Phase 4 (Part). Windows, Linux, the remote workbench and all three paired mobile clients reproduced the coupled failure. See Phase 4 for the keyboard and older-engine fixes.
+- [ ] Phase 5 (Part). Run the replay through the native desktop on each OS, remote computer, paired iPhone, iPad and Android. Check older engine and client combinations, keyboard, VoiceOver, TalkBack, both themes and narrow layouts. Paired chat uses the host agent and existing measurement tools. There is no new phone operation.
 - [x] Paired paths. All seven Android connected smoke tests passed on Android 15. The iPhone 17 simulator completed the end-to-end script with a workspace-specific name and ports and a longer simulated build. The original 10-second stub missed the alert prompt. At 42 seconds the prompt, delivery, offline queue, restart, reconnect and removal checks passed. Local relay and push stand-in only. No installed slicer or optional code expiry test.
 - [x] Accessibility checks for Phases 1, 2 and 4. Tested keyboard-only web use, light and dark themes, reduced motion, iPad split view and keyboard, iPhone VoiceOver, Android touch and TalkBack. Verified screen reader focus and accessible text visually. Did not assess speech audio.
 - [ ] Native iPad pointer. Mouse clicks in Device Hub opened and closed Checks. Simulating a native pointer restarted the simulator input service. The physical iPad was unavailable to devicectl. Verify hover and click with a mouse or trackpad on an iPad before release.
@@ -147,21 +148,34 @@ Merged into main in #747.
 - None for development. See the [pre-release checklist](#pre-release-checklist).
 
 ### Phase 5: Learn from fit tests
-**Status:** Not Started
+**Status:** Passive learning and provisional tuning implemented. Physical validation pending.
 
 **Verified:** No
 
 #### Tasks completed
-- None yet.
+- Recorded one local observation per confirmed download with revision, print setup and selected step. Explicit clearance family and print axis travel with the measurement in library sync. Older offers remain available for unclassified measurements and do not count toward the new rule.
+- New provisional clearances can start at the learned value. The collapsed Measurements section in the workbench, the desktop project panel and MCP show the reason. Existing designs keep their values unless edited. Editing the number supersedes the suggestion. Changing setup restores the original provisional start. Private fit notes are stripped from shared parts and portable measurement files.
+- Added an offline scorer. Direct user reports in a part chat count only for a current STL or 3MF at the saved values with one clearly identified provisional clearance. Skip questions, drafts, attachments, stale builds and ambiguous fits. A stepped test still needs an explicit step choice. No new prompts or requests for calibration.
 
 #### Evidence
-- Pending. Part route.
+- Baseline before edits. An ordinary spacer, width edit and STL export require zero fit decisions. Preserve that count. Test a 0.2 mm snug X gap, a 0.3 mm selected step, a conflicting print, a nozzle swap and a separate caliper reading. The repository has no held-out repeat prints.
+- Independent replays of real STL exports through the HTTP handler, including concurrent submissions, left one row per export. Independent setup probe measured a 10.2 mm solid, 10.3 mm after acceptance and 10.2 mm after the nozzle changed. The old offer returned 409. An explicit 0.2 mm caliper value had no offer, survived stale application and stayed unchanged on repeated reads.
+- Scratch serve with Notch and a rod clip. Ran the desktop ProjectPanel in a browser harness at 960 × 720 against the live engine. [Offer](screenshots/phase-5-offer.png) and [accepted value](screenshots/phase-5-used.png). The PATCH returned 200, switching to a 0.6 mm nozzle restored the original 0.2 mm in the open row and the caliper reading stayed at 10 mm. Clean console and network on the final run. A separate keyboard edit to 0.25 mm persisted. Existing layout and actions, copy only, no Paper artboard. No native window verification.
+- Spacer scratch build and export on macOS. Watertight 20 × 10 × 3 and 25 × 10 × 3 mm STL files. One cold build took 3.243 s and one warm edit took 0.014 s. No fit decision or extra agent call. No performance claim.
+- macOS `npm run check` passed. UI 367, workbench 205, desktop 103 plus 4 build tests, Rust 275 with 3 ignored and engine 2,231 with 11 skipped. Final focused run passed 16 including sync, replay, per-part material, accepting a suggestion over MCP, editing the suggested number and choosing a different printed step. Seven focused engine tests passed on each of Linux and Windows in isolated copies before the final wording adjustment. The build skill's preferred Opus model was unavailable. Independent checks used fresh sessions with the available model.
+- Passive follow-up. Replayed three separate ordinary parts with a tight report at 0.2 mm, a hand correction, a second STL and a successful report at 0.3 mm. The next build used 0.3 mm. A loose report stopped further adjustment. A [standalone rod clip](screenshots/phase-5-passive.png) showed its starting value in the existing workbench rail. Keyboard editing the gap to 0.25 mm rebuilt the clip from 15.3 to 15.25 mm wide, keeping the 10 mm rod intact. The desktop panel sent one request on a double-click. Browser checks used the live engine, dark workbench and light desktop panel harness. No native window or physical print.
+- Workbench build and type checks passed, along with 11 focused workbench tests and 103 desktop tests. The final macOS engine selection passed 116 tests. Ten engine cases passed in isolated copies on each of Linux and Windows. The core guide measured 59,629 characters after trimming the fit guidance.
+- Independent scorer check with synthetic inputs counted two baseline misses and one candidate miss, handled a tie and a regression, and rejected an empty holdout. This tests counting only. Zero physical trials.
 
 #### Decisions made
-- None yet.
+- Product decision after the manual prototype. Apply only at creation, after at least three distinct downloads agree on printer, nozzle, material, family, print axis, starting clearance and successful value. A tight or loose result can rule a value out. It supplies no replacement. Reuse a correction after a new successful report for the same design and setup. Require strictly fewer misses on later blinded physical prints before claiming improvement.
 
 #### Blockers
-- None recorded.
+- Physical holdout pending. The original independent verification lacked physical evidence. Automatic starts are provisional and their effectiveness remains unverified.
+
+#### Repeat print protocol
+- Freeze a history of distinct exports from ordinary stepped tests before printing the evaluation set. Use the same printer, material, nozzle, fit family, direction and starting clearance. Print new coupons containing both starts and alternatives. Blind the step labels, test against the real object, then decode every step that fits. Include all misses. Never treat a favorite step as proof that every other step failed.
+- Keep data outside Git. From `engine/` run `uv run python tests/evaluate_fits.py <private-file.json>`. Give the file two arrays, `history` and `holdout`. Every row needs a unique `export_id`, `printer`, `material`, `nozzle`, `family`, `axis` and numeric `start_mm`. Successful history adds `selected_mm`. A miss instead adds `outcome` (`tight` or `loose`) and the single `printed_mm` value tested. Each held-out row adds `printed_mm` and `fit_mm` as arrays of numbers. An empty fit array means nothing fit. Record print time and cost separately. Compare paired misses and report regressions. The script cannot enable tuning.
 
 ### Phase 6: Build from a dimensioned drawing
 **Status:** Not Started
@@ -510,6 +524,7 @@ Merged into main in #747.
 - Implemented Phase 4 independently of Phase 3. Review caught an in-flight preview canceling its own save, an unbounded wait for the worker, empty refusals, stale advice and checks against a preset’s old printer settings. Checked the successful and refused save paths on macOS. No public share or schema changes.
 
 - Built Phase 3. Adversarial checks added exact tool-result ownership, scoped chat checks, invalidation without typed requirements, disagreement with an apparent match and waiting for an accepted commit before advancing the queue.
+- Phase 5 ran independently after Phase 2. Review caught stale accepted values, per-part material overrides, chained suggestions and a private project name in old measurement notes. Added setup checks and portable-copy filtering. No physical print data available.
 - On macOS at `eb579352`, `cargo test --locked --lib` passed 275 tests with three ignored. Ran `cargo test --locked --lib blinded_mirrored_clips -- --ignored --nocapture` separately with the engine interpreter. The assisted builds opened right and left, while both baseline builds opened right. `uv run pytest -q tests/test_spec.py` passed 32 tests, including the 2 mm miss and failed rebuild.
 - Confirmed the sixth Phase 1 criterion after the OpenCode change. All six Phase 1 and four Phase 2 criteria passed. Moved outstanding platform and accessibility checks to release QA so dependent development can proceed.
 
@@ -524,6 +539,7 @@ Merged into main in #747.
 ## Files changed
 
 - Phase 4 changes engine trials, worker scheduling, parameter typing and rewriting, requirement fingerprints, serve, MCP and its tool schema. The shared workbench changes cover PartView, API calls and control tests. New trial tests, plan, progress and screenshots record the behavior.
+- Phase 5 touched engine storage, fit tests, serve, sync, MCP, the fit guide, folder and share boundaries, the desktop measurement row, the workbench Measurements section and API types, regression tests, offline scoring and these trackers.
 
 - Phase 1 touches the desktop turn runner and photo tests, hardware and ACP adapters, provider settings, phone host tests, clip fixture and chat. The engine changes cover photo readings, serve, MCP, the tool contract and serve tests. Shared UI message types and descriptions, compiled UI output, the workbench transcript, plan, progress and screenshots complete the change.
 - Phase 2 touched the engine spec, tool schemas, requirement evaluator, mesh rules, build storage, serve and MCP readers, phone verdicts, relay documentation, test fixtures, screenshots and these trackers.
@@ -541,4 +557,5 @@ Merged into main in #747.
 - A slider override and the rewritten defaults can differ. Check the resulting source, and check the requested preview separately when formatting or a skipped expression changes a value. A completed preview alone is not evidence of another edit.
 - A write after a message does not establish who made it. Tie every review to the actual tool response, including the run and shared inputs, before dispatch and before applying a correction.
 - An agent ID alone cannot pin the provider. OpenCode and custom models can change providers without changing agent IDs. Check every in-app model update against queued, current and replayable attachments and text turns that can send review images.
+- A selected step alone cannot measure how often a different start would have fit. Record all acceptable steps in a blinded repeat. Resolve the coupon material from its own card before falling back to the project.
 - Compare raw geometry before display rounding. The 48.101 mm override would otherwise appear within a 0.1 mm tolerance. Check the run against live inputs after the build returns from the worker.

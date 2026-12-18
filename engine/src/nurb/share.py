@@ -17,7 +17,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from . import db
+from . import db, fit_tests
 from .platform_support import portable_component, relative_file
 from .shared import placed as places
 
@@ -48,24 +48,13 @@ def url_of(share):
 NOT_SHARED = "A fit test is for your own printer, so it can't be shared. Share the part it tests instead."
 
 
-def _measurement(row):
-    """A measurement as it travels. A fit test speaks for the sharer's printer only, so
-    its wording stays behind, and a clearance it confirmed arrives as a guess again."""
-    from . import fit_tests
-
-    how = str(row.get("how") or "from a shared part")
-    confirmed = how.endswith(fit_tests.PROVENANCE)
-    how = fit_tests.STARTED.sub("", how.removesuffix(fit_tests.PROVENANCE)) or "from a shared part"
-    return how, bool(row.get("provisional", False)) or confirmed
-
-
 def bundle(conn, part, run, values):
     """What a share says about the part, and everything that rebuilds it elsewhere.
 
     The source carries the shared values as its defaults, so the copy someone opens is
     the part they saw rather than the one the sharer started from.
     """
-    from . import edit, fit_tests
+    from . import edit
 
     if fit_tests.is_coupon(part):
         raise ValueError(NOT_SHARED)
@@ -146,7 +135,7 @@ def bundle(conn, part, run, values):
             {"name": row["name"], "value": row["value"], "unit": row["unit"], "how": how, "provisional": provisional}
             for row in db.measurements_of(conn, part["project_id"])
             if row["name"] in reads
-            for how, provisional in [_measurement(dict(row))]
+            for how, provisional in [fit_tests.portable(dict(row))]
         ],
     }
 
@@ -330,7 +319,7 @@ def land(conn, shared):
             db.create_part(conn, project_id, module["name"], module["source"], kind=module["kind"])
         for row in rows:
             # Again on the way in, for a link shared before fit tests stayed behind.
-            how, provisional = _measurement(row)
+            how, provisional = fit_tests.portable(row)
             db.set_measurement(
                 conn,
                 project_id,

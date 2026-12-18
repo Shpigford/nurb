@@ -300,6 +300,7 @@ def _render_link(project_id, name):
 def _agent_stats(stats):
     """Build stats without the dropped edges' paths, which only the viewer draws: the
     agent gets the counts here and each midpoint in inspect."""
+    stats = {k: v for k, v in stats.items() if not k.startswith("_")}
     polished = stats.get("polish")
     if not polished:
         return stats
@@ -679,6 +680,7 @@ def delete_variant(conn, args, base_url):
 def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, extra=None):
     writing = tool in {"write_part_source", "edit_part_source"}
     if writing:
+        engine_run.prepare_fits(conn, part_row)
         inputs = requirements.review_inputs(conn, part_row)
     run_id, payload, links, image, timed_out = _build(
         conn, project_id, part_row, base_url, deadline
@@ -832,8 +834,8 @@ def choose_printer(conn, project_id, changes):
         reset["filament"] = None
     if reset:
         printer_toml = _rewrite(printer_toml, reset)
-    db.set_printer(conn, project_id, printer_toml)
-    if machines.check_dimensions(current, have) != machines.check_dimensions(updated, have):
+    reset_fit = db.set_printer(conn, project_id, printer_toml)
+    if reset_fit or machines.check_dimensions(current, have) != machines.check_dimensions(updated, have):
         rebuild_print_checks(conn, project_id)
     return printer_toml
 
@@ -898,7 +900,11 @@ def choose_part_material(conn, part_row, material):
     except ValueError as exc:
         raise Refused(f"{part_row['name']}: {exc}") from None
     note = f"Prints in {material.upper()}" if material else "Prints in the project's material"
-    return db.add_revision(conn, part_row["id"], part_row["source"], card_md=card_md, note=note)
+    revision = db.add_revision(conn, part_row["id"], part_row["source"], card_md=card_md, note=note)
+    pid = part_row["project_id"]
+    if fit_tests.reset_suggestions(conn, pid, db.get_project(conn, pid)["printer_toml"]):
+        rebuild_print_checks(conn, pid)
+    return revision
 
 
 def set_printer(conn, args, base_url):
@@ -1393,6 +1399,8 @@ def _measurement(row):
         "how": row["how"],
         "provisional": bool(row["provisional"]),
     }
+    if row["fit_family"]:
+        payload.update(fit_family=row["fit_family"], fit_axis=row["fit_axis"])
     if row["unit"] == "mm":
         payload["value_mm"] = float(row["value"])
     else:
@@ -1571,20 +1579,12 @@ def _measurement_name(conn, project_id, requested):
     return name
 
 
-def _keep_measurement(conn, project_id, name, value, how, provisional):
+def _keep_measurement(conn, project_id, name, value, how, provisional, family=None, axis=None):
     """Write a value in mm, and say what it was before and which parts it made stale."""
     before = conn.execute(
         "SELECT name, value, unit FROM measurements WHERE project_id = ? AND name = ?", (project_id, name)
     ).fetchone()
-    db.set_measurement(conn, project_id, name, value, how, provisional=provisional)
-    if before is not None and before["unit"] != "mm":
-        # Changing units changes the physical interpretation even when the two raw
-        # numbers happen to match, so it must date staleness as a value change.
-        with db.transaction(conn):
-            conn.execute(
-                "UPDATE measurements SET value_changed_at = ? WHERE project_id = ? AND name = ?",
-                (db.now(), project_id, name),
-            )
+    db.set_measurement(conn, project_id, name, value, how, provisional=provisional, fit_family=family, fit_axis=axis)
     row = conn.execute(
         "SELECT * FROM measurements WHERE project_id = ? AND name = ?", (project_id, name)
     ).fetchone()
@@ -1617,7 +1617,40 @@ def record_measurement(conn, args, base_url):
     how = args["how"].strip()
     if not how:
         raise Refused("how is required: say where the number came from")
-    payload = _keep_measurement(conn, project["id"], name, value, how, args["provisional"])
+    family, axis = args.get("fit_family"), args.get("fit_axis")
+    if family is not None or axis is not None:
+        if family not in ("press", "snug", "moving", "free") or axis not in ("x", "y", "z", "xy"):
+            raise Refused("For a clearance, give both fit_family (press, snug, moving or free) and fit_axis (x, y, z or xy).")
+    pid = project["id"]
+    with db.transaction(conn):
+        offer = args.get("printed_before")
+        if offer is not None:
+            current = fit_tests.printed_before(conn, pid).get(name)
+            if not current or current != offer or current["value_mm"] != value or not args["provisional"]:
+                raise Refused("This fit suggestion changed. Check the current measurement and printer.")
+            row = next(m for m in db.measurements_of(conn, pid) if m["name"] == name)
+            family, axis = row["fit_family"], row["fit_axis"]
+            value, how = row["value"], row["how"]
+        elif family and args["provisional"]:
+            # Never revisit an existing design, including a correction back to the table value.
+            known = conn.execute("SELECT 1 FROM measurements WHERE project_id = ? AND name = ?", (pid, name)).fetchone()
+            if not known:
+                key = fit_tests.machine(project["printer_toml"])
+                if key[0] and name not in fit_tests.other_materials(conn, pid, key[1]):
+                    offer = fit_tests.comparable(conn, key, {"value": value, "fit_family": family, "fit_axis": axis})
+        if offer and offer["value_mm"] != value:
+            origin = {"machine": [offer[k] for k in ("printer", "material", "nozzle")], "value": value, "how": how}
+            count = offer.get("count")
+            evidence = f"{count} matching prints" if count else "an earlier print"
+            how = (f"Adjusted from {value:g} mm after {evidence} "
+                   f"· {offer['material'].upper()} · {offer['nozzle']} mm nozzle")
+            value = offer["value_mm"]
+        else:
+            origin = None
+        payload = _keep_measurement(conn, pid, name, value, how, args["provisional"], family, axis)
+        if origin:
+            conn.execute("UPDATE measurements SET fit_origin = ? WHERE project_id = ? AND name = ?",
+                         (json.dumps(origin), pid, name))
     # The person said it some other way, so the card that asked for it has its answer.
     _retire_asks(conn, project["id"], lambda ask, at: ask["name"] == name)
     _record(

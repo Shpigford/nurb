@@ -13,8 +13,9 @@ import {
   Stage,
   Lockup,
 } from "@nurb/ui";
+import { MeasurementInput } from "@nurb/workbench/FitMeasurements";
 import { useLive } from "@nurb/workbench/live";
-import { getSystem, setMeasurement, setSetting, type ProjectSystem } from "@nurb/workbench/api";
+import { getSystem, setMeasurement, setSetting, type FitOffer, type ProjectSystem } from "@nurb/workbench/api";
 
 // Sheet 31: a project read as a system. The numbers its shared files agree on, the
 // measurements taken off the real thing, and the pieces its parts are built from.
@@ -73,7 +74,7 @@ export default function ProjectPanel({
   }, [projectId]);
   // An agent or a sync can change a shared file or a measurement while this is open.
   useLive((event) => {
-    if ((!event.project_id || event.project_id === projectId) && (event.kind === "part" || event.kind === "project")) {
+    if (event.kind === "project" || event.kind === "workshop" || (event.kind === "part" && event.project_id === projectId)) {
       void load();
     }
   });
@@ -257,7 +258,7 @@ export default function ProjectPanel({
                 title="Measurements"
                 note={
                   measurements.length > 0
-                    ? "Taken off the real thing. Correct one and the parts that read it rebuild."
+                    ? "Measured sizes and clearances. Edit one to rebuild the parts that use it."
                     : `${name} has no measurements yet. The agent records them as it learns the real thing's sizes.`
                 }
               />
@@ -267,7 +268,7 @@ export default function ProjectPanel({
                     <MeasurementRow
                       key={m.name}
                       measurement={m}
-                      onValue={(value, how) => setMeasurement(projectId, m.name, value, how).then(settled).catch(fail)}
+                      onValue={(value, offer) => setMeasurement(projectId, m.name, value, undefined, offer).then(settled).catch(fail)}
                     />
                   ))}
                   {measurements.length > SHOWN_MEASUREMENTS ? (
@@ -320,18 +321,9 @@ function MeasurementRow({
   onValue,
 }: {
   measurement: ProjectSystem["measurements"][number];
-  onValue: (value: number, how?: string) => void;
+  onValue: (value: number, offer?: FitOffer) => Promise<void>;
 }) {
-  const [text, setText] = useState(String(measurement.value_mm));
-  useEffect(() => setText(String(measurement.value_mm)), [measurement.value_mm]);
-  const commit = () => {
-    const value = Number(text);
-    if (!text.trim() || !Number.isFinite(value) || value === measurement.value_mm) {
-      setText(String(measurement.value_mm));
-      return;
-    }
-    onValue(value);
-  };
+  const [saving, setSaving] = useState(false);
   const before = measurement.provisional ? measurement.printed_before : null;
   const row = (
     <div className={`flex h-[52px] items-center gap-3.5 ${before ? "" : "border-b border-line-soft"}`}>
@@ -349,24 +341,7 @@ function MeasurementRow({
       <span className="mono-caption w-16 shrink-0 text-right uppercase text-faint">
         {partsLabel(measurement.used_by.length)}
       </span>
-      <label className="flex h-7 w-[92px] shrink-0 items-center justify-end gap-1 rounded-[3px] border border-line bg-ground px-2 focus-within:border-accent">
-        <input
-          aria-label={`${measurement.name} in millimetres`}
-          inputMode="decimal"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-            else if (e.key === "Escape") {
-              setText(String(measurement.value_mm));
-              e.currentTarget.blur();
-            }
-          }}
-          className="mono-value w-full min-w-0 bg-transparent text-right text-ink focus:outline-none"
-        />
-        <span className="mono-caption text-faint">mm</span>
-      </label>
+      <MeasurementInput measurement={measurement} onValue={onValue} />
     </div>
   );
   if (!before) return row;
@@ -376,17 +351,18 @@ function MeasurementRow({
       {row}
       <div className="flex items-center gap-2 rounded-[4px] bg-raised px-2 py-1.5">
         <span className="min-w-0 flex-1 text-xs leading-4 text-ink-soft">
-          {`${before.project} also started at ${measurement.value_mm}, and its fit test on this printer in ${before.material.toUpperCase()}${before.nozzle === "0.4" ? "" : ` with a ${before.nozzle} mm nozzle`} settled on ${before.value_mm}.`}
+          {before.count
+            ? `For this ${before.family} fit along ${before.axis?.toUpperCase()}, ${before.count} prints fit at ${before.value_mm} mm on this printer with ${before.material.toUpperCase()} and a ${before.nozzle} mm nozzle.`
+            : `${before.project} also started at ${measurement.value_mm} mm and fit at ${before.value_mm} mm on this printer with ${before.material.toUpperCase()} and a ${before.nozzle} mm nozzle. Fit type and direction unknown.`}
         </span>
         <Button
           size="sm"
-          title="Starts from that value. It stays a guess until this part's fit test is printed."
-          onClick={() =>
-            onValue(
-              before.value_mm,
-              `${before.value_mm} from the fit test in ${before.project}, same printer, material and nozzle, not printed yet`,
-            )
-          }
+          title="Starts from that value. You can edit it at any time."
+          disabled={saving}
+          onClick={() => {
+            setSaving(true);
+            void onValue(before.value_mm, before).finally(() => setSaving(false));
+          }}
         >
           {`Use ${before.value_mm}`}
         </Button>

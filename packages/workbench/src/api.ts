@@ -125,6 +125,7 @@ export interface PartLabel {
 }
 
 export interface ProjectMeasurement {
+  fit_family?: string
   name: string
   value_mm: number
   unit: string | null
@@ -934,8 +935,19 @@ export interface ProjectSystem {
     provisional: boolean
     used_by: string[]
     /** What a fit test on this printer, material and nozzle turned the same start into, in another project. */
-    printed_before?: { value_mm: number; project: string; printer: string; material: string; nozzle: string } | null
+    printed_before?: FitOffer | null
   }[]
+}
+
+export interface FitOffer {
+  value_mm: number
+  project: string
+  printer: string
+  material: string
+  nozzle: string
+  count?: number
+  family?: string
+  axis?: string
 }
 
 export async function getSystem(id: string): Promise<ProjectSystem> {
@@ -958,12 +970,12 @@ export async function setSetting(id: string, file: string, name: string, value: 
 }
 
 /** Correct a measurement's value; every part that reads it rebuilds. */
-export async function setMeasurement(id: string, name: string, valueMm: number, how?: string): Promise<ProjectSystem> {
+export async function setMeasurement(id: string, name: string, valueMm: number, how?: string, offer?: FitOffer): Promise<ProjectSystem> {
   const url = `/api/projects/${encodeURIComponent(id)}/measurements/${encodeURIComponent(name)}`
   const res = await fetch(base + url, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(how ? { value_mm: valueMm, how } : { value_mm: valueMm }),
+    body: JSON.stringify({ value_mm: valueMm, how, offer }),
   })
   if (!res.ok) throw await refusal(res, `${url} answered ${res.status}`)
   return (await res.json()) as ProjectSystem

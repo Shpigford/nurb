@@ -28,7 +28,7 @@ import tempfile
 import threading
 import time
 
-from . import db, engine_run
+from . import db, engine_run, fit_tests
 
 SUFFIX = ".nurblib"
 SNAPSHOT = re.compile(r"^[0-9a-f]{32}\.nurblib\Z")
@@ -422,6 +422,7 @@ def merge(conn, remote, stale=None):
             changed += _apply_rows(conn, table, key, columns, inserting, False, problems, stale_projects)
         conn.execute("DELETE FROM syncing")
         if changed:
+            stale_projects.update(fit_tests.reconcile(conn))
             # What arrived is news for a third computer too.
             conn.execute("UPDATE changes SET n = n + 1")
     return changed, problems
