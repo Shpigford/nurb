@@ -218,6 +218,7 @@ def peek(link):
         "title": shared.get("title"),
         "fixed": shared.get("fixed") is True,
         "params": len(shared.get("params") or []),
+        "size_mm": shared.get("size_mm"),
         "picture": "data:image/png;base64," + base64.b64encode(png).decode(),
     }
 

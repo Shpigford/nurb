@@ -1098,6 +1098,7 @@ export interface SharedPeek {
   name: string
   title: string | null
   params: number
+  size_mm?: number[] | null
   picture: string
 }
 
