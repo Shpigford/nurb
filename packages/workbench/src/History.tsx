@@ -1,5 +1,6 @@
+import { PrintComparison, usePrintComparison } from "./PrintComparison"
 import clsx from "clsx"
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from "react"
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from "react"
 import { createPortal } from "react-dom"
 import { Button, Icon, relativeTime, rev, useIsDark } from "@nurb/ui"
 import {
@@ -260,12 +261,18 @@ function HistoryGroup({
  */
 export function HistoryMenu({
   partId,
+  ref,
+  canComparePrint,
+  onAsk,
   revision,
   viewing,
   comparing,
   onView,
 }: {
   partId: string
+  ref?: Ref<() => void>
+  canComparePrint?: boolean
+  onAsk?: (text: string) => void
   /** The part's current revision number, which the trigger names. */
   revision: number
   /** The revision on stage instead of the current one, if any. */
@@ -275,6 +282,11 @@ export function HistoryMenu({
 }) {
   const [open, setOpen] = useState(false)
   const [rows, setRows] = useState<RevisionEntry[] | null>(null)
+  const comparison = usePrintComparison()
+  useImperativeHandle(ref, () => () => {
+    comparison.setExpanded(true)
+    setOpen(true)
+  }, [comparison.setExpanded])
   const [error, setError] = useState<string | null>(null)
   const [anchor, setAnchor] = useState<CSSProperties>()
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -303,10 +315,24 @@ export function HistoryMenu({
 
   useLayoutEffect(() => {
     if (!open) return
-    const rect = trigger.current?.getBoundingClientRect()
-    if (!rect) return
-    setAnchor({ position: "fixed", top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right) })
-  }, [open])
+    function position() {
+      const rect = trigger.current?.getBoundingClientRect()
+      if (!rect) return
+      setAnchor({
+        position: "fixed",
+        top: rect.bottom + 4,
+        right: Math.max(8, Math.min(window.innerWidth - 328, window.innerWidth - rect.right)),
+        maxHeight: comparison.expanded ? `min(760px, calc(100dvh - ${rect.bottom + 12}px))` : undefined,
+      })
+    }
+    position()
+    window.addEventListener("resize", position)
+    return () => window.removeEventListener("resize", position)
+  }, [open, comparison.expanded])
+
+  useLayoutEffect(() => {
+    if (open && comparison.expanded) panel.current?.querySelector("summary")?.focus()
+  }, [open, comparison.expanded])
 
   useEffect(() => {
     if (!open) return
@@ -354,12 +380,16 @@ export function HistoryMenu({
               role="dialog"
               aria-label="Part history"
               style={anchor}
-              className="z-30 flex max-h-[min(480px,70vh)] w-[320px] flex-col overflow-hidden rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]"
+              className="z-30 flex max-h-[min(480px,70vh)] w-[320px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]"
             >
               <div className="flex h-8 shrink-0 items-center border-b border-line-soft px-3 font-mono text-[9.5px] leading-3 font-medium tracking-[0.12em] text-faint uppercase">
                 History
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto py-1">
+                {canComparePrint ? (
+                  <PrintComparison partId={partId} state={comparison}
+                    onAsk={onAsk ? (text) => { setOpen(false); onAsk(text) } : undefined} />
+                ) : null}
                 {error ? <p className="mono-caption px-3 py-2 text-fail">{error}</p> : null}
                 {!rows && !error ? <p className="mono-caption px-3 py-2 text-muted">Reading the history…</p> : null}
                 {rows

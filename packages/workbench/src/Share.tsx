@@ -105,7 +105,7 @@ export function ShareMenu({
         )}
       >
         <Icon name="share" className={share ? "text-accent" : undefined} />
-        <span className="mono-label">{share ? "Shared" : "Share"}</span>
+        <span className="mono-label max-sm:sr-only">{share ? "Shared" : "Share"}</span>
       </button>
       {open
         ? createPortal(

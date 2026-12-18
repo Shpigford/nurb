@@ -1,6 +1,6 @@
 # Better prints progress
 
-## Status: Phases 1 through 4 and 6 through 16 verified, Phases 5 and 18 awaiting physical trials
+## Status: Phases 1 through 4 and 6 through 17 verified, Phases 5 and 18 awaiting physical trials
 
 ## Quick reference
 
@@ -36,6 +36,7 @@ Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#deli
 - [ ] Phase 14 (Part). Repeat the gesture on Windows, Linux and a remote desktop. Verify the findings through paired iPhone, iPad and Android chat, older peers, keyboard and pointer, native accessibility and both themes.
 - [ ] Phase 15 (Turn). Repeat no drilling in native desktop chat on each OS, with chat closed mid-turn, on remote desktop and paired iPhone, iPad and Android. Compare the persisted answer and build evidence in the workbench and MCP. Check live agent adapters, older peers, installed slicers and the platform accessibility checklist.
 - [ ] Phase 16 (Part). Repeat Notch on Windows, Linux, a remote computer and paired iPhone, iPad and Android. Check agent confirmation, older peers, light mode, accessibility, tablet input and reconnect.
+- [ ] Phase 17 (Part). Repeat with physical prints and scans, native desktop on each OS, remote desktop, paired iPhone, iPad and Android chat. Check older hosts, screen readers, tablet input, light theme and reduced motion. Phase 5 physical validation is still open.
 - [ ] Phase 18 (Part). After physical validation, repeat approved cases on the desktop OS matrix, browser, remote computer and paired iPhone, iPad and Android. Check mixed versions, assistive technology, both themes, tablet controls and reconnect.
 
 ## Phase progress
@@ -468,21 +469,32 @@ Merged into main in #747.
 - None recorded.
 
 ### Phase 17: Compare a print with its design
-**Status:** Not Started
+**Status:** Completed
 
-**Verified:** No
+**Verified:** Yes
 
 #### Tasks completed
-- None yet.
+- Kept the ten most recent single-part print exports locally with their setup and exact bytes. Added outside measurements, qualitative photos and aligned plate scans to History and compare_print. All corrections are trial suggestions.
+- Addressed all 15 design audit findings. Open Compare a print from History or the Download menu. Each download keeps its inputs and result through dismissal until the part rebuilds. Desktop can draft a fit test request in chat. The standalone browser can copy the request. Neither action sends it.
 
 #### Evidence
-- Pending. Part route.
+- Baseline before edits. Only eligible fit downloads retain an identity and the latest run can change. Compare an exported 20 mm lip measured at 20.4 mm before and after resizing. Require +0.4 mm outside, the opposite material sign for a larger opening, no numeric photo remedy and no fit history writes. Keep the spacer resize and export free of additional controls and decisions.
+- Focused tests passed for both print formats and a rotated scan with an enlarged opening. Independent scratch checks found a 42.45 mm lip on a 42 mm outside span was 0.45 mm over. A 41.75 mm print compared to the original 36 mm STL, overridden 41.5 mm 3MF and later 52 mm STL returned +5.75, +0.25 and -10.25 mm. Repeated comparisons left starts at 0.2 mm after two confirmed fits and 0.3 mm after three.
+- Four independent Codex verifiers because Opus was unavailable. The unscaled JPEG check returned qualitative guidance for both STL and 3MF. Twelve attempts to mix photos and measurements failed. One verifier reopened the scratch store and confirmed the same clearance suggestions.
+- In Chromium on macOS, exported a 20 mm lip, saved 24 mm as default, then measured the original download at 20.4 mm. Both the browser and authenticated MCP returned 0.4 mm extra and a 0.4 mm reduction for a small test. Reopened the scratch engine before the MCP comparison. The [spacer](screenshots/phase-17-spacer.png) resized from 18 to 22 mm and exported an STL with no extra decisions or permanent controls. Enter refused 50 mm and accepted 21.8 mm, reporting 0.2 mm missing. Escape closed History.
+- A [synthetic scan](screenshots/phase-17-scan.png) with an 8.4 mm opening against the 8 mm STL reported 0.4 mm missing. Removing a face in the regression fixture returned no correction. [Photo comparison at 390 px](screenshots/phase-17-photo.png) used a synthetic render as the input. The local preview and the original download appeared together without a size adjustment. No browser exceptions. The unrelated favicon returned 404.
+- Design references included [GitBook version history](https://mobbin.com/screens/3ca28996-7b99-4add-af2f-c3ee8a8ceac4), [Figma history](https://mobbin.com/flows/11c7b364-a2b0-432b-a70c-70bac65d8361) and the Ramp API Partner Form in Taste. Paper file “nurb — product design”, artboard “Phase 17 · Compare a print” on Page 1, based on the grouped History panel. The workbench keeps the canvas in place and uses a single action. No desktop shell, relay or native mobile code changes. Paired clients use host chat.
+- After the audit, checked the revised Paper artboard “Phase 17 · Compare and retest” against Chromium at 390, 480 and 1280 px. History stayed reachable. A selected photo immediately showed both labeled previews, with the full revision row visible at 390 × 844 and 1280 × 800. Switching downloads and reopening preserved the inputs. Scans showed both sizes, a broken file offered a retry, and an unmatched plate suggested a manual measurement. The copy action worked. The [Microsoft Loop history panel](https://mobbin.com/screens/24d4aa53-d56b-494f-bfd4-8d514297ab40) informed the placement of the action.
+- Post-audit checks passed 374 UI, 226 workbench, 103 desktop and 32 focused engine tests, plus type checks and UI and workbench builds. The PartView test exercised the desktop chat draft callback and rebuild reset. No native window or physical print trial in this pass.
+- Full check frontend stages passed 374 UI, 224 workbench, 103 desktop, four staging and 291 Rust tests with four ignored. After review, reran workbench typecheck, 15 History tests, the workbench build, desktop typecheck and 103 desktop tests. All passed.
+- The full engine run passed 2,374 tests and skipped 11. One contract failure caught a missing part name constraint on compare_print. Added the standard pattern and reran the contract suite, print comparison tests and sync table check. All 16 passed. No second full run.
 
 #### Decisions made
-- None yet.
+- Keep the last ten single-piece downloads up to 100 MB each per part on the exporting host. Use the exact STL or 3MF bytes. Exclude multi-piece layouts. Keep comparisons transient and the print records out of sync, checkout and sharing. Use the existing confirmation flow for learning. Hide the control on hosts without support.
+- Manual measurements cover the full outside X, Y or Z span in export coordinates. Plate scans use Phase 13 coverage and orientation. Reject a mismatch over 2 mm, unsupported shapes or uncertain alignment. Ignore deviations at or below 0.05 mm or the larger observed residual. These are screening rules for synthetic inputs. No physical accuracy claim.
 
 #### Blockers
-- None recorded.
+- Phase 5 physical holdout remains open. Keep comparison independent of learned estimates. No physical improvement claim.
 
 ### Phase 18: Estimate bending under a known load
 **Status:** Model and gated readout implemented. Physical validation pending.
@@ -637,6 +649,7 @@ Merged into main in #747.
 ### 2026-12-18
 
 - Phase 18 software work only. Keep Phase 5 and Phase 18 unverified until their separate physical studies pass. Do not use the analytic fixture to unlock Phase 19.
+- Phase 17 used Phase 13 alignment and kept suggestions separate from Phase 5 learning while its physical trial remains pending. Review caught bed layout gaps, inherited nozzle changes, ambiguous export labels and older engines.
 - Phase 16 followed Phases 4 and 8. The independent probes and adversarial review caught keyword sibling calls, sibling imports, in-place preset changes, retired fields, fixed overlaps in driven assemblies and cached scratch solids.
 - Phase 14 used the available Codex verifiers because Opus was unavailable. The touch run exposed a camera hint covering the note. Reserved the camera column. Distinguished touching from a tight gap and fixed hinge wording that called the last clear sample a jam.
 - Phase 11 followed Phases 2 and 7. Independent review caught shared cutters, offset alignment, empty shapes, pending camera writes and leaving during restore.
@@ -669,7 +682,7 @@ Merged into main in #747.
 ## Files changed
 
 - Phase 18 adds bending.py, the bending topic, Bending, engine and workbench tests, evaluate_bending.py and BENDING.md. Updates exports, doctrine, build stats, evidence freshness, PartView, ParamRail, ParamsPanel, API types, the shared feature list, screenshots and phase trackers.
-
+- Phase 17 adds print_compare, PrintComparison and regression coverage. Updates the store, export worker, scan recovery, serve, MCP tools, fit guide, sync test, workbench API, History, PartView, plan, progress and screenshots.
 - Phase 16 adds family checks, engine and editor tests, SharedSettings and screenshots. Updates shared analysis, build recording, database rewind, serve, MCP, shared-files guide, ProjectPanel, workbench Overview, PartView, API and phase trackers.
 - Phase 14 adds engine motion tracks, workbench MotionBar and tests. Updates assembly sweeps, engine run, serve, assemblies topic, gear and clearance tests, viewer poses and gestures, UI build, PartView, API types, plan, progress and captures.
 - Phase 11 changes revision_compare, trials, serve, MCP schemas, the project chat guide, ViewerIsland and its built package, History, RevisionCompare, PartView, the workbench API, tests, plan and screenshots.
@@ -695,7 +708,7 @@ Merged into main in #747.
 ## Architectural decisions
 
 - Phase 18 stores the setup with the build and resolves any reviewed interval only on read. Match the actual printed direction and the contents of the resolved printer, process and filament presets. The offline scorer never updates this list.
-
+- A physical comparison belongs to a particular file. Retain the file with its export inputs and printer identity. A suggested retest cannot confirm a clearance.
 - Phase 16 publishes the checked geometry with the shared revisions. No second build queue or duplicate part revisions. Group undo uses the project transcript and current module parents.
 - Assembly previews use the existing sweep cache in GLB piece order. Stored build stats keep the viewer matrices out of agent results. A preview changes only local mesh transforms. Reset or leaving the assembled view restores the original pose. Older builds have no bar.
 - Compare archived geometry in model coordinates before the viewer centers anything. Plate all layers together. Selective restoration rewrites one current default and uses the ordinary checked build.
@@ -719,7 +732,7 @@ Merged into main in #747.
 ## Lessons learned
 
 - The card can rotate a preview independently of the printed geometry. Check the exported dimensions before assigning a layer direction. The build response can also beat the change bus. Match the sliders to the returned run before showing bending evidence.
-
+- The outside dimensions of a print layout include the spacing between pieces. Check the piece count before offering a download for comparison.
 - A saved variant can change the card in place without moving a revision. Include cards in the shared edit snapshot. Read active preset fields from the proposed defaults.
 - A collision bisection ends with two distinct samples. Check overlap volume at the actual jump position. An angle rounded for the findings panel can land on the other side.
 - A single parameter reference can produce a reusable cutter. A through hole and a blind pocket can share it while only one appears in the hole catalogue.

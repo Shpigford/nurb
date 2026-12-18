@@ -187,7 +187,7 @@ def _evidence(triangles, size, target):
     return dict(coverage=coverage, mask_4x4=masks, max_mm=round(float(worst.max()), 4), limit_mm=LIMIT)
 
 
-def recover(mesh, unit, source, reference_mm, digest):
+def recover(mesh, unit, source, reference_mm, digest, *, inspect_print=False):
     origin, axes, size = _frame(mesh)
     if source == "guess":
         if reference_mm is None:
@@ -221,6 +221,9 @@ def recover(mesh, unit, source, reference_mm, digest):
     target = xy, diameter / 2, abs(side), depth
     triangles = align(mesh, frame, opening, target)
     evidence = _evidence(triangles, size, target)
+    if inspect_print:
+        return dict(size=size.tolist(), center=xy.tolist(), diameter=diameter,
+                    pocket_depth=depth if side else None, evidence=evidence)
     # The same bytes at a corrected scale need a separate provisional fit.
     key = hashlib.sha256(f"{digest}:{unit}:{reference_mm}".encode()).hexdigest()[:8]
     fit = dict(name=f"bore_diameter_{key}", value_mm=diameter, provisional=True, how="Estimated from the scanned hole wall")

@@ -93,6 +93,7 @@ export default function ProjectNav({
       {showProject ? (
         <>
           <HeaderStack
+            className="max-sm:hidden!"
             label="PROJECT"
             value={
               <button
@@ -107,7 +108,7 @@ export default function ProjectNav({
               </button>
             }
           />
-          <span aria-hidden="true" className="mono-value self-center text-faint">/</span>
+          <span aria-hidden="true" className="mono-value self-center text-faint max-sm:hidden">/</span>
         </>
       ) : null}
       {/* The whole step is the menu's button: what is on screen, and everything else. */}
@@ -133,14 +134,14 @@ export default function ProjectNav({
             filter={activeParts.length > 8 ? "Find a part" : undefined}
             menuClassName="w-[260px] max-h-[min(460px,70vh)] overflow-y-auto!"
             className="h-full"
-            triggerClassName="h-full rounded-none px-4 hover:bg-raised"
+            triggerClassName="h-full rounded-none px-4 max-sm:px-2 hover:bg-raised"
             onOpenChange={(open) => open && onMenuOpen?.()}
             trigger={() => (
               <span className="flex items-center gap-2 text-left">
                 <span className="flex flex-col gap-[3px]">
                   <span className="mono-label text-[9px] leading-[10px] text-faint">{view.kind === "part" || view.kind === "new" ? "PART" : "VIEW"}</span>
                   <span className="mono-value flex items-center gap-1 text-ink">
-                    {current ? spokenName(current) : view.kind === "new" ? "New part" : view.kind === "plate" ? "Print plate" : "Overview"}
+                    <span className="max-sm:max-w-[22vw] max-sm:truncate">{current ? spokenName(current) : view.kind === "new" ? "New part" : view.kind === "plate" ? "Print plate" : "Overview"}</span>
                     {current?.archived ? <span className="text-muted">· Archived</span> : null}
                     {view.kind === "plate" && plateNote ? <span className="text-muted">· {plateNote}</span> : null}
                   </span>

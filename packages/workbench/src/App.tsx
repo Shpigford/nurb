@@ -87,6 +87,7 @@ export default function App() {
         start: (
           <HeaderStack
             // The breadcrumb names the project that is open; this switches to another.
+            className="max-sm:px-2!"
             label="SWITCH TO"
             value={
               <select
@@ -96,7 +97,7 @@ export default function App() {
                   setProjectId(e.target.value)
                   setPartName(null)
                 }}
-                className="mono-value -mx-1 max-w-[180px] rounded-control bg-transparent px-1 text-ink hover:bg-raised"
+                className="mono-value -mx-1 max-w-[180px] max-sm:max-w-[16vw] rounded-control bg-transparent px-1 text-ink hover:bg-raised"
               >
                 {projects.map((p) => (
                   <option key={p.id} value={p.id}>

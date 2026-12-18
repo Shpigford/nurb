@@ -117,6 +117,7 @@ export interface Part {
   share?: PartShare | null
   /** The project measurements its source reads. */
   measures?: string[]
+  can_compare_print?: boolean
   /** The latest print export eligible to confirm this coupon's measurements. */
   fit_export_id?: string | null
   /** A stepped fit test's printed values: the person picks the one that fit. */
@@ -1229,4 +1230,57 @@ export async function exportProjectFile(id: string, file: ProjectFile, signal: A
   })
   if (!response.ok) throw await refusal(response, "The file could not be exported.")
   return response.blob()
+}
+
+export interface PrintDownload {
+  id: string
+  revision: number
+  created_at: string
+  format: string
+  overrides: Params
+  machine: [string | null, string, string]
+  printer_name: string | null
+  changed: boolean
+}
+
+export function printDownloads(partId: string): Promise<{ downloads: PrintDownload[] }> {
+  return get(partUrl(partId, "prints"))
+}
+
+export interface PrintDifference {
+  feature: string
+  design_mm: number
+  measured_mm: number
+  difference_mm: number
+  material: "extra" | "missing" | "even"
+  correction_mm: number
+}
+
+export interface PrintResult {
+  download: PrintDownload
+  message: string
+  unseen?: boolean
+  reference_png?: string
+  result?: PrintDifference
+  differences?: PrintDifference[]
+  evidence?: { coverage: Record<string, number> }
+}
+
+export async function comparePrint(partId: string, exportId: string, kind: string, value: string, file: File | null) {
+  const url = partUrl(partId, "prints")
+  if (kind === "scan" && file) {
+    const res = await fetch(base + url + "?export_id=" + encodeURIComponent(exportId), {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: file,
+    })
+    if (!res.ok) throw await refusal(res, "The scan could not be compared.")
+    return (await res.json()) as PrintResult
+  }
+  if (kind === "photo" && file) {
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()))
+    const photo_sha256 = Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("")
+    return post<PrintResult>(url, { export_id: exportId, photo_sha256 })
+  }
+  return post<PrintResult>(url, { export_id: exportId, axis: kind, measured_mm: Number(value) })
 }

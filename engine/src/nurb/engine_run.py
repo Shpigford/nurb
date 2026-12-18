@@ -573,7 +573,7 @@ def _export_in_process(
             export_step(shape, str(target))
         else:
             raise ValueError(f"nurb does not export {fmt!r}")
-        return {"bytes": target.read_bytes(), "filename": target.name, "note": note, "finish": finish, "colors": None, "tuned": tuned}
+        return {"bytes": target.read_bytes(), "filename": target.name, "note": note, "finish": finish, "colors": None, "tuned": tuned, "piece_count": len(plate)}
 
 
 TREE_SUPPORT_NOTE = ", turn on tree supports from the build plate only in your slicer"
@@ -1199,7 +1199,7 @@ def _plates_in(data):
 
 def export_geometry(
     identity, fmt, overrides=None, profile=None, timeout=BUILD_TIMEOUT_SECONDS, deadline=None,
-    *, scratch_root=None,
+    *, scratch_root=None, include_piece_count=False,
 ):
     """One part as a downloadable file: (bytes, filename, note).
 
@@ -1222,6 +1222,8 @@ def export_geometry(
         left = (deadline - time.monotonic()) if deadline is not None else timeout
         data, said = _with_settings(data, result["filename"], result["finish"], max(left, 1))
         note = ", ".join(n for n in (note, said) if n)
+    if include_piece_count:
+        return data, result["filename"], note, result["piece_count"]
     return data, result["filename"], note
 
 

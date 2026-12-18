@@ -259,6 +259,18 @@ MIGRATIONS = [
     lambda conn: _add_archived(conn),
     lambda conn: _add_fit_history(conn),
     lambda conn: _add_label_roles(conn),
+    # Local like build_runs. A later save cannot reproduce a download's exact mesh.
+    """
+    CREATE TABLE print_exports (
+        id TEXT PRIMARY KEY,
+        part_id TEXT NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+        revision_id TEXT NOT NULL REFERENCES part_revisions(id) ON DELETE CASCADE,
+        inputs TEXT NOT NULL,
+        metadata TEXT NOT NULL,
+        geometry BLOB NOT NULL
+    );
+    CREATE INDEX print_exports_part ON print_exports(part_id);
+    """,
 ]
 
 # The tables a library is made of, parents before children so a merged row finds its
