@@ -948,7 +948,8 @@ async fn a_part_is_handed_over_as_it_was_built() {
     let out = computer.finish().await;
     let Put::Frame(_, frame) = &out[0] else { panic!() };
     assert_eq!(heard(phone.channel.as_mut().unwrap(), frame).1[4..], [7]);
-    phone.get(&mut computer, "part.link", about.clone()).await;
+    phone.get(&mut computer, "part.review", about.clone()).await;
+    phone.get(&mut computer, "part.link", json!({"part": PART, "digest": "checked"})).await;
     phone.get(&mut computer, "part.unlink", about).await;
     let values = json!({ "width": 4.0 });
     let posts = computer.desk.posts.lock().unwrap().clone();
@@ -956,7 +957,8 @@ async fn a_part_is_handed_over_as_it_was_built() {
         (format!("export {PART}"), values.clone()),
         ("open hook.3mf in BambuStudio".to_string(), json!(CHUNK + 1)),
         (format!("export {PART}"), values.clone()),
-        (format!("/api/parts/{PART}/share"), json!({ "values": values })),
+        (format!("/api/parts/{PART}/share/review"), json!({ "values": values.clone(), "offer_fixed": true })),
+        (format!("/api/parts/{PART}/share"), json!({ "values": values, "digest": "checked" })),
         (format!("unlink {PART}"), Value::Null),
     ]);
     let said = phone.get(&mut computer, "part.open", json!({ "part": "../../etc" })).await;

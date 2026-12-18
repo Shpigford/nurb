@@ -402,9 +402,9 @@ Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.m
 **Objective** Preview a genuinely new size from a self-contained publication before exposing it to visitors. **Rationale** Packaging and isolation need an end-to-end proof before public requests arrive.
 
 ### Tasks
-- [ ] First replace broad project bundling with a transitive dependency allowlist for all new shares. Inspect the manifest locally before any upload. Add an owner preview through Share with explicit public inputs, required helpers, assets and engine digest. Keep static links working. Reject incomplete bundles with the missing item named.
-- [ ] Run arbitrary published part functions in a disposable offline environment on a separate test host. Use synthetic parts until isolation, cost and retention review. Validate every output in a separate constrained step.
-- [ ] Compare local and remote results for unseen values. Exercise dependency failures, resource limits and cleanup. Keep untrusted jobs outside the author machine and the request handler.
+- [x] First replace broad project bundling with a transitive dependency allowlist for all new shares. Inspect the manifest locally before any upload. Add an owner preview through Share with explicit public inputs, required helpers, assets and engine digest. Keep static links working. Reject incomplete bundles with the missing item named.
+- [x] Run arbitrary published part functions in a disposable offline environment on a separate test host. Use synthetic parts until isolation, cost and retention review. Validate every output in a separate constrained step.
+- [x] Compare local and remote results for unseen values. Exercise dependency failures, resource limits and cleanup. Keep untrusted jobs outside the author machine and the request handler.
 
 ### Success criteria
 - A non-template part importing a shared helper rebuilds at an unpublished size with local-equivalent measurements.

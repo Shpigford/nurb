@@ -2,7 +2,7 @@ import clsx from "clsx"
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react"
 import { createPortal } from "react-dom"
 import { Button, Icon, relativeTime, type Params } from "@nurb/ui"
-import { sharePart, unsharePart, type PartShare } from "./api"
+import { previewShare, reviewShare, type ShareReview, sharePart, unsharePart, type PartShare } from "./api"
 
 /**
  * The header's Share cell: a public link to the part on nurb.app, no account. The link
@@ -12,12 +12,14 @@ import { sharePart, unsharePart, type PartShare } from "./api"
  */
 export function ShareMenu({
   partId,
+  buildId,
   share,
   values,
   onCopy,
   onOpenLink,
 }: {
   partId: string
+  buildId?: string
   share: PartShare | null
   /** The slider values on screen, which is what the link will show. */
   values: Params
@@ -31,6 +33,21 @@ export function ShareMenu({
   const [copied, setCopied] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [anchor, setAnchor] = useState<CSSProperties>()
+  const [review, setReview] = useState<ShareReview>()
+  const [retry, setRetry] = useState(0)
+  const needsReview = open && !share?.current
+  const inputs = JSON.stringify(values)
+  useEffect(() => {
+    setReview(undefined)
+    setError(null)
+    if (!needsReview) return
+    let current = true
+    reviewShare(partId, JSON.parse(inputs)).then(
+      (data) => { if (current) setReview(data) },
+      (err: Error) => { if (current) setError(err.message) }
+    )
+    return () => { current = false }
+  }, [partId, buildId, inputs, needsReview, retry])
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
 
@@ -50,7 +67,15 @@ export function ShareMenu({
     if (!open) return
     const rect = trigger.current?.getBoundingClientRect()
     if (!rect) return
-    setAnchor({ position: "fixed", top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right) })
+    const position = () => {
+      const bounds = trigger.current?.getBoundingClientRect() ?? rect
+      const right = Math.max(8, Math.min(window.innerWidth - 348, window.innerWidth - bounds.right))
+      setAnchor({ position: "fixed", top: bounds.bottom + 4, right, maxHeight: window.innerHeight - bounds.bottom - 12 })
+    }
+    position()
+    panel.current?.focus()
+    window.addEventListener("resize", position)
+    return () => window.removeEventListener("resize", position)
   }, [open])
 
   useEffect(() => {
@@ -112,9 +137,10 @@ export function ShareMenu({
             <div
               ref={panel}
               role="dialog"
+              tabIndex={-1}
               aria-label="Share this part"
               style={anchor}
-              className="z-30 flex w-[340px] flex-col overflow-hidden rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]"
+              className="z-30 flex w-[340px] max-w-[calc(100vw-16px)] flex-col overflow-y-auto outline-none rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]"
             >
               <div className="flex h-8 shrink-0 items-center justify-between border-b border-line-soft px-3">
                 <span className="font-mono text-[9.5px] leading-3 font-medium tracking-[0.12em] text-faint uppercase">
@@ -139,19 +165,7 @@ export function ShareMenu({
                         {copied ? "Copied" : "Copy link"}
                       </Button>
                     </div>
-                    {share.current ? null : (
-                      <div className="flex items-center justify-between gap-2 rounded-[4px] bg-raised py-1.5 pr-1.5 pl-2.5">
-                        <p className="text-[13px] leading-[19px] text-ink-soft">Changed since you shared it.</p>
-                        <Button
-                          variant="ink"
-                          size="sm"
-                          disabled={busy !== null}
-                          onClick={() => run("share", () => sharePart(partId, values))}
-                        >
-                          {busy === "share" ? "Updating…" : "Update link"}
-                        </Button>
-                      </div>
-                    )}
+                    {share.snapshot && <LiveSummary snapshot={share.snapshot} />}
                     {confirming ? (
                       <div className="flex items-center justify-between gap-2 border-t border-line-soft pt-3">
                         <p className="text-[13px] leading-[19px] text-ink-soft">Turn the link off?</p>
@@ -180,27 +194,135 @@ export function ShareMenu({
                       </div>
                     )}
                   </>
-                ) : (
-                  <>
-                    <p className="text-[13px] leading-[19px] text-ink-soft">
-                      Anyone with the link can download this part or open a copy in nurb. The link includes its source and the files it uses.
-                    </p>
-                    <Button
-                      variant="accent"
-                      size="md"
-                      disabled={busy !== null}
-                      onClick={() => run("share", () => sharePart(partId, values))}
-                    >
-                      {busy === "share" ? "Making the link…" : "Create link"}
-                    </Button>
-                  </>
+                ) : null}
+                {needsReview && (
+                  <section className={clsx("flex flex-col gap-3 text-[13px] leading-[19px]", share && "border-t border-line pt-3")}>
+                    {share && (
+                      <div>
+                        <h3 className="font-bold text-ink">Changed since you shared it.</h3>
+                        <p className="text-muted">Visitors see the published version until you update the link.</p>
+                      </div>
+                    )}
+                    {review ? (
+                      <>
+                        <p className="text-ink-soft">
+                          {share && <strong className="block text-ink">After you update</strong>}
+                          {review.fixed
+                            ? review.fixed + " Anyone with the link can download a fixed-size copy. The original source and notes stay here."
+                            : "Anyone with the link can download this part and open a copy with its source and notes."}
+                        </p>
+                        <Contents key={review.digest} review={review} id={partId} values={values} />
+                        <Button
+                          variant={share ? "ink" : "accent"}
+                          size="md"
+                          disabled={busy !== null}
+                          onClick={() => run("share", () => sharePart(partId, values, review.digest))}
+                        >
+                          {share
+                            ? busy === "share" ? "Updating…" : review.fixed ? "Update as fixed size" : "Update link"
+                            : busy === "share" ? "Making the link…" : review.fixed ? "Share fixed size" : "Create link"}
+                        </Button>
+                      </>
+                    ) : error ? (
+                      <Button variant="outline" onClick={() => setRetry(retry + 1)}>Review again</Button>
+                    ) : <p role="status" className="text-muted">Checking what’s included…</p>}
+                  </section>
                 )}
-                {error ? <p className="text-[13px] leading-[19px] text-fail">{error}</p> : null}
+                {error ? <p role="alert" className="text-[13px] leading-[19px] text-fail">{error}</p> : null}
               </div>
             </div>,
             document.body
           )
         : null}
     </>
+  )
+}
+
+function LiveSummary({ snapshot }: { snapshot: NonNullable<PartShare["snapshot"]> }) {
+  const { fixed, size_mm, helpers, files, measurements } = snapshot
+  const contents = [fixed ? "Fixed-size copy" : "Source included"]
+  if (!fixed) {
+    if (helpers) contents.push(helpers === 1 ? "1 helper" : helpers + " helpers")
+    if (files) contents.push(files === 1 ? "1 file" : files + " files")
+    if (measurements) contents.push(measurements === 1 ? "1 measurement" : measurements + " measurements")
+  }
+  return (
+    <div className="text-[13px] leading-[19px]">
+      {size_mm && <p className="font-bold text-ink">Published at {size_mm.map((n) => Number(n.toFixed(3))).join(" × ")} mm</p>}
+      <p className="text-muted">{contents.join(" · ")}</p>
+    </div>
+  )
+}
+
+function Contents({ review, id, values }: { review: ShareReview; id: string; values: Params }) {
+  const numeric = review.inputs.filter((p) => p.kind === "float" || p.kind === "int")
+  const [changes, setChanges] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState("")
+  const [error, setError] = useState("")
+  const rows = {
+    Inputs: review.inputs.map((p) => p.name.replace(/_/g, " ") + " " + (typeof p.value === "object" ? JSON.stringify(p.value) : p.value)),
+    Helpers: review.helpers,
+    Files: review.files,
+    Measurements: review.measurements,
+  }
+
+  async function preview() {
+    setBusy(true)
+    setError("")
+    setResult("")
+    try {
+      const overrides = Object.fromEntries(Object.entries(changes).map(([key, value]) => [key, Number(value)]))
+      const { size } = await previewShare(id, values, review.digest, overrides)
+      setResult(size.join(" × ") + " mm")
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not preview this size.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3 text-[13px] leading-[19px] text-ink">
+      <dl className="grid grid-cols-[106px_1fr] gap-y-1 border-y border-line-soft py-2.5 [overflow-wrap:anywhere]">
+        {Object.entries(rows).map(([label, items]) => (
+          <div key={label} className="contents">
+            <dt className="text-muted">{label}</dt>
+            <dd>{items.join(", ") || "None"}</dd>
+          </div>
+        ))}
+        <dt className="text-muted">Engine</dt>
+        <dd>
+          <details className="font-mono text-xs">
+            <summary className="cursor-pointer">{review.engine.slice(0, 8)}…</summary>
+            {review.engine}
+          </details>
+        </dd>
+      </dl>
+      {review.preview && numeric.length > 0 && (
+        <form className="flex flex-col gap-2" onSubmit={(event) => { event.preventDefault(); void preview() }}>
+          <strong>Test another size</strong>
+          <p>Send this sample to the test computer. The public link will use the inputs above.</p>
+          {numeric.map(({ name, value, kind }) => (
+            <label key={name} className="flex items-center justify-between gap-2 [overflow-wrap:anywhere]">
+              {name.replace(/_/g, " ")}
+              <input type="number" required step={kind === "int" ? 1 : "any"} disabled={busy}
+                className="w-28 rounded border border-line bg-raised p-1.5 text-base focus:outline-accent"
+                value={changes[name] ?? String(value)}
+                onChange={(e) => {
+                  setChanges({ ...changes, [name]: e.target.value })
+                  setError("")
+                  setResult("")
+                }} />
+            </label>
+          ))}
+          <Button type="submit" variant="outline" disabled={busy || !Object.keys(changes).length}>
+            {busy ? "Testing size…" : "Preview size"}
+          </Button>
+          {error && <p role="alert" className="text-fail">{error}</p>}
+          <strong role="status">{busy ? "The test can take a few minutes." : result}</strong>
+        </form>
+      )}
+    </div>
   )
 }

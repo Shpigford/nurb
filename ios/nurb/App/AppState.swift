@@ -429,9 +429,18 @@ final class AppState {
         return file
     }
 
+    struct LinkReview: Decodable, Sendable { let summary, digest: String }
+
+    func reviewLink(_ part: Part) async throws -> LinkReview {
+        try await hand("part.review", part)
+    }
+
     /// Puts the part as it is now at its public link, which it gets if it has none.
-    func link(to part: Part) async throws -> String {
-        try await hand("part.link", part, as: LinkAnswer.self).url
+    func link(to part: Part, digest: String?) async throws -> String {
+        guard let connection else { throw Connection.Closed() }
+        var args = ["part": part.id]
+        args["digest"] = digest
+        return try await connection.ask("part.link", args, as: LinkAnswer.self).url
     }
 
     func unlink(_ part: Part) async throws {

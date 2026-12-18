@@ -145,6 +145,11 @@ private fun TopBar(ui: Ui, part: Part?, viewer: PartViewer?, onBack: () -> Unit)
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var review by remember(part?.id) { mutableStateOf<JSONObject?>(null) }
+    var ending by remember(part?.id) { mutableStateOf(false) }
+    if (part != null && (ending || review != null)) {
+        PublicLinkDialog(ui, part, review) { review = null; ending = false }
+    }
     val slicer = model.detail?.stringOrNull("slicer")
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundIcon(Glyph.back, "Back to parts", onClick = onBack)
@@ -161,6 +166,16 @@ private fun TopBar(ui: Ui, part: Part?, viewer: PartViewer?, onBack: () -> Unit)
                 if (slicer != null) MenuRow("Open in $slicer", Glyph.open, enabled = model.supports("part.open")) {
                     menu = false
                     model.selectedPartId?.let { id -> model.command("part.open", json("part" to id)) { ui.notice = "Opened in ${it.stringOrNull("app") ?: slicer} on ${model.client.computerName()}" } }
+                }
+                if (part != null && model.supports("part.review") && model.supports("part.link")) {
+                    MenuRow("Copy public link", Glyph.open, enabled = part.state == "built") {
+                        menu = false
+                        if (part.linkCurrent && part.publicUrl != null) copyPublicLink(context, ui, part.publicUrl)
+                        else model.command("part.review", json("part" to part.id)) { checked -> review = checked }
+                    }
+                    if (part.publicUrl != null && model.supports("part.unlink")) {
+                        MenuRow("Turn off link", Glyph.stop, enabled = true) { menu = false; ending = true }
+                    }
                 }
                 MenuRow("Reset view", Glyph.reset, enabled = part?.glb != null) { menu = false; viewer?.resetView() }
             }

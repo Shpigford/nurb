@@ -259,6 +259,8 @@ MIGRATIONS = [
     lambda conn: _add_archived(conn),
     lambda conn: _add_fit_history(conn),
     lambda conn: _add_label_roles(conn),
+    # Keep the public size and contents even when its build has been pruned.
+    "ALTER TABLE shares ADD COLUMN snapshot TEXT;",
 ]
 
 # The tables a library is made of, parents before children so a merged row finds its

@@ -26,7 +26,7 @@ import time
 import urllib.parse
 import uuid
 
-from . import bambu, callouts, photo_readings, printer_status, revision_compare
+from . import bambu, callouts, photo_readings, printer_status, publication, requirements, revision_compare
 from . import __version__, db, edit, engine_run, family, fit_tests, labels, machines, materialize, mcp_server, og, plate, sandbox, share, shared, spec, sync, trials, turntable, variants, workshop
 from .platform_support import migrate_windows_home, take_lock
 
@@ -970,6 +970,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         "build": _part_build(conn, project_id, part, run),
         # What the plate and the overview add up: the part as it prints, at its defaults.
         "default_slice": json.loads(priced) if (priced := db.default_slice(conn, part["current_revision_id"])) else None,
+        "fixed_copy": part["source"] == share.fixed_source(part["name"]),
         "share": _share_of(conn, part["id"], run),
     }
 
@@ -994,6 +995,7 @@ def _share_of(conn, part_id, run):
     return {
         "url": share.url_of(row["share_id"]),
         "shared_at": row["shared_at"],
+        "snapshot": json.loads(row["snapshot"]) if row["snapshot"] else None,
         "current": current,
     }
 
@@ -2641,6 +2643,48 @@ def _routes(conn, lock, server, token, pid, lent=None):
         headers = {"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"}
         return Response(body, media_type="application/pdf", headers=headers)
 
+    def reviewed_bundle(conn, part, values, run, digest=None, *, offer_fixed=False):
+        row = next(r for r in db.parts_of(conn, part["project_id"]) if r["id"] == part["id"])
+        try:
+            bundle = share.bundle(conn, row, run, values)
+            review = publication.manifest(bundle)
+        except share.Incomplete as exc:
+            if not offer_fixed and not (isinstance(digest, str) and digest.startswith("fixed-")):
+                raise _Refused(409, str(exc)) from None
+            bundle = share.fixed_copy(row, run)
+            review = publication.manifest(bundle)
+            review.update(preview=False, fixed=str(exc), digest="fixed-" + publication.fingerprint(
+                [review["digest"], requirements.input_digest(conn, part), values, str(exc)]
+            ))
+        except (ValueError, SyntaxError, edit.EditError) as exc:
+            raise _Refused(409, str(exc)) from None
+        if digest is not None and digest != review["digest"]:
+            raise _Refused(409, "The part changed. Reopen Share to review it again.")
+        return bundle, review
+
+    async def share_review(request):
+        sent = await body_of(request)
+
+        def inspect(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            run = db.latest_ok_run(conn, part["id"])
+            if not run or run["revision_id"] != part["current_revision_id"]:
+                raise _Refused(409, "Build this version before sharing it.")
+            return reviewed_bundle(conn, part, _values(conn, part, sent.get("values")), run, sent.get("digest"),
+                                   offer_fixed=sent.get("offer_fixed") is True and "preview" not in sent)
+
+        bundle, review = await query(inspect)
+        if "preview" not in sent:
+            return JSONResponse(review)
+        try:
+            result = await anyio.to_thread.run_sync(
+                publication.preview, bundle, sent.get("digest"), sent["preview"]
+            )
+        except ValueError as exc:
+            raise _Refused(409, str(exc)) from None
+        await query(inspect)
+        return JSONResponse(result)
+
     async def part_share(request):
         """Put the part on nurb.app as a link, at the values the page is holding. A part
         already shared keeps its link, now showing this build."""
@@ -2650,26 +2694,26 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def prepare(conn):
             part = _part_row(conn, request.path_params["part_id"])
             values = _values(conn, part, sent.get("values"))
+            before = requirements.input_digest(conn, part)
             run_id, _ = engine_run.run_build(conn, part["id"], overrides=values or None)
             run = _run_row(conn, run_id)
             if run["status"] != "ok" or run["glb"] is None:
                 raise _Refused(409, _said(run, part["name"]))
             # The build let go of the lock, so the part may have moved on meanwhile, and
             # the link's files have to come from one source.
-            if run["revision_id"] != _part_row(conn, part["id"])["current_revision_id"]:
+            if run["revision_id"] != _part_row(conn, part["id"])["current_revision_id"] or before != requirements.input_digest(conn, part):
                 raise _Refused(409, f"{part['name']} changed while it built. Share it again.")
-            row = next(r for r in db.parts_of(conn, part["project_id"]) if r["id"] == part["id"])
+            shared, review = reviewed_bundle(conn, part, values, run, sent.get("digest"))
             try:
-                shared = share.bundle(conn, row, run, values)
                 identity = engine_run.part_identity(conn, part["id"])
                 materialize.materialize(conn, part["project_id"], into=snapshot.name)
             except (ValueError, edit.EditError) as exc:
                 raise _Refused(409, str(exc)) from None
             existing = conn.execute("SELECT * FROM shares WHERE part_id = ?", (part["id"],)).fetchone()
-            return part, run, shared, identity, values or None, existing
+            return part, run, shared, identity, values or None, existing, "fixed" in review
 
         try:
-            part, run, shared, identity, overrides, existing = await query(prepare)
+            part, run, shared, identity, overrides, existing, fixed = await query(prepare)
         except BaseException:
             snapshot.cleanup()
             raise
@@ -2678,6 +2722,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             # Off the lock: two exports and an upload are seconds, and the page reads on.
             stl = engine_run.export_geometry(identity, "stl", overrides=overrides, scratch_root=snapshot.name)[0]
             printable = engine_run.export_geometry(identity, "3mf", overrides=overrides, scratch_root=snapshot.name)[0]
+            if fixed:
+                shared["files"][0]["content"] = base64.b64encode(stl).decode()
             return share.upload(
                 {
                     "part.json": json.dumps(_finite(shared)).encode(),
@@ -2700,14 +2746,21 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def record(conn):
             with db.transaction(conn):
                 conn.execute(
-                    "INSERT OR REPLACE INTO shares (part_id, share_id, token, run_id, shared_at)"
-                    " VALUES (?, ?, ?, ?, ?)",
+                    "INSERT OR REPLACE INTO shares (part_id, share_id, token, run_id, shared_at, snapshot)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
                     (
                         part["id"],
                         answer["id"],
                         answer.get("token") or existing["token"],
                         run["id"],
                         db.now(),
+                        json.dumps({
+                            "fixed": fixed,
+                            "size_mm": shared["size_mm"],
+                            "helpers": len(shared["modules"]) + len(shared["parts"]),
+                            "files": len(shared["files"]),
+                            "measurements": len(shared["measurements"]),
+                        }),
                     ),
                 )
             db.changed("part", part["id"], part["project_id"])
@@ -3837,6 +3890,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/instructions", endpoint=answering(part_instructions), methods=["POST"]),
         Route("/api/parts/{part_id}/confirm-fit", endpoint=answering(confirm_fit), methods=["POST"]),
         Route("/api/parts/{part_id}/slice", endpoint=answering(part_slice), methods=["POST"]),
+        Route("/api/parts/{part_id}/share/review", endpoint=answering(share_review), methods=["POST"]),
         Route("/api/parts/{part_id}/share", endpoint=answering(changing_shares(part_share)), methods=["POST"]),
         Route("/api/parts/{part_id}/share", endpoint=answering(changing_shares(part_unshare)), methods=["DELETE"]),
         Route("/api/starters", endpoint=starters_list),

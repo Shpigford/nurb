@@ -12,10 +12,10 @@ use super::book::{hex, Alerts};
 use super::channel::{Say, CHUNK};
 
 pub const PROTO: u32 = 1;
-pub const OPS: [&str; 29] = [
+pub const OPS: [&str; 30] = [
     "pair", "hello", "library.list", "printers.list", "part.get", "blob.get", "unpair", "chat.open", "chat.close", "chat.history",
     "chat.send", "chat.stop", "chat.answer", "chat.unsend", "chat.retry", "chat.size", "photo.begin", "photo.put",
-    "alerts.set", "part.open", "part.file", "part.link", "part.unlink", "scan.begin", "scan.put", "file.begin",
+    "alerts.set", "part.open", "part.file", "part.review", "part.link", "part.unlink", "scan.begin", "scan.put", "file.begin",
     "file.put", "http", "ws.open",
 ];
 
@@ -99,8 +99,10 @@ pub enum Op {
     OpenPart { part: Id },
     #[serde(rename = "part.file")]
     File { part: Id },
+    #[serde(rename = "part.review")]
+    Review { part: Id },
     #[serde(rename = "part.link")]
-    Link { part: Id },
+    Link { part: Id, digest: Option<String> },
     #[serde(rename = "part.unlink")]
     Unlink { part: Id },
     /// For a paired computer only: one request to the engine, its body sent ahead in
@@ -860,4 +862,30 @@ mod tests {
             assert_eq!(safe_file_name(bad).unwrap_err().code, "bad_request", "{bad:?}");
         }
     }
+}
+
+/// The phone reviews the same snapshot. It never receives source or a rebuild capability.
+pub fn link_review(review: &Value) -> Value {
+    let disclosure = if let Some(reason) = review["fixed"].as_str() {
+        format!("{reason} Anyone with the link can download a fixed-size copy. The original source and notes stay here.")
+    } else {
+        "Anyone with the link can download this part and open a copy with its source and notes.".into()
+    };
+    let mut rows = vec![disclosure, String::new()];
+    for key in ["inputs", "helpers", "files", "measurements"] {
+        let entries: Vec<_> = review[key].as_array().into_iter().flatten().map(|entry| {
+            if key == "inputs" {
+                let value = &entry["value"];
+                format!("{} {}", entry["name"].as_str().unwrap_or_default().replace('_', " "),
+                        value.as_str().map(String::from).unwrap_or_else(|| value.to_string()))
+            } else {
+                entry.as_str().unwrap_or_default().to_owned()
+            }
+        }).collect();
+        if !entries.is_empty() {
+            rows.push(format!("{}{}: {}", key[..1].to_uppercase(), &key[1..], entries.join(", ")));
+        }
+    }
+    rows.push(format!("Engine: {}", review["engine"].as_str().unwrap_or_default()));
+    json!({ "digest": review["digest"], "summary": rows.join("\n") })
 }

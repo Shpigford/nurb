@@ -1,6 +1,6 @@
 # Better prints progress
 
-## Status: Phases 1 through 4 and 6 through 16 verified, Phase 5 awaiting physical trials
+## Status: Phases 1 through 4, 6 through 16 and 20 verified, Phase 5 awaiting physical trials
 
 ## Quick reference
 
@@ -36,6 +36,7 @@ Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#deli
 - [ ] Phase 14 (Part). Repeat the gesture on Windows, Linux and a remote desktop. Verify the findings through paired iPhone, iPad and Android chat, older peers, keyboard and pointer, native accessibility and both themes.
 - [ ] Phase 15 (Turn). Repeat no drilling in native desktop chat on each OS, with chat closed mid-turn, on remote desktop and paired iPhone, iPad and Android. Compare the persisted answer and build evidence in the workbench and MCP. Check live agent adapters, older peers, installed slicers and the platform accessibility checklist.
 - [ ] Phase 16 (Part). Repeat Notch on Windows, Linux, a remote computer and paired iPhone, iPad and Android. Check agent confirmation, older peers, light mode, accessibility, tablet input and reconnect.
+- [ ] Phase 20 (Publish). Before release, exercise native desktop owners on macOS, Windows and Linux, remote computer, paired iPhone, iPad and Android, actual mobile browsers, old peers, accessibility and both themes. Review hardware isolation, native image provenance, cost, abuse controls, rights and retention before using any customer content.
 
 ## Phase progress
 
@@ -518,21 +519,30 @@ Merged into main in #747.
 - None recorded.
 
 ### Phase 20: Prove a shared part can rebuild away from home
-**Status:** Not Started
+**Status:** Completed
 
-**Verified:** No
+**Verified:** Yes
 
 #### Tasks completed
-- None yet.
+- Replaced whole-project Python collection with a transitive allowlist for editable snapshots. Review source inputs, helpers, assets, measurements and engine digest inside Share before creating or updating a link. Reject an incomplete editable bundle by name. Offer a reviewed, fixed-size mesh copy without the original code or files. Reuse the existing six-file version-one public format.
+- Added opt-in preview for one pinned synthetic payload over SSH to a separate Linux host. A new offline VM builds each job and a constrained process checks the returned dimensions. There is no visitor endpoint. The phone can request the local review by ID and submit its digest with a link request. It cannot execute a hosted job.
 
 #### Evidence
-- Pending. Publish route.
+- Baseline. Resize a part and export with zero new permanent controls or decisions. A 40 × 16 × 4 mm drilled rail with a shared depth helper rebuilt locally and remotely at 73.2 × 16 × 4 mm. The visible original stayed at 40 mm. Resized to 45 mm and downloaded a valid 3MF. On a second part with a missing alternate mesh, used Share fixed size against a capture stub. Reopened the captured bundle at 20 × 10 × 3 mm without the missing path. No live publications.
+- Scratch tests captured SSH input and multipart publication. An unrelated private marker was absent. Independent checks found a missing package member and a private submodule shadowed by a package attribute. Added regression cases. Four missing dependency probes refused before dispatch. The independent checks used available Codex agents because Opus was unavailable.
+- The test VM had loopback only, no host environment canary, read-only source, unprivileged UID and bounded resources. A looping job left a marker in guest scratch and timed out. Its directory was removed and a subsequent guest saw no marker. A concurrent browser test exposed a cleanup assertion that counted other active jobs. Scoped the test to its own temporary directory. Reran with a real host file canary. The timeout and successful follow-up took 357 seconds combined, including a deliberate 205-second timeout. No production latency or cost claim.
+- `npm run check` passed with 2,375 engine tests passing and 11 skipped. Focused engine rerun after final changes passed 61 tests. The existing Starlette test client warned about a deprecated AnyIO alias.
+- Five independent checks passed for the synthetic proof. Rebuilt the captured source and its single helper at 40 and 73.2 mm. The guest and local source digest matched at the time of the proof. The later sharing fixes changed the engine digest, so rebuild the test image before another remote preview. Captured link metadata kept the original width and omitted the test value and private marker. No source was sent to a public service.
+- The Linux validator passed three tests covering an oversized input, absent or failed completion, duplicate output, invalid shapes and invalid numbers. An attempted preview while the host was busy failed without changing the link and a later retry succeeded.
+- Desktop pass. The shell embeds PartView and labels fixed-size copies in its import dialog. Desktop type check and 103 tests passed. The desktop Rust suite passed 291 tests with four ignored. The paired handoff test passed again after the fixed-size option. Workbench type check and eight focused Share tests passed. Built iOS for the simulator and Android debug, with 42 Android unit tests passing. No paired hardware or native UI result claimed.
+- Design audit follow-up. Published dimensions and content counts are saved on successful upload. Older links have no saved summary until updated. In a scratch library, copied the public link for a 40 mm rail after editing it to 45 mm. The published file stayed at 40 mm until Update link. Checked the public page locally with both captured bundles, the desktop import dialog in a browser and a fixed-size copy in the workbench. The fixed-size copy had no slider promise. Two page tests and 40 focused engine tests passed, including a second share of the imported copy. An iOS simulator test checked the broader disclosure for computers without review support. Native desktop and paired-device checks remain open.
+- [Wrike](https://mobbin.com/screens/4231facf-2ce6-405a-957e-741930276a57) for audience before action. Taste favored compact high-contrast rows and one primary action. [Paper, nurb product design](https://app.paper.design/file/01M1ER2PDE9AWQFPCBWS2EZ30H/1-0), “Phase 20 · Review public link”, “Phase 20 · iPhone public link” and “Phase 20 · Android public link”. Agent-browser captures in the worktree at `.context/preview.png` (1440 × 900), `.context/narrow.png` (390 × 844), `.context/loading.png`, `.context/error.png` and `.context/fixed.png`. Escape returned focus to Share.
 
 #### Decisions made
-- None yet.
+- Use the existing Share action and paired handoff. Keep the public request service static. Unset either preview environment variable to disable remote jobs. Preserve existing links and older clients. The engine inspects each bundle locally even when a legacy link request has no digest.
 
 #### Blockers
-- None recorded.
+- The Linux test account lacked KVM access. Used QEMU software emulation solely for synthetic fixtures. Hardware isolation and production readiness remain release gates.
 
 ### Phase 21: Customize any self-contained shared design
 **Status:** Not Started
@@ -623,6 +633,8 @@ Merged into main in #747.
 
 ### 2026-12-18
 
+- Phase 20 followed Phases 2 and 4 independently. Verified the outbound privacy boundary against synthetic helpers, corrected the guest file permissions after dropping privileges and bound publication to the inspected snapshot.
+
 - Phase 16 followed Phases 4 and 8. The independent probes and adversarial review caught keyword sibling calls, sibling imports, in-place preset changes, retired fields, fixed overlaps in driven assemblies and cached scratch solids.
 - Phase 14 used the available Codex verifiers because Opus was unavailable. The touch run exposed a camera hint covering the note. Reserved the camera column. Distinguished touching from a tight gap and fixed hinge wording that called the last clear sample a jam.
 - Phase 11 followed Phases 2 and 7. Independent review caught shared cutters, offset alignment, empty shapes, pending camera writes and leaving during restore.
@@ -654,6 +666,8 @@ Merged into main in #747.
 
 ## Files changed
 
+- Phase 20. Engine share, share dependencies, publication and serve, share regression tests, hosted test runner, workbench Share, PartView and API, desktop phone host and operations, relay protocol, iOS handoff and app state, Android part model, options and public link dialog.
+
 - Phase 16 adds family checks, engine and editor tests, SharedSettings and screenshots. Updates shared analysis, build recording, database rewind, serve, MCP, shared-files guide, ProjectPanel, workbench Overview, PartView, API and phase trackers.
 - Phase 14 adds engine motion tracks, workbench MotionBar and tests. Updates assembly sweeps, engine run, serve, assemblies topic, gear and clearance tests, viewer poses and gestures, UI build, PartView, API types, plan, progress and captures.
 - Phase 11 changes revision_compare, trials, serve, MCP schemas, the project chat guide, ViewerIsland and its built package, History, RevisionCompare, PartView, the workbench API, tests, plan and screenshots.
@@ -678,6 +692,8 @@ Merged into main in #747.
 
 ## Architectural decisions
 
+- Phase 20. A content fingerprint identifies the approved synthetic sample. The engine source digest must match across platforms. The remote validator accepts dimensions only. Sharing a fixed mesh is separate from approval to send source to a test host.
+
 - Phase 16 publishes the checked geometry with the shared revisions. No second build queue or duplicate part revisions. Group undo uses the project transcript and current module parents.
 - Assembly previews use the existing sweep cache in GLB piece order. Stored build stats keep the viewer matrices out of agent results. A preview changes only local mesh transforms. Reset or leaving the assembled view restores the original pose. Older builds have no bar.
 - Compare archived geometry in model coordinates before the viewer centers anything. Plate all layers together. Selective restoration rewrites one current default and uses the ordinary checked build.
@@ -699,6 +715,8 @@ Merged into main in #747.
 - Keep everyday editing in the existing workbench. The desktop runner owns extra agent work. Developer tooling stays separate.
 
 ## Lessons learned
+
+- A Python package attribute can hide a same-named submodule. Check the explicit exports before collecting child files. A guessed import can publish private source.
 
 - A saved variant can change the card in place without moving a revision. Include cards in the shared edit snapshot. Read active preset fields from the proposed defaults.
 - A collision bisection ends with two distinct samples. Check overlap volume at the actual jump position. An angle rounded for the findings panel can land on the other side.

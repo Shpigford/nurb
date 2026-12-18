@@ -151,6 +151,7 @@ struct ShareMenu: View {
     let handoff: Handoff
     let open: () -> Void
     @Environment(AppState.self) private var state
+    @State private var review: AppState.LinkReview?
     @State private var making = false
     @State private var updating = false
     @State private var ending = false
@@ -167,10 +168,17 @@ struct ShareMenu: View {
                 }
             }
             Button("Copy a link") {
-                if let link = part.link {
-                    if link.current { copy(link.url) } else { updating = true }
+                if let link = part.link, link.current {
+                    copy(link.url)
+                } else if state.ops.contains("part.review") {
+                    handoff.run("Checking what’s included") {
+                        review = try await state.reviewLink(part)
+                        if part.link == nil { making = true } else { updating = true }
+                        return nil
+                    }
                 } else {
-                    making = true
+                    review = nil
+                    if part.link == nil { making = true } else { updating = true }
                 }
             }
             if part.link != nil { Button("Turn off the link", role: .destructive) { ending = true } }
@@ -180,13 +188,13 @@ struct ShareMenu: View {
         .confirmationDialog("Make a public link?", isPresented: $making, titleVisibility: .visible) {
             Button("Make the link and copy it") { make("Making the link") }
         } message: {
-            Text("Anyone with the link can download this part, see how it was made, and change a copy of their own. The project's files that go with it are included.")
+            Text(Self.disclosure(for: review))
         }
         .confirmationDialog("The link shows an older version", isPresented: $updating, titleVisibility: .visible) {
             Button("Update it and copy") { make("Updating the link") }
             Button("Copy it as it is") { if let link = part.link { copy(link.url) } }
         } message: {
-            Text("Updating changes what everyone with the link sees.")
+            Text("Updating changes what everyone with the link sees.\n\n" + Self.disclosure(for: review))
         }
         .confirmationDialog("Turn off the link?", isPresented: $ending, titleVisibility: .visible) {
             Button("Turn it off", role: .destructive) {
@@ -200,9 +208,13 @@ struct ShareMenu: View {
         }
     }
 
+    static func disclosure(for review: AppState.LinkReview?) -> String {
+        review?.summary ?? "Anyone with the link can download this part, its source and notes. This older computer also shares project files, including code this part doesn’t use."
+    }
+
     private func make(_ doing: String) {
         handoff.run(doing) {
-            UIPasteboard.general.string = try await state.link(to: part)
+            UIPasteboard.general.string = try await state.link(to: part, digest: review?.digest)
             return "Link copied. Anyone who has it can see this part."
         }
     }
