@@ -82,6 +82,7 @@ import { ShareMenu } from "./Share"
 import { useLive } from "./live"
 import { activity } from "./activity"
 import { loadCamera, saveCamera } from "./camera"
+import { LookBar, pointedAt, pointers, viewFor, type Together } from "./together"
 import { LabelEditor, LabelTag } from "./Labels"
 import { SizeTag } from "./SizeTag"
 import { sizeHandles } from "./sizeHandles"
@@ -262,6 +263,7 @@ export default function PartView({
   onCopyText,
   onOpenLink,
   onStartFrom,
+  together,
 }: {
   project: Project | null
   /** A project is chosen and its read has not landed, which a running build can hold up. */
@@ -324,6 +326,8 @@ export default function PartView({
   /** The desktop's clipboard and browser; a page in a browser uses its own. */
   onCopyText?: (text: string) => Promise<void>
   onOpenLink?: (url: string) => void
+  /** Looking at a part with people who have its invitation. */
+  together?: Together
 }) {
   const projectId = project?.id ?? null
   const [localPartHidden, setLocalPartHidden] = useState(conversationHidden)
@@ -684,6 +688,8 @@ export default function PartView({
 
   // One click on the part, then back to orbiting: pointing is a single question.
   const [pointing, setPointing] = useState(false)
+  // The same single click again, for the people looking at the part rather than the chat.
+  const [showing, setShowing] = useState(false)
   // Labelling is the same single click, which opens a name field on the spot.
   const [labelling, setLabelling] = useState(false)
   // Hanging is one click too: the face that goes against the board, for the board chosen.
@@ -706,6 +712,7 @@ export default function PartView({
   // A label waiting for its new spot: label mode, but the click moves it instead of naming one.
   const [moving, setMoving] = useState<string | null>(null)
   const resetStageTools = useCallback(() => {
+    setShowing(false)
     setPointing(false)
     setLabelling(false)
     setHanging(null)
@@ -718,7 +725,7 @@ export default function PartView({
   useEffect(resetStageTools, [part?.id])
   const toggleSection = () => setSection((was) => (was ? null : { axis: "z", t: 0.5 }))
   // Picking a spot shows the whole part, but the cut keeps its side for when it comes back.
-  const picking = pointing || labelling || measuring || hanging !== null
+  const picking = pointing || labelling || measuring || showing || hanging !== null
   const shownSection = useMemo(() => (section && picking ? { ...section, hidden: true } : section), [section, picking])
   // A measurement belongs to the geometry it was picked on, so clear it whenever a new build lands.
   useEffect(() => {
@@ -729,6 +736,7 @@ export default function PartView({
   }, [glbUrl])
   const labelRun = glbUrl ? new URLSearchParams(glbUrl.split("?")[1]).get("run") ?? undefined : undefined
   const toggleLabelling = () => {
+    setShowing(false)
     setPointing(false)
     setHanging(null)
     setMeasuring(false)
@@ -739,7 +747,13 @@ export default function PartView({
     // Labelling among hidden labels would mean naming spots blind.
     setLabelsHidden(false)
   }
+  const toggleShowing = () => {
+    const next = !showing
+    resetStageTools()
+    setShowing(next)
+  }
   const togglePointing = () => {
+    setShowing(false)
     setLabelling(false)
     setHanging(null)
     setMeasuring(false)
@@ -748,6 +762,7 @@ export default function PartView({
     setPointing((v) => !v)
   }
   const startHanging = (board: keyof typeof BOARDS) => {
+    setShowing(false)
     setPointing(false)
     setLabelling(false)
     setMeasuring(false)
@@ -757,6 +772,7 @@ export default function PartView({
     setHanging(board)
   }
   const toggleMeasuring = () => {
+    setShowing(false)
     setPointing(false)
     setHanging(null)
     setLabelling(false)
@@ -810,7 +826,8 @@ export default function PartView({
       toggleLabelling()
     } else if ((event.key === "p" || event.key === "P") && onPointAt) {
       togglePointing()
-    } else if (event.key === "Escape" && (labelling || pointing || measuring || hanging) && !draft) {
+    } else if (event.key === "Escape" && (labelling || pointing || measuring || showing || hanging) && !draft) {
+      setShowing(false)
       setHanging(null)
       setLabelling(false)
       setPointing(false)
@@ -828,9 +845,14 @@ export default function PartView({
     return () => window.removeEventListener("keydown", onKey)
   }, [])
   const onPick = useCallback(
-    ({ point, normal, on }: { point: [number, number, number]; normal: [number, number, number]; on: "part" | "object" }) => {
+    ({ point, normal, from, to, on }: { point: [number, number, number]; normal: [number, number, number]; from: [number, number, number]; to?: [number, number, number]; on: "part" | "object" }) => {
       if (measuring) {
         setMeasurePoints((was) => (!was || was.length === 2 ? [point] : [was[0], point]))
+        return
+      }
+      if (showing) {
+        setShowing(false)
+        if (part && labelRun) together?.point(part.id, { run: labelRun, at: point, from, to })
         return
       }
       // A label names a place on the part; the object beside it is not the part.
@@ -864,8 +886,24 @@ export default function PartView({
       setChatHidden(false)
       onPointAt?.(spotText(point, normal, on))
     },
-    [measuring, labelling, hanging, moving, part, build?.label_features, labelRun, onPointAt, setChatHidden]
+    [measuring, showing, labelling, hanging, moving, part, build?.label_features, labelRun, onPointAt, setChatHidden, together]
   )
+  const look = together?.looks.find((look) => look.part === part?.id && look.link !== "connecting")
+  const lookers = look?.people.filter((person) => !person.owner) ?? []
+  // Their view instead of yours, until you turn the part or they leave.
+  const [following, setFollowing] = useState<number | null>(null)
+  const leader = lookers.find((person) => person.id === following)
+  const followed = useMemo(() => {
+    const stage = document.querySelector("[data-testid=stage]")
+    return viewFor(leader, stage ? stage.clientWidth / stage.clientHeight : 1)
+  }, [leader?.id, leader?.camera])
+  useEffect(() => setFollowing(null), [part?.id])
+  useEffect(() => { if (following !== null && !leader) setFollowing(null) }, [following, leader])
+  // Guests may follow you too, from where you already are.
+  const showView = together?.camera
+  useEffect(() => {
+    if (look && part && camera) showView?.(part.id, camera)
+  }, [!look, part?.id, camera, showView])
   const partId = part?.id
   const anchors = useMemo<ViewerAnchor[]>(() => {
     const measureAnchor: ViewerAnchor[] =
@@ -921,14 +959,16 @@ export default function PartView({
         : []
     // A label marks the current surface; on an older shape it would mark nothing.
     if (!partId || viewing) return measureAnchor
-    const shown: ViewerAnchor[] = (labelsHidden ? [] : part?.labels ?? [])
-      .filter((label) => label.name !== draft?.was)
+    const people = look?.people ?? []
+    const taken = pointedAt(people, labelRun)
+    const shown: ViewerAnchor[] = [...(labelsHidden ? [] : part?.labels ?? [])
+      .filter((label) => label.name !== draft?.was && !taken.has(label.name))
       .map((label) => ({
         key: `label:${label.name}`,
         point: label.point,
         keepVisible: !!label.role && label.on_part === false,
         node: <LabelTag label={label} onOpen={() => setDraft({ point: label.point, was: label.name })} />,
-      }))
+      })), ...pointers(people, labelRun, 0)]
     if (!draft) return [...shown, ...measureAnchor]
     const was = draft.was
     const close = () => setDraft(null)
@@ -971,7 +1011,7 @@ export default function PartView({
       />
     )
     return [...shown, { key: "label-draft", point: draft.point, keepVisible: true, node: editor }, ...measureAnchor]
-  }, [partId, part?.labels, labelRun, draft, labelsHidden, viewing, measurePoints, onPointAt, setChatHidden])
+  }, [partId, part?.labels, labelRun, draft, labelsHidden, viewing, measurePoints, onPointAt, setChatHidden, look?.people])
 
   // Pass a stable slicer name to the desktop. Its native command resolves the
   // installed or user-configured executable, including Windows paths with spaces.
@@ -1015,6 +1055,7 @@ export default function PartView({
 
   const onCamera = useCallback(
     (state: CameraState) => {
+      setFollowing(null)
       if (part) saveCamera(part.id, state)
       setCamera(state)
     },
@@ -1269,6 +1310,11 @@ export default function PartView({
               values={values}
               onCopy={onCopyText}
               onOpenLink={onOpenLink}
+              together={together && project ? {
+                look,
+                invite: () => together.invite(project.id, part.id),
+                end: () => together.end(part.id),
+              } : undefined}
             />
           ) : null}
           {part && part.revision_id && !noDesign ? (
@@ -1422,7 +1468,7 @@ export default function PartView({
             measure={measurePoints}
             // With one marker shown, its index in the viewer is 0, not its index in the checks.
             onHighlight={markersHidden ? (index) => index == null && setHighlight(null) : setHighlight}
-            onPick={pointing || labelling || measuring || hanging ? onPick : null}
+            onPick={picking ? onPick : null}
             // A piece is a part of its own, and clicking it opens that part.
             onPiece={onSelectPart && !viewing ? onSelectPart : null}
             onPieces={onPieces}
@@ -1439,7 +1485,7 @@ export default function PartView({
             floorGrid={!gridHidden}
             freeOrbit={!orbitLocked}
             viewCube
-            camera={camera}
+            camera={followed ?? camera}
             settleKey={settleKey}
             purge={purge}
             onCamera={viewing ? undefined : onCamera}
@@ -1522,6 +1568,19 @@ export default function PartView({
             ) : null}
           </div>
         )}
+        {look && part && glbUrl && !viewing ? (
+          <LookBar
+            look={look}
+            following={following}
+            onFollow={setFollowing}
+            showing={showing}
+            onShow={toggleShowing}
+            onClear={() => together?.point(part.id, { at: null })}
+            onEnd={() => together?.end(part.id)}
+            onCopy={onCopyText}
+            low={!!part.archived || (!!onSelectPart && assemblyOf(part, activeParts).length > 0)}
+          />
+        ) : null}
         {glbUrl && motion && (
           <MotionBar key={runId} playback={playback} apart={apart} setApart={canSeparate ? setApart : undefined} />
         )}
@@ -1557,6 +1616,7 @@ export default function PartView({
             })) : []}
             stopHanging={hanging ? () => setHanging(null) : undefined}
             pointing={pointing}
+            showing={showing}
             togglePointing={onPointAt && !viewing ? togglePointing : undefined}
           />
         ) : null}

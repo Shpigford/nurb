@@ -1,6 +1,6 @@
 # Better prints progress
 
-## Status: Phases 1 through 4, 6 through 17 and 20 verified, Phases 5 and 18 awaiting physical trials
+## Status: Phases 1 through 4, 6 through 17 and 20 verified, Phases 5 and 18 awaiting physical trials, Phase 23 parked on its branch, Phase 24 on hold
 
 ## Quick reference
 
@@ -39,6 +39,7 @@ Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#deli
 - [ ] Phase 17 (Part). Repeat with physical prints and scans, native desktop on each OS, remote desktop, paired iPhone, iPad and Android chat. Check older hosts, screen readers, tablet input, light theme and reduced motion. Phase 5 physical validation is still open.
 - [ ] Phase 18 (Part). After physical validation, repeat approved cases on the desktop OS matrix, browser, remote computer and paired iPhone, iPad and Android. Check mixed versions, assistive technology, both themes, tablet controls and reconnect.
 - [ ] Phase 20 (Publish). Before release, exercise native desktop owners on macOS, Windows and Linux, remote computer, paired iPhone, iPad and Android, actual mobile browsers, old peers, accessibility and both themes. Review hardware isolation, native image provenance, cost, abuse controls, rights and retention before using any customer content.
+- [ ] Phase 23 (Invite). Before release, repeat an invitation with macOS, Windows and Linux as the owner's computer. Join, point, leave and end from a desktop browser, a real iPhone, iPad and Android phone with touch. Test an owner who works through a remote computer, four guests on a narrow window, and quitting the app with guests present. Deploy the relay before the site, then test against nurb.app.
 
 ## Phase progress
 
@@ -604,24 +605,45 @@ Merged into main in #747.
 - None recorded.
 
 ### Phase 23: Look at a part together
-**Status:** Not Started
+**Status:** Parked
+
+Built, not merged and not deployed. Nobody has asked for it, and it needs both people there at the same time with the owner's computer on. Merging it means looking after a public page, relay changes and a security boundary. Pick it up if people turn out to design parts for someone else. A version to consider first: a link where someone taps a spot and leaves a note the owner reads later. It could reuse the guest page and the hole naming from here.
 
 **Verified:** No
 
 #### Tasks completed
-- None yet.
+- Added invitations to look at one part, separate from public links and from pairing. Each has its own relay room, token and secret, kept only in the owner's app. It lasts 24 hours, ends when the app quits, and lets in up to four guests. Five parts can have one at a time.
+- Guests open nurb.app/look in a browser, give a name, and get one build of the part with its labels and the people there. A new build reaches them live and takes every pointer off. Everyone turns the part on their own. Following someone's view is a button per person, and turning the part stops it.
+- Share gained a "Look together" section with Invite, Copy link and End for everyone. A bar on the part shows who is there, whether the computer can be reached, and the same end. Guests have Leave.
 
 #### Evidence
-- Pending. Invite route.
+- Independent checks. A guest cannot enumerate a sibling part: passed. Revocation closes an active session: passed, with a 4003 close in the same second, also in the middle of an upload. A stale pointer never lands on a new run: passed on the third check, with more than 2,600 clicks over 42 builds and none wrong.
+- A guest pointer lands on the named hole: nine checkers in a row found a way to break it, so it has no independent pass and the phase is not marked verified. Every common case they found is fixed and was repeated in the running app. The last two were a hole half hidden by the front of the part, and a name that could not be chosen while someone already pointed at it. The ninth checker's sweep named 924 of 924 clicks in the hole over 54 kinds of part. The rounds were stopped there, because what is left is rare.
+- What is left. The space inside a carry handle, a strap loop, a mug handle or some rings is not found as a hole, and neither is a blind hole cut across a sharp chamfer or a rib. A round pocket wider than 45 mm goes without a name by choice. In these the pointer stays on the surface the click meets and has no name. An unnamed hole that is half hidden can put the dot on the edge in front of it.
+- `npm run check` passed: 2,433 engine tests, 308 Rust tests, and the workbench and viewer suites. The name tag fix came after it and has the workbench and desktop suites and a live run behind it. The relay suite passed with 24 tests.
+- Live run on macOS with a debug app bundle, the relay under `wrangler dev`, the built page with its real headers, real browser guests and a raw protocol client. Two guests and the owner pointed at once. A rebuild from 70 to 90 mm cleared every pointer and moved the labels. A fifth guest was told there was no room, and got in when a place opened. A page that needs a newer protocol was told so and dropped.
+- Sleep and reconnect. With the app frozen, the guest page said the computer was away after 24 seconds and was back within one second of it waking. With the relay stopped, both sides said so and recovered about ten seconds after it returned. Ending the invitation while the relay was down took it off the owner's screen at once, and guests heard it eight seconds after the relay came back.
+- A 6.6 MB shape to two guests through a pipe held to 400 kB a second arrived whole, with the connection up throughout. Ending an invitation during that upload closed the guests in about a second.
+- iPhone Safari on an iOS 27.2 simulator joined, pointed by tap and saw the ended page. No physical phone, iPad or Android result.
+- One adversarial review found ten defects and the first round of checks found three more. All but the duplicate name in the notes below are fixed, with regression tests for the ones a unit test can reach.
+- Desktop pass. The shell owns the invitations, because closing a tab must not end one, and passes them to the workbench through `desktop/src/looks.ts`. The bar and the Share section live in `packages/workbench`, and the served browser workbench does not show them. macOS is asked not to slow the app while an invitation is out.
+- References. [Figma share dialog](https://mobbin.com/screens/f7a633ed-4f3b-43df-b912-22c3fa665def) for a session that ends by itself inside Share, [Zoom whiteboard](https://mobbin.com/screens/968d41a4-955c-403d-800b-6fa2b4049658) for following in a bar at the top of the canvas, [MagicPath](https://mobbin.com/screens/2ffdd1d5-4b5c-442d-8a25-f7dc17df0988) for named pointers and [Dialpad](https://mobbin.com/screens/c08cb123-aace-4869-a30c-6dc5054ee639) for a join page with one field. Taste favored high contrast, structure and one accent. [Paper, nurb product design](https://app.paper.design/file/01M1ER2PDE9AWQFPCBWS2EZ30H/PaY), page "74 · Phase 23: look at a part together", artboards "Owner · looking together", "Owner · invite in Share", "Guest · browser", "Guest · phone", "Guest · phone · join" and "Guest · phone · ended".
+- Screenshots in `screenshots/`: `phase-23-share-invite.png`, `phase-23-share-link.png`, `phase-23-owner-live.png`, `phase-23-guest.png`, `phase-23-guest-iphone.png`, `phase-23-guest-iphone-ended.png`, and the mockups as `phase-23-mockup-*.png`.
 
 #### Decisions made
-- None yet.
+- Guests on iPhone, iPad and Android use the browser page. A native guest screen, and inviting from a phone, wait until someone needs them.
+- No approval step for a guest. The link is the permission, the owner sees every name, and End for everyone takes it back.
+- A click is about the first labeled hole it goes in at, or a labeled hole that opens inside that one, like the drain of a cup. Up to 2 mm beside a hole or a label counts as on it. A click through a labeled hole, or more than 5 mm into one, goes to its label, because a mark down there shows somewhere else from any other side. A click that goes through an open hole and meets nothing sends its line, and the hole is found by that line. A hole level with the floor of its box is only its own wall, not the inside of the box. Holes are found from the built surface, so a chamfered, countersunk, square, slanted or blind one counts too. A blind pocket wider than 45 mm does not, because a label inside a tray names one spot. Nor does a slot that is open at one side. A pointer on the far side still shows, drawn over the part.
+- Someone who keeps Free orbit off sees a followed view upright, even when the other person tilted theirs.
+- The built guest page is committed in `site/`, because the site has no build. `npm run build:look -w packages/workbench` refreshes it.
 
 #### Blockers
-- None recorded.
+- None for the code. The relay has to be deployed before the site, and both before an app with this feature is released. An app against the old relay makes no link and says it could not.
 
 ### Phase 24: Edit together without losing work
-**Status:** Not Started
+**Status:** On hold
+
+It only matters if people use Phase 23.
 
 **Verified:** No
 
@@ -657,6 +679,7 @@ Merged into main in #747.
 ## Session log
 
 ### 2026-12-18
+- Phase 23. Built invitations to look at one part together across the relay, the desktop host, the workbench and a guest page in the browser. The first round of checks failed two criteria, a tap that named the wrong hole and a click on the old shape sent as the new build. Fixed both and the review's findings, then repeated every check with new checkers. Three criteria passed. The pointer criterion went nine rounds, each on a rarer shape of hole, and the rounds were stopped with the remaining shapes written down.
 
 - Phase 20 followed Phases 2 and 4 independently. Verified the outbound privacy boundary against synthetic helpers, corrected the guest file permissions after dropping privileges and bound publication to the inspected snapshot.
 - Phase 18 software work only. Keep Phase 5 and Phase 18 unverified until their separate physical studies pass. Do not use the analytic fixture to unlock Phase 19.
@@ -692,6 +715,7 @@ Merged into main in #747.
 
 ## Files changed
 
+- Phase 23 adds the desktop phone look module and its tests, desktop looks.ts, the workbench together module and look page with tests, rimAround, the built page in site/look and screenshots. Adds the engine openings module. Updates the relay, its protocol and tests, the phone channel, host and relay modules, the app background hold, label naming, the labels preview route, ViewerIsland, scene framing, the font styles split from the tokens, PartView, Share, StageTools, the site headers, privacy page, shared feature list, check script, plan and progress.
 - Phase 20. Engine share, share dependencies, publication and serve, share regression tests, hosted test runner, workbench Share, PartView and API, desktop phone host and operations, relay protocol, iOS handoff and app state, Android part model, options and public link dialog.
 - Phase 18 adds bending.py, the bending topic, Bending, engine and workbench tests, evaluate_bending.py and BENDING.md. Updates exports, doctrine, build stats, evidence freshness, PartView, ParamRail, ParamsPanel, API types, the shared feature list, screenshots and phase trackers.
 - Phase 17 adds print_compare, PrintComparison and regression coverage. Updates the store, export worker, scan recovery, serve, MCP tools, fit guide, sync test, workbench API, History, PartView, plan, progress and screenshots.
@@ -719,6 +743,7 @@ Merged into main in #747.
 
 ## Architectural decisions
 
+- Phase 23. Every invitation has a relay room of its own and a protocol in which nothing a guest sends can name a part, so there is nothing to enumerate. Guests never reach the pairing room or a phone operation. The browser side uses the platform's own cryptography, with no new dependency.
 - Phase 20. A content fingerprint identifies the approved synthetic sample. The engine source digest must match across platforms. The remote validator accepts dimensions only. Sharing a fixed mesh is separate from approval to send source to a test host.
 - Phase 18 stores the setup with the build and resolves any reviewed interval only on read. Match the actual printed direction and the contents of the resolved printer, process and filament presets. The offline scorer never updates this list.
 - A physical comparison belongs to a particular file. Retain the file with its export inputs and printer identity. A suggested retest cannot confirm a clearance.
@@ -744,6 +769,17 @@ Merged into main in #747.
 
 ## Lessons learned
 
+- The feature list behind tracked labels knows plain drilled holes and slots only. It drops a hole with a chamfered rim, which is what the polish pass makes. Use the openings module to ask what a person is pointing at.
+- The edge nearest to a click on screen can belong to something in front of the hole. Send the line of the click and find the hole by that.
+- A port level with a box floor shares one flat face with it, so following the surface takes in the whole box. Compare the space past a rim with the rim.
+- Read a check's own exit code. A pipe into grep reported a failed suite as a pass.
+- Cap the rounds on one criterion. Nine checkers each found a rarer shape of hole, and the later ones cost more time than they were worth.
+- Ask which hole a click goes in at before asking what it lands on. Naming by the landing spot gave the far one of two holes in line.
+- A test that compares a numpy true with a plain one passes, and the route that sends it as JSON fails. Test the JSON.
+- One WebSocket answer may stand for several pings. Count in the ping itself, never by the number of answers.
+- A page can hold a new build's address for a moment before it has the new shape. Check that the shape on screen is the one the page names before taking a click, or an old spot goes out under the new build.
+- A large send inside an event loop stops everything else in it, and the sleep check then reads the delay as a computer that slept. Send in pieces and let the other end's answers set the pace.
+- An end that only clears local state leaves guests with the part on screen. Keep trying until the relay confirms it.
 - A Python package attribute can hide a same-named submodule. Check the explicit exports before collecting child files. A guessed import can publish private source.
 - The card can rotate a preview independently of the printed geometry. Check the exported dimensions before assigning a layer direction. The build response can also beat the change bus. Match the sliders to the returned run before showing bending evidence.
 - The outside dimensions of a print layout include the spacing between pieces. Check the piece count before offering a download for comparison.

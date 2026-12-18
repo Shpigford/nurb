@@ -69,9 +69,14 @@ export interface ViewerIslandProps {
     onHighlight?: (index: number | null) => void;
     /** While set, a click on the part reports that spot instead, in the part's own mm. */
     /** `on` says whether the spot is on the part or on the object shown beside it. */
+    /** `from` is where the camera is, in the same mm. `to` is there for a click through a hole that met */
+    /** nothing: a spot on its line far past the part. `point` is then the edge nearest on screen, and */
+    /** that edge can be in front of the hole. */
     onPick?: ((pick: {
         point: Vec3;
         normal: Vec3;
+        from: Vec3;
+        to?: Vec3;
         on: "part" | "object";
     }) => void) | null;
     /** An assembly's piece is lit and named under the pointer, and a click on it reports the part it is. */
@@ -97,8 +102,8 @@ export interface ViewerIslandProps {
     scenery?: boolean;
     /** False hides the hardware the part placed. Default true. */
     hardware?: boolean;
-    /** A view to restore, taken when it can still see the part; compared by value, so a parent may re-send it freely. */
-    camera?: CameraState | null;
+    /** A view to restore, taken when it can still see the part; compared by value, so a parent may re-send it freely. "home" is the view it opens with. */
+    camera?: CameraState | "home" | null;
     /** The user's orbits, debounced 250 ms after the last one. The component's own framing never reports. */
     onCamera?: (state: CameraState) => void;
     /** Bump to nudge the view a notch around the part. Any new value nudges once; the first value never does. */

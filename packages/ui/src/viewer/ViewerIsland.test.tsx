@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { useLayoutEffect } from "react"
 import { act, cleanup, render } from "@testing-library/react"
 import { ViewerIsland, crossfadeGroups } from "./ViewerIsland"
 import type { Finding } from "../types"
@@ -278,6 +279,24 @@ it("reports the camera 250 ms after the last change, and not for its own framing
   const state = onCamera.mock.calls[0][0]
   expect(state.position).toHaveLength(3)
   expect(state.target).toEqual([0, 0, 10])
+})
+
+it("does not report a turn that another view replaced before it settled", async () => {
+  const onCamera = vi.fn()
+  vi.useFakeTimers()
+  const view = render(<ViewerIsland glbUrl="/a.glb" onCamera={onCamera} />)
+  await act(async () => {
+    await vi.runAllTimersAsync()
+  })
+  act(() => {
+    viewer(view.container).controls.dispatchEvent({ type: "change" })
+    vi.advanceTimersByTime(100)
+  })
+  view.rerender(<ViewerIsland glbUrl="/a.glb" onCamera={onCamera} camera="home" />)
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000)
+  })
+  expect(onCamera).not.toHaveBeenCalled()
 })
 
 it("keeps an orbit when History opens before the camera debounce finishes", async () => {
@@ -745,6 +764,28 @@ function touchViewer() {
     canvas.dispatchEvent(Object.assign(new MouseEvent(type, { cancelable: true, clientX: x, clientY: 300 }), { scale }))
   return { ...view, pick, pointer, touch, gesture, distance, target: h.controls.target, camera: h.camera, canvas }
 }
+
+it("takes no spot on the old shape for the new address", async () => {
+  const { pointer, pick, rerender } = touchViewer()
+  await settle()
+  const click = () => {
+    pointer("pointerdown", 1, 400)
+    pointer("pointerup", 1, 400)
+  }
+  click()
+  expect(pick).toHaveBeenCalledOnce()
+  // A layout effect runs after the new address arrives and before its shape is asked for.
+  const Click = () => {
+    useLayoutEffect(click, [])
+    return null
+  }
+  const anchors = [{ key: "click", point: [0, 0, 0] as [number, number, number], node: <Click /> }]
+  rerender(<ViewerIsland glbUrl="/big.glb" freeOrbit onPick={pick} anchors={anchors} />)
+  expect(pick).toHaveBeenCalledOnce()
+  await settle()
+  click()
+  expect(pick).toHaveBeenCalledTimes(2)
+})
 
 it.each(["WebKit pinch", "wheel"])("keeps the point under the cursor fixed during a %s", async (input) => {
   const { canvas, camera, target, gesture, distance } = touchViewer()

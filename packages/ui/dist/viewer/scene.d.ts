@@ -52,6 +52,8 @@ export declare const PURGE_WIDTH = 1.2;
  * rather than as part of the frame.
  */
 export declare function purgeBead(d: number): Mesh;
+/** How much further back a tall, narrow stage stands to hold what a wide one does. The fit's padding covers the rest. */
+export declare const backOff: (aspect: number) => number;
 /** v1's fit: iso direction, 2.1 of padding, near and far from the span (v1:1785-1804). */
 export declare function frameCamera(camera: PerspectiveCamera, controls: OrbitControls, box: Box3): void;
 /**

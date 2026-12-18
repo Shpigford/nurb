@@ -102,6 +102,7 @@
     { "section": "share", "name": "Assembly instructions", "line": "Pages with pictures and a parts list, as a PDF.", "add": "assembly instructions as a PDF", "topic": "instructions", "words": ["instructions", "manual", "pdf", "assembly", "parts list", "sheet"] },
     { "section": "share", "name": "Hardware lists", "line": "Every screw, insert, magnet and bearing it needs, counted.", "words": ["hardware", "bom", "screws", "parts list", "shopping"] },
     { "section": "share", "name": "Share a part as a link", "line": "Anyone can see it, and open it in nurb to change it.", "words": ["share", "link", "send", "friend", "publish"] },
+    { "section": "share", "name": "Look at a part together", "line": "Send a link, and someone else can turn the part and point at it while you watch.", "words": ["together", "invite", "point", "live", "guest", "review", "friend"] },
     { "section": "share", "name": "Show it with what it holds", "line": "The phone on the stand, the tool in the holder.", "add": "the object it holds shown beside it", "words": ["preview", "beside", "alongside", "context"] },
     { "section": "share", "name": "Keep going from your iPhone", "line": "Ask for changes from the couch while your computer builds.", "words": ["iphone", "ipad", "phone", "mobile", "couch", "remote"] }
   ]

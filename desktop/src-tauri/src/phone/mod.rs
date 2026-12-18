@@ -6,6 +6,7 @@ mod channel;
 mod chat;
 mod client;
 mod host;
+mod look;
 mod ops;
 mod relay;
 
@@ -23,10 +24,12 @@ use tokio::sync::mpsc;
 use crate::supervisor::{ServeInfo, Supervisor};
 use crate::turns::{Activity, News, Project, Turns};
 use host::{now, Desk, Later, Phones, State};
+use look::{Camera, Look, Looks};
 use ops::{trouble, Trouble};
 use serde_json::{json, Value};
 
 const RELAY: &str = "wss://relay.nurb.app";
+const SITE: &str = "https://nurb.app";
 
 /// A library read waits behind a running build, and a build can take minutes.
 const READ: Duration = Duration::from_secs(600);
@@ -111,7 +114,15 @@ pub fn start(app: &AppHandle, dir: &Path) {
     let vault = book::Vault::System("dev.nurb.desktop.phones");
     let desk = Arc::new(AppDesk { app: app.clone(), name: computer_name() });
     let phones = Phones::new(desk.clone(), vault, dir);
-    tauri::async_runtime::spawn(watch(desk, phones.clone()));
+    // The engine takes the same override for shared links.
+    let site = std::env::var("NURB_SHARE_HOST").unwrap_or_else(|_| SITE.into()).trim_end_matches('/').to_string();
+    let shown = app.clone();
+    let looks = Looks::new(desk.clone(), relay_url(), site, move |looks| {
+        let _ = shown.emit("looks", looks);
+        crate::background::settle(&shown);
+    });
+    app.manage(looks.clone());
+    tauri::async_runtime::spawn(watch(desk, phones.clone(), looks));
     app.manage(phones.clone());
     if !using_remote(app) {
         tauri::async_runtime::spawn(relay::run(phones, relay_url()));
@@ -141,6 +152,40 @@ fn computer_name() -> String {
     name.unwrap_or_else(|| "your computer".into())
 }
 
+/// The invitations out to look at a part together, and who is there.
+#[tauri::command]
+pub fn look_state(looks: tauri::State<Arc<Looks>>) -> Vec<Look> {
+    looks.state()
+}
+
+#[tauri::command]
+pub async fn look_invite(looks: tauri::State<'_, Arc<Looks>>, project: String, part: String) -> Result<(), String> {
+    looks.invite(project, part).await
+}
+
+#[tauri::command]
+pub fn look_end(looks: tauri::State<Arc<Looks>>, part: String) {
+    looks.end(&part);
+}
+
+/// The owner points, or stops pointing. The same words a guest uses.
+#[tauri::command]
+pub fn look_point(looks: tauri::State<Arc<Looks>>, part: String, point: Value) {
+    looks.point(&part, point);
+}
+
+#[tauri::command]
+pub fn look_camera(looks: tauri::State<Arc<Looks>>, part: String, camera: Camera) {
+    looks.camera(&part, camera);
+}
+
+/// Tells everyone looking that it is over, before the app is gone.
+pub fn end_looks(app: &AppHandle) {
+    if let Some(looks) = app.try_state::<Arc<Looks>>() {
+        tauri::async_runtime::block_on(looks.close());
+    }
+}
+
 struct AppDesk {
     app: AppHandle,
     name: String,
@@ -163,7 +208,7 @@ async fn serve(app: &AppHandle) -> Option<ServeInfo> {
 }
 
 /// One subscription even when the relay is offline or no phone is paired.
-async fn watch(desk: Arc<AppDesk>, phones: Arc<Phones>) {
+async fn watch(desk: Arc<AppDesk>, phones: Arc<Phones>, looks: Arc<Looks>) {
     loop {
         let (tx, mut events) = mpsc::channel(64);
         tauri::async_runtime::spawn(desk.listen(tx));
@@ -182,6 +227,7 @@ async fn watch(desk: Arc<AppDesk>, phones: Arc<Phones>) {
                 }
             }
             phones.stir();
+            looks.stir();
         }
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
@@ -455,6 +501,11 @@ fn phones(app: &AppHandle) -> Result<Arc<Phones>, String> {
 /// Whether any phone counts on this app being open.
 pub fn paired(app: &AppHandle) -> bool {
     !using_remote(app) && phones(app).is_ok_and(|phones| phones.paired())
+}
+
+/// Whether an invitation to look at a part is out.
+pub fn looking(app: &AppHandle) -> bool {
+    app.try_state::<Arc<Looks>>().is_some_and(|looks| !looks.state().is_empty())
 }
 
 /// A turn started or ended.

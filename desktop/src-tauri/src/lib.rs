@@ -604,6 +604,11 @@ pub fn run() {
             serve_info,
             serve_log,
             phone::open_in_slicer,
+            phone::look_state,
+            phone::look_invite,
+            phone::look_end,
+            phone::look_point,
+            phone::look_camera,
             project_dir,
             library_chat,
             take_v1_folders,
@@ -683,6 +688,7 @@ pub fn run() {
 }
 
 fn shut_down(app: &AppHandle) {
+    phone::end_looks(app);
     app.state::<Supervisor>().shutdown();
     app.state::<acp::Chats>().shutdown();
     app.state::<claude::Drivers>().shutdown();

@@ -16,6 +16,7 @@ The package ships `tokens.css`: the `@theme` block, the utilities (`panel`, `mon
 
 ```css
 @import "tailwindcss";
+@import "@nurb/ui/fonts.css";
 @import "@nurb/ui/tokens.css";
 
 @source "../node_modules/@nurb/ui/dist";
@@ -25,7 +26,7 @@ Adjust that `@source` path to reach `node_modules` from your CSS file.
 
 ## Fonts
 
-Instrument Sans and JetBrains Mono ship inside the package under the SIL Open Font License (see `fonts/OFL.txt`), and `tokens.css` declares them.
+Instrument Sans and JetBrains Mono ship inside the package under the SIL Open Font License (see `fonts/OFL.txt`), and `fonts.css` declares them.
 
 Satoshi is the display face, but its Fontshare license keeps it out of a public repository (see `fonts/SATOSHI-LICENSE.md`). `npm run fonts:fetch` downloads your own copy into `fonts/`, and the workbench and desktop builds and the gallery screenshots run it first. Without it the display face falls back to Instrument Sans.
 

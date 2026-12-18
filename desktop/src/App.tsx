@@ -43,6 +43,7 @@ import type { TurnActivity } from "./turns";
 import EngineStarting from "./EngineStarting";
 import { setTextSize, stepTextSize } from "./textSize";
 import { createLatestRequestGate } from "./latestRequest";
+import { useLooks } from "./looks";
 import Library from "./Library";
 import LibraryChat, { LIBRARY } from "./LibraryChat";
 import ProjectPanel from "./ProjectPanel";
@@ -131,6 +132,7 @@ function App() {
   // The app is two screens: the library it opens on, and the workspace a part
   // card leads into. Settings takes the whole window over both.
   const [screen, setScreen] = useState<"library" | "workspace">("library");
+  const together = useLooks();
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [allParts, setAllParts] = useState<LibraryPart[]>([]);
@@ -1206,6 +1208,7 @@ function App() {
           onOpenInSlicer={ownEngine ? openInSlicer : undefined}
           onCopyText={writeText}
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
+          together={together}
           dragRegion
           header={{
             before: (

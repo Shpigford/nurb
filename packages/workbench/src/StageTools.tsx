@@ -65,17 +65,20 @@ interface StageToolsProps {
   stopHanging?: () => void
   pointing: boolean
   togglePointing?: () => void
+  /** The next click shows its spot to everyone looking at the part. */
+  showing: boolean
 }
 
 export default function StageTools({
   ref, viewItems, section, setSection, apart, setApart, measuring, measureCount, toggleMeasuring,
-  labelling, moving, toggleLabelling, boards, stopHanging, pointing, togglePointing,
+  labelling, moving, toggleLabelling, boards, stopHanging, pointing, togglePointing, showing,
 }: StageToolsProps) {
   let prompt = ""
   if (measuring && measureCount < 2) prompt = measureCount ? "Click second spot" : "Click first spot"
   if (labelling) prompt = moving ? `Click the new spot for ${moving}` : "Click a spot to name it"
   if (stopHanging) prompt = "Click the face that goes on the board"
   if (pointing) prompt = "Click a spot on the part"
+  if (showing) prompt = "Click the spot to show everyone"
 
   // Center on the part, keeping the leftmost 112px clear for the cube on small stages.
   return (

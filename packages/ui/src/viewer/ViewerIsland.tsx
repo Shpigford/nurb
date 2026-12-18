@@ -23,6 +23,7 @@ import { PartControls } from "./PartControls"
 import { ViewCube, orientCube, type CameraView } from "./ViewCube"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { holeRims, rimAt } from "./holeRims"
+import { flatten, rimAround } from "./rimAround"
 import type { Finding, SharpEdge, HoleControl, FaceControl, FeatureControl } from "../types"
 import { duration, ease } from "../motion/tokens"
 import { words } from "../format"
@@ -124,7 +125,10 @@ export interface ViewerIslandProps {
   onHighlight?: (index: number | null) => void
   /** While set, a click on the part reports that spot instead, in the part's own mm. */
   /** `on` says whether the spot is on the part or on the object shown beside it. */
-  onPick?: ((pick: { point: Vec3; normal: Vec3; on: "part" | "object" }) => void) | null
+  /** `from` is where the camera is, in the same mm. `to` is there for a click through a hole that met */
+  /** nothing: a spot on its line far past the part. `point` is then the edge nearest on screen, and */
+  /** that edge can be in front of the hole. */
+  onPick?: ((pick: { point: Vec3; normal: Vec3; from: Vec3; to?: Vec3; on: "part" | "object" }) => void) | null
   /** An assembly's piece is lit and named under the pointer, and a click on it reports the part it is. */
   onPiece?: ((part: string) => void) | null
   /** How many pieces the model on screen has, each time a model lands: 0 for a part. */
@@ -148,8 +152,8 @@ export interface ViewerIslandProps {
   scenery?: boolean
   /** False hides the hardware the part placed. Default true. */
   hardware?: boolean
-  /** A view to restore, taken when it can still see the part; compared by value, so a parent may re-send it freely. */
-  camera?: CameraState | null
+  /** A view to restore, taken when it can still see the part; compared by value, so a parent may re-send it freely. "home" is the view it opens with. */
+  camera?: CameraState | "home" | null
   /** The user's orbits, debounced 250 ms after the last one. The component's own framing never reports. */
   onCamera?: (state: CameraState) => void
   /** Bump to nudge the view a notch around the part. Any new value nudges once; the first value never does. */
@@ -353,8 +357,10 @@ interface Holder {
   localBox: Box3 | null
 }
 
-const sameCamera = (a: CameraState | null | undefined, b: CameraState | null | undefined) => {
-  if (!a || !b) return a === b
+type ViewerCamera = CameraState | "home" | null | undefined
+
+const sameCamera = (a: ViewerCamera, b: ViewerCamera) => {
+  if (!a || !b || a === "home" || b === "home") return a === b
   return a.up?.join() === b.up?.join() && a.position.every((v, i) => v === b.position[i]) && a.target.every((v, i) => v === b.target[i])
 }
 
@@ -482,7 +488,7 @@ function keepInView(h: Holder): void {
 }
 
 /** Plate the part and decide the camera: keep it when it still sees the part, else restore the caller's, else frame. */
-function settle(h: Holder, wanted: CameraState | null | undefined): void {
+function settle(h: Holder, wanted: ViewerCamera): void {
   if (!h.part) return
   // Plated and framed as assembled, so pulling the pieces apart never moves the bed, and
   // the camera is judged as the person left it. The caller pulls them apart again after.
@@ -491,7 +497,7 @@ function settle(h: Holder, wanted: CameraState | null | undefined): void {
   h.box = plateGroup(h.part)
   h.size = h.box.getSize(new Vector3()).length()
   h.quiet = true
-  const taken = h.framed ? keepCamera(h, h.box) : wanted ? applyCamera(h, wanted, h.box) : false
+  const taken = h.framed ? keepCamera(h, h.box) : wanted && wanted !== "home" ? applyCamera(h, wanted, h.box) : false
   if (!taken && h.controls) frameCamera(h.camera, h.controls, h.box)
   h.quiet = false
   h.framed = true
@@ -855,7 +861,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   const tappedRim = useRef(false)
   const scrub = useRef<{ id: number; origin: Vector2; path: Vector2; start: number; index: number; active: boolean } | null>(null)
   const downRef = useRef<[number, number] | null>(null)
-  const appliedCamera = useRef<CameraState | null>(null)
+  const appliedCamera = useRef<ViewerCamera>(null)
   const latest = useRef(props)
   latest.current = props
   const purged = useRef(false)
@@ -1002,8 +1008,9 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         }
         const x = ((at.x + 1) / 2) * h.lastW
         // Near the right edge the content would run off the stage, so it opens leftward
-        // from its point; the content reads data-flip to mirror itself.
-        const flip = x > h.lastW - ANCHOR_ROOM
+        // from its point; the content reads data-flip to mirror itself. A phone is all edge,
+        // so there it opens toward the half with more room.
+        const flip = x > h.lastW - ANCHOR_ROOM && x > h.lastW / 2
         el.toggleAttribute("data-flip", flip)
         el.style.visibility = "visible"
         const y = ((1 - at.y) / 2) * h.lastH
@@ -1423,10 +1430,14 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     if (!h || !h.part || !camera) return
     if (sameCamera(camera, appliedCamera.current)) return
     appliedCamera.current = camera
+    // The view this replaces is not worth reporting any more.
+    if (h.camTimer) clearTimeout(h.camTimer)
+    h.camTimer = null
     h.quiet = true
-    const taken = applyCamera(h, camera, h.box)
+    const taken = camera !== "home" && applyCamera(h, camera, h.box)
+    if (camera === "home" && h.controls) frameCamera(h.camera, h.controls, h.box)
     h.quiet = false
-    if (taken) h.render()
+    if (taken || camera === "home") h.render()
   }, [camera])
 
   function snap(view: CameraView) {
@@ -1582,18 +1593,33 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const ray = rayAt(e, h)
         if (!ray) return
         if (pick) {
-          if (h.loaded !== h.generation) return
+          // A new address is here a moment before its shape is, and a spot goes with the address.
+          if (h.loaded !== h.generation || h.loadedUrl !== (latest.current.glbUrl ?? undefined)) return
           // The part first, then the object shown beside it: a click that misses the part
           // can still mean the drill it holds. Their vertices are the GLB's, so the local
           // hit point is in the part's coordinates in mm.
           const meshes = (h.part?.children ?? []).filter((o) => (o as Mesh).isMesh)
           const visible = (i: { point: Vector3 }) => !h.cutting || h.plane.distanceToPoint(i.point) >= 0
-          const onPart = ray.intersectObjects(meshes.filter((o) => !notPrinted(o.name)), false).find(visible)
+          const printed = meshes.filter((o) => !notPrinted(o.name))
+          const under = (x: number, y: number) => rayAt({ clientX: x, clientY: y }, h)?.intersectObjects(printed, false).find(visible)
+          const throughHole = () => {
+            const box = h.renderer?.domElement.getBoundingClientRect()
+            const rim = box && rimAround(flatten(printed as Mesh[], h.camera, box, h.cutting ? h.plane : null), e.clientX, e.clientY)
+            // A little past the edge, so the ray meets the part and not the gap beside it.
+            for (const past of rim ? [1, 0.25, 2] : []) {
+              const spot = under(e.clientX + rim!.way[0] * (rim!.off + past), e.clientY + rim!.way[1] * (rim!.off + past))
+              if (spot) return spot
+            }
+          }
+          const met = ray.intersectObjects(printed, false).find(visible)
+          const onPart = met ?? throughHole()
           const spot = onPart ?? ray.intersectObjects(meshes.filter((o) => o.name === "context" && o.visible), false).find(visible)
           if (spot?.face) {
             const at = spot.object.worldToLocal(spot.point.clone())
             const n = spot.face.normal
-            pick({ point: [at.x, at.y, at.z], normal: [n.x, n.y, n.z], on: onPart ? "part" : "object" })
+            const from = spot.object.worldToLocal(h.camera.position.clone())
+            const to = onPart && !met ? spot.object.worldToLocal(ray.ray.at(10 * spot.distance, new Vector3())).toArray() : undefined
+            pick({ point: [at.x, at.y, at.z], normal: [n.x, n.y, n.z], from: [from.x, from.y, from.z], to, on: onPart ? "part" : "object" })
           }
           return
         }
@@ -1639,7 +1665,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           ref={(el) => {
             anchorEls.current[i] = el
           }}
-          className="group pointer-events-none absolute top-0 left-0 z-10 *:pointer-events-auto"
+          className="group pointer-events-none absolute top-0 left-0 z-10 has-[[data-pointer]]:z-20 *:pointer-events-auto"
           style={{ visibility: "hidden" }}
           // The stage reads a pointer-up as a pick; a click on a tag is not one.
           onPointerDown={(e) => e.stopPropagation()}

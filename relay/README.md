@@ -1,6 +1,6 @@
 # nurb relay
 
-A small Cloudflare Worker that lets a phone reach a person's own computer. Each computer gets one Durable Object, a room that holds at most one computer and six phones and passes encrypted frames between them. It cannot read them and stores none. One more object, `Push`, signs the alerts that go to Apple. `PROTOCOL.md` is the contract all three programs follow.
+A small Cloudflare Worker that lets a phone reach a person's own computer. Each computer gets one Durable Object, a room that holds at most one computer and six phones and passes encrypted frames between them. It cannot read them and stores none. An invitation to look at a part together gets a room of its own, with one computer and up to eight browsers, for at most a day. One more object, `Push`, signs the alerts that go to Apple. `PROTOCOL.md` is the contract all three programs follow.
 
 ```
 npm ci

@@ -1,3 +1,7 @@
 # Text is LF on every checkout. A Windows clone translating to CRLF would make the
 # examples disagree with the LF files nurb writes, and the round-trip tests catch it.
 * text=auto eol=lf
+
+# Built from packages/workbench/src/look.
+site/look.html linguist-generated
+site/look/* linguist-generated -diff

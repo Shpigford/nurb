@@ -1,6 +1,6 @@
 # How a phone talks to a computer
 
-Version 1. Three programs follow this: the relay here, the computer in `desktop/src-tauri/src/phone/`, and the phone in `ios/`. Change it in all three, or add to it in a way the others ignore.
+Version 1. Three programs follow this: the relay here, the computer in `desktop/src-tauri/src/phone/`, and the phone in `ios/`. Change it in all three, or add to it in a way the others ignore. A browser looking at one part by invitation follows "Looking at a part together" and nothing else here.
 
 `b64` is base64url without padding. `H` is SHA-256. Integers are big-endian. Text is UTF-8.
 
@@ -201,6 +201,58 @@ print_stopped    a print failed or was cancelled
 For a print, the host sends to every phone with alerts enabled, independent of chat activity. Only send these kinds after this connection's `phones` answer advertises `printAlerts: true`. The relay includes `kind` in the Apple payload for these two kinds so a tap opens the library. The push includes no printer or file details.
 
 `ref` is the first 16 bytes of `H("nurb-alert-1" || id)`, in hex, where `id` is the part's id, the conversation's id or a fresh random id for each print. For a chat alert the phone works out the same for every id it knows, so a tap finds the part with no computer in reach. Ids are random, so the relay cannot go back from one. It does see when two alerts are about the same thing, which is also how a later alert takes the place of an earlier one.
+
+## Looking at a part together
+
+The owner of a part can invite people to look at it with them. An invitation is for one part, opens in a browser at nurb.app/look, and shares nothing with pairing or with public links: it has a room, a token and a secret of its own, which the computer keeps in memory and forgets when the invitation ends. The host is `desktop/src-tauri/src/phone/look.rs` and the guest is `packages/workbench/src/look/`.
+
+```
+hostToken = b64(random 32)            room = H(hostToken)
+secret    = random 32
+joinToken = b64(H("nurb-look-join-1" || secret))
+psk       = H("nurb-look-key-1" || secret)
+
+https://nurb.app/look#1.<b64 room>.<b64 secret>
+```
+
+The computer connects to `/v1/host` with this room's token and says who may come in:
+
+```
+computer -> relay   {"t":"guests","join":"<hex H(joinToken)>","ttl":86400,"most":4}     {"t":"guests","join":null} ends it
+relay -> computer   {"t":"guests","on":true}
+relay -> guest      {"t":"host","up":true}
+```
+
+`ttl` is seconds, at most a day, and `most` is at most 8. A link is shown only after `on` comes back, so a relay from before this section makes no links. `null` closes every guest's socket with 4003 and lets nobody else in, and so does the end of `ttl`. It is answered with `on` false. A computer that was offline when its owner ended the invitation keeps connecting until it has had that answer or the time is up.
+
+A browser cannot set headers on a WebSocket, so a guest sends its room and token as a subprotocol, which keeps them out of the address:
+
+```
+GET /v1/guest    Sec-WebSocket-Protocol: nurb.guest.1, <hex room>.<joinToken>
+```
+
+A guest who may not come in is let in and closed at once, because a browser is told nothing about a refused socket: 4003 the invitation ended or never was, 4005 it is full, 4008 the room used its day. A guest who was in and hears 4005 tries again, because its own old connection may still hold the place. After `{"t":"host","up":true}`, the first one or a later one, a guest greets from the start.
+
+The channel is `Noise_NNpsk0_25519_AESGCM_SHA256`, prologue `"nurb-look-1" || room`, empty payloads, 48 bytes each way: `psk, e`, then `e, ee`. Frames after that are as above. A guest's message is at most 4,096 bytes, and one that sends more than 40 in a second is dropped.
+
+```
+guest -> computer   {"op":"join","proto":1,"min":1,"name":"Sam"}                          first, within 8 seconds
+                    {"op":"point","run":"…","at":[x,y,z],"from":[x,y,z],"to":[x,y,z]}   {"op":"point","run":"…","label":"…"}   {"op":"point","at":null}
+                    {"op":"camera","camera":{"position":[…],"target":[…],"up":[…]}}
+                    {"op":"here"}                                                          every 20 seconds
+
+computer -> guest   {"ev":"part","proto":1,"run":"…","title":"…","size":[x,y,z],"labels":[{"name":"…","point":[x,y,z]}],"bytes":N}
+                    {"ev":"people","you":1,"people":[{"id":0,"name":"Owner","owner":true,"point":{"run":"…","at":[x,y,z],"label":"…"},"camera":{…}}]}
+                    {"ev":"here"}   {"ev":"end"}   {"ev":"old"}
+```
+
+That is all a guest can say. Nothing in it names a part, a project or a file, so there is nothing to ask for but the part the invitation is for. The shape is a GLB, sent as blob pieces with id 0 after the `part` that gives its `bytes`. Other messages can come between the pieces, and a newer `part` with `bytes` means the rest of the last one is not coming. `bytes` is null when only the words changed, which can be while that build's shape is still on its way. The names an assembly gives its pieces are taken out first, because they are the names of other parts, and so are `extras`.
+
+`from` is where the guest looks from. A click in a hole meets whatever is behind it, so a spot seen through a labelled hole, or deep inside one, is moved to its label. `to` is there only for a click through an open hole that met nothing: a spot on its line far past the part. `at` is then the edge nearest on screen, which can be in front of the hole, so the computer finds the hole by the line.
+
+`people` is everyone there, sent whole each time something changes. A spot belongs to one `run`. The computer drops a point that names any other run, takes every point away before a new build is shown, and a page draws a point only on the run it names. `old` means the page needs a newer nurb than the computer has.
+
+The relay sees how many guests there are, when they come and go, and how much they send. Anyone who has the link can come in while the invitation lasts, and someone who was in has seen the part.
 
 ## What this does not do
 

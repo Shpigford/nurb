@@ -46,7 +46,7 @@ One repo, one engine, one UI, one route for building: the agent drives the local
 
 ```
 engine/     the Python engine and the local serve process (uv project; run everything here with `cd engine`)
-packages/   @nurb/ui (tokens, viewer, panels, cards) and @nurb/workbench (the part page the engine serves and the app embeds)
+packages/   @nurb/ui (tokens, viewer, panels, cards) and @nurb/workbench (the part page the engine serves and the app embeds, and nurb.app/look, the page an invitation opens)
 desktop/    the Tauri app: Rust core, React shell, bundles the engine wheel
 site/       nurb.app marketing pages
 study/      study.nurb.app, the blind design vote, results, Worker and research tools. See study/README.md for the private data store and backups. Never put research records or answer keys in Git or rely on a workspace for storage.
@@ -108,6 +108,7 @@ engine/src/nurb/threemf.py       the 3MF reader, standard library only, Bambu mu
 engine/src/nurb/measurements.py  measured(), and the refusal to guess
 engine/src/nurb/edit.py          the keyword-default rewrite behind Apply
 engine/src/nurb/labels.py        a person's names for spots on a part, snapped to the surface and checked against each build
+engine/src/nurb/openings.py      every hole in a built surface, found from its triangles, so a click in one goes by its label
 engine/src/nurb/text.py          add_text(), lettering in the bundled fonts in engine/src/nurb/fonts/, carried as its own body for colour
 engine/src/nurb/installed_fonts.py  the fonts installed on this computer: found by family, one face copied out, judged before use
 engine/src/nurb/drawings.py      add_artwork() and artwork(), a logo or drawing kept with the project: SVG read, PNG traced
@@ -135,7 +136,7 @@ engine/tests/test_notch_fit.py   the hanging interface, asserted for every confi
 engine/tests/                    rules and examples, both cases per rule
 ```
 
-The phone's side of the desktop is `desktop/src-tauri/src/phone/`, in Rust with no window involved, and `relay/PROTOCOL.md` is the contract it shares with `relay/` and `ios/`. A phone may ask only for what `ops.rs` lists, and no operation takes a path. A paired computer may also ask for `http` and `ws.open`, which reach the whole engine: that is how one computer uses another one's engine (`phone/client.rs`, `docs/remote-engine/`). `ios/bin/e2e` runs all three together against a scratch library, and `/release-ios` ships the phone app on its own version.
+The phone's side of the desktop is `desktop/src-tauri/src/phone/`, in Rust with no window involved, and `relay/PROTOCOL.md` is the contract it shares with `relay/` and `ios/`. A phone may ask only for what `ops.rs` lists, and no operation takes a path. An invitation to look at one part together is `phone/look.rs`, with a room of its own and none of those operations. Its page is built from `packages/workbench/src/look/` into `site/look.html` and `site/look/`, which are committed because the site has no build: run `npm run build:look -w packages/workbench` after a change to it or to the viewer. A paired computer may also ask for `http` and `ws.open`, which reach the whole engine: that is how one computer uses another one's engine (`phone/client.rs`, `docs/remote-engine/`). `ios/bin/e2e` runs all three together against a scratch library, and `/release-ios` ships the phone app on its own version.
 
 Linux and Windows have test machines: `ssh linux-dev` (Ubuntu with a logged-in GNOME session; `~/run-nurb.sh <cmd>` starts a GUI program in it from SSH, `~/shot.py <out.png>` screenshots it while an RDP client is connected, a non-interactive shell needs `. ~/.nvm/nvm.sh` and `~/.cargo/bin` on PATH, and a Tauri build needs `TMPDIR` in the home folder because the `/tmp` tmpfs fills up) and `ssh win-dev`. A Linux or Windows change is verified there, not reasoned about from the Mac. Build from a copy of the worktree in its own folder, never the box's own checkout, which other sessions use.
 

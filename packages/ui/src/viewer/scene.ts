@@ -166,11 +166,14 @@ const spanOf = (box: Box3) => {
   return Math.max(size.x, size.y, size.z) || 10
 }
 
+/** How much further back a tall, narrow stage stands to hold what a wide one does. The fit's padding covers the rest. */
+export const backOff = (aspect: number) => Math.max(1, 0.8 / aspect)
+
 /** v1's fit: iso direction, 2.1 of padding, near and far from the span (v1:1785-1804). */
 export function frameCamera(camera: PerspectiveCamera, controls: OrbitControls, box: Box3): void {
   const mid = box.getCenter(new Vector3())
   const span = spanOf(box)
-  const dist = (span / (2 * Math.tan(((camera.fov * Math.PI) / 180) / 2))) * 2.1
+  const dist = (span / (2 * Math.tan(((camera.fov * Math.PI) / 180) / 2))) * 2.1 * backOff(camera.aspect)
   const dir = [0.7, -0.75, 0.6] // v1's VIEWS.iso, used raw rather than normalized
   camera.up.set(0, 0, 1)
   camera.position.set(mid.x + dist * dir[0], mid.y + dist * dir[1], mid.z + dist * dir[2])

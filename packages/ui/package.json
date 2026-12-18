@@ -9,12 +9,14 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./fonts.css": "./fonts.css",
     "./tokens.css": "./tokens.css",
     "./fonts/*": "./fonts/*",
     "./brand/*": "./brand/*"
   },
   "files": [
     "dist",
+    "fonts.css",
     "tokens.css",
     "fonts",
     "brand"

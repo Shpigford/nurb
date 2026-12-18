@@ -1,0 +1,18 @@
+@import "tailwindcss";
+@import "@nurb/ui/tokens.css";
+
+@source "../../src";
+@source "../../../ui/dist";
+
+/* The site serves these two already. Satoshi stays out: its license bars it from the
+   repository, and this page's built files are in it. */
+@font-face { font-family: "Instrument Sans"; src: url("/vendor/fonts/InstrumentSans-Variable.ttf") format("truetype"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("/vendor/fonts/JetBrainsMono-Variable.ttf") format("truetype"); font-weight: 100 800; font-display: swap; }
+
+html, body, #root { height: 100%; }
+html, body { overflow: hidden; overscroll-behavior: none; background: var(--color-stage); }
+
+/* A fingertip needs more to hit than a mouse does. */
+@media (pointer: coarse) {
+  [aria-label="People looking"] button { min-height: 44px; }
+}

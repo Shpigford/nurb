@@ -308,11 +308,223 @@ def test_track_deleted_and_reassign(conn):
     pick = dict(point=[23, 0, 0], name="cable exit", role="hole")
     assert client.post(url, json=dict(pick, run_id="old")).status_code == 400
     pick["run_id"] = db.latest_ok_run(conn, part)["id"]
-    assert client.post(url, json=dict(pick, preview=True)).json() == {"role": "hole"}
+    assert client.post(url, json=dict(pick, preview=True)).json() == {"role": "hole", "label": None, "through": False}
     assert client.post(url, json=pick).status_code == 200
     [label] = serve._project(conn, args["project_id"])["parts"][0]["labels"]
     assert label["on_part"] and label["role_id"] == lost["role_id"]
     assert label["center"] == [20, 0, 0]
+
+
+def test_a_spot_goes_by_the_label_on_the_same_feature(conn):
+    part = track(conn, (0, 20))
+    run, rows = db.latest_ok_run(conn, part), db.labels_of(conn, part)
+    from nurb import labels
+
+    # Across the labelled hole, just outside its rim, in the next hole over, and on bare plate.
+    spots = [[-3, 0, 1], [3.5, 0, 3], [17, 0, 0], [-30, 0, 3]]
+    assert [labels.name_at(rows, run, spot)[0] for spot in spots] == ["cable exit", "cable exit", None, None]
+
+
+def test_two_labels_on_one_flat_side_do_not_share_it(conn):
+    from nurb import features, labels
+
+    part = track(conn, (0, 20))
+    db.set_label(conn, part, "scratch", (-10, 0, 3), (0, 0, 1))
+    db.set_label(conn, part, "logo", (10, 0, 3), (0, 0, 1))
+    run, rows = db.latest_ok_run(conn, part), db.labels_of(conn, part)
+    # Beside each, beside neither, in the hole, and on the rim of the hole with no label.
+    spots = [[-10, 1, 3], [10, 1, 3], [12, 8, 3], [-3, 0, 1], [20, 3.2, 3]]
+    assert [labels.name_at(rows, run, spot)[0] for spot in spots] == ["scratch", "logo", None, "cable exit", None]
+    db.set_label(conn, part, "top", (-25, 5, 3), (0, 0, 1), role=dict(features.hit(labels.catalogue(run), (-25, 5, 3))))
+    assert labels.name_at(db.labels_of(conn, part), run, [12, 8, 3]) == ("top", False)
+
+
+def test_a_click_through_a_labelled_hole_is_about_the_hole(conn):
+    from nurb import labels
+
+    part = track(conn, (0, 20))
+    run, rows = db.latest_ok_run(conn, part), db.labels_of(conn, part)
+    seen = lambda eye, spot: labels.name_at(rows, run, spot, eye)
+    # A wall 50 mm behind the plate, seen straight and at a slant through the labelled hole.
+    assert seen([0, 0, 90], [0, 0, -50]) == ("cable exit", True)
+    assert seen([20, 0, 90], [-12, 0, -50]) == ("cable exit", True)
+    # Through the hole with no label, past the plate's edge, and on the plate in front.
+    assert seen([20, 0, 90], [20, 0, -50]) == (None, False)
+    assert seen([90, 0, 90], [90, 0, -50]) == (None, False)
+    assert seen([0, 0, 90], [-30, 0, 3]) == (None, False)
+
+
+HOLES = {
+    "chamfered": "chamfer((plate - Cylinder(4, 20)).edges().filter_by(GeomType.CIRCLE), 0.5)",
+    "filleted": "fillet((plate - Cylinder(4, 20)).edges().filter_by(GeomType.CIRCLE), 1)",
+    "counterbored": "plate - Cylinder(2, 20) - Pos(0, 0, 2) * Cylinder(4, 4)",
+    "countersunk": "plate - Cylinder(2, 20) - Pos(0, 0, 2) * Cone(2, 5, 4)",
+    "square": "plate - Box(8, 8, 20)",
+    "slanted": "plate - Rot(0, 20, 0) * Cylinder(4, 40)",
+    "across a chamfer": "chamfer((plate - Pos(26, 0, 0) * Box(40, 60, 20)).edges().filter_by(Axis.Y).group_by(Axis.Z)[-1], 3) - Cylinder(4, 20)",
+    "across a rib": "plate + Pos(0, 0, 4) * Box(3, 40, 4) - Cylinder(4, 30)",
+    "chamfered below a rib": "chamfer((plate + Pos(0, 0, 4) * Box(3, 40, 4) - Cylinder(4, 30)).edges().filter_by(GeomType.CIRCLE).group_by(Axis.Z)[0], 0.5)",
+    "in a round wall": "Pos(0, 0, -17) * Rot(90, 0, 0) * (Cylinder(20, 40) - Cylinder(17, 50)) - Cylinder(4, 20)",
+}
+
+
+@pytest.mark.parametrize("cut", HOLES.values(), ids=HOLES)
+def test_any_labelled_hole_is_named_from_the_outside(conn, cut):
+    from nurb import labels
+
+    code = f"""
+from nurb import *
+@part
+def bore():
+    plate = Box(40, 40, 6)
+    return {cut}
+"""
+    project = db.create_project(conn, "bores")
+    payload(call(conn, "write_part_source", {"project_id": project, "part_name": "bore", "source": code}))
+    part = db.parts_of(conn, project)[0]["id"]
+    run = db.latest_ok_run(conn, part)
+    # On the wall of the hole, where a person's click lands.
+    at, normal = labels.snap(run, [2, 0, 1])
+    db.set_label(conn, part, "cable exit", at, normal)
+    rows = db.labels_of(conn, part)
+    assert json.dumps(labels.name_at(rows, run, [0, 0, -90], [1, 0, 90])) == '["cable exit", true]'
+    assert labels.name_at(rows, run, labels.snap(run, [-2, 0, 1])[0], [1, 0, 90]) == ("cable exit", False)
+    assert labels.name_at(rows, run, [15, 0, -90], [15, 0, 90]) == (None, False)
+
+
+def test_a_spot_deep_in_a_hole_goes_to_its_label(conn):
+    from nurb import labels
+
+    project = db.create_project(conn, "cups")
+    code = "from nurb import *\n@part\ndef cup():\n    return Box(40, 40, 60) - Pos(0, 0, 10) * Cylinder(8, 60)\n"
+    payload(call(conn, "write_part_source", {"project_id": project, "part_name": "cup", "source": code}))
+    part = db.parts_of(conn, project)[0]["id"]
+    db.set_label(conn, part, "pencil hole", (8, 0, 28), (-1, 0, 0))
+    run, rows = db.latest_ok_run(conn, part), db.labels_of(conn, part)
+    # The answer goes out as JSON, which takes no numpy values.
+    assert json.dumps(labels.name_at(rows, run, [0, 0, -20], [10, 0, 200])) == '["pencil hole", true]'
+    assert labels.name_at(rows, run, [-8, 0, 28], [60, 0, 100]) == ("pencil hole", False)
+
+
+# A part, its labels, and clicks in its holes: where from, what they meet, and the name.
+IN_LINE = {
+    "a port into a named bay": (
+        "Box(40, 30, 20) - Pos(0, 0, 2) * Box(36, 26, 20) - Pos(0, -14, 2) * Box(9, 10, 5)",
+        {"port": (4.5, -14, 2), "bay": (-10, 5, -8)},
+        [((0, -90, 40), (0, 3, -8), "port"), ((0, 0, 90), (5, 5, -8), "bay"), ((0, 40, 30), (0, -15, 1), "port")],
+    ),
+    "two ports level with the floor": (
+        "Box(80, 60, 30) - Pos(0, 0, 3) * Box(74, 54, 30) - Pos(10, -28, -9) * Box(14, 10, 6) - Pos(28, -28, -9) * Box(14, 10, 6)",
+        {"usb": (3, -28.5, -9), "power": (21, -28.5, -9)},
+        [((x, -200, 60), (x + 1, -20, -12), name) for x, name in ((4, "usb"), (14.5, "usb"), (22, "power"), (33, "power"))]
+        # The far wall, the floor and a side wall.
+        + [((0, -60, 200), spot, None) for spot in ((-20, 27, 5), (-30, 20, -12), (-37, 10, 0), (10, 0, -12))],
+    ),
+    "a wide hole in a small box": (
+        "Box(40, 30, 30) - Pos(0, 0, 2) * Box(36, 26, 30) - Pos(0, -14, 2) * Rot(90, 0, 0) * Cylinder(8, 10)",
+        {"cable": (8, -14, 2)},
+        [((0, -200, 20), (0, 13, 1), "cable"), ((0, -60, 200), (5, 13, 5), None), ((0, -60, 200), (-18, 0, 5), None)],
+    ),
+    "a long slanted hole": (
+        "Box(60, 60, 30) - Rot(0, 50, 0) * Cylinder(3, 200)",
+        {"slant": (0, 3, 0)},
+        [((179, 0, 150), (3, 2.9, 3), "slant"), ((-179, 0, -150), (-3, 2.9, -3), "slant")],
+    ),
+    "two holes in line": (
+        "Box(40, 30, 30) - Pos(0, 0, 5) * Box(50, 20, 30) - Pos(0, 0, 5) * Rot(90, 0, 0) * Cylinder(4, 60)",
+        {"front": (4, -12.5, 5), "back": (4, 12.5, 5)},
+        [((2, -200, 5), (-4, 12, 5), "front"), ((0, -200, 5), (3.6, 12, 5), "front"), ((2, 200, 5), (-4, -12, 5), "back")],
+    ),
+    "a bearing seat and its shaft": (
+        "Box(60, 60, 12) - Pos(0, 0, 4) * Cylinder(11, 8) - Cylinder(5, 20)",
+        {"seat": (11, 0, 3), "shaft": (5, 0, -3)},
+        [((0, 0, 90), (8.5, 0, 0), "seat"), ((20, 0, 90), (-5, 0, -2), "shaft")],
+    ),
+    "two holes that cross": (
+        "Box(40, 40, 40) - Cylinder(4, 60) - Rot(0, 90, 0) * Cylinder(4, 60)",
+        {"down": (0, 4, 15), "across": (15, 4, 0)},
+        [((25, 0, 150), (-3.5, 0, -18), "down"), ((150, 0, 25), (-18, 0, -3.5), "across")],
+    ),
+}
+
+
+@pytest.mark.parametrize("shape, named, clicks", IN_LINE.values(), ids=IN_LINE)
+def test_a_click_is_about_the_hole_it_goes_in_at(conn, shape, named, clicks):
+    from nurb import labels
+
+    project = db.create_project(conn, "lines")
+    code = f"from nurb import *\n@part\ndef lined():\n    return {shape}\n"
+    payload(call(conn, "write_part_source", {"project_id": project, "part_name": "lined", "source": code}))
+    part = db.parts_of(conn, project)[0]["id"]
+    run = db.latest_ok_run(conn, part)
+    for name, spot in named.items():
+        db.set_label(conn, part, name, *labels.snap(run, spot))
+    rows = db.labels_of(conn, part)
+    assert [labels.name_at(rows, run, spot, eye)[0] for eye, spot, _ in clicks] == [name for *_, name in clicks]
+
+
+def test_a_click_through_a_hole_half_hidden_by_the_front_of_the_part(conn):
+    """The front rim is the edge nearest on screen, and the click is about the hole in the back."""
+    from nurb import labels
+
+    project = db.create_project(conn, "hidden")
+    code = "from nurb import *\n@part\ndef deep():\n    return Box(80, 40, 60) - Pos(0, 0, 3) * Box(74, 34, 60) - Pos(0, 20, 8) * Rot(90, 0, 0) * Cylinder(6, 9)\n"
+    payload(call(conn, "write_part_source", {"project_id": project, "part_name": "deep", "source": code}))
+    part = db.parts_of(conn, project)[0]["id"]
+    run = db.latest_ok_run(conn, part)
+    eye, rim = [0, -150, 110], [0, -17.4, 30]
+    past = [0, 1550, -910]
+    # Nobody named the hole yet, so a name beside the rim is not about it.
+    db.set_label(conn, part, "Front lip", *labels.snap(run, (0, -18, 30)))
+    assert labels.name_at(db.labels_of(conn, part), run, rim, eye, past) == (None, False)
+    assert labels.name_at(db.labels_of(conn, part), run, rim, eye) == ("Front lip", False)
+    db.set_label(conn, part, "Cable hole", *labels.snap(run, (6, 18.5, 8)))
+    assert labels.name_at(db.labels_of(conn, part), run, rim, eye, past) == ("Cable hole", True)
+
+
+def test_the_hole_in_the_floor_of_a_small_box_is_not_the_box(conn):
+    from nurb import labels
+
+    project = db.create_project(conn, "boxes")
+    code = "from nurb import *\n@part\ndef case():\n    return Box(40, 30, 20) - Pos(0, 0, 2) * Box(36, 26, 20) - Pos(8, 4, 0) * Cylinder(2.25, 40)\n"
+    payload(call(conn, "write_part_source", {"project_id": project, "part_name": "case", "source": code}))
+    part = db.parts_of(conn, project)[0]["id"]
+    run = db.latest_ok_run(conn, part)
+    # Named from above on its rim, and then on its wall.
+    for spot in ([10.25, 4, -8], [10.25, 4, -9]):
+        db.set_label(conn, part, "screw hole", *labels.snap(run, spot))
+        rows = db.labels_of(conn, part)
+        assert labels.name_at(rows, run, [10.25, 4, -8], [8, 4, 90]) == ("screw hole", False)
+        assert labels.name_at(rows, run, [5.4, 4, -8], [8, 4, 90]) == ("screw hole", False)
+        assert labels.name_at(rows, run, [18, -4.5, 4.9], [-17, 25.25, -43.75]) == ("screw hole", True)
+        # The floor, an inner wall, the top rim and the outside.
+        for other in ([-8, 4, -8], [18, 0, 0], [-19, 14, 10], [1.6, -15, 1.8]):
+            assert labels.name_at(rows, run, other, [0, 0, 90]) == (None, False)
+
+
+def test_a_blind_hole_is_named_and_a_tray_is_not():
+    from nurb import Box, Cylinder, Pos, builder, openings
+
+    def found(shape):
+        points, faces, _ = builder._triangulate(shape, 0.1)
+        return openings.find([[tuple(points[i]) for i in face] for face in faces])
+
+    [hole] = found(Box(40, 40, 6) - Pos(0, 0, 2) * Cylinder(4, 6))
+    assert hole.near([0, 0, -1], 2) == pytest.approx(0, abs=1e-6)
+    # A bearing seat and its shaft hole share a name. A pen hole is a hole.
+    seat, shaft = found(Box(60, 60, 12) - Pos(0, 0, 4) * Cylinder(11, 8) - Cylinder(5, 20))
+    assert seat.kin == [shaft] and shaft.kin == [seat]
+    assert len(found(Box(60, 60, 60) - Pos(0, 0, 10) * Cylinder(13, 60))) == 1
+    # A small cup with a drain is a pocket and a hole.
+    cup, drain = found(Box(30, 30, 30) - Pos(0, 0, 3) * Box(24, 24, 30) - Cylinder(3, 60))
+    assert not cup.kin and not drain.kin
+    tray = Box(80, 60, 40) - Pos(0, 0, 3) * Box(74, 54, 40)
+    assert found(tray) == []
+    # The drain in its floor is a hole, and the tray around it still is not.
+    [drain] = found(tray - Cylinder(5, 60))
+    assert drain.near([0, 0, -20], 5.1) == pytest.approx(5, abs=0.1) and drain.near([6, 0, -20], 2) == pytest.approx(1, abs=0.1)
+    assert drain.near([37, 0, 0], 2) == float("inf")
+    assert found(Box(40, 40, 6) + Pos(0, 0, 6) * Cylinder(4, 8)) == []
 
 
 def test_track_flat_and_slot():

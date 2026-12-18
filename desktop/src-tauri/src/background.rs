@@ -14,8 +14,8 @@ const TRAY: &str = "nurb";
 pub struct Background {
     /// Held while a turn runs. The screen may still go dark.
     turn: Mutex<Option<Awake>>,
-    /// Held while a phone is paired, so macOS does not slow an app it thinks is idle. It
-    /// does not keep the computer awake.
+    /// Held while a phone is paired or an invitation is out, so macOS does not slow an app it
+    /// thinks is idle. It does not keep the computer awake.
     phone: Mutex<Option<Awake>>,
 }
 
@@ -23,7 +23,7 @@ pub struct Background {
 pub fn settle(app: &AppHandle) {
     let Some(held) = app.try_state::<Background>() else { return };
     hold(&held.turn, || !app.state::<crate::turns::Turns>().working().is_empty(), "Making a part", true);
-    hold(&held.phone, || crate::phone::paired(app), "Listening for a phone", false);
+    hold(&held.phone, || crate::phone::paired(app) || crate::phone::looking(app), "Listening for other devices", false);
 }
 
 /// `wanted` is asked under the lock, so the last to ask is also the last to act.

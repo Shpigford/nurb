@@ -265,7 +265,7 @@ pub(super) fn same(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// What a phone calls itself, fit to put on screen.
-fn tidy(name: &str) -> String {
+pub(super) fn tidy(name: &str) -> String {
     let name: String = name.chars().filter(|c| !c.is_control()).take(40).collect();
     let name = name.trim();
     if name.is_empty() { "Phone".into() } else { name.into() }

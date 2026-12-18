@@ -2,6 +2,7 @@ import clsx from "clsx"
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react"
 import { createPortal } from "react-dom"
 import { Button, Icon, relativeTime, type Params } from "@nurb/ui"
+import type { Look } from "./together"
 import { previewShare, reviewShare, type ShareReview, sharePart, unsharePart, type PartShare } from "./api"
 
 /**
@@ -17,6 +18,7 @@ export function ShareMenu({
   values,
   onCopy,
   onOpenLink,
+  together,
 }: {
   partId: string
   buildId?: string
@@ -26,6 +28,8 @@ export function ShareMenu({
   /** The desktop copies through its own clipboard; a browser uses the page's. */
   onCopy?: (text: string) => Promise<void>
   onOpenLink?: (url: string) => void
+  /** Inviting someone to look at the part live. Only a host that can stay in touch with them offers it. */
+  together?: { look?: Look; invite: () => Promise<void>; end: () => void }
 }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState<"share" | "stop" | null>(null)
@@ -106,8 +110,8 @@ export function ShareMenu({
       .finally(() => setBusy(null))
   }
 
+  const write = onCopy ?? ((text: string) => navigator.clipboard.writeText(text))
   const copy = (url: string) => {
-    const write = onCopy ?? ((text: string) => navigator.clipboard.writeText(text))
     write(url)
       .then(() => setCopied(true))
       .catch(() => setError("Could not copy. Select the link and copy it yourself."))
@@ -122,7 +126,7 @@ export function ShareMenu({
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={share ? "This part has a public link" : "Make a public link to this part"}
+        title={share ? "This part has a public link" : together ? "Look at this part with someone, or make a public link to it" : "Make a public link to this part"}
         onClick={() => setOpen((v) => !v)}
         className={clsx(
           "chrome flex h-[50px] items-center gap-2 border-l border-line px-3.5 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
@@ -142,9 +146,10 @@ export function ShareMenu({
               style={anchor}
               className="z-30 flex w-[340px] max-w-[calc(100vw-16px)] flex-col overflow-y-auto outline-none rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]"
             >
+              {together ? <LookTogether key={partId} {...together} write={write} /> : null}
               <div className="flex h-8 shrink-0 items-center justify-between border-b border-line-soft px-3">
                 <span className="font-mono text-[9.5px] leading-3 font-medium tracking-[0.12em] text-faint uppercase">
-                  {share ? "Public link" : "Share"}
+                  {share || together ? "Public link" : "Share"}
                 </span>
                 {share ? (
                   <span className="text-[12px] leading-4 text-muted">Shared {relativeTime(share.shared_at)}</span>
@@ -235,6 +240,61 @@ export function ShareMenu({
           )
         : null}
     </>
+  )
+}
+
+/** Invites someone to look at the part while this window has it open. Not a public link: it ends, and it can be taken back. */
+function LookTogether({ look, invite, end, write }: { look?: Look; invite: () => Promise<void>; end: () => void; write: (text: string) => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [error, setError] = useState("")
+
+  const make = () => {
+    setBusy(true)
+    setCopied(false)
+    setError("")
+    // The desktop's commands fail with the sentence itself.
+    invite().catch((why: unknown) => setError(typeof why === "string" ? why : "nurb could not make an invitation. Try again.")).finally(() => setBusy(false))
+  }
+  const copy = (url: string) => {
+    write(url).then(() => setCopied(true)).catch(() => setError("Could not copy. Select the link and copy it yourself."))
+  }
+  const until = look && new Date(look.expiresAt)
+
+  return (
+    <section aria-label="Look together" className="shrink-0 border-b border-line text-[13px] leading-[19px]">
+      <div className="flex h-8 items-center border-b border-line-soft px-3 font-mono text-[9.5px] leading-3 font-medium tracking-[0.12em] text-faint uppercase">Look together</div>
+      <div className="flex flex-col gap-3 p-3">
+        <p className="text-ink-soft">
+          {look && look.link !== "connecting"
+            ? "Anyone with this link can turn this part and point at it in their browser. The rest of your library stays private."
+            : "Invite someone to turn this part and point at it in their browser, while you watch. The rest of your library stays private."}
+        </p>
+        {look && until && look.link !== "connecting" ? (
+          <>
+            <div className="flex gap-2">
+              <input
+                readOnly
+                aria-label="Invitation link"
+                value={look.url}
+                onFocus={(e) => e.currentTarget.select()}
+                className="mono-value h-7 min-w-0 flex-1 rounded-[3px] border border-line bg-raised px-2 text-ink focus:border-accent focus:outline-none"
+              />
+              <Button variant="ink" onClick={() => copy(look.url)}>{copied ? "Copied" : "Copy link"}</Button>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-muted">
+                Ends {until.toLocaleString(undefined, { weekday: "long", hour: "numeric", minute: "2-digit" })}, or when you quit nurb.
+              </p>
+              <Button variant="outline" onClick={end}>End for everyone</Button>
+            </div>
+          </>
+        ) : (
+          <Button variant="outline" size="md" disabled={busy} onClick={make}>{busy ? "Making the invitation…" : "Invite someone"}</Button>
+        )}
+        {error ? <p role="alert" className="text-fail">{error}</p> : null}
+      </div>
+    </section>
   )
 }
 

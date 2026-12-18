@@ -113,6 +113,31 @@ describe("ShareMenu", () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it("offers to look together only where the host can, and shows why it could not", async () => {
+    answering({})
+    const { rerender } = render(<ShareMenu partId="p1" share={share} values={{}} />)
+    await userEvent.click(screen.getByRole("button", { name: "Shared" }))
+    expect(screen.queryByRole("button", { name: "Invite someone" })).toBeNull()
+    const together = { invite: vi.fn(() => Promise.reject("Five parts have an invitation out.")), end: vi.fn() }
+    rerender(<ShareMenu partId="p1" share={share} values={{}} together={together} />)
+    await userEvent.click(screen.getByRole("button", { name: "Invite someone" }))
+    expect((await screen.findByRole("alert")).textContent).toBe("Five parts have an invitation out.")
+  })
+
+  it("hands over the invitation and can end it", async () => {
+    answering({})
+    const copy = vi.fn(async () => {})
+    const look = { part: "p1", url: "https://nurb.app/look#1.a.b", expiresAt: Date.now() + 864e5, link: "online" as const, most: 4, people: [] }
+    const together = { look, invite: vi.fn(), end: vi.fn() }
+    render(<ShareMenu partId="p1" share={share} values={{}} onCopy={copy} together={together} />)
+    await userEvent.click(screen.getByRole("button", { name: "Shared" }))
+    expect(screen.getByRole("textbox", { name: "Invitation link" })).toHaveProperty("value", look.url)
+    await userEvent.click(screen.getAllByRole("button", { name: "Copy link" })[0])
+    expect(copy).toHaveBeenCalledWith(look.url)
+    await userEvent.click(screen.getByRole("button", { name: "End for everyone" }))
+    expect(together.end).toHaveBeenCalled()
+  })
+
   it("asks before taking the link down, and says why it could not", async () => {
     const fetchMock = answering({ error: "could not reach nurb.app. Check the internet connection and try again." }, 502)
     render(<ShareMenu partId="p1" share={share} values={{}} />)

@@ -6,6 +6,7 @@
     "dev": "vite",
     "prebuild": "node ../ui/scripts/fetch-satoshi.mjs",
     "build": "vite build",
+    "build:look": "vite build --config vite.look.config.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

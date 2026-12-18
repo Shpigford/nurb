@@ -7,14 +7,18 @@ Resolve it on the current solid before snapping its anchor onto that run's mesh.
 import collections
 import io
 import json
+import math
 
 import numpy as np
 
-from . import features
+from . import features, openings
 
 # Further than this from the new surface and the label no longer marks what it named.
 # Well over the 0.1 mm meshing tolerance, well under any feature worth a name.
 OFF_MM = 0.5
+
+# Further into a hole than this and a mark no longer looks like it is on the hole.
+DEEP_MM = 5
 
 
 # A run's geometry never changes, so its triangles are kept by run id: a page reads the
@@ -102,6 +106,84 @@ def reconcile(conn, rows, current):
             # The store lock is released while the worker builds. Respect a newer pick.
             conn.execute("UPDATE labels SET role=? WHERE id=? AND role=?",
                          (json.dumps(dict(ref, lost=True)), row["id"], row["role"]))
+
+
+# Finding each label on a dense mesh is slow, and a spot is named many times a build.
+_NAMED = collections.OrderedDict()
+
+
+def _named(rows, run):
+    key = (run["id"], *map(tuple, rows))
+    if key not in _NAMED:
+        current = catalogue(run)
+        # Smallest first: the rim of a screw hole lies on the floor of its box too.
+        holes = sorted(openings.find(_triangles(run)), key=lambda hole: hole.width)
+        on, sides, spots = {hole: [] for hole in holes}, [], []
+        for label in placed(rows, run):
+            if label.get("on_part") is False:
+                continue
+            side = features.hit(current, label["point"])
+            if side and side["kind"] == "face" and label.get("role"):
+                sides.append((side, label["name"]))
+                spots.append(label)
+                continue
+            # A label beside a rim is about the hole, unless the hole has one of its own.
+            off, hole = min(((hole.near(label["point"], 2), hole) for hole in holes), key=lambda near: near[0], default=(math.inf, None))
+            (on[hole] if off <= 0.1 or (off <= 2 and not on[hole]) else spots).append(label)
+        for hole in holes:
+            on[hole] = on[hole] or [label for kin in hole.kin for label in on[kin]]
+        _NAMED[key] = current, on, sides, spots
+        while len(_NAMED) > 8:
+            _NAMED.popitem(last=False)
+    return _NAMED[key]
+
+
+def name_at(rows, run, point, eye=None, past=None):
+    """What the person calls the spot someone points at, and whether the label marks it better.
+
+    A click in an opening meets whatever is behind it, so first comes the labelled opening it
+    goes in at, and then one that opens inside that: the drain of a cup. Beside an opening is
+    about the opening, up to 2 mm, and so is beside a label on its own. Last, a tracked label
+    for the whole flat side.
+
+    A click through an open hole meets nothing. `past` is then a spot on its line beyond the
+    part, and `point` is the edge nearest on screen, which can be in front of the hole.
+
+    The label marks it better when the spot is past the opening or deep inside it: from
+    anywhere but `eye`, a mark down there shows somewhere else on the part.
+    """
+    if not rows:
+        return None, False
+    current, on, sides, spots = _named(rows, run)
+    near = {hole: hole.near(point, 2) for hole in on}
+    # How far along the line of sight each opening starts, and the ones with a label.
+    end = past or point
+    entered = {hole: way for hole in on if eye and (way := hole.enters(eye, end)) is not None}
+    ways = {hole: way for hole, way in entered.items() if on[hole]}
+    if past and entered and not ways and min(near[hole] for hole in entered) > 2:
+        return None, False
+    hole = None
+    for other in sorted((hole for hole in on if on[hole] and (hole in ways or near[hole] == 0 and not (past and ways))), key=lambda hole: ways.get(hole, 1)):
+        if not hole or other.opens_in(hole):
+            hole = other
+    # Beside the drain of a cup is still beside the drain.
+    beside = None if past and ways else min((other for other in on if 0 < near[other] <= 2 and (other.opens_in(hole) if hole else True)), key=near.get, default=None)
+    if not hole:
+        if any(off == 0 for off in near.values()) and not any(near[inside] == 0 and beside.opens_in(inside) for inside in on if beside):
+            beside = None
+        off, name = min(((math.dist(label["point"], point), label["name"]) for label in spots), default=(math.inf, None))
+        if off <= 2 and (not beside or off < near[beside]):
+            return name, False
+    if beside and on[beside]:
+        hole = beside
+    if hole:
+        at = np.add(eye, ways[hole] * np.subtract(end, eye)) if hole in ways else point
+        # Holes that meet inside are one opening, so a label of the mouth it goes in at comes first.
+        mouth = hole.mouth(at)
+        name = min(on[hole], key=lambda label: (hole.mouth(label["point"]) != mouth, math.dist(label["point"], at)))["name"]
+        return name, bool(near[hole] > 2 or math.dist(at, point) > DEEP_MM)
+    side = features.hit(current, point)
+    return next((name for on, name in sides if on is side), None), False
 
 
 def placed(rows, run):

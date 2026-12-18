@@ -15,16 +15,16 @@ use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 use super::book::Identity;
 use super::host::{now, Line, Link, Phones, Put};
 
-type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+pub(super) type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
-const TICK: Duration = Duration::from_secs(5);
-const PING: Duration = Duration::from_secs(30);
-const PONG: Duration = Duration::from_secs(10);
+pub(super) const TICK: Duration = Duration::from_secs(5);
+pub(super) const PING: Duration = Duration::from_secs(30);
+pub(super) const PONG: Duration = Duration::from_secs(10);
 /// A clock that jumped this far past a tick means the computer slept, and the socket
 /// it woke up with is dead however healthy it looks.
-const SLEPT_MS: u64 = 15_000;
+pub(super) const SLEPT_MS: u64 = 15_000;
 const CONNECT: Duration = Duration::from_secs(15);
-const MOST: Duration = Duration::from_secs(60);
+pub(super) const MOST: Duration = Duration::from_secs(60);
 
 enum End {
     /// Nobody to be connected for.
@@ -98,12 +98,18 @@ async fn connect(phones: &Arc<Phones>, url: &str) -> Result<(Socket, Identity), 
         .await
         .map_err(|error| (error.to_string(), None))?
         .map_err(|error| (error, None))?;
+    let socket = dial(url, &identity.token).await?;
+    Ok((socket, identity))
+}
+
+/// Opens the computer's side of the room that this token owns.
+pub(super) async fn dial(url: &str, token: &str) -> Result<Socket, (String, Option<Duration>)> {
     let mut request = format!("{url}/v1/host").into_client_request().map_err(|error| (error.to_string(), None))?;
-    let token = format!("Bearer {}", identity.token).parse().map_err(|_| ("a bad token".to_string(), None))?;
+    let token = format!("Bearer {token}").parse().map_err(|_| ("a bad token".to_string(), None))?;
     request.headers_mut().insert("authorization", token);
     match tokio::time::timeout(CONNECT, connect_async(request)).await {
         Err(_) => Err(("no answer".into(), None)),
-        Ok(Ok((socket, _))) => Ok((socket, identity)),
+        Ok(Ok((socket, _))) => Ok(socket),
         Ok(Err(Error::Http(answer))) => {
             let after = answer.headers().get("retry-after").and_then(|after| after.to_str().ok()?.parse().ok());
             Err((format!("it answered {}", answer.status()), after.map(|s: u64| Duration::from_secs(s.min(3600)))))
@@ -222,7 +228,7 @@ async fn serve(phones: &Arc<Phones>, mut socket: Socket, identity: Identity) -> 
     }
 }
 
-async fn send(socket: &mut Socket, out: Vec<Put>) -> bool {
+pub(super) async fn send(socket: &mut Socket, out: Vec<Put>) -> bool {
     for item in out {
         let message = match item {
             Put::Frame(conn, frame) => Message::binary([conn.to_be_bytes().as_slice(), &frame].concat()),
@@ -237,6 +243,6 @@ async fn send(socket: &mut Socket, out: Vec<Put>) -> bool {
 }
 
 /// A send that cannot get out means the socket is gone, whatever it says.
-async fn put(socket: &mut Socket, message: Message) -> bool {
+pub(super) async fn put(socket: &mut Socket, message: Message) -> bool {
     matches!(tokio::time::timeout(CONNECT, socket.send(message)).await, Ok(Ok(())))
 }

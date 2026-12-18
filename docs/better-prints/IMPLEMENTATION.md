@@ -458,9 +458,9 @@ Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.m
 **Objective** Invite another person to point at a feature live without sharing the whole library. **Rationale** A read-only invitation establishes the narrowest useful collaboration boundary.
 
 ### Tasks
-- [ ] Create expiring, revocable, single-part invitations separate from public links and computer pairing. Share an authorized model snapshot with transient presence only.
-- [ ] Send live build updates and run-scoped pointers. Let each participant keep their own camera. Offer follow only on demand. Drop obsolete marks after a rebuild.
-- [ ] Provide visible leave and revoke actions in sharing. Test disconnect, host sleep, reconnect, guest limits and mixed versions.
+- [x] Create expiring, revocable, single-part invitations separate from public links and computer pairing. Share an authorized model snapshot with transient presence only.
+- [x] Send live build updates and run-scoped pointers. Let each participant keep their own camera. Offer follow only on demand. Drop obsolete marks after a rebuild.
+- [x] Provide visible leave and revoke actions in sharing. Test disconnect, host sleep, reconnect, guest limits and mixed versions.
 
 ### Success criteria
 - A guest pointer lands on the named hole in the owner's view.

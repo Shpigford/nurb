@@ -2111,12 +2111,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
         part_id = request.path_params["part_id"]
 
         def work(conn):
+            def spot(at):
+                return (
+                    isinstance(at, list)
+                    and len(at) == 3
+                    and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in at)
+                )
+
             point = sent.get("point")
-            if not (
-                isinstance(point, list)
-                and len(point) == 3
-                and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in point)
-            ):
+            if not spot(point):
                 raise _Refused(400, "point must be three numbers in mm")
             if sent.get("preview") is True:
                 from . import features
@@ -2125,7 +2128,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 if not run or run["id"] != sent.get("run_id"):
                     return {"role": None}
                 feature = features.hit(labels.catalogue(run), point)
-                return {"role": feature["kind"] if feature else None}
+                eye, past = (at if spot(at) else None for at in (sent.get("from"), sent.get("to")))
+                label, through = labels.name_at(db.labels_of(conn, part_id), run, point, eye, past)
+                return {"role": feature["kind"] if feature else None, "label": label, "through": through}
             name = word(sent, "name", "a label needs a name", db.NAME_LIMIT)
             if sent.get("role") is not None and not sent.get("run_id"):
                 raise _Refused(400, "Pick the feature on the current build.")

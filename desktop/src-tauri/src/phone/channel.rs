@@ -8,11 +8,16 @@ use serde_json::Value;
 use snow::{Builder, HandshakeState, TransportState};
 
 const PATTERN: &str = "Noise_IK_25519_ChaChaPoly_SHA256";
+/// Someone looking at one part from a browser. Its two ends know each other only by the
+/// secret in the invitation, and a browser has AES-GCM where it does not have ChaChaPoly.
+const GUEST_PATTERN: &str = "Noise_NNpsk0_25519_AESGCM_SHA256";
 const FRAME: usize = 65535;
 /// A Noise message less its tag and our one type byte.
 const PIECE: usize = FRAME - 16 - 1;
 /// The most a phone may send as one message.
 const MOST: usize = 1 << 20;
+/// The most a guest may send as one message: a name, a spot or a view.
+const GUEST_MOST: usize = 4096;
 /// The most the computer may send, which is what the phone takes too.
 pub const ANSWERS: usize = 8 << 20;
 pub const CHUNK: usize = 65_000;
@@ -55,6 +60,10 @@ pub fn prologue(room: &Key) -> Vec<u8> {
     [b"nurb-relay-1".as_slice(), room].concat()
 }
 
+fn guest_prologue(room: &Key) -> Vec<u8> {
+    [b"nurb-look-1".as_slice(), room].concat()
+}
+
 /// A connection that has not said anything yet.
 pub struct Greeting(Box<HandshakeState>);
 
@@ -79,15 +88,39 @@ impl Greeting {
         Ok(Self(Box::new(state)))
     }
 
+    /// Waits for someone who holds the secret of this room's invitation.
+    pub fn guest(secret: &Key, room: &Key) -> Result<Self, String> {
+        let state = Builder::new(GUEST_PATTERN.parse().map_err(wrong)?)
+            .prologue(&guest_prologue(room))
+            .map_err(wrong)?
+            .psk(0, secret)
+            .map_err(wrong)?
+            .build_responder()
+            .map_err(wrong)?;
+        Ok(Self(Box::new(state)))
+    }
+
     /// Takes the phone's first frame and gives back its key, our answer, and the channel.
     pub fn answer(mut self, frame: &[u8]) -> Result<(Key, Vec<u8>, Channel), String> {
         let mut buffer = vec![0; FRAME];
         self.0.read_message(frame, &mut buffer).map_err(wrong)?;
         let phone = key(self.0.get_remote_static().ok_or("no key came")?)?;
+        let (answer, channel) = self.finish(MOST)?;
+        Ok((phone, answer, channel))
+    }
+
+    /// The same for a guest, who has no key of its own.
+    pub fn answer_guest(mut self, frame: &[u8]) -> Result<(Vec<u8>, Channel), String> {
+        self.0.read_message(frame, &mut vec![0; FRAME]).map_err(wrong)?;
+        self.finish(GUEST_MOST)
+    }
+
+    fn finish(mut self, most: usize) -> Result<(Vec<u8>, Channel), String> {
+        let mut buffer = vec![0; FRAME];
         let size = self.0.write_message(&[], &mut buffer).map_err(wrong)?;
         buffer.truncate(size);
         let transport = self.0.into_transport_mode().map_err(wrong)?;
-        Ok((phone, buffer, Channel { transport, partial: Vec::new(), most: MOST }))
+        Ok((buffer, Channel { transport, partial: Vec::new(), most }))
     }
 }
 
@@ -190,6 +223,30 @@ pub mod testing {
 
         pub fn second(self, frame: &[u8]) -> Channel {
             self.0.second(frame, MOST).unwrap()
+        }
+    }
+
+    /// A browser with an invitation.
+    pub struct Visitor(Calling);
+
+    impl Visitor {
+        pub fn new(secret: &Key, room: &Key) -> Self {
+            let state = Builder::new(GUEST_PATTERN.parse().unwrap())
+                .prologue(&guest_prologue(room))
+                .unwrap()
+                .psk(0, secret)
+                .unwrap()
+                .build_initiator()
+                .unwrap();
+            Self(Calling(Box::new(state)))
+        }
+
+        pub fn first(&mut self) -> Vec<u8> {
+            self.0.first().unwrap()
+        }
+
+        pub fn second(self, frame: &[u8]) -> Channel {
+            self.0.second(frame, ANSWERS).unwrap()
         }
     }
 

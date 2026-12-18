@@ -57,6 +57,8 @@ npm run gallery:build -w packages/ui
 npm run typecheck -w packages/workbench
 frontend_tests packages/workbench
 npm run build -w packages/workbench
+# Committed, so a change to the page or the viewer shows up here as a change to site/look.
+npm run build:look -w packages/workbench
 # The desktop build already runs tsc.
 npm run build -w desktop
 frontend_tests desktop

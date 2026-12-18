@@ -16,12 +16,18 @@ export interface Env extends PushEnv {
 }
 
 type Phone = { role: "phone"; conn: number; join: string };
-type Who = { role: "host"; room: string } | Phone;
+/** Someone looking at one part through an invitation. Its room holds nothing else. */
+type Guest = Omit<Phone, "role"> & { role: "guest" };
+type Who = { role: "host"; room: string } | Phone | Guest;
 
+/** A browser can name only a subprotocol when it opens a socket, so a guest's token travels there. */
+const GUEST = /^nurb\.guest\.1, ?([0-9a-f]{64})\.([A-Za-z0-9_-]{43})$/;
 /** The largest Noise message. The computer's frames carry four more bytes, the connection number. */
 const FRAME = 65535;
 /** Five paired phones and the one being paired. */
 const PHONES = 6;
+/** The most people one invitation may let in at once, and the longest it may last. */
+const GUESTS = 8;
 const DAY = 864e5;
 const IDLE = 180 * DAY;
 const HASH = /^[0-9a-f]{64}$/;
@@ -48,8 +54,15 @@ export default {
       const found = await env.CODE.getByName(find).find();
       return found ? Response.json(found) : refuse(404);
     }
-    if (path !== "/v1/host" && path !== "/v1/phone") return refuse(404);
+    if (path !== "/v1/host" && path !== "/v1/phone" && path !== "/v1/guest") return refuse(404);
     if (request.headers.get("Upgrade") !== "websocket") return refuse(426);
+    if (path === "/v1/guest") {
+      const [, room, join] = request.headers.get("Sec-WebSocket-Protocol")?.match(GUEST) ?? [];
+      if (!join) return refuse(401);
+      if (!(await env.CONNECTS.limit({ key: ip })).success) return refuse(429, 60);
+      const headers = { Upgrade: "websocket", "X-Role": "guest", "X-Hash": await sha256(join), "X-Room": room };
+      return env.ROOM.getByName(room).fetch("https://room/", { headers });
+    }
     const token = request.headers.get("Authorization")?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
     if (!token) return refuse(401);
     if (!(await env.CONNECTS.limit({ key: ip })).success) return refuse(429, 60);
@@ -77,6 +90,7 @@ export class Room extends DurableObject<Env> {
 
   async fetch(request: Request) {
     const hash = request.headers.get("X-Hash")!;
+    if (request.headers.get("X-Role") === "guest") return this.guest(hash);
     if (!this.meter(0)) return refuse(429, 3600);
 
     if (request.headers.get("X-Role") === "host") {
@@ -84,13 +98,13 @@ export class Room extends DurableObject<Env> {
       for (const old of this.ctx.getWebSockets("host")) end(old, 4001, "replaced");
       this.ctx.acceptWebSocket(server, ["host"]);
       server.serializeAttachment({ role: "host", room: request.headers.get("X-Room")! } satisfies Who);
-      for (const socket of this.ctx.getWebSockets("phone")) {
+      for (const socket of this.others()) {
         if (socket.readyState !== WebSocket.OPEN) continue;
-        const { conn, join } = socket.deserializeAttachment() as Phone;
+        const { conn, join } = socket.deserializeAttachment() as Phone | Guest;
         tell(server, { t: "open", conn, join });
         tell(socket, { t: "host", up: true });
       }
-      await this.ctx.storage.setAlarm(Date.now() + IDLE);
+      await this.ctx.storage.setAlarm(Math.min(this.invitation()?.until ?? Infinity, Date.now() + IDLE));
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -105,6 +119,26 @@ export class Room extends DurableObject<Env> {
     tell(host, { t: "open", conn, join: hash });
     tell(server, { t: "host", up: !!host });
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** A browser is told nothing about a refused socket, so a guest is let in and then told why not. */
+  private guest(join: string) {
+    const [client, server] = Object.values(new WebSocketPair());
+    const answer = new Response(null, { status: 101, webSocket: client, headers: { "Sec-WebSocket-Protocol": "nurb.guest.1" } });
+    const invitation = this.invitation();
+    const here = this.ctx.getWebSockets("guest").filter((socket) => socket.readyState === WebSocket.OPEN).length;
+    const conn = crypto.getRandomValues(new Uint32Array(1))[0];
+    this.ctx.acceptWebSocket(server, ["guest", `conn:${conn}`]);
+    server.serializeAttachment({ role: "guest", conn, join } satisfies Who);
+    if (!invitation || invitation.join !== join || invitation.until <= Date.now()) end(server, 4003, "ended");
+    else if (here >= invitation.most) end(server, 4005, "full");
+    else if (!this.meter(0)) end(server, 4008, "daily limit");
+    else {
+      const host = this.host();
+      tell(host, { t: "open", conn, join });
+      tell(server, { t: "host", up: !!host });
+    }
+    return answer;
   }
 
   // No await before a send anywhere in here. That is what keeps frames in order, and
@@ -139,6 +173,9 @@ export class Room extends DurableObject<Env> {
   }
 
   async alarm() {
+    const invitation = this.invitation();
+    if (invitation && invitation.until > Date.now()) return this.ctx.storage.setAlarm(invitation.until);
+    if (invitation) this.uninvite();
     if (this.host()) await this.ctx.storage.setAlarm(Date.now() + IDLE);
     else await this.ctx.storage.deleteAll();
   }
@@ -148,12 +185,27 @@ export class Room extends DurableObject<Env> {
     return this.ctx.storage.kv.get<Record<string, number>>("phones") ?? {};
   }
 
+  /** The one part-viewing invitation this room is for, if it is for one. */
+  private invitation() {
+    return this.ctx.storage.kv.get<{ join: string; until: number; most: number }>("guests");
+  }
+
+  /** Nobody comes in any more, and whoever is here leaves now. */
+  private uninvite() {
+    this.ctx.storage.kv.delete("guests");
+    for (const socket of this.ctx.getWebSockets("guest")) end(socket, 4003, "ended");
+  }
+
+  private others() {
+    return [...this.ctx.getWebSockets("phone"), ...this.ctx.getWebSockets("guest")];
+  }
+
   private host() {
     return this.ctx.getWebSockets("host").find((socket) => socket.readyState === WebSocket.OPEN);
   }
 
   private control(host: WebSocket, text: string) {
-    let said: { t?: unknown; allow?: unknown; conn?: unknown; id?: unknown };
+    let said: { t?: unknown; allow?: unknown; conn?: unknown; id?: unknown; join?: unknown; ttl?: unknown; most?: unknown };
     try {
       said = JSON.parse(text) ?? {};
     } catch {
@@ -175,6 +227,21 @@ export class Room extends DurableObject<Env> {
         if (!((socket.deserializeAttachment() as Phone).join in allowed)) end(socket, 4003, "removed");
       }
       tell(host, { t: "phones", push: reaches(this.env), printAlerts: true });
+    } else if (said.t === "guests") {
+      const { join, ttl, most } = said;
+      if (join === null) {
+        this.uninvite();
+        // Cleans up the room once the computer has left it.
+        this.ctx.waitUntil(this.ctx.storage.setAlarm(Date.now() + 60_000));
+        return tell(host, { t: "guests", on: false });
+      }
+      if (typeof join !== "string" || !HASH.test(join) || typeof ttl !== "number" || typeof most !== "number") {
+        return end(host, 1008, "bad control");
+      }
+      const until = Date.now() + Math.min(Math.max(ttl, 0) * 1000, DAY);
+      this.ctx.storage.kv.put("guests", { join, until, most: Math.min(Math.max(most, 1), GUESTS) });
+      this.ctx.waitUntil(this.ctx.storage.setAlarm(until));
+      tell(host, { t: "guests", on: true });
     } else if (said.t === "drop" && typeof said.conn === "number") {
       for (const socket of this.ctx.getWebSockets(`conn:${said.conn}`)) end(socket, 4002, "dropped");
     } else if (said.t === "push" && typeof said.id === "number") {
@@ -197,8 +264,8 @@ export class Room extends DurableObject<Env> {
 
   private gone(socket: WebSocket) {
     const who = socket.deserializeAttachment() as Who;
-    if (who.role === "phone") tell(this.host(), { t: "close", conn: who.conn });
-    else if (!this.host()) for (const phone of this.ctx.getWebSockets("phone")) tell(phone, { t: "host", up: false });
+    if (who.role !== "host") tell(this.host(), { t: "close", conn: who.conn });
+    else if (!this.host()) for (const other of this.others()) tell(other, { t: "host", up: false });
   }
 
   /** Counts a frame, and says whether the room is still under its daily limits. */

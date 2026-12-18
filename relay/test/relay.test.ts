@@ -319,3 +319,73 @@ it("routes print alerts to the library without exposing printer or file names", 
     expect(JSON.stringify(body)).not.toMatch(/Desk|hook/);
   }
 });
+
+const look = (room: string, join: string) => open("/v1/guest", null, { "Sec-WebSocket-Protocol": `nurb.guest.1, ${room}.${join}` });
+async function invited(most = 4, ttl = 3600) {
+  const h = await host();
+  const join = newToken();
+  h.peer.socket.send(JSON.stringify({ t: "guests", join: await hash(join), ttl, most }));
+  expect(await h.peer.control()).toEqual({ t: "guests", on: true });
+  return { h, join };
+}
+async function joined({ h, join }: Awaited<ReturnType<typeof invited>>) {
+  const answer = await look(h.room, join);
+  expect([answer.status, answer.headers.get("Sec-WebSocket-Protocol")]).toEqual([101, "nurb.guest.1"]);
+  const guest = new Peer(answer.webSocket!);
+  const { conn } = await h.peer.control();
+  expect(await guest.control()).toEqual({ t: "host", up: true });
+  return { guest, conn: conn as number };
+}
+
+it("lets several people in on one invitation, up to its limit, and keeps their frames apart", async () => {
+  const invite = await invited(2);
+  const [a, b] = [await joined(invite), await joined(invite)];
+  expect(a.conn).not.toBe(b.conn);
+  a.guest.socket.send(new Uint8Array([1]));
+  expect([...(await invite.h.peer.binary())]).toEqual([...framed(a.conn, 1)]);
+  invite.h.peer.socket.send(framed(b.conn, 2));
+  expect([...(await b.guest.binary())]).toEqual([2]);
+  expect(a.guest.heard).toHaveLength(0);
+  const third = new Peer((await look(invite.h.room, invite.join)).webSocket!);
+  expect(await third.ending()).toBe(4005);
+});
+
+it("ends every open session when an invitation is taken back, and lets nobody in again", async () => {
+  const invite = await invited();
+  const { guest } = await joined(invite);
+  invite.h.peer.socket.send(JSON.stringify({ t: "guests", join: null }));
+  expect(await invite.h.peer.control()).toEqual({ t: "guests", on: false });
+  expect(await guest.ending()).toBe(4003);
+  expect(await new Peer((await look(invite.h.room, invite.join)).webSocket!).ending()).toBe(4003);
+});
+
+it("ends an invitation at its time, with the computer gone or not", async () => {
+  const invite = await invited(4, 0.05);
+  const { guest } = await joined(invite);
+  invite.h.peer.socket.close(1000);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  // Its own timer may have run by now; asking again changes nothing.
+  await runDurableObjectAlarm(rooms.getByName(invite.h.room));
+  expect(await guest.ending()).toBe(4003);
+  expect(await new Peer((await look(invite.h.room, invite.join)).webSocket!).ending()).toBe(4003);
+});
+
+it("never takes a guest for a phone, or a phone or a stranger for a guest", async () => {
+  const invite = await invited();
+  expect((await knock(invite.h.room, invite.join)).status).toBe(403);
+  expect((await open("/v1/guest", invite.join)).status).toBe(401);
+  expect(await new Peer((await look(invite.h.room, newToken())).webSocket!).ending()).toBe(4003);
+  const { h, join } = await paired();
+  expect(await new Peer((await look(h.room, join)).webSocket!).ending()).toBe(4003);
+});
+
+it("tells a guest when the computer sleeps and wakes, and keeps the invitation meanwhile", async () => {
+  const invite = await invited();
+  const { guest } = await joined(invite);
+  invite.h.peer.socket.close(1000);
+  expect(await guest.control()).toEqual({ t: "host", up: false });
+  await evictDurableObject(rooms.getByName(invite.h.room));
+  const back = await host(invite.h.token);
+  expect(await guest.control()).toEqual({ t: "host", up: true });
+  expect(await back.peer.control()).toMatchObject({ t: "open", join: await hash(invite.join) });
+});

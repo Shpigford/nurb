@@ -27,5 +27,6 @@ def test_every_page_has_the_same_footer():
 
 
 def test_every_page_is_checked():
-    pages = {p.stem for p in SITE.glob("*.html")} - {"pair"}
+    # Both open from a link someone was sent, and neither is a page of the site to read.
+    pages = {p.stem for p in SITE.glob("*.html")} - {"pair", "look"}
     assert pages == set(PAGES), "a new page needs the shared header and footer, and a place in PAGES here"

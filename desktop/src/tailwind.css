@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "@nurb/ui/fonts.css";
 @import "@nurb/ui/tokens.css";
 
 /* The built and sibling-source classes live outside this app's tree, which
