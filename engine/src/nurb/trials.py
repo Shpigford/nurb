@@ -1,0 +1,163 @@
+"""Full-quality size checks. Only the caller can promote a result to a revision."""
+
+import math
+import tempfile
+import time
+
+from . import db, engine_run, materialize, requirements, spec, variants
+
+# One requested point, two axes in both directions, four corners, then defaults.
+SECONDS = 30
+_active = {}
+
+
+class Refused(ValueError):
+    pass
+
+
+def cancel(part_id):
+    _active.pop(part_id, None)
+
+
+def _parent(conn, part):
+    project = part["project_id"]
+    if engine_run.needs_approval(conn, project):
+        raise engine_run.NeedsApproval(engine_run.NEEDS_APPROVAL)
+    plan = requirements.snapshot(conn, part, {})
+    return (
+        (plan or {}).get("inputs") or requirements.inputs(conn, part),
+        plan,
+    )
+
+
+def _neighbors(params, values, locked):
+    # Start with the controls the person moved. Counts cross a whole step.
+    axes = [p for p in params if p["kind"] in ("int", "float") and p["name"] not in locked]
+    axes.sort(key=lambda p: values.get(p["name"], p["default"]) == p["default"])
+    pairs = []
+    for row in axes[:2]:
+        key = row["name"]
+        value = values.get(key, row["default"])
+        step = 1 if row["kind"] == "int" else max(0.1, abs(value) * 0.1)
+        pair = []
+        for other in (value - step, value + step):
+            if not math.isfinite(other):
+                continue
+            if row["kind"] == "float":
+                other = round(other, 8)
+            if other != value:
+                pair.append({key: other})
+                yield values | pair[-1]
+        pairs.append(pair)
+    if len(pairs) == 2:
+        for a in pairs[0]:
+            for b in pairs[1]:
+                yield values | a | b
+    yield {}
+
+
+def _sample(conn, part, values, plan, deadline, cancelled, source, variant):
+    # Materialize under the store lock so an edit cannot change the inputs
+    # while this sample waits for the kernel. Never lend the worker the store.
+    scratch = db.home() / "scratch"
+    scratch.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.TemporaryDirectory(dir=scratch) as folder:
+        root = materialize.materialize(conn, part["project_id"], into=folder)
+        if source is not None:
+            (root / "parts" / f"{part['name']}.py").write_text(source, encoding="utf-8")
+        if variant:
+            # A replacement retains the named preset's printer and accepted findings.
+            card = root / "parts" / f"{part['name']}.md"
+            current = card.read_text(encoding="utf-8") if card.exists() else ""
+            card.write_text(variants.save(current, variant, values), encoding="utf-8")
+        result = engine_run.trial_build(
+            root, part["name"], None if source is not None else values, bool(plan), deadline, cancelled
+        )
+    if cancelled():
+        raise Refused("The part changed during the check. Check the new size again.")
+    if result is None or result["timed_out"] or time.monotonic() >= deadline:
+        raise Refused("The size check ran out of time. Try again.")
+    sample = {"values": values}
+    if result["glb_bytes"] is None:
+        error = (result["error"] or "").strip() or "This size did not build."
+        sample.update(rule="build", message=error.splitlines()[-1][:240])
+    else:
+        if plan:
+            results = requirements.evaluate(plan, result["values"], result["findings"])
+            sample["requirements"] = results
+            for check in results:
+                if "metric" in check and check["status"] != "pass":
+                    sample.update(rule=check["id"], message=next(requirements.notices([check]))["message"])
+                    return sample
+        for finding in result["findings"]:
+            if finding["severity"] == "fail":
+                sample.update(rule=finding["rule"], message=finding["message"])
+                break
+    if source is not None and "rule" not in sample:
+        # Rounding and expression defaults can make the saved source differ
+        # from the preview. Both combinations must work before saving.
+        actual = {p["name"]: p["value"] for p in result["params"]}
+        if any(actual.get(k) != v for k, v in values.items()):
+            sample["check_preview"] = True
+    return sample
+
+
+def _advice(params, values, samples):
+    baseline = variants.snapshot(params, {})
+    target = baseline | values
+
+    def distance(point):
+        return math.hypot(*(
+            v - target[k] if type(v) in (float, int) else int(v != target[k]) for k, v in point.items()
+        ))
+
+    passing = [baseline | s["values"] for s in samples if "rule" not in s]
+    if not passing:
+        return "Change the size or adjust the design."
+    closest = min(passing, key=distance)
+    changes = ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in closest.items() if target[k] != v)
+    return f"Try {changes}. That combination passed." if changes else "Reset to the saved values."
+
+
+def check(conn, part, values, *, explore=False, source=None, deadline=None, variant=None):
+    """Always check the exact choice. Search nearby on failure or by explicit request."""
+    deadline = min(deadline if deadline is not None else math.inf, time.monotonic() + SECONDS)
+    params = db.params_of(conn, part["id"])
+    locked = spec.locked(spec.current(conn, part["project_id"], part["name"]))
+    parent = _parent(conn, part)
+    key = part["id"]
+    token = _active[key] = object()
+
+    def cancelled():
+        return _active.get(key) is not token
+
+    def build(point, rewritten=None):
+        result = _sample(conn, part, point, parent[1], deadline, cancelled, rewritten, variant if point else None)
+        if cancelled() or _parent(conn, part) != parent:
+            raise Refused("The part changed during the check. Check the new size again.")
+        return result
+
+    samples = []
+    try:
+        for point in (values, *_neighbors(params, values, locked)):
+            result = build(point, source if not samples else None)
+            if result.pop("check_preview", False):
+                result = build(point)
+            samples.append(result)
+            if not explore and "rule" not in result and len(samples) == 1:
+                return
+        first = samples[0]
+        for sample in samples:
+            if "rule" in sample:
+                sample["advice"] = _advice(params, sample["values"], samples[:-1] if variant else samples)
+        if not explore:
+            # Named presets can still be kept for repair when the part itself
+            # cannot build. Never promote one of those to the defaults.
+            if (variant and first["rule"] == "build" and not samples[-1]["values"]
+                    and samples[-1].get("rule") == "build"):
+                return {"warning": "Saved for repair. These values and the defaults both failed to build."}
+            raise Refused(f"Not saved. {first['message']} {first['advice']}")
+        return {"revision_id": part["current_revision_id"], "samples": samples, "passed": "rule" not in first}
+    finally:
+        if _active.get(key) is token:
+            cancel(key)

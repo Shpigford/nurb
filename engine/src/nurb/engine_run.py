@@ -973,6 +973,21 @@ def _on_worker(request, timeout):
         return _WORKER.run(request, timeout)
 
 
+def trial_build(root, name, values, measure, deadline, cancelled):
+    """A pre-approved scratch copy. Time in the build queue counts against the trial."""
+    request = dict(scratch_root=str(root), part_name=name, overrides=values, measure=measure, defer_render=True)
+    with store_released():
+        if not _WORKER_LOCK.acquire(timeout=max(0, deadline - time.monotonic())):
+            return None
+        try:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or cancelled():
+                return None
+            return _WORKER.run(request, remaining)
+        finally:
+            _WORKER_LOCK.release()
+
+
 # Parts whose own source did not change but whose build is out of date, because a
 # shared file they import did. The serve's background builder works through them.
 _REBUILD = []

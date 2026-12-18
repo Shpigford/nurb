@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import clsx from "clsx"
 import ConfirmDialog from "../ConfirmDialog"
 import Icon from "../Icon"
@@ -79,11 +79,17 @@ export interface VariantNamerProps {
 
 // The name field that replaces the changes bar's buttons while a variant is being saved.
 export function VariantNamer({ variants, onSave, onDone }: VariantNamerProps) {
+  const form = useRef<HTMLFormElement>(null)
   const [name, setName] = useState("")
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const trimmed = name.trim()
   const replacing = variants.some((v) => v.name === trimmed)
+
+  // A longer refusal can extend below the visible part of a short rail.
+  useEffect(() => {
+    if (error) form.current?.scrollIntoView?.({ block: "nearest" })
+  }, [error])
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -100,7 +106,7 @@ export function VariantNamer({ variants, onSave, onDone }: VariantNamerProps) {
   }
 
   return (
-    <form className="flex flex-col gap-1.5" onSubmit={(e) => void submit(e)}>
+    <form ref={form} className="flex flex-col gap-1.5" onSubmit={(e) => void submit(e)}>
       <label htmlFor="variant-name" className="mono-caption text-accent-ink [letter-spacing:0.12em]">
         Save these values as
       </label>
@@ -119,14 +125,16 @@ export function VariantNamer({ variants, onSave, onDone }: VariantNamerProps) {
         />
         <button
           type="submit"
-          disabled={!trimmed || saving}
+          disabled={!trimmed}
+          aria-disabled={saving || undefined}
+          aria-busy={saving || undefined}
           className="mono-label h-[30px] shrink-0 rounded-[3px] bg-ink px-3 text-ground transition-opacity disabled:opacity-40"
         >
           {saving ? "Saving" : replacing ? "Replace" : "Save"}
         </button>
       </div>
       <div className="flex items-start gap-2">
-        <p className={clsx("flex-1 text-xs leading-4", error ? "text-fail" : "text-ink-soft")}>
+        <p role="status" className={clsx("flex-1 text-xs leading-4", error ? "text-fail" : "text-ink-soft")}>
           {error ??
             (replacing
               ? `${trimmed} gets these values in place of the ones it has.`

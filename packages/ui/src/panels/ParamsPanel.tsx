@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -62,8 +63,6 @@ export interface ParamsPanelProps {
   onApply: (values: Params) => void
   /** A rebuild is in flight for these values. */
   building?: boolean
-  /** Apply is writing the values into the part's defaults. */
-  applying?: boolean
   /** The last build's numbers, for the footer line. */
   stats?: BuildStats | null
   /** A build that failed at these values; the panel keeps showing the controls. */
@@ -872,7 +871,6 @@ export default function ParamsPanel({
   onRelease,
   onApply,
   building,
-  applying,
   stats,
   error,
   note,
@@ -907,6 +905,20 @@ export default function ParamsPanel({
   const dirty = useMemo(() => dirtyValues(params, values), [params, values])
   const dirtyCount = Object.keys(dirty).length
   const [naming, setNaming] = useState(false)
+  const message = naming ? null : note
+  const status = useRef<HTMLParagraphElement>(null)
+  // A successful save removes the button. Keep keyboard users in this panel
+  // unless they have already moved on to another control.
+  const saveBar = useCallback((bar: HTMLDivElement | null) => {
+    if (!bar) return
+    return () => {
+      if (!bar.contains(document.activeElement)) return
+      // React removes the bar before it updates the live region.
+      queueMicrotask(() => {
+        if (document.activeElement === document.body && status.current?.textContent) status.current.focus()
+      })
+    }
+  }, [])
   // Back at the defaults there is nothing to name, so the field closes with the bar.
   if (naming && dirtyCount === 0) setNaming(false)
   // Two panels on one page (a compare view) must not share control ids.
@@ -1126,14 +1138,16 @@ export default function ParamsPanel({
 
       {/* Always mounted: a live region only announces text that changes inside it. */}
       <p
+        ref={status}
+        tabIndex={-1}
         role="status"
-        className={note ? "mx-4 mb-3 rounded-content bg-raised px-3 py-2 text-xs leading-4 text-ink-soft" : "sr-only"}
+        className={message ? "mx-4 mb-3 rounded-content bg-raised px-3 py-2 text-xs leading-4 text-ink-soft" : "sr-only"}
       >
-        {note}
+        {message}
       </p>
 
       {dirtyCount > 0 && naming && onSaveVariant ? (
-        <div className="chrome mx-4 mb-3 rounded-content bg-accent-wash p-2 pl-3">
+        <div ref={saveBar} className="chrome mx-4 mb-3 rounded-content bg-accent-wash p-2 pl-3">
           <VariantNamer
             variants={variants}
             onSave={onSaveVariant}
@@ -1141,7 +1155,7 @@ export default function ParamsPanel({
           />
         </div>
       ) : dirtyCount > 0 ? (
-        <div className="chrome mx-4 mb-3 flex flex-col gap-2 rounded-content bg-accent-wash p-2 pl-3">
+        <div ref={saveBar} className="chrome mx-4 mb-3 flex flex-col gap-2 rounded-content bg-accent-wash p-2 pl-3">
           <div className="flex h-6 items-center gap-2">
             <span className="size-1.5 shrink-0 rounded-full bg-accent" />
             <span className="mono-id flex-1 whitespace-nowrap uppercase text-accent-ink tabular-nums [letter-spacing:0.08em]">
@@ -1163,7 +1177,6 @@ export default function ParamsPanel({
               errorLabel="Try again"
               resetAfter={1400}
               variant="ink"
-              disabled={applying}
               onAction={() => onApply(dirty)}
             />
           </span>

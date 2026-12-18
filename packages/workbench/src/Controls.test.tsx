@@ -318,10 +318,62 @@ describe("first build", () => {
 })
 
 describe("apply", () => {
+  it("keeps the failed size and announces the tested alternative instead of confirming a save", async () => {
+    state = withPart({ overrides: { wall: 3 } })
+    const error = "Not saved. The slot disappears. Try wall 2.7."
+    install({
+      "POST /api/parts/part-lid/checked/apply": () => new Response(JSON.stringify({ error }), { status: 409 }),
+    })
+    render(<App />)
+    const save = await screen.findByRole("button", { name: "Save as default" })
+    save.focus()
+    await userEvent.keyboard("{Enter}")
+    expect(await screen.findByText(error)).toHaveAttribute("role", "status")
+    expect(screen.getByLabelText("wall value")).toHaveValue("3")
+    expect(await screen.findByRole("button", { name: "Try again" })).toHaveFocus()
+    state = withPart({ build: { ...base.build!, id: "b2" } })
+    act(() => FakeSocket.instances[0].emit({ kind: "build", id: "b2", project_id: "p2" }))
+    await waitFor(() => expect(screen.queryByText(error)).toBeNull())
+  })
+
+  it("keeps focus while saving and clears a canceled preview's error on a fast retry", async () => {
+    const error = "The holes leave no wall."
+    let finish!: () => void
+    const saving = new Promise<void>((resolve) => { finish = resolve })
+    install({
+      "POST /api/parts/part-lid/params": () => ({ build: { ...base.build, status: "error", error } }),
+      "POST /api/parts/part-lid/checked/apply": async () => {
+        await saving
+        return { revision: 4, written: ["wall"], skipped: [], build: base.build }
+      },
+    })
+    render(<App />)
+    const wall = await screen.findByLabelText("wall")
+    await act(async () => {})
+    fireEvent.change(wall, { target: { value: "3" } })
+    expect(await screen.findByText(error)).toBeInTheDocument()
+
+    // Save the correction before its debounced preview can replace the first error.
+    const save = screen.getByRole("button", { name: "Save as default" })
+    fireEvent.change(wall, { target: { value: "4" } })
+    save.focus()
+    fireEvent.click(save)
+    await waitFor(() => expect(sent("/apply")).toHaveLength(1))
+    expect(save).toBeEnabled()
+    expect(save).toHaveFocus()
+    expect(save).toHaveAttribute("aria-disabled", "true")
+    await userEvent.keyboard("{Enter}")
+    expect(sent("/apply")).toHaveLength(1)
+    finish()
+    expect(await screen.findByText("Saved as rev 4. wall 2 → 4")).toHaveFocus()
+    expect(screen.queryByText(error)).toBeNull()
+    expect(sent("/params")).toHaveLength(1)
+  })
+
   it("sends only what moved and names the revision it saved", async () => {
     state = withPart({ overrides: { wall: 3 } })
     install({
-      "POST /api/parts/part-lid/apply": () => ({
+      "POST /api/parts/part-lid/checked/apply": () => ({
         revision_id: "r2",
         revision: 4,
         written: ["wall"],
@@ -333,7 +385,7 @@ describe("apply", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Save as default" }))
     await waitFor(() => expect(sent("/apply")).toHaveLength(1))
-    expect(sent("/apply")[0].body).toEqual({ values: { wall: 3 } })
+    expect(sent("/apply")[0].body).toEqual({ values: { wall: 3 }, expected_revision_id: "r1" })
     expect(await screen.findByText("Saved as rev 4. wall 2 → 3")).toBeInTheDocument()
   })
 })

@@ -1,0 +1,134 @@
+"""The trial worker builds real solids but cannot publish them."""
+
+import pytest
+
+from nurb import db, engine_run, trials
+from test_plate import call, client, conn  # noqa: F401
+from test_spec import SPEC, requested
+
+SOURCE = """from nurb import *
+
+@part
+def bracket(width=20.0, count=2, draft=False):
+    if not draft and width < 20 and count > 2:
+        reject("The holes leave no wall.")
+    if width in (21.37, 21.38001):
+        reject("The slot disappears.")
+    return Box(width, 10, 4)
+"""
+
+
+@pytest.fixture
+def part(conn):  # noqa: F811
+    project = db.create_project(conn, "Spacers")
+    part_id = db.create_part(conn, project, "bracket", SOURCE)
+    engine_run.run_build(conn, part_id)
+    return db.parts_of(conn, project)[0]
+
+
+def explore(conn, part, **values):
+    failed, data = call(conn, "run_build", dict(project_id=part["project_id"], part_name="bracket", trial_values=values))
+    assert not failed, data
+    return data
+
+
+def test_coupled_trial_leaves_no_trace(conn, part):  # noqa: F811
+    changes = conn.total_changes
+    samples = explore(conn, part)["samples"]
+    assert len(samples) == 10 and samples[-1]["values"] == {}
+    assert all("rule" not in s for s in samples if len(s["values"]) < 2)
+    assert [s["values"] for s in samples if "rule" in s] == [{"width": 18, "count": 3}]
+    assert conn.total_changes == changes
+
+
+@pytest.mark.parametrize("route", ["checked/apply", "checked/variants", "apply", "variants"])
+def test_save_checks_before_writing(conn, part, client, route):  # noqa: F811
+    url = f"/api/parts/{part['id']}/{route}"
+    response = client.post(url, json={"name": "Small", "values": {"width": 18, "count": 3}})
+    assert response.status_code == 409 and "Try count 2" in response.text
+    unchanged = db.parts_of(conn, part["project_id"])[0]
+    assert unchanged["current_revision_id"] == part["current_revision_id"]
+    assert unchanged["card_md"] == part["card_md"]
+    saved = client.post(url, json={"name": "Small", "values": {"width": 18, "count": 2}})
+    assert saved.status_code == 200, saved.text
+
+
+def test_frozen_count(conn, part, client):  # noqa: F811
+    target = requested(id="pieces", metric="solids", unit="count", target=2, tolerance=0)
+    target["criterion"] = "Two pieces"
+    args = dict(SPEC, project_id=part["project_id"], acceptance=[target])
+    failed, result = call(conn, "pin_spec", args)
+    assert not failed, result
+    report = explore(conn, part, count=2)
+    point = report["samples"][0]
+    assert not report["passed"] and point["rule"] == "pieces"
+    assert point["requirements"][0]["actual"] == 1
+    values = dict(name="Two", values={"count": 2})
+    response = client.post(f"/api/parts/{part['id']}/variants", json=values)
+    assert response.status_code == 409 and "Two pieces" in response.text
+    failed, error = call(conn, "save_variant", dict(values, project_id=part["project_id"], part_name="bracket"))
+    assert failed and "Two pieces" in error
+    assert not db.parts_of(conn, part["project_id"])[0]["card_md"]
+
+
+def test_cancel(conn, part, monkeypatch):  # noqa: F811
+    before = db.latest_run(conn, part["id"])["id"]
+    sample = trials._sample
+    calls = []
+
+    def cancel(*args):
+        result = sample(*args)
+        calls.append(result)
+        trials.cancel(part["id"])
+        return result
+
+    monkeypatch.setattr(trials, "_sample", cancel)
+    with pytest.raises(trials.Refused, match="changed"):
+        trials.check(conn, part, {}, explore=True)
+    assert len(calls) == 1
+    assert db.latest_run(conn, part["id"])["id"] == before
+
+
+def test_off_grid_save(conn, part, client):  # noqa: F811
+    assert explore(conn, part)["passed"]
+    url = f"/api/parts/{part['id']}/apply"
+    fractional = client.post(url, json={"values": {"count": 2.9}})
+    assert fractional.status_code == 400 and "whole number" in fractional.text
+    stale = client.post(url, json={"values": {"width": 22}, "expected_revision_id": "old"})
+    assert stale.status_code == 409
+    rejected = client.post(url, json={"values": {"width": 21.37}})
+    assert rejected.status_code == 409 and "slot disappears" in rejected.text
+    assert "Try width 20" in rejected.text
+    assert db.parts_of(conn, part["project_id"])[0]["current_revision_id"] == part["current_revision_id"]
+    precise = client.post(url, json={"values": {"width": 21.38001}})
+    assert precise.status_code == 409 and "slot disappears" in precise.text
+    accepted = client.post(url, json={"values": {"width": 21.38}})
+    assert accepted.json()["revision"] == 2, accepted.text
+
+
+def test_replacing_variant_checks_its_printer(conn, part, client):  # noqa: F811
+    card = "```toml\n[variants.Small.params]\nwidth = 10.0\n[variants.Small.printer]\nbed = [15,15,15]\n```"
+    db.edit_card(conn, part["id"], lambda _: card)
+    response = client.post(f"/api/parts/{part['id']}/variants", json={"name": "Small", "values": {"width": 30}})
+    assert response.status_code == 409 and "does not fit" in response.text
+    assert db.parts_of(conn, part["project_id"])[0]["card_md"] == card
+
+
+def test_approval_and_queue_deadline(conn, part, monkeypatch):  # noqa: F811
+    import time
+
+    with engine_run._WORKER_LOCK, pytest.raises(trials.Refused, match="time"):
+        trials.check(conn, part, {}, deadline=time.monotonic() + 0.02)
+    monkeypatch.setattr(engine_run, "asks", lambda: True)
+    with conn:
+        conn.execute("UPDATE projects SET needs_approval=1")
+    with pytest.raises(engine_run.NeedsApproval):
+        trials.check(conn, part, {})
+
+
+def test_empty_refusal_cannot_save(conn, part, client):  # noqa: F811
+    source = SOURCE.replace("The slot disappears.", "")
+    revision = db.add_revision(conn, part["id"], source)
+    response = client.post(f"/api/parts/{part['id']}/apply", json={"values": {"width": 21.37}})
+    assert response.status_code == 409 and "did not build" in response.text
+    assert db.parts_of(conn, part["project_id"])[0]["current_revision_id"] == revision

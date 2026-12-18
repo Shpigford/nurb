@@ -14,8 +14,6 @@ export interface ParamsPanelProps {
     onApply: (values: Params) => void;
     /** A rebuild is in flight for these values. */
     building?: boolean;
-    /** Apply is writing the values into the part's defaults. */
-    applying?: boolean;
     /** The last build's numbers, for the footer line. */
     stats?: BuildStats | null;
     /** A build that failed at these values; the panel keeps showing the controls. */
@@ -60,4 +58,4 @@ export declare const FILAMENTS: {
     name: string;
     hex: string;
 }[];
-export default function ParamsPanel({ params, measurements, nozzle, values, onChange, onRelease, onApply, building, applying, stats, error, note, artwork, onSuggestColors, onChooseJoint, variants, onSaveVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;
+export default function ParamsPanel({ params, measurements, nozzle, values, onChange, onRelease, onApply, building, stats, error, note, artwork, onSuggestColors, onChooseJoint, variants, onSaveVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;
