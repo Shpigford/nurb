@@ -99,6 +99,8 @@ export interface ViewerSize {
 export interface ViewerIslandProps {
   /** The part's GLB. Changing it swaps the geometry and keeps the camera. null clears the part. */
   glbUrl: string | null
+  /** The two saved meshes and their differences share one placement and camera. */
+  comparison?: { glb: string; layer: "before" | "after" | "changes"; failed: () => void }
   /** A slider edit shows its new dimensions on the first frame without drawing both models. */
   instantSwap?: boolean
   /** A gridfinity part: the plate keeps the 42mm grid and its label for as long as it is shown. */
@@ -704,6 +706,13 @@ function rebuildMarks(
   h.render()
 }
 
+function showComparison(group: Group | null, layer: NonNullable<ViewerIslandProps["comparison"]>["layer"]) {
+  for (const child of group?.children ?? []) {
+    const side = child.name.split("-").at(-1)
+    child.visible = layer === "changes" ? side !== "before" && side !== "after" : side === layer
+  }
+}
+
 // Scenery is never printed, so hiding it is only a matter of drawing.
 function showScenery(group: Group | null, shown: boolean) {
   for (const child of group?.children ?? []) if (child.name === "context") child.visible = shown
@@ -1048,19 +1057,20 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     observer.observe(container)
     resize(container.clientWidth, container.clientHeight)
 
+    const reportCamera = () => {
+      h.camTimer = null
+      if (!h.controls) return
+      latest.current.onCamera?.({
+        position: h.camera.position.toArray() as Vec3,
+        target: h.controls.target.toArray() as Vec3,
+        up: h.camera.up.toArray(),
+      })
+    }
     const onChange = () => {
       h.render()
       if (h.quiet) return
       if (h.camTimer) clearTimeout(h.camTimer)
-      h.camTimer = setTimeout(() => {
-        const report = latest.current.onCamera
-        if (!report || !h.controls) return
-        report({
-          position: h.camera.position.toArray() as Vec3,
-          target: h.controls.target.toArray() as Vec3,
-          up: h.camera.up.toArray(),
-        })
-      }, 250)
+      h.camTimer = setTimeout(reportCamera, 250)
     }
     h.controls?.addEventListener("change", onChange)
 
@@ -1078,7 +1088,11 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       observer.disconnect()
       if (h.raf) cancelAnimationFrame(h.raf)
       if (h.nudgeRaf) cancelAnimationFrame(h.nudgeRaf)
-      if (h.camTimer) clearTimeout(h.camTimer)
+      // Opening History can unmount the live view before the last orbit settles.
+      if (h.camTimer) {
+        clearTimeout(h.camTimer)
+        reportCamera()
+      }
       h.generation++
       h.targetGeneration++
       disposeGroup(h.rims)
@@ -1118,7 +1132,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       h.part = null
       h.localBox = null
     }
-    if (!glbUrl) {
+    if (!glbUrl && !props.comparison) {
       drop()
       light(h, null)
       h.pieces = 0
@@ -1129,8 +1143,11 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       applySection(h, latest.current.section)
       return
     }
-    new GLTFLoader()
-      .loadAsync(glbUrl)
+    const loader = new GLTFLoader()
+    const model = props.comparison
+      ? loader.parseAsync(Uint8Array.from(atob(props.comparison.glb), (c) => c.charCodeAt(0)).buffer, "")
+      : loader.loadAsync(glbUrl!)
+    model
       .then((gltf) => {
         // GLTFLoader has no abort, so a late arrival is dropped rather than shown.
         if (generation !== h.generation) {
@@ -1139,7 +1156,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         }
         const part = buildPartGroup(gltf.scene, h.plane, palette)
         h.loaded = generation
-        h.loadedUrl = glbUrl
+        h.loadedUrl = glbUrl ?? undefined
         if (!part.children.length) {
           // A GLB with no mesh would plate to NaN and blank the viewer for good.
           drop()
@@ -1155,6 +1172,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         if (previous && h.ghost) previous.remove(h.ghost)
         if (h.ghost) part.add(h.ghost)
         showScenery(part, latest.current.scenery ?? true)
+        if (latest.current.comparison) showComparison(part, latest.current.comparison.layer)
         h.hardware = latest.current.hardware ?? true
         h.root.add(part, h.rims)
         h.part = part
@@ -1192,9 +1210,18 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         h.render()
       })
       .catch((error: unknown) => {
-        if (generation === h.generation) console.warn(`ViewerIsland: could not load ${glbUrl}`, error)
+        if (generation !== h.generation) return
+        latest.current.comparison?.failed()
+        console.warn(`ViewerIsland: could not load ${glbUrl}`, error)
       })
-  }, [glbUrl])
+  }, [glbUrl, props.comparison?.glb])
+
+  useEffect(() => {
+    const h = holderRef.current
+    if (!h || !props.comparison) return
+    showComparison(h.part, props.comparison.layer)
+    h.render()
+  }, [props.comparison?.layer])
 
   const offsetKey = (targetOffset ?? [0, 0, 0]).join(",")
   useEffect(() => {

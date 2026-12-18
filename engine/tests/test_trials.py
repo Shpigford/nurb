@@ -76,8 +76,8 @@ def test_cancel(conn, part, monkeypatch):  # noqa: F811
     sample = trials._sample
     calls = []
 
-    def cancel(*args):
-        result = sample(*args)
+    def cancel(*args, **kwargs):
+        result = sample(*args, **kwargs)
         calls.append(result)
         trials.cancel(part["id"])
         return result

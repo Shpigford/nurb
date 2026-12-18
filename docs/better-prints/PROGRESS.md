@@ -1,6 +1,6 @@
 # Better prints progress
 
-## Status: Phases 1 through 4, 6 through 10, 12, 13 and 15 verified, Phase 5 awaiting physical trials
+## Status: Phases 1 through 4, 6 through 13 and 15 verified, Phase 5 awaiting physical trials
 
 ## Quick reference
 
@@ -30,6 +30,7 @@ Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#deli
 - [ ] Phase 8 (Part). Repeat the resize and refusal in native desktop builds on each OS, remote computer and paired mobile clients. Check live agent interpretation, older peers, themes and accessibility before release.
 - [ ] Phase 9 (Part). Before release, repeat the plate on Windows, Linux, a paired computer and the existing iPhone, iPad and Android chat route. Compare old peers, native accessibility and tablet input. The phone clients have no local parameters panel. Paired chat can use the same host build evidence.
 - [ ] Phase 10 (Part). Before release, repeat the bore comparison on Windows, Linux and the remote workbench. Verify paired chat on iPhone, iPad and Android, older peers, accessibility, alternate theme and reduced motion.
+- [ ] Phase 11 (Part). Repeat the comparison on Windows, Linux, remote desktop and through paired chat on iPhone, iPad and Android. Check older peers, screen readers and tablet input before release.
 - [ ] Phase 12 (Part). Repeat the STEP hole edit in native desktop chat on each OS, remote desktop, iPhone, iPad and Android. Check older engines, provider tool discovery, keyboard and accessibility with the existing controls.
 - [ ] Phase 13 (Part). Exercise actual captures, native desktop adapters on all three systems, remote desktop and paired mobile chat. Check older peers, pointer and keyboard, accessibility and both themes. Validate scan thresholds against real objects before making any accuracy claim.
 - [ ] Phase 15 (Turn). Repeat no drilling in native desktop chat on each OS, with chat closed mid-turn, on remote desktop and paired iPhone, iPad and Android. Compare the persisted answer and build evidence in the workbench and MCP. Check live agent adapters, older peers, installed slicers and the platform accessibility checklist.
@@ -314,18 +315,26 @@ Merged into main in #747.
 - None recorded.
 
 ### Phase 11: Compare revisions and keep selected changes
-**Status:** Not Started
+**Status:** Completed
 
-**Verified:** No
+**Verified:** Yes
 
 #### Tasks completed
-- None yet.
+- Compare any two saved builds of one part. Show either build and the approximate mesh difference in one frame, with measured dimensions, text and a separate action to use an earlier independent diameter.
+- Added the same comparison and checked restore to list_revisions and restore_revision for external MCP and paired chat.
+- Mocked up the comparison rail in [nurb product design](https://app.paper.design/file/01M1ER2PDE9AWQFPCBWS2EZ30H/1-0), “Phase 11 · Compare revisions”, from the grouped History panel. [Loop](https://mobbin.com/screens/24d4aa53-d56b-494f-bfd4-8d514297ab40) and [Canva](https://mobbin.com/screens/6310d866-4fb9-4b78-bcb6-4015b7f332f5) informed contextual comparison and separation from full restore. Updated the mockup after the design audit in “Phase 11 · Restore from comparison”.
 
 #### Evidence
-- Pending. Part route.
+- Part route baseline before editing. Move a through hole from X −8 to +8 mm on a fixed plate. Require removal at +8 and addition at −8. Restore a 6 mm bore after changing it to 8 mm and increasing height. Reject coupled and stale edits. Compare the live camera before and after cancel, refuse missing builds and add no permanent spacer controls. These are fixture checks, with no population improvement claim.
+- Independent probes with the available Codex agents. The [moved hole](screenshots/phase-11-moved.png) removed 113.05 mm³ at X 5 to 11 mm. Reversing the pair reversed the removal. HTTP and MCP agreed without new builds. Both restored a 6 mm bore at 7.5 mm height. A missing GLB, an unbuilt revision and a failed revision each gave no preview, HTTP 409 and MCP refusal in either order. Orbit, zoom and leaving comparison in Chromium restored the exact position, target and up vector.
+- Workbench at 1440 × 900 and [390 × 844](screenshots/phase-11-narrow.png) in agent-browser. The [selective action](screenshots/phase-11-diameter.png) saved diameter 6 while keeping offset 8 and height 7. Switching between the two revision buttons kept only the named mesh visible. Empty console, successful comparison and reapply requests. The page also requested a missing favicon. Resized the ordinary spacer from 16 to 18 mm and downloaded a watertight 18 × 12 × 4 mm STL with no new controls.
+- In the [macOS debug app](screenshots/phase-11-mac.png), restoring 6 mm created rev 04 with offset 8 and height 7. Compared rev 01 with rev 02 while rev 04 was current. The panel showed 113 mm³ unique to each revision and one hole movement. Restoring all of rev 01 created rev 05 with offset −8 and height 4. Checked the saved source and all five revisions in the scratch database. The updated render splits normals at the rims to keep the plate flat. Repeated in Chromium in light mode with reduced motion and checked keyboard dismissal. No desktop shell changes.
+- Focused type checks and tests passed for 35 viewer tests and 14 history tests. After the audit, all 218 workbench tests and 103 desktop tests passed. Verified Escape on entry, Back to rev 03 and the restore action above the fold at 390 px in Chromium. The viewer flushes a pending orbit before unmounting. Narrow History hides the conversation and stacks the comparison controls below the model.
+- Full macOS check passed 371 UI, 217 workbench, 103 desktop, four staging and 291 Rust tests with four ignored. Engine reported 2,352 passed, 11 skipped and one cancellation test failure. Its wrapper did not forward the new keyword argument. Updated the wrapper and reran trials, revision comparisons and revision history. All 38 passed. No second full run.
 
 #### Decisions made
-- None yet.
+- Support a literal diameter driving a single direct final cylinder cut. Require matching structure and default builds. Recheck both runs, current inputs, locks and the resulting opening on a scratch build before changing the current source. Keep whole restore separate. No new persisted data.
+- The desktop uses the shared workbench. Paired clients use the existing host conversation for measured changes and selective restoration. No new phone operation or public surface.
 
 #### Blockers
 - None recorded.
@@ -593,6 +602,8 @@ Merged into main in #747.
 
 ### 2026-12-18
 
+- Phase 11 followed Phases 2 and 7. Independent review caught shared cutters, offset alignment, empty shapes, pending camera writes and leaving during restore.
+
 - Phase 15 followed Phases 3 and 4. Independent review caught a drilling restriction added after the offer, ambiguous replies, unrelated external chat history, size-only alternatives and missing slicer overrides. Added checks before promotion and kept the ordinary part write.
 - Phase 13 followed Phase 12 independently. Review caught a near-axis mirror match, a guessed reference retry, double-counted floor coverage and triangles closing a through hole. Added regressions and repeated independent probes.
 - Phase 10 verified direct resizing on a scratch plate, rectangular opening and sleeve. Independent checks used the available Codex model. Opus was unavailable.
@@ -620,6 +631,8 @@ Merged into main in #747.
 
 ## Files changed
 
+- Phase 11 changes revision_compare, trials, serve, MCP schemas, the project chat guide, ViewerIsland and its built package, History, RevisionCompare, PartView, the workbench API, tests, plan and screenshots.
+
 - Phase 15 adds engine designs, design-choices topic and tests. Updated engine_run, guide, mcp_server, the tool contract, site/can-do.json, plan, progress and screenshots.
 - Phase 13 adds scan recovery, tests and a workbench capture. Updates the plate generator, attachment description, MCP handler and tool schema, meshes and scanned objects topics, plan and progress.
 - Phase 10 changes engine dimensions, feature collection, request checks, preview route, feature guide and tests, shared viewer types and generated UI, workbench size tags, parameter builds, tests, plan, tracker and screenshots.
@@ -640,6 +653,8 @@ Merged into main in #747.
 
 ## Architectural decisions
 
+- Compare archived geometry in model coordinates before the viewer centers anything. Plate all layers together. Selective restoration rewrites one current default and uses the ordinary checked build.
+
 - Phase 15 uses the selected agent in its existing turn. Short-lived options refer to checked sources and their parent inputs. A chosen part works without the comparison tool. To skip comparisons, request a specific method.
 - Recover only observed plates in a local bounded subprocess. Keep scan estimates separate from confirmed dimensions. No storage change or raw geometry in the recovery response.
 - Phase 10 binds edits to the part revision. A selected tag can keep pointer capture through preview builds. The workbench uses the existing checked save and history paths. No new storage, dependency or phone operation.
@@ -657,6 +672,8 @@ Merged into main in #747.
 - Keep everyday editing in the existing workbench. The desktop runner owns extra agent work. Developer tooling stays separate.
 
 ## Lessons learned
+
+- A single parameter reference can produce a reusable cutter. A through hole and a blind pocket can share it while only one appears in the hole catalogue.
 
 - The answer to a comparison can narrow the brief. Check intervening replies before using a choice, even if the stored part and pinned requirements have not changed.
 - Triangle area can count the same patch twice. Project each face separately and unwrap the bore wall. Check the interior of triangles over a hole because vertices and centroids can all miss a cap.

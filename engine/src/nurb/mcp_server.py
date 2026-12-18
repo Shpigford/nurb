@@ -28,7 +28,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, db, designs, edit, engine_run, fit_tests, labels, machines, objects, plate, raster, requirements, spec as spec_module, trials, variants, workshop
+from . import __version__, callouts, db, designs, edit, engine_run, fit_tests, labels, machines, objects, plate, raster, requirements, revision_compare, spec as spec_module, trials, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -2750,7 +2750,18 @@ def list_revisions(conn, args, base_url):
         ],
         "total": len(rows),
     }
-    if args.get("revision") is not None:
+    if "compare_to" in args:
+        if "revision" not in args:
+            raise Refused("Choose a starting revision and compare_to.")
+        before = _revision_by_number(rows, args["revision"], row["name"])
+        after = _revision_by_number(rows, args["compare_to"], row["name"])
+        try:
+            data, blobs = revision_compare.prepare(conn, row, before["id"], after["id"])
+            with engine_run.store_released():
+                payload["comparison"], _ = revision_compare.compare(data, blobs)
+        except ValueError as exc:
+            raise Refused(str(exc)) from None
+    elif args.get("revision") is not None:
         chosen = _revision_by_number(rows, args["revision"], row["name"])
         payload["source"] = db.get_revision(conn, row["id"], chosen["id"])["source"]
         payload["source_of"] = chosen["ordinal"]
@@ -2768,7 +2779,10 @@ def restore_revision(conn, args, base_url, deadline=None):
         raise Refused(f"{row['name']} is archived; ask the person to unarchive it before restoring a revision")
     chosen = _revision_by_number(db.list_revisions(conn, row["id"]), args["revision"], row["name"])
     try:
-        trials.restore(conn, row, chosen["id"], deadline=deadline)
+        if "parameter" in args or "comparison_key" in args:
+            revision_compare.reapply(conn, row, chosen["id"], args.get("parameter"), args.get("comparison_key"), deadline)
+        else:
+            trials.restore(conn, row, chosen["id"], deadline=deadline)
     except (LookupError, ValueError) as exc:
         raise Refused(str(exc)) from None
     row = _part(conn, project["id"], row["name"])
@@ -2778,7 +2792,8 @@ def restore_revision(conn, args, base_url, deadline=None):
         row,
         base_url,
         "restore_revision",
-        f"Restored rev {chosen['ordinal']} of {row['name']}.",
+        f"Restored {args['parameter']} from rev {chosen['ordinal']}." if "parameter" in args
+        else f"Restored rev {chosen['ordinal']} of {row['name']}.",
         deadline,
         extra={"restored": chosen["ordinal"], "revision": db.revision_ordinal(conn, row["current_revision_id"])},
     )

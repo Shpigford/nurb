@@ -142,6 +142,7 @@ describe("history", { timeout: 15000 }, () => {
     await waitFor(() => expect(stage()).toHaveAttribute("data-glb-url", "/glb/p2/lid.glb?run=old-run"))
     expect(banner()).toHaveTextContent(/Viewing rev 01/)
     expect(banner()).toHaveTextContent("Applied wall from the sliders")
+    expect(within(banner()).queryByRole("button", { name: /Compare/ })).toBeNull()
     // The values it was built at, and nothing to drag, label or download.
     expect(screen.queryByLabelText("wall")).not.toBeInTheDocument()
     expect(screen.getByText("1.5")).toBeInTheDocument()
@@ -184,12 +185,83 @@ describe("history", { timeout: 15000 }, () => {
     expect(stage()).toHaveAttribute("data-glb-url", "/glb/p2/lid.glb?run=old-run")
   })
 
-  it("shows nothing in place of a revision that was never built", async () => {
-    install(history)
+  it("explains why a revision that never built cannot be compared", async () => {
+    install({ ...history, "GET /api/parts/part-lid/revisions/r0": () => ({ ...rev2, can_compare: false }) })
     render(<App />)
     await openRevision(/REV 02/)
     expect(await screen.findByText("REV 02 was never built")).toBeInTheDocument()
     expect(stage()).toHaveAttribute("data-glb-url", "")
+    expect(screen.getByRole("button", { name: "Compare with rev 03" })).toBeDisabled()
+    expect(banner()).toHaveTextContent("This revision has no saved shape to compare.")
+  })
+
+  it("compares saved shapes, cancels without writing, then reapplies only one offered size", async () => {
+    install({
+      ...history,
+      "GET /api/parts/part-lid/revisions/rA": () => ({ ...rev1, can_compare: true }),
+      "GET /api/parts/part-lid/revisions/rA/compare/r1": () => ({
+        before: { values: { height: 4, diameter: 6 }, holes: [] },
+        after: { values: { height: 7, diameter: 8 }, holes: [] },
+        added: { mm3: 12 }, removed: { mm3: 35.8 }, restorable: { diameter: 6 }, comparison_key: "pair",
+      }),
+      "POST /api/parts/part-lid/revisions/rA/reapply": () => ({ revision: 4 }),
+    })
+    render(<App />)
+    async function compare() {
+      await openRevision(/REV 01/)
+      await userEvent.click(await screen.findByRole("button", { name: "Compare with rev 03" }))
+      await screen.findByText("36 mm³")
+    }
+    await compare()
+    expect(screen.getByRole("button", { name: "Comparing rev 01" })).toBeInTheDocument()
+    expect(screen.getByRole("complementary", { name: "Compare revisions" })).toHaveFocus()
+    await userEvent.keyboard("{Escape}")
+    expect(stage()).toHaveAttribute("data-glb-url", "/glb/p2/lid.glb?run=b1")
+    await compare()
+    await userEvent.tab()
+    expect(screen.getByRole("combobox", { name: /Compare rev 01 with/ })).toHaveFocus()
+    expect(screen.getByText("Only in rev 01").parentElement).toHaveTextContent("36 mm³")
+    expect(screen.getByText("Only in rev 03").parentElement).toHaveTextContent("12 mm³")
+    expect(screen.getByText("Restore 6 mm")).toAppearBefore(screen.getByText("height"))
+    expect(screen.getByText("height")).toAppearBefore(screen.getByText("Approximate material change"))
+    expect(screen.queryByRole("option", { name: "REV 02" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Changes" })).toHaveAttribute("aria-pressed", "true")
+    await userEvent.click(screen.getByRole("button", { name: "rev 03" }))
+    expect(screen.getByRole("button", { name: "Changes" })).toHaveAttribute("aria-pressed", "false")
+    await userEvent.keyboard("{Escape}")
+    expect(stage()).toHaveAttribute("data-glb-url", "/glb/p2/lid.glb?run=b1")
+    expect(calls.filter((c) => c.method === "POST" && !c.url.endsWith("/slice"))).toHaveLength(0)
+    await compare()
+    await userEvent.click(screen.getByRole("button", { name: /Restore 6 mm/ }))
+    expect(calls.find((c) => c.url.endsWith("/reapply"))?.body).toEqual({
+      parameter: "diameter", comparison_key: "pair", expected_revision_id: "r1",
+    })
+    expect(await screen.findByText("Restored diameter from rev 01 as rev 04.")).toBeInTheDocument()
+  })
+
+  it("keeps the current revision distinct when comparing two earlier shapes", async () => {
+    const before = { values: { offset: 0 }, holes: [{ center: [0, 0, 0], diameter: 6 }] }
+    const after = { values: { offset: 8 }, holes: [{ center: [0, 8, 0], diameter: 6 }] }
+    install({
+      ...history,
+      "GET /api/parts/part-lid/revisions": () => ({ revisions: [rows[0], { ...rows[1], status: "ok" }, rows[2]] }),
+      "GET /api/parts/part-lid/revisions/rA": () => ({ ...rev1, can_compare: true }),
+      "GET /api/parts/part-lid/revisions/rA/compare/r1": () => ({ before, after: before, restorable: {} }),
+      "GET /api/parts/part-lid/revisions/rA/compare/r0": () => ({ before, after, restorable: {} }),
+      "POST /api/parts/part-lid/revisions/rA/restore": () => ({ revision: 4 }),
+    })
+    render(<App />)
+    await openRevision(/REV 01/)
+    await userEvent.click(await screen.findByRole("button", { name: "Compare with rev 03" }))
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: /Compare rev 01 with/ }), "r0")
+    expect(await screen.findByText("Hole center Y")).toBeInTheDocument()
+    expect(screen.getAllByText(/Hole center/)).toHaveLength(1)
+    expect(screen.getByText("0 → 8 mm")).toBeInTheDocument()
+    expect(screen.getByText(/Compare with the current revision/)).toBeInTheDocument()
+    expect(screen.getByText(/Restoring creates a new revision/)).toHaveTextContent("rev 03 stays in History")
+    expect(screen.getByRole("button", { name: "Back to rev 03" })).toBeEnabled()
+    await userEvent.click(screen.getByRole("button", { name: "Restore all of rev 01" }))
+    expect(calls.find((c) => c.url.endsWith("/rA/restore"))?.body).toEqual({ expected_revision_id: "r1" })
   })
 
   it("leaves the old revision when a new one lands", async () => {
