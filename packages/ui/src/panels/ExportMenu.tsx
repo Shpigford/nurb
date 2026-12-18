@@ -27,6 +27,8 @@ export interface ExportMenuProps {
   onComparePrint?: () => void
   /** The slicer on this computer, when the host can hand it a file. */
   openIn?: { name: string; open: () => Promise<void> } | null
+  /** What would be downloaded is still being worked out. */
+  disabled?: boolean
 }
 
 const ROWS: { format: ExportFormat; caption: string; recommended?: boolean }[] = [
@@ -60,7 +62,7 @@ function rememberedFormat(): ExportFormat {
 
 // One click downloads the remembered type. The chevron beside it is the only way to
 // another type, and picking one there downloads it and makes it the new default.
-export default function ExportMenu({ partId, export: runExport, status, revision, runId, openIn, onComparePrint }: ExportMenuProps) {
+export default function ExportMenu({ partId, export: runExport, status, revision, runId, openIn, onComparePrint, disabled }: ExportMenuProps) {
   const [format, setFormat] = useState<ExportFormat>(rememberedFormat)
   const [open, setOpen] = useState(false)
   const [preparing, setPreparing] = useState<ExportFormat | "slicer" | null>(null)
@@ -153,10 +155,10 @@ export default function ExportMenu({ partId, export: runExport, status, revision
 
   return (
     <div ref={rootRef} className="relative flex-1">
-      <div className="flex h-9 w-full overflow-hidden rounded-control bg-accent text-white">
+      <div className={clsx("flex h-9 w-full overflow-hidden rounded-control bg-accent text-white", disabled && "opacity-50")}>
         <button
           type="button"
-          disabled={preparing !== null}
+          disabled={disabled || preparing !== null}
           onClick={() => void download(format)}
           className="chrome btn-label inline-flex flex-1 items-center justify-center gap-2 px-3 transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white disabled:hover:bg-transparent"
         >
@@ -166,6 +168,7 @@ export default function ExportMenu({ partId, export: runExport, status, revision
         <button
           ref={triggerRef}
           type="button"
+          disabled={disabled}
           aria-haspopup="menu"
           aria-expanded={open}
           aria-label="Choose file type"

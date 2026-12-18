@@ -91,6 +91,7 @@
     { "section": "print", "name": "Use less filament", "line": "Thinner where it can be, with the fit kept and the saving checked in your slicer.", "topic": "less-filament", "words": ["less", "filament", "lighter", "weight", "save", "cheaper", "thinner", "grams"] },
     { "section": "print", "name": "Opens in your slicer", "line": "Bambu Studio, OrcaSlicer or PrusaSlicer, one click.", "words": ["bambu", "orca", "orcaslicer", "prusa", "prusaslicer", "slicer", "3mf"] },
     { "section": "print", "name": "Your printer's bed", "line": "Checked against the size of the printer you pick.", "words": ["printer", "bed", "size", "bambu", "prusa", "creality", "voron"] },
+    { "section": "print", "name": "A plate full of copies", "line": "Turned and nested to fit as many of one part as your bed holds.", "words": ["copies", "fill", "plate", "nest", "batch", "many", "multiple", "quantity"] },
     { "section": "print", "name": "A whole plate at once", "line": "Every part in a project, laid out in rows.", "words": ["plate", "batch", "all", "together", "set", "layout"] },
     { "section": "print", "name": "Sliders for every size", "line": "Change a number and the part rebuilds in front of you.", "words": ["slider", "sliders", "parameter", "size", "adjust", "resize", "customize"] },
     { "section": "print", "name": "Compare two designs", "line": "Weigh a clip against a screw mount in chat and keep the one you choose.", "topic": "design-choices", "words": ["compare", "options", "alternatives", "designs", "mount"] },

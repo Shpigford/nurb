@@ -304,6 +304,8 @@ A project has a print plate: its parts, as many of each as the person wants, lai
 
 When pieces sit past the bed's edge, the answer says how many plates splitting would take. That choice is the person's, so ask whether to split onto more plates or print fewer, and change nothing until they say. A part bigger than the bed stays off whatever you do; say so rather than trying to fit it. The person exports the plates or opens them in their slicer from the app, which can pack them tighter than the rows do, so the plate count is the most it will take.
 
+For many copies of one part, point the person to Copies under its sliders: Fill the plate nests as many as the bed holds.
+
 ## Print time and files
 
 Call `read_printer_status` for live progress. If a Bambu printer has no connection, point the person to Connect in the library. Never ask for an access code in chat. Call `list_printers` before answering questions about the person's printers. Use the machine id when choosing between printers of the same model.
