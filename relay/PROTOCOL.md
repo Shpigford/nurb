@@ -109,7 +109,8 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 | `part.get` | `part` | the same fields, `findings` with `severity`, `label`, `message`, `hardware` with `kind`, `name`, `count` and, for an embedded magnet, a `note` saying where to pause the print, for the hardware to buy, `print_settings`, the lines saying what the part asks of the slicer, and `slicer`, the app it opens in on the computer, or null |
 | `part.open` | `part` | `app`. Saves the 3MF to Downloads on the computer and opens it in that slicer |
 | `part.file` | `part` | `blob` and `name`, the same 3MF, to read with `blob.get` soon after |
-| `part.link` | `part` | `url`. Puts the part at its public page on nurb.app, which it gets if it has none |
+| `part.review` | `part` | Local `summary` of inputs, dependencies and engine, plus a `digest` for the next link request. No upload or hosted execution |
+| `part.link` | `part`, optional `digest` from `part.review` (reject a changed snapshot) | `url`. Puts the part at its public page on nurb.app, which it gets if it has none |
 | `part.unlink` | `part` | empty, once the page is gone |
 | `blob.get` | `blob`, `offset` | one `0x02` piece |
 | `alerts.set` | `token`, `env` | empty. Where alerts for this phone go, or nowhere without a token |

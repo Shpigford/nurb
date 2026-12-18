@@ -17,9 +17,8 @@ import urllib.error
 import urllib.request
 import uuid
 
-from . import db, fit_tests
+from . import db, fit_tests, share_dependencies
 from .platform_support import portable_component, relative_file
-from .shared import placed as places
 
 # Overridable so a test, or a local copy of the site, can stand in for nurb.app.
 HOST = os.environ.get("NURB_SHARE_HOST", "https://nurb.app").rstrip("/")
@@ -48,6 +47,28 @@ def url_of(share):
 NOT_SHARED = "A fit test is for your own printer, so it can't be shared. Share the part it tests instead."
 
 
+class Incomplete(ValueError):
+    """An editable copy would be missing a dependency."""
+
+
+def fixed_source(name):
+    # Only the generated loader is a fixed copy. A later edit can add controls.
+    return f'from nurb import *\n@part\ndef {name}():\n    return load_mesh("meshes/snapshot.stl", units="mm")\n'
+
+
+def fixed_copy(part, run):
+    # A version-one reader already knows how to open a mesh. The STL is filled
+    # from the reviewed export, never from a project file with the same name.
+    return {
+        "format": FORMAT, "name": part["name"], "title": part["title"],
+        "fixed": True, "source": fixed_source(part["name"]),
+        "params": [], "modules": [], "parts": [], "measurements": [], "card_md": None,
+        "files": [{"path": "meshes/snapshot.stl", "content": "", "executable": False}],
+        "size_mm": json.loads(run["stats"]).get("bbox"),
+        "checks": {key: sum(f.get("severity") == key for f in json.loads(run["findings"])) for key in ("fail", "warn")},
+    }
+
+
 def bundle(conn, part, run, values):
     """What a share says about the part, and everything that rebuilds it elsewhere.
 
@@ -59,6 +80,8 @@ def bundle(conn, part, run, values):
     if fit_tests.is_coupon(part):
         raise ValueError(NOT_SHARED)
     source = part["source"]
+    if source == fixed_source(part["name"]):
+        raise Incomplete("This part came from a fixed-size copy.")
     if values:
         source, _, _ = edit.apply_to_source(source, values, freeze=True)
     params = [
@@ -72,45 +95,9 @@ def bundle(conn, part, run, values):
     ]
     findings = json.loads(run["findings"])
     stats = json.loads(run["stats"])
-    rows = db.parts_of(conn, part["project_id"])
-    modules = [{"name": row["name"], "kind": row["kind"], "source": row["source"]} for row in rows if row["kind"] != "part"]
-    # An assembly builds the parts it places, and the parts those place, so they travel too.
-    siblings = {row["name"]: row for row in rows if row["kind"] == "part" and row["name"] != part["name"]}
-    placed, waiting = [], list(places(source))
-    while waiting:
-        name = waiting.pop(0)
-        if name in siblings and name not in placed:
-            placed.append(name)
-            waiting.extend(places(siblings[name]["source"]))
-    # Left behind, the assembly would not build for whoever opens it, so it says so here.
-    tests = [n for n in placed if fit_tests.is_coupon(siblings[n])]
-    if tests:
-        raise ValueError(f"This places {', '.join(tests)}, and a fit test can't be shared. Take it out to share this.")
-    parts = [
-        {"name": n, "title": siblings[n]["title"], "source": siblings[n]["source"], "card_md": siblings[n]["card_md"]}
-        for n in placed
-    ]
-    # A shared module reads measurements too (notch's system.py reads the bracket pitch).
-    files = db.project_files_of(conn, part["project_id"])
-    texts = [part["source"], source, *(m["source"] for m in modules), *(p["source"] for p in parts)]
-    texts.extend(row["content"].decode("utf-8", errors="replace") for row in files if row["path"].endswith(".py"))
-    reads = set().union(*(db.measurement_names(text) for text in texts))
-    # A file travels only when the shared sources read it: a sibling's mesh or a scan is
-    # the person's own, and a link is public. Modules always travel, so their files do too.
-    named = "\n".join(t or "" for t in texts)
-    scans = set(re.findall(r"""scanned\(\s*["']([a-z][a-z0-9_]*)["']""", named))
-    from .drawings import names_read
-
-    drawings = names_read(named)
-    files = [
-        row for row in files
-        if row["path"].endswith(".py")
-        # Only the triangles: they are all a part needs to build, and a maker's model
-        # can be bigger than a link may carry. Its fits read from them instead.
-        or row["path"] in {f"objects/{name}.stl" for name in scans}
-        or (row["path"].startswith("artwork/") and row["path"][len("artwork/") :].rsplit(".", 1)[0] in drawings)
-        or row["path"] in named
-    ]
+    modules, parts, files, reads, issues = share_dependencies.collect(conn, part, source)
+    if issues:
+        raise Incomplete(f"Cannot include {issues[0]}.")
     return {
         "format": FORMAT,
         "name": part["name"],
@@ -229,6 +216,7 @@ def peek(link):
     return {
         "name": shared.get("name"),
         "title": shared.get("title"),
+        "fixed": shared.get("fixed") is True,
         "params": len(shared.get("params") or []),
         "picture": "data:image/png;base64," + base64.b64encode(png).decode(),
     }

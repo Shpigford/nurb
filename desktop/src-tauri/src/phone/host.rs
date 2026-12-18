@@ -913,10 +913,22 @@ impl Phones {
         Ok(json!({ "blob": blob, "name": name }))
     }
 
-    async fn link(&self, part: &Id) -> Result<Value, Trouble> {
+    async fn review(&self, part: &Id) -> Result<Value, Trouble> {
         let library = self.library().await?;
         let values = ops::row(&library, part.as_str())?["overrides"].clone();
-        let said = self.desk.post(format!("/api/parts/{}/share", part.as_str()), json!({ "values": values })).await?;
+        let path = format!("/api/parts/{}/share/review", part.as_str());
+        let review = self.desk.post(path, json!({ "values": values, "offer_fixed": true })).await?;
+        Ok(ops::link_review(&review))
+    }
+
+    async fn link(&self, part: &Id, digest: Option<String>) -> Result<Value, Trouble> {
+        let library = self.library().await?;
+        let values = ops::row(&library, part.as_str())?["overrides"].clone();
+        let mut body = json!({ "values": values });
+        if let Some(digest) = digest {
+            body["digest"] = json!(digest);
+        }
+        let said = self.desk.post(format!("/api/parts/{}/share", part.as_str()), body).await?;
         Ok(json!({ "url": said["share"]["url"] }))
     }
 
@@ -992,7 +1004,8 @@ impl Phones {
             Op::Alerts { token, env } => self.set_alerts(phone, token, env),
             Op::OpenPart { part } => self.open_part(&part).await,
             Op::File { part } => self.file(&part).await,
-            Op::Link { part } => self.link(&part).await,
+            Op::Review { part } => self.review(&part).await,
+            Op::Link { part, digest } => self.link(&part, digest).await,
             Op::Unlink { part } => self.desk.unlink(part.as_str()).await.map(|()| json!({})),
             // Answered where they arrive, in order.
             Op::Open { .. } | Op::Close {} | Op::Put { .. } | Op::ScanPut { .. } | Op::FilePut { .. } => {

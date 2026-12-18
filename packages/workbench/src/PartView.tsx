@@ -1263,6 +1263,7 @@ export default function PartView({
         <>
           {part && build?.glb_url && !viewing && !isFitTest(part.name) ? (
             <ShareMenu
+              buildId={build.id}
               partId={part.id}
               share={part.share ?? null}
               values={values}
@@ -1649,6 +1650,11 @@ export default function PartView({
                 shownRevision={build?.shown_revision ?? null}
                 error={failedBuild && build?.error ? lastLine(build.error) : null}
               />
+              {part.fixed_copy && (
+                <p className="px-4 py-3 text-[13px] leading-[19px] text-muted">
+                  Fixed-size copy. The original size controls weren’t shared.
+                </p>
+              )}
               <ParamsPanel
                 // One panel per part: an answer that lands late (an artwork still
                 // tracing) must not set a value on the part someone switched to.

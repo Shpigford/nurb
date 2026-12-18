@@ -223,6 +223,12 @@ def test_all_shared_files_use_the_snapshot_even_when_source_changes(library, mon
     with client_for(conn) as client:
         response = client.post(f"/api/parts/{part}/share", json={"values": {}})
     assert response.status_code == 200, response.text
+    snapshot = response.json()["share"]["snapshot"]
+    assert snapshot == {"fixed": False, "size_mm": [10, 10, 2], "helpers": 0, "files": 0, "measurements": 0}
+    _, edited = build(conn, project, "slab")
+    assert json.loads(edited["stats"])["bbox"][0] == 20
+    live = serve._share_of(conn, part, edited)
+    assert not live["current"] and live["snapshot"] == snapshot
     stl = trimesh.load(io.BytesIO(captured["part.stl"]), file_type="stl")
     glb = trimesh.load(io.BytesIO(captured["part.glb"]), file_type="glb")
     xs = []
@@ -252,7 +258,7 @@ def test_sharing_one_part_leaves_out_a_siblings_mesh_and_unrelated_files(home):
     assert [f["path"] for f in bundle["files"]] == []
 
 
-def test_a_mesh_read_by_the_part_or_a_module_still_travels(home):
+def test_only_the_mesh_read_by_the_part_travels(home):
     conn = db.connect()
     folder = db.create_project(conn, "Desk", folder=True)
     db.create_part(conn, folder, "holster",
@@ -263,4 +269,149 @@ def test_a_mesh_read_by_the_part_or_a_module_still_travels(home):
     db.add_project_file(conn, folder, "helpers/__init__.py", b"DEPTH = 12.0\n")
     holster = next(r for r in db.parts_of(conn, folder) if r["name"] == "holster")
     bundle = share.bundle(conn, holster, {"params": "[]", "findings": "[]", "stats": "{}"}, {})
-    assert sorted(f["path"] for f in bundle["files"]) == ["helpers/__init__.py", "meshes/own.stl", "meshes/shell.stl"]
+    assert [f["path"] for f in bundle["files"]] == ["meshes/own.stl"]
+    assert not bundle["modules"]
+
+
+def test_only_the_reviewed_transitive_sources_leave_the_library(library, monkeypatch):
+    import base64
+    from email.parser import BytesParser
+    from types import SimpleNamespace
+    from nurb import publication
+
+    conn, project = library
+    secret = "private_probe_7483"
+    db.create_part(conn, project, "private", f"note = '{secret}'", kind="module")
+    db.add_project_file(conn, project, "kit/depth.py", f"note = '{secret}'".encode())
+    db.add_project_file(conn, project, "kit/unrelated.py", f"note = '{secret}'".encode())
+    db.add_project_file(conn, project, "kit/__init__.py", b"from .common import depth\n")
+    db.add_project_file(conn, project, "kit/common.py", b"depth = 16\n")
+    db.create_part(conn, project, "sizes", "from kit import depth\n", kind="module")
+    part = db.create_part(conn, project, "rail", """from nurb import *
+from sizes import depth
+# import private
+@part
+def rail(width=40.0):
+    return Box(width, depth, 4) - Cylinder(2, 8)
+""")
+    row, run = build(conn, project, "rail")
+    expected = share.bundle(conn, row, run, {})
+    monkeypatch.setenv("NURB_PREVIEW_HOST", "test-host")
+    monkeypatch.setenv("NURB_PREVIEW_SAMPLE", publication.fingerprint(publication.payload(expected)))
+    captured = {}
+
+    def preview(command, **kw):
+        captured["preview"] = kw["input"]
+        return b"[73.2, 16, 4]"
+
+    def upload(method, url, body, headers):
+        captured["public"] = body
+        envelope = ("Content-Type: " + headers["Content-Type"] + "\r\n\r\n").encode()
+        parts = BytesParser().parsebytes(envelope + body).get_payload()
+        captured["metadata"] = next(p.get_payload(decode=True) for p in parts if p.get_filename() == "part.json")
+        return {"id": "Abcde12345", "token": "secret"}
+
+    monkeypatch.setattr(publication, "subprocess", SimpleNamespace(check_output=preview))
+    monkeypatch.setattr(share, "_request", upload)
+    path = f"/api/parts/{part}/share"
+    with client_for(conn) as client:
+        review = client.post(path + "/review", json={}).json()
+        assert review["preview"] and review["helpers"] == ["sizes"]
+        assert sorted(review["files"]) == ["kit/__init__.py", "kit/common.py"]
+        assert not captured
+        checked = {"digest": review["digest"]}
+        for values in ({"draft": True}, {"width": "73"}, {"width": 1e9}):
+            assert client.post(path + "/review", json={**checked, "preview": values}).status_code == 409
+        assert not captured
+        response = client.post(path + "/review", json={**checked, "preview": {"width": 73.2}})
+        assert response.json() == {"size": [73.2, 16, 4]}
+        assert json.loads(captured["preview"])["values"] == {"width": 73.2}
+        response = client.post(path, json=checked)
+        assert response.status_code == 200, response.text
+        for data in captured.values():
+            assert secret.encode() not in data and b"unrelated.py" not in data
+        for bundle in (json.loads(captured["preview"])["bundle"], json.loads(captured["metadata"])):
+            assert [m["name"] for m in bundle["modules"]] == ["sizes"]
+            for f in bundle["files"]:
+                assert secret.encode() not in base64.b64decode(f["content"])
+        captured.clear()
+        db.set_project_file(conn, project, "kit/common.py", b"depth = 18\n")
+        assert client.post(path, json=checked).status_code == 409
+        assert not captured
+
+
+@pytest.mark.parametrize("missing", ["import unavailable", "from kit import missing", 'load_mesh("meshes/missing.stl")', 'use("absent")'])
+def test_missing_dependency_is_named_even_on_an_unseen_branch(library, missing):
+    conn, project = library
+    db.add_project_file(conn, project, "kit/__init__.py", b"depth = 16\n")
+    db.create_part(conn, project, "rail", f"""from nurb import *
+@part
+def rail(width=40.0):
+    if width > 50:
+        {missing}
+    return Box(width, 16, 4)
+""")
+    row, run = build(conn, project, "rail")
+    with pytest.raises(ValueError, match=r"unavailable|kit.missing|missing.stl|absent"):
+        share.bundle(conn, row, run, {})
+
+
+def test_unavailable_file_can_only_be_shared_as_a_reviewed_fixed_copy(library, monkeypatch):
+    conn, project = library
+    part = db.create_part(conn, project, "rail", """from nurb import *
+@part
+def rail(width=40.0):
+    if width > 50:
+        return load_mesh("meshes/unavailable.stl")
+    return Box(width, 16, 4)
+""")
+    build(conn, project, "rail")
+    path = f"/api/parts/{part}/share"
+    outgoing = {}
+
+    def upload(files, existing):
+        outgoing.update(files)
+        return {"id": "Abcde12345", "token": "secret"}
+
+    monkeypatch.setattr(share, "upload", upload)
+    with client_for(conn) as client:
+        review = client.post(path + "/review", json={"offer_fixed": True}).json()
+        assert "unavailable.stl" in review["fixed"] and not review["preview"]
+        assert client.post(path, json={}).status_code == 409
+        checked = {"digest": review["digest"]}
+        assert client.post(path + "/review", json={**checked, "preview": {"width": 60}}).status_code == 409
+        assert not outgoing
+        response = client.post(path, json=checked)
+        assert response.status_code == 200, response.text
+        assert response.json()["share"]["snapshot"]["fixed"]
+    assert b"unavailable.stl" not in outgoing["part.json"]
+    bundle = json.loads(outgoing["part.json"])
+    assert bundle["fixed"] is True
+    monkeypatch.setattr(share, "_request", lambda *args, raw=False: outgoing["part.png"] if raw else bundle)
+    assert share.peek("Abcde12345")["fixed"]
+    copied, _ = share.land(conn, bundle)
+    row, run = build(conn, copied, "rail")
+    assert serve._part_entry(conn, copied, row)["fixed_copy"]
+    with client_for(conn) as client:
+        again = f"/api/parts/{row['id']}/share"
+        review = client.post(again + "/review", json={"offer_fixed": True}).json()
+        assert "fixed-size copy" in review["fixed"]
+        assert client.post(again, json={"digest": review["digest"]}).json()["share"]["snapshot"]["fixed"]
+        assert json.loads(outgoing["part.json"])["fixed"]
+    assert json.loads(run["stats"])["bbox"] == [40, 16, 4]
+
+
+@pytest.mark.parametrize("code", [
+    "import math",
+    "catalogue.open('private.stl')",
+    "def load_mesh(label): return label\nload_mesh('private.stl')",
+    "def one(path='visible.stl'):\n    return load_mesh(path)\ndef two(path='private.stl'):\n    return 9",
+])
+def test_ambiguous_assets_are_not_published(library, code):
+    conn, project = library
+    db.create_part(conn, project, "math", "PRIVATE = True", kind="module")
+    db.add_project_file(conn, project, "private.stl", b"private")
+    db.create_part(conn, project, "rail", code)
+    row = next(r for r in db.parts_of(conn, project) if r["name"] == "rail")
+    with pytest.raises(share.Incomplete):
+        share.bundle(conn, row, {"params": "[]", "stats": "{}", "findings": "[]"}, {})

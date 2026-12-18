@@ -271,6 +271,7 @@ MIGRATIONS = [
     );
     CREATE INDEX print_exports_part ON print_exports(part_id);
     """,
+    lambda conn: _add_share_snapshot(conn),
 ]
 
 # The tables a library is made of, parents before children so a merged row finds its
@@ -367,6 +368,12 @@ def _updated_trigger(conn, table):
 def _add_needs_approval(conn):
     conn.execute("ALTER TABLE projects ADD COLUMN needs_approval INTEGER NOT NULL DEFAULT 0")
     _updated_trigger(conn, "projects")
+
+
+def _add_share_snapshot(conn):
+    # Keep the public size and contents even when its build has been pruned.
+    conn.execute("ALTER TABLE shares ADD COLUMN snapshot TEXT")
+    _updated_trigger(conn, "shares")
 
 
 def _add_label_roles(conn):

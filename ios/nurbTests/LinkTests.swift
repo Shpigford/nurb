@@ -4,6 +4,16 @@ import Testing
 
 @testable import nurb
 
+struct PublicLinkTests {
+    @MainActor @Test func olderComputersDiscloseExtraProjectFiles() {
+        let fallback = ShareMenu.disclosure(for: nil)
+        #expect(fallback.contains("project files"))
+        #expect(fallback.contains("code this part doesn’t use"))
+        let review = AppState.LinkReview(summary: "Fixed-size copy", digest: "checked")
+        #expect(ShareMenu.disclosure(for: review) == review.summary)
+    }
+}
+
 private func bytes(_ hex: String) -> Data {
     Data(stride(from: 0, to: hex.count, by: 2).map { i in
         let at = hex.index(hex.startIndex, offsetBy: i)

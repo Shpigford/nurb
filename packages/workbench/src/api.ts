@@ -115,6 +115,7 @@ export interface Part {
   assembly?: string | null
   /** The part's public link on nurb.app, or null when it is not shared. */
   share?: PartShare | null
+  fixed_copy?: boolean
   /** The project measurements its source reads. */
   measures?: string[]
   can_compare_print?: boolean
@@ -126,6 +127,14 @@ export interface Part {
 
 /** A part's public link. `current` is false once the part has built again since. */
 export interface PartShare {
+  /** Recorded on upload. Older links have no saved summary. */
+  snapshot?: {
+    fixed: boolean
+    size_mm: number[] | null
+    helpers: number
+    files: number
+    measurements: number
+  } | null
   url: string
   shared_at: string
   current: boolean
@@ -1052,11 +1061,28 @@ export async function exportProject(id: string, directory: string): Promise<{ di
   return (await res.json()) as { directory: string; parts: string[] }
 }
 
-/** Call a part something else. The engine turns what was typed into a part name
- * ("Shelf Bracket" is shelf_bracket) and says what it was before. */
+export interface ShareReview {
+  fixed?: string
+  digest: string
+  engine: string
+  inputs: { name: string; kind: string; value: unknown }[]
+  helpers: string[]
+  files: string[]
+  measurements: string[]
+  preview: boolean
+}
+
+export function reviewShare(id: string, values: Params): Promise<ShareReview> {
+  return post(partUrl(id, "share/review"), { values, offer_fixed: true })
+}
+
+export function previewShare(id: string, values: Params, digest: string, preview: Record<string, number>): Promise<{ size: number[] }> {
+  return post(partUrl(id, "share/review"), { values, digest, preview })
+}
+
 /** Put the part on nurb.app at these slider values, or bring its link up to date. */
-export function sharePart(id: string, values: Params): Promise<{ share: PartShare }> {
-  return post(partUrl(id, "share"), { values })
+export function sharePart(id: string, values: Params, digest: string): Promise<{ share: PartShare }> {
+  return post(partUrl(id, "share"), { values, digest })
 }
 
 /** Take the part's link down. */
@@ -1068,6 +1094,7 @@ export async function unsharePart(id: string): Promise<void> {
 
 /** What a shared link holds, before anything is copied: name, picture, how many numbers. */
 export interface SharedPeek {
+  fixed?: boolean
   name: string
   title: string | null
   params: number

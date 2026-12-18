@@ -49,7 +49,7 @@ export default function SharedPartDialog({
         )}
       </div>
       <div className="flex flex-col gap-1 border-t border-line-soft px-4 pt-3.5 pb-3">
-        <span className="mono-caption text-muted">SHARED PART</span>
+        <span className="mono-caption text-muted">{peek?.fixed ? "FIXED-SIZE COPY" : "SHARED PART"}</span>
         <h2 id="shared-title" className="font-display text-[18px] leading-6 font-bold tracking-[-0.02em] text-ink">
           {title ?? (error ? "This link did not open" : "Opening a shared part")}
         </h2>

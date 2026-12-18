@@ -353,7 +353,8 @@ def test_legacy_point_survives_upgrade(tmp_path, monkeypatch):
 
     path = tmp_path / "legacy.db"
     with monkeypatch.context() as patch:
-        patch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:-1])
+        before = next(i for i, step in enumerate(db.MIGRATIONS) if callable(step) and "_add_label_roles" in step.__code__.co_names)
+        patch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:before])
         with closing(db.connect(path)) as old:
             part = db.create_part(old, db.create_project(old, "cube"), "cube", CUBE)
             old.execute("INSERT INTO labels (id,part_id,name,x,y,z,nx,ny,nz,created_at)"
