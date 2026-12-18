@@ -26,6 +26,8 @@ def _spec_schema():
             for field in ("project_id", "note"):
                 schema["properties"].pop(field, None)
             schema["required"] = [name for name in schema["required"] if name not in ("project_id", "note")]
+            # A new pin needs a criterion. An amendment may retire the last one.
+            schema["properties"]["acceptance"].pop("minItems")
             return schema
     raise RuntimeError("tools.json has no pin_spec")
 
@@ -89,6 +91,12 @@ def errors(spec):
         check = KIND_CHECK.get(kind)
         if check and not check(param.get("default")):
             found.append(f'parameter "{name}" default does not match kind "{kind}"')
+    defaults = {p["name"]: p["default"] for p in params}
+    for d in spec["dimensions"]:
+        name = d["name"]
+        if d.get("locked") or (_fixed(d) and name in defaults and not d.get("callout")):
+            if type(defaults.get(name)) not in (float, int) or defaults[name] != d["value_mm"]:
+                found.append(f'{name} is fixed at {d["value_mm"]:g} mm and needs a matching numeric default')
     return found
 
 
@@ -156,6 +164,8 @@ def by_part(conn, project_id):
 
 
 def _fixed(dimension):
+    if dimension.get("locked"):
+        return True
     if dimension.get("source"):
         return dimension["source"] in ("measured", "standard")
     # Old plans recorded only prose. Match the precedence of SpecCard's labels.

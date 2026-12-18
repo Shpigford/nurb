@@ -8,9 +8,19 @@ from . import callouts, db, features, shared
 
 UNITS = {
     "x": "mm", "y": "mm", "z": "mm", "volume": "mm3", "solids": "count", "findings": "count",
-    "bore_diameter": "mm", "hole_count": "count", "center_spacing": "mm",
+    "bore_diameter": "mm", "hole_count": "count",
 }
-ROLE_COUNTS = {"bore_diameter": 1, "hole_count": 1, "center_spacing": 2}
+RELATIONS = {"center_spacing": 2, "centered": 2, "equal_spacing": 3, "fixed_gap": 2}
+UNITS.update(dict.fromkeys(RELATIONS, "mm"))
+ROLE_COUNTS = {"bore_diameter": 1, "hole_count": 1, **RELATIONS}
+
+
+def protected(plan):
+    """Ordinary acceptance checks can report a miss while a part is being designed."""
+    for item in (plan or {}).get("items", []):
+        p = item.get("predicate")
+        if p and (p["metric"] in RELATIONS or p.get("locked") or p["source"] in ("measured", "standard")):
+            yield item
 
 
 def errors(items):
@@ -33,7 +43,9 @@ def errors(items):
             yield f"{key} needs an integer count and zero tolerance"
         roles = p.get("roles", [])
         if len(roles) != ROLE_COUNTS.get(metric, 0) or len(set(roles)) != len(roles):
-            yield f"{key} needs {ROLE_COUNTS.get(metric, 0)} distinct hole label IDs"
+            yield f"{key} needs {ROLE_COUNTS.get(metric, 0)} distinct feature label IDs"
+        if metric in ("centered", "equal_spacing") and p["target"] != 0:
+            yield f"{key} needs a zero offset target"
         if metric == "findings":
             if p.get("rule") not in RULES:
                 yield f"{key} needs a named print rule"
@@ -49,12 +61,21 @@ def snapshot(conn, part, overrides):
     ).fetchone()
     if not row:
         return None
-    spec = json.loads(row["spec"])
-    items = spec.get("acceptance", [])
-    for dim in spec.get("dimensions", []):
+    from . import spec
+
+    brief = json.loads(row["spec"])
+    items = brief.get("acceptance", [])
+    fixed = set(spec.locked(brief))
+    params = {p["name"] for p in brief.get("params", [])}
+    for dim in brief.get("dimensions", []):
+        name = dim["name"]
+        if name in fixed and name in params and not dim.get("callout") and "value_mm" in dim:
+            items.append(dict(criterion=f'{name.replace("_", " ").capitalize()} stays at {dim["value_mm"]:g} mm.',
+                              predicate=dict(id=f"locked_{name}", metric="parameter", parameter=name,
+                                             target=dim["value_mm"], tolerance=0, unit="mm",
+                                             source=dim.get("source", "measured"), locked=True)))
         if key := dim.get("callout"):
             size = callouts.find(conn, project, key)
-            name = dim["name"]
             items.append(dict(criterion=f'{name.replace("_", " ").capitalize()} parameter from the drawing',
                               predicate=dict(id=f"drawing_{key}", metric="parameter", parameter=name,
                                              target=dim["value_mm"], tolerance=size["tolerance_mm"],
@@ -113,8 +134,10 @@ def measure(shape):
     from . import checks
     from .meshpart import Mesh, mesh_rules
 
-    size = shape.bounding_box().size
-    values = dict(x=size.X, y=size.Y, z=size.Z, volume=shape.volume)
+    box = shape.bounding_box()
+    size = box.size
+    values = dict(x=size.X, y=size.Y, z=size.Z, volume=shape.volume,
+                  center=list(box.center()))
     if isinstance(shape, Mesh):
         values["rules"] = list(mesh_rules())
         if shape.trimesh.is_volume:
@@ -139,7 +162,7 @@ def evaluate(plan, values, findings):
         actual = values.get(p["metric"])
         if p["metric"] in ROLE_COUNTS:
             refs = [plan.get("roles", {}).get(key) for key in p["roles"]]
-            actual = features.measure(values.get("features", []), p["metric"], refs)
+            actual = features.measure(values.get("features", []), p["metric"], refs, values.get("center"))
         if p["metric"] == "parameter":
             actual = values.get("parameters", {}).get(p["parameter"])
         if p["metric"] == "findings":

@@ -237,6 +237,10 @@
        "name": {
         "type": "string"
        },
+       "locked": {
+        "type": "boolean",
+        "description": "True only when the person fixes this numeric parameter. Match its name and default. Measured and standard parameters are already fixed. Also check the physical extent when relevant."
+       },
        "callout": {
         "type": "string",
         "pattern": "^[a-f0-9]{24}$",
@@ -314,6 +318,9 @@
            "findings",
            "bore_diameter",
            "center_spacing",
+           "centered",
+           "equal_spacing",
+           "fixed_gap",
            "hole_count"
           ],
           "description": "Overall model axis extents in mm, volume in mm3, or exact counts (zero tolerance)."
@@ -349,16 +356,20 @@
           "type": "string",
           "description": "Only for findings. A named print rule such as min_wall or overhang."
          },
+         "locked": {
+          "type": "boolean",
+          "description": "Protect this measurement before saving a revision. Use when the person explicitly fixes it. Relationships and measured or standard checks are already protected."
+         },
          "roles": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 2,
+          "maxItems": 3,
           "items": {
            "type": "string",
            "minLength": 1,
            "maxLength": 100
           },
-          "description": "Tracked hole role_id from get_project. One for bore_diameter or hole_count (all supported parallel through holes of that diameter), two distinct parallel holes for center_spacing. Omit for other metrics."
+          "description": "Tracked role IDs from get_project. One hole for bore_diameter or hole_count (all parallel through holes of that diameter). Two parallel holes for center_spacing or centered (midpoint offset from model center in the hole plane, target 0). Three in order for equal_spacing (middle offset from midpoint, target 0). For fixed_gap use two holes for rim clearance or a hole then a side face. Relationships in mm. Omit roles otherwise."
          }
         }
        }
@@ -507,6 +518,10 @@
        "name": {
         "type": "string"
        },
+       "locked": {
+        "type": "boolean",
+        "description": "True only when the person fixes this numeric parameter. Match its name and default. Measured and standard parameters are already fixed. Also check the physical extent when relevant."
+       },
        "callout": {
         "type": "string",
         "pattern": "^[a-f0-9]{24}$",
@@ -583,6 +598,9 @@
            "findings",
            "bore_diameter",
            "center_spacing",
+           "centered",
+           "equal_spacing",
+           "fixed_gap",
            "hole_count"
           ],
           "description": "Overall model axis extents in mm, volume in mm3, or exact counts (zero tolerance)."
@@ -618,16 +636,20 @@
           "type": "string",
           "description": "Only for findings. A named print rule such as min_wall or overhang."
          },
+         "locked": {
+          "type": "boolean",
+          "description": "Protect this measurement before saving a revision. Use when the person explicitly fixes it. Relationships and measured or standard checks are already protected."
+         },
          "roles": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 2,
+          "maxItems": 3,
           "items": {
            "type": "string",
            "minLength": 1,
            "maxLength": 100
           },
-          "description": "Tracked hole role_id from get_project. One for bore_diameter or hole_count (all supported parallel through holes of that diameter), two distinct parallel holes for center_spacing. Omit for other metrics."
+          "description": "Tracked role IDs from get_project. One hole for bore_diameter or hole_count (all parallel through holes of that diameter). Two parallel holes for center_spacing or centered (midpoint offset from model center in the hole plane, target 0). Three in order for equal_spacing (middle offset from midpoint, target 0). For fixed_gap use two holes for rim clearance or a hole then a side face. Relationships in mm. Omit roles otherwise."
          }
         }
        }

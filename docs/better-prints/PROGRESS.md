@@ -1,6 +1,6 @@
 # Better prints progress
 
-## Status: Phases 1 through 4, 6 and 7 verified, Phase 5 awaiting physical trials
+## Status: Phases 1 through 4 and 6 through 8 verified, Phase 5 awaiting physical trials
 
 ## Quick reference
 
@@ -27,6 +27,7 @@ Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#deli
 - [x] Older peers for Phases 1, 2 and 4. The current workbench blocks default and variant saves until the host supports checked saves. The current engine also checks requests from the v1.38.3 workbench.
 - [ ] Phase 3 accessibility. Check iPad split view, keyboard and pointer, iOS VoiceOver, Android touch and TalkBack, keyboard-only web use, reduced motion and both themes.
 - [x] Phase 7 (Part). Windows, Linux, Linux paired to macOS, iPhone, iPad and Android retained the label after the same 26 mm move. Checked both directions against the previous workbench and engine. See Phase 7 for accessibility coverage and limitations.
+- [ ] Phase 8 (Part). Repeat the resize and refusal in native desktop builds on each OS, remote computer and paired mobile clients. Check live agent interpretation, older peers, themes and accessibility before release.
 
 ## Phase progress
 
@@ -235,18 +236,22 @@ Merged into main in #747.
 - None recorded.
 
 ### Phase 8: Keep everyday promises through edits
-**Status:** Not Started
+**Status:** Completed
 
-**Verified:** No
+**Verified:** Yes
 
 #### Tasks completed
-- None yet.
+- Added measured centering, equal spacing and fixed gaps for tracked features. Protected source edits, saved sizes, shared settings and restores. Documented how to amend or release a relationship in conversation.
 
 #### Evidence
-- Pending. Part route.
+- Part route. Baseline before editing. Resize and export a spacer without adding a decision or control. Measure a 60 mm pair on offset 80 and 100 mm plates against the actual plate midpoint. Refuse displacement, an impossible gap at a locked width and incompatible restores before saving. Release the rule, repeat the edit and compare revision history.
+- Independent scratch probes passed all three criteria. Circular edges on offset 80 and 100 mm plates gave 10 and 20 mm margins with 60 mm pitch. A frozen pair failed by 10 mm. A 21 mm gap requiring 112 mm width left a locked 92 mm plate at revision 2, including after a geometry-only rewrite, variant and restore attempt. Releasing a 36 mm rim gap admitted 46 mm on revision 2. The remaining centering check blocked a 4 mm shift until separately released. Revision 1 kept its original source.
+- macOS served workbench. [Saved 100 mm plate](screenshots/phase-8-centered.png) returned 0 mm center error, 60 mm pitch and 0 mm equal spacing error. A [3 mm shift](screenshots/phase-8-conflict.png) returned HTTP 409 with a verified reset suggestion. Browser console clean. Favicon returned 404. Resized a separate spacer from 24 to 32 mm and checked the downloaded 3MF with `unzip -t`. No added decisions or permanent controls.
+- Full engine suite on macOS with `uv run pytest -q -n 2 --dist loadfile` passed 2,291 tests with 11 skipped and two Starlette deprecation warnings. Ten new regression tests cover the criteria, edits during a trial, missing references, shared settings and both restore paths. The focused run exposed an assertion comparing the label deletion timestamp. Checked source and revision identity directly instead.
 
 #### Decisions made
-- None yet.
+- The modeling agent derives geometry in the existing part function. The engine checks the actual solid against the current brief, including when restoring old source. A parameter lock verifies the keyword, so pair it with a physical extent check for an outside dimension. Unsupported or missing roles cannot prove a match.
+- Desktop embeds the existing PartView, Checks and SpecCard. No visual or interaction redesign, new phone operation or shell change. The same host handles paired chat. No Paper mockup needed.
 
 #### Blockers
 - None recorded.
@@ -544,6 +549,8 @@ Merged into main in #747.
 
 ### 2026-12-18
 
+- Phase 8 used the tracked features and existing size trials. Review found shared settings and helper rewinds could bypass a protected relationship. Limited checks to the affected parts and corrected the conflict response.
+
 - Phase 7 ran independently after Phase 2. Added role checks and the existing label flow. Adversarial review exposed translated patterns, interrupted walls, scenery snapping and unnecessary invalidation of print evidence.
 - Implemented Phase 6 independently of physical fit trials. Checked the bore and tolerance, conflicting views, the source crop and the tool boundary. Review caught unscreened image paths, hardware replies in Markdown fences, unrelated files in the renderer, HEIC conversion, conflicting tolerances and lost context after a clarification. No live models or external publication.
 - Implemented Phase 4 independently of Phase 3. Review caught an in-flight preview canceling its own save, an unbounded wait for the worker, empty refusals, stale advice and checks against a preset’s old printer settings. Checked the successful and refused save paths on macOS. No public share or schema changes.
@@ -563,6 +570,8 @@ Merged into main in #747.
 
 ## Files changed
 
+- Phase 8 changes engine features, requirements, spec, trials, revision storage, MCP, serve, tool schemas and the feature label guide. Added relationship tests and updated the plan, progress and screenshots.
+
 - Phase 7 changes the shared feature list, feature recognition, labels, database migration, build and request evidence, serve, MCP and its guide, the viewer, workbench, generated UI bundle, tests and phase records.
 - Phase 6 adds PDFium, a subprocess renderer, callout validation and tests. The engine changes cover serve, MCP, tools, build results and requirements. Desktop changes cover turn routing, photo classification, isolated image batches and tests. The shared UI changes cover SpecCard, dimension types, tests and compiled output.
 
@@ -575,6 +584,8 @@ Merged into main in #747.
 
 ## Architectural decisions
 
+- Check proposed source and restored helpers together in scratch before writing. Recheck the parent revisions, spec, references and approval after the worker returns. Keep ordinary print findings available for repair.
+
 - The saved label holds a geometric reference. Analytic measurements and display geometry belong to one build. A lost match on a saved edit requires reassignment. Slider previews leave the saved reference untouched.
 - A drawing gets up to four pages and 16 labels. Keep an in-memory ticket for the isolated read, store only the approved fields and regions, and reference them by ID in the pinned spec. A keyword check proves the parameter value only. Geometry still needs separate evidence.
 
@@ -584,6 +595,8 @@ Merged into main in #747.
 - Keep everyday editing in the existing workbench. The desktop runner owns extra agent work. Developer tooling stays separate.
 
 ## Lessons learned
+
+- A centered pattern on a plate at the origin can pass even when the holes never move. Offset the plate and compare both margins after a resize.
 
 - A moving pattern can put a different hole nearest to the original point. Compare the relative centers for a rigid translation. Check the wall area too, since a cross drill can leave both rims intact.
 - A clarification answered before the modeling agent runs needs the original request and part identity. Carry both to the next same-chat answer. Compare tolerances as well as sizes and avoid rounding away conflicting values in the question.
