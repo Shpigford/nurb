@@ -251,3 +251,139 @@ def test_non_finite_label_coordinates_are_refused(conn):
         assert result.is_error
         with pytest.raises(ValueError):
             db.set_label(conn, part_id, "lid", bad, [0.0, 0.0, 1.0])
+
+
+def plate(conn, centers, radius=3):
+    source = f"""from nurb import *
+
+@part
+def plate():
+    body = Box(80, 30, 6)
+    for x in {centers}:
+        body -= Pos(x, 0, 0) * Cylinder({radius}, 10)
+    return body
+"""
+    pid = conn.execute("SELECT id FROM projects").fetchone()
+    project = pid[0] if pid else db.create_project(conn, "plates")
+    args = dict(project_id=project, part_name="plate")
+    return args, payload(call(conn, "write_part_source", dict(args, source=source)))
+
+
+def track(conn, centers=(0,)):
+    args, _ = plate(conn, centers)
+    payload(call(conn, "set_label", dict(args, point=[3, 0, 0], name="cable exit", role="hole")))
+    return db.parts_of(conn, args["project_id"])[0]["id"]
+
+
+def test_track_relocated_hole(conn):
+    part = track(conn)
+    db.rename_label(conn, part, "cable exit", "cord")
+    _, built = plate(conn, [12], 4)
+    [label] = built["labels"]
+    assert label["on_part"] and label["name"] == "cord"
+    assert label["point"] == pytest.approx([16, 0, 0], abs=0.01)
+    assert label["diameter"] == 8
+    assert label["role_id"] == db.labels_of(conn, part)[0]["id"]
+
+
+def test_track_ambiguous_split(conn):
+    track(conn)
+    _, built = plate(conn, [-10, 10])
+    [label] = built["labels"]
+    assert not label["on_part"] and "center" not in label
+
+
+def test_track_deleted_and_reassign(conn):
+    from nurb import serve
+    from starlette.applications import Starlette
+    from starlette.testclient import TestClient
+
+    part = track(conn, (0, 20))
+    args, built = plate(conn, [20])
+    [lost] = built["labels"]
+    assert not lost["on_part"]
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    client = TestClient(Starlette(routes=[r for r in routes if getattr(r, "path", "").startswith("/api/")]))
+    url = f"/api/parts/{part}/labels"
+    pick = dict(point=[23, 0, 0], name="cable exit", role="hole")
+    assert client.post(url, json=dict(pick, run_id="old")).status_code == 400
+    pick["run_id"] = db.latest_ok_run(conn, part)["id"]
+    assert client.post(url, json=dict(pick, preview=True)).json() == {"role": "hole"}
+    assert client.post(url, json=pick).status_code == 200
+    [label] = serve._project(conn, args["project_id"])["parts"][0]["labels"]
+    assert label["on_part"] and label["role_id"] == lost["role_id"]
+    assert label["center"] == [20, 0, 0]
+
+
+def test_track_flat_and_slot():
+    from nurb import Box, Cylinder, Pos, features
+
+    def model(x, height):
+        slot = Box(10, 6, 20) + Pos(5, 0, 0) * Cylinder(3, 20) + Pos(-5, 0, 0) * Cylinder(3, 20)
+        return features.catalogue(Box(60, 40, height) - Pos(x, 0, 0) * slot)
+
+    old, new = model(0, 4), model(5, 6)
+    for point, kind, expected in [([0, 3, 0], "slot", [5, 3, 0]), ([18, 0, 2], "face", [18, 0, 3])]:
+        ref = features.pick(old, point)
+        assert ref["kind"] == kind
+        assert features.relocate(ref, features.resolve(new, ref), point).tolist() == expected
+
+
+def test_deleted_hole_does_not_attach_to_a_later_replacement(conn):
+    track(conn)
+    plate(conn, [])
+    _, built = plate(conn, [24])
+    assert not built["labels"][0]["on_part"]
+
+
+def test_track_translated_pattern_and_reject_cross_drill():
+    from nurb import Box, Cylinder, Pos, Rot, features
+
+    body = Box(80, 30, 8) - Pos(-10, 0, 0) * Cylinder(2, 20) - Pos(10, 0, 0) * Cylinder(4, 20)
+    ref = features.pick(features.catalogue(body), [14, 0, 0])
+    moved = features.catalogue(Pos(15, 0, 0) * body)
+    assert features.resolve(moved, ref)["center"] == [25, 0, 0]
+    assert features.measure(moved, "bore_diameter", [ref]) == 8
+    crossed = features.catalogue(body - Rot(0, 90, 0) * Cylinder(2, 100))
+    assert features.measure(crossed, "bore_diameter", [ref]) is None
+
+
+def test_legacy_point_survives_upgrade(tmp_path, monkeypatch):
+    from contextlib import closing
+
+    path = tmp_path / "legacy.db"
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:-1])
+        with closing(db.connect(path)) as old:
+            part = db.create_part(old, db.create_project(old, "cube"), "cube", CUBE)
+            old.execute("INSERT INTO labels (id,part_id,name,x,y,z,nx,ny,nz,created_at)"
+                        " VALUES (?,?, 'lid',0,0,10,0,0,1,?)", (db.new_id(), part, db.now()))
+    with closing(db.connect(path)) as upgraded:
+        [row] = db.labels_of(upgraded, part)
+        assert row["role"] is None and row["name"] == "lid" and row["z"] == 10
+
+
+def test_scenery_cannot_replace_a_missing_surface():
+    import trimesh
+
+    from nurb import labels
+
+    scene = trimesh.Scene()
+    scene.add_geometry(trimesh.creation.box(extents=[20, 20, 10]), geom_name="part")
+    scene.add_geometry(trimesh.creation.box(extents=[4, 4, 20]), geom_name="context")
+    run = dict(id=db.new_id(), glb=scene.export(file_type="glb"))
+    assert labels.snap(run, [0, 0, 10])[0] == [0, 0, 5]
+
+
+def test_labels_stay_private_on_export(conn, tmp_path):
+    from nurb import folder, share
+
+    part = track(conn)
+    [label] = db.labels_of(conn, part)
+    project = conn.execute("SELECT project_id FROM parts WHERE id=?", (part,)).fetchone()[0]
+    [row] = db.parts_of(conn, project)
+    bundle = share.bundle(conn, row, db.latest_ok_run(conn, part), {})
+    assert all(key not in json.dumps(bundle) for key in (label["id"], label["name"], "_features"))
+    folder.checkout(conn, project, tmp_path / "copy")
+    copied, _ = folder.import_folder(conn, tmp_path / "copy")
+    assert not db.labels_of(conn, db.parts_of(conn, copied)[0]["id"])

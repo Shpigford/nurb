@@ -180,9 +180,9 @@ Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.m
 **Objective** Keep 'cable exit' attached to the same opening after a resize. **Rationale** A trustworthy match is a prerequisite for local edits.
 
 ### Tasks
-- [ ] Attach optional part-scoped roles to supported holes, planar faces and slots. Resolve each against geometry and its neighbors. Store mesh mapping only for the exact run.
-- [ ] Reconcile a role after a rebuild. Treat ambiguous, deleted or split matches as unresolved. Preserve existing point labels without guessing a migration.
-- [ ] Use the existing point and label actions for confirmation or reassignment. Extend checks to bore diameter, count and center spacing using verified roles.
+- [x] Attach optional part-scoped roles to supported holes, planar faces and slots. Resolve each against geometry and its neighbors. Store mesh mapping only for the exact run.
+- [x] Reconcile a role after a rebuild. Treat ambiguous, deleted or split matches as unresolved. Preserve existing point labels without guessing a migration.
+- [x] Use the existing point and label actions for confirmation or reassignment. Extend checks to bore diameter, count and center spacing using verified roles.
 
 ### Success criteria
 - A relocated labeled hole retains its name after remeshing.

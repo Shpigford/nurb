@@ -21,6 +21,7 @@ export interface ViewerAnchor {
     key: string;
     /** In the part's own mm, the same space `onPick` reports. */
     point: Vec3;
+    keepVisible?: boolean;
     node: ReactNode;
 }
 /**

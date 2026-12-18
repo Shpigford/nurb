@@ -311,7 +311,10 @@
            "z",
            "volume",
            "solids",
-           "findings"
+           "findings",
+           "bore_diameter",
+           "center_spacing",
+           "hole_count"
           ],
           "description": "Overall model axis extents in mm, volume in mm3, or exact counts (zero tolerance)."
          },
@@ -345,6 +348,17 @@
          "rule": {
           "type": "string",
           "description": "Only for findings. A named print rule such as min_wall or overhang."
+         },
+         "roles": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 100
+          },
+          "description": "Tracked hole role_id from get_project. One for bore_diameter or hole_count (all supported parallel through holes of that diameter), two distinct parallel holes for center_spacing. Omit for other metrics."
          }
         }
        }
@@ -566,7 +580,10 @@
            "z",
            "volume",
            "solids",
-           "findings"
+           "findings",
+           "bore_diameter",
+           "center_spacing",
+           "hole_count"
           ],
           "description": "Overall model axis extents in mm, volume in mm3, or exact counts (zero tolerance)."
          },
@@ -600,6 +617,17 @@
          "rule": {
           "type": "string",
           "description": "Only for findings. A named print rule such as min_wall or overhang."
+         },
+         "roles": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 100
+          },
+          "description": "Tracked hole role_id from get_project. One for bore_diameter or hole_count (all supported parallel through holes of that diameter), two distinct parallel holes for center_spacing. Omit for other metrics."
          }
         }
        }
@@ -2023,6 +2051,15 @@
     "note": {
      "type": "string",
      "description": "Plain words for the transcript: what this change is for."
+    },
+    "role": {
+     "type": "string",
+     "enum": [
+      "hole",
+      "slot",
+      "face"
+     ],
+     "description": "Opt in to tracking a through hole, rounded slot or flat face. Pick its wall or rim on the current solid. Omit for a fixed point. Read role_id from get_project for request checks. Ask before reassigning an unresolved label."
     }
    }
   },

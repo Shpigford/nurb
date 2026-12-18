@@ -1,15 +1,16 @@
-import { useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { Button } from "@nurb/ui"
 import type { PartLabel } from "./api"
 
 /** A saved label on the part: a ring on the spot and its name beside it. Dashed once the part moved away. */
 export function LabelTag({ label, onOpen }: { label: PartLabel; onOpen: () => void }) {
   const off = label.on_part === false
+  const lost = off && label.role
   return (
     <button
       type="button"
       onClick={onOpen}
-      title={off ? `${label.name} is no longer on the part. Click to rename or remove it.` : `Rename or remove ${label.name}`}
+      title={lost ? `Move ${label.name} to a new ${label.role}` : off ? `${label.name} is no longer on the part. Click to rename or remove it.` : `Rename or remove ${label.name}`}
       className="-translate-x-[5px] -translate-y-[11px] flex items-center gap-1.5 group-data-[flip]:translate-x-[5px] group-data-[flip]:flex-row-reverse"
     >
       <span
@@ -21,7 +22,7 @@ export function LabelTag({ label, onOpen }: { label: PartLabel; onOpen: () => vo
         }`}
       >
         {label.name}
-        {off ? <span className="text-ink-soft">· not on the part</span> : null}
+        {off ? <span className="text-ink-soft">· {lost ? "needs a new spot" : "not on the part"}</span> : null}
       </span>
     </button>
   )
@@ -30,6 +31,7 @@ export function LabelTag({ label, onOpen }: { label: PartLabel; onOpen: () => vo
 /** Names a new spot, or renames or removes a label. Sits beside the spot it is about. */
 export function LabelEditor({
   was,
+  feature,
   onSave,
   onRemove,
   onMove,
@@ -37,13 +39,17 @@ export function LabelEditor({
 }: {
   /** The label's current name, or undefined for a spot that has none yet. */
   was?: string
-  onSave: (name: string) => Promise<void>
+  feature?: PartLabel["role"]
+  onSave: (name: string, role?: PartLabel["role"]) => Promise<void>
   onRemove?: () => Promise<void>
   /** Puts the stage back in label mode, so the next click is this label's new spot. */
   onMove?: () => void
   onCancel: () => void
 }) {
+  const field = useRef<HTMLInputElement>(null)
+  useEffect(() => { field.current?.focus() }, [])
   const [name, setName] = useState(was ?? "")
+  const [follow, setFollow] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -59,12 +65,16 @@ export function LabelEditor({
   }
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (name.trim()) void run(() => onSave(name.trim()))
+    const trimmed = name.trim()
+    if (trimmed) void run(() => follow && feature ? onSave(trimmed, feature) : onSave(trimmed))
   }
 
   return (
     <div className="-translate-x-[6px] -translate-y-[6px] flex items-start gap-2.5 group-data-[flip]:translate-x-[6px] group-data-[flip]:flex-row-reverse">
-      <span className="size-3 shrink-0 rounded-full border-[3px] border-ink bg-ground" />
+      <span
+        className="size-3 shrink-0 rounded-full border-[3px] border-ink bg-ground"
+        style={{ transform: "translate(var(--pin-x, 0px), var(--pin-y, 0px))" }}
+      />
       <form
         onSubmit={submit}
         onKeyDown={(e) => e.key === "Escape" && onCancel()}
@@ -87,14 +97,26 @@ export function LabelEditor({
         </div>
         <input
           id="label-name"
-          autoFocus
+          ref={field}
           maxLength={100}
           value={name}
           placeholder="Lip, hook, back wall…"
           onChange={(e) => setName(e.target.value)}
           className="h-[34px] rounded-[4px] border border-ink px-2.5 text-[15px] text-ink outline-none placeholder:text-faint"
         />
-        {error ? <p className="text-[13px] leading-[18px] text-fail">{error}</p> : null}
+        {feature ? (
+          <label className="flex min-h-6 cursor-pointer items-center gap-2 text-[14px] leading-5 text-ink">
+            <input
+              type="checkbox"
+              className="size-4 accent-ink"
+              checked={follow}
+              disabled={busy}
+              onChange={(event) => setFollow(event.target.checked)}
+            />
+            Follow this {feature} when it moves
+          </label>
+        ) : null}
+        {error ? <p role="alert" className="text-[13px] leading-[18px] text-fail">{error}</p> : null}
         <div className="flex items-center justify-end gap-2">
           <Button variant="outline" disabled={busy} onClick={onCancel}>
             Cancel

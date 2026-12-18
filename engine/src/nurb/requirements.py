@@ -4,9 +4,13 @@ import hashlib
 import json
 import math
 
-from . import callouts, db, shared
+from . import callouts, db, features, shared
 
-UNITS = {"x": "mm", "y": "mm", "z": "mm", "volume": "mm3", "solids": "count", "findings": "count"}
+UNITS = {
+    "x": "mm", "y": "mm", "z": "mm", "volume": "mm3", "solids": "count", "findings": "count",
+    "bore_diameter": "mm", "hole_count": "count", "center_spacing": "mm",
+}
+ROLE_COUNTS = {"bore_diameter": 1, "hole_count": 1, "center_spacing": 2}
 
 
 def errors(items):
@@ -27,6 +31,9 @@ def errors(items):
             yield f"{key} needs finite numbers"
         if UNITS[metric] == "count" and (p["target"] % 1 or p["tolerance"]):
             yield f"{key} needs an integer count and zero tolerance"
+        roles = p.get("roles", [])
+        if len(roles) != ROLE_COUNTS.get(metric, 0) or len(set(roles)) != len(roles):
+            yield f"{key} needs {ROLE_COUNTS.get(metric, 0)} distinct hole label IDs"
         if metric == "findings":
             if p.get("rule") not in RULES:
                 yield f"{key} needs a named print rule"
@@ -54,8 +61,13 @@ def snapshot(conn, part, overrides):
                                              unit="mm", source="standard") if size else None))
     if not any(item.get("predicate") for item in items):
         return {"spec_id": row["id"], "items": items}
-    return dict(version=1, part_id=part["id"], revision=part["current_revision_id"], spec_id=row["id"],
+    plan = dict(version=1, part_id=part["id"], revision=part["current_revision_id"], spec_id=row["id"],
                 inputs=input_digest(conn, part), overrides=overrides or {}, items=items)
+    ids = {key for item in items for key in (item.get("predicate") or {}).get("roles", [])}
+    if ids:
+        plan["roles"] = {r["id"]: json.loads(r["role"]) for r in db.labels_of(conn, part["id"])
+                         if r["id"] in ids and r["role"]}
+    return plan
 
 
 def input_digest(conn, part):
@@ -88,6 +100,8 @@ def review_inputs(conn, part, plan=None):
     """Bind a tool result to its run even without a measurable requirement."""
     plan = plan or snapshot(conn, part, {}) or {}
     inputs = plan.get("inputs") or input_digest(conn, part)
+    if "roles" in plan:
+        return inputs, plan["spec_id"], plan["roles"]
     return inputs, plan.get("spec_id")
 
 
@@ -123,6 +137,9 @@ def evaluate(plan, values, findings):
             continue
         result.update(p)
         actual = values.get(p["metric"])
+        if p["metric"] in ROLE_COUNTS:
+            refs = [plan.get("roles", {}).get(key) for key in p["roles"]]
+            actual = features.measure(values.get("features", []), p["metric"], refs)
         if p["metric"] == "parameter":
             actual = values.get("parameters", {}).get(p["parameter"])
         if p["metric"] == "findings":

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react"
 import clsx from "clsx"
 import {
   Box3,
@@ -77,6 +77,7 @@ export interface ViewerAnchor {
   key: string
   /** In the part's own mm, the same space `onPick` reports. */
   point: Vec3
+  keepVisible?: boolean
   node: ReactNode
 }
 
@@ -797,6 +798,12 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   const sizes = props.sizes ?? []
   const anchorKey = [...anchors.map((a) => `${a.key}@${a.point.join(",")}`), ...sizes.map((s) => `${s.key}@${s.axis}`)].join("|")
 
+  // Position the editor before its name field takes focus, including when
+  // the feature choice arrives and changes the height of the form.
+  useLayoutEffect(() => {
+    if (props.anchors?.length) holderRef.current?.place()
+  }, [props.anchors])
+
   useEffect(() => {
     holderRef.current?.render()
   }, [anchorKey])
@@ -919,7 +926,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const at = mesh ? mesh.localToWorld(new Vector3(...anchor.point)).project(view) : null
         // Behind the camera, or no part to stand on: nowhere to draw it. Pulled apart, the
         // part it names is not where it was.
-        if (!at || at.z > 1 || h.explode) {
+        if (!at || at.z > 1 || h.explode || h.loaded !== h.generation) {
           el.style.visibility = "hidden"
           continue
         }
@@ -929,7 +936,20 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const flip = x > h.lastW - ANCHOR_ROOM
         el.toggleAttribute("data-flip", flip)
         el.style.visibility = "visible"
-        el.style.transform = `translate(${x}px, ${((1 - at.y) / 2) * h.lastH}px)${flip ? " translateX(-100%)" : ""}`
+        const y = ((1 - at.y) / 2) * h.lastH
+        if (anchor.keepVisible) {
+          // A lost label can be outside the new bounds. Keep Move and Save reachable.
+          const origin = x - (flip ? el.offsetWidth : 0)
+          const left = Math.max(10, Math.min(origin, h.lastW - el.offsetWidth - 10))
+          const below = y + el.offsetHeight + 24 < h.lastH
+          const dy = origin === left ? 0 : below ? 20 : -el.offsetHeight - 10
+          const top = Math.max(12, Math.min(y + dy, h.lastH - el.offsetHeight - 10))
+          el.style.setProperty("--pin-x", `${origin - left}px`)
+          el.style.setProperty("--pin-y", `${y - top}px`)
+          el.style.transform = `translate(${left}px, ${top}px)`
+        } else {
+          el.style.transform = `translate(${x}px, ${y}px)${flip ? " translateX(-100%)" : ""}`
+        }
       }
       for (const [i, size] of (latest.current.sizes ?? []).entries()) {
         const el = sizeEls.current[i]
@@ -1384,6 +1404,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const ray = rayAt(e, h)
         if (!ray) return
         if (pick) {
+          if (h.loaded !== h.generation) return
           // The part first, then the object shown beside it: a click that misses the part
           // can still mean the drill it holds. Their vertices are the GLB's, so the local
           // hit point is in the part's coordinates in mm.

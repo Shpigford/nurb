@@ -1,15 +1,16 @@
 """Labels: names a person gives to spots on a part, held against each new build.
 
-A label is a point and a normal in the part's own mm. It is never a B-rep face,
-because face ids do not survive an edit. So each read measures how far the point now
-sits from the surface the latest build made, and a label the part moved away from says
-so instead of naming empty air.
+Ordinary points stay fixed. A tracked label also has a geometric reference.
+Resolve it on the current solid before snapping its anchor onto that run's mesh.
 """
 
 import collections
 import io
+import json
 
 import numpy as np
+
+from . import features
 
 # Further than this from the new surface and the label no longer marks what it named.
 # Well over the 0.1 mm meshing tolerance, well under any feature worth a name.
@@ -28,7 +29,7 @@ def _triangles(run):
 
         scene = trimesh.load(io.BytesIO(run["glb"]), file_type="glb", force="scene")
         # A name belongs on the printed part, never on a screw head the viewer draws.
-        scene.delete_geometry([name for name in scene.geometry if name.startswith("hardware-")])
+        scene.delete_geometry([name for name in scene.geometry if name == "context" or name.startswith("hardware-")])
         triangles = np.asarray(scene.to_mesh().triangles, dtype=float)
         if len(triangles):
             # A zero-area triangle (e.g. two corners that collapsed to one float32 vertex in
@@ -86,6 +87,23 @@ def facing(normal):
     return "sloped"
 
 
+def catalogue(run):
+    if run is None or "stats" not in run.keys():
+        return []
+    stats = run["stats"]
+    return (json.loads(stats) if isinstance(stats, str) else stats).get("_features", [])
+
+
+def reconcile(conn, rows, current):
+    """A saved deletion or split needs a new pick, even if a later edit adds another hole."""
+    for row in rows:
+        ref = json.loads(row["role"])
+        if not ref.get("lost") and not features.resolve(current, ref):
+            # The store lock is released while the worker builds. Respect a newer pick.
+            conn.execute("UPDATE labels SET role=? WHERE id=? AND role=?",
+                         (json.dumps(dict(ref, lost=True)), row["id"], row["role"]))
+
+
 def placed(rows, run):
     """Each label as a page and an agent read it, measured against `run`'s surface.
 
@@ -97,10 +115,25 @@ def placed(rows, run):
         return []
     triangles = _triangles(run) if run is not None and run["glb"] else None
     out = []
+    current = catalogue(run)
     for row in rows:
         point = [row["x"], row["y"], row["z"]]
         normal = [row["nx"], row["ny"], row["nz"]]
         entry = {"name": row["name"], "point": point, "normal": normal, "facing": facing(normal)}
+        if "role" in row.keys() and row["role"]:
+            ref = json.loads(row["role"])
+            entry.update(role=ref["kind"], role_id=row["id"], on_part=False)
+            out.append(entry)
+            match = features.resolve(current, ref)
+            if match and triangles is not None and len(triangles):
+                target = features.relocate(ref, match, point)
+                at, normal, off = _nearest(triangles, target)
+                if off <= 0.05 and features.hit(current, at) is match:
+                    entry.update(point=at.round(3).tolist(), normal=normal.round(4).tolist(),
+                                 facing=facing(normal), on_part=True, off_mm=0)
+                    if match["kind"] == "hole":
+                        entry.update(diameter=match["diameter"], center=match["center"])
+            continue
         if triangles is not None and len(triangles):
             try:
                 off = _nearest(triangles, point)[2]
