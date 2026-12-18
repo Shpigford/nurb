@@ -12,6 +12,8 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
+    "incremental": true,
+    "tsBuildInfoFile": "./node_modules/.cache/typecheck.tsbuildinfo",
     "jsx": "react-jsx",
     "paths": {
       "@nurb/workbench/*": ["../packages/workbench/src/*"]

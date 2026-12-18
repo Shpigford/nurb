@@ -1,0 +1,3 @@
+# Keep full debug info for nurb itself and keep Cargo's incremental dev cache.
+[profile.dev.package."*"]
+debug = false
