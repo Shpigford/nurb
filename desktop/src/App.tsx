@@ -862,9 +862,13 @@ function App() {
   // until the engine is up; the dialog shows the part before anything is copied.
   const [shared, setShared] = useState<{ link: string; peek: SharedPeek | null; error: string | null; busy: boolean } | null>(null);
   const sharedQueue = useRef<string[]>([]);
+  // Set here rather than read off the last render: one link can be announced to two
+  // listeners, and the one that finds nothing must not close what the other just opened.
+  const sharedOpen = useRef(false);
 
   const showNextShared = useCallback(() => {
     const link = sharedQueue.current.shift();
+    sharedOpen.current = link !== undefined;
     if (!link) return setShared(null);
     setShared({ link, peek: null, error: null, busy: false });
     peekSharedPart(link).then(
@@ -873,8 +877,6 @@ function App() {
     );
   }, []);
 
-  const sharedOpen = useRef(false);
-  sharedOpen.current = shared !== null;
   // "Ask nurb for this" on nurb.app/can-do arrives as nurb://ask?text=…: a new part with
   // the request in its chat box. Never sent from here: a web page does not speak for the person.
   const askFromLink = useCallback(

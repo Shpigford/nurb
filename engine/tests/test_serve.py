@@ -2906,6 +2906,7 @@ def test_a_shared_part_is_a_link_that_updates_opens_elsewhere_and_comes_down(hom
             _, _, body = post(f"{url}/api/shares/peek", {"link": f"nurb://open/{link}"})
             peeked = json.loads(body)
             assert peeked["name"] == "slab" and peeked["params"] == 3
+            assert peeked["size_mm"] == [100.0, 20.0, 20.0]
             assert peeked["picture"].startswith("data:image/png;base64,")
 
             _, _, body = post(f"{url}/api/shares/open", {"link": f"nurb://open/{link}"})
