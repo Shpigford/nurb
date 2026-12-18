@@ -524,7 +524,7 @@ def test_sync_knows_every_table_and_every_unique_key(tmp_path):
         r[0]
         for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
     }
-    assert tables - {"deleted", "syncing", "changes", "build_runs", "fit_observations"} == set(db.SYNCED)
+    assert tables - {"deleted", "syncing", "changes", "build_runs", "fit_observations", "print_exports"} == set(db.SYNCED)
     for table in db.SYNCED:
         # An edit to a column the trigger does not watch would never reach the others.
         trigger = conn.execute("SELECT sql FROM sqlite_master WHERE name = ?", (f"{table}_updated",)).fetchone()[0]

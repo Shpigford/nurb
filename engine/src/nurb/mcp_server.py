@@ -553,6 +553,19 @@ def import_artwork(conn, args, base_url):
     return _ok({**found, "note": drawings.told(found)}, image=_image(drawings.picture(drawing)))
 
 
+def compare_print(conn, args, base_url):
+    from . import print_compare
+
+    _, part = _part_to_print(conn, args)
+    if args.keys() <= {"project_id", "part_name"}:
+        return _ok({"downloads": print_compare.downloads(conn, part)})
+    try:
+        work = print_compare.prepare(conn, part, args)
+    except ValueError as exc:
+        raise Refused(str(exc)) from None
+    return Later(lambda: _ok(work()))
+
+
 def recover_part(conn, args, base_url):
     from . import recovery, scan
 
@@ -2835,6 +2848,7 @@ HANDLERS = {
     "read_plate": read_plate,
     "set_plate": set_plate,
     "get_project": get_project,
+    "compare_print": compare_print,
     "recover_part": recover_part,
     "create_project": create_project,
     "read_guide": read_guide,
@@ -2929,7 +2943,7 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
     # otherwise leave the chat column with nothing to show for the call.
     # A lent call let go of the lock, so another line may have landed meanwhile; it
     # never writes its own, so it always gets one.
-    if name == "compare_designs" or (name == "run_build" and "trial_values" in arguments):
+    if name in ("compare_designs", "compare_print") or (name == "run_build" and "trial_values" in arguments):
         return result
     if project_id and (lent_call or _sequence(conn, project_id) == before):
         chat = db.active_chat(conn, project_id)

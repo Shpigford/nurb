@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import App from "./App"
+import PartView from "./PartView"
 import { part, project, summaries } from "./fixtures"
 import type { Part, Project, RevisionEntry, RevisionView } from "./api"
 import { FakeSocket, installSocket } from "./socket-stub"
@@ -66,7 +67,7 @@ const rev2: RevisionView = { ...rev1, id: "r0", revision: 2, note: null, status:
 function install(routes: Record<string, (body: Record<string, unknown> | null) => unknown> = {}) {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET"
-    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null
+    const body = typeof init?.body === "string" ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null
     calls.push({ url, method, body })
     if (url === "/api/projects") return new Response(JSON.stringify({ projects: summaries }))
     if (url === "/api/projects/p2" && method === "GET") return new Response(JSON.stringify(state))
@@ -369,4 +370,118 @@ describe("history", { timeout: 15000 }, () => {
     expect(screen.queryByText("Restored rev 01 as rev 04.")).not.toBeInTheDocument()
     expect(screen.getByLabelText("wall value")).toHaveValue("3")
   })
+})
+
+const download = {
+  id: "old", printer_name: "Workshop", machine: ["A1", "pla", "0.4"], revision: 1,
+  created_at: rows[2].created_at, format: "stl", overrides: { width: 20 }, changed: true,
+}
+
+it("keeps a comparison across menu changes and clears it when the evidence changes", async () => {
+  state = withPart({ can_compare_print: true })
+  install({
+    ...history,
+    "GET /api/parts/part-lid/prints": () => ({ downloads: [download, { ...download, id: "new" }] }),
+    "POST /api/parts/part-lid/prints": () => ({ download, message: "0.4 mm extra material across X.",
+      result: { feature: "X", measured_mm: 20.4, design_mm: 20, material: "extra", difference_mm: 0.4, correction_mm: -0.4 } }),
+  })
+  render(<App />)
+  await userEvent.click(await screen.findByRole("button", { name: /history/i }))
+  await userEvent.click(await screen.findByText("Compare a print"))
+  expect(await screen.findByText(/changed since this download/)).toBeInTheDocument()
+  expect(screen.getByText(/Workshop · PLA/)).toBeInTheDocument()
+  await userEvent.type(screen.getByLabelText("Full outside X in mm"), "20.4")
+  await userEvent.click(screen.getByRole("button", { name: /compare$/i }))
+  expect(await screen.findByText(/extra material/)).toBeInTheDocument()
+  expect(calls.find((c) => c.method === "POST" && c.url.endsWith("/prints"))?.body).toEqual({
+    export_id: "old", axis: "X", measured_mm: 20.4,
+  })
+  await userEvent.keyboard("{Escape}")
+  expect(screen.queryByText(/extra material/)).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "Choose file type" }))
+  await userEvent.click(await screen.findByText("Compare a print"))
+  expect(await screen.findByText(/extra material/)).toBeInTheDocument()
+  await userEvent.selectOptions(screen.getByLabelText("Printed download"), "new")
+  expect(screen.queryByText(/extra material/)).not.toBeInTheDocument()
+  await userEvent.selectOptions(screen.getByLabelText("Printed download"), "old")
+  expect(screen.getByRole("spinbutton")).toHaveValue(20.4)
+  expect(screen.getByText(/extra material/)).toBeInTheDocument()
+  await userEvent.selectOptions(screen.getByLabelText("Print evidence"), "photo")
+  expect(screen.queryByText(/extra material/)).not.toBeInTheDocument()
+  expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument()
+})
+
+it("keeps failed scans out of chat, drafts a fit test for a measured difference and resets on rebuild", async () => {
+  const ask = vi.fn()
+  const show = vi.fn()
+  const view = (id: string) => (
+    <PartView project={withPart({ can_compare_print: true, build: { ...base.build!, id } })}
+      partName="lid" onPointAt={ask} chat={<div>Chat</div>} chatHidden onChatHiddenChange={show} />
+  )
+  const scan = vi.fn()
+    .mockReturnValueOnce({ download, unseen: true, message: "Check the file." })
+    .mockReturnValueOnce({
+      download, message: "0.4 mm missing material across hole diameter.",
+      evidence: { coverage: { wall: 1 } },
+      differences: [{ feature: "hole diameter", measured_mm: 8.4, design_mm: 8, material: "missing", difference_mm: 0.4, correction_mm: -0.4 }],
+    })
+  install({
+    ...history,
+    "GET /api/parts/part-lid/prints": () => ({ downloads: [download] }),
+    "POST /api/parts/part-lid/prints?export_id=old": scan,
+  })
+  const { rerender } = render(view("first"))
+  await userEvent.click(screen.getByRole("button", { name: /history/i }))
+  await userEvent.click(screen.getByText("Compare a print"))
+  await userEvent.selectOptions(await screen.findByLabelText("Print evidence"), "scan")
+  const file = screen.getByRole("dialog").querySelector<HTMLInputElement>('input[type=file]')!
+  await userEvent.upload(file, new File(["junk"], "bad.stl"))
+  await userEvent.click(screen.getByRole("button", { name: /compare$/i }))
+  expect(await screen.findByRole("alert")).toHaveTextContent("Check the file.")
+  expect(screen.queryByText("Draft fit test request")).not.toBeInTheDocument()
+  await userEvent.upload(file, new File(["mesh"], "scan.stl"))
+  await userEvent.click(screen.getByRole("button", { name: /compare$/i }))
+  expect(await screen.findByText(/Scan measured/)).toHaveTextContent("Scan measured 8.4 mm. The download was 8 mm.")
+  expect(screen.queryByText(/100%/)).not.toBeInTheDocument()
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  await userEvent.click(screen.getByText("Draft fit test request"))
+  expect(ask).toHaveBeenCalledWith(expect.stringMatching(/small fit test.*export old.*hole diameter/))
+  expect(show).toHaveBeenCalledWith(false)
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  rerender(view("next"))
+  await userEvent.click(screen.getByRole("button", { name: /history/i }))
+  await userEvent.click(screen.getByText("Compare a print"))
+  expect(await screen.findByLabelText("Print evidence")).toHaveValue("X")
+  expect(screen.queryByText(/Scan measured/)).not.toBeInTheDocument()
+})
+
+it("pairs a local photo with the download immediately and only sends a digest", async () => {
+  const release = vi.fn()
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL = () => "blob:local"
+    static revokeObjectURL = release
+  })
+  vi.stubGlobal("crypto", { subtle: { digest: async () => new Uint8Array(32).buffer } })
+  state = withPart({ can_compare_print: true })
+  install({
+    ...history,
+    "GET /api/parts/part-lid/prints": () => ({ downloads: [download] }),
+    "POST /api/parts/part-lid/prints": () => ({ download, reference_png: "preview" }),
+  })
+  render(<App />)
+  await userEvent.click(await screen.findByRole("button", { name: /history/i }))
+  await userEvent.click(screen.getByText("Compare a print"))
+  await userEvent.selectOptions(await screen.findByLabelText("Print evidence"), "photo")
+  expect(screen.getByText(/photo stays on this device/)).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: /compare$/i })).not.toBeInTheDocument()
+  const photo = new File(["image"], "plate.jpg", { type: "image/jpeg" })
+  photo.arrayBuffer = async () => new ArrayBuffer(5)
+  await userEvent.upload(screen.getByRole("dialog").querySelector<HTMLInputElement>('input[type=file]')!, photo)
+  expect(await screen.findByAltText("Downloaded design")).toHaveAttribute("src", "data:image/png;base64,preview")
+  expect(screen.getByAltText("Your print")).toHaveAttribute("src", "blob:local")
+  expect(calls.find((c) => c.method === "POST" && c.url.endsWith("/prints"))?.body).toEqual({
+    export_id: "old", photo_sha256: "00".repeat(32),
+  })
+  await userEvent.keyboard("{Escape}")
+  expect(release).toHaveBeenCalledWith("blob:local")
 })
