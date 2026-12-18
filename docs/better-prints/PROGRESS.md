@@ -1,6 +1,6 @@
 # Better prints progress
 
-## Status: Phases 1 through 4, 6 through 8 and 12 verified, Phase 5 awaiting physical trials
+## Status: Phases 1 through 4, 6 through 9 and 12 verified, Phase 5 awaiting physical trials
 
 ## Quick reference
 
@@ -28,7 +28,7 @@ Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#deli
 - [ ] Phase 3 accessibility. Check iPad split view, keyboard and pointer, iOS VoiceOver, Android touch and TalkBack, keyboard-only web use, reduced motion and both themes.
 - [x] Phase 7 (Part). Windows, Linux, Linux paired to macOS, iPhone, iPad and Android retained the label after the same 26 mm move. Checked both directions against the previous workbench and engine. See Phase 7 for accessibility coverage and limitations.
 - [ ] Phase 8 (Part). Repeat the resize and refusal in native desktop builds on each OS, remote computer and paired mobile clients. Check live agent interpretation, older peers, themes and accessibility before release.
-
+- [ ] Phase 9 (Part). Before release, repeat the plate on Windows, Linux, a paired computer and the existing iPhone, iPad and Android chat route. Compare old peers, native accessibility and tablet input. The phone clients have no local parameters panel. Paired chat can use the same host build evidence.
 - [ ] Phase 12 (Part). Repeat the STEP hole edit in native desktop chat on each OS, remote desktop, iPhone, iPad and Android. Check older engines, provider tool discovery, keyboard and accessibility with the existing controls.
 
 ## Phase progress
@@ -259,18 +259,27 @@ Merged into main in #747.
 - None recorded.
 
 ### Phase 9: Show what a dimension controls
-**Status:** Not Started
+**Status:** Completed
 
-**Verified:** No
+**Verified:** Yes
 
 #### Tasks completed
-- None yet.
+- Checked the Phase 7 prerequisite. Duplicated the tested sizes workspace in [Paper](https://app.paper.design/file/01M1ER2PDE9AWQFPCBWS2EZ30H/1-0), nurb product design, “Phase 9 · Hole diameter”. [Framer](https://mobbin.com/screens/437d5030-772d-46b7-8ba3-bfc75064b0c5) for a narrow outline linked to Size, [Canva](https://mobbin.com/flows/4adbe282-6cf8-4ea9-bacd-fb949cd7c951) for keeping selection in view. Taste favored one contrast accent.
+- Added build evidence to the existing stats shared by MCP and the workbench. The viewer draws the two ends of each linked through hole on focus or hover. A rim pick opens the group and focuses the existing range input.
+- Independent touch testing caught a synthetic mouse event taking focus away from the revealed control. Suppress only the mouse down after a touch hit. Preserve dismissal on the next blank tap. Track keyboard focus separately from hover.
 
 #### Evidence
-- Pending. Part route.
+- Engine coverage includes equal fixed and independent cuts, reassignment, pattern capture, opaque arithmetic and agreement between MCP and serve. The 39 control tests passed, including accessible names, counts, focus, hover, exit and no parameter request.
+- Independent browser pixel comparison found changes at the two linked rims only. Focusing width restored the entire canvas. Independent switching probe with a held GLB loader saw two rims, zero while pending and zero at first paint on a different part with the same control name and run ID. A separate Chromium probe saw zero during a 250 ms delay and at first paint on the spacer.
+- [Rim pick](screenshots/phase-9-rims.png) at 1440 × 900 with light theme and reduced motion. [Keyboard focus](screenshots/phase-9-keyboard.png) at 1100 × 760 in dark mode. Four rings at X ±16 and Z ±3 mm. The fixed center hole stayed unmarked. Shift+Tab to the group heading cleared the rings. Changing 12 to 13 mm and back cleared the overlay through both builds. No console errors. The browser requested a missing favicon.
+- Repository check passed. Shared UI 370, workbench 211, desktop 103 and four build tests, Rust 291 with four ignored, engine 2,287 with 11 skipped. After review the focused UI tests passed 72 and workbench passed 39. All three type checks and both frontend package builds passed.
+- Baseline before implementation. On a two-hole plate, compare both rims to the known cut centers and radii. Require zero extra builds on hover, no outer wall mark and no link to a coincident fixed bore. A rim tap must focus the existing slider. Switching to a spacer must leave no marks or new choices.
+
+- Independent Chromium touch replay passed on both rims. Each expanded Mounting and kept its existing 12 mm slider focused with the outlines visible. A blank tap cleared both. No parameter request or browser error. The touch target is precise, with a miss one pixel past the tested points.
+- [macOS debug app](screenshots/phase-9-mac.png) on its own scratch library. Focusing the range showed four rims at the same measured centers. Switching to Spacer yielded zero. The shell uses the shared PartView. No desktop shell or phone operation changed.
 
 #### Decisions made
-- None yet.
+- Reuse exact through openings. Require source evidence of the cutter's parameter as well as its measured diameter.
 
 #### Blockers
 - None recorded.
@@ -557,6 +566,7 @@ Merged into main in #747.
 
 ### 2026-12-18
 
+- Phase 9 follows Phase 7 independently of Phase 8. Review caught synthetic touch events, overlapping hover and focus, picks near fixed holes and Python pattern assignments.
 - Phase 8 used the tracked features and existing size trials. Review found shared settings and helper rewinds could bypass a protected relationship. Limited checks to the affected parts and corrected the conflict response.
 - Phase 12 followed Phases 4 and 7. Review found tangent bores, rounding of translated STEP models and fractional grid spacing, and an override of declared phone units. Added guards and regression fixtures. No scan recovery in this phase.
 
@@ -579,6 +589,7 @@ Merged into main in #747.
 
 ## Files changed
 
+- Phase 9 adds engine dimension recognition, build stats, the feature guide and tests. The shared UI changes cover parameter rows, viewer rim drawing and picking, styling, types, tests and generated output. Workbench changes cover PartView, API types and control tests. Updated plan, progress and screenshots.
 - Phase 8 changes engine features, requirements, spec, trials, revision storage, MCP, serve, tool schemas and the feature label guide. Added relationship tests and updated the plan, progress and screenshots.
 - Phase 12 adds engine recovery and its tests, the MCP handler and schema, attachment guidance, the mesh topic, plan, progress and two workbench captures.
 
@@ -594,6 +605,7 @@ Merged into main in #747.
 
 ## Architectural decisions
 
+- Phase 9 links only direct, unambiguous cylinder sizes to exact through holes on the current build. No speculative execution or new storage. Older builds without mappings keep ordinary controls.
 - Check proposed source and restored helpers together in scratch before writing. Recheck the parent revisions, spec, references and approval after the worker returns. Keep ordinary print findings available for repair.
 - Run recovery on a copy of the kept asset outside the serve lock. Only emit generated plate source after a bidirectional comparison and a trial edit. No new storage or client protocol.
 
@@ -607,6 +619,7 @@ Merged into main in #747.
 
 ## Lessons learned
 
+- A real touch sequence may send a compatibility mouse event after pointer up. Test both focus after the tap and dismissal with a second tap on empty space.
 - A centered pattern on a plate at the origin can pass even when the holes never move. Offset the plate and compare both margins after a resize.
 - A float32 STL can turn an evenly spaced row into alternating pitches after rounding. Fit spacing from the ends and check each intermediate center against that fit.
 

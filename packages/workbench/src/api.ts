@@ -1,4 +1,4 @@
-import type { ExportFormat, Finding, HardwareItem, Message, Param, Params, FontChoice, Spec, Variant } from "@nurb/ui"
+import type { ExportFormat, Finding, HardwareItem, HoleControl, Message, Param, Params, FontChoice, Spec, Variant } from "@nurb/ui"
 
 export interface ProjectSummary {
   id: string
@@ -54,7 +54,7 @@ export interface PartBuild {
   finished_at: string | null
   error: string | null
   findings: Finding[]
-  stats: { object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; [key: string]: unknown }
+  stats: { hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; [key: string]: unknown }
   glb_url: string | null
   render_url: string | null
   // One view on a transparent ground, for a library card.

@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -50,6 +51,9 @@ const TICK_MS = 60
 const OVERSHOOT_PX = 6
 
 export interface ParamsPanelProps {
+  holes?: BuildStats["hole_controls"]
+  revealSize?: { param: string }
+  onSizeHighlight?: (source: "focus" | "hover", name?: string) => void
   params: Param[]
   /** Project measurements. Each one inside a float slider's range becomes a stop on it. */
   measurements?: Measurement[]
@@ -157,6 +161,12 @@ function FoldSection({
             id={body}
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
+            onAnimationComplete={() => {
+              const active = document.activeElement
+              if (active?.matches(".param-slider[aria-describedby]") && document.getElementById(body)?.contains(active)) {
+                active.scrollIntoView?.({ block: "nearest" })
+              }
+            }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: reduced ? 0 : duration.settle, ease: OUT }}
             className="overflow-hidden"
@@ -194,6 +204,8 @@ export function NumberRow({
   measurements,
   nozzle,
   restLabel,
+  holeCount,
+  onSizeHighlight,
   onValue,
 }: {
   id: string
@@ -204,6 +216,8 @@ export function NumberRow({
   nozzle?: number
   /** What the stop at the starting value is called: a part's default, a project's saved number. */
   restLabel?: string
+  holeCount?: number
+  onSizeHighlight?: ParamsPanelProps["onSizeHighlight"]
   onValue: (value: number) => void
 }) {
   const int = param.kind === "int"
@@ -362,8 +376,22 @@ export function NumberRow({
     }
   }
 
+  const describe = holeCount ? `${id}-holes` : undefined
   return (
-    <div className="flex flex-col gap-1 px-4">
+    <div
+      className="flex flex-col gap-1 px-4"
+      onFocus={() => onSizeHighlight?.("focus", param.name)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) onSizeHighlight?.("focus")
+      }}
+      onPointerEnter={(e) => {
+        if (e.pointerType !== "touch") onSizeHighlight?.("hover", param.name)
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType !== "touch") onSizeHighlight?.("hover")
+      }}
+    >
+      {describe && <span className="sr-only" id={describe}>Sizes {holeCount === 1 ? "one through hole" : `${holeCount} through holes`}.</span>}
       <div className="flex items-baseline justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <label
@@ -405,6 +433,7 @@ export function NumberRow({
                 stepFrom(value, (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1), step)
               }
             }}
+            aria-describedby={describe}
             inputMode={int ? "numeric" : "decimal"}
             aria-label={`${param.name} value`}
             className={clsx(
@@ -422,6 +451,7 @@ export function NumberRow({
         <input
           id={id}
           type="range"
+          aria-describedby={describe}
           min={lo}
           max={hi}
           step={step}
@@ -863,6 +893,9 @@ const JOINED = {
 } as const
 
 export default function ParamsPanel({
+  holes,
+  revealSize,
+  onSizeHighlight,
   params,
   measurements,
   nozzle,
@@ -924,6 +957,20 @@ export default function ParamsPanel({
   // Two panels on one page (a compare view) must not share control ids.
   const prefix = useId()
 
+  const revealed = useRef<typeof revealSize>(undefined)
+  useLayoutEffect(() => {
+    if (!revealSize || revealed.current === revealSize) return
+    const fold = folds.find((f) => f.params.some((p) => p.name === revealSize.param))
+    if (fold && !isOpen(fold.name)) {
+      setOpened((o) => ({ ...o, [fold.name]: true }))
+      return
+    }
+    revealed.current = revealSize
+    const input = document.getElementById(prefix + revealSize.param)
+    input?.focus({ preventScroll: true })
+    input?.scrollIntoView?.({ block: "nearest" })
+  }, [revealSize, folds, opened, prefix])
+
   const setValue = (name: string, value: number | boolean | string) => {
     onChange({ ...values, [name]: value })
   }
@@ -950,17 +997,21 @@ export default function ParamsPanel({
     const common = { id: `${prefix}${param.name}`, param, dirty: param.name in dirty }
     const current = values[param.name] ?? param.default
     if (param.kind === "bool") return <BoolRow key={param.name} {...common} value={current as boolean} onValue={(v) => setValue(param.name, v)} />
-    if (param.kind === "int" || param.kind === "float")
+    if (param.kind === "int" || param.kind === "float") {
+      const holeCount = holes?.filter((h) => h.param === param.name).length
       return (
         <NumberRow
           key={param.name}
           {...common}
+          holeCount={holeCount}
+          onSizeHighlight={holeCount ? onSizeHighlight : undefined}
           value={current as number}
           measurements={measurements}
           nozzle={nozzle}
           onValue={(v) => setValue(param.name, v)}
         />
       )
+    }
     if (param.kind === "choice")
       return <ChoiceRow key={param.name} {...common} value={String(current)} onValue={(v) => setValue(param.name, v)} fonts={fonts} sample={sample} />
     if (param.kind === "artwork")
@@ -1076,18 +1127,7 @@ export default function ParamsPanel({
               onValue={(v) => setValue(param.name, v)}
             />
           ))}
-          {numbers.map((param) => (
-            <NumberRow
-              key={param.name}
-              id={`${prefix}${param.name}`}
-              param={param}
-              value={(values[param.name] ?? param.default) as number}
-              dirty={param.name in dirty}
-              measurements={measurements}
-              nozzle={nozzle}
-              onValue={(v) => setValue(param.name, v)}
-            />
-          ))}
+          {numbers.map(control)}
         </div>
         {folds.length > 0 ? (
           <div className={clsx(lead.length > 0 || pinned.length > 0 ? "mt-4" : "mt-1")}>

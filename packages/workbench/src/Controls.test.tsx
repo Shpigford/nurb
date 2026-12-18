@@ -12,7 +12,9 @@ vi.mock("@nurb/ui", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@nurb/ui")>()
   return {
     ...actual,
-    ViewerIsland: () => <div data-testid="viewer" />,
+    ViewerIsland: ({ activeSize, onRim, holes }: import("react").ComponentProps<typeof actual.ViewerIsland>) => (
+      <div data-testid="viewer" data-active={activeSize} onClick={() => holes?.length && onRim?.(holes[0].param)} />
+    ),
     cue: (name: string) => heard.push(name),
   }
 })
@@ -924,4 +926,42 @@ describe("rail rows", () => {
     )
     expect(screen.getByRole("button", { name: /CHECKS/ })).toHaveAttribute("aria-expanded", "false")
   })
+})
+
+it("reveals the grouped control and links both inputs to the current holes without a build", async () => {
+  const hole = { param: "hole_diameter", axis: 2 as const, diameter: 8, depth: 4 }
+  state = withPart({
+    params: [
+      { name: "pilot", kind: "float", default: 4, main: true },
+      { name: "hole_diameter", kind: "float", default: 8, group: "Mounting" },
+    ],
+    build: { ...base.build!, stats: { hole_controls: [
+      { ...hole, center: [-10, 0, 0] }, { ...hole, center: [10, 0, 0] }, { ...hole, param: "pilot", center: [0, 0, 0], diameter: 4 },
+    ] } },
+  })
+  install()
+  render(<App />)
+  const viewer = await screen.findByTestId("viewer")
+  expect(screen.queryByRole("slider", { name: "hole diameter" })).toBeNull()
+  fireEvent.click(viewer)
+  const slider = await screen.findByRole("slider", { name: "hole diameter" })
+  expect(slider).toHaveFocus()
+  expect(slider).toHaveAccessibleDescription("Sizes 2 through holes.")
+  expect(viewer).toHaveAttribute("data-active", "hole_diameter")
+  const pilot = screen.getByRole("slider", { name: "pilot" })
+  fireEvent.pointerOver(pilot)
+  expect(viewer).toHaveAttribute("data-active", "pilot")
+  fireEvent.pointerOut(pilot)
+  expect(viewer).toHaveAttribute("data-active", "hole_diameter")
+  const field = screen.getByLabelText("hole_diameter value")
+  expect(field).toHaveAccessibleDescription("Sizes 2 through holes.")
+  act(() => field.focus())
+  expect(viewer).toHaveAttribute("data-active", "hole_diameter")
+  act(() => field.blur())
+  expect(viewer).not.toHaveAttribute("data-active")
+  fireEvent.pointerOver(slider)
+  expect(viewer).toHaveAttribute("data-active", "hole_diameter")
+  fireEvent.pointerOut(slider)
+  expect(viewer).not.toHaveAttribute("data-active")
+  expect(sent("/params")).toHaveLength(0)
 })

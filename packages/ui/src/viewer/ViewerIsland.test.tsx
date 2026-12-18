@@ -853,3 +853,47 @@ it("uses Mac screen contacts over an emulated mouse drag and releases the camera
     Reflect.deleteProperty(document, "elementFromPoint")
   }
 })
+
+it("draws only the linked rims and clears them before the replacement mesh lands", async () => {
+  const holes = [
+    { param: "bore", center: [5, 0, 0], diameter: 8, depth: 20, axis: 2 },
+    { param: "mount", center: [-5, 0, 0], diameter: 6, depth: 20, axis: 2 },
+  ] satisfies import("../types").HoleControl[]
+  const view = render(<ViewerIsland glbUrl="/a.glb" holes={holes} />)
+  await settle()
+  const h = viewer(view.container) as Holder & { rims: Group }
+  const before = matrix(h)
+  view.rerender(<ViewerIsland glbUrl="/a.glb" holes={holes} activeSize="bore" />)
+  expect(h.rims.children.map((rim) => rim.position.toArray())).toEqual([[5, 0, -10], [5, 0, 10]])
+  expect(matrix(h)).toEqual(before)
+  loads.hold = true
+  view.rerender(<ViewerIsland glbUrl="/b.glb" holes={holes} activeSize="bore" />)
+  expect(h.rims.children).toHaveLength(0)
+  loads.hold = false
+  view.rerender(<ViewerIsland glbUrl="/b.glb" />)
+  await act(async () => { await new Promise((r) => setTimeout(r, 10)) })
+  expect(h.rims.children).toHaveLength(0)
+})
+
+it("keeps focus on a touch-picked rim but lets the next canvas tap dismiss it", async () => {
+  const holes = [{ param: "bore", center: [0, 0, 0], diameter: 8, depth: 20, axis: 2 }] satisfies import("../types").HoleControl[]
+  const onRim = vi.fn()
+  const view = render(<ViewerIsland glbUrl="/a.glb" holes={holes} onRim={onRim} />)
+  await settle()
+  const canvas = view.container.querySelector("canvas")!
+  canvas.parentElement!.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600)
+  canvas.setPointerCapture = canvas.releasePointerCapture = vi.fn()
+  const h = viewer(view.container) as Holder & { camera: PerspectiveCamera }
+  const tap = (x: number) => {
+    const at = h.part!.getWorldPosition(new Vector3()).add(new Vector3(x, 0, 10)).project(h.camera)
+    const init = { bubbles: true, cancelable: true, clientX: 400 * (1 + at.x), clientY: 300 * (1 - at.y) }
+    for (const type of ["pointerdown", "pointerup"]) {
+      canvas.dispatchEvent(Object.assign(new MouseEvent(type, init), { pointerId: 1, pointerType: "touch", isPrimary: true }))
+    }
+    return canvas.dispatchEvent(new MouseEvent("mousedown", init))
+  }
+  expect(tap(4.1)).toBe(false)
+  expect(onRim).toHaveBeenCalledWith("bore")
+  expect(tap(12)).toBe(true)
+  expect(onRim).toHaveBeenCalledTimes(1)
+})

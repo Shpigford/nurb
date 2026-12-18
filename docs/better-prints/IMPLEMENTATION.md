@@ -214,9 +214,9 @@ Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.m
 **Objective** Point to a size and see the affected geometry. **Rationale** Showing the verified relationship is useful even before it can be dragged.
 
 ### Tasks
-- [ ] Expose verified parameter-to-role mappings from the build. Hide ambiguous mappings. Avoid a speculative rebuild on hover.
-- [ ] Use focus, hover or tap to highlight only the relevant regions. Name the affected feature for assistive technology. Provide the reverse lookup from a selected region.
-- [ ] Clear transient highlights on exit, new build, history preview or part switch. Preserve orbit and selection.
+- [x] Expose verified parameter-to-role mappings from the build. Hide ambiguous mappings. Avoid a speculative rebuild on hover.
+- [x] Use focus, hover or tap to highlight only the relevant regions. Name the affected feature for assistive technology. Provide the reverse lookup from a selected region.
+- [x] Clear transient highlights on exit, new build, history preview or part switch. Preserve orbit and selection.
 
 ### Success criteria
 - Focusing hole diameter highlights the rims without highlighting the outer wall.
