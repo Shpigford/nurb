@@ -76,6 +76,31 @@
 </div>
 
 <main class="wrap">
+  <article class="release" id="v1.39.0">
+    <div class="meta"><span class="app">Mac, Windows and Linux</span><span class="ver">v1.39.0</span><time datetime="2026-12-18">December 18, 2026</time></div>
+    <ul>
+      <li><b class="tag new">new</b><span><b>Fill the plate.</b> Under a part's sliders, set how many copies you want, or press Fill the plate to fit as many as nurb can find room for on your printer's bed. It turns and nests the copies by their real shape, and the count climbs until you stop it or the room runs out.</span></li>
+      <li><b class="tag new">new</b><span><b>Resize on the part.</b> Click the rim of a hole or a flat side, then drag it or type a size. Working the other way, touching a hole's slider outlines that hole on the part. This works on simple shapes for now.</span></li>
+      <li><b class="tag new">new</b><span><b>Use less filament.</b> A button under the print estimate asks your AI to make the part lighter while keeping its fit, outside size and holes. It saves the lighter version only when your slicer confirms it uses less, and the original stays in History.</span></li>
+      <li><b class="tag new">new</b><span><b>Start from a drawing.</b> Give your AI a PDF or picture of a drawing with sizes on it. It builds the part from those sizes, shows you where on the page each one came from, and asks when two views disagree.</span></li>
+      <li><b class="tag new">new</b><span><b>Edit a plate from a file.</b> Your AI can turn a flat plate from a STEP or STL file into a part with sliders for its size, corners and holes. It can do the same from a 3D scan of a plate with one hole.</span></li>
+      <li><b class="tag new">new</b><span><b>Compare versions.</b> In History, pick two versions of a part to see what was added, what was removed and which sizes changed. You can bring back one hole's old size and keep everything you did since.</span></li>
+      <li><b class="tag new">new</b><span><b>See how it moves.</b> For an assembly with hinges, slides or gears, drag a piece through its travel and jump to the first spot where nurb finds parts hitting each other.</span></li>
+      <li><b class="tag new">new</b><span><b>Compare a print.</b> Measure a finished print and check it against the exact file you downloaded, even if you've changed the part since. It's in History and the Download menu.</span></li>
+      <li><b class="tag new">new</b><span>Ask your AI to compare two ways to make something, like a clip and a screw mount. It builds both, explains the difference, and saves the one you pick.</span></li>
+      <li><b class="tag new">new</b><span>Change a size that several parts share, and nurb checks every part that uses it before saving. One undo puts them all back.</span></li>
+      <li><b class="tag new">new</b><span>When you label a hole, slot or flat side, choose Follow and the label stays with it as the part changes size.</span></li>
+      <li><b class="tag">improved</b><span>Your AI takes a closer look at your photos before it starts, then checks the finished part against what you asked for. If a size came out wrong, Checks says so.</span></li>
+      <li><b class="tag">improved</b><span>Your AI can keep holes centered, evenly spaced or a fixed distance apart when you resize a part. nurb also tries new default sizes before saving them, and suggests one that works when yours doesn't.</span></li>
+      <li><b class="tag">improved</b><span>After three fit tests agree on the same printer and material, nurb uses the result as the starting gap for new parts. You can see it and change it in Measurements.</span></li>
+      <li><b class="tag">improved</b><span>Before you share a part, nurb lists what the public link will include.</span></li>
+      <li><b class="tag">improved</b><span>The camera always stays upright now, so a part no longer ends up leaning after a few drags. Free orbit is gone, and the view cube and Home are still there.</span></li>
+      <li><b class="tag">improved</b><span>On Windows, setup now downloads nurb's modeling engine as one signed package, and tells you when Windows has blocked a file.</span></li>
+      <li><b class="tag">fixed</b><span>Opening a shared part in nurb now works every time, and shows the part's size before you add it.</span></li>
+      <li><b class="tag">fixed</b><span>Engraved text, logos and QR codes now keep the color you picked. If you set a color on an engraved part before, it prints in that color from its next build.</span></li>
+      <li><b class="tag">fixed</b><span>Print estimates now count the filament for every color.</span></li>
+    </ul>
+  </article>
   <article class="release" id="v1.38.3">
     <div class="meta"><span class="app">Mac, Windows and Linux</span><span class="ver">v1.38.3</span><time datetime="2026-12-17">December 17, 2026</time></div>
     <ul>

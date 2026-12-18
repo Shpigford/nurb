@@ -21,6 +21,8 @@ if ($Step -eq "prepare") {
     # A full standalone distribution keeps sys.prefix relative to python.exe.
     # A venv would still point at the runner's interpreter after extraction.
     Copy-Item -Recurse (Split-Path $base) (Join-Path $root Scripts)
+    # nurb draws no Tk windows, and SignTool rejects some builds of these DLLs as malformed.
+    Remove-Item "$root/Scripts/DLLs/tcl86t.dll", "$root/Scripts/DLLs/tk86t.dll", "$root/Scripts/DLLs/_tkinter.pyd", "$root/Scripts/tcl" -Recurse -Force
     $site = Join-Path $root Scripts/Lib/site-packages
     $install = @("pip", "install", "--python", $python, "--target", $site, "--link-mode", "copy", "--no-deps")
     & $uv @install --require-hashes --only-binary :all: -r "$resources/requirements.lock"
