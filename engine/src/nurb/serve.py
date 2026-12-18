@@ -807,6 +807,7 @@ def _part_build(conn, project_id, part, run):
         # A failed build keeps the last good geometry on screen, the way v1 dimmed the
         # mesh in place; the URLs point at that run while the status says why.
         "glb_url": _glb_url(project_id, part["name"], shown["id"]) if shown else None,
+        "label_features": ok and bool(stats.get("_features")),
         "render_url": _render_url(project_id, part["name"], shown["id"]) if shown else None,
         "thumbnail_url": _thumbnail_url(project_id, part["name"], shown["id"]) if shown else None,
         "shown_revision": db.revision_ordinal(conn, shown["revision_id"]) if shown else None,
@@ -2088,9 +2089,19 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in point)
             ):
                 raise _Refused(400, "point must be three numbers in mm")
+            if sent.get("preview") is True:
+                from . import features
+
+                run = db.latest_ok_run(conn, part_id)
+                if not run or run["id"] != sent.get("run_id"):
+                    return {"role": None}
+                feature = features.hit(labels.catalogue(run), point)
+                return {"role": feature["kind"] if feature else None}
             name = word(sent, "name", "a label needs a name", db.NAME_LIMIT)
+            if sent.get("role") is not None and not sent.get("run_id"):
+                raise _Refused(400, "Pick the feature on the current build.")
             try:
-                mcp_server.place_label(conn, part_id, name, point)
+                mcp_server.place_label(conn, part_id, name, point, sent.get("role"), sent.get("run_id"))
             except ValueError as exc:
                 raise _Refused(400, str(exc))
             return {"ok": True}

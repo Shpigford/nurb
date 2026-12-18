@@ -263,8 +263,17 @@ def _build_in_process(
         result["error"] = f"{type(exc).__name__}: {exc}"
         result["traceback"] = _user_traceback(exc, path)
         return result
+    from . import features
+
+    # Unsupported topology must never block an otherwise printable build.
+    try:
+        catalogue = features.catalogue(shape)
+    except Exception:
+        catalogue = []
+    if catalogue:
+        stats["_features"] = catalogue
     if measure:
-        result["values"] = requirements.measure(shape)
+        result["values"] = dict(requirements.measure(shape), features=catalogue)
     result["glb_bytes"] = glb
     result["stats"] = stats
 
@@ -1356,6 +1365,7 @@ def _result_of(row):
 
 def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, inputs):
     started = db.now()
+    tracked = [] if overrides else [r for r in db.labels_of(conn, row["id"]) if r["role"]]
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         result = _empty_result(
@@ -1406,6 +1416,12 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, in
                 db.now(),
             ),
         )
+        if tracked and result["glb_bytes"] is not None and conn.execute(
+            "SELECT 1 FROM parts WHERE id=? AND current_revision_id=?", (row["id"], row["current_revision_id"])
+        ).fetchone():
+            from . import labels
+
+            labels.reconcile(conn, tracked, result["stats"].get("_features", []))
     db.changed("build", run_id, row["project_id"])
     if not overrides:
         _rebuild_cut_from(conn, row)

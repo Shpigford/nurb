@@ -61,6 +61,7 @@ import {
   exportPart,
   fetchFonts,
   fetchPrinters,
+  labelFeature,
   renameLabel,
   renamePart,
   saveVariant,
@@ -69,6 +70,7 @@ import {
   type ApplyResult,
   type Part,
   type PartBuild,
+  type PartLabel,
   type Project,
   type SliceResult,
 } from "./api"
@@ -687,7 +689,7 @@ export default function PartView({
     [part?.id]
   )
   // The label being named or renamed: `was` is its saved name, missing for a new spot.
-  const [draft, setDraft] = useState<{ point: [number, number, number]; was?: string } | null>(null)
+  const [draft, setDraft] = useState<{ point: PartLabel["point"]; was?: string; feature?: PartLabel["role"] } | null>(null)
   // A label waiting for its new spot: label mode, but the click moves it instead of naming one.
   const [moving, setMoving] = useState<string | null>(null)
   const resetStageTools = useCallback(() => {
@@ -708,7 +710,11 @@ export default function PartView({
   // A measurement belongs to the geometry it was picked on, so clear it whenever a new build lands.
   useEffect(() => {
     setMeasurePoints(null)
+    setDraft(null)
+    setMoving(null)
+    setLabelling(false)
   }, [glbUrl])
+  const labelRun = glbUrl ? new URLSearchParams(glbUrl.split("?")[1]).get("run") ?? undefined : undefined
   const toggleLabelling = () => {
     setPointing(false)
     setHanging(null)
@@ -823,17 +829,26 @@ export default function PartView({
         setLabelling(false)
         if (moving && part) {
           setMoving(null)
-          void setLabel(part.id, moving, point).catch((failure: unknown) =>
+          const role = part.labels?.find((label) => label.name === moving)?.role
+          void setLabel(part.id, moving, point, labelRun, role).catch((failure: unknown) =>
             setStageError(failure instanceof Error ? failure.message : "The label did not move.")
           )
-        } else setDraft({ point })
+        } else {
+          setDraft({ point })
+          if (part && build?.label_features && labelRun) {
+            void labelFeature(part.id, labelRun, point).then(
+              (feature) => setDraft((d) => d?.point === point ? { ...d, feature } : d),
+              () => {} // A point can still be named without tracking.
+            )
+          }
+        }
         return
       }
       setPointing(false)
       setChatHidden(false)
       onPointAt?.(spotText(point, normal, on))
     },
-    [measuring, labelling, hanging, moving, part, onPointAt, setChatHidden]
+    [measuring, labelling, hanging, moving, part, build?.label_features, labelRun, onPointAt, setChatHidden]
   )
   const partId = part?.id
   const anchors = useMemo<ViewerAnchor[]>(() => {
@@ -895,6 +910,7 @@ export default function PartView({
       .map((label) => ({
         key: `label:${label.name}`,
         point: label.point,
+        keepVisible: !!label.role && label.on_part === false,
         node: <LabelTag label={label} onOpen={() => setDraft({ point: label.point, was: label.name })} />,
       }))
     if (!draft) return [...shown, ...measureAnchor]
@@ -904,14 +920,15 @@ export default function PartView({
       <LabelEditor
         key={was ?? draft.point.join(",")}
         was={was}
+        feature={draft.feature}
         onCancel={close}
-        onSave={async (name) => {
+        onSave={async (name, role) => {
           if (was === undefined) {
             // Saving under a taken name would move that label here; Move is the way to do that.
             if (part?.labels?.some((label) => label.name === name)) {
               throw new Error(`This part already has a label called ${name}.`)
             }
-            await setLabel(partId, name, draft.point)
+            await setLabel(partId, name, draft.point, labelRun, role)
           } else if (name !== was) await renameLabel(partId, was, name)
           close()
         }}
@@ -937,8 +954,8 @@ export default function PartView({
         }
       />
     )
-    return [...shown, { key: "label-draft", point: draft.point, node: editor }, ...measureAnchor]
-  }, [partId, part?.labels, draft, labelsHidden, viewing, measurePoints, onPointAt, setChatHidden])
+    return [...shown, { key: "label-draft", point: draft.point, keepVisible: true, node: editor }, ...measureAnchor]
+  }, [partId, part?.labels, labelRun, draft, labelsHidden, viewing, measurePoints, onPointAt, setChatHidden])
 
   // Pass a stable slicer name to the desktop. Its native command resolves the
   // installed or user-configured executable, including Windows paths with spaces.

@@ -258,6 +258,9 @@ def requested(**changes):
     dict(unit="mm3"), dict(tolerance=-1), dict(id=" "), dict(source="guess"),
     dict(metric="findings", unit="count", tolerance=0, rule="imaginary"),
     dict(metric="solids", unit="count", target=1.5, tolerance=0),
+    dict(metric="center_spacing", roles=["same", "same"]),
+    dict(metric="bore_diameter"),
+    dict(metric="hole_count", roles=["one", "two"], unit="count", tolerance=0),
 ])
 def test_bad_predicates_refused_on_pin_and_amend(conn, bad):
     project = new_project(conn)
@@ -367,3 +370,43 @@ def test_replace_and_retire_by_id(conn):
     change = dict(requested(target=51), check="different")
     result = payload(call(conn, "amend_spec", dict(address, acceptance=[change], remove_criteria=["second"])))
     assert result["spec"]["acceptance"] == [change]
+
+
+def test_tracked_hole_checks(conn):
+    from nurb import requirements, serve
+
+    address = dict(project_id=new_project(conn), part_name="bracket")
+    source = """from nurb import *
+@part
+def bracket():
+    return Box(80, 30, 6) - Pos(-24, 0, 0) * Cylinder(3, 10) - Pos(24, 0, 0) * Cylinder(3, 10)
+"""
+    payload(call(conn, "write_part_source", dict(address, source=source)))
+    for x, name in [(-21, "left"), (27, "right")]:
+        payload(call(conn, "set_label", dict(address, point=[x, 0, 0], name=name, role="hole")))
+    [part] = payload(call(conn, "get_project", dict(project_id=address["project_id"])))["parts"]
+    ids = [label["role_id"] for label in part["labels"]]
+    items = [
+        requested(id="pitch", metric="center_spacing", roles=ids),
+        requested(id="bore", metric="bore_diameter", roles=ids[:1], target=6),
+        requested(id="pattern", metric="hole_count", roles=ids[:1], unit="count", tolerance=0, target=2),
+    ]
+    payload(call(conn, "pin_spec", dict(SPEC, **address, acceptance=items)))
+    pitch, bore, count = payload(call(conn, "run_build", address))["requirements"]
+    assert (pitch["actual"], pitch["difference"], pitch["status"]) == (48, 2, "fail")
+    assert bore["actual"] == 6 and bore["status"] == count["status"] == "pass"
+    items[-1]["predicate"]["target"] = 4
+    payload(call(conn, "amend_spec", dict(address, acceptance=items[-1:])))
+    payload(call(conn, "run_build", address))
+    view = serve._project(conn, address["project_id"])["parts"][0]["build"]
+    count = next(r for r in view["requirements"] if r["id"] == "pattern")
+    assert (count["actual"], count["target"], count["status"]) == (2, 4, "fail")
+
+    row = mcp_server._part(conn, address["project_id"], "bracket")
+    digest = requirements.input_digest(conn, row)
+    payload(call(conn, "set_label", dict(address, point=[0, 0, 3], name="top", role="face")))
+    assert requirements.input_digest(conn, row) == digest
+    assert payload(call(conn, "read_findings", address))["requirements"][0]["status"] == "fail"
+    payload(call(conn, "delete_label", dict(address, name="left")))
+    assert payload(call(conn, "read_findings", address))["requirements"][0]["status"] == "unevaluated"
+    assert payload(call(conn, "run_build", address))["requirements"][0]["status"] == "unevaluated"

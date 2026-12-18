@@ -1,6 +1,6 @@
 # Better prints progress
 
-## Status: Phases 1 through 4 verified, Phase 5 awaiting physical trials
+## Status: Phases 1 through 4 and 7 verified, Phase 5 awaiting physical trials, Phase 6 not started
 
 ## Quick reference
 
@@ -22,9 +22,10 @@ Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#deli
 - [ ] Phase 5 (Part). Run the replay through the native desktop on each OS, remote computer, paired iPhone, iPad and Android. Check older engine and client combinations, keyboard, VoiceOver, TalkBack, both themes and narrow layouts. Paired chat uses the host agent and existing measurement tools. There is no new phone operation.
 - [x] Paired paths. All seven Android connected smoke tests passed on Android 15. The iPhone 17 simulator completed the end-to-end script with a workspace-specific name and ports and a longer simulated build. The original 10-second stub missed the alert prompt. At 42 seconds the prompt, delivery, offline queue, restart, reconnect and removal checks passed. Local relay and push stand-in only. No installed slicer or optional code expiry test.
 - [x] Accessibility checks for Phases 1, 2 and 4. Tested keyboard-only web use, light and dark themes, reduced motion, iPad split view and keyboard, iPhone VoiceOver, Android touch and TalkBack. Verified screen reader focus and accessible text visually. Did not assess speech audio.
-- [ ] Native iPad pointer. Mouse clicks in Device Hub opened and closed Checks. Simulating a native pointer restarted the simulator input service. The physical iPad was unavailable to devicectl. Verify hover and click with a mouse or trackpad on an iPad before release.
+- [ ] Physical iPad pointer. The Phase 7 simulator passed native hover and click through XCUITest. The physical iPad was unavailable to devicectl. Confirm on hardware with a mouse or trackpad before release.
 - [x] Older peers for Phases 1, 2 and 4. The current workbench blocks default and variant saves until the host supports checked saves. The current engine also checks requests from the v1.38.3 workbench.
 - [ ] Phase 3 accessibility. Check iPad split view, keyboard and pointer, iOS VoiceOver, Android touch and TalkBack, keyboard-only web use, reduced motion and both themes.
+- [x] Phase 7 (Part). Windows, Linux, Linux paired to macOS, iPhone, iPad and Android retained the label after the same 26 mm move. Checked both directions against the previous workbench and engine. See Phase 7 for accessibility coverage and limitations.
 
 ## Phase progress
 
@@ -195,18 +196,29 @@ Merged into main in #747.
 - None recorded.
 
 ### Phase 7: Keep track of a named feature
-**Status:** Not Started
+**Status:** Completed
 
-**Verified:** No
+**Verified:** Yes
 
 #### Tasks completed
-- None yet.
+- Added optional tracked labels, exact through-hole checks and a run-bound pick in the existing label editor.
 
 #### Evidence
-- Pending. Part route.
+- Part route. Baseline before editing: create, resize and export a spacer with no extra decisions or permanent controls. Compare analytic centers and diameters on a plate against known dimensions. Require a unique moved hole to follow, a tie or deletion to stay unresolved, 48 mm to miss 50 mm and two actual holes to miss four requested. No physical performance claim.
+- Five independent scratch probes passed. The hole moved from (−16, 8) to (19, −7) and resized from 6 to 10 mm with the same label ID after reopening. Tied candidates at ±10 mm in both orders left the bore unchecked. Deleting the middle of three holes preserved the name, refused a bad pick and accepted a new one with the same ID. Opposite rim picks measured 48 mm against 50 mm, off by 2 mm. The pattern passed at two, became unchecked on amendment, failed at two against four and passed with four real holes.
+- The served workbench showed [Follow](screenshots/phase-7-editor.png), [a 26 mm move](screenshots/phase-7-moved.png) and [the closed opening](screenshots/phase-7-lost.png). Tested the name field, Tab, Space, Escape and Move at 1100, 1260 and 1440 px across light and dark themes. A 24 mm spacer resized to 32 mm and exported a 3MF that passed archive validation without a new choice or permanent control.
+- Verified [macOS desktop](screenshots/phase-7-desktop.png) in the debug bundle with a scratch library. Picked the inside wall, checked Follow, saved “Cable exit” and typed 14 for an offset that began at −12. The new run showed the name over the new opening. The project API returned a 20 mm bore centered at (14, 0, 0). Desktop uses the shared PartView without changes to the shell.
+- Ran the repository check in stages. UI passed 367. Workbench passed 208 with one point-label callback failure, then all four label tests passed after restoring the one-argument callback. Desktop passed 103 tests and four build tests. Rust passed 285 with four ignored. The engine passed 2,266 with 11 skipped and one missing guide-list entry. Added the entry and passed all four guide-list and six desktop search tests. Final focused checks passed 75 engine tests including migration, sync, local sharing and folder export, 32 viewer tests, four label tests and all three TypeScript checks. No second full run. Browser console clean. The favicon request returned 404.
+- Windows 11 and Ubuntu each passed 58 label and specification tests. In both debug apps and again from the Ubuntu app paired to macOS, moved a 20 mm hole from X −12 to X 14 mm. The new mesh loaded and “Cable exit” followed the wall to X 24 mm with its original ID. MCP and the project API agreed on each run. The remote proxy and Mac host returned the same run and label IDs.
+- Sent the edit separately from paired iPhone 17 and iPad Pro 13-inch simulators and an Android 15 emulator. A local stand-in for Claude called the real MCP edit tool and read the name, center and diameter from the build. Each chat showed the same new center and diameter. Checked the retained ID against the original through MCP and verified the rebuilt GLB on each host. No new phone operation or desktop shell change needed.
+- All seven connected Android smoke tests passed on the unchanged app. For pairing only, a scratch Android build used a loopback relay with cleartext enabled. The iPhone end-to-end script completed 29 checks with isolated ports, a workspace simulator, extra time for UI checks and a retry for simulator automation after an initial timeout. The installed slicer check was skipped.
+- VoiceOver and TalkBack each focused the full reply. Checked accessible text and focus visually, without evaluating speech audio. Tested Android touch, simulated iPad hardware keys and a mouse click on Send through Device Hub. The reply and part remained visible beside Settings in iPad split view. On iPadOS 27.2, a scratch XCUITest asserted `supportsPointerInteraction`, hovered over Checks, clicked to show the result and clicked again to hide it. The reply remained accessible.
+- The previous workbench showed the moved label on the new engine. The current workbench on the previous engine hid Follow and saved a plain point on the hole wall. Used the pre-phase versions at `ec61c34e` for both checks.
+- With reduced motion enabled, used only the keyboard to change the offset and save revision 2. MCP confirmed the original label ID and new center. The light and dark label forms had no axe violations. Tab and Space toggled Follow after picking the wall. Enter opened a saved label and Escape dismissed the editor. Picking geometry still needs a pointer. Full-page axe scans on both versions flagged download button contrast, missing page language, a missing main landmark, a missing level-one heading and content outside landmarks. The desktop browser workbench leaves no usable viewer at 390 px. Mobile uses paired chat.
 
 #### Decisions made
-- None yet.
+- Supported geometry is axis-aligned, with at most 128 faces on one solid. Count includes every supported parallel through bore of the named diameter. No client-side geometry inference, new phone operation or public share field.
+- Reference [Felt](https://mobbin.com/screens/25de2afe-bf79-48f9-bb6c-7f496821be90) for contextual editing. Duplicated the labels workspace in Paper, [nurb product design](https://app.paper.design/file/01M1ER2PDE9AWQFPCBWS2EZ30H/1-0), artboard “Phase 7 · Follow a named feature”. Keep tracking opt-in. Existing points stay fixed. Requirement checks reference stable label IDs. Reassigning a referenced label invalidates that evidence while leaving print history alone.
 
 #### Blockers
 - None recorded.
@@ -521,6 +533,8 @@ Merged into main in #747.
 
 ### 2026-12-18
 
+- Phase 7 ran independently after Phase 2. Added role checks and the existing label flow. Adversarial review exposed translated patterns, interrupted walls, scenery snapping and unnecessary invalidation of print evidence.
+
 - Implemented Phase 4 independently of Phase 3. Review caught an in-flight preview canceling its own save, an unbounded wait for the worker, empty refusals, stale advice and checks against a preset’s old printer settings. Checked the successful and refused save paths on macOS. No public share or schema changes.
 
 - Built Phase 3. Adversarial checks added exact tool-result ownership, scoped chat checks, invalidation without typed requirements, disagreement with an apparent match and waiting for an accepted commit before advancing the queue.
@@ -538,6 +552,8 @@ Merged into main in #747.
 
 ## Files changed
 
+- Phase 7 changes the shared feature list, feature recognition, labels, database migration, build and request evidence, serve, MCP and its guide, the viewer, workbench, generated UI bundle, tests and phase records.
+
 - Phase 4 changes engine trials, worker scheduling, parameter typing and rewriting, requirement fingerprints, serve, MCP and its tool schema. The shared workbench changes cover PartView, API calls and control tests. New trial tests, plan, progress and screenshots record the behavior.
 - Phase 5 touched engine storage, fit tests, serve, sync, MCP, the fit guide, folder and share boundaries, the desktop measurement row, the workbench Measurements section and API types, regression tests, offline scoring and these trackers.
 
@@ -547,12 +563,16 @@ Merged into main in #747.
 
 ## Architectural decisions
 
+- The saved label holds a geometric reference. Analytic measurements and display geometry belong to one build. A lost match on a saved edit requires reassignment. Slider previews leave the saved reference untouched.
+
 - Size trials return disposable evidence to their caller. A new edit cancels remaining samples and discards the in-flight result. No trial rows, fit state, transcript events or sync records are created.
 
 - Keep the local part function authoritative. Bind results to real builds. Isolate trials and all public execution.
 - Keep everyday editing in the existing workbench. The desktop runner owns extra agent work. Developer tooling stays separate.
 
 ## Lessons learned
+
+- A moving pattern can put a different hole nearest to the original point. Compare the relative centers for a rigid translation. Check the wall area too, since a cross drill can leave both rims intact.
 
 - A slider override and the rewritten defaults can differ. Check the resulting source, and check the requested preview separately when formatting or a skipped expression changes a value. A completed preview alone is not evidence of another edit.
 - A write after a message does not establish who made it. Tie every review to the actual tool response, including the run and shared inputs, before dispatch and before applying a correction.

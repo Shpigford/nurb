@@ -732,3 +732,17 @@ def test_synced_suggestion_is_invalid_on_a_different_default_nozzle(pair):
     laptop.sync()
     [gap] = db.measurements_of(laptop.conn, pid)
     assert (gap["value"], gap["how"], gap["fit_origin"]) == (0.2, "table", None)
+
+
+def test_feature_reference_syncs_without_a_build(pair):
+    from nurb import Box, features
+
+    studio, laptop, _ = pair
+    pid = db.create_project(studio.conn, "Stand")
+    part = db.create_part(studio.conn, pid, "stand", SOURCE.format(name="stand"))
+    ref = features.pick(features.catalogue(Box(10, 10, 10)), [0, 0, 5])
+    db.set_label(studio.conn, part, "seat", [0, 0, 5], [0, 0, 1], ref)
+    both_ways(studio, laptop)
+    [label] = db.labels_of(laptop.conn, part)
+    assert json.loads(label["role"]) == ref
+    assert db.latest_ok_run(laptop.conn, part) is None

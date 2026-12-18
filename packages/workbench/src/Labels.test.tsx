@@ -13,6 +13,17 @@ describe("LabelEditor", () => {
     expect(onSave).toHaveBeenCalledWith("Hook tip")
   })
 
+  it("tracks only a confirmed feature", async () => {
+    const onSave = vi.fn(async () => {})
+    render(<LabelEditor feature="hole" onSave={onSave} onCancel={() => {}} />)
+    const follow = screen.getByRole("checkbox", { name: "Follow this hole when it moves" })
+    expect(follow).not.toBeChecked()
+    await userEvent.type(screen.getByLabelText("Name this spot"), "Cable exit")
+    await userEvent.click(follow)
+    await userEvent.click(screen.getByRole("button", { name: "Save label" }))
+    expect(onSave).toHaveBeenCalledWith("Cable exit", "hole")
+  })
+
   it("keeps a refusal on screen instead of closing", async () => {
     const onSave = vi.fn(async () => {
       throw new Error("this part already has a label called Lip")

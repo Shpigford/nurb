@@ -398,7 +398,7 @@ def _build(conn, project_id, part_row, base_url, deadline):
         payload.update(_controls(conn, project_id, part_row["name"], result["params"]))
     links, image = [], None
     if result["glb_bytes"] is not None:
-        payload.update(_labels_of(conn, part_row["id"], {"id": run_id, "glb": result["glb_bytes"]}))
+        payload.update(_labels_of(conn, part_row["id"], {"id": run_id, "glb": result["glb_bytes"], "stats": result["stats"]}))
         payload["views"] = raster.CAPTIONS
         payload["look_note"] = raster.LOOK_NOTE
         links.append(_render_link(project_id, part_row["name"]))
@@ -418,7 +418,7 @@ LABELS_NOTE = (
     "about those places, and read a label's point and facing to find the place in the source."
 )
 OFF_NOTE = (
-    "The part moved away from these labels, so they no longer mark what they named: {names}. "
+    "These labels no longer have a confirmed spot: {names}. Do not infer a match from the old point. "
     "If the place still exists, move the label onto it with set_label; if the edit removed "
     "it, tell the person."
 )
@@ -437,13 +437,22 @@ def _labels_of(conn, part_id, run):
     return out
 
 
-def place_label(conn, part_id, name, point):
+def place_label(conn, part_id, name, point, role=None, run_id=None):
     """Snap a point onto the part's newest geometry and keep it under `name`."""
     run = db.latest_ok_run(conn, part_id)
     if run is None:
         raise ValueError("the part has not built yet, so there is no surface to label")
+    if run_id is not None and run["id"] != run_id:
+        raise ValueError("The part changed. Pick the spot again.")
     at, normal = labels.snap(run, point)
-    db.set_label(conn, part_id, name, at, normal)
+    ref = None
+    if role is not None:
+        from . import features
+
+        ref = features.pick(labels.catalogue(run), at)
+        if not ref or ref["kind"] != role or math.dist(at, point) > labels.OFF_MM:
+            raise ValueError("Pick the wall of a matching hole or slot, or a flat face on the part.")
+    db.set_label(conn, part_id, name, at, normal, ref)
     return at, normal
 
 
@@ -453,7 +462,7 @@ def set_label(conn, args, base_url):
     if row is None:
         raise Refused(f"no part called {args['part_name']} in this project")
     try:
-        at, normal = place_label(conn, row["id"], args["name"], args["point"])
+        at, normal = place_label(conn, row["id"], args["name"], args["point"], args.get("role"))
     except ValueError as exc:
         raise Refused(str(exc)) from None
     moved = math.dist(at, args["point"])

@@ -61,6 +61,7 @@ export interface PartBuild {
   thumbnail_url: string | null
   // The revision whose geometry the URLs point at: the run's own, or the last one that built.
   shown_revision: number | null
+  label_features?: boolean
   stale: boolean
   slice: SliceResult | null
 }
@@ -114,6 +115,7 @@ export interface PartShare {
 
 /** A person's name for a spot on the part, in the part's own mm. */
 export interface PartLabel {
+  role?: "hole" | "slot" | "face"
   name: string
   point: [number, number, number]
   normal: [number, number, number]
@@ -1084,13 +1086,21 @@ export async function deletePart(id: string): Promise<{ project_id: string; proj
   return (await res.json()) as { project_id: string; project_deleted: boolean }
 }
 
-/** Name a spot on the part, or move the label of that name there. The engine snaps it to the surface. */
-export async function setLabel(partId: string, name: string, point: [number, number, number]): Promise<void> {
+export async function labelFeature(partId: string, runId: string, point: PartLabel["point"]): Promise<PartLabel["role"]> {
+  const res = await fetch(base + `/api/parts/${encodeURIComponent(partId)}/labels`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ preview: true, point, run_id: runId }),
+  })
+  return res.ok ? (await res.json()).role : undefined
+}
+
+export async function setLabel(partId: string, name: string, point: PartLabel["point"], runId?: string, role?: PartLabel["role"]): Promise<void> {
   const url = `/api/parts/${encodeURIComponent(partId)}/labels`
   const res = await fetch(base + url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, point }),
+    body: JSON.stringify({ name, point, run_id: runId, role }),
   })
   if (!res.ok) throw await refusal(res, `${url} answered ${res.status}`)
 }

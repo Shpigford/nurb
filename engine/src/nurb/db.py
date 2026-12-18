@@ -258,6 +258,7 @@ MIGRATIONS = [
     # assemblies that place it still build, while hidden from active lists and the plate.
     lambda conn: _add_archived(conn),
     lambda conn: _add_fit_history(conn),
+    lambda conn: _add_label_roles(conn),
 ]
 
 # The tables a library is made of, parents before children so a merged row finds its
@@ -354,6 +355,11 @@ def _updated_trigger(conn, table):
 def _add_needs_approval(conn):
     conn.execute("ALTER TABLE projects ADD COLUMN needs_approval INTEGER NOT NULL DEFAULT 0")
     _updated_trigger(conn, "projects")
+
+
+def _add_label_roles(conn):
+    conn.execute("ALTER TABLE labels ADD COLUMN role TEXT")
+    _updated_trigger(conn, "labels")
 
 
 def _add_fit_history(conn):
@@ -1282,7 +1288,7 @@ def set_measurement(conn, project_id, name, value, how, unit="mm", provisional=F
     changed("project", project_id, project_id)
 
 
-def set_label(conn, part_id, name, point, normal):
+def set_label(conn, part_id, name, point, normal, role=None):
     """Put a label on a spot, or move the one of that name there."""
     name = (name or "").strip()
     if not name:
@@ -1298,12 +1304,12 @@ def set_label(conn, part_id, name, point, normal):
         if part is None:
             raise ValueError(f"no part {part_id!r}")
         conn.execute(
-            "INSERT INTO labels (id, part_id, name, x, y, z, nx, ny, nz, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            "INSERT INTO labels (id, part_id, name, x, y, z, nx, ny, nz, created_at, role)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT (part_id, name) DO UPDATE SET"
             " x = excluded.x, y = excluded.y, z = excluded.z,"
-            " nx = excluded.nx, ny = excluded.ny, nz = excluded.nz",
-            (new_id(), part_id, name, *point, *normal, now()),
+            " nx = excluded.nx, ny = excluded.ny, nz = excluded.nz, role = excluded.role",
+            (new_id(), part_id, name, *point, *normal, now(), json.dumps(role) if role else None),
         )
     changed("part", part_id, part["project_id"])
     return name
