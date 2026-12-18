@@ -29,6 +29,43 @@ function layerOf(settings?: string): string | null {
   return found ? `${Number(found[1])} mm` : null
 }
 
+// Below this there is no filament worth saving, and a small plain part keeps a plain row.
+const WORTH_SAVING_GRAMS = 5
+const LESS_FILAMENT = "Use less filament for this part. Keep its fit, outside size and holes the same."
+
+function LessFilament({ onAsk }: { onAsk?: (text: string) => void }) {
+  const [copy, setCopy] = useState<"ready" | "copied" | "manual">("ready")
+  return (
+    <>
+      <Button
+        className="mt-0.5 self-start"
+        icon={onAsk ? "chat" : "copy"}
+        title={onAsk ? "Draft a message without sending it" : "Paste it into the chat with your connected agent"}
+        onClick={async () => {
+          if (onAsk) return onAsk(LESS_FILAMENT)
+          try {
+            await navigator.clipboard.writeText(LESS_FILAMENT)
+            setCopy("copied")
+          } catch {
+            setCopy("manual")
+          }
+        }}
+      >
+        {onAsk ? "Use less filament" : copy === "copied" ? "Request copied" : "Copy less filament request"}
+      </Button>
+      {copy === "manual" ? (
+        <textarea
+          aria-label="Less filament request"
+          readOnly
+          value={LESS_FILAMENT}
+          onFocus={(e) => e.target.select()}
+          className="w-full text-[12px] leading-[17px] text-ink"
+        />
+      ) : null}
+    </>
+  )
+}
+
 // What the plate costs, from the slicer the user already has. It is the one fact about
 // a part that the geometry cannot answer, so it is asked for rather than measured on
 // every rebuild: a slice is seconds of a real slicer.
@@ -44,6 +81,8 @@ export default function Slice({
   onStatus,
   onChoose,
   onManagePrinters,
+  onAsk,
+  archived = false,
 }: {
   partId: string
   projectId: string
@@ -62,6 +101,10 @@ export default function Slice({
   onChoose?: () => void
   /** Only the app has a Settings screen, so the menu's footer is only there. */
   onManagePrinters?: () => void
+  /** Drafts a message in the part's chat. Without a chat, the request is copied instead. */
+  onAsk?: (text: string) => void
+  /** An archived part is read only, so it offers no change. */
+  archived?: boolean
 }) {
   const [result, setResult] = useState<SliceResult | null>(seed)
   const [running, setRunning] = useState(false)
@@ -579,6 +622,7 @@ export default function Slice({
           <span className="text-[12px] leading-[17px] text-ink-soft">Build the part first.</span>
         ) : null}
       </div>
+      {sliced?.grams && sliced.grams >= WORTH_SAVING_GRAMS && !error && !archived ? <LessFilament onAsk={onAsk} /> : null}
 
       {picking ? (
         <PrinterMenu

@@ -69,6 +69,7 @@ fn doing(entries: &[Entry]) -> Option<&'static str> {
         "list_variants" | "save_variant" | "delete_variant" => "saving variants of the part",
         "write_part_source" | "edit_part_source" | "write_shared_source" | "edit_shared_source" | "run_build" => "building the part",
         "export_document" => "drawing the pages",
+        "reduce_filament" => "looking for a lighter version",
         _ if starts(&["render", "inspect", "check", "verify", "compare"]) => "checking the part",
         _ if starts(&["export", "slice"]) => "preparing the print",
         _ => "working",

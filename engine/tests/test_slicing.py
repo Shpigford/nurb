@@ -1252,3 +1252,61 @@ def test_bambu_can_slice_the_arranged_tiles_with_the_stock_corner_restored(insta
         assert settings["bed_exclude_area"] == slicing._flatten(machine)["bed_exclude_area"]
     command = slicing._cli_command(exe, tmp_path, model)
     subprocess.run([*command, "--slice", "0", "--outputdir", str(tmp_path), str(model)], check=True, timeout=60)
+
+
+def test_a_part_in_two_colors_weighs_both():
+    assert slicing._grams("; total filament weight [g] : 16.35,15.27\n") == pytest.approx(31.62)
+    assert slicing._grams("; total filament length [mm] : 900.5,20.1\n; filament_density: 1.24,1.24\n; filament_diameter: 1.75,1.75\n") is None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake PrusaSlicer is a shell script")
+def test_prusa_weighs_every_piece_or_none(tmp_path):
+    """It skips a piece that is off the bed and still succeeds."""
+    from build123d import Box, Pos
+
+    from nurb import builder
+
+    model = tmp_path / "pair.3mf"
+    builder.write_3mf([Box(10, 10, 10), Pos(20, 0, 0) * Box(10, 10, 10)], model)
+    for printed in (1, 2):
+        names = ",".join('{"name":"a"}' for _ in range(printed))
+        exe = _fake_prusa(tmp_path / str(printed), f'; objects_info = {{"objects":[{names}]}}\n')
+        presets = slicing.prusa_presets(exe, "Original Prusa MK4S 0.4 nozzle")
+        if printed == 2:
+            assert slicing.prusa_run(model, tmp_path / "pair.gcode", exe, presets)[0] == (3723, 8.92)
+        else:
+            with pytest.raises(slicing.Unavailable, match="every piece"):
+                slicing.prusa_run(model, tmp_path / "pair.gcode", exe, presets)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake slicer is a shell script")
+def test_a_piece_the_slicer_left_out_gives_no_weight(tmp_path):
+    """Bambu Studio drops a piece too big for the plate and still says Success."""
+    from build123d import Box, Pos
+
+    from nurb import builder
+
+    model = tmp_path / "pair.3mf"
+    builder.write_3mf([Box(10, 10, 10), Pos(20, 0, 0) * Box(10, 10, 10)], model)
+    presets = []
+    for kind in ("machine", "process", "filament"):
+        presets.append(tmp_path / f"{kind}.json")
+        presets[-1].write_text(json.dumps({"name": kind}))
+
+    def slice_with(result, gcode="", **more):
+        exe = tmp_path / "slicer"
+        exe.write_text(
+            "#!/bin/sh\nwhile [ \"$1\" != \"--outputdir\" ]; do shift; done\n"
+            f"cat > \"$2/result.json\" <<'END'\n{json.dumps(result)}\nEND\n"
+            f"cat > \"$2/plate_1.gcode\" <<'END'\n; total filament weight [g] : 18.28\n{gcode}\nEND\n")
+        exe.chmod(0o755)
+        return slicing.run(model, tmp_path / "pair.gcode", *presets, exe, **more)[0][1]
+
+    with pytest.raises(slicing.Unavailable, match="left out a piece"):
+        slice_with({"sliced_plates": [{"objects": [{}]}]})
+    assert slice_with({"sliced_plates": [{"objects": [{}, {}]}]}, counted=True) == 18.28
+    assert slice_with({}, "; OBJECT_ID: 1\n; OBJECT_ID: 2\n; OBJECT_ID: 1", counted=True) == 18.28
+    # No count keeps an ordinary estimate, and a saving may not rest on it.
+    assert slice_with({}) == 18.28
+    with pytest.raises(slicing.Unavailable, match="every piece"):
+        slice_with({}, counted=True)

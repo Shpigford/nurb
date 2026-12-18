@@ -129,9 +129,9 @@ def _advice(params, values, samples):
     return f"Try {changes}. That combination passed." if changes else "Reset to the saved values."
 
 
-def check(conn, part, values, *, explore=False, source=None, deadline=None, variant=None, verify=None):
+def check(conn, part, values, *, explore=False, source=None, deadline=None, variant=None, verify=None, seconds=SECONDS):
     """Always check the exact choice. Search nearby on failure or by explicit request."""
-    deadline = min(deadline if deadline is not None else math.inf, time.monotonic() + SECONDS)
+    deadline = min(deadline if deadline is not None else math.inf, time.monotonic() + seconds)
     params = db.params_of(conn, part["id"])
     locked = spec.locked(spec.current(conn, part["project_id"], part["name"]))
     parent = _parent(conn, part)

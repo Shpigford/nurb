@@ -71,29 +71,16 @@ def _estimates(root, material, results, deadline):
     if settings != results[1]["settings"]:
         return {}
     try:
-        _, profile = checks.slicer_name(root)
-        preset = checks.profiles().get(profile, {}).get("prusaslicer")
-        prusa = slicing.prusaslicer(preferred=checks.slicer_app(root)) if preset and not any(checks.presets(root)) else None
-        if prusa:
-            printer = slicing.prusa_nozzle(preset, checks.nozzle(root))
-            presets = slicing.prusa_presets(prusa, printer, filament=(material or "PLA").upper())
-        else:
-            kit, _ = slicing.kit(root, material)
-            if not kit:
-                return {}
+        price, _ = slicing.pricer(root, material)
         readings = []
         with tempfile.TemporaryDirectory() as folder:
             for index, result in enumerate(results):
                 model = Path(folder) / f"trial{index}.stl"
                 model.write_bytes(result["stl"])
-                target = model.with_suffix(".gcode")
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     return {}
-                if prusa:
-                    totals, _ = slicing.prusa_run(model, target, prusa, presets, settings=settings, timeout=remaining)
-                else:
-                    totals, _ = slicing.run(model, target, *kit, settings=settings, timeout=remaining)
+                totals = price(model, model.with_suffix(".gcode"), settings, timeout=remaining)
                 readings.append(totals)
         return {key: pair for key, pair in zip(("seconds", "grams"), zip(*readings))
                 if all(v is not None and math.isfinite(v) and v > 0 for v in pair)}

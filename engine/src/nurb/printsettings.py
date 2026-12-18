@@ -138,13 +138,31 @@ def regions(shape):
         return []
     out = []
     for settings, region in held.regions:
-        if region is None:
-            region = copy.copy(shape)  # its own object, since the modifier is marked on it
-        else:
-            moved = shape.location if held.frame is None else shape.location * held.frame.inverse()
-            region = (moved * region) & shape
+        # A copy is its own object, since the modifier is marked on it.
+        region = copy.copy(shape) if region is None else _clipped(shape, held, region)
         if region is not None and getattr(region, "volume", 1) > 0:
             out.append((settings, region))
+    return out
+
+
+def _clipped(shape, held, region):
+    moved = shape.location if held.frame is None else shape.location * held.frame.inverse()
+    return (moved * region) & shape
+
+
+def asked(shape):
+    """(settings, whether it is the whole part, volume, corners) for each region `shape` names,
+    as the slicer gets it. The corners are measured from the part's own, low ones first."""
+    held = carried(shape)
+    out = []
+    for settings, region in held.regions if held else []:
+        inside = shape if region is None else _clipped(shape, held, region)
+        volume = getattr(inside, "volume", 0)
+        corners = None
+        if volume:
+            box, part = inside.bounding_box(), shape.bounding_box()
+            corners = [tuple(box.min - part.min), tuple(box.max - part.max)]
+        out.append((settings, volume > shape.volume * 0.999, volume, corners))
     return out
 
 

@@ -387,9 +387,9 @@ Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.m
 **Objective** Use less filament while preserving the fit and validated performance of the part. **Rationale** A lighter part is a regression if it loses a required wall or becomes too flexible.
 
 ### Tasks
-- [ ] Translate the request into one objective and protected constraints. Bound the parameter search. Preserve physical measurements, supports and appearance requirements.
-- [ ] Rebuild finalists at full quality. Compare actual slicer estimates using identical profiles. Recheck all requirements including validated load estimates where relevant.
-- [ ] Explain the measured improvement or the limiting constraint in chat. Apply only an authorized change. Keep the baseline accessible through History.
+- [x] Translate the request into one objective and protected constraints. Bound the parameter search. Preserve physical measurements, supports and appearance requirements.
+- [x] Rebuild finalists at full quality. Compare actual slicer estimates using identical profiles. Recheck all requirements including validated load estimates where relevant.
+- [x] Explain the measured improvement or the limiting constraint in chat. Apply only an authorized change. Keep the baseline accessible through History.
 
 ### Success criteria
 - A requested 20% reduction is reported only when the matched slicer outputs support it.

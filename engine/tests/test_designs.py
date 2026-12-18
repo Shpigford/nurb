@@ -2,7 +2,7 @@
 
 import pytest
 
-from nurb import db, designs, engine_run, slicing
+from nurb import bending, db, designs, engine_run, slicing
 from test_plate import call, conn  # noqa: F401
 from test_spec import SPEC, requested
 
@@ -100,13 +100,14 @@ def test_estimates_share_one_preset(conn, project, monkeypatch):
     calls = []
     monkeypatch.setattr(slicing, "kit", lambda root, material: (("machine", "process", "filament", "exe"), None))
 
-    def run(model, target, *kit, settings, timeout):
+    def run(model, target, *kit, settings, timeout, **more):
         assert settings["wall_loops"] == "3"
         assert model.stat().st_size and 0 < timeout <= 30
         calls.append(kit)
         return ((600 if len(calls) == 1 else 400, None), target)
 
     monkeypatch.setattr(slicing, "run", run)
+    monkeypatch.setattr(bending, "preset_digest", lambda kit: "same")
     winner, = compare(conn, project, priority="seconds")["options"]
     assert winner["method"] == "Screw plate" and winner["seconds"] == 400 and "grams" not in winner
     assert len(calls) == 2 and calls[0] == calls[1]

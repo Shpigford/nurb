@@ -27,6 +27,7 @@ import re
 import shutil
 import subprocess
 import sys
+import zipfile
 
 # Where macOS apps live. The suite points it at an empty folder, so a slicer installed on
 # the Mac running the tests never stands in for the one a test laid out.
@@ -694,6 +695,9 @@ def prusa_run(model, target, exe, presets, settings=None, timeout=None):
     out_dir.mkdir(parents=True)
     try:
         loads = []
+        # The plate is laid out around zero, which is the front left corner of this bed.
+        bed = [[float(n) for n in corner.split("x")] for corner in presets[0][1].get("bed_shape", "").split(",") if corner]
+        place = ["--center", ",".join(f"{(min(side) + max(side)) / 2:g}" for side in zip(*bed))] if bed else []
         for kind, (_, data) in zip(("printer", "print", "filament"), presets):
             data = {k: v for k, v in data.items() if not k.startswith("compatible_")}
             if kind == "printer":
@@ -706,7 +710,7 @@ def prusa_run(model, target, exe, presets, settings=None, timeout=None):
             full.write_text("".join(f"{k} = {v}\n" for k, v in data.items()), encoding="utf-8")
             loads += ["--load", str(full)]
         done = subprocess.run(
-            [*_cli_command(exe, out_dir, model, target.parent), "--datadir", str(out_dir / "data"), *loads, "--export-gcode", "--output", str(target), str(model)],
+            [*_cli_command(exe, out_dir, model, target.parent), "--datadir", str(out_dir / "data"), *loads, *place, "--export-gcode", "--output", str(target), str(model)],
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -716,6 +720,10 @@ def prusa_run(model, target, exe, presets, settings=None, timeout=None):
             raise Unavailable(f"PrusaSlicer refused this model: {_why(done, out_dir)}")
     finally:
         shutil.rmtree(out_dir, ignore_errors=True)
+    # It skips a piece that is off the bed and still succeeds, and half a weight is worse than none.
+    pieces = _pieces(model)
+    if pieces > 1 and _printed(target) != pieces:
+        raise Unavailable("PrusaSlicer could not fit every piece on the bed.")
     # PrusaSlicer writes its totals ahead of a long config dump, past where `_tail` reads.
     tail = _tail(target, 65536)
     said = PRUSA_TIME.search(tail)
@@ -1055,7 +1063,7 @@ def _preset_args(out_dir, machine_path, process, filament, settings=None, colors
     ]
 
 
-def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, settings=None, timeout=None, *, colors=None):
+def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, settings=None, timeout=None, *, colors=None, counted=False):
     """Slice one model to `target`, and return what the slicer predicted.
 
     Returns ((seconds, grams), path). Either number can be None: a slicer that changes
@@ -1067,7 +1075,9 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
 
     `--arrange` because an assembly's parts can outgrow one plate, and unarranged the
     slicer refuses the whole set. Arranged, it fills as many plates as it needs and the
-    prediction is their sum; the gcode kept is the first plate's.
+    prediction is their sum; the gcode kept is the first plate's. A piece too big for a
+    plate is left out without an error, so a short count is refused. `counted` also refuses
+    a slicer that gives no count, for a caller that stakes a claim on the weight.
     """
     exe = exe or app()
     target = pathlib.Path(target)
@@ -1098,6 +1108,12 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
         gcode = out_dir / "plate_1.gcode"
         if done.returncode != 0 or not gcode.is_file():
             raise Unavailable(f"the slicer refused this model: {_why(done, out_dir)}")
+        if (pieces := _pieces(model)) > 1:
+            sliced = _sliced(out_dir)
+            if sliced is None and counted:
+                raise Unavailable("the slicer did not say whether it included every piece")
+            if sliced is not None and sliced < pieces:
+                raise Unavailable("the slicer left out a piece, most likely one too big for the plate")
         predicted = _predicted(out_dir)  # read while both files are still together
         gcode.rename(target)
     finally:
@@ -1123,7 +1139,7 @@ def kit(root, material=None, target=None):
         profile = target["profile"] if target else None
         wanted, _ = checks.slicer_name(root, profile)
         if not wanted:
-            return None, "no printer named in printer.toml to tune settings for"
+            return None, "no printer is chosen for this project"
         size = target["nozzle"] if target else checks.nozzle(root)
         preferred = checks.slicer_app(root, profile)
         exe = app(printer=wanted, nozzle=size, preferred=preferred) if preferred else app(printer=wanted, nozzle=size)
@@ -1144,6 +1160,69 @@ def kit(root, material=None, target=None):
     except (ValueError, Unavailable) as exc:
         return None, str(exc).splitlines()[0]
     return (machine_path, process, filament, exe), None
+
+
+def _pieces(model):
+    """How many separate pieces are in the file a slicer is handed."""
+    if pathlib.Path(model).suffix != ".3mf":
+        return 1
+    with zipfile.ZipFile(model) as held:
+        return sum(len(re.findall(rb"<item\b", held.read(name))) for name in held.namelist() if name.endswith(".model"))
+
+
+def _printed(gcode):
+    """How many pieces PrusaSlicer's own list says are in this file."""
+    with gcode.open(encoding="utf-8", errors="replace") as lines:
+        for line in lines:
+            if line.startswith("; objects_info = "):
+                return len(json.loads(line.partition("= ")[2])["objects"])
+    return 0
+
+
+def _has_regions(model):
+    if pathlib.Path(model).suffix != ".3mf":
+        return False
+    with zipfile.ZipFile(model) as held:
+        return any(b"modifier_part" in held.read(name) for name in held.namelist() if name.endswith(".config"))
+
+
+def pricer(root, material=None):
+    """One slicer and one set of presets, resolved once, for estimates that get compared.
+
+    Returns price(model, target, settings, colors, timeout) -> (seconds, grams), and the
+    words for what it slices with. Raises Unavailable with the reason when nothing here
+    can slice for this project's printer.
+    """
+    from . import checks
+
+    _, profile = checks.slicer_name(root)
+    preset = checks.profiles().get(profile, {}).get("prusaslicer")
+    prusa = prusaslicer(preferred=checks.slicer_app(root)) if preset and not any(checks.presets(root)) else None
+    if prusa:
+        presets = prusa_presets(prusa, prusa_nozzle(preset, checks.nozzle(root)), filament=(material or "PLA").upper())
+
+        def price(model, target, settings, colors=None, timeout=None):
+            if colors or _has_regions(model):
+                # It gets one filament and drops the walls a region asks for.
+                raise Unavailable("PrusaSlicer cannot price this part's colors or stronger regions from here")
+            return prusa_run(model, target, prusa, presets, settings=settings, timeout=timeout)[0]
+
+        return price, " / ".join(name for name, _ in presets)
+    found, why = kit(root, material)
+    if not found:
+        raise Unavailable(why)
+    from . import bending
+
+    # Each slice reads the preset files again, and the person can save one in their slicer meanwhile.
+    presets = bending.preset_digest(found)
+
+    def price(model, target, settings, colors=None, timeout=None):
+        answer = run(model, target, *found, settings=settings, timeout=timeout, colors=colors, counted=True)[0]
+        if bending.preset_digest(found) != presets:
+            raise Unavailable("The slicer's presets changed during the comparison. Try again.")
+        return answer
+
+    return price, " / ".join(pathlib.Path(part).stem for part in found[:3])
 
 
 def filaments(machine_path, materials):
@@ -1438,8 +1517,9 @@ def _why(done, out_dir):
 
 TIME = re.compile(r"total estimated time: ([^;\n]+)")
 PRUSA_TIME = re.compile(r"estimated printing time \(normal mode\) = ([^\n]+)")
-LENGTH = re.compile(r"total filament length \[mm\] ?: ?([\d.]+)")
-WEIGHT = re.compile(r"total filament weight \[g\] ?: ?([\d.]+)")
+# Not a list: several filaments have several densities, and no weight beats half of one.
+LENGTH = re.compile(r"total filament length \[mm\] ?: ?([\d.]+)(?![\d.,])")
+WEIGHT = re.compile(r"total filament weight \[g\] ?: ?([\d., ]+)")
 # Orca on a Bambu machine writes no total weight line, only the per-extruder block:
 # `; filament used [g] = 3.08, 0.00`.
 USED = re.compile(r"filament used \[g\] ?= ?([\d., ]+)")
@@ -1479,20 +1559,30 @@ def _predicted(out_dir):
     return _total(seconds), _total(grams)
 
 
+def _sliced(out_dir):
+    """How many pieces are on the plates it wrote, or None when neither file says."""
+    plates = _readable(out_dir / "result.json").get("sliced_plates") or []
+    if plates and all(isinstance(p, dict) and isinstance(p.get("objects"), list) for p in plates):
+        return sum(len(p["objects"]) for p in plates)
+    seen = set()
+    for gcode in out_dir.glob("plate_*.gcode"):
+        with gcode.open(encoding="utf-8", errors="replace") as lines:
+            seen.update(line for line in lines if line.startswith("; OBJECT_ID: "))
+    return len(seen) or None
+
+
 def _total(readings):
     return sum(readings) if readings and None not in readings else None
 
 
 def _grams(head):
     """What the plate weighs, from the header's own figure or from its parts."""
-    said = WEIGHT.search(head)
-    if said and float(said[1]) > 0:
-        return float(said[1])
-    used = USED.search(head)
-    if used:
-        total = sum(float(v) for v in used[1].split(",") if v.strip())
-        if total > 0:
-            return total
+    for figure in (WEIGHT, USED):
+        # One number for each filament, so a part in two colors weighs the sum.
+        if said := figure.search(head):
+            total = sum(float(v) for v in said[1].split(",") if v.strip())
+            if total > 0:
+                return total
     length, density, diameter = (r.search(head) for r in (LENGTH, DENSITY, DIAMETER))
     if not (length and density and diameter):
         return None
