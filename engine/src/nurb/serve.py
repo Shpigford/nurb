@@ -18,6 +18,7 @@ import re
 import secrets
 import signal
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import threading
@@ -25,7 +26,7 @@ import time
 import urllib.parse
 import uuid
 
-from . import bambu, photo_readings, printer_status
+from . import bambu, callouts, photo_readings, printer_status
 from . import __version__, db, edit, engine_run, fit_tests, labels, machines, materialize, mcp_server, og, plate, sandbox, share, spec, sync, trials, turntable, variants, workshop
 from .platform_support import migrate_windows_home, take_lock
 
@@ -400,7 +401,11 @@ def _message_payload(conn, row, payload):
             )
             return {"type": "build", "build": build}
     if payload.get("type") == "spec_pinned":
-        return {"type": "spec", "spec": payload.get("spec")}
+        plan = payload.get("spec")
+        for dim in (plan or {}).get("dimensions", []):
+            if key := dim.get("callout"):
+                dim["drawing"] = callouts.find(conn, row["project_id"], key, preview=True)
+        return {"type": "spec", "spec": plan}
     if payload.get("type") == "ask":
         ask = payload["ask"]
         kept = ("name", "measure", "why", "unit", "guess_mm", "state", "value_mm")
@@ -1497,7 +1502,16 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     fit_tests.feedback(conn, project, part, content)
             row = conn.execute("SELECT * FROM messages WHERE id = ?", (message_id,)).fetchone()
             # drafted: this turn started a part, which the app then gives a short name.
-            return JSONResponse({**_message(conn, row), "drafted": drafted}, status_code=201)
+            result = {**_message(conn, row), "drafted": drafted}
+            if role == "user" and not files and not drafted and not library:
+                previous = conn.execute(
+                    "SELECT json_extract(payload,'$.drawing_question'), content, part, json_extract(payload,'$.agent') FROM messages"
+                    " WHERE project_id=? AND part IS ? AND role='user' AND sequence_number<?"
+                    " ORDER BY sequence_number DESC LIMIT 1", (project_id, part, row["sequence_number"])
+                ).fetchone()
+                if previous and previous[0] and previous[3] == agent:
+                    result["drawing_followup"] = dict(question=previous[0], request=previous[1], part=previous[2])
+            return JSONResponse(result, status_code=201)
 
         return await acted(work)
 
@@ -1601,6 +1615,29 @@ def _routes(conn, lock, server, token, pid, lent=None):
         turn = word(sent, "id", "id must name this message", 64)
         name = word(sent, "part_name", "part_name must name the part")
         return await acted(lambda conn: review(conn, request.path_params["project_id"], turn, name, sent))
+
+    # Keep raw pages out of transcripts, sync, checkout and find_photos. Bound pending reads
+    # even if the reader disconnects half way through a turn.
+    pending_drawings = {}
+    rendering = asyncio.Lock()
+
+    async def project_drawing(request):
+        sent = await body_of(request)
+        project = request.path_params["project_id"]
+        message = word(sent, "id", "Name the message with the drawing.", 64)
+        try:
+            if "files" in sent:
+                async with rendering:
+                    pages = await asyncio.to_thread(callouts.render, sent["files"])
+                    if len(pending_drawings) >= 4:
+                        pending_drawings.pop(next(iter(pending_drawings)))
+                    ticket = secrets.token_hex(16)
+                    pending_drawings[project, message, ticket] = pages
+                    return JSONResponse({"pages": pages, "ticket": ticket, "prompt": callouts.prompt(len(pages))})
+            pages = pending_drawings.pop((project, message, sent["ticket"]))
+            return await acted(lambda conn: callouts.save(conn, project, message, pages, sent["rows"]))
+        except (ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+            raise _Refused(400, "Couldn’t read the drawing. Send up to four clear pages with dimensions and units.") from None
 
     async def project_photo_readings(request):
         sent = await body_of(request)
@@ -3705,6 +3742,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}", endpoint=answering(part_rename), methods=["PATCH"]),
         Route("/api/library/messages", endpoint=library_messages),
         Route("/api/projects/{project_id}/review", endpoint=answering(project_review), methods=["POST"]),
+        Route("/api/projects/{project_id}/drawing", endpoint=answering(project_drawing), methods=["POST"]),
         Route("/api/projects/{project_id}/photo-readings", endpoint=answering(project_photo_readings), methods=["POST"]),
         Route("/api/projects/{project_id}/messages", endpoint=answering(project_message), methods=["POST"]),
         Route("/api/projects/{project_id}/messages/import", endpoint=answering(project_import_chat), methods=["POST"]),

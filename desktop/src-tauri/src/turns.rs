@@ -18,6 +18,7 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::{mpsc, oneshot, Notify};
 
+mod drawing;
 mod photos;
 mod review;
 
@@ -882,6 +883,9 @@ impl Project {
             live.linked.clear();
             let looking = if message.new_part { started.clone() } else { message.on_stage.clone() };
             let mut notes = Vec::new();
+            if let Some(question) = &live.extras.followup {
+                notes.push(question.clone());
+            }
             if let Some(from) = live.switched_from.as_deref().filter(|_| self.id != LIBRARY) {
                 let prev = agent_label(from);
                 notes.push(format!(
@@ -920,7 +924,7 @@ impl Project {
         let text = tokio::select! {
             biased;
             _ = stopped => None,
-            text = self.photos(&agent, message, stored, text) => Some(text),
+            result = self.prepare_attachments(&agent, message, stored, text) => Some(result),
         };
         {
             let mut live = self.live();
@@ -933,8 +937,17 @@ impl Project {
             }
             live.enter(Phase::Running);
         }
-        let Some(text) = text else { return End::Failed(None) };
-        match self.host.prompt(&session, text, message.files.clone()).await {
+        let (text, files) = match text {
+            None => return End::Failed(None),
+            Some(Err(reply)) => {
+                let mut live = self.live();
+                live.text = reply;
+                self.settle(&mut live);
+                return End::Done;
+            }
+            Some(Ok(text)) => text,
+        };
+        match self.host.prompt(&session, text, files).await {
             Ok(_) if self.live().stopped => End::Failed(None),
             Ok(_) => {
                 self.review(message, &agent).await;
@@ -981,8 +994,13 @@ impl Project {
         let part = said["part"].as_str().map(str::to_string);
         let drafted = said["drafted"] == json!(true);
         self.prepare(message, agent, drafted);
+        if let Some(context) = said["drawing_followup"].as_object() {
+            self.live().extras.followup = Some(format!(
+                "(Earlier drawing request and clarification: {}. If answering it, read get_project for that part and pin the chosen callout with its matching float default.)", json!(context)
+            ));
+        }
         // Leave both slots for photos or review. A draft already has a usable title.
-        if drafted && (!message.files.is_empty() || !self.live().extras.review) && !message.text.trim().is_empty()
+        if drafted && !drawing::requested(message) && (!message.files.is_empty() || !self.live().extras.review) && !message.text.trim().is_empty()
             && !message.files.iter().any(|file| crate::acp::photo_type(std::path::Path::new(file)).is_some())
             && self.reserve(message, agent)
         {
@@ -1502,19 +1520,12 @@ impl Host for AppHost {
     }
 
     fn scan(&self, agent: &str, session: Option<String>, files: Vec<String>, ask: &str) -> Later<Result<String, String>> {
-        let launcher = self.0.state::<crate::env::Launcher>().inner().clone();
-        let kind = crate::agents::AgentKind::parse(agent);
-        let ask = ask.to_owned();
-        let app = self.0.clone();
-        Box::pin(async move {
-            let kind = kind?;
-            let model = if kind == crate::agents::AgentKind::Opencode {
-                Some(session.as_deref().and_then(|id| crate::acp::session_model(&app, kind, id)).ok_or("Check your OpenCode model.")?)
-            } else {
-                None
-            };
-            crate::hardware::scan_once(&launcher, kind, &files, &ask, model).await
-        })
+        let model = session.as_deref().and_then(|id| self.model(agent, id));
+        let Some(model) = model else {
+            return Box::pin(async { Err("No image model selected.".into()) });
+        };
+        let read = self.inspect(agent, model, crate::hardware::Image::Files(files), ask.into());
+        Box::pin(async move { read.await.ok_or_else(|| "Couldn’t read the photos with this model.".into()) })
     }
 
     fn thumbnails(&self, files: Vec<String>) -> Later<Vec<Option<String>>> {

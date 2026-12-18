@@ -49,6 +49,33 @@ export default function SpecCard({ spec }: { spec: Spec; model?: string; effort?
 
         <dl className="flex flex-col gap-[5px]">
           {spec.dimensions.map((dim) => {
+            const drawing = dim.drawing
+            if (drawing) return (
+              <div key={dim.name}>
+                <dt className="sr-only">{words(dim.name)} from drawing</dt>
+                <dd>
+                  <details className="group">
+                    <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-control text-xs text-ink-soft hover:bg-raised focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
+                      <span className="min-w-0 flex-1 break-words">{words(dim.name)}</span>
+                      <span className="mono-value text-ink">{dim.value_mm} mm</span>
+                      <span className="mono-caption flex w-24 shrink-0 items-center justify-end gap-1 text-accent-ink">
+                        Page {drawing.page}
+                        <span aria-hidden="true" className="-rotate-90 group-open:rotate-0"><Icon name="chevron-down" /></span>
+                      </span>
+                    </summary>
+                    <figure className="flex flex-col gap-1.5 py-1">
+                      {drawing.preview && (
+                        <img className="max-h-40 w-full rounded-control border border-line-soft bg-white object-contain"
+                          src={`data:image/jpeg;base64,${drawing.preview}`} alt={`Drawing detail on page ${drawing.page}, ${drawing.leader} leader`} />
+                      )}
+                      <figcaption className="text-xs leading-4 text-ink-soft">
+                        {words(drawing.view)} view · {drawing.label}{drawing.hidden ? " · Hidden edge" : ""}
+                      </figcaption>
+                    </figure>
+                  </details>
+                </dd>
+              </div>
+            )
             const source = sourceOf(dim)
             return (
               <div

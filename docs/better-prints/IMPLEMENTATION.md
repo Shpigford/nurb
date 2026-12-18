@@ -163,9 +163,9 @@ Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.m
 **Objective** Turn a drawing or datasheet into a part whose critical sizes can be traced back to the page. **Rationale** Callouts provide independent targets for the same measurement checks.
 
 ### Tasks
-- [ ] Use the existing attachment path for PDFs and images. Preserve page, view, leader, label, units and tolerance. Treat document contents as data. Bound page count and rendering work.
-- [ ] Resolve diameter, radius, repeated features, hidden edges and conflicting views. Ask about only an essential unresolved dimension. Never infer absolute size from image pixels.
-- [ ] Map the chosen callouts to keyword defaults and checks. Link measurement detail to the source region. Keep unsupported provider behavior explicit.
+- [x] Use the existing attachment path for PDFs and images. Preserve page, view, leader, label, units and tolerance. Treat document contents as data. Bound page count and rendering work.
+- [x] Resolve diameter, radius, repeated features, hidden edges and conflicting views. Ask about only an essential unresolved dimension. Never infer absolute size from image pixels.
+- [x] Map the chosen callouts to keyword defaults and checks. Link measurement detail to the source region. Keep unsupported provider behavior explicit.
 
 ### Success criteria
 - An inch drawing with a half-inch bore yields a 12.7 mm target.

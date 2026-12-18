@@ -27,7 +27,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, db, edit, engine_run, fit_tests, labels, machines, objects, plate, raster, requirements, spec as spec_module, trials, variants, workshop
+from . import __version__, callouts, db, edit, engine_run, fit_tests, labels, machines, objects, plate, raster, requirements, spec as spec_module, trials, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -1317,6 +1317,9 @@ def get_project(conn, args, base_url):
     }
     from . import photo_readings
 
+    if drawing := callouts.latest(conn, project["id"], part_name):
+        payload["drawing"] = drawing
+        payload["drawing_note"] = "Use only confirmed sizes. For conflicting views ask once and use the user’s choice. Copy the callout id to the corresponding spec dimension."
     if readings := photo_readings.latest(conn, project, part_name):
         payload["photo_readings"] = readings
         payload["photo_note"] = "Opening as seen in the original image, never a measurement. User corrections (user_opening) and the current request take priority."
@@ -2411,6 +2414,8 @@ def _reject(problems):
 
 
 def _pin(conn, project_id, tool, args, spec, summary, note):
+    if problem := callouts.problem(conn, project_id, spec):
+        return _reject([problem])
     spec_module.pin(conn, project_id, spec)
     chat = db.active_chat(conn, project_id)
     db.add_message(

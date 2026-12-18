@@ -4,7 +4,7 @@ import hashlib
 import json
 import math
 
-from . import db, shared
+from . import callouts, db, shared
 
 UNITS = {"x": "mm", "y": "mm", "z": "mm", "volume": "mm3", "solids": "count", "findings": "count"}
 
@@ -42,7 +42,16 @@ def snapshot(conn, part, overrides):
     ).fetchone()
     if not row:
         return None
-    items = json.loads(row["spec"]).get("acceptance", [])
+    spec = json.loads(row["spec"])
+    items = spec.get("acceptance", [])
+    for dim in spec.get("dimensions", []):
+        if key := dim.get("callout"):
+            size = callouts.find(conn, project, key)
+            name = dim["name"]
+            items.append(dict(criterion=f'{name.replace("_", " ").capitalize()} parameter from the drawing',
+                              predicate=dict(id=f"drawing_{key}", metric="parameter", parameter=name,
+                                             target=dim["value_mm"], tolerance=size["tolerance_mm"],
+                                             unit="mm", source="standard") if size else None))
     if not any(item.get("predicate") for item in items):
         return {"spec_id": row["id"], "items": items}
     return dict(version=1, part_id=part["id"], revision=part["current_revision_id"], spec_id=row["id"],
@@ -114,6 +123,8 @@ def evaluate(plan, values, findings):
             continue
         result.update(p)
         actual = values.get(p["metric"])
+        if p["metric"] == "parameter":
+            actual = values.get("parameters", {}).get(p["parameter"])
         if p["metric"] == "findings":
             rules = [f["rule"] for f in findings]
             checked = p["rule"] in values.get("rules", ()) and "solids" not in rules
