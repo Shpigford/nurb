@@ -1,0 +1,194 @@
+"""Check a shared edit in isolation and publish the checked defaults together."""
+
+import hashlib
+import json
+import tempfile
+import time
+
+from . import db, engine_run, materialize, requirements, shared, trials, variants
+
+
+MOVED = "The project changed. Reset the changes and check the new settings."
+
+
+class Blocked(trials.Refused):
+    """Keep the exact part identifier for the agent and its display title for the panel."""
+
+    def __init__(self, part, preset, reason):
+        suffix = f" ({preset['name']})" if preset else ""
+        super().__init__(f"Shared changes not saved. {part['name']}{suffix}: {reason}")
+        title = part["title"] or part["name"].replace("_", " ").capitalize()
+        # A part's suggested remedy can refer to a field outside this editor.
+        # Keep the full diagnostic for the agent and show the constraint here.
+        sentence, stop, _ = reason.partition(". ")
+        detail = (sentence[:1].upper() + sentence[1:] + stop.rstrip()).replace("_", " ")
+        self.blocker = dict(part=title + suffix, reason=detail)
+
+
+def version(conn, project):
+    rows = db.parts_of(conn, project)
+    state = [(r["id"], r["kind"], r["name"], r["current_revision_id"], r["archived"], r["card_md"]) for r in rows]
+    # Include measurements, printer and project files even in a family without a brief.
+    inputs = requirements.input_digest(conn, dict(project_id=project, name=""))
+    return hashlib.sha256(json.dumps([state, inputs]).encode()).hexdigest()
+
+
+def last_change(conn, project):
+    """Only offer undo while every edited file still has the accepted revision."""
+    row = conn.execute(
+        "SELECT id, payload FROM messages WHERE project_id=? AND role='assistant' "
+        "AND json_extract(payload, '$.shared_revisions') IS NOT NULL ORDER BY sequence_number DESC LIMIT 1",
+        (project,),
+    ).fetchone()
+    if not row:
+        return None
+    data = json.loads(row["payload"])
+    revisions = data["shared_revisions"]
+    modules = {r["name"]: r for r in db.parts_of(conn, project) if r["kind"] == "module"}
+    if not revisions or any(name not in modules or modules[name]["current_revision_id"] != rev
+                            for name, rev in revisions.items()):
+        return None
+    return dict(id=row["id"], revisions=revisions, count=data["checked_parts"], changes=data.get("shared_changes", []))
+
+
+def settings(conn, project, sent, deadline=None):
+    modules = {r["name"]: r for r in db.parts_of(conn, project) if r["kind"] == "module"}
+    sources, edits = {}, {}
+    undo = sent.get("undo")
+    if undo:
+        last = last_change(conn, project)
+        if not last or last["id"] != undo or "changes" in sent:
+            raise trials.Refused(MOVED)
+        for name, rev in last["revisions"].items():
+            key = modules[name]["id"]
+            parent = db.get_revision(conn, key, rev)["parent_id"]
+            previous = db.get_revision(conn, key, parent)
+            if not previous:
+                raise trials.Refused("The previous settings are no longer available.")
+            sources[name] = previous["source"]
+        note = "Undid the shared changes."
+    else:
+        changes = sent.get("changes", [sent])
+        if not isinstance(changes, list) or not changes:
+            raise ValueError("Choose a shared setting to change.")
+        for change in changes:
+            if not isinstance(change, dict) or not isinstance(change.get("name"), str):
+                raise ValueError("Choose a named setting.")
+            file, name = change.get("file"), change["name"]
+            if not isinstance(file, str) or file not in modules:
+                raise ValueError("Choose a shared file in this project.")
+            source = sources.get(file, modules[file]["source"])
+            sources[file] = shared.set_setting(source, name, change.get("value"))
+            original = modules[file]["source"]
+            before = next(s["value"] for s in shared.settings(original) if s["name"] == name)
+            edits[file, name] = dict(file=file, name=name, before=before, value=change["value"])
+    changed = [e for e in edits.values() if e["before"] != e["value"]]
+    if not undo:
+        labels = [f"{e['name'].lower().replace('_', ' ')} to {e['value']}" for e in changed]
+        note = "Set " + ", ".join(labels) + "."
+        sources = {e["file"]: sources[e["file"]] for e in changed}
+    return save(conn, project, sources, note, deadline, expected=sent.get("version"), undo=bool(undo), edits=changed)
+
+
+def _trial(root, part, plan, deadline):
+    name = part["name"]
+
+    def build(preset=None):
+        values = preset["values"] if preset else None
+        result = engine_run.trial_build(root, name, values, bool(plan), deadline, lambda: False, check_mates=True)
+        if not result or result["timed_out"] or time.monotonic() >= deadline:
+            raise Blocked(part, preset, "The check ran out of time. Try again.")
+        if result["glb_bytes"] is None:
+            detail = (result["error"] or "Build failed").strip().splitlines()[-1][:300]
+            raise Blocked(part, preset, detail.removeprefix("ValueError: "))
+        if plan:
+            for check in requirements.evaluate(plan, result["values"], result["findings"]):
+                if "metric" in check and check["status"] != "pass":
+                    raise Blocked(part, preset, next(requirements.notices([check]))["message"])
+        for finding in result["findings"]:
+            if finding["severity"] == "fail":
+                raise Blocked(part, preset, finding["message"])
+        return result
+
+    default = build()
+    for preset in variants.of(part["card_md"], default["params"]):
+        build(preset)
+    return default
+
+
+def check(conn, project, files, users, deadline):
+    """Return the results together with a check to run inside the write transaction."""
+    def snapshot():
+        if engine_run.needs_approval(conn, project):
+            raise engine_run.NeedsApproval(engine_run.NEEDS_APPROVAL)
+        return version(conn, project), {p["id"]: requirements.snapshot(conn, p, {}) for p in users}
+
+    before = snapshot()
+    defaults = {}
+    if users:
+        scratch = db.home() / "scratch"
+        scratch.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with tempfile.TemporaryDirectory(dir=scratch) as folder:
+            root = materialize.materialize(conn, project, into=folder)
+            for (kind, name), source in files.items():
+                db._check_name(name, kind)
+                target = root if kind == "module" else root / "parts"
+                (target / f"{name}.py").write_text(source, encoding="utf-8")
+            for part in users:
+                defaults[part["id"]] = _trial(root, part, before[1][part["id"]], deadline)
+
+    def validate():
+        if before != snapshot():
+            raise trials.Refused(MOVED)
+        if time.monotonic() >= deadline:
+            raise trials.Refused("The shared check ran out of time. Try again.")
+
+    return validate, defaults
+
+
+def save(conn, project, sources, note, deadline, *, expected=None, undo=False, edits=None):
+    from .mcp_server import importers
+
+    if deadline is None:
+        deadline = time.monotonic() + engine_run.BUILD_TIMEOUT_SECONDS
+    rows = {r["name"]: r for r in db.parts_of(conn, project) if r["kind"] == "module"}
+    files = {("module", name): text for name, text in sources.items()
+             if name not in rows or rows[name]["source"] != text}
+    if expected is not None and expected != version(conn, project):
+        raise trials.Refused(MOVED)
+    if not files:
+        return []
+    users = {}
+    for _, name in files:
+        key = rows[name]["id"] if name in rows else None
+        for part in importers(conn, project, key, new_module=None if key else name):
+            users[part["id"]] = part
+    try:
+        validate, defaults = check(conn, project, files, list(users.values()), deadline)
+        with db.transaction(conn):
+            validate()
+            revisions = {}
+            for (_, name), source in files.items():
+                if name in rows:
+                    revisions[name] = db.add_revision(conn, rows[name]["id"], source, note=note)
+                else:
+                    db.create_part(conn, project, name, source, kind="module")
+            for key, part in users.items():
+                plan = requirements.snapshot(conn, part, {})
+                tracked = [r for r in db.labels_of(conn, key) if r["role"]]
+                engine_run.record_build(conn, part, defaults[key], db.now(), None, tracked, plan,
+                                        requirements.input_digest(conn, part))
+            if revisions:
+                summary = note or "Updated the shared design."
+                count = len(users)
+                db.add_message(conn, project, "assistant", f"{summary} Checked {count} part{'s' if count != 1 else ''}." if edits is not None else None,
+                               dict(scoped=True, shared_revisions={} if undo else revisions, checked_parts=count, shared_changes=edits or []))
+    except trials.Refused as exc:
+        if db.get_project(conn, project):
+            message = str(exc)
+            if isinstance(exc, Blocked) and edits:
+                attempted = ", ".join(f"{e['name'].replace('_', ' ').lower()} {e['value']}" for e in edits)
+                message = f"Could not save {attempted} for {exc.blocker['part']}. {exc.blocker['reason']}"
+            db.add_message(conn, project, "assistant", message, {"scoped": True})
+        raise
+    return list(users.values())

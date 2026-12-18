@@ -264,7 +264,7 @@ export interface Project {
   /** Logos and drawings kept with the project; the version changes when the file does. */
   artwork?: { name: string; version: string }[]
   /** The family's shared files (system.py and the like) and the parts that import each. */
-  shared?: { name: string; used_by: string[] }[]
+  shared?: { name: string; used_by: string[]; tunable?: boolean }[]
   messages: (Message & { project_chat?: boolean })[]
 }
 
@@ -400,7 +400,7 @@ export function absolute(url: string): string {
 export class ApiError extends Error {
   status: number
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, readonly blocker?: { part: string; reason: string }) {
     super(message)
     this.name = "ApiError"
     this.status = status
@@ -412,8 +412,8 @@ export class ApiError extends Error {
 async function refusal(res: Response, fallback: string): Promise<ApiError> {
   const text = (await res.text()).trim()
   try {
-    const said = JSON.parse(text) as { error?: string }
-    if (said.error) return new ApiError(said.error, res.status)
+    const said = JSON.parse(text) as { error?: string; blocker?: ApiError["blocker"] }
+    if (said.error) return new ApiError(said.error, res.status, said.blocker)
   } catch {
     // Not every failure gets as far as the json writer.
   }
@@ -953,6 +953,8 @@ export function importFolder(path: string): Promise<{ id: string; name: string; 
  * numbers at the top of each) and pieces (the functions parts call), and its
  * measurements, each with the parts that rebuild when it changes. */
 export interface ProjectSystem {
+  version?: string
+  undo?: { id: string; count: number; changes: (SettingChange & { before: number })[] } | null
   files: {
     name: string
     used_by: string[]
@@ -990,13 +992,14 @@ export async function getSystem(id: string): Promise<ProjectSystem> {
   return (await res.json()) as ProjectSystem
 }
 
-/** Set one number in a shared file; every part that imports it rebuilds. */
-export async function setSetting(id: string, file: string, name: string, value: number): Promise<ProjectSystem> {
+export type SettingChange = { file: string; name: string; value: number }
+
+export async function applySettings(id: string, version: string, edit: { changes: SettingChange[] } | { undo: string }): Promise<ProjectSystem> {
   const url = `/api/projects/${encodeURIComponent(id)}/settings`
   const res = await fetch(base + url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ file, name, value }),
+    body: JSON.stringify({ version, ...edit }),
   })
   if (!res.ok) throw await refusal(res, `${url} answered ${res.status}`)
   return (await res.json()) as ProjectSystem

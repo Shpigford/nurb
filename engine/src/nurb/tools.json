@@ -1076,7 +1076,7 @@
  {
   "name": "write_shared_source",
   "title": "Write a shared file",
-  "description": "Save the complete source of a project's shared file, the module its parts import (system.py is `from system import ...`). Use it for geometry a family of parts must agree on: a wall, a chamfer, a mounting profile. Build two or three parts plainly first and lift only what they genuinely repeat. Every part that imports the file, directly or through another shared file, is out of date once it changes: the first one builds now and its result comes back here (findings, stats, the picture); the rest rebuild in the background, and `importers` names them all. Send the whole file, never a diff; for a fix prefer edit_shared_source.",
+  "description": "Save the complete source of a project's shared file, the module its parts import (system.py is `from system import ...`). Use it for geometry a family of parts must agree on: a wall, a chamfer, a mounting profile. Build two or three parts plainly first and lift only what they genuinely repeat. Confirm the physical feature before connecting parts. All dependent builds must pass before saving. Use apply_shared_settings for shared numbers. Send the whole file, never a diff; for a fix prefer edit_shared_source.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -1114,9 +1114,60 @@
   }
  },
  {
+  "name": "apply_shared_settings",
+  "title": "Change matching parts together",
+  "description": "Use get_project system.version. Send all selected numeric changes together, or undo with system.undo.id. Only change established shared settings. Confirm the physical feature with the person before connecting repeated geometry. Checks dependent defaults, saved variants, fit tests and assemblies before saving. Report the named blocker on refusal.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "version"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string"
+    },
+    "version": {
+     "type": "string"
+    },
+    "changes": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "file",
+       "name",
+       "value"
+      ],
+      "properties": {
+       "file": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "value": {
+        "type": "number"
+       }
+      }
+     }
+    },
+    "undo": {
+     "type": "string"
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true
+  }
+ },
+ {
   "name": "edit_shared_source",
   "title": "Edit a shared file",
-  "description": "Replace one exact snippet of a project's shared file and save it as a new revision. old_string must appear exactly once. As with write_shared_source, the first part that imports the file builds now and the rest rebuild in the background; `importers` names them all.",
+  "description": "Replace one exact snippet of a project's shared file and save it as a new revision. old_string must appear exactly once. All dependent parts and variants must pass before saving. Use apply_shared_settings for shared numbers.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

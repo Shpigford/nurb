@@ -28,7 +28,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, db, designs, edit, engine_run, fit_tests, labels, machines, objects, plate, raster, requirements, revision_compare, spec as spec_module, trials, variants, workshop
+from . import __version__, callouts, db, designs, edit, engine_run, family, fit_tests, labels, machines, objects, plate, raster, requirements, revision_compare, spec as spec_module, trials, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -62,7 +62,7 @@ SOURCE_PAGE_CHARS = 100000
 # The engine gets the time actually left after materialization, not a fresh 240 seconds.
 TOOL_TIMEOUT_SECONDS = 240
 TOOL_SAFETY_SECONDS = 15
-BUILD_TOOLS = {"compare_designs", "write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source", "run_build", "restore_revision", "read_plate", "set_plate", "export_document"}
+BUILD_TOOLS = {"apply_shared_settings", "compare_designs", "write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source", "run_build", "restore_revision", "read_plate", "set_plate", "export_document"}
 
 DEFAULT_FINDINGS = 5
 MAX_FINDINGS = 20
@@ -378,9 +378,13 @@ def _fit_note(stats):
     return " ".join(notes) or None
 
 
-def _build(conn, project_id, part_row, base_url, deadline):
+def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     """Build one part and shape the run into what the model reads back."""
-    run_id, result = engine_run.run_build(conn, part_row["id"], deadline=deadline)
+    if saved:
+        run = db.latest_run(conn, part_row["id"])
+        run_id, result = run["id"], engine_run._result_of(run)
+    else:
+        run_id, result = engine_run.run_build(conn, part_row["id"], deadline=deadline)
     findings = [{k: v for k, v in f.items() if k != "face"} for f in result["findings"]]
     status = "ok" if result["glb_bytes"] is not None else "error"
     payload = {
@@ -722,13 +726,13 @@ def delete_variant(conn, args, base_url):
     return _ok({"deleted": args["name"]})
 
 
-def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, extra=None):
+def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, extra=None, *, saved=False):
     writing = tool in {"write_part_source", "edit_part_source"}
     if writing:
         engine_run.prepare_fits(conn, part_row)
         inputs = requirements.review_inputs(conn, part_row)
     run_id, payload, links, image, timed_out = _build(
-        conn, project_id, part_row, base_url, deadline
+        conn, project_id, part_row, base_url, deadline, saved
     )
     if writing:
         payload = {"review_key": requirements.review_key(run_id, inputs), **payload}
@@ -757,7 +761,7 @@ def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, ex
     if repeats:
         payload["repeats"] = repeats
         payload["repeats_note"] = (
-            "This part says the same thing as a sibling. If they would both have to change "
+            "Confirm with the person which physical feature these parts share. Only if both must change "
             "together, lift it into a shared file with write_shared_source, give its numbers "
             "plain-word comments so they become settings, and import it from both parts. "
             "If they only happen to match, leave them."
@@ -1298,7 +1302,9 @@ def _system_summary(conn, project_id, rows):
     return {
         "note": "This project is a system. Build new parts on its shared files: import their "
         "pieces and settings instead of re-deriving the geometry, and change a shared file "
-        "with edit_shared_source when the whole family should move.",
+        "with apply_shared_settings for numbers or edit_shared_source for geometry.",
+        "version": family.version(conn, project_id),
+        "undo": family.last_change(conn, project_id),
         "shared_files": [
             {
                 "name": row["name"],
@@ -1510,18 +1516,16 @@ def _import_names(source, current_module):
     return tuple(imported)
 
 
-def _measurement_uses(rows, project_files=()):
-    """Direct and transitive measurement reads for every project part."""
-    from . import shared
-
-    modules = {}
+def _dependencies(rows, project_files, new_module=None):
+    """Python dependencies shared by measurement reads and family edits."""
+    modules = {new_module: None} if new_module else {}
     parts = {row["name"]: row["id"] for row in rows if row["kind"] == "part"}
     sources = {row["id"]: row["source"] for row in rows}
     current_modules = {}
     for row in rows:
         if row["kind"] == "module":
             modules[row["name"]] = row["id"]
-        elif row["kind"] == db.PARTS_MODULE_KIND:
+        elif row["kind"] in ("part", db.PARTS_MODULE_KIND):
             modules[f"parts.{row['name']}"] = row["id"]
             current_modules[row["id"]] = f"parts.{row['name']}"
     for file in project_files:
@@ -1538,11 +1542,19 @@ def _measurement_uses(rows, project_files=()):
         modules[imported_as] = key
         sources[key] = file["content"]
         current_modules[key] = ".".join(pieces)
-    direct = {key: _uses(source) for key, source in sources.items()}
     imports = {
         key: _module_imports(source, modules, current_modules.get(key))
         for key, source in sources.items()
     }
+    return parts, sources, imports
+
+
+def _measurement_uses(rows, project_files=()):
+    """Direct and transitive measurement reads for every project part."""
+    from . import shared
+
+    parts, sources, imports = _dependencies(rows, project_files)
+    direct = {key: _uses(source) for key, source in sources.items()}
     for part_id in parts.values():
         # A fit test cut from its part reads what that part reads, which is how the app
         # knows which provisional measurements a print of it can confirm. One that names
@@ -2157,35 +2169,19 @@ def importers(conn, project_id, module_id, *, new_module=None):
     from . import shared
 
     rows = list(db.parts_of(conn, project_id))
-    modules, current = {}, {}
-    if new_module:
-        modules[new_module] = module_id
-    for row in rows:
-        if row["kind"] == "module":
-            modules[row["name"]] = row["id"]
-        elif row["kind"] == db.PARTS_MODULE_KIND:
-            modules[f"parts.{row['name']}"] = row["id"]
-            current[row["id"]] = f"parts.{row['name']}"
-    imports = {row["id"]: _module_imports(row["source"], modules, current.get(row["id"])) for row in rows}
-
-    def reaches(key, seen):
-        if key in seen:
-            return False
-        return any(dep == module_id or reaches(dep, {*seen, key}) for dep in imports.get(key, ()))
-
-    using = [row for row in rows if row["kind"] == "part" and reaches(row["id"], set())]
-    # An assembly imports nothing itself but builds the parts it places, so it reads
-    # whatever they import and has to rebuild after them.
-    names = {row["name"] for row in using}
-    grew = True
-    while grew:
-        grew = False
-        for row in rows:
-            if row["kind"] == "part" and row["name"] not in names and names & set(shared.placed(row["source"])):
-                using.append(row)
-                names.add(row["name"])
-                grew = True
-    return [row for row in using if not row["archived"]]
+    helpers = conn.execute("SELECT path, content FROM project_files WHERE project_id=? AND path LIKE '%.py'", (project_id,))
+    parts, sources, imports = _dependencies(rows, helpers, new_module)
+    users = collections.defaultdict(set)
+    for key, source in sources.items():
+        for other in (*imports[key], *shared.dependencies(source, parts)):
+            users[other].add(key)
+    seen, pending = set(), [module_id]
+    while pending:
+        current = pending.pop()
+        if current not in seen:
+            seen.add(current)
+            pending.extend(users[current])
+    return [row for row in rows if row["kind"] == "part" and not row["archived"] and row["id"] in seen]
 
 
 def _shared(conn, project_id, name):
@@ -2196,51 +2192,53 @@ def _shared(conn, project_id, name):
     return None
 
 
-def guard_files(conn, project_id, files, deadline=None):
-    """A helper change must also preserve promises in the parts that use it."""
-    rows = {(r["kind"], r["name"]): r["id"] for r in db.parts_of(conn, project_id)}
-    users = set()
-    for kind, name in files:
-        if kind != "part":
-            key = rows.get((kind, name))
-            users.update(r["name"] for r in importers(conn, project_id, key, new_module=None if key else name))
-    trials.guard_sources(conn, project_id, files, deadline, users=users)
+def guard_files(conn, project_id, files):
+    """A rewind can include both a shared file and parts using it."""
+    rows = db.parts_of(conn, project_id)
+    changed = [r for r in rows if (r["kind"], r["name"]) in files]
+    modules = [r for r in changed if r["kind"] != "part"]
+    if not modules:
+        return trials.guard_sources(conn, project_id, files)
+    affected = {r["id"]: r for r in changed if r["kind"] == "part"}
+    for module in modules:
+        for user in importers(conn, project_id, module["id"]):
+            affected[user["id"]] = user
+    deadline = time.monotonic() + TOOL_TIMEOUT_SECONDS - TOOL_SAFETY_SECONDS
+    validate, _ = family.check(conn, project_id, files, list(affected.values()), deadline)
+    return validate
 
 
 def _save_shared(conn, project, name, source, note, tool, base_url, deadline):
-    """Save a shared file, build the first part that imports it now so a break shows
-    at once, and queue the rest for the background builder."""
+    """Trial the complete family before publishing any result."""
     try:
         compile(source, f"{name}.py", "exec")
     except SyntaxError as exc:
         raise Refused(f"{name}.py does not parse: line {exc.lineno}: {exc.msg}") from None
     row = _shared(conn, project["id"], name)
-    if row is None or row["source"] != source:
-        try:
-            guard_files(conn, project["id"], {("module", name): source}, deadline)
-        except trials.Refused as exc:
-            raise Refused(str(exc)) from None
-    if row is None:
-        if _part(conn, project["id"], name) is not None:
-            raise Refused(f"{name} is a part in this project; pick another name for the shared file")
-        db.create_part(conn, project["id"], name, source, kind="module")
-    elif row["source"] == source:
+    if row is None and _part(conn, project["id"], name) is not None:
+        raise Refused(f"{name} is a part in this project; pick another name for the shared file")
+    if row and row["source"] == source:
         return _ok({"changed": False, "note": "source unchanged from the current revision"})
-    else:
-        db.add_revision(conn, row["id"], source, note=note)
-    row = _shared(conn, project["id"], name)
-    using = importers(conn, project["id"], row["id"])
+    using = family.save(conn, project["id"], {name: source}, note, deadline)
     if not using:
         _record(conn, project["id"], tool, note, f"{name}.py saved; no part imports it yet", {"shared_file": name})
         return _ok({"changed": True, "importers": [], "note": f"no part imports {name} yet; import it from a part, then build that part"})
-    first, rest = using[0], using[1:]
-    engine_run.want_rebuild([other["id"] for other in rest], project["id"])
     extra = {
         "changed": True,
         "importers": [other["name"] for other in using],
-        "note": f"built {first['name']} now; {len(rest)} more parts that import {name} are rebuilding in the background",
+        "note": "All dependent parts and saved variants checked. Showing the first part.",
     }
-    return _build_result(conn, project["id"], first, base_url, tool, note, deadline, extra)
+    return _build_result(conn, project["id"], using[0], base_url, tool, note, deadline, extra, saved=True)
+
+
+def apply_shared_settings(conn, args, base_url, deadline=None):
+    project = _project(conn, args["project_id"])["id"]
+    try:
+        using = family.settings(conn, project, args, deadline)
+    except ValueError as exc:
+        raise Refused(str(exc)) from None
+    return _ok(dict(importers=[r["name"] for r in using], version=family.version(conn, project),
+                    undo=family.last_change(conn, project)))
 
 
 def write_shared_source(conn, args, base_url, deadline=None):
@@ -2851,6 +2849,7 @@ HANDLERS = {
     "edit_part_source": edit_part_source,
     "write_shared_source": write_shared_source,
     "edit_shared_source": edit_shared_source,
+    "apply_shared_settings": apply_shared_settings,
     "run_build": run_build,
     "read_findings": read_findings,
     "look": look,
