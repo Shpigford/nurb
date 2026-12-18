@@ -59,7 +59,7 @@ def test_squares_touching_at_a_corner_are_pulled_apart_not_joined_at_a_point():
     assert [len(holes) for _, holes in outlines(ring)] == [1]
 
 
-@pytest.mark.parametrize("style", ["raised", "flush"])
+@pytest.mark.parametrize("style", ["raised", "engraved", "flush"])
 def test_the_built_part_scans_from_its_top_view(style):
     shape, _, _ = builder.build(SIGN, overrides={"style": style})
     assert len(shape.solids()) == 1 and shape.is_valid
@@ -71,8 +71,8 @@ def test_the_built_part_scans_from_its_top_view(style):
 
 
 def test_an_engraved_code_in_one_color_does_not_scan_from_straight_above():
-    # Why the topic and the panel steer to two colors: the pockets are the part's color.
-    shape, _, _ = builder.build(SIGN, overrides={"style": "engraved"})
+    # Why the topic steers to two colors: without one the pockets are the part's color.
+    shape = add_qr(Box(50, 50, 3), "https://nurb.app", style="engraved", color=None)
     picture = raster.frame(builder.to_glb(shape), view="top", width=800, height=800, ghost=False)
     assert scan(np.ascontiguousarray(picture[:, :, :3])) is None
 
