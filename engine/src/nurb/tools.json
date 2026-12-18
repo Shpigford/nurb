@@ -237,6 +237,11 @@
        "name": {
         "type": "string"
        },
+       "callout": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{24}$",
+        "description": "Drawing callout id from get_project. Copy its name, value_mm and matching float keyword default. Use standard, non-provisional. The build checks the parameter against the printed tolerance."
+       },
        "value_mm": {
         "type": "number"
        },
@@ -487,6 +492,11 @@
       "properties": {
        "name": {
         "type": "string"
+       },
+       "callout": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{24}$",
+        "description": "Drawing callout id from get_project. Copy its name, value_mm and matching float keyword default. Use standard, non-provisional. The build checks the parameter against the printed tolerance."
        },
        "value_mm": {
         "type": "number"

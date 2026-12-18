@@ -68,6 +68,15 @@ export interface Variant {
 }
 
 export interface SpecDimension {
+  callout?: string
+  drawing?: {
+    page: number
+    view: string
+    label: string
+    leader: string
+    hidden: boolean
+    preview?: string
+  } | null
   name: string
   value_mm: number
   how: string

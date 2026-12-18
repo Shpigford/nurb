@@ -662,7 +662,7 @@ mod tests {
         let (sent, heard) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+            let mut reader = std::io::BufReader::new(&stream);
             let mut head = String::new();
             loop {
                 let mut line = String::new();
@@ -681,9 +681,13 @@ mod tests {
                 .unwrap_or(0);
             let mut body = vec![0u8; length];
             reader.read_exact(&mut body).unwrap();
+            drop(reader);
             stream.write_all(answer.as_bytes()).unwrap();
-            stream.flush().unwrap();
-            drop(stream);
+            // The client reads to EOF. On Windows, closing immediately can reset
+            // the connection before the client finishes reading the answer.
+            stream.shutdown(std::net::Shutdown::Write).unwrap();
+            stream.set_read_timeout(Some(CAPTURE_TIMEOUT)).unwrap();
+            assert_eq!(stream.read(&mut [0]).unwrap(), 0);
             sent.send(format!("{head}\r\n{}", String::from_utf8(body).unwrap()))
                 .ok();
         });

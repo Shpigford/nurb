@@ -96,7 +96,8 @@ impl Host for FakeHost {
     }
     fn inspect(&self, agent: &str, model: String, image: crate::hardware::Image, ask: String) -> Later<Option<String>> {
         let files = match &image {
-            crate::hardware::Image::File(path) => vec![path.clone()],
+            crate::hardware::Image::Files(paths) => paths.clone(),
+            crate::hardware::Image::Pages(pages) => pages.clone(),
             crate::hardware::Image::Render(_) => vec![],
         };
         self.0.calls.lock().unwrap().push((agent.into(), files, ask.clone()));
@@ -134,6 +135,14 @@ impl Host for FakeHost {
                 let say = fake.say.lock().unwrap().clone();
                 fake.posts.lock().unwrap().push((path, body));
                 return Ok(json!({ "say": say }));
+            }
+            if path.ends_with("/drawing") {
+                fake.posts.lock().unwrap().push((path, body.clone()));
+                return Ok(if body["files"].is_array() {
+                    json!({"pages":["page1", "page2"],"ticket":"ticket","prompt":"Inspect the drawing."})
+                } else {
+                    fake.snapshot.lock().unwrap().clone()
+                });
             }
             if path.ends_with("/review") {
                 fake.posts.lock().unwrap().push((path, body.clone()));
