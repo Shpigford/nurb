@@ -1,6 +1,6 @@
 # Better prints progress
 
-## Status: Phases 1 through 4, 6 through 9, 12 and 15 verified, Phase 5 awaiting physical trials
+## Status: Phases 1 through 4, 6 through 10, 12 and 15 verified, Phase 5 awaiting physical trials
 
 ## Quick reference
 
@@ -29,6 +29,7 @@ Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#deli
 - [x] Phase 7 (Part). Windows, Linux, Linux paired to macOS, iPhone, iPad and Android retained the label after the same 26 mm move. Checked both directions against the previous workbench and engine. See Phase 7 for accessibility coverage and limitations.
 - [ ] Phase 8 (Part). Repeat the resize and refusal in native desktop builds on each OS, remote computer and paired mobile clients. Check live agent interpretation, older peers, themes and accessibility before release.
 - [ ] Phase 9 (Part). Before release, repeat the plate on Windows, Linux, a paired computer and the existing iPhone, iPad and Android chat route. Compare old peers, native accessibility and tablet input. The phone clients have no local parameters panel. Paired chat can use the same host build evidence.
+- [ ] Phase 10 (Part). Before release, repeat the bore comparison on Windows, Linux and the remote workbench. Verify paired chat on iPhone, iPad and Android, older peers, accessibility, alternate theme and reduced motion.
 - [ ] Phase 12 (Part). Repeat the STEP hole edit in native desktop chat on each OS, remote desktop, iPhone, iPad and Android. Check older engines, provider tool discovery, keyboard and accessibility with the existing controls.
 - [ ] Phase 15 (Turn). Repeat no drilling in native desktop chat on each OS, with chat closed mid-turn, on remote desktop and paired iPhone, iPad and Android. Compare the persisted answer and build evidence in the workbench and MCP. Check live agent adapters, older peers, installed slicers and the platform accessibility checklist.
 
@@ -286,18 +287,27 @@ Merged into main in #747.
 - None recorded.
 
 ### Phase 10: Resize a feature directly
-**Status:** Not Started
+**Status:** Completed
 
-**Verified:** No
+**Verified:** Yes
 
 #### Tasks completed
-- None yet.
+- Checked Phases 8 and 9. Duplicated the Phase 9 workspace in [Paper](https://app.paper.design/file/01M1ER2PDE9AWQFPCBWS2EZ30H/1-0), nurb product design, “Phase 10 · Resize a feature”. [Framer](https://mobbin.com/screens/5ebc7e84-878f-4f37-9ba8-2299af67712f) for a precise field near selection and [Synthesia](https://mobbin.com/flows/ea0c9ad8-847e-4348-aa56-452fd55567e7) for contextual handles. Taste favored the existing high contrast outline.
+
+- Added measured flat pairs for simple boxes and rectangular cuts. Projected the selected size tag along a local axis. Added revision checks to parameter previews.
+- Reviewed drag capture, expression defaults, shadowed constructors, integer controls and keyboard focus. Restrict position handles to a cut inside another solid.
 
 #### Evidence
-- Pending. Part route.
+- Part route baseline before edits. Compare a 6 mm through bore typed and dragged to 8 mm using the measured solid. Expect one saved default, zero new revisions on cancel and unchanged dimensions after orbit. Check a signed position, a wall, ambiguous controls and locks.
+
+- Independent Chromium probes measured 8 mm diameter and 5 mm depth for typing and dragging, with identical GLBs. Escape from 11.3 restored 6 mm at the same revision. A fresh browser reopened revision 2 at 8 mm. Orbit changed the view without a request or dimension change. Local History restored the original 6 mm bore.
+
+- [Chromium drag](screenshots/phase-10-drag.png) at 1440 × 900. Two integer nudges kept focus at 7 and 8. Escape cleared overrides. [Cut position](screenshots/phase-10-position.png) at 1100 × 760 moved the walls from −10 and 4 to −2 and 12 mm. A separate 3.1 mm sleeve wall put the inner planes at ±11.9 mm. No browser errors. The favicon returned 404.
+- [macOS debug bundle](screenshots/phase-10-mac.png) picked a rim, typed 8 and saved revision 2. The desktop shell embeds PartView unchanged. Browser save stored `bore=8.0` and no overrides. MCP and the workbench reported the same 8 mm bore and suppressed direct editing after a role lock. Both a stale preview and a checked 10 mm save against that lock returned HTTP 409 at the same revision.
+- The full check passed 371 UI, 212 workbench, 103 desktop, four build and 291 Rust tests with four ignored. Engine results were 2,314 passed, 11 skipped and five failures. The running workers retained an import of `protect_bores` while the lock check moved into shared request handling. A fresh run passed 32 engine tests including all five failures, the mappings, stale preview and relationship checks. Final focused tests passed 35 viewer and 44 workbench cases. UI, workbench and desktop type checks passed. The full suite ran once.
 
 #### Decisions made
-- None yet.
+- Keep Save as default as acceptance, Reset for a preview and History to restore a saved change. Keep paired clients on their existing chat route.
 
 #### Blockers
 - None recorded.
@@ -390,7 +400,7 @@ Merged into main in #747.
 - Independent 42 × 28 × 6 mm clip and screw plate both passed the pinned width. Each returned its own installation tradeoff and the instruction to wait. With an empty slicer directory and a Prusa MK4S, neither option had a time or weight, even when asked for the fastest print. Four independent comparisons made zero database changes. Reopening after selection found one part, revision and run.
 - macOS scratch serve with Notch and the real HTTP MCP endpoint. A scripted client supplied the designs and formatted the returned tradeoffs in the existing conversation. Both passed a 50 mm width target. The workbench showed [the options](screenshots/phase-15-options.png) and [the selected clip](screenshots/phase-15-clip.png). No browser console errors. The favicon returned 404. A separate spacer went from 20 to 25 mm and exported as STL without a comparison. No live model, installed slicer or physical print.
 - Desktop pass. Claude and ACP already load the engine guide. Desktop and paired chat understand compare calls, and the normal write returns the review key. No new shell or workbench surface. The existing conversation carries agent prose, so no UI design or Paper artboard.
-- Full macOS engine run with two workers passed 2,312 and skipped 11. Two failures. Added the missing guide entry to the shared feature list. The tool contract check compared the already loaded tools with the updated schema on disk. A fresh run of test_can_do, test_contract, test_toolschema, test_designs and test_trials passed all 41, including both failed checks and the review regressions. Desktop type checking and 103 tests passed. Searching the desktop list for “compare designs” returned the new entry.
+- Full macOS engine run with two workers passed 2,312 and skipped 11. Two failures. Added the missing guide entry to the shared feature list. The tool contract check compared the already loaded tools with the updated schema on disk. A fresh run of test_can_do, test_contract, test_toolschema, test_designs and test_trials passed all 41, including both failed checks and the review regressions. Desktop type checking and 103 tests passed. Searching the desktop list for “compare designs” returned the new entry. The subsequent full npm run check passed, including 2,317 engine tests with 11 skipped.
 
 #### Decisions made
 - Keep choices in the serve for up to 15 minutes. For an explicit priority, break ties only beyond 5% of a comparable slicer estimate or one percentage point of the measured tolerance. With no deciding priority, show both methods. No new UI, protocol, preset, model invocation or database schema.
@@ -573,6 +583,7 @@ Merged into main in #747.
 ### 2026-12-18
 
 - Phase 15 followed Phases 3 and 4. Independent review caught a drilling restriction added after the offer, ambiguous replies, unrelated external chat history, size-only alternatives and missing slicer overrides. Added checks before promotion and kept the ordinary part write.
+- Phase 10 verified direct resizing on a scratch plate, rectangular opening and sleeve. Independent checks used the available Codex model. Opus was unavailable.
 
 - Phase 9 follows Phase 7 independently of Phase 8. Review caught synthetic touch events, overlapping hover and focus, picks near fixed holes and Python pattern assignments.
 - Phase 8 used the tracked features and existing size trials. Review found shared settings and helper rewinds could bypass a protected relationship. Limited checks to the affected parts and corrected the conflict response.
@@ -598,6 +609,7 @@ Merged into main in #747.
 ## Files changed
 
 - Phase 15 adds engine designs, design-choices topic and tests. Updated engine_run, guide, mcp_server, the tool contract, site/can-do.json, plan, progress and screenshots.
+- Phase 10 changes engine dimensions, feature collection, request checks, preview route, feature guide and tests, shared viewer types and generated UI, workbench size tags, parameter builds, tests, plan, tracker and screenshots.
 
 - Phase 9 adds engine dimension recognition, build stats, the feature guide and tests. The shared UI changes cover parameter rows, viewer rim drawing and picking, styling, types, tests and generated output. Workbench changes cover PartView, API types and control tests. Updated plan, progress and screenshots.
 - Phase 8 changes engine features, requirements, spec, trials, revision storage, MCP, serve, tool schemas and the feature label guide. Added relationship tests and updated the plan, progress and screenshots.
@@ -616,6 +628,7 @@ Merged into main in #747.
 ## Architectural decisions
 
 - Phase 15 uses the selected agent in its existing turn. Short-lived options refer to checked sources and their parent inputs. A chosen part works without the comparison tool. To skip comparisons, request a specific method.
+- Phase 10 binds edits to the part revision. A selected tag can keep pointer capture through preview builds. The workbench uses the existing checked save and history paths. No new storage, dependency or phone operation.
 
 - Phase 9 links only direct, unambiguous cylinder sizes to exact through holes on the current build. No speculative execution or new storage. Older builds without mappings keep ordinary controls.
 - Check proposed source and restored helpers together in scratch before writing. Recheck the parent revisions, spec, references and approval after the worker returns. Keep ordinary print findings available for repair.
@@ -632,6 +645,7 @@ Merged into main in #747.
 ## Lessons learned
 
 - The answer to a comparison can narrow the brief. Check intervening replies before using a choice, even if the stored part and pinned requirements have not changed.
+- Moving an entire solid can look unchanged because the viewer recenters it. Check a positional edit against stationary geometry on the same part.
 
 - A real touch sequence may send a compatibility mouse event after pointer up. Test both focus after the tap and dismissal with a second tap on empty space.
 - A centered pattern on a plate at the origin can pass even when the holes never move. Offset the plate and compare both margins after a resize.

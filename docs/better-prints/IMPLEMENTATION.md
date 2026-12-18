@@ -230,9 +230,9 @@ Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.m
 **Objective** Widen a bore or move a mapped wall by touching the part. **Rationale** Reuse preview and apply so a drag is an ordinary reversible size change.
 
 ### Tasks
-- [ ] Extend outer handles to verified bores, wall offsets and planar positions. Project gestures onto a known axis. Suppress handles for locked or ambiguous geometry.
-- [ ] Preview through the same parameter path. Reject stale responses and constraint violations. Preserve camera and provide tap-to-type, keyboard, cancel and undo.
-- [ ] Apply one checked default change per accepted gesture. Reopen the part and verify the source and model agree.
+- [x] Extend outer handles to verified bores, wall offsets and planar positions. Project gestures onto a known axis. Suppress handles for locked or ambiguous geometry.
+- [x] Preview through the same parameter path. Reject stale responses and constraint violations. Preserve camera and provide tap-to-type, keyboard, cancel and undo.
+- [x] Apply one checked default change per accepted gesture. Reopen the part and verify the source and model agree.
 
 ### Success criteria
 - A typed 8 mm bore matches the measured result of dragging to 8 mm.

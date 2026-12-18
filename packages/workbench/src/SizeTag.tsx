@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
 import { Icon, cue, decimals, rangeFor, tidy, type Param } from "@nurb/ui"
 
 /** Travel before a press on the name counts as a drag rather than a click. */
@@ -11,20 +11,47 @@ const TICK_MS = 60
  * step (shift for ten), the number is typed into, and the name drags along the edge.
  * Every change goes out through `onValue`, the same path the rail's slider takes.
  */
-export function SizeTag({ param, value, onValue, onRelease }: { param: Param; value: number; onValue: (value: number) => void; onRelease?: () => void }) {
-  const range = rangeFor(param, false)
-  const step = Math.min(range.step, 10 ** -decimals(param.default as number))
+export function SizeTag({ param, value, onValue, onRelease, feature, onDrag }: {
+  param: Param
+  value: number
+  onValue: (value: number) => void
+  onRelease?: () => void
+  feature?: "position" | "size"
+  onDrag?: (active: boolean) => void
+}) {
+  const range = rangeFor(param, param.kind === "int")
+  const step = param.kind === "int" ? 1 : Math.min(range.step, 10 ** -decimals(param.default as number))
   // The rail's range is soft, so only a declared bound or zero stops a size.
-  const floor = param.min ?? step
+  const floor = param.min ?? (feature === "position" ? -Infinity : step)
   const bound = (v: number) => Math.min(param.max ?? Infinity, Math.max(floor, v))
   // A drag and the arrows land on the grid; a typed number is kept as typed.
   const clamp = (v: number) => tidy(bound(v), step)
   const places = Math.max(1, -Math.floor(Math.log10(step)), decimals(value))
   const shown = value.toFixed(places)
   const [text, setText] = useState<string | null>(null)
-  const drag = useRef<{ x: number; y: number; from: number; dir: [number, number]; pxMm: number; moved: boolean } | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const drag = useRef<{ id: number; x: number; y: number; from: number; dir: [number, number]; pxMm: number; moved: boolean } | null>(null)
   const ticked = useRef(0)
   const name = param.name.replace(/_/g, " ")
+
+  const cancel = () => {
+    const held = drag.current
+    drag.current = null
+    if (!held) return
+    if (held.moved) onValue(held.from)
+    onDrag?.(false)
+  }
+
+  useEffect(() => {
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape" && drag.current) {
+        event.preventDefault()
+        cancel()
+      }
+    }
+    window.addEventListener("keydown", escape, true)
+    return () => window.removeEventListener("keydown", escape, true)
+  })
 
   const nudge = (steps: number) => {
     const next = clamp(value + steps * step)
@@ -36,7 +63,7 @@ export function SizeTag({ param, value, onValue, onRelease }: { param: Param; va
     setText(null)
     // Focusing and leaving the field is not an edit.
     if (text === null || text === shown || text.trim() === "" || !Number.isFinite(parsed)) return
-    const next = bound(parsed)
+    const next = bound(param.kind === "int" ? Math.round(parsed) : parsed)
     if (next !== value) onValue(next)
   }
 
@@ -51,18 +78,22 @@ export function SizeTag({ param, value, onValue, onRelease }: { param: Param; va
   }
 
   const onDown = (e: PointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0) return
+    if (e.button !== 0 || drag.current) return
     // The viewer writes the edge's screen direction and scale onto the tag's holder.
     const holder = e.currentTarget.closest<HTMLElement>("[data-px-mm]")
     const pxMm = Number(holder?.dataset.pxMm)
-    if (!holder || !(pxMm > 0)) return
-    drag.current = { x: e.clientX, y: e.clientY, from: value, dir: [Number(holder.dataset.dx), Number(holder.dataset.dy)], pxMm, moved: false }
+    if (!holder || !(pxMm > 0)) {
+      input.current?.focus()
+      return
+    }
+    onDrag?.(true)
+    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, from: value, dir: [Number(holder.dataset.dx), Number(holder.dataset.dy)], pxMm, moved: false }
     // Captured at once, so a flick off the small name still ends where it started.
     e.currentTarget.setPointerCapture?.(e.pointerId)
   }
   const onMove = (e: PointerEvent<HTMLButtonElement>) => {
     const held = drag.current
-    if (!held || !e.buttons) return
+    if (!held || held.id !== e.pointerId || !e.buttons) return
     const dx = e.clientX - held.x
     const dy = e.clientY - held.y
     if (!held.moved) {
@@ -79,18 +110,21 @@ export function SizeTag({ param, value, onValue, onRelease }: { param: Param; va
     }
   }
   const onUp = (e: PointerEvent<HTMLButtonElement>) => {
-    if (drag.current?.moved) onRelease?.()
+    if (drag.current?.id !== e.pointerId) return
+    if (drag.current.moved) onRelease?.()
+    else input.current?.focus()
+    onDrag?.(false)
     drag.current = null
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
   }
 
   const arrow =
-    "flex h-full w-[22px] shrink-0 items-center justify-center text-ink-soft transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+    "flex h-full w-[24px] pointer-coarse:w-11 shrink-0 items-center justify-center text-ink-soft transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
   return (
     <div
       role="group"
       aria-label={`${name} size`}
-      className="mono-caption flex h-6 items-stretch whitespace-nowrap rounded-[3px] border border-ink bg-ground text-ink shadow-sm"
+      className={`mono-caption flex items-stretch whitespace-nowrap rounded-[3px] border border-ink bg-ground text-ink shadow-sm ${feature ? "h-8 pointer-coarse:h-11" : "h-6"}`}
     >
       <button type="button" className={`${arrow} border-r border-line`} title={`Make ${name} smaller (shift for ten steps)`} aria-label={`Decrease ${name}`} onClick={(e) => nudge(e.shiftKey ? -10 : -1)}>
         <Icon name="minus" />
@@ -98,17 +132,19 @@ export function SizeTag({ param, value, onValue, onRelease }: { param: Param; va
       <span className="flex items-center gap-1.5 px-2">
         <button
           type="button"
-          title={`Drag along the edge to change ${name}`}
-          className="cursor-ew-resize touch-none text-muted uppercase [letter-spacing:0.06em] hover:text-ink"
+          title={`Drag to change ${name} or tap to type`}
+          onClick={(e) => { if (e.detail === 0) input.current?.focus() }}
+          className="h-full cursor-ew-resize touch-none text-muted uppercase [letter-spacing:0.06em] hover:text-ink"
           onPointerDown={onDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
-          onPointerCancel={onUp}
-          onLostPointerCapture={() => (drag.current = null)}
+          onPointerCancel={(e) => { if (drag.current?.id === e.pointerId) cancel() }}
+          onLostPointerCapture={(e) => { if (drag.current?.id === e.pointerId) cancel() }}
         >
-          {name}
+          {feature && <span aria-hidden="true">↔ </span>}{name}
         </button>
         <input
+          ref={input}
           value={text ?? shown}
           onFocus={(e) => {
             setText(shown)
@@ -120,7 +156,7 @@ export function SizeTag({ param, value, onValue, onRelease }: { param: Param; va
           inputMode="decimal"
           aria-label={`${name} in mm`}
           style={{ width: `${Math.max(shown.length, (text ?? "").length, 3) + 0.5}ch` }}
-          className="mono-value rounded-[2px] border-0 bg-transparent p-0 text-right font-medium text-ink focus:bg-raised focus:outline-1 focus:outline-accent"
+          className="mono-value h-full rounded-[2px] border-0 bg-transparent p-0 text-right font-medium text-ink focus:bg-raised focus:outline-1 focus:outline-accent"
         />
         <span className="text-faint">mm</span>
       </span>

@@ -1,5 +1,5 @@
 functions:
-covers: following a hole, flat face or slot through edits and checking hole size, count and spacing
+covers: following a hole, flat face or slot through edits, checking hole size, count and spacing, and resizing holes and flats on the part
 
 ## Follow a feature
 
@@ -14,6 +14,12 @@ Read `get_project` after a build. A tracked label has a stable `role_id`. When `
 Read `stats.hole_controls` in `read_findings` for the current build. Each entry links a parameter (`param`) to a through hole at `center`, with its axis (0 for X, 1 for Y, 2 for Z), depth and diameter in mm. A single parameter can size several holes. Use the declared default or override for the control value, since a radius is half the diameter. In the workbench, focus the number or slider to outline the rims, or tap a rim to reveal its control.
 
 Only simple parts with direct cylinder radii such as `Cylinder(bore / 2, height)` qualify. A missing link means the relationship is unknown. Never infer one from a matching number alone.
+
+## Resize on the part
+
+For a hole, check that its `stats.hole_controls` entry has `editable: true` before suggesting a direct resize. Tap a linked rim or flat, then drag the name, tap its number to type or use the arrow keys in the field. Escape during a drag restores its start. Reset discards previews. Save as default checks the changes before writing a revision. Restore an earlier revision in History to undo a save.
+
+Read `stats.face_controls` for supported centered boxes, direct position offsets and centered rectangular cuts. Each entry identifies the parameter, plane center, axis and normal sign. The signed `travel` gives the plane movement per millimeter added to the parameter. Only `position` controls allow negative offsets by default. Respect `set_by_plan` locks even when the geometry has a mapping.
 
 ## Check the request
 

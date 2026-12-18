@@ -1,7 +1,9 @@
-"""Link measured through holes to direct cylinder sizes, without executing part code again."""
+"""Link measured features to direct parameters without executing part code again."""
 
 import ast
 import math
+
+from . import edit
 
 
 def _radius(expr, values):
@@ -51,9 +53,98 @@ def hole_controls(path, params, catalogue):
                     return []
                 sizes.append(size)
 
+    defaults = edit._defaults(functions[0])
     controls = []
     for hole in holes:
         owners = {name for name, diameter in sizes if math.isclose(diameter, hole["diameter"], abs_tol=1e-6)}
         if len(owners) == 1 and None not in owners:
-            controls.append(dict(param=owners.pop(), **hole))
+            name = owners.pop()
+            controls.append(dict(param=name, editable=edit._number(defaults.get(name)) is not None, **hole))
+    return controls
+
+
+def _call(expr, name):
+    return (isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name)
+            and expr.func.id == name and not expr.keywords and len(expr.args) == 3)
+
+
+def _wall(expr, outer):
+    # A centered cut leaves a wall at either end: width - 2 * wall.
+    if not (isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Sub)
+            and ast.dump(expr.left) == ast.dump(outer)
+            and isinstance(expr.right, ast.BinOp) and isinstance(expr.right.op, ast.Mult)):
+        return
+    a, b = expr.right.left, expr.right.right
+    if isinstance(b, ast.Constant):
+        a, b = b, a
+    if edit._number(a) == 2 and isinstance(b, ast.Name):
+        return b.id
+
+
+def face_controls(path, params, planes):
+    """Verify opposite faces of a simple box or rectangular cut on the finished solid."""
+    tree = ast.parse(path.read_text())
+    functions = [n for n in tree.body if isinstance(n, ast.FunctionDef)]
+    if len(functions) != 1 or len(functions[0].body) != 1:
+        return []
+    # A rebound constructor or a second operation can change which plane moves.
+    for node in tree.body:
+        if node is functions[0] or isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            continue
+        if not (isinstance(node, ast.ImportFrom) and node.module in ("nurb", "build123d", "typing", "__future__")
+                and not any(alias.asname for alias in node.names)):
+            return []
+    result = functions[0].body[0]
+    if not isinstance(result, ast.Return):
+        return []
+    defaults = edit._defaults(functions[0])
+    values = {p["name"]: p["value"] for p in params
+              if p["kind"] == "float" and edit._number(defaults.get(p["name"])) is not None}
+
+    def direct(expr):
+        return values.get(expr.id) if isinstance(expr, ast.Name) else edit._number(expr)
+
+    box, outer, position = result.value, None, None
+    if isinstance(box, ast.BinOp) and isinstance(box.op, ast.Sub):
+        outer, box = box.left, box.right
+        if not _call(outer, "Box"):
+            return []
+        if isinstance(box, ast.BinOp) and isinstance(box.op, ast.Mult):
+            position, box = box.left, box.right
+            if not _call(position, "Pos"):
+                return []
+    if not _call(box, "Box"):
+        return []
+    controls = []
+    for axis, extent in enumerate(box.args):
+        length = direct(extent)
+        shift = position.args[axis] if position else None
+        offset = direct(shift) if shift else 0
+        if offset is None:
+            continue
+        if isinstance(shift, ast.Name):
+            if isinstance(extent, ast.Name):  # two drivers on the same plane
+                continue
+            param, travel = shift.id, 1
+        elif isinstance(extent, ast.Name):
+            param, travel = extent.id, 0.5
+        elif outer and offset == 0:
+            param = _wall(extent, outer.args[axis])
+            width = direct(outer.args[axis])
+            if param not in values or width is None:
+                continue
+            length, travel = width - 2 * values[param], -1
+        else:
+            continue
+        if length is None or length <= 0 or sum(isinstance(n, ast.Name) and n.id == param for n in ast.walk(result)) != 1:
+            continue
+        pair = []
+        for side in (-1, 1):
+            matches = [f for f in planes if f["axis"] == axis and f["sign"] == (-side if outer else side)
+                       and abs(f["center"][axis] - (offset + side * length / 2)) < 1e-6]
+            if len(matches) == 1:
+                pair.append(dict(**matches[0], param=param, travel=1 if travel == 1 else travel * side,
+                                 position=travel == 1))
+        if len(pair) == 2:
+            controls.extend(pair)
     return controls
