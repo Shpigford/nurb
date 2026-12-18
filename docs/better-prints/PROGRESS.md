@@ -1,6 +1,6 @@
 # Better prints progress
 
-## Status: Phases 1 through 4, 6 through 10, 12, 13 and 15 verified, Phase 5 awaiting physical trials
+## Status: Phases 1 through 4, 6 through 10 and 12 through 15 verified, Phase 5 awaiting physical trials
 
 ## Quick reference
 
@@ -32,6 +32,7 @@ Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#deli
 - [ ] Phase 10 (Part). Before release, repeat the bore comparison on Windows, Linux and the remote workbench. Verify paired chat on iPhone, iPad and Android, older peers, accessibility, alternate theme and reduced motion.
 - [ ] Phase 12 (Part). Repeat the STEP hole edit in native desktop chat on each OS, remote desktop, iPhone, iPad and Android. Check older engines, provider tool discovery, keyboard and accessibility with the existing controls.
 - [ ] Phase 13 (Part). Exercise actual captures, native desktop adapters on all three systems, remote desktop and paired mobile chat. Check older peers, pointer and keyboard, accessibility and both themes. Validate scan thresholds against real objects before making any accuracy claim.
+- [ ] Phase 14 (Part). Repeat the gesture on Windows, Linux and a remote desktop. Verify the findings through paired iPhone, iPad and Android chat, older peers, keyboard and pointer, native accessibility and both themes.
 - [ ] Phase 15 (Turn). Repeat no drilling in native desktop chat on each OS, with chat closed mid-turn, on remote desktop and paired iPhone, iPad and Android. Compare the persisted answer and build evidence in the workbench and MCP. Check live agent adapters, older peers, installed slicers and the platform accessibility checklist.
 
 ## Phase progress
@@ -381,18 +382,26 @@ Merged into main in #747.
 - None recorded.
 
 ### Phase 14: Move a mechanism to the catch
-**Status:** Not Started
+**Status:** Completed
 
-**Verified:** No
+**Verified:** Yes
 
 #### Tasks completed
-- None yet.
+- Checked prerequisites 7 and 9. In [Paper](https://app.paper.design/file/01M1ER2PDE9AWQFPCBWS2EZ30H/PaT), nurb product design, duplicated the assembly playback study as “Phase 14 · Move to the catch”. [Skillshare](https://mobbin.com/screens/fb4b4f25-0dd8-42c0-88ba-e25c31697342) for track and position together, [Google Photos](https://mobbin.com/flows/e919104a-ca87-4b60-b6a6-74071f8366a6) for tap access. Taste favored muted panels and one accent.
+- Added per-run motion tracks, direct piece dragging, typed and keyboard positions, one-tap overlap jumps and a return to the marked built position. No autoplay. Entering another mode clears the preview. Desktop uses the shared viewer. Paired chat and checks receive the sampled position in the ordinary finding.
+- Applied the design audit in the shared viewer. Preview motion shows units and Checks icons. Slides follow their projected path, turns respond to horizontal drags and a crosswise drag orbits. The drag hint stays through taps and typed input. Pull apart shares the panel and offers Reassemble.
 
 #### Evidence
-- Pending. Part route.
+- Baseline. Compare the gearbox against its drive placements and a drawer touching at 8 mm against the first positive-volume sample. Check reverse travel, a near miss, a rebuild during a drag and unchanged print coordinates.
+- Drawer verifier passed three cases. Independent solid intersection measured 0 mm³ at 8 mm and 9 mm³ at the first overlap, 8.0625 mm. Linked gear test compares playback matrices with the assembly at 14 degrees.
+- Three other independent checks passed. A single Chromium drag moved the sun 108°, carrier 24° and three planets −43.2° each with the ring fixed. A touch start and end with zero moves reached 8.0625 on the drawer. The downloaded 3MF before and after the jump matched after removing generated UUIDs, including all 16 vertices, 28 triangles and the unchanged placement.
+- The MCP read_findings response reported the same first overlap. A rebuild during a drag from 0 to 5 replaced the preview with the new configured 2, even after the pointer moved again. Keyboard entry reached 8 and Enter on First overlap reached 8.0625 with reduced motion enabled. No JavaScript errors. The browser requested a missing favicon.
+
+- Final [gearbox drag](screenshots/phase-14-gearbox.png) in Chromium at 1440 × 900 left the input at 0° and the preview at 84°. A vertical drag then rotated the camera without moving the preview. Pull apart followed by Reassemble restored 0°. [Touch jump](screenshots/phase-14-drawer.png) at 1180 × 820 cleared the camera hint. ArrowLeft returned from overlap to touching. [macOS debug app](screenshots/phase-14-mac.png) showed the same 8.0625 position, original travel 0 and the same finding in Checks. No shell or phone protocol change.
+- `npm run check` passed 372 UI, 217 workbench, 103 desktop, 4 staging, 291 Rust and 2,351 engine tests. Four Rust tests ignored, 11 engine tests skipped, two Starlette deprecation warnings. After the design audit, 36 viewer tests, two motion bar tests, 103 desktop tests and all three type checks passed. The drawer dragged diagonally to 8.0625 mm and its 3MF model still matched the original after excluding generated UUIDs.
 
 #### Decisions made
-- None yet.
+- The existing finding value is the clear side of the bisection. Keep it and jump to the overlapping side. Show only sampled positions. Leave out drive previews when parts change shape, obstacles move or the sample count times the solid count exceeds 4,096. Keep the regular build findings available. Hinges use degrees. Drives have no explicit unit metadata, so the preview infers units from the parameter name and whether the pieces rotate. A custom drive mixing rotation and translation can be ambiguous.
 
 #### Blockers
 - None recorded.
@@ -593,6 +602,8 @@ Merged into main in #747.
 
 ### 2026-12-18
 
+- Phase 14 used the available Codex verifiers because Opus was unavailable. The touch run exposed a camera hint covering the note. Reserved the camera column. Distinguished touching from a tight gap and fixed hinge wording that called the last clear sample a jam.
+
 - Phase 15 followed Phases 3 and 4. Independent review caught a drilling restriction added after the offer, ambiguous replies, unrelated external chat history, size-only alternatives and missing slicer overrides. Added checks before promotion and kept the ordinary part write.
 - Phase 13 followed Phase 12 independently. Review caught a near-axis mirror match, a guessed reference retry, double-counted floor coverage and triangles closing a through hole. Added regressions and repeated independent probes.
 - Phase 10 verified direct resizing on a scratch plate, rectangular opening and sleeve. Independent checks used the available Codex model. Opus was unavailable.
@@ -620,6 +631,8 @@ Merged into main in #747.
 
 ## Files changed
 
+- Phase 14 adds engine motion tracks, workbench MotionBar and tests. Updates assembly sweeps, engine run, serve, assemblies topic, gear and clearance tests, viewer poses and gestures, UI build, PartView, API types, plan, progress and captures.
+
 - Phase 15 adds engine designs, design-choices topic and tests. Updated engine_run, guide, mcp_server, the tool contract, site/can-do.json, plan, progress and screenshots.
 - Phase 13 adds scan recovery, tests and a workbench capture. Updates the plate generator, attachment description, MCP handler and tool schema, meshes and scanned objects topics, plan and progress.
 - Phase 10 changes engine dimensions, feature collection, request checks, preview route, feature guide and tests, shared viewer types and generated UI, workbench size tags, parameter builds, tests, plan, tracker and screenshots.
@@ -640,6 +653,8 @@ Merged into main in #747.
 
 ## Architectural decisions
 
+- Assembly previews use the existing sweep cache in GLB piece order. Stored build stats keep the viewer matrices out of agent results. A preview changes only local mesh transforms. Reset or leaving the assembled view restores the original pose. Older builds have no bar.
+
 - Phase 15 uses the selected agent in its existing turn. Short-lived options refer to checked sources and their parent inputs. A chosen part works without the comparison tool. To skip comparisons, request a specific method.
 - Recover only observed plates in a local bounded subprocess. Keep scan estimates separate from confirmed dimensions. No storage change or raw geometry in the recovery response.
 - Phase 10 binds edits to the part revision. A selected tag can keep pointer capture through preview builds. The workbench uses the existing checked save and history paths. No new storage, dependency or phone operation.
@@ -657,6 +672,8 @@ Merged into main in #747.
 - Keep everyday editing in the existing workbench. The desktop runner owns extra agent work. Developer tooling stays separate.
 
 ## Lessons learned
+
+- A collision bisection ends with two distinct samples. Check overlap volume at the actual jump position. An angle rounded for the findings panel can land on the other side.
 
 - The answer to a comparison can narrow the brief. Check intervening replies before using a choice, even if the stored part and pinned requirements have not changed.
 - Triangle area can count the same patch twice. Project each face separately and unwrap the bore wall. Check the interior of triangles over a hole because vertices and centroids can all miss a cap.

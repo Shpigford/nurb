@@ -812,6 +812,7 @@ def _part_build(conn, project_id, part, run):
         # A failed build keeps the last good geometry on screen, the way v1 dimmed the
         # mesh in place; the URLs point at that run while the status says why.
         "glb_url": _glb_url(project_id, part["name"], shown["id"]) if shown else None,
+        **({"motion": stats["_motion"]} if ok and stats.get("_motion") else {}),
         "label_features": ok and bool(stats.get("_features")),
         "render_url": _render_url(project_id, part["name"], shown["id"]) if shown else None,
         "thumbnail_url": _thumbnail_url(project_id, part["name"], shown["id"]) if shown else None,

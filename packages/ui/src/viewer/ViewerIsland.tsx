@@ -17,6 +17,7 @@ import {
   WebGLRenderer,
 } from "three"
 import type { BufferGeometry, Material, Object3D } from "three"
+import { dragVector, pose, type Playback } from "./assemblyMotion"
 import { bindTouch } from "./touch"
 import { PartControls } from "./PartControls"
 import { ViewCube, orientCube, type CameraView } from "./ViewCube"
@@ -128,6 +129,7 @@ export interface ViewerIslandProps {
   onPieces?: (count: number) => void
   /** 0 to 1, how far an assembly's pieces are pulled apart. Labels and check markers hide while it is above 0. */
   explode?: number
+  playback?: Playback
   /** Printer bed [width, depth] in mm; otherwise sized to the part. */
   bed?: [number, number] | null
   floorGrid?: boolean
@@ -311,6 +313,7 @@ interface Holder {
   writers: Mesh[]
   glows: Mesh[]
   /** How far the pieces are pulled apart right now, so plating can put them back first. */
+  previewing: boolean
   explode: number
   /** What the View menu says about hardware; it also hides while the pieces are pulled apart. */
   hardware: boolean
@@ -419,9 +422,19 @@ function fittedBed(h: Holder): [number, number] | null {
 function pullApart(h: Holder, amount: number, up?: Vec3): void {
   h.explode = h.part && h.pieces ? amount : 0
   if (h.part) explodePieces(h.part, h.explode, up)
+  h.previewing = false
   h.marks.visible = h.explode === 0
   showHardware(h)
   keepInView(h)
+}
+
+function preview(h: Holder, playback?: Playback) {
+  if (!h.part || h.explode || (!playback && !h.previewing)) return
+  pose(h.part, playback)
+  h.previewing = !!playback && playback.track.positions[playback.frame] !== playback.track.at
+  h.marks.visible = !h.previewing
+  showHardware(h)
+  h.render()
 }
 
 /** Room around pulled-apart pieces, so the highest is not cut by the edge of the stage. */
@@ -711,7 +724,7 @@ function showScenery(group: Group | null, shown: boolean) {
 
 // A screw stays where its hole was, so it hides while the pieces are pulled apart.
 function showHardware(h: Holder) {
-  const shown = h.hardware && h.explode === 0
+  const shown = h.hardware && h.explode === 0 && !h.previewing
   for (const child of h.part?.children ?? []) if (isHardware(child.name)) child.visible = shown
 }
 
@@ -831,6 +844,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null)
   const holderRef = useRef<Holder | null>(null)
   const tappedRim = useRef(false)
+  const scrub = useRef<{ id: number; origin: Vector2; path: Vector2; start: number; index: number; active: boolean } | null>(null)
   const downRef = useRef<[number, number] | null>(null)
   const appliedCamera = useRef<CameraState | null>(null)
   const latest = useRef(props)
@@ -889,6 +903,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       purge: null,
       writers: [],
       glows: [],
+      previewing: false,
       explode: 0,
       hardware: true,
       lit: null,
@@ -949,7 +964,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       canvas.className = "block h-full w-full"
       container.appendChild(canvas)
       h.controls = new PartControls(view, canvas)
-      unbindTouch = bindTouch(canvas, h.controls, () => { downRef.current = null })
+      unbindTouch = bindTouch(canvas, h.controls, () => { scrub.current = downRef.current = null })
     }
 
     // Render on demand. Damping needs frames, so the loop keeps going only while
@@ -1163,6 +1178,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         h.pieces = pieceCount(part)
         settle(h, latest.current.camera)
         pullApart(h, latest.current.explode ?? 0, latest.current.up)
+        preview(h, latest.current.playback)
         latest.current.onPieces?.(h.pieces)
         syncPlate(h, latest.current.bed)
         tryPurge(h, latest.current.purge, purged)
@@ -1253,8 +1269,14 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   }, [glbUrl, props.holes, props.activeSize])
 
   useLayoutEffect(() => {
-    downRef.current = null
-  }, [glbUrl])
+    scrub.current = downRef.current = null
+    if (containerRef.current) containerRef.current.style.cursor = ""
+  }, [glbUrl, !!props.playback])
+
+  useLayoutEffect(() => {
+    const h = holderRef.current
+    if (h) preview(h, h.loadedUrl === glbUrl ? props.playback : undefined)
+  }, [props.playback, glbUrl])
 
   useEffect(() => {
     const h = holderRef.current
@@ -1421,6 +1443,17 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     return ray
   }
 
+  function movingHit(h: Holder, ray: Raycaster | null) {
+    const play = latest.current.playback
+    if (!play || !ray || !h.part || h.loadedUrl !== glbUrl || h.loaded !== h.generation) return
+    const hit = ray.intersectObjects(h.part.children.filter((c) => c.visible && (c as Mesh).isMesh), false)
+      .find((i) => !h.cutting || h.plane.distanceToPoint(i.point) >= 0)
+    const piece = hit?.object.userData.piece
+    if (!hit || !piece) return
+    const index = play.tracks.findIndex((t) => t.pieces.includes(piece.index))
+    if (index >= 0) return { index, piece, point: hit.point }
+  }
+
   /** Light a part's pieces and name it beside the pointer, or put both away. */
   const light = (h: Holder, part: string | null, at?: { clientX: number; clientY: number }) => {
     const tag = tagRef.current
@@ -1447,25 +1480,72 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       }}
       onPointerDown={(e) => {
         tappedRim.current = false
-        const dragging = e.isPrimary === false || holderRef.current?.controls?.enabled === false
-        downRef.current = dragging ? null : [e.clientX, e.clientY]
+        const h = holderRef.current
+        const play = latest.current.playback
+        scrub.current = null
+        downRef.current = e.isPrimary === false || h?.controls?.enabled === false ? null : [e.clientX, e.clientY]
+        if (!downRef.current || !play || !h?.part || e.target !== h.renderer?.domElement ||
+            e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey) return
+        const hit = movingHit(h, rayAt(e, h))
+        if (!hit) return
+        h.controls?.stopMotion()
+        const track = play.tracks[hit.index]
+        const { width, height } = e.currentTarget.getBoundingClientRect()
+        scrub.current = {
+          id: e.pointerId, origin: new Vector2(e.clientX, e.clientY), index: hit.index, active: false,
+          start: track === play.track ? play.frame : track.positions.indexOf(track.at),
+          path: dragVector(track, hit.piece.index, hit.point, h.part, h.camera, width, height),
+        }
       }}
+      onLostPointerCapture={() => { scrub.current = null }}
       onPointerCancel={() => {
-        downRef.current = null
+        scrub.current = downRef.current = null
       }}
       onPointerMove={(e) => {
         const h = holderRef.current
-        const { onPiece: open, onPick: pick } = latest.current
+        const drag = scrub.current
+        const { onPiece: open, onPick: pick, playback } = latest.current
+        if (drag && playback && drag.id === e.pointerId) {
+          const delta = new Vector2(e.clientX, e.clientY).sub(drag.origin)
+          // OrbitControls captures the down on the canvas and reads moves
+          // on document. Let it take crosswise drags, then lock the choice.
+          if (!drag.active) {
+            if (delta.length() <= 5) return e.stopPropagation()
+            downRef.current = null
+            if (h) light(h, null)
+            if (Math.abs(delta.cross(drag.path)) > Math.abs(delta.dot(drag.path))) {
+              scrub.current = null
+              return
+            }
+            drag.active = true
+            e.currentTarget.style.cursor = "grabbing"
+          }
+          e.stopPropagation()
+          const track = playback.tracks[drag.index]
+          const last = track.positions.length - 1
+          const step = Math.round(delta.dot(drag.path) / drag.path.lengthSq() * last)
+          playback.seek(track, Math.max(0, Math.min(last, drag.start + step)), true)
+          return
+        }
         // Not while orbiting, and not while a click means a spot rather than a piece.
-        if (!h?.part || !h.pieces || !open || pick || e.buttons) return
+        if (!h?.part || !h.pieces || (!open && !playback) || pick || e.buttons) return
         const ray = rayAt(e, h)
-        light(h, ray ? pieceUnder(h.part, ray, h.plane, h.cutting) : null, e)
+        const hit = movingHit(h, ray)
+        if (hit) {
+          light(h, hit.piece.part || null, e)
+          e.currentTarget.style.cursor = "grab"
+          if (tagRef.current && hit.piece.part) tagRef.current.textContent = `Drag to move · Click to open ${words(hit.piece.part)}`
+        } else {
+          light(h, ray && open ? pieceUnder(h.part, ray, h.plane, h.cutting) : null, e)
+        }
       }}
       onPointerLeave={() => {
         const h = holderRef.current
         if (h) light(h, null)
       }}
       onPointerUp={(e) => {
+        if (scrub.current) e.currentTarget.style.cursor = ""
+        scrub.current = null
         const down = downRef.current
         downRef.current = null
         const h = holderRef.current

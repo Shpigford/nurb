@@ -239,3 +239,78 @@ def test_a_drive_pair_whose_swept_boxes_stay_apart_is_dropped_once(project, monk
     )
     motion(project, "slide", SLIDE_ASM.replace("Pos(10, 2 + spare, 0)", "Pos(10, 50, 0)"))
     assert asked == []  # the only pair never comes near, so nothing is ever intersected
+
+
+DRAWER = '''from nurb import *
+
+
+@assembly
+def drawer(travel=0.0):
+    drive("travel", through=(0, 20), step=1)
+    stop = obstacle(Pos(20, 0, 0) * Box(4, 30, 6), "stop")
+    return stop, Pos(travel, 0, 0) * use("tray")
+'''
+
+TRAY = '''from nurb import *
+
+
+@part
+def tray():
+    return Box(20, 24, 6) - Pos(0, 0, 2) * Box(16, 20, 6)
+'''
+
+
+@pytest.mark.parametrize(("start", "hit"), [(0, 8.0625), (8, 8.0625), (9, 9)])
+def test_drawer_jump_is_the_first_overlapping_sample(project, start, hit):
+    from nurb.engine_run import _build_in_process
+
+    (project / "parts/drawer.py").write_text(DRAWER)
+    (project / "parts/tray.py").write_text(TRAY)
+    result = _build_in_process(project, "drawer", overrides={"travel": start})
+    assert not result["error"]
+    if start == 9:
+        assert "overlap already" in result["findings"][0]["message"]
+        return
+    track, = result["stats"]["_motion"]
+    assert track["pieces"] == [0]  # the obstacle has no piece index
+    assert track["positions"][-1] == hit
+    assert track["states"][-1] == "overlap"
+    assert track["matrices"][0][-1][3] == hit - start
+    assert f"First sampled overlap at travel = {hit}" in result["findings"][0]["message"]
+    assert track["positions"][-2] == 8
+    assert track["states"][-2] == "touch"
+
+
+def test_preview_distinguishes_a_near_miss_from_a_joint(project):
+    from nurb.engine_run import _build_in_process
+
+    (project / "parts/slide.py").write_text(SLIDE_ASM)
+    track, = _build_in_process(project, "slide")["stats"]["_motion"]
+    assert track["states"][10] == "near"
+    assert track["states"][0] == track["states"][-1] == "clear"
+    (project / "parts/rig.py").write_text(CEILING_ASM)
+    hinge, = _build_in_process(project, "rig")["stats"]["_motion"]
+    assert hinge["axis"] == [1, 0, 0]
+    assert hinge["states"][hinge["positions"].index(87)] == "near"
+
+
+def test_reverse_drawer_stops_on_the_overlap_side(project):
+    from nurb.engine_run import _build_in_process
+
+    (project / "parts/drawer.py").write_text(DRAWER.replace("Pos(20,", "Pos(0,"))
+    (project / "parts/tray.py").write_text(TRAY)
+    result = _build_in_process(project, "drawer", overrides={"travel": 20})
+    track, = result["stats"]["_motion"]
+    assert track["positions"][:2] == [11.9375, 12]
+    assert track["states"][:2] == ["overlap", "touch"]
+    assert track["matrices"][0][0][3] == -8.0625
+
+
+def test_a_hinge_resting_on_its_stop_reports_contact(project):
+    from nurb.engine_run import _build_in_process
+
+    (project / "parts/rig.py").write_text(CEILING_ASM)
+    result = _build_in_process(project, "rig", overrides={"spare": 0.0, "upto": 90 - LEAN})
+    track, = result["stats"]["_motion"]
+    assert track["states"][-1] == "contact"
+    assert not result["findings"]

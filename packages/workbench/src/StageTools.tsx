@@ -32,7 +32,7 @@ function ToolButton({ icon, label, shortcut, active, onClick }: {
   )
 }
 
-function Slider({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
+export function Slider({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
   return (
     <input
       type="range"
