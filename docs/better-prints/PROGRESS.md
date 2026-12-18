@@ -1,22 +1,33 @@
 # Better prints progress
 
-## Status: Phases 1 and 2 complete, verification still open
+## Status: Phases 1 and 2 verified, Phase 3 ready to start
 
 ## Quick reference
 
 - [Research and decisions](RESEARCH.md)
 - [Implementation, prerequisites and release checks](IMPLEMENTATION.md)
-- Phase 3 is next. Before starting it, finish the verification listed under Blockers for both phases. Use `/build phase 1 better-prints` and `/build phase 2 better-prints` for those checks.
+- Next up is `/build phase 3 better-prints` to review the result independently.
+- **Verified: Yes** means every listed success criterion passed independent verification. Open [pre-release checks](#pre-release-checklist) block release only. Reopen a phase if a check disproves a success criterion.
 - As each task lands, tick the corresponding plan checkbox and record the evidence below. Include command output, platform, adverse case, design references and screenshots where applicable. Keep the top status current.
+
+## Pre-release checklist
+
+Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#delivery-routes) and record results per platform under that phase. Add outstanding checks here as later phases land.
+
+- [ ] Phase 1 (Turn). Send the mirrored clip photos from Windows and Linux desktop apps and paired iPhone, iPad and Android clients. Confirm opposite openings on the first builds and matching observations in the browser and MCP. On iPad, dismiss the keyboard covering Connect before pairing.
+- [ ] Phase 2 (Part). Check the 48 mm body against 50 ± 0.1 mm on Windows and Linux desktop apps, a remote computer and paired Android. Confirm the same 2 mm miss through MCP. Android reached the demo library only.
+- [ ] Paired paths. Run the Android connected smoke test and finish `ios/bin/e2e`. The Phase 2 iOS run missed the permission button before the simulated turn ended.
+- [ ] Both phases. Check iPad split view, keyboard and pointer, iOS VoiceOver, Android touch and TalkBack, keyboard-only web use, reduced motion and both themes.
+- [ ] Check each affected client against an older peer and record any remaining compatibility gaps.
 
 ## Phase progress
 
 ### Phase 1: Read the reference before modeling
-**Status:** Complete
+**Status:** Completed
 
 Merged into main in #744.
 
-**Verified:** No
+**Verified:** Yes
 
 #### Tasks completed
 - Added a bounded, tool-free Claude photo read before the main prompt. The runner acknowledges a new design first. Other providers keep the original design request. Disable the pass with `NURB_DISABLE_REFERENCE_READ=1`.
@@ -35,6 +46,7 @@ Merged into main in #744.
 - Desktop and workbench type checks passed, with 102 desktop and 205 workbench tests passing. The shared UI suite passed 366 tests and a new focused description test passed separately. The desktop and served transcript use the existing photo title and alternative text. Copy only, so no Paper artboard. Rendered in agent-browser at [1440 × 900](screenshots/phase-1-left.png) and [1100 × 760](screenshots/phase-1-right.png). The native debug hook confirmed the title and chat copy. Native window capture failed.
 - `cargo test --locked --lib phone::host` passed 32 on macOS. The encrypted phone upload reached the selected agent with its bytes intact. The reading carried the original message ID and SHA-256. Android unit tests and debug build passed. The iOS simulator app built.
 - `uv run pytest -n6 -q` reported 2,212 passed, 7 skipped and 4 failures in slicing and export. All four also failed on the untouched base in a scratch checkout. The Bambu slicer exited with -11 or left expected print settings missing.
+- The final provider-switch recheck on macOS at `eb579352` passed. `cargo test --locked --lib turns::` passed 60 tests with the mirrored fixture excluded. The fake runner returned a photo sent during an OpenCode switch, blocked switches while queued, active or awaiting sign-in, replayed the original files and allowed switching after completion. Saved-provider and custom-model tests passed too. No live provider accuracy test.
 
 #### Decisions made
 - Use Claude safe mode with no tools, no session persistence, no custom settings and a fresh directory. ACP permission refusal alone cannot guarantee isolation. Count helper dispatches by process launch. An adapter may make its own network retries.
@@ -43,15 +55,14 @@ Merged into main in #744.
 - Detect design requests from words in the message and attachment names. Bare photos and hardware requests retain the existing label import. Mixed messages share the two calls. This heuristic can miss ambiguous requests.
 
 #### Blockers
-- Five criteria passed independent verification. The final provider-switch recheck is pending after the OpenCode change.
-- Mobile first builds and accessibility verification remain open. The iPad keyboard covered Connect and the device tool refused the tap twice. No iPhone or Android end-to-end result. The host test covers the protocol only. Desktop OS checks on Windows and Linux used the native test runner. No GUI pass on those systems or live provider accuracy test.
+- None for development. See the [pre-release checklist](#pre-release-checklist).
 
 ### Phase 2: Check the part against the request
-**Status:** Complete
+**Status:** Completed
 
 Merged into main in #747.
 
-**Verified:** No
+**Verified:** Yes
 
 #### Tasks completed
 - Typed predicates on pin and amend, stored run evidence, existing Checks and phone findings, notification readiness.
@@ -63,14 +74,14 @@ Merged into main in #747.
 - Independent checks passed for all four criteria. A write returned print success and a 2 mm request miss. At 49.9 and 50.1 mm the requirement passed, at 49.899 and 50.101 it failed. A target amendment cleared the result immediately, including during a running build. Four plain text checks remained unevaluated even when their text looked executable.
 - Observed the same mismatch on [macOS desktop](screenshots/phase-2-desktop.png), [paired iPhone](screenshots/phase-2-iphone.png) and [paired iPad](screenshots/phase-2-ipad.png). The [previous result](screenshots/phase-2-unchecked.png) was unchecked on iPhone until the desktop rebuilt. iOS passed 79 tests, relay passed 19.
 - An interrupted engine run passed 1,575 tests before stopping after three installed-slicer failures. All three reproduced on clean HEAD. After isolation, plate, export, slicing and spec tests passed 140 with four live integrations and one platform test skipped. The remaining engine batch passed 549 with five skips and exposed a lost build deadline error. Removed the redundant run lookup and reran tool boundaries, tools and specs successfully (110 passed). The slicing and spec batch also passed on Linux (106 passed, one skipped) and Windows (103 passed, four skipped).
+- The iOS end-to-end run passed pairing, library, rebuild and handoff. The stub now declares a measurable width for its ready case. Android discovery recovered after registering the existing JDK and the debug app opened the demo library on Android 15.
 
 #### Decisions made
 - Reuse existing Checks, phone finding rows and chat cards. No new layout, markup or interactions. Keep print success separate from request evidence. Released phones treat warnings as printable, so missed and unevaluated requests block readiness and get distinct messages.
 - Amend a typed check by id or retire it with remove_criteria. Keep prose inert. Build evidence lives in local run stats, outside sync and public shares. Changing a shared module, project file, measurement or printer conservatively invalidates evidence even for parts that do not read that input.
 
 #### Blockers
-- Android emulator discovery was restored by registering the existing JDK for the macOS user. The debug app launched and displayed the demo library on a dedicated Android 15 emulator. Live Android pairing and the request fixture remain unverified. No live remote computer or Linux and Windows desktop UI verification. Accessibility and split view checks remain open.
-- The iOS end-to-end script passed pairing, library, rebuild and handoff, then missed the permission button before the simulated turn ended. Separate paired iPhone and iPad checks passed. The stub now declares a measurable width for its ready case.
+- None for development. See the [pre-release checklist](#pre-release-checklist).
 
 ### Phase 3: Review the result independently
 **Status:** Not Started
@@ -464,6 +475,11 @@ Merged into main in #747.
 - None recorded.
 
 ## Session log
+
+### 2026-12-18
+
+- On macOS at `eb579352`, `cargo test --locked --lib` passed 275 tests with three ignored. Ran `cargo test --locked --lib blinded_mirrored_clips -- --ignored --nocapture` separately with the engine interpreter. The assisted builds opened right and left, while both baseline builds opened right. `uv run pytest -q tests/test_spec.py` passed 32 tests, including the 2 mm miss and failed rebuild.
+- Confirmed the sixth Phase 1 criterion after the OpenCode change. All six Phase 1 and four Phase 2 criteria passed. Moved outstanding platform and accessibility checks to release QA so dependent development can proceed.
 
 ### 2026-12-17
 

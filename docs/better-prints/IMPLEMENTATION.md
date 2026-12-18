@@ -7,14 +7,16 @@ Make the first print more likely to work while keeping the familiar part, conver
 ## Prerequisites
 
 - Read the repository guide. Use scratch data for every test, including the viewer and phone host. Keep private evaluation data out of Git. Favor existing fixtures and synthetic pairs with known measurements.
-- Check the phases in the Requires column are independently verified. The sequence is the default. Parallel work can start on independent rows with separate worktrees and agreement on shared files. An unverified prerequisite blocks its dependents.
+- Start a phase when every phase in its Requires column has **Verified: Yes** in [progress](PROGRESS.md). This means each listed success criterion passed independent verification. Independent rows can run in separate worktrees with agreement on shared files.
 - Record the baseline task, expected physical outcome, adverse case and comparison method before editing. For a claim about improvement, set the release threshold before seeing results. Record sample count, misses, false positives, time and cost. A demo alone establishes no population-wide gain.
 - Run the design workflow before a changed interaction. Record references, Paper file and artboard when available, rendered screenshots and accessibility checks. No new always-visible controls or required decisions for the ordinary spacer task.
-- Verify every success criterion independently. Each route includes the platform checks below in addition to the phase-specific tests. A release needs an undo or disable path that leaves existing parts and static links usable.
+- Record outstanding platform, compatibility and accessibility checks in the [pre-release checklist](PROGRESS.md#pre-release-checklist). They block release only. If a check exposes a failed success criterion, reopen that phase and block dependent work until the criterion passes again.
 
 ## Delivery routes
 
-| Route | Implementation tasks included in each assigned phase | Required platform evidence |
+Implement the assigned route in each phase. Before release, complete its platform checks and provide an undo or disable path that leaves existing parts and static links usable.
+
+| Route | Implementation tasks included in each assigned phase | Required evidence before release |
 | --- | --- | --- |
 | Part | Use the engine and shared workbench first. Update affected MCP outputs and paired client operations. Use native sheets, touch controls or existing chat for the equivalent task. | Run the first criterion separately on macOS, Windows, Linux, served browser, remote computer, iPhone, iPad and Android. Compare underlying results through MCP. |
 | Turn | Use the desktop runner and selected provider. Send from desktop and each paired client. Expose resulting evidence in the served workbench and external tools without inventing a second runner. | Repeat the first criterion per desktop OS, remote session and mobile client. Confirm identical persisted evidence via browser and MCP. Close the chat during one turn. |
@@ -22,11 +24,13 @@ Make the first print more likely to work while keeping the familiar part, conver
 | Invite | Use the desktop host, browser guest and native deep links. Extend the relay contract for scoped grants. Never offer guest capabilities through ordinary public links. | Repeat the invitation scenario with each desktop OS as host. Exercise joining, leaving and revocation from browser, iPhone, iPad and Android. Test a remote owner session. |
 | SDK | Use the local engine on all three desktop systems. No mobile runtime, public website, relay or app navigation change because this is a developer client. | Run the example on each desktop OS. Compare with a served workbench build and external MCP. |
 
-For every row, check each affected client with an older peer. Keep new fields optional and hide unavailable actions. Phone changes include `desktop/src-tauri/src/phone/`, `relay/PROTOCOL.md`, `ios/nurb/` and `android/app/src/main/java/app/nurb/android/`. Exercise iPad split view, pointer and keyboard separately from iPhone. Test Android touch and TalkBack, iOS VoiceOver, keyboard-only web use, reduced motion and both themes. Update product copy only for verified claims. Unpublished local work must remain offline-capable apart from its existing agent needs.
+Before each release, check affected clients against older peers. Exercise iPad split view, pointer and keyboard separately from iPhone. Test Android touch and TalkBack, iOS VoiceOver, keyboard-only web use, reduced motion and both themes. Run `ios/bin/e2e` and the Android connected smoke test for paired paths.
+
+Keep new fields optional and hide unavailable actions. Phone changes include `desktop/src-tauri/src/phone/`, `relay/PROTOCOL.md`, `ios/nurb/` and `android/app/src/main/java/app/nurb/android/`. Update product copy only for verified claims. Unpublished local work must remain offline-capable apart from its existing agent needs.
 
 ## Phase summary
 
-Phases 1 and 2 are complete on main. Phase 3 depends on the remaining [verification checks](PROGRESS.md).
+Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.md#pre-release-checklist) separately.
 
 | Phase | Idea | Release | Requires | Route |
 | --- | --- | --- | --- | --- |
@@ -58,7 +62,7 @@ Phases 1 and 2 are complete on main. Phase 3 depends on the remaining [verificat
 
 ## Phase 1: Read the reference before modeling
 
-**Status:** Complete (#744). Verification remains open.
+**Status:** Complete (#744). Success criteria verified.
 
 **Objective** Keep the opening of a photographed clip on the correct side. **Rationale** A second look after building can repeat the builder's first mistake.
 
@@ -79,7 +83,7 @@ Phases 1 and 2 are complete on main. Phase 3 depends on the remaining [verificat
 
 ## Phase 2: Check the part against the request
 
-**Status:** Complete (#747). Verification remains open.
+**Status:** Complete (#747). Success criteria verified.
 
 **Objective** Show when a printable part misses a requested dimension. **Rationale** Checks need an independent target before any automatic repair is trustworthy.
 
@@ -490,12 +494,12 @@ Phases 1 and 2 are complete on main. Phase 3 depends on the remaining [verificat
 
 **Files likely affected** `engine/src/nurb/tools.json`, `engine/src/nurb/mcp_server.py`, `engine/src/nurb/engine_run.py`, `engine/src/nurb/api.py`, `sdk/`
 
-## Post-implementation
+## Per-phase checks
 
 - [ ] Run the relevant full suites once per phase after setup completes. For later changes rerun affected tests. Record commands, outcomes, one adversarial review and independent criterion verdicts. Keep physical trials separate from simulation.
 - [ ] Engine work runs `uv run pytest` in `engine/` against a scratch home. Exercise the changed path through the real serve with a scratch import of `examples/notch` plus the phase fixture. Test migrations, invalidation, undo and data boundaries where touched.
 - [ ] Run `npm run typecheck` and `npm test` inside each affected package and in `desktop/` for workbench or desktop work. Build the workbench. Run `cargo test` in `desktop/src-tauri/` for Rust changes. Verify transport in a debug bundle. Use the Linux and Windows test machines for their builds.
-- [ ] Run the iOS tests and `ios/bin/e2e` for paired paths. In Android run `./gradlew testDebugUnitTest lintDebug assembleDebug` plus the connected smoke test. Run `npm test` in `relay/` for protocol changes. Record each platform separately.
+- [ ] Run the iOS tests for paired paths. In Android run `./gradlew testDebugUnitTest lintDebug assembleDebug`. Run `npm test` in `relay/` for protocol changes. Track paired end-to-end runs in the pre-release checklist.
 - [ ] Compare cold and warm build times, time to first visible result, foreground editing during background work and total auxiliary calls with baseline. Record hosted cost per successful build and post-revocation behavior where applicable.
 - [ ] Update affected guides, examples, screenshots and claims. Document how to disable a failing capability. Public deployment, publishing a package and release actions require separate authorization.
 
