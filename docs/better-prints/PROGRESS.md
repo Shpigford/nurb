@@ -1,6 +1,6 @@
 # Better prints progress
 
-## Status: Phases 1 through 4, 6 through 10 and 12 verified, Phase 5 awaiting physical trials
+## Status: Phases 1 through 4, 6 through 10 and 12 through 13 verified, Phase 5 awaiting physical trials
 
 ## Quick reference
 
@@ -31,6 +31,7 @@ Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#deli
 - [ ] Phase 9 (Part). Before release, repeat the plate on Windows, Linux, a paired computer and the existing iPhone, iPad and Android chat route. Compare old peers, native accessibility and tablet input. The phone clients have no local parameters panel. Paired chat can use the same host build evidence.
 - [ ] Phase 10 (Part). Before release, repeat the bore comparison on Windows, Linux and the remote workbench. Verify paired chat on iPhone, iPad and Android, older peers, accessibility, alternate theme and reduced motion.
 - [ ] Phase 12 (Part). Repeat the STEP hole edit in native desktop chat on each OS, remote desktop, iPhone, iPad and Android. Check older engines, provider tool discovery, keyboard and accessibility with the existing controls.
+- [ ] Phase 13 (Part). Exercise actual captures, native desktop adapters on all three systems, remote desktop and paired mobile chat. Check older peers, pointer and keyboard, accessibility and both themes. Validate scan thresholds against real objects before making any accuracy claim.
 
 ## Phase progress
 
@@ -352,18 +353,28 @@ Merged into main in #747.
 - None recorded.
 
 ### Phase 13: Recover a part from a noisy scan
-**Status:** Not Started
+**Status:** Completed
 
-**Verified:** No
+**Verified:** Yes
 
 #### Tasks completed
-- None yet.
+- Fit a rectangular plate with one off-center round through or blind hole. Refine the six exterior planes, match the opening using proper rotations and check the observed area of each face. Return a coverage mask and maximum sampled residual with the editable source and a trial edit.
+- Accept declared units or confirmed units on unitless captures. Otherwise reuse the measurement card for one physical length. Route the estimated bore through the existing provisional measurement and fit-test path. Keep the original mesh out of generated code and public bundles.
 
 #### Evidence
-- Pending. Part route.
+- Baseline before edits. Phone scans are refused and noisy STL surfaces fail the two-level check. Compare a rotated noisy rectangular plate against its aligned copy and known dimensions, including the opening. Check a mirrored blind hole against the original, missing faces, ambiguous poses and an absent scale. Keep the spacer resize and export unchanged. No claim of physical accuracy.
+- Four independent checks with the available model because Opus was unavailable. A noisy 76 × 43 × 8 mm fixture with an 11 mm bore matched its aligned sizes across four rotations plus translation for both opening types. A blind hole 5 mm off center aligned with determinant +1 and 0.0008 mm maximum sampled error. Its mirror failed against the original. Both views at 0.1 mm and zero offset refused as ambiguous after a near-axis false positive.
+- An independent MCP check of an unknown scale returned one longest-edge question. A provisional 72 mm guess returned the same question without a part. A confirmed 60 mm ruler answer recovered 60 × 36 × 5 mm with a provisional 6 mm bore. Independent complete scans returned provisional 10 mm bores. Missing floor, wall, 45 degree wall sector, exterior face, doubled half-floor and a two-triangle cap all refused.
+- On macOS imported Notch in a scratch serve, then attached a rotated noisy STL via `/api/mesh` in a fresh project. Observed the question in the served workbench. Submitted a synthetic 60 mm caliper answer through the card endpoint and used MCP to recover, record and save. Recovered 60 × 36.03 × 5.98 mm with an 8 mm provisional bore, 97.5% sampled floor coverage and 0.087 mm maximum sampled residual. [Saved the 1 mm hole adjustment in the workbench](screenshots/phase-13-scan.png). Checked save and GLB returned 200. Reopened the STEP export and measured 9 mm diameter and 2.97 mm depth. The original bore stayed provisional. No browser errors. The unrelated favicon returned 404.
+- One run under load took 11.86 s to ask, 11.78 s to recover and 11.58 s for the first write. No extra model calls. The ordinary spacer kept its one width control and zero new decisions. Its 18 and 22 mm writes took 0.93 and 0.59 s and STL export returned 200. Eleven of twelve synthetic noise probes recovered with 156 to 9,984 triangles. The densest at 0.075 mm Gaussian noise refused above the 0.3 mm residual limit. No physical trials.
+- With the same geometry, a meter GLB, millimeter OBJ and PLY and inch STL all recovered an 8 mm bore. The GLB refused a unit override.
+- macOS engine suite `uv run pytest -n 2 -q` reported 2,319 passed, 11 skipped and two Starlette deprecation warnings. The shell wrapper failed after pytest finished by assigning to a read-only variable. The final `uv run pytest -q tests/test_scan_recovery.py tests/test_recovery.py tests/test_contract.py tests/test_scan.py` passed all 55, including regressions added during the full run.
+- Isolated Ubuntu and Windows 11 engine copies each passed all 25 tests in `tests/test_scan_recovery.py` and `tests/test_recovery.py`.
 
 #### Decisions made
-- None yet.
+- Use the kept chat attachment. The secondary object copy can be thinned and loses unit provenance. Bind reference answers to input bytes and bore estimates to bytes and scale. Recovery writes nothing. Use the ordinary measurement and source writes to save, History to undo and the existing manual workflow to bypass.
+- A through plate can turn over. Use a blind opening to test handedness against a fixed target. A standalone scan retains its own handedness. Reject a placement too close to either centerline to distinguish within tolerance.
+- Desktop and paired chat already forward the attachment and its description. The workbench already renders the question, parameters and saved changes. No new UI, Paper artboard, host protocol, relay change or marketing claim.
 
 #### Blockers
 - None recorded.
@@ -576,6 +587,7 @@ Merged into main in #747.
 
 ### 2026-12-18
 
+- Phase 13 followed Phase 12 independently. Review caught a near-axis mirror match, a guessed reference retry, double-counted floor coverage and triangles closing a through hole. Added regressions and repeated independent probes.
 - Phase 10 verified direct resizing on a scratch plate, rectangular opening and sleeve. Independent checks used the available Codex model. Opus was unavailable.
 
 - Phase 9 follows Phase 7 independently of Phase 8. Review caught synthetic touch events, overlapping hover and focus, picks near fixed holes and Python pattern assignments.
@@ -601,6 +613,7 @@ Merged into main in #747.
 
 ## Files changed
 
+- Phase 13 adds scan recovery, tests and a workbench capture. Updates the plate generator, attachment description, MCP handler and tool schema, meshes and scanned objects topics, plan and progress.
 - Phase 10 changes engine dimensions, feature collection, request checks, preview route, feature guide and tests, shared viewer types and generated UI, workbench size tags, parameter builds, tests, plan, tracker and screenshots.
 
 - Phase 9 adds engine dimension recognition, build stats, the feature guide and tests. The shared UI changes cover parameter rows, viewer rim drawing and picking, styling, types, tests and generated output. Workbench changes cover PartView, API types and control tests. Updated plan, progress and screenshots.
@@ -619,6 +632,7 @@ Merged into main in #747.
 
 ## Architectural decisions
 
+- Recover only observed plates in a local bounded subprocess. Keep scan estimates separate from confirmed dimensions. No storage change or raw geometry in the recovery response.
 - Phase 10 binds edits to the part revision. A selected tag can keep pointer capture through preview builds. The workbench uses the existing checked save and history paths. No new storage, dependency or phone operation.
 
 - Phase 9 links only direct, unambiguous cylinder sizes to exact through holes on the current build. No speculative execution or new storage. Older builds without mappings keep ordinary controls.
@@ -635,6 +649,7 @@ Merged into main in #747.
 
 ## Lessons learned
 
+- Triangle area can count the same patch twice. Project each face separately and unwrap the bore wall. Check the interior of triangles over a hole because vertices and centroids can all miss a cap.
 - Moving an entire solid can look unchanged because the viewer recenters it. Check a positional edit against stationary geometry on the same part.
 
 - A real touch sequence may send a compatibility mouse event after pointer up. Test both focus after the tap and dismissal with a second tap on empty space.

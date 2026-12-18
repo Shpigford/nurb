@@ -3,7 +3,9 @@ covers: a holder, mount, cover or clamp made for a scanned object or a maker's S
 
 ## Designing around a scanned object
 
-When the person brings in a scan, of a drill, a nailer, a bike handlebar, a game controller, the part is made for that thing: a holder, a wall mount, a cover, a clamp. The scan arrives with the turn as a picture and a size, already kept with the project under a name (get_project lists `objects`), in mm, sitting on the bed. It is never the part and never a solid to edit. A part reads it and builds around it:
+For a replacement of the scanned part itself, see `read_guide(topic="meshes")` for scan recovery.
+
+For a holder, wall mount, cover or clamp, the scan represents the object the part must fit. The scan arrives with the turn as a picture and a size, already kept with the project under a name (get_project lists `objects`), in mm, sitting on the bed. It is never the part and never a solid to edit. A part reads it and builds around it:
 
 ```python
 from nurb import *
