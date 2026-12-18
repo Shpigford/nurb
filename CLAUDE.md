@@ -114,6 +114,8 @@ engine/src/nurb/drawings.py      add_artwork() and artwork(), a logo or drawing 
 engine/src/nurb/render.py        headless PNG through the numpy rasterizer in raster.py
 engine/src/nurb/raster.py        GLB in, flat-shaded PNG out: the four views, the composite, and the PNG encoder
 engine/src/nurb/slicing.py       the handoff to an installed slicer, and the two numbers back
+engine/src/nurb/nest.py          as many copies of one part as a bed holds: the outline, the bed's usable area, the search and its plates
+engine/src/nurb/nest_search.py   the nesting solver in a process of its own, because nothing else can stop it
 engine/src/nurb/opc.py           OrcaSlicer 2.5's packed vendor profiles, unpacked into scratch as the JSON tree slicing reads
 engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE_HOST overrides it), and a shared link back into the library
 engine/src/nurb/og.py            the link card a shared part shows when its link is pasted somewhere
@@ -175,7 +177,7 @@ A project is a folder. Someone who knows several parts are coming can make one e
 
 People only ever see the word "project". "Folder" is the code's name for a project someone named (`folder = true`), and it stays in the code: in a desktop app it reads as a folder in Finder, which is a different thing, the one Import reads and checkout writes.
 
-A folder has one tab. On desktop each part has its own conversation, the pieces of an assembly share the assembly's conversation, and Overview has the project conversation for shared changes. The runner serializes turns across the project and resumes each conversation by stable part id. The folder's tab opens on its overview, its strip moves between the overview, the print plate and each part, and the print plate lays the parts out in rows on the project's bed, one 3MF per plate when they need more than one. Rows rather than a tighter packing, because the slicer's own arrange packs better and rows are what a person can predict.
+A folder has one tab. On desktop each part has its own conversation, the pieces of an assembly share the assembly's conversation, and Overview has the project conversation for shared changes. The runner serializes turns across the project and resumes each conversation by stable part id. The folder's tab opens on its overview, its strip moves between the overview, the print plate and each part, and the print plate lays the parts out in rows on the project's bed, one 3MF per plate when they need more than one. Rows rather than a tighter packing, because the slicer's own arrange packs better and rows are what a person can predict. Copies of one part are the exception: Fill the plate, beside the sliders, nests them by their real outline, and the slicer gets that file with its own arranging off.
 
 ### Tool names stay boring
 
@@ -220,7 +222,7 @@ This is source-available under FSL-1.1-MIT, which converts each release to MIT t
 
 - **No secrets, ever.** No API keys, no absolute paths pointing into a home directory, no personal data in committed files or test fixtures.
 - **Public API is `engine/src/nurb/__init__.py`.** Anything exported there is a promise. Everything else is internal and free to change. Keep the surface small.
-- **Dependencies are a cost.** Six right now: build123d, manifold3d, mcp, pillow, trimesh, websockets. manifold3d is the sixth because editing a downloaded mesh as it is needs mesh booleans, and converting a dense mesh to a solid costs a minute a save. Adding a seventh needs a reason that survives being asked out loud.
+- **Dependencies are a cost.** Eight right now: build123d, manifold3d, mcp, pillow, pypdfium2, spyrrow, trimesh, websockets. manifold3d is there because editing a downloaded mesh as it is needs mesh booleans, and converting a dense mesh to a solid costs a minute a save. spyrrow is there because filling a plate with nested copies is a research-grade packing problem, and its solver is compiled Rust. Adding a ninth needs a reason that survives being asked out loud.
 - **Watch the transitive license surface.** build123d is Apache-2.0, but it pulls OCP, whose wheel bundles OCCT native libraries under LGPL-2.1-with-exception. That is fine while we dynamically link and do not redistribute them. It stops being automatic if nurb is ever bundled into a single-file binary, which would require shipping the OCCT license and keeping the library replaceable. Attribution lives in the README's third-party notices.
 - **Never commit Satoshi.** Its Fontshare license allows embedding it in the app and serving it on nurb.app, and forbids a public repository. `packages/ui/scripts/fetch-satoshi.sh` downloads it before the workbench and desktop builds (strict under `NURB_REQUIRE_FONTS=1`, which the release sets), and the site loads it from Fontshare's servers. The Nucleo icons in `Icon.tsx` are capped at 100 in public source by their license, and `@nurb/ui` stays private, because publishing it would make it an icon library.
 - **Errors are the interface.** Most users will meet this tool through a failure. Tracebacks get trimmed to the user's own file; messages say what went wrong and what to do, never just "invalid input".

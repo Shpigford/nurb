@@ -27,7 +27,7 @@ import urllib.parse
 import uuid
 
 from . import bambu, callouts, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, db, edit, engine_run, family, fit_tests, labels, machines, materialize, mcp_server, og, plate, print_compare, sandbox, share, shared, spec, sync, trials, turntable, variants, workshop
+from . import __version__, db, edit, engine_run, family, fit_tests, labels, machines, materialize, mcp_server, nest, og, plate, print_compare, sandbox, share, shared, spec, sync, trials, turntable, variants, workshop
 from .platform_support import migrate_windows_home, take_lock
 
 STATE = "serve.json"
@@ -1298,6 +1298,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     one_slicer = threading.Lock()
     share_changes = anyio.Lock()
+    fill_changes = anyio.Lock()
 
     def changing_shares(handler):
         async def route(request):
@@ -2896,14 +2897,16 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def part_slice(request):
         return JSONResponse(await slice_part(request.path_params["part_id"]))
 
-    async def slice_part(part_id):
-        """What this print costs: the two numbers only a slicer knows.
+    async def slice_part(part_id, fill=None):
+        """What this print costs: the two numbers only a slicer knows. With `fill`, what
+        every plate of the part's copies costs together.
 
         Anything other than a number is a state the page can act on rather than a
         crash, so it comes back as 200 with a `kind`. `choose` is the common one and
         is why `profiles` rides along: the answer to a machine nobody has named yet is
         a picker, not a sentence about a file the user has never opened.
         """
+        version, plates = (fill.version, fill.plates()) if fill else (None, [(None, 1)])
 
         import tempfile
 
@@ -2963,8 +2966,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     preset = slicing.prusa_nozzle(preset, nozzle)
                     presets = slicing.prusa_presets(prusa, preset, LAYER, material)
 
-                    def job(model, gcode, _colors, tuned):
-                        return slicing.prusa_run(model, gcode, prusa, presets, settings=tuned)
+                    def job(model, gcode, _colors, tuned, arrange):
+                        return slicing.prusa_run(model, gcode, prusa, presets, settings=tuned, arrange=arrange)
 
                     settings = f"{profile} {nozzle} nozzle / {presets[1][0]} / {presets[2][0]}"
                     layer = presets[1][1].get("layer_height")
@@ -2987,9 +2990,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     process = slicing.own_preset(exe, "process", own_process, machine) or process
                     filament = slicing.own_preset(exe, "filament", own_filament, machine) or filament
 
-                    def job(model, gcode, colors, tuned):
+                    def job(model, gcode, colors, tuned, arrange):
                         return slicing.run(
-                            model, gcode, machine, process, filament, exe, settings=tuned, colors=colors
+                            model, gcode, machine, process, filament, exe, settings=tuned, colors=colors, arrange=arrange
                         )
 
                     # A saved preset's name need not say its layer height, so the row reads
@@ -3005,7 +3008,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             run = db.latest_ok_run(conn, part["id"])
             if run is None:
                 return {"kind": "build", "error": f"{part['name']} has no build to slice"}
-            overrides = json.loads(run["overrides"]) or None
+            overrides = (fill.meta["values"] if fill else json.loads(run["overrides"])) or None
             # Only the part's identity here. Exporting it is a round trip to the build
             # worker, which imports the CAD kernel when it is not warm yet, and that is
             # seconds with the server lock held: the same frozen app the slicer used to
@@ -3026,34 +3029,46 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
             # Outside the server lock, because a slicer can take minutes and every build
             # starts one; one at a time, because two would fight over the same cores.
+            seconds = grams = 0
             with one_slicer, tempfile.TemporaryDirectory() as scratch:
-                try:
-                    data, filename, colors, tuned = engine_run.slice_geometry(
-                        identity, overrides=overrides, profile=profile, multicolor=multicolor,
-                    )
-                except ValueError as exc:
-                    return {"kind": "build", "error": str(exc)}
-                model = pathlib.Path(scratch) / filename
-                model.write_bytes(data)
-                try:
+                # Each step of the count asks for a price, and only the last one is wanted.
+                if fill and fill.version != version:
+                    return {"kind": "build", "error": "The plate changed while it was being sliced."}
+                for plate, times in plates:
+                    def geometry(multicolor):
+                        if plate is None:
+                            return engine_run.slice_geometry(
+                                identity, overrides=overrides, profile=profile, multicolor=multicolor,
+                            )
+                        made = engine_run.copies_geometry(identity, "slice", overrides=overrides, plate=plate)
+                        return made["bytes"], made["filename"], made["colors"] if multicolor else None, made["tuned"]
+
                     try:
-                        (seconds, grams), _ = job(model, model.with_suffix(".gcode"), colors, tuned["settings"])
-                    except slicing.Unavailable:
-                        if not colors:
-                            raise
-                        # Bambu Studio refuses some multi-filament slices from the command
-                        # line, every one on a two-nozzle H2C. One filament still prices
-                        # the part, without the purge, which beats no estimate at all.
-                        data, filename, colors, tuned = engine_run.slice_geometry(
-                            identity, overrides=overrides, profile=profile, multicolor=False,
-                        )
-                        model = pathlib.Path(scratch) / filename
-                        model.write_bytes(data)
-                        (seconds, grams), _ = job(model, model.with_suffix(".gcode"), colors, tuned["settings"])
-                except slicing.Unavailable as exc:
-                    return {"kind": "build", "error": str(exc)}
-                except Exception as exc:
-                    return {"kind": "build", "error": f"{type(exc).__name__}: {exc}"}
+                        data, filename, colors, tuned = geometry(multicolor)
+                    except ValueError as exc:
+                        return {"kind": "build", "error": str(exc)}
+                    model = pathlib.Path(scratch) / filename
+                    model.write_bytes(data)
+                    try:
+                        try:
+                            (took, used), _ = job(model, model.with_suffix(".gcode"), colors, tuned["settings"], plate is None)
+                        except slicing.Unavailable:
+                            if not colors:
+                                raise
+                            # Bambu Studio refuses some multi-filament slices from the command
+                            # line, every one on a two-nozzle H2C. One filament still prices
+                            # the part, without the purge, which beats no estimate at all.
+                            data, filename, colors, tuned = geometry(False)
+                            model = pathlib.Path(scratch) / filename
+                            model.write_bytes(data)
+                            (took, used), _ = job(model, model.with_suffix(".gcode"), colors, tuned["settings"], plate is None)
+                    except slicing.Unavailable as exc:
+                        return {"kind": "build", "error": str(exc)}
+                    except Exception as exc:
+                        return {"kind": "build", "error": f"{type(exc).__name__}: {exc}"}
+                    # A slicer can leave a number out, and a total without one plate is wrong.
+                    seconds = None if took is None or seconds is None else seconds + took * times
+                    grams = None if used is None or grams is None else grams + used * times
             return {
                 "kind": "slice",
                 "seconds": seconds,
@@ -3075,6 +3090,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             # A nozzle change can land while the slicer is outside the server lock.
             if print_choice(conn, identity[1]) != choice:
                 return {"kind": "build", "error": "Printer settings changed. Slice again."}
+            if fill:
+                return payload
             try:
                 db.set_run_result(conn, run_id, "slice", payload)
             except ValueError as exc:  # the part went away while its slicer ran
@@ -3082,6 +3099,153 @@ def _routes(conn, lock, server, token, pid, lent=None):
             return {**payload, "run_id": run_id}
 
         return await query(save)
+
+    # Each part's plate of copies, newest last. Memory only, like the project plates: a
+    # layout belongs to one build on one printer, and is found again in seconds.
+    fills = {}
+    FILLS_KEPT = 8
+
+    def fill_key(conn, part, values, gap):
+        """What a layout of copies depends on. Anything else in here and it is another one."""
+        from . import checks
+
+        run = db.latest_ok_run(conn, part["id"])
+        printer = db.get_project(conn, part["project_id"])["printer_toml"]
+        profile = mcp_server._printer_summary(printer).get("profile")
+        return json.dumps([run and run["id"], values, printer, checks.profiles().get(profile), gap], sort_keys=True, default=str)
+
+    async def fill_of(request):
+        """The part's copies as they are laid out now, or None once anything they were
+        laid out from has changed."""
+        part_id = request.path_params["part_id"]
+        fill = fills.get(part_id)
+
+        def current(conn):
+            part = _part_row(conn, part_id)
+            return fill and fill.key == fill_key(conn, part, fill.meta["values"], fill.meta["gap"])
+
+        return fill if await query(current) else None
+
+    def built_now(conn, part_id):
+        run = db.latest_ok_run(conn, part_id)
+        return run and run["revision_id"] == _part_row(conn, part_id)["current_revision_id"]
+
+    async def fill_needed(request):
+        fill = await fill_of(request)
+        # The worker builds the part as it is written now, and the layout is of its last good build.
+        if fill is None or not fill.best or not await query(lambda conn: built_now(conn, request.path_params["part_id"])):
+            raise _Refused(409, "The part or its printer changed, so this plate is out of date. Lay out the copies again.")
+        return fill
+
+    async def copies_read(request):
+        """The layout, at once or, with `after`, as soon as it is not that version any more."""
+        fill = await fill_of(request)
+        after = request.query_params.get("after")
+        if fill is not None and after and after.isdigit():
+            # The app gives a serve two seconds to quit, and an open request would use them up.
+            quitting = getattr(request.app.state, "quitting", lambda: False)
+            with anyio.move_on_after(20):
+                while fill.version == int(after) and not quitting():
+                    await anyio.sleep(0.1)
+        return JSONResponse(fill and fill.summary(), headers={"Cache-Control": "no-store"})
+
+    async def copies_ask(request):
+        """Lay out this many copies of the part, or as many as fit for null."""
+        sent = await body_of(request)
+        part_id = request.path_params["part_id"]
+        copies, gap = sent.get("copies"), sent.get("gap")
+        if copies is not None and (not isinstance(copies, int) or isinstance(copies, bool) or not 1 <= copies <= 9999):
+            raise _Refused(400, "copies must be a number from 1 to 9999, or null for as many as fit")
+        if gap is not None and (not isinstance(gap, (int, float)) or isinstance(gap, bool) or not 0 <= gap <= nest.MAX_GAP):
+            raise _Refused(400, f"gap must be from 0 to {nest.MAX_GAP:g} mm")
+
+        def prepare(conn):
+            part = _part_row(conn, part_id)
+            values = _values(conn, part, sent.get("values"))
+            return engine_run.part_identity(conn, part_id), values, fill_key(conn, part, values, gap)
+
+        try:
+            identity, values, key = await query(prepare)
+        except ValueError as exc:
+            raise _Refused(409, str(exc)) from None
+
+        def work():
+            fill = fills.get(part_id)
+            if fill is None or fill.key != key:
+                try:
+                    made = engine_run.copies_geometry(identity, "outline", overrides=values or None)
+                except ValueError as exc:
+                    raise _Refused(409, str(exc)) from None
+                last, fill = fill, nest.Fill(
+                    key, made["outlines"], made["bed"], made["gap"] if gap is None else float(gap), made["template"],
+                    meta={"values": values, "gap": gap},
+                )
+                if last is not None:
+                    fill.carry_on(last)
+            # One search at a time, because each one takes most of the computer's cores.
+            for other, running in list(fills.items()):
+                if other != part_id:
+                    running.stop()
+            fills.pop(part_id, None)
+            fills[part_id] = fill
+            for old in list(fills)[:-FILLS_KEPT]:
+                fills.pop(old).halt()
+            fill.ask(copies, again=sent.get("again") is True)
+            return fill.summary()
+
+        async with fill_changes:
+            return JSONResponse(await anyio.to_thread.run_sync(work))
+
+    async def copies_stop(request):
+        fill = await fill_of(request)
+        if fill is not None:
+            async with fill_changes:
+                await anyio.to_thread.run_sync(fill.stop)
+        return JSONResponse(fill and fill.summary())
+
+    async def copies_glb(request):
+        fill = fills.get(request.path_params["part_id"])
+        plates = fill.plates() if fill else []
+        index = request.path_params["index"]
+        if index >= len(plates):
+            return JSONResponse({"error": "that plate is out of date"}, status_code=404)
+        body = await anyio.to_thread.run_sync(lambda: nest.plate_glb(fill.template, plates[index][0]))
+        return Response(body, media_type="model/gltf-binary", headers={"Cache-Control": "no-store"})
+
+    async def copies_export(request):
+        """One plate of copies as a file, every copy where the page shows it."""
+        sent = await body_of(request)
+        fmt, index = sent.get("format"), sent.get("plate", 0)
+        if fmt not in ("3mf", "stl"):
+            raise _Refused(400, "A plate of copies downloads as 3MF or STL.")
+        fill = await fill_needed(request)
+        plates = fill.plates()
+        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(plates):
+            raise _Refused(400, "plate must be the plate's number, counting from 0")
+        try:
+            # Asked for again, because moving the part to another project keeps the layout.
+            identity = await query(lambda conn: engine_run.part_identity(conn, request.path_params["part_id"]))
+            made = await anyio.to_thread.run_sync(lambda: engine_run.copies_geometry(
+                identity, fmt, overrides=fill.meta["values"] or None, plate=plates[index][0],
+            ))
+        except ValueError as exc:
+            raise _Refused(409, str(exc)) from None
+        headers = {"Content-Disposition": f'attachment; filename="{made["filename"]}"', "Cache-Control": "no-store"}
+        if made["note"]:
+            headers["X-Nurb-Print-Settings"] = " ".join(made["note"].split())
+        return Response(made["bytes"], media_type=EXPORTS[fmt], headers=headers)
+
+    async def copies_slice(request):
+        fill = await fill_needed(request)
+        asked = fill.version
+        if fill.price is None:
+            price = await slice_part(request.path_params["part_id"], fill)
+            if fill.version != asked:
+                raise _Refused(409, "The plate changed while it was being sliced.")
+            if price["kind"] != "slice":
+                return JSONResponse(price)
+            fill.price = price
+        return JSONResponse(fill.price)
 
     async def sync_read(request):
         """Where this computer syncs, when it last did, and anything that needs the person."""
@@ -3790,6 +3954,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         finally:
             # A stale listener would outlive this serve and fire into a dead loop.
             db.listeners.remove(fan_out)
+            for fill in fills.values():
+                fill.halt()
             await readers.close()
             running["loop"] = None
 
@@ -3916,6 +4082,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/instructions", endpoint=answering(part_instructions), methods=["POST"]),
         Route("/api/parts/{part_id}/confirm-fit", endpoint=answering(confirm_fit), methods=["POST"]),
         Route("/api/parts/{part_id}/slice", endpoint=answering(part_slice), methods=["POST"]),
+        Route("/api/parts/{part_id}/copies", endpoint=answering(copies_read)),
+        Route("/api/parts/{part_id}/copies", endpoint=answering(copies_ask), methods=["POST"]),
+        Route("/api/parts/{part_id}/copies/stop", endpoint=answering(copies_stop), methods=["POST"]),
+        Route("/api/parts/{part_id}/copies/export", endpoint=answering(copies_export), methods=["POST"]),
+        Route("/api/parts/{part_id}/copies/slice", endpoint=answering(copies_slice), methods=["POST"]),
+        Route("/api/parts/{part_id}/copies/{index:int}.glb", endpoint=copies_glb),
         Route("/api/parts/{part_id}/share/review", endpoint=answering(share_review), methods=["POST"]),
         Route("/api/parts/{part_id}/share", endpoint=answering(changing_shares(part_share)), methods=["POST"]),
         Route("/api/parts/{part_id}/share", endpoint=answering(changing_shares(part_unshare)), methods=["DELETE"]),
@@ -4088,7 +4260,9 @@ def run(port=None):
     _publish(home, {"port": port, "pid": os.getpid(), "token": token, "url": url})
     print(f"  serving {url}", flush=True)
     try:
-        uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+        app.state.quitting = lambda: server.should_exit
+        server.run()
     except KeyboardInterrupt:
         pass
     finally:

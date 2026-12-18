@@ -82,6 +82,9 @@ export interface ViewerIslandProps {
     playback?: Playback;
     /** Printer bed [width, depth] in mm; otherwise sized to the part. */
     bed?: [number, number] | null;
+    /** The geometry is already where it prints on the bed, and these areas of it, [x0, y0, x1, y1]
+     * from its middle, are the printer's own. Undefined centres the part, as for one copy. */
+    keptClear?: [number, number, number, number][];
     floorGrid?: boolean;
     viewCube?: boolean;
     /** Print-up axis of the part's coordinates. Default [0,0,1]. */

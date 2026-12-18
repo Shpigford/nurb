@@ -44,6 +44,8 @@ export declare function createLights(): Light[];
  * so a gridfinity plate is the same call with 42.
  */
 export declare function plate([w, d]: [number, number], pitch?: number): Group;
+/** Areas of the bed the printer uses itself, [x0, y0, x1, y1] from its middle, as flat shade under the grid. */
+export declare function keptClear(areas: [number, number, number, number][]): Group;
 /** The purge line is one first-layer bead wide, the way a printer actually lays it. */
 export declare const PURGE_WIDTH = 1.2;
 /**
@@ -54,6 +56,8 @@ export declare const PURGE_WIDTH = 1.2;
 export declare function purgeBead(d: number): Mesh;
 /** v1's fit: iso direction, 2.1 of padding, near and far from the span (v1:1785-1804). */
 export declare function frameCamera(camera: PerspectiveCamera, controls: OrbitControls, box: Box3): void;
+/** The whole bed from nearly overhead, which is how a plate of copies is read. */
+export declare function frameBed(camera: PerspectiveCamera, controls: OrbitControls, bed: [number, number]): void;
 /**
  * True when this viewpoint can plausibly see the part: camera outside the solid, target
  * near it, distance in a sane band. A camera can go stale when the part changes shape
@@ -82,7 +86,7 @@ export declare function lightPiece(group: Object3D, part: string | null): void;
  * falls is a modeling datum and nothing to do with printing (v1:1950-1960). Returns the
  * bounds in the plated position, the box every frame, cut and pin is measured against.
  */
-export declare function plateGroup(group: Group): Box3;
+export declare function plateGroup(group: Group, placed?: boolean): Box3;
 /** The bounds the section slider spans: the printed children only, in world space (v1:1063-1066). */
 export declare function printedBox(group: Group): Box3;
 /** Back writers increment, front writers decrement; both share the child's world matrix so a posed joint drags them (v1:1044-1060). */

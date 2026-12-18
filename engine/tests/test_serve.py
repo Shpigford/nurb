@@ -371,7 +371,7 @@ def test_serve_takes_lock_after_exiting_predecessor_releases_it(home, monkeypatc
     from nurb import serve
 
     started = []
-    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: started.append(kwargs["port"]))
+    monkeypatch.setattr(uvicorn.Server, "run", lambda self: started.append(self.config.port))
 
     holder = subprocess.Popen(
         [
@@ -1356,7 +1356,7 @@ PRUSA_ONLY = [
     """
 import pathlib, runpy, sys
 from nurb import slicing
-def run(model, target, exe, presets, settings=None, timeout=None):
+def run(model, target, exe, presets, settings=None, timeout=None, arrange=True):
     assert presets[0][0] == "Original Prusa MK4S 0.4 nozzle"
     return (1800, 9.0), pathlib.Path(target)
 slicing.app = lambda search=None, printer=None, nozzle=None: None

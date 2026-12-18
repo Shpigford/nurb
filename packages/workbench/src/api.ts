@@ -669,6 +669,78 @@ export async function exportPlate(
   }
 }
 
+/** A part's copies on its printer's bed: what is laid out, and how the search for more goes. */
+export interface Copies {
+  id: string
+  version: number
+  status: "searching" | "done"
+  /** How many the person wants, or null for as many as fit. */
+  asked: number | null
+  /** How many are on one plate. */
+  fits: number
+  /** One more was tried and would not go on. */
+  full: boolean
+  stopped: boolean
+  trying: number | null
+  error: string | null
+  /** One plate holds as many as nurb lays out. */
+  most: boolean
+  gap: number
+  bed: [number, number]
+  kept_clear: [number, number, number, number][]
+  /** Plates that come out the same are one entry, printed `times` times. */
+  plates: { count: number; times: number }[]
+  price: SliceResult | null
+}
+
+/** The copies as they are now or, with `after`, once they are not that version any more.
+ * Null when nothing is laid out, or the part or printer changed since. */
+export async function fetchCopies(partId: string, after?: number, signal?: AbortSignal): Promise<Copies | null> {
+  const res = await fetch(base + partUrl(partId, "copies") + (after === undefined ? "" : `?after=${after}`), { signal })
+  if (!res.ok) throw await refusal(res, "The copies did not load.")
+  return (await res.json()) as Copies | null
+}
+
+export function askCopies(
+  partId: string,
+  ask: { copies: number | null; gap: number | null; values: Params; again?: boolean },
+  signal?: AbortSignal
+): Promise<Copies> {
+  return post(partUrl(partId, "copies"), ask, signal)
+}
+
+export function stopCopies(partId: string): Promise<Copies | null> {
+  return post(partUrl(partId, "copies/stop"), {})
+}
+
+export function sliceCopies(partId: string): Promise<SliceResult> {
+  return post(partUrl(partId, "copies/slice"), {})
+}
+
+export function copiesGlbUrl(partId: string, plate: number, drawn: string): string {
+  return absolute(partUrl(partId, `copies/${plate}.glb?v=${encodeURIComponent(drawn)}`))
+}
+
+/** One plate of copies, each where the stage shows it. */
+export async function exportCopies(
+  partId: string,
+  format: "3mf" | "stl",
+  plate: number
+): Promise<{ blob: Blob; filename: string; note: string | null }> {
+  const res = await fetch(base + partUrl(partId, "copies/export"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ format, plate }),
+  })
+  if (!res.ok) throw await refusal(res, "The download did not finish.")
+  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
+  return {
+    blob: await res.blob(),
+    filename: named?.[1] ?? `copies.${format}`,
+    note: res.headers.get("X-Nurb-Print-Settings"),
+  }
+}
+
 export function slicePart(partId: string): Promise<SliceResult> {
   return post(partUrl(partId, "slice"), {})
 }

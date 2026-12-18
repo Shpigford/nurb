@@ -12,6 +12,10 @@ export interface RailReadouts {
   grams?: number | null
   seconds?: number | null
   heightMm?: number | null
+  /** Seconds for one copy on a plate of them. Takes the height's place. */
+  eachSeconds?: number | null
+  /** The slicer is working the numbers out, so the blanks are not the answer. */
+  pending?: boolean
 }
 
 export interface ParamRailProps {
@@ -22,6 +26,8 @@ export interface ParamRailProps {
   pinned?: PinnedParam[]
   /** Where the consumer drops <ParamsPanel/>. */
   params: ReactNode
+  /** How many to print, at the top of the footer, above what they cost. */
+  copies?: ReactNode
   readouts?: RailReadouts
   warnCount?: number
   failCount?: number
@@ -61,6 +67,7 @@ export default function ParamRail({
   variantPicker,
   pinned,
   params,
+  copies,
   readouts,
   warnCount = 0,
   failCount = 0,
@@ -95,11 +102,18 @@ export default function ParamRail({
       </div>
 
       <div className="min-h-0 overflow-y-auto border-t border-line bg-ground">
+        {copies ? <div className="border-b border-line-soft py-3">{copies}</div> : null}
         {readouts ? (
-          <div className="chrome flex items-center justify-between px-4 py-2.5">
+          <div className={`chrome flex items-center justify-between px-4 py-2.5 ${readouts.pending ? "motion-safe:animate-pulse" : ""}`}>
             <Readout value={readouts.grams == null ? "-" : String(Math.round(readouts.grams))} unit="g" />
             <Readout value={readouts.seconds == null ? "-" : hoursLabel(readouts.seconds)} unit="hr" />
-            <Readout value={readouts.heightMm == null ? "-" : String(Math.round(readouts.heightMm))} unit="mm" />
+            {readouts.eachSeconds === undefined ? (
+              <Readout value={readouts.heightMm == null ? "-" : String(Math.round(readouts.heightMm))} unit="mm" />
+            ) : readouts.eachSeconds !== null && readouts.eachSeconds >= 3600 ? (
+              <Readout value={hoursLabel(readouts.eachSeconds)} unit="hr each" />
+            ) : (
+              <Readout value={readouts.eachSeconds === null ? "-" : String(Math.max(1, Math.round(readouts.eachSeconds / 60)))} unit="min each" />
+            )}
           </div>
         ) : null}
         <div className="h-px bg-line-soft" />

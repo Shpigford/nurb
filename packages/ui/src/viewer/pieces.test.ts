@@ -1,6 +1,6 @@
 import { BoxGeometry, Box3, Group, Mesh, MeshStandardMaterial, Plane, Raycaster, Vector3 } from "three"
 import { expect, it } from "vitest"
-import { buildPartGroup, explodePieces, lightPiece, palette, pieceCount, pieceUnder } from "./scene"
+import { buildPartGroup, explodePieces, lightPiece, palette, pieceCount, pieceUnder, plateGroup } from "./scene"
 
 // Pieces from boxes: [node name, size, center].
 function set(pieces: [string, [number, number, number], [number, number, number]][]) {
@@ -109,4 +109,28 @@ it("names the part under a ray, and lights every piece of it", () => {
 it("has no part under a ray over a piece nothing placed", () => {
   const group = set([["part@@0", [10, 10, 10], [0, 0, 0]]])
   expect(pieceUnder(group, new Raycaster(new Vector3(0, 0, 100), new Vector3(0, 0, -1)), new Plane(), false)).toBeNull()
+})
+
+it("draws a plate of copies where each one was laid, sharing one mesh and one outline", () => {
+  const source = new Group()
+  const geometry = new BoxGeometry(10, 4, 2)
+  for (const [i, x] of [-40, 30].entries()) {
+    const copy = new Mesh(geometry)
+    // The loader numbers a name it has already seen and keeps the real one here.
+    copy.name = i ? "part_1" : "part"
+    copy.userData.name = "part"
+    copy.position.set(x, 20, 0)
+    copy.rotation.z = i ? Math.PI / 2 : 0
+    source.add(copy)
+  }
+  const group = buildPartGroup(source, new Plane(new Vector3(0, 0, -1), 1e6), palette)
+  const [first, second] = group.children as Mesh[]
+  expect([first.name, second.name]).toEqual(["part", "part"])
+  expect((first.children[0] as Mesh).geometry).toBe((second.children[0] as Mesh).geometry)
+  plateGroup(group, true)
+  group.updateMatrixWorld(true)
+  const turned = extent(second)
+  expect([turned.min.x, turned.max.x]).toEqual([expect.closeTo(28), expect.closeTo(32)])
+  expect(extent(first).min.x).toBeCloseTo(-45)
+  expect(extent(first).min.z).toBeCloseTo(0)
 })

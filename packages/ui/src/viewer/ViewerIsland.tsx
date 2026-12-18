@@ -34,11 +34,13 @@ import {
   createLights,
   disposeGroup,
   explodePieces,
+  frameBed,
   frameCamera,
   sharpEdgeMark,
   glowMesh,
   glowOutline,
   isHardware,
+  keptClear,
   notPrinted,
   lightPiece,
   measureMark,
@@ -133,6 +135,9 @@ export interface ViewerIslandProps {
   playback?: Playback
   /** Printer bed [width, depth] in mm; otherwise sized to the part. */
   bed?: [number, number] | null
+  /** The geometry is already where it prints on the bed, and these areas of it, [x0, y0, x1, y1]
+   * from its middle, are the printer's own. Undefined centres the part, as for one copy. */
+  keptClear?: [number, number, number, number][]
   floorGrid?: boolean
   viewCube?: boolean
   /** Print-up axis of the part's coordinates. Default [0,0,1]. */
@@ -306,6 +311,7 @@ interface Holder {
   ghost: Mesh | null
   plate: Group | null
   floorGrid: boolean
+  keptClear?: [number, number, number, number][]
   plateSize: [number, number] | null
   /** The plate's minor spacing in mm, normally MM and GRIDFINITY_PITCH while the app asks. */
   pitch: number
@@ -405,6 +411,7 @@ function syncPlate(h: Holder, bed: [number, number] | null | undefined): void {
   h.plateSize = size
   if (!size) return
   h.plate = plate(size, h.pitch)
+  if (h.keptClear) h.plate.add(keptClear(h.keptClear))
   h.scene.add(h.plate)
 }
 
@@ -484,11 +491,14 @@ function settle(h: Holder, wanted: CameraState | null | undefined): void {
   // the camera is judged as the person left it. The caller pulls them apart again after.
   unease(h)
   if (h.explode) explodePieces(h.part, 0)
-  h.box = plateGroup(h.part)
+  h.box = plateGroup(h.part, !!h.keptClear)
   h.size = h.box.getSize(new Vector3()).length()
   h.quiet = true
   const taken = h.framed ? keepCamera(h, h.box) : wanted ? applyCamera(h, wanted, h.box) : false
-  if (!taken && h.controls) frameCamera(h.camera, h.controls, h.box)
+  if (!taken && h.controls) {
+    if (h.keptClear && h.plateSize) frameBed(h.camera, h.controls, h.plateSize)
+    else frameCamera(h.camera, h.controls, h.box)
+  }
   h.quiet = false
   h.framed = true
 }
@@ -901,6 +911,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       ghost: null,
       plate: null,
       floorGrid: props.floorGrid ?? true,
+      keptClear: props.keptClear,
       plateSize: null,
       pitch: MM,
       purge: null,
@@ -1323,10 +1334,11 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     const h = holderRef.current
     if (!h) return
     h.floorGrid = props.floorGrid ?? true
+    h.keptClear = props.keptClear
     if (!h.floorGrid) dropPurge(h)
     syncPlate(h, bed)
     h.render()
-  }, [bed?.[0], bed?.[1], !bed, props.floorGrid])
+  }, [bed?.[0], bed?.[1], !bed, props.floorGrid, JSON.stringify(props.keptClear)])
 
   const nudgedFrom = useRef(settleKey)
   useEffect(() => {

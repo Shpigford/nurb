@@ -144,6 +144,18 @@ export function plate([w, d]: [number, number], pitch = 10): Group {
   return group
 }
 
+/** Areas of the bed the printer uses itself, [x0, y0, x1, y1] from its middle, as flat shade under the grid. */
+export function keptClear(areas: [number, number, number, number][]): Group {
+  const group = new Group()
+  const material = new MeshBasicMaterial({ color: stageColors().gridBorder, transparent: true, opacity: 0.45, depthWrite: false })
+  for (const [x0, y0, x1, y1] of areas) {
+    const area = new Mesh(new PlaneGeometry(x1 - x0, y1 - y0), material)
+    area.position.set((x0 + x1) / 2, (y0 + y1) / 2, -0.05)
+    group.add(area)
+  }
+  return group
+}
+
 /** The purge line is one first-layer bead wide, the way a printer actually lays it. */
 export const PURGE_WIDTH = 1.2
 
@@ -177,6 +189,19 @@ export function frameCamera(camera: PerspectiveCamera, controls: OrbitControls, 
   controls.target.copy(mid)
   camera.near = span / 100
   camera.far = span * 100
+  camera.updateProjectionMatrix()
+  controls.update()
+}
+
+/** The whole bed from nearly overhead, which is how a plate of copies is read. */
+export function frameBed(camera: PerspectiveCamera, controls: OrbitControls, bed: [number, number]): void {
+  const across = Math.max(bed[1], bed[0] / camera.aspect)
+  const dist = (across / 2 / Math.tan((camera.fov * Math.PI) / 360)) * 1.3
+  camera.up.set(0, 0, 1)
+  camera.position.set(0, -dist * 0.06, dist)
+  controls.target.set(0, 0, 0)
+  camera.near = dist / 100
+  camera.far = dist * 100
   camera.updateProjectionMatrix()
   controls.update()
 }
@@ -244,6 +269,8 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
     if ((o as Mesh).isMesh) found.push(o as Mesh)
   })
   const group = new Group()
+  // A plate of copies draws one mesh many times, so its outline is worked out once.
+  const outlines = new Map<BufferGeometry, EdgesGeometry>()
   for (const src of found) {
     const geometry = src.geometry
     if (!geometry.attributes.normal) geometry.computeVertexNormals() // never render unlit
@@ -263,8 +290,11 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
     const mesh = new Mesh(geometry, material)
     for (const m of ([] as Material[]).concat(src.material)) m.dispose() // the GLB's own, never drawn
     // An assembly's piece names its part and its place after the paint: text@sign@2.
-    const [paint, piece, at] = (src.name || src.parent?.name || "").split("@")
+    // The loader numbers a name it has seen before, and a copy's paint is in its name.
+    const [paint, piece, at] = (src.userData.name || src.name || src.parent?.name || "").split("@")
     mesh.name = paint
+    src.updateWorldMatrix(true, false)
+    mesh.applyMatrix4(src.matrixWorld)
     if (at !== undefined) mesh.userData.piece = { part: piece, index: Number(at) }
     if (isHardware(mesh.name)) {
       const bulb = mesh.name === "hardware-bulb"
@@ -310,8 +340,9 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
         group.add(mesh)
         continue
       }
+      if (!outlines.has(geometry)) outlines.set(geometry, new EdgesGeometry(geometry, EDGE_ANGLE))
       const outline = new LineSegments(
-        new EdgesGeometry(geometry, EDGE_ANGLE),
+        outlines.get(geometry)!,
         new LineBasicMaterial({
           color: own !== null ? edgeOf(own) : mesh.name === "text" ? pal.textEdge : pal.edge,
           transparent: true,
@@ -444,7 +475,7 @@ const printed = (group: Group) => group.children.filter((c) => (c as Mesh).isMes
  * falls is a modeling datum and nothing to do with printing (v1:1950-1960). Returns the
  * bounds in the plated position, the box every frame, cut and pin is measured against.
  */
-export function plateGroup(group: Group): Box3 {
+export function plateGroup(group: Group, placed = false): Box3 {
   group.position.set(0, 0, 0)
   group.updateMatrixWorld(true)
   const all = new Box3()
@@ -456,7 +487,8 @@ export function plateGroup(group: Group): Box3 {
   // Measured in world space, where the bed is, but stored in the parent's frame: the root
   // is rotated when the part's own up is not Z, and a world shift written as a local one
   // would be rotated a second time on its way back out.
-  const shift = new Vector3(-at.x, -at.y, -floor.min.z)
+  // Copies already laid out on the bed stay where they are on it.
+  const shift = new Vector3(placed ? 0 : -at.x, placed ? 0 : -at.y, -floor.min.z)
   const parentQuaternion = group.parent ? group.parent.getWorldQuaternion(new Quaternion()) : new Quaternion()
   group.position.copy(shift).applyQuaternion(parentQuaternion.invert())
   group.updateMatrixWorld(true)
