@@ -1,6 +1,6 @@
 import { JSX, ReactNode } from 'react';
 import { Box3, PerspectiveCamera, Object3D } from 'three';
-import { Finding, SharpEdge, HoleControl } from '../types';
+import { Finding, SharpEdge, HoleControl, FaceControl, FeatureControl } from '../types';
 export type Vec3 = [number, number, number];
 /** A point-to-point ruler in the part's own mm: one point while aiming, two once placed. */
 export type MeasurePoints = [Vec3] | [Vec3, Vec3];
@@ -34,6 +34,7 @@ export interface ViewerAnchor {
 export interface ViewerSize {
     key: string;
     axis: "x" | "y" | "z";
+    feature?: FeatureControl;
     node: ReactNode;
 }
 export interface ViewerIslandProps {
@@ -48,7 +49,8 @@ export interface ViewerIslandProps {
     targetOffset?: Vec3;
     holes?: HoleControl[];
     activeSize?: string;
-    onRim?: (param: string) => void;
+    faces?: FaceControl[];
+    onFeature?: (feature: FeatureControl | null) => void;
     findings?: Finding[];
     /** Index into `findings` of the one to emphasize. */
     highlight?: number | null;

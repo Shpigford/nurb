@@ -43,7 +43,7 @@ def _mouth(wire, plane, adjacent):
     return frozenset(walls), dict(kind=kind, ends=ends, diameter=2 * radius)
 
 
-def catalogue(shape):
+def catalogue(shape, *, flats=None):
     """Pair rims across exactly the same walls. Skip meshes, assemblies and complex solids."""
     from build123d import GeomType
 
@@ -101,6 +101,8 @@ def catalogue(shape):
         mid = (start + end) / 2
         out.append(dict(kind=a["kind"], axis=axis, center=mid.mean(0).tolist(), depth=float(depth),
                         diameter=a["diameter"], span=(mid[-1] - mid[0]).tolist()))
+    if flats is not None:
+        flats.extend(planes)
     # A partial split can leave one rectangular patch beside an irregular one.
     return out + [f for f in planes if facing[f["axis"], f["sign"]] == 1]
 

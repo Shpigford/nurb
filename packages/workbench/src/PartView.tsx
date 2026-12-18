@@ -30,6 +30,7 @@ import {
   rev,
   type BuildStats,
   type CameraState,
+  type FeatureControl,
   type ExportFormat,
   type ExportStatus,
   type MeasurePoints,
@@ -500,6 +501,7 @@ export default function PartView({
   // fire only when the build happened while the user was watching: opening a part
   // that was already built is not news, and a warn is not worth a sound either.
   const wasBuilding = useRef(false)
+  const resizing = useRef(false)
   useEffect(() => {
     const was = wasBuilding.current
     wasBuilding.current = building
@@ -511,7 +513,7 @@ export default function PartView({
     if (verdict !== "pass") return
     cue("ready")
     // Leave a deliberately composed view alone, especially an exact face view.
-    if (!camera) setSettleKey((n) => n + 1)
+    if (!camera && !resizing.current) setSettleKey((n) => n + 1)
     if (claimFirstBuild()) setPurge(true)
   }, [building, verdict])
   const hasSlice = Boolean(build?.slice)
@@ -554,6 +556,13 @@ export default function PartView({
     setSliceStatus(seedStatus(part?.build?.slice))
   }, [projectId, part?.name])
 
+  // A queued preview belongs to one revision, even when chat edits the same part.
+  useEffect(() => {
+    cancelDrag()
+    setBuilding(false)
+    setValues(part?.overrides ?? {})
+  }, [part?.revision_id])
+
   // ?variant=<name> opens the part at that saved variant: a link to one configuration.
   useEffect(() => {
     const query = new URLSearchParams(location.search)
@@ -590,9 +599,9 @@ export default function PartView({
       if (!partId || changed.length === 0) return
       // Let typing settle longer than a numeric nudge. A switch is one click.
       const kinds = changed.map((key) => typeof (next[key] ?? values[key]))
-      sendParams(partId, next, kinds.includes("string") ? 250 : kinds.includes("number") ? 75 : 0)
+      sendParams(partId, next, kinds.includes("string") ? 250 : kinds.includes("number") ? 75 : 0, part.revision_id)
     },
-    [part?.id, sendParams, values]
+    [part?.id, part?.revision_id, sendParams, values]
   )
 
   const onApply = useCallback(
@@ -1067,39 +1076,59 @@ export default function PartView({
   const runBox = build?.stats?.bbox as [number, number, number] | undefined
   if (part && runBox) lastGood.current = { part: part.id, box: runBox, values: part.overrides ?? {} }
   const matched = lastGood.current?.part === part?.id ? lastGood.current : null
+  const ready = !viewing && !picking && !apart && !building && !buildError && !build?.stale && build?.status === "ok"
   const holes = useMemo(() => {
-    if (viewing || picking || apart || building || buildError || build?.stale || build?.status !== "ok") return
+    if (!ready) return
     return stats?.hole_controls?.filter((h) => draggable.some((p) =>
       p.name === h.param && (p.kind === "float" || p.kind === "int") &&
       (values[p.name] ?? p.default) === (part?.overrides?.[p.name] ?? p.default)
     ))
-  }, [viewing, picking, apart, building, buildError, build, stats, draggable, values, part?.overrides])
+  }, [ready, stats, draggable, values, part?.overrides])
   // Scope both directions to this mesh, even on the first render after a switch.
   const owner = holes?.length ? `${part?.id}:${runId}` : null
   const [size, setSize] = useState<{ owner: string | null; focus?: string; hover?: string; reveal?: { param: string } }>({ owner })
   if (size.owner !== owner) setSize({ owner })
-  const handles = useMemo(
-    () => sizeHandles(part?.params ?? [], matched?.values ?? {}, matched?.box, locked),
-    [part?.params, JSON.stringify(matched?.values), matched?.box?.join(","), locked]
-  )
-  const sizes = useMemo<ViewerSize[]>(
-    () =>
-      sizesHidden || viewing || picking
-        ? []
-        : handles.map(({ param, axis }) => ({
-            key: `size:${param.name}`,
-            axis,
-            node: (
-              <SizeTag
-                param={param}
-                value={(values[param.name] ?? param.default) as number}
-                onRelease={flush}
-                onValue={(v) => onParamsChange({ ...values, [param.name]: v })}
-              />
-            ),
-          })),
-    [handles, sizesHidden, viewing, picking, values, onParamsChange, flush]
-  )
+  const faces = sizesHidden || !ready
+    ? undefined : stats?.face_controls?.filter((f) => draggable.some((p) => p.name === f.param))
+  const scope = JSON.stringify([part?.id, part?.revision_id])
+  const [selection, select] = useState<{ scope: string; feature: FeatureControl; held?: boolean } | null>(null)
+  const selected = selection?.scope === scope ? selection.feature : null
+  resizing.current = !!selected
+  // Keep the captured button alive while previews replace the mesh. Once released,
+  // only the same measured feature can bring its handle back.
+  const match = selected && ("diameter" in selected
+    ? stats?.hole_controls?.find((h) => h.editable && h.param === selected.param && h.axis === selected.axis &&
+        h.center.every((v, i) => Math.abs(v - selected.center[i]) < 0.001))
+    : stats?.face_controls?.find((f) => f.param === selected.param && f.axis === selected.axis && f.sign === selected.sign))
+  const feature = selection?.held ? selected : !build?.stale && build?.status === "ok" ? match : null
+  if (selection && (!selected || viewing || picking || apart || sizesHidden || !draggable.some((p) => p.name === selected.param))) select(null)
+
+  const sizes = useMemo<ViewerSize[]>(() => {
+    if (sizesHidden || viewing || picking || apart) return []
+    const param = feature && draggable.find((p) => p.name === feature.param)
+    const handles = param && feature
+      ? [{ param, axis: (["x", "y", "z"] as const)[feature.axis] }]
+      : sizeHandles(draggable, matched?.values ?? {}, matched?.box)
+    return handles.map(({ param, axis }) => ({
+      key: feature ? `feature:${scope}:${param.name}` : `size:${param.name}`,
+      axis,
+      feature: feature ?? undefined,
+      node: (
+        <SizeTag
+          param={param}
+          value={(values[param.name] ?? param.default) as number}
+          feature={feature ? ("position" in feature && feature.position ? "position" : "size") : undefined}
+          onDrag={feature ? (held) => select({ scope, feature, held }) : undefined}
+          onRelease={flush}
+          onValue={(v) => {
+            const next = { ...values, [param.name]: v }
+            if (v === param.default) delete next[param.name]
+            onParamsChange(next)
+          }}
+        />
+      ),
+    }))
+  }, [draggable, matched, feature, scope, sizesHidden, viewing, picking, apart, values, onParamsChange, flush])
 
   const visibleFindings = useMemo(
     () => !markersHidden ? findings : highlight != null && findings[highlight] ? [findings[highlight]] : [],
@@ -1351,7 +1380,11 @@ export default function PartView({
             findings={visibleFindings}
             holes={holes}
             activeSize={size.hover ?? size.focus}
-            onRim={(param) => setSize({ owner, focus: param, reveal: { param } })}
+            faces={faces}
+            onFeature={(feature) => {
+              select(feature && !sizesHidden && (!("diameter" in feature) || feature.editable) ? { scope, feature } : null)
+              if (feature) setSize({ owner, focus: feature.param, reveal: { param: feature.param } })
+            }}
             instantSwap={!viewing && !!part && Object.keys(part.overrides ?? {}).length > 0}
             highlight={markersHidden && highlight != null ? 0 : highlight}
             sharpEdges={sharpShown ? polished?.sharp : null}
