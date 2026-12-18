@@ -1,4 +1,4 @@
-import type { ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, Message, Param, Params, FontChoice, Spec, Variant } from "@nurb/ui"
+import type { MotionTrack, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, Message, Param, Params, FontChoice, Spec, Variant } from "@nurb/ui"
 
 export interface ProjectSummary {
   id: string
@@ -47,6 +47,7 @@ export interface PocketSpan {
 }
 
 export interface PartBuild {
+  motion?: MotionTrack[]
   id: string
   status: "ok" | "error"
   passed: boolean

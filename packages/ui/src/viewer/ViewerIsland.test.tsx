@@ -910,3 +910,54 @@ it("keeps focus on a touch-picked rim but lets the next canvas tap dismiss it", 
   expect(tap(12)).toBe(true)
   expect(onFeature).toHaveBeenLastCalledWith(null)
 })
+
+it("swings only the selected piece around its offset axis and restores it on exit", async () => {
+  const track: import("./assemblyMotion").MotionTrack = {
+    name: "peg", pieces: [1], at: 10, positions: [10, 100], states: ["clear", "overlap"],
+    origin: [5, 0, 0], axis: [0, 0, 1],
+  }
+  const view = render(<ViewerIsland glbUrl="/set.glb" />)
+  await settle()
+  const h = viewer(view.container) as Holder & { marks: { visible: boolean } }
+  const [board, peg] = h.part!.children
+  const playback = { track, tracks: [track], frame: 1, seek: vi.fn() }
+  view.rerender(<ViewerIsland glbUrl="/set.glb" playback={playback} />)
+  expect(board.matrix.equals(new Matrix4())).toBe(true)
+  expect(peg.position.distanceTo(new Vector3(5, -5, 0))).toBeLessThan(1e-6)
+  expect(h.marks.visible).toBe(false)
+  view.rerender(<ViewerIsland glbUrl="/set.glb" />)
+  expect(peg.matrix.equals(new Matrix4())).toBe(true)
+  expect(h.marks.visible).toBe(true)
+})
+
+it("scrubs a turn sideways and lets a crosswise drag on the same piece orbit", async () => {
+  const track: import("./assemblyMotion").MotionTrack = {
+    name: "peg", pieces: [1], at: 0, positions: [0, 90], states: ["clear", "clear"],
+    origin: [0, 0, 0], axis: [0, 0, 1],
+  }
+  const playback = { track, tracks: [track], frame: 0, seek: vi.fn() }
+  const view = render(<ViewerIsland glbUrl="/set.glb" playback={playback} />)
+  await settle()
+  const h = viewer(view.container)
+  const before = matrix(h)
+  const canvas = view.container.querySelector("canvas")!
+  canvas.parentElement!.getBoundingClientRect = canvas.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600)
+  Object.defineProperty(canvas, "clientHeight", { value: 600 })
+  canvas.setPointerCapture = canvas.releasePointerCapture = vi.fn()
+  const pointer = (type: string, x: number, y: number) =>
+    canvas.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y }), {
+      pointerId: 1, pointerType: "mouse", isPrimary: true,
+    }))
+  pointer("pointermove", 400, 300)
+  expect(canvas.parentElement!.style.cursor).toBe("grab")
+  pointer("pointerdown", 400, 300)
+  pointer("pointermove", 560, 300)
+  pointer("pointerup", 560, 300)
+  expect(playback.seek).toHaveBeenCalledWith(track, 1, true)
+  expect(matrix(h)).toEqual(before)
+  pointer("pointerdown", 400, 300)
+  pointer("pointermove", 400, 420)
+  pointer("pointerup", 400, 420)
+  expect(playback.seek).toHaveBeenCalledTimes(1)
+  expect(matrix(h)).not.toEqual(before)
+})

@@ -18,6 +18,7 @@ export { default as MeasurementCard } from './MeasurementCard';
 export { changedSize } from './MeasurementCard';
 export { default as SizeCard, askedSizes } from './SizeCard';
 export type { AskedSize } from './SizeCard';
+export { motionUnit, type MotionTrack, type Playback } from './viewer/assemblyMotion';
 export { ViewerIsland } from './viewer/ViewerIsland';
 export type { ViewerIslandProps, ViewerAnchor, ViewerSize, CameraState, MeasurePoints, Section, Vec3 } from './viewer/ViewerIsland';
 export { default as ParamsPanel, NumberRow as ParamSlider } from './panels/ParamsPanel';

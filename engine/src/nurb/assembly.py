@@ -99,6 +99,7 @@ class Scene:
     obstacles: list = field(default_factory=list)  # context geometry, never printed
     uses: tuple = ()  # the part files use() built, so a watcher can rebuild dependents
     instances: tuple = ()  # each printable use(), including repeats and its overrides
+    tracks: list = field(default_factory=list, repr=False)
 
 
 @dataclass(frozen=True)
@@ -736,13 +737,14 @@ def _limit(h, others, direction, stop=None, near=None):
     a tenth of a degree. Angles are absolute joint angles, not offsets from the pose.
 
     With `near(t)`, each clear pose is measured too, and the walk comes back as the
-    third value, [(angle, {pair: gap})] in walk order, for _grazes.
+    third value, [(angle, {pair: gap})] in walk order, for _grazes. The last
+    value is the overlapping sample on the other side of the bisection.
     """
     end = h.hi if direction > 0 else h.lo
     span = abs(end - h.at)
     walk = []
     if span < 1e-9:
-        return end, None, walk
+        return end, None, walk, None
     clear, hit, contact = h.at, None, None
     steps = int(span // h.step) + 1
     for i in range(1, steps + 1):
@@ -758,7 +760,7 @@ def _limit(h, others, direction, stop=None, near=None):
         if near:
             walk.append((t, near(t)))
     if hit is None:
-        return end, None, walk
+        return end, None, walk, None
     while abs(hit - clear) > 0.1:
         if stop and stop():
             raise Interrupted
@@ -769,7 +771,7 @@ def _limit(h, others, direction, stop=None, near=None):
             hit, contact = mid, where
         else:
             clear = mid
-    return clear, contact, walk
+    return clear, contact, walk, hit
 
 
 def sweep(scene, stop=None):
@@ -782,10 +784,12 @@ def sweep(scene, stop=None):
     instead of finishing an answer nobody wants anymore.
     """
     from .checks import FAIL, Finding
+    from .motion import hinge_track
 
-    found = drive_sweep(scene.drive, stop) if scene.drive else []
+    scene.tracks.clear()
+    found = drive_sweep(scene.drive, stop, scene) if scene.drive else []
     meshes = _Meshes()
-    for h in scene.hinges:
+    for index, h in enumerate(scene.hinges):
         others = (
             scene.statics
             + scene.obstacles
@@ -796,6 +800,8 @@ def sweep(scene, stop=None):
         reach = _reach(h)
         others = [o for o in others if not _apart(reach, o.bounding_box(), MOVING)]
         if not others:
+            if h.step > 0 and (h.hi - h.lo) / h.step <= 4096:
+                scene.tracks.append(hinge_track(index, h))
             continue
         vol, where = _hits(h.solid, others)
         if vol:
@@ -820,24 +826,26 @@ def sweep(scene, stop=None):
         def near_at(t, which, placed=placed):
             return _nears(which, placed(t).__getitem__, meshes, MOVING)
 
-        walks = {}
+        walks, hits = {}, []
         for direction in (+1, -1):
-            reached, contact, walks[direction] = _limit(
+            reached, contact, walks[direction], hit = _limit(
                 h, others, direction, stop, lambda t, near_at=near_at, pairs=pairs: near_at(t, pairs)
             )
             if contact is None:
                 continue
+            hits.append(hit)
             found.append(
                 Finding(
                     RULE,
                     FAIL,
-                    f"{h.name} jams at {reached:.1f} deg of the "
-                    f"({h.lo:.0f}, {h.hi:.0f}) declared, striking {contact[3]}",
+                    f"{h.name} jams against {contact[3]}. Last clear sample at {reached:.10g} deg. "
+                    f"First sampled overlap at {hit:.10g} deg",
                     value=reached,
                     where=contact[:3],
                 )
             )
         walk = [*reversed(walks[-1]), (h.at, near_at(h.at, pairs)), *walks[+1]]
+        scene.tracks.append(hinge_track(index, h, walk, hits))
         for g in _grazes(walk, near_at, 0.1, stop):
             graze = _graze_finding(g, placed(g.at), names, " deg", "")
             if graze is not None:
@@ -979,6 +987,7 @@ def _drive_limit(d, pairs, meshes, direction, stop, near=None):
 
     Returns it with the contact that stopped the walk, or None, and, with
     `near(solids)`, the walk as [(value, {pair: gap})] in walk order, for _grazes.
+    The fourth value is the first overlapping sample, as in _limit.
     """
     end = d.hi if direction > 0 else d.lo
     span = abs(end - d.at)
@@ -998,7 +1007,7 @@ def _drive_limit(d, pairs, meshes, direction, stop, near=None):
         if near:
             walk.append((t, near(solids)))
     if hit is None:
-        return end, None, walk
+        return end, None, walk, None
     resolution = min(0.1, d.step / 10)
     while abs(hit - clear) > resolution:
         if stop and stop():
@@ -1009,18 +1018,30 @@ def _drive_limit(d, pairs, meshes, direction, stop, near=None):
             hit, contact = mid, found
         else:
             clear = mid
-    return clear, contact, walk
+    return clear, contact, walk, hit
 
 
-def drive_sweep(d, stop=None):
+def drive_sweep(d, stop=None, scene=None):
     """Findings for a drive: the value where the mechanism jams, and what struck what."""
-    from .checks import FAIL, Finding
+    from .motion import drive_track
 
     # The walk checks the very poses used to find moving pairs and their
     # swept boxes. Keep them for this sweep only, never across rebuilds.
     d = replace(d, repose=functools.cache(d.repose))
-    values = sorted({min(d.at + i * d.step, d.hi) for i in range(1, int((d.hi - d.at) / d.step) + 2)}
-                    | {max(d.at - i * d.step, d.lo) for i in range(1, int((d.at - d.lo) / d.step) + 2)})
+    walk, hits = [], []
+    found = _drive_findings(d, stop, walk, hits)
+    if scene is not None and d.at not in hits:
+        track = drive_track(scene, d, walk, hits)
+        if track:
+            scene.tracks.append(track)
+    return found
+
+
+def _drive_findings(d, stop, walk, hits):
+    from .checks import FAIL, Finding
+    from .motion import samples
+
+    values = samples(d)
     poses = [d.repose(v) for v in values if v != d.at]
     pairs = _moved_pairs(d.rest, poses)
     if not pairs:
@@ -1040,6 +1061,7 @@ def drive_sweep(d, stop=None):
     found = _drive_hits(d.rest, pairs, meshes)
     if found:
         _, where, a, b = found
+        hits.append(d.at)
         return [
             Finding(
                 RULE,
@@ -1058,21 +1080,23 @@ def drive_sweep(d, stop=None):
 
     out, walks = [], {}
     for direction in (+1, -1):
-        reached, contact, walks[direction] = _drive_limit(d, pairs, meshes, direction, stop, near)
+        reached, contact, walks[direction], hit = _drive_limit(d, pairs, meshes, direction, stop, near)
         if contact is None:
             continue
+        hits.append(hit)
         _, where, a, b = contact
         out.append(
             Finding(
                 RULE,
                 FAIL,
-                f"jams at {d.param} = {reached:.1f} of the ({d.lo:g}, {d.hi:g}) declared: {a} strikes {b}",
-                plain=f"it jams when {d.param} reaches {reached:.1f}: {a} runs into {b}",
+                f"jams at {d.param} = {hit:.10g} (first sampled overlap). "
+                f"Last clear sample at {reached:.10g}. {a} strikes {b}",
+                plain=f"{a} and {b} collide. First sampled overlap at {d.param} = {hit:.10g}",
                 value=reached,
                 where=where,
             )
         )
-    walk = [*reversed(walks[-1]), (d.at, near(d.rest)), *walks[+1]]
+    walk[:] = [*reversed(walks[-1]), (d.at, near(d.rest)), *walks[+1]]
     for g in _grazes(walk, near_at, min(0.1, d.step / 10), stop):
         solids = d.repose(g.at)
         graze = _graze_finding(g, solids, [_label(s, i) for i, s in enumerate(solids)], "", f"{d.param} = ")

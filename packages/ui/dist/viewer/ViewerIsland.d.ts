@@ -1,5 +1,6 @@
 import { JSX, ReactNode } from 'react';
 import { Box3, PerspectiveCamera, Object3D } from 'three';
+import { Playback } from './assemblyMotion';
 import { Finding, SharpEdge, HoleControl, FaceControl, FeatureControl } from '../types';
 export type Vec3 = [number, number, number];
 /** A point-to-point ruler in the part's own mm: one point while aiming, two once placed. */
@@ -79,6 +80,7 @@ export interface ViewerIslandProps {
     onPieces?: (count: number) => void;
     /** 0 to 1, how far an assembly's pieces are pulled apart. Labels and check markers hide while it is above 0. */
     explode?: number;
+    playback?: Playback;
     /** Printer bed [width, depth] in mm; otherwise sized to the part. */
     bed?: [number, number] | null;
     floorGrid?: boolean;

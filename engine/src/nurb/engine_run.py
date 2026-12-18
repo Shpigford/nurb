@@ -303,6 +303,9 @@ def _build_in_process(
     with checks.shared_spans():
         try:
             found = checks.run(shape, ctx, triangles=triangles)
+            scene = getattr(shape, "_nurb_scene", None)
+            if scene and scene.tracks:
+                stats["_motion"] = scene.tracks
             del triangles
             fit = getattr(shape, "_nurb_fit", None)
             scan = any(isinstance(item, Scan) and item.exact is None for item in getattr(shape, "_nurb_shown", None) or [])
