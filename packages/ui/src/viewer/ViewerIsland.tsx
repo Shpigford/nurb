@@ -21,7 +21,8 @@ import { bindTouch } from "./touch"
 import { PartControls } from "./PartControls"
 import { ViewCube, orientCube, type CameraView } from "./ViewCube"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
-import type { Finding, SharpEdge } from "../types"
+import { holeRims, rimAt } from "./holeRims"
+import type { Finding, SharpEdge, HoleControl } from "../types"
 import { duration, ease } from "../motion/tokens"
 import { words } from "../format"
 import {
@@ -104,6 +105,9 @@ export interface ViewerIslandProps {
   /** A reference mesh drawn as a translucent ghost, offset by `targetOffset`. */
   targetUrl?: string | null
   targetOffset?: Vec3
+  holes?: HoleControl[]
+  activeSize?: string
+  onRim?: (param: string) => void
   findings?: Finding[]
   /** Index into `findings` of the one to emphasize. */
   highlight?: number | null
@@ -289,6 +293,7 @@ interface Holder {
   controls: PartControls | null
   plane: Plane
   root: Group
+  rims: Group
   marks: Group
   cap: Mesh
   part: Group | null
@@ -324,6 +329,7 @@ interface Holder {
   generation: number
   /** The generation whose GLB is on screen; findings wait for it to catch up. */
   loaded: number
+  loadedUrl?: string
   targetGeneration: number
   /** Set while the component itself moves the camera, so onCamera reports only the user's orbits. */
   quiet: boolean
@@ -633,6 +639,19 @@ function applySection(h: Holder, section: Section | null | undefined) {
   h.render()
 }
 
+function showRims(h: Holder, { holes, activeSize, glbUrl }: ViewerIslandProps) {
+  if (!activeSize && !h.rims.children.length) return
+  disposeGroup(h.rims)
+  h.rims.clear()
+  if (h.part && h.loadedUrl === glbUrl && activeSize && !h.explode) {
+    h.rims.position.copy(h.part.position)
+    for (const hole of holes ?? []) {
+      if (hole.param === activeSize) h.rims.add(...holeRims(hole, h.plane, h.size))
+    }
+  }
+  h.render()
+}
+
 function rebuildMarks(
   h: Holder,
   findings: Finding[],
@@ -786,6 +805,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   const cubeRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const holderRef = useRef<Holder | null>(null)
+  const tappedRim = useRef(false)
   const downRef = useRef<[number, number] | null>(null)
   const appliedCamera = useRef<CameraState | null>(null)
   const latest = useRef(props)
@@ -831,6 +851,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       controls: null,
       plane: new Plane(new Vector3(0, 0, -1), PARKED),
       root,
+      rims: new Group(),
       marks,
       cap,
       part: null,
@@ -1029,6 +1050,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       if (h.camTimer) clearTimeout(h.camTimer)
       h.generation++
       h.targetGeneration++
+      disposeGroup(h.rims)
       h.controls?.removeEventListener("change", onChange)
       unbindTouch?.()
       h.controls?.dispose()
@@ -1086,6 +1108,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         }
         const part = buildPartGroup(gltf.scene, h.plane, palette)
         h.loaded = generation
+        h.loadedUrl = glbUrl
         if (!part.children.length) {
           // A GLB with no mesh would plate to NaN and blank the viewer for good.
           drop()
@@ -1102,7 +1125,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         if (h.ghost) part.add(h.ghost)
         showScenery(part, latest.current.scenery ?? true)
         h.hardware = latest.current.hardware ?? true
-        h.root.add(part)
+        h.root.add(part, h.rims)
         h.part = part
         h.localBox = localBox(part)
         light(h, null)
@@ -1115,6 +1138,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         appliedCamera.current = latest.current.camera ?? null
         clearWriters(h)
         applySection(h, latest.current.section)
+        showRims(h, latest.current)
         rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight, latest.current.sharpEdges, latest.current.measure)
         if (previous && (latest.current.instantSwap || reducedMotion())) {
           h.root.remove(previous)
@@ -1190,6 +1214,16 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       })
       .catch(() => {})
   }, [targetUrl, offsetKey])
+
+  useLayoutEffect(() => {
+    const h = holderRef.current
+    if (!h) return
+    showRims(h, latest.current)
+  }, [glbUrl, props.holes, props.activeSize])
+
+  useLayoutEffect(() => {
+    downRef.current = null
+  }, [glbUrl])
 
   useEffect(() => {
     const h = holderRef.current
@@ -1279,6 +1313,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       pullApart(h, h.explode, latest.current.up)
       syncPlate(h, latest.current.bed)
       applySection(h, latest.current.section)
+      showRims(h, latest.current)
       rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight, latest.current.sharpEdges, latest.current.measure)
     }
     h.render()
@@ -1375,7 +1410,12 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     <div
       ref={containerRef}
       className={clsx("relative block h-full w-full", props.onPick && "cursor-crosshair", className)}
+      onMouseDown={(e) => {
+        // Only suppress the synthetic mouse down that would blur a just-revealed slider.
+        if (tappedRim.current) e.preventDefault()
+      }}
       onPointerDown={(e) => {
+        tappedRim.current = false
         const dragging = e.isPrimary === false || holderRef.current?.controls?.enabled === false
         downRef.current = dragging ? null : [e.clientX, e.clientY]
       }}
@@ -1398,9 +1438,9 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const down = downRef.current
         downRef.current = null
         const h = holderRef.current
-        const { onHighlight: report, onPick: pick, onPiece: open } = latest.current
+        const { onHighlight: report, onPick: pick, onPiece: open, holes, onRim } = latest.current
         // 5 px tells a click from the end of an orbit (v1's pick gate).
-        if (!down || !h || (!report && !pick && !open) || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return
+        if (!down || !h || (!report && !pick && !open && !onRim) || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return
         const ray = rayAt(e, h)
         if (!ray) return
         if (pick) {
@@ -1433,6 +1473,18 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           light(h, null)
           open(piece)
           return
+        }
+        if (holes?.length && onRim && h.part && h.loadedUrl === glbUrl && h.loaded === h.generation && !h.explode && e.button === 0) {
+          const meshes = h.part.children.filter((o) => (o as Mesh).isMesh && o.visible)
+          const spot = ray.intersectObjects(meshes, false).find((i) => !h.cutting || h.plane.distanceToPoint(i.point) >= 0)
+          if (spot?.face && !notPrinted(spot.object.name)) {
+            const param = rimAt(holes, spot.object.worldToLocal(spot.point.clone()), spot.face.normal, h.size)
+            if (param) {
+              tappedRim.current = e.pointerType === "touch"
+              onRim(param)
+              return
+            }
+          }
         }
         report?.(null)
       }}

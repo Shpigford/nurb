@@ -1067,6 +1067,17 @@ export default function PartView({
   const runBox = build?.stats?.bbox as [number, number, number] | undefined
   if (part && runBox) lastGood.current = { part: part.id, box: runBox, values: part.overrides ?? {} }
   const matched = lastGood.current?.part === part?.id ? lastGood.current : null
+  const holes = useMemo(() => {
+    if (viewing || picking || apart || building || buildError || build?.stale || build?.status !== "ok") return
+    return stats?.hole_controls?.filter((h) => draggable.some((p) =>
+      p.name === h.param && (p.kind === "float" || p.kind === "int") &&
+      (values[p.name] ?? p.default) === (part?.overrides?.[p.name] ?? p.default)
+    ))
+  }, [viewing, picking, apart, building, buildError, build, stats, draggable, values, part?.overrides])
+  // Scope both directions to this mesh, even on the first render after a switch.
+  const owner = holes?.length ? `${part?.id}:${runId}` : null
+  const [size, setSize] = useState<{ owner: string | null; focus?: string; hover?: string; reveal?: { param: string } }>({ owner })
+  if (size.owner !== owner) setSize({ owner })
   const handles = useMemo(
     () => sizeHandles(part?.params ?? [], matched?.values ?? {}, matched?.box, locked),
     [part?.params, JSON.stringify(matched?.values), matched?.box?.join(","), locked]
@@ -1338,6 +1349,9 @@ export default function PartView({
             gridfinity={!!shownBuild?.stats?.gridfinity}
             // A finding picked in the checks panel still shows its marker while the rest are hidden.
             findings={visibleFindings}
+            holes={holes}
+            activeSize={size.hover ?? size.focus}
+            onRim={(param) => setSize({ owner, focus: param, reveal: { param } })}
             instantSwap={!viewing && !!part && Object.keys(part.overrides ?? {}).length > 0}
             highlight={markersHidden && highlight != null ? 0 : highlight}
             sharpEdges={sharpShown ? polished?.sharp : null}
@@ -1572,6 +1586,11 @@ export default function PartView({
                 // tracing) must not set a value on the part someone switched to.
                 key={part.id}
                 params={draggable}
+                holes={holes}
+                revealSize={size.reveal}
+                onSizeHighlight={(source, name) => setSize((prior) =>
+                  source === "focus" ? { owner, focus: name } : { owner, focus: prior.focus, hover: name }
+                )}
                 values={values}
                 onChange={onParamsChange}
                 onRelease={flush}

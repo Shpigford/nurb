@@ -234,6 +234,11 @@
 .param-slider:focus {
   outline: none;
 }
+.param-slider[aria-describedby]:focus {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
 .param-slider::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 2px;

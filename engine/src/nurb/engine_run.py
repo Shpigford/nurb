@@ -272,6 +272,14 @@ def _build_in_process(
         catalogue = []
     if catalogue:
         stats["_features"] = catalogue
+        from .dimensions import hole_controls
+
+        try:
+            controls = hole_controls(path, params, catalogue)
+        except Exception:
+            controls = []
+        if controls:
+            stats["hole_controls"] = controls
     if measure:
         result["values"] = requirements.measure(shape)
         result["values"]["features"] = catalogue

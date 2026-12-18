@@ -1,6 +1,11 @@
 import { BuildStats, Param, Params, FontChoice, Variant } from '../types';
 import { Measurement } from './paramsState';
 export interface ParamsPanelProps {
+    holes?: BuildStats["hole_controls"];
+    revealSize?: {
+        param: string;
+    };
+    onSizeHighlight?: (source: "focus" | "hover", name?: string) => void;
     params: Param[];
     /** Project measurements. Each one inside a float slider's range becomes a stop on it. */
     measurements?: Measurement[];
@@ -43,7 +48,7 @@ export interface ArtworkSource {
 }
 /** "holster.stl and truck_insert.stl", the names the person attached them under. */
 export declare function meshNames(paths: string[]): string;
-export declare function NumberRow({ id, param, value, dirty, measurements, nozzle, restLabel, onValue, }: {
+export declare function NumberRow({ id, param, value, dirty, measurements, nozzle, restLabel, holeCount, onSizeHighlight, onValue, }: {
     id: string;
     param: Param;
     value: number;
@@ -52,10 +57,12 @@ export declare function NumberRow({ id, param, value, dirty, measurements, nozzl
     nozzle?: number;
     /** What the stop at the starting value is called: a part's default, a project's saved number. */
     restLabel?: string;
+    holeCount?: number;
+    onSizeHighlight?: ParamsPanelProps["onSizeHighlight"];
     onValue: (value: number) => void;
 }): import("react").JSX.Element;
 export declare const FILAMENTS: {
     name: string;
     hex: string;
 }[];
-export default function ParamsPanel({ params, measurements, nozzle, values, onChange, onRelease, onApply, building, stats, error, note, artwork, onSuggestColors, onChooseJoint, variants, onSaveVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;
+export default function ParamsPanel({ holes, revealSize, onSizeHighlight, params, measurements, nozzle, values, onChange, onRelease, onApply, building, stats, error, note, artwork, onSuggestColors, onChooseJoint, variants, onSaveVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;
