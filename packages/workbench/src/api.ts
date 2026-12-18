@@ -46,6 +46,22 @@ export interface PocketSpan {
   question: string
 }
 
+export interface BendingReport {
+  question?: "weight" | "load" | "support" | "use"
+  deflection_mm?: [number, number]
+  message: string
+  setup?: {
+    grams: number
+    span_mm: number
+    width_mm: number
+    thickness_mm: number
+    material: string
+    orientation: "flat" | "edge"
+    walls: number
+    infill: number
+  }
+}
+
 export interface PartBuild {
   motion?: MotionTrack[]
   id: string
@@ -55,7 +71,7 @@ export interface PartBuild {
   finished_at: string | null
   error: string | null
   findings: Finding[]
-  stats: { face_controls?: FaceControl[]; hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; [key: string]: unknown }
+  stats: { bending?: BendingReport; face_controls?: FaceControl[]; hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; [key: string]: unknown }
   glb_url: string | null
   render_url: string | null
   // One view on a transparent ground, for a library card.

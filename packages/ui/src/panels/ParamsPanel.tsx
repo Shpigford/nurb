@@ -1043,7 +1043,7 @@ export default function ParamsPanel({
         </div>
       ) : null}
       <div
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-3"
+        className={clsx("flex flex-1 flex-col overflow-y-auto pb-3", onSuggestColors ? "min-h-36" : "min-h-20")}
         onPointerUp={(event) => {
           if (event.target instanceof HTMLInputElement && event.target.type === "range") onRelease?.()
         }}

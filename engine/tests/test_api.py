@@ -87,6 +87,7 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "weight",
         "pause_at",
         "print_settings",
+        "check_bending",
         "assembly",
         "use",
         "cut_from",
