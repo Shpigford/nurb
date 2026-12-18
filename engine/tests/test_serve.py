@@ -751,6 +751,13 @@ def test_the_sliders_build_and_then_land_in_the_signature(home):
         finally:
             conn.close()
 
+        # A late drag from before Apply cannot preview over the new default.
+        with pytest.raises(urllib.error.HTTPError) as stale:
+            post(f"{url}/api/parts/{part_id}/params", {
+                "values": {"width": 120}, "expected_revision_id": first["revision_id"],
+            })
+        assert stale.value.code == 409
+
         # The transcript shows the apply as a build, like any a tool ran.
         after = json.loads(get(f"{url}/api/projects/{project_id}")[2])
         last = after["messages"][-1]

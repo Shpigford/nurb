@@ -877,8 +877,8 @@ it("draws only the linked rims and clears them before the replacement mesh lands
 
 it("keeps focus on a touch-picked rim but lets the next canvas tap dismiss it", async () => {
   const holes = [{ param: "bore", center: [0, 0, 0], diameter: 8, depth: 20, axis: 2 }] satisfies import("../types").HoleControl[]
-  const onRim = vi.fn()
-  const view = render(<ViewerIsland glbUrl="/a.glb" holes={holes} onRim={onRim} />)
+  const onFeature = vi.fn()
+  const view = render(<ViewerIsland glbUrl="/a.glb" holes={holes} onFeature={onFeature} />)
   await settle()
   const canvas = view.container.querySelector("canvas")!
   canvas.parentElement!.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600)
@@ -893,7 +893,7 @@ it("keeps focus on a touch-picked rim but lets the next canvas tap dismiss it", 
     return canvas.dispatchEvent(new MouseEvent("mousedown", init))
   }
   expect(tap(4.1)).toBe(false)
-  expect(onRim).toHaveBeenCalledWith("bore")
+  expect(onFeature).toHaveBeenCalledWith(holes[0])
   expect(tap(12)).toBe(true)
-  expect(onRim).toHaveBeenCalledTimes(1)
+  expect(onFeature).toHaveBeenLastCalledWith(null)
 })

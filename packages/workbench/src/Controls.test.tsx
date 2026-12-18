@@ -12,8 +12,11 @@ vi.mock("@nurb/ui", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@nurb/ui")>()
   return {
     ...actual,
-    ViewerIsland: ({ activeSize, onRim, holes }: import("react").ComponentProps<typeof actual.ViewerIsland>) => (
-      <div data-testid="viewer" data-active={activeSize} onClick={() => holes?.length && onRim?.(holes[0].param)} />
+    ViewerIsland: ({ activeSize, onFeature, holes, sizes }: import("react").ComponentProps<typeof actual.ViewerIsland>) => (
+      <>
+        <div data-testid="viewer" data-active={activeSize} onClick={() => onFeature?.(holes?.[0] ?? null)} />
+        {sizes?.map((s) => <div key={s.key} data-px-mm="10" data-dx="1" data-dy="0">{s.node}</div>)}
+      </>
     ),
     cue: (name: string) => heard.push(name),
   }
@@ -98,7 +101,7 @@ describe("sliders", { timeout: 15000 }, () => {
     act(() => void vi.advanceTimersByTime(200))
     vi.useRealTimers()
     await waitFor(() => expect(sent("/params")).toHaveLength(1), { timeout: 5000 })
-    expect(sent("/params")[0].body).toEqual({ values: { ribs: 6, wall: 3 } })
+    expect(sent("/params")[0].body).toEqual({ values: { ribs: 6, wall: 3 }, expected_revision_id: "r1" })
   })
 
   it("flushes on release and keeps just the latest drag behind a slow build", async () => {
@@ -120,7 +123,7 @@ describe("sliders", { timeout: 15000 }, () => {
       act(() => void vi.advanceTimersByTime(300))
     }
     await act(async () => finish())
-    expect(sent("/params").map((c) => c.body)).toEqual([{ values: { ribs: 3 } }, { values: { ribs: 5 } }])
+    expect(sent("/params").map((c) => c.body)).toEqual([{ values: { ribs: 3 }, expected_revision_id: "r1" }, { values: { ribs: 5 }, expected_revision_id: "r1" }])
   })
 
   it("marks a wall's whole lines for the project's nozzle", async () => {
@@ -964,4 +967,30 @@ it("reveals the grouped control and links both inputs to the current holes witho
   fireEvent.pointerOut(slider)
   expect(viewer).not.toHaveAttribute("data-active")
   expect(sent("/params")).toHaveLength(0)
+})
+
+it("previews a picked bore by keyboard and sends only the checked default on save", async () => {
+  state = withPart({
+    params: [{ name: "bore", kind: "float", default: 6 }],
+    build: { ...base.build!, stats: { hole_controls: [
+      { param: "bore", editable: true, center: [0, 0, 0], axis: 2, diameter: 6, depth: 4 },
+    ] } },
+  })
+  install({ "POST /api/parts/part-lid/params": () => ({ build: base.build }),
+    "POST /api/parts/part-lid/checked/apply": () => ({ written: ["bore"], skipped: [], revision: 2, build: base.build }) })
+  render(<App />)
+  fireEvent.click(await screen.findByTestId("viewer"))
+  const field = screen.getByLabelText("bore in mm")
+  act(() => field.focus())
+  fireEvent.keyDown(field, { key: "ArrowUp" })
+  expect(field).toHaveFocus()
+  fireEvent.change(field, { target: { value: "8" } })
+  fireEvent.keyDown(field, { key: "Enter" })
+  await waitFor(() => expect(sent("/params")).toHaveLength(1))
+  expect(sent("/params")[0].body).toEqual({ values: { bore: 8 }, expected_revision_id: "r1" })
+  expect(sent("/apply")).toHaveLength(0)
+  fireEvent.click(screen.getByRole("button", { name: "Save as default" }))
+  await waitFor(() => expect(sent("/apply")).toHaveLength(1))
+  expect(sent("/apply")[0].body).toEqual({ values: { bore: 8 }, expected_revision_id: "r1" })
+  expect(await screen.findByText("Saved as rev 2. bore 6 → 8")).toBeInTheDocument()
 })

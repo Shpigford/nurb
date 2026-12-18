@@ -22,7 +22,7 @@ import { PartControls } from "./PartControls"
 import { ViewCube, orientCube, type CameraView } from "./ViewCube"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { holeRims, rimAt } from "./holeRims"
-import type { Finding, SharpEdge, HoleControl } from "../types"
+import type { Finding, SharpEdge, HoleControl, FaceControl, FeatureControl } from "../types"
 import { duration, ease } from "../motion/tokens"
 import { words } from "../format"
 import {
@@ -92,6 +92,7 @@ export interface ViewerAnchor {
 export interface ViewerSize {
   key: string
   axis: "x" | "y" | "z"
+  feature?: FeatureControl
   node: ReactNode
 }
 
@@ -107,7 +108,8 @@ export interface ViewerIslandProps {
   targetOffset?: Vec3
   holes?: HoleControl[]
   activeSize?: string
-  onRim?: (param: string) => void
+  faces?: FaceControl[]
+  onFeature?: (feature: FeatureControl | null) => void
   findings?: Finding[]
   /** Index into `findings` of the one to emphasize. */
   highlight?: number | null
@@ -728,6 +730,29 @@ function localBox(part: Group): Box3 | null {
 /** Room between a size tag and the edge it measures, in px. */
 const SIZE_GAP = 10
 
+function featureSpot(mesh: Object3D, feature: FeatureControl, view: PerspectiveCamera, w: number, h: number) {
+  const project = (point: Vector3) => mesh.localToWorld(point).project(view)
+  const center = new Vector3(...feature.center)
+  const at = project(center.clone())
+  if (at.z > 1) return null
+  // A diameter can run along either in-plane axis. Prefer the less foreshortened one.
+  const bore = "diameter" in feature
+  const axes = bore ? [0, 1, 2].filter((i) => i !== feature.axis) : [feature.axis]
+  const directions = axes.map((axis) => {
+    const end = project(center.clone().add(new Vector3().setComponent(axis, bore ? 1 : feature.travel)))
+    const dx = (end.x - at.x) * w / 2
+    const dy = (at.y - end.y) * h / 2
+    const length = Math.hypot(dx, dy)
+    const scale = (bore && dx < 0 ? -length : length) || 1
+    return { dir: [dx / scale, dy / scale], pxPerMm: length }
+  })
+  const best = directions.sort((a, b) => b.pxPerMm - a.pxPerMm)[0]
+  // End-on, leave the field available but disable dragging.
+  if (best.pxPerMm < 0.1) best.pxPerMm = 0
+  const gap = bore ? feature.diameter * best.pxPerMm / 2 : 0
+  return { ...best, edge: [(1 + at.x) * w / 2, (1 - at.y) * h / 2 - gap], out: [0, -1] }
+}
+
 /**
  * Where a size tag stands on screen, and which way a drag grows it. Of the four edges of
  * the box along `axis`, a flat size takes the bottom edge nearest the camera and the up
@@ -816,7 +841,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   const tagRef = useRef<HTMLDivElement>(null)
   const anchors = props.anchors ?? []
   const sizes = props.sizes ?? []
-  const anchorKey = [...anchors.map((a) => `${a.key}@${a.point.join(",")}`), ...sizes.map((s) => `${s.key}@${s.axis}`)].join("|")
+  const anchorKey = [...anchors.map((a) => `${a.key}@${a.point.join(",")}`), ...sizes.map((s) => `${s.key}@${s.axis}:${s.feature?.center}`)].join("|")
 
   // Position the editor before its name field takes focus, including when
   // the feature choice arrives and changes the height of the form.
@@ -975,7 +1000,9 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       for (const [i, size] of (latest.current.sizes ?? []).entries()) {
         const el = sizeEls.current[i]
         if (!el) continue
-        const spot = mesh && h.localBox && !h.explode ? sizeSpot(mesh, h.localBox, size.axis, view, h.lastW, h.lastH) : null
+        const spot = !mesh || !h.localBox || h.explode ? null
+          : size.feature ? featureSpot(mesh, size.feature, view, h.lastW, h.lastH)
+          : sizeSpot(mesh, h.localBox, size.axis, view, h.lastW, h.lastH)
         if (!spot) {
           el.style.visibility = "hidden"
           continue
@@ -989,7 +1016,11 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const hw = el.offsetWidth / 2
         const hh = el.offsetHeight / 2
         const reach = SIZE_GAP + Math.min(ox ? hw / Math.abs(ox) : Infinity, oy ? hh / Math.abs(oy) : Infinity)
-        el.style.transform = `translate(${spot.edge[0] + ox * reach - hw}px, ${spot.edge[1] + oy * reach - hh}px)`
+        const x = spot.edge[0] + ox * reach - hw
+        const y = spot.edge[1] + oy * reach - hh
+        el.style.transform = size.feature
+          ? `translate(${Math.max(4, Math.min(x, h.lastW - 2 * hw - 4))}px, ${Math.max(4, Math.min(y, h.lastH - 2 * hh - 4))}px)`
+          : `translate(${x}px, ${y}px)`
       }
     }
     h.render = () => {
@@ -1438,9 +1469,9 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const down = downRef.current
         downRef.current = null
         const h = holderRef.current
-        const { onHighlight: report, onPick: pick, onPiece: open, holes, onRim } = latest.current
+        const { onHighlight: report, onPick: pick, onPiece: open, holes, faces, onFeature } = latest.current
         // 5 px tells a click from the end of an orbit (v1's pick gate).
-        if (!down || !h || (!report && !pick && !open && !onRim) || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return
+        if (!down || !h || (!report && !pick && !open && !onFeature) || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return
         const ray = rayAt(e, h)
         if (!ray) return
         if (pick) {
@@ -1474,18 +1505,24 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           open(piece)
           return
         }
-        if (holes?.length && onRim && h.part && h.loadedUrl === glbUrl && h.loaded === h.generation && !h.explode && e.button === 0) {
+        if (onFeature && (holes?.length || faces?.length) && h.part && h.loadedUrl === glbUrl && h.loaded === h.generation && !h.explode && e.button === 0) {
           const meshes = h.part.children.filter((o) => (o as Mesh).isMesh && o.visible)
           const spot = ray.intersectObjects(meshes, false).find((i) => !h.cutting || h.plane.distanceToPoint(i.point) >= 0)
           if (spot?.face && !notPrinted(spot.object.name)) {
-            const param = rimAt(holes, spot.object.worldToLocal(spot.point.clone()), spot.face.normal, h.size)
-            if (param) {
+            const point = spot.object.worldToLocal(spot.point.clone())
+            const normal = spot.face.normal
+            const rim = rimAt(holes ?? [], point, normal, h.size)
+            const flats = faces?.filter(({ axis, center, sign }) =>
+              sign * normal.getComponent(axis) > 0.999 && Math.abs(point.getComponent(axis) - center[axis]) < 0.001)
+            const feature = rim ?? (flats?.length === 1 ? flats[0] : null)
+            if (feature) {
               tappedRim.current = e.pointerType === "touch"
-              onRim(param)
+              onFeature(feature)
               return
             }
           }
         }
+        onFeature?.(null)
         report?.(null)
       }}
     >
@@ -1512,7 +1549,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           }}
           className="pointer-events-none absolute top-0 left-0 z-10 *:pointer-events-auto"
           style={{ visibility: "hidden" }}
-          onPointerDown={(e) => e.stopPropagation()}
+          onPointerDown={(e) => { tappedRim.current = false; e.stopPropagation() }}
           onPointerUp={(e) => e.stopPropagation()}
           // The tags sit on the silhouette, right where people zoom, so the wheel goes on to the camera.
           onWheel={(e) => containerRef.current?.querySelector("canvas")?.dispatchEvent(new WheelEvent("wheel", e.nativeEvent))}
