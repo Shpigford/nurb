@@ -257,6 +257,7 @@ MIGRATIONS = [
     # A part the person hid without deleting it: kept in the database and materialized so
     # assemblies that place it still build, while hidden from active lists and the plate.
     lambda conn: _add_archived(conn),
+    lambda conn: _add_fit_history(conn),
 ]
 
 # The tables a library is made of, parents before children so a merged row finds its
@@ -353,6 +354,25 @@ def _updated_trigger(conn, table):
 def _add_needs_approval(conn):
     conn.execute("ALTER TABLE projects ADD COLUMN needs_approval INTEGER NOT NULL DEFAULT 0")
     _updated_trigger(conn, "projects")
+
+
+def _add_fit_history(conn):
+    # The design describes its clearance. The print history belongs to this computer.
+    conn.execute("ALTER TABLE measurements ADD COLUMN fit_family TEXT")
+    conn.execute("ALTER TABLE measurements ADD COLUMN fit_axis TEXT")
+    conn.execute("ALTER TABLE measurements ADD COLUMN fit_origin TEXT")
+    _updated_trigger(conn, "measurements")
+    conn.execute("""
+        CREATE TABLE fit_observations (
+            export_id TEXT PRIMARY KEY,
+            revision_id TEXT NOT NULL REFERENCES part_revisions(id) ON DELETE CASCADE,
+            measurement_id TEXT REFERENCES measurements(id) ON DELETE CASCADE,
+            printer TEXT, material TEXT NOT NULL, nozzle TEXT NOT NULL,
+            family TEXT, axis TEXT, start_mm REAL, selected_mm REAL,
+            outcome TEXT NOT NULL DEFAULT 'fits', printed_mm REAL,
+            stepped INTEGER NOT NULL, reported_at TEXT NOT NULL
+        )
+    """)
 
 
 def _add_archived(conn):
@@ -722,11 +742,13 @@ def move_part(conn, part_id, project_id):
                 continue
             conn.execute(
                 "INSERT OR IGNORE INTO measurements"
-                " (id, project_id, name, value, unit, how, provisional, value_changed_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                " (id, project_id, name, value, unit, how, provisional, value_changed_at, fit_family, fit_axis, fit_origin)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (new_id(), project_id, row["name"], row["value"], row["unit"], row["how"],
-                 row["provisional"], row["value_changed_at"]),
+                 row["provisional"], row["value_changed_at"], row["fit_family"], row["fit_axis"], row["fit_origin"]),
             )
+        from . import fit_tests
+        fit_tests.reset_suggestions(conn, project_id, get_project(conn, project_id)["printer_toml"])
     changed("part", part_id, project_id)
     changed("project", was, was)
     changed("project", project_id, project_id)
@@ -1204,11 +1226,14 @@ def renamed_to(conn, project_id, name, within=datetime.timedelta(minutes=15)):
 
 
 def set_printer(conn, project_id, printer_toml):
-    """Name the machine this project prints on, and what it prints in and through."""
+    """Return whether a provisional fit was reset along with the printer."""
+    from . import fit_tests
+
     with transaction(conn):
         updated = conn.execute(
             "UPDATE projects SET printer_toml = ? WHERE id = ?", (printer_toml, project_id)
         ).rowcount
+        reset = fit_tests.reset_suggestions(conn, project_id, printer_toml)
         # A stored print time was priced for the old choice, and a number that outlived
         # its settings is worse than none: the row prices again instead.
         conn.execute(
@@ -1219,6 +1244,7 @@ def set_printer(conn, project_id, printer_toml):
     if not updated:
         raise ValueError(f"no project {project_id!r}")
     changed("project", project_id, project_id)
+    return reset
 
 
 def plate_of(conn, project_id):
@@ -1242,34 +1268,19 @@ def set_plate(conn, project_id, plate):
     changed("project", project_id, project_id)
 
 
-def set_measurement(conn, project_id, name, value, how, unit="mm", provisional=False):
-    value = float(value)
+def set_measurement(conn, project_id, name, value, how, unit="mm", provisional=False, *, fit_family=None, fit_axis=None):
+    # Only a physical change dates the value. Any explicit edit supersedes an offer.
     with transaction(conn):
-        row = conn.execute(
-            "SELECT id, value FROM measurements WHERE project_id = ? AND name = ?",
-            (project_id, name),
-        ).fetchone()
-        if row is None:
-            conn.execute(
-                "INSERT INTO measurements (id, project_id, name, value, unit, how, provisional, value_changed_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (new_id(), project_id, name, value, unit, how, int(provisional), now()),
-            )
-        else:
-            # `value_changed_at` dates the physical measurement, not the row: rewording
-            # `how` must not make an old number look freshly taken.
-            stamp = now() if row["value"] != value else None
-            if stamp:
-                conn.execute(
-                    "UPDATE measurements SET value = ?, unit = ?, how = ?, provisional = ?, value_changed_at = ?"
-                    " WHERE id = ?",
-                    (value, unit, how, int(provisional), stamp, row["id"]),
-                )
-            else:
-                conn.execute(
-                    "UPDATE measurements SET unit = ?, how = ?, provisional = ? WHERE id = ?",
-                    (unit, how, int(provisional), row["id"]),
-                )
+        conn.execute("""
+            INSERT INTO measurements
+                (id, project_id, name, value, unit, how, provisional, value_changed_at, fit_family, fit_axis)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(project_id, name) DO UPDATE SET
+                value = excluded.value, unit = excluded.unit, how = excluded.how, provisional = excluded.provisional,
+                fit_family = excluded.fit_family, fit_axis = excluded.fit_axis, fit_origin = NULL,
+                value_changed_at = CASE WHEN value != excluded.value OR unit != excluded.unit
+                                        THEN excluded.value_changed_at ELSE value_changed_at END
+        """, (new_id(), project_id, name, float(value), unit, how, int(provisional), now(), fit_family, fit_axis))
     changed("project", project_id, project_id)
 
 

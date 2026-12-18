@@ -18,7 +18,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import builder, checks, db, materialize, pieces, probe, raster, registry, requirements, sandbox
+from . import builder, checks, db, fit_tests, materialize, pieces, probe, raster, registry, requirements, sandbox
 from .polish import stats as polish_stats
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -255,6 +255,8 @@ def _build_in_process(
             stats["print_settings"] = asked
         if polished:
             stats["polish"] = polished
+        if used:
+            stats["_measurements_read"] = sorted(used)
         if fit_steps:
             stats["fit_steps"] = fit_steps
     except Exception as exc:
@@ -1265,8 +1267,9 @@ def run_build(
         deadline = time.monotonic() + timeout
     row = _part_row(conn, part_id)
     revision_id = row["current_revision_id"]
+    inputs = fit_tests.build_inputs(conn, row)
     plan = requirements.snapshot(conn, row, overrides)
-    key = (revision_id, json.dumps(plan, sort_keys=True), str(profile))
+    key = (revision_id, json.dumps(plan, sort_keys=True), str(profile), inputs)
     with _INFLIGHT_LOCK:
         gate = _INFLIGHT.setdefault(key, _Inflight())
         gate.waiters += 1
@@ -1278,7 +1281,7 @@ def run_build(
                 ).fetchone()
                 if done is not None:
                     return gate.run_id, _result_of(done)
-            run_id, result = _build_and_record(conn, row, overrides, profile, timeout, deadline, plan)
+            run_id, result = _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, inputs)
             gate.run_id, gate.overrides = run_id, overrides or {}
             return run_id, result
     finally:
@@ -1316,7 +1319,7 @@ def _result_of(row):
     }
 
 
-def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan):
+def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, inputs):
     started = db.now()
     remaining = deadline - time.monotonic()
     if remaining <= 0:
@@ -1337,6 +1340,10 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan):
             measure=bool(plan and "revision" in plan),
         )
 
+    if inputs and result["stats"].get("_measurements_read"):
+        result["stats"]["_fit_inputs"] = inputs
+    else:
+        result["stats"].pop("_measurements_read", None)
     if plan:
         results = requirements.evaluate(plan, result.pop("values", {}), result["findings"])
         result["stats"]["_request"] = {"plan": plan, "results": results}

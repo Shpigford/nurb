@@ -116,7 +116,7 @@ The fastener table covers steel meeting plastic. Two printed faces that work tog
 | moving | 0.3 | swings and slides through its whole travel, the hinge floor |
 | free | 0.5 | drops in every time, on any printer, in any material |
 
-In mm. The table is where a fit starts, never proof of it: the clearance is recorded as a provisional measurement, so the app knows the fit is untested, and it is corrected when a print says it is off. Two limits: below 0.1 is not a tighter press, it is a bind that varies by machine, and a moving pair never ships at less than 0.3, because the 0.2 that swings freely on the printer that made it seizes on the next one.
+All gaps in mm. Start with the table, record the clearance as provisional and correct it when a print misses. Below 0.1 a press fit can bind. Never ship a moving pair below 0.3. A 0.2 gap that swings freely on one printer can seize on another.
 
 ## Print orientation
 
@@ -288,7 +288,7 @@ moment to ask rather than to pick something plausible.
 
 **A size measured with the phone's camera is good to about 2 mm.** The nurb app on a LiDAR iPhone can answer a size card from one photo, and that answer arrives saying so and is recorded as provisional. Use it as it is for the outside of a holder, a box or a cover, where a couple of millimetres of clearance absorbs it. For a press fit, a snap or anything that must not wobble, ask for that one size with calipers.
 
-**A fit against a real object is a guess until it is printed.** The object's number can be exact, a published spec or a caliper reading, and the fit is still not: a printer lays a bore a few tenths under its modelled size, by an amount that depends on the machine, the material and the speed. So the clearance a fit is modelled with is its own measurement, read through `measured()`, recorded `provisional = true` with `how` naming where it started ("snug, fit table, not printed yet"), never folded into the object's number.
+**A fit against a real object is a guess until it is printed.** Even with exact calipers, a bore can print undersize. Keep the object's size intact. Record the gap separately with `provisional = true` and `how` naming its source. For table clearances give `record_measurement` both `fit_family` and `fit_axis` across the gap as printed. Keep both on edits. Omit both for explicit dimensions or uncertain fits. Matching prints can adjust a new start. Read it with `measured()`. Never solicit feedback.
 
 **Never make a fit test unless the person asks for one, and never bring one up.** When they ask, read `read_guide(topic="fit-tests")` first.
 

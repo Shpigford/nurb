@@ -45,6 +45,12 @@ def snapshot(conn, part, overrides):
     items = json.loads(row["spec"]).get("acceptance", [])
     if not any(item.get("predicate") for item in items):
         return {"spec_id": row["id"], "items": items}
+    return dict(version=1, part_id=part["id"], revision=part["current_revision_id"], spec_id=row["id"],
+                inputs=input_digest(conn, part), overrides=overrides or {}, items=items)
+
+
+def input_digest(conn, part):
+    project = part["project_id"]
     # Include shared inputs even when they change without a new part revision.
     digest = hashlib.sha256()
     parts = {r["name"]: r for r in db.parts_of(conn, project) if r["kind"] == "part"}
@@ -66,8 +72,7 @@ def snapshot(conn, part, overrides):
     ):
         for record in conn.execute(query, (project,)):
             digest.update(json.dumps(tuple(record)).encode())
-    return dict(version=1, part_id=part["id"], revision=part["current_revision_id"], spec_id=row["id"],
-                inputs=digest.hexdigest(), overrides=overrides or {}, items=items)
+    return digest.hexdigest()
 
 
 def measure(shape):

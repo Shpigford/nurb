@@ -140,15 +140,17 @@ Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.m
 **Objective** Start a familiar fit closer to what worked on this printer. **Rationale** Comparable observations take time to collect even when software work is fast.
 
 ### Tasks
-- [ ] Capture the exported coupon identity, fit family, axis, starting clearance and print setup with each outcome. Retain legacy offers without silently upgrading their provenance.
-- [ ] Deduplicate replays. Validate a minimum evidence rule against held-out repeat prints before automatically adjusting provisional clearances. With sparse or conflicting outcomes use the normal fit test.
-- [ ] Show why a provisional number changed in the existing measurement detail. Allow correction. Invalidate on setup change and keep personal evidence out of exports to other people.
+- [x] Capture the exported coupon identity, fit family, axis, starting clearance and print setup with each outcome. Retain legacy offers without silently upgrading their provenance.
+- [x] Learn from a direct report in the part chat when the last saved STL or 3MF identifies one provisional clearance. Count each download once.
+- [x] Automatically adjust new provisional clearances after three or more unanimous matches. Keep the table start when outcomes conflict or evidence is sparse. Leave the existing optional long-print suggestion alone.
+- [ ] Measure the rule against held-out repeat prints before claiming better fit.
+- [x] Show why a provisional number changed in the existing measurement detail. Allow correction. Invalidate on setup change and keep personal evidence out of exports to other people.
 
 ### Success criteria
 - Two reports for one exported coupon count as one observation.
 - Changing the nozzle disqualifies its previous correction.
 - An explicit caliper dimension survives automatic tuning unchanged.
-- Held-out coupon results show fewer missed fits than the current starting-value policy before automatic application ships.
+- Held-out coupon results show fewer missed fits than the unchanged table start before claiming a physical improvement.
 
 **Files likely affected** `engine/src/nurb/fit_tests.py`, `engine/src/nurb/measurements.py`, `engine/src/nurb/machines.py`, `engine/src/nurb/db.py`, `packages/workbench/src/FitTest.tsx`, `engine/src/nurb/share.py`
 

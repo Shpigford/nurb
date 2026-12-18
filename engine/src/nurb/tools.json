@@ -617,7 +617,7 @@
  {
   "name": "read_measurements",
   "title": "Read measurements",
-  "description": "Read the project's measurements with provenance and whether each value is provisional, plus the project's parts and which measurements each reads. Millimetre rows return value_mm. A provisional row can carry printed_before: the value a fit test on the same printer, material and nozzle turned the same starting value into, in another project. An imported row in another unit returns its honest value and unit plus conversion instructions. Use measured(\"<name>\") in the part source to reference one.",
+  "description": "Read the project's measurements with provenance and whether each value is provisional, plus the project's parts and which measurements each reads. Millimetre rows return value_mm. A provisional row can carry printed_before, an optional suggestion for an existing clearance. Leave it alone unless the person chooses it. Never prompt for a fit test or feedback. An imported row in another unit returns its honest value and unit plus conversion instructions. Use measured(\"<name>\") in the part source to reference one.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -639,7 +639,7 @@
  {
   "name": "record_measurement",
   "title": "Record a measurement",
-  "description": "Record a project measurement: a real-world dimension in mm with its provenance, shared by every part in the project. Call it as soon as a fit-critical number is known, from a standard, calipers, or the user, and again with the corrected value when the user changes one. Reuse an imported name exactly, even when it is not snake_case; this also replaces an imported non-mm value after conversion while reporting its prior raw value and unit. Parts whose source reads the measurement become stale and can be rebuilt without a new spec.",
+  "description": "Record a project measurement: a real-world dimension in mm with its provenance, shared by every part in the project. Call it as soon as a fit-critical number is known, from a standard, calipers, or the user, and again with the corrected value when the user changes one. For a new provisional clearance from the fit table, pass fit_family and fit_axis. Use the returned value, which can reflect matching prints. Later edits stay as given. Reuse an imported name exactly, even when it is not snake_case; this also replaces an imported non-mm value after conversion while reporting its prior raw value and unit. Parts whose source reads the measurement become stale and can be rebuilt without a new spec.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -671,6 +671,20 @@
     "provisional": {
      "type": "boolean",
      "description": "true when the value is a guess or scale estimate that a real measurement should replace."
+    },
+    "printed_before": {
+     "type": "object",
+     "description": "Only when the person explicitly accepts a fit suggestion, pass the entire printed_before object from read_measurements, its value_mm and provisional true. This keeps the choice tied to the print setup."
+    },
+    "fit_family": {
+     "type": "string",
+     "enum": ["press", "snug", "moving", "free"],
+     "description": "For a designed clearance only, give the intended fit together with fit_axis. Omit both for explicit sizes, object dimensions, caliper readings or uncertain fits."
+    },
+    "fit_axis": {
+     "type": "string",
+     "enum": ["x", "y", "z", "xy"],
+     "description": "Direction across the clearance as printed, z up. Use xy for a round opening in the bed plane. Repeat both fit fields when updating a clearance."
     },
     "note": {
      "type": "string",

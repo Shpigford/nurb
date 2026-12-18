@@ -800,7 +800,7 @@ def _part_build(conn, project_id, part, run):
         # With the face: the viewer glows the guilty triangles from it.
         "findings": [*findings, *requirements.notices(results)],
         **({"requirements": results} if results else {}),
-        "stats": stats,
+        "stats": {k: v for k, v in stats.items() if not k.startswith("_")},
         # Measured from the geometry on screen, so it dies with it: a new good build
         # starts without it rather than carrying the last shape's numbers.
         "slice": _result(shown, "slice") if shown else None,
@@ -854,7 +854,7 @@ def _revision_view(conn, project_id, part, revision):
             "finished_at": run["finished_at"],
             "error": None,
             "findings": findings,
-            "stats": {k: v for k, v in json.loads(run["stats"]).items() if k != "_request"},
+            "stats": {k: v for k, v in json.loads(run["stats"]).items() if not k.startswith("_")},
             "slice": None,
             "glb_url": _glb_url(project_id, part["name"], run["id"]),
             "render_url": _render_url(project_id, part["name"], run["id"]),
@@ -1073,7 +1073,7 @@ def _project(conn, project_id, part=None):
             # The measurements it reads, so the page can tell a fit nobody has printed yet.
             "measures": sorted(reads[entry["id"]]),
             "fit_export_id": fit_tests.export_id(
-                entry, run, measurements, reads[entry["id"]], row["printer_toml"]
+                conn, entry, run, measurements, reads[entry["id"]], row["printer_toml"]
             ) if coupon else None,
             # A stepped fit test's printed values, which the page offers as "Which one fit?".
             "fit_steps": _fit_steps(run),
@@ -1116,6 +1116,7 @@ def _project(conn, project_id, part=None):
                 "how": m["how"],
                 "provisional": bool(m["provisional"]),
                 "value_changed_at": m["value_changed_at"],
+                **({"fit_family": m["fit_family"]} if m["fit_family"] else {}),
             }
             for m in measurements
         ],
@@ -1492,6 +1493,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 if not library and role == "user" and part is None:
                     drafted, part = _start_part(conn, project, content, sent.get("new_part") is True, chat_id)
                 message_id = db.add_message(conn, project_id, role, content, payload, part=part, message_id=message_id)
+                if role == "user" and not (library or drafted or files):
+                    fit_tests.feedback(conn, project, part, content)
             row = conn.execute("SELECT * FROM messages WHERE id = ?", (message_id,)).fetchone()
             # drafted: this turn started a part, which the app then gives a short name.
             return JSONResponse({**_message(conn, row), "drafted": drafted}, status_code=201)
@@ -1914,7 +1917,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if not isinstance(provisional, bool):
                 raise _Refused(400, "provisional must be true or false")
             if "value_mm" not in sent:
-                db.set_measurement(conn, project_id, name, row["value"], how or row["how"], row["unit"], provisional)
+                db.set_measurement(conn, project_id, name, row["value"], how or row["how"], row["unit"], provisional,
+                                   fit_family=row["fit_family"], fit_axis=row["fit_axis"])
                 return _system(conn, project_id)
             value = sent["value_mm"]
             try:
@@ -1924,19 +1928,29 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if not valid:
                 raise _Refused(400, "value_mm must be a finite number of millimetres")
             changed = row["value"] != value or row["unit"] != "mm"
-            edited_fit = changed and row["how"].endswith(fit_tests.PROVENANCE)
+            if sent.get("offer") and row["fit_origin"] and not changed and provisional:
+                # A repeated click on an already applied suggestion changes nothing.
+                return _system(conn, project_id)
+            edited_fit = changed and row["how"].endswith((fit_tests.PROVENANCE, fit_tests.PRINTED))
+            corrected = edited_fit or (changed and (row["fit_origin"] or row["fit_family"]))
             if edited_fit:
                 provisional = True
-            mcp_server.record_measurement(
-                conn, {
-                    "project_id": project_id,
-                    "name": name,
-                    "value_mm": value,
-                    "how": how or ("Corrected from the project panel" if edited_fit else row["how"]),
-                    "provisional": provisional,
-                    "note": "Corrected from the project panel",
-                }, "",
-            )
+            try:
+                mcp_server.record_measurement(
+                    conn, {
+                        "project_id": project_id,
+                        "name": name,
+                        "value_mm": value,
+                        "how": how or ("Edited by hand" if corrected else row["how"]),
+                        "provisional": provisional,
+                        "printed_before": sent.get("offer"),
+                        "fit_family": row["fit_family"],
+                        "fit_axis": row["fit_axis"],
+                        "note": "Updated in Measurements",
+                    }, "",
+                )
+            except mcp_server.Refused as exc:
+                raise _Refused(409, str(exc)) from None
             if changed:
                 # Every part that reads it, built or not: the panel promised them all.
                 rows = list(db.parts_of(conn, project_id))
@@ -2001,8 +2015,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
-    def fit_inputs(conn, part):
+    def fit_inputs(conn, part, run):
         project_id = part["project_id"]
+        if not fit_tests.is_coupon(part):
+            return db.measurements_of(conn, project_id), json.loads(run["stats"]).get("_measurements_read", [])
         reads = mcp_server._measurement_uses(db.parts_of(conn, project_id), db.project_files_of(conn, project_id))
         return db.measurements_of(conn, project_id), reads[part["id"]]
 
@@ -2014,11 +2030,21 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             part = _part_row(conn, request.path_params["part_id"])
             with db.transaction(conn):
-                measurements, names = fit_inputs(conn, part)
-                run = db.latest_run(conn, part["id"])
+                if not fit_tests.is_coupon(part):
+                    raise _Refused(409, "Choose a downloaded fit test.")
+                run = db.latest_run(conn, part["id"], summary=True)
+                measurements, names = fit_inputs(conn, part, run)
                 printer_toml = db.get_project(conn, part["project_id"])["printer_toml"]
-                if not export_id or export_id != fit_tests.export_id(part, run, measurements, names, printer_toml):
+                if not export_id or export_id != fit_tests.export_id(conn, part, run, measurements, names, printer_toml):
                     raise _Refused(409, "Download the current fit test at its saved dimensions and print it before confirming.")
+                previous = conn.execute(
+                    "SELECT CASE WHEN stepped THEN selected_mm END AS selected_mm, outcome"
+                    " FROM fit_observations WHERE export_id = ?", (export_id,)
+                ).fetchone()
+                if previous is not None:
+                    if previous["outcome"] != "fits" or previous["selected_mm"] != value or isinstance(value, bool):
+                        raise _Refused(409, "This print already has a result. Correct the measurement or download a new test.")
+                    return {"confirmed": True}
                 stepped = fit_tests.steps(run)
                 guesses = {row["name"]: row["value"] for row in measurements if row["provisional"] and row["name"] in names}
                 chosen = None
@@ -2030,7 +2056,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     chosen = (stepped[0], float(value))
                 elif value is not None and not stepped:
                     raise _Refused(400, "this fit test prints one size, so there is no step to choose")
-                fit_tests.confirm(conn, part["project_id"], measurements, names, chosen, printer_toml)
+                fit_tests.confirm(conn, part["project_id"], measurements, names, chosen, run)
             if chosen and chosen[1] != guesses[chosen[0]]:
                 rows = list(db.parts_of(conn, part["project_id"]))
                 reads = mcp_server._measurement_uses(rows, db.project_files_of(conn, part["project_id"]))
@@ -2462,13 +2488,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
             except ValueError as exc:
                 raise _Refused(409, str(exc)) from None
             fit_export = None
-            if fit_tests.is_coupon(part) and fmt in ("3mf", "stl"):
-                run = db.latest_run(conn, part["id"])
-                if run is not None:
-                    measured, names = fit_inputs(conn, part)
-                    basis = fit_tests.basis(part, run, measured, names) if fit_tests.default_values(run, values) else None
+            if fmt in ("3mf", "stl"):
+                run = db.latest_run(conn, part["id"], summary=True)
+                if run and (fit_tests.is_coupon(part) or json.loads(run["stats"]).get("_fit_inputs")):
+                    measured, names = fit_inputs(conn, part, run)
+                    basis = fit_tests.basis(conn, part, run, measured, names) if fit_tests.default_values(run, values) else None
                     printer = db.get_project(conn, part["project_id"])["printer_toml"]
-                    fit_export = (part["id"], run["id"], basis, fit_tests.machine(printer))
+                    fit_export = (part["id"], run["id"], basis, fit_tests.print_machine(conn, part, printer))
             return part["name"], fmt, None, identity, values or None, fit_export
 
         name, fmt, body, identity, overrides, fit_export = await query(prepare)
@@ -2487,11 +2513,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
             def remember(conn):
                 part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
-                run = db.latest_run(conn, part_id) if part is not None else None
+                run = db.latest_run(conn, part_id, summary=True) if part is not None else None
                 if run is None or run["id"] != run_id:
                     return
-                measured, names = fit_inputs(conn, part)
-                current = fit_tests.basis(part, run, measured, names)
+                measured, names = fit_inputs(conn, part, run)
+                current = fit_tests.basis(conn, part, run, measured, names)
                 payload = {"id": db.new_id(), "values": basis, "machine": machine} if basis is not None and basis == current else None
                 db.set_run_result(conn, run_id, "fit_export", payload)
 
@@ -3045,8 +3071,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 expired = {"profile": None, "machine_id": None} if removed else {}
                 if changed or old["nozzle"] != new["nozzle"]:
                     expired.update({key: None for key in ("process", "filament") if block.get(key)})
-                db.set_printer(conn, pid, mcp_server._rewrite(text, expired) if expired else text)
-                if different:
+                reset_fit = db.set_printer(conn, pid, mcp_server._rewrite(text, expired) if expired else text)
+                if different or reset_fit:
                     mcp_server.rebuild_print_checks(conn, pid)
             db.changed("workshop", "workshop", None)
             return {**_workshop(), **(extra or {})}
@@ -3833,6 +3859,8 @@ def run(port=None):
     token = connect["token"]
     _write_connect(home, token, port)
     conn = db.connect(check_same_thread=False)
+    for project_id in fit_tests.reconcile(conn):
+        mcp_server.rebuild_print_checks(conn, project_id)
     lock = threading.Lock()
     lent = {}
     server = mcp_server.make_server(conn, url, lock=lock, lent=lent)
