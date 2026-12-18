@@ -1,6 +1,6 @@
 # Better prints progress
 
-## Status: Phases 1 through 4 and 6 through 8 verified, Phase 5 awaiting physical trials
+## Status: Phases 1 through 4, 6 through 8 and 12 verified, Phase 5 awaiting physical trials
 
 ## Quick reference
 
@@ -28,6 +28,8 @@ Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#deli
 - [ ] Phase 3 accessibility. Check iPad split view, keyboard and pointer, iOS VoiceOver, Android touch and TalkBack, keyboard-only web use, reduced motion and both themes.
 - [x] Phase 7 (Part). Windows, Linux, Linux paired to macOS, iPhone, iPad and Android retained the label after the same 26 mm move. Checked both directions against the previous workbench and engine. See Phase 7 for accessibility coverage and limitations.
 - [ ] Phase 8 (Part). Repeat the resize and refusal in native desktop builds on each OS, remote computer and paired mobile clients. Check live agent interpretation, older peers, themes and accessibility before release.
+
+- [ ] Phase 12 (Part). Repeat the STEP hole edit in native desktop chat on each OS, remote desktop, iPhone, iPad and Android. Check older engines, provider tool discovery, keyboard and accessibility with the existing controls.
 
 ## Phase progress
 
@@ -308,18 +310,24 @@ Merged into main in #747.
 - None recorded.
 
 ### Phase 12: Recover editable features from CAD and STL
-**Status:** Not Started
+**Status:** Completed
 
-**Verified:** No
+**Verified:** Yes
 
 #### Tasks completed
-- None yet.
+- Read analytic STEP holes and flat STL boundaries, fit rounded corners and bores, and generate ordinary editable plates with grid spacing. Test the generated source and a disposable resize in a time-limited process before returning it.
 
 #### Evidence
-- Pending. Part route.
+- Baseline before edits. The attachment report recommends manual modeling. Recover a 60 × 36 × 5 mm rounded plate, change a 6 mm bore to 8 mm without changing the outline, and recover a faceted 6 mm bore within 0.05 mm. Reject a filled slot and preserve the organic original. Compare both directions in the source frame. No new decisions or controls for an ordinary spacer.
+- Independent STEP probe changed one 6 mm bore to 8 mm. All eight outline edges and the separate 4 mm bore stayed fixed. Extra and missing volumes against the expected part were both zero. Independent millimeter and inch STL probes each rebuilt four 6.000 mm bores from 668 triangles. Maximum sampled boundary difference was 0.019264 mm. The probes used fresh agents with the available model because Opus was unavailable.
+- Independent comparison rejected all eight added or filled slot mismatches across enclosed and edge slots on STEP and STL. All eight unchanged controls passed. Independent organic STL and STEP probes preserved both original byte sequences and loaded volumes. Neither created a part.
+- macOS scratch serve with Notch and two synthetic attachments through `/api/mesh`, MCP and the shared workbench. Saved [STEP diameter from 6 to 8 mm](screenshots/phase-12-step.png) and [STL X spacing from 36 to 27 mm](screenshots/phase-12-stl.png). Rebuilt the stored sources after restarting. Both stayed 60 × 36 × 5 mm. All four STL bores stayed 6 mm. Both checked saves and geometry requests returned 200. No browser errors. The unrelated favicon request returned 404.
+- One local sample with the engine suite running. STEP recovery took 4.91 s and STL 5.75 s. First and subsequent STEP writes took 5.57 s and 0.97 s. The ordinary spacer kept its one width slider and zero recovery steps. Its 18 and 22 mm writes took 0.61 and 0.67 s, followed by a successful STL export. No extra model calls. No estimate of typical latency or physical accuracy.
+- macOS engine suite `uv run pytest -n 2 -q` passed 2,290 with 11 skipped and two Starlette deprecation warnings. Final `uv run pytest -q tests/test_recovery.py tests/test_contract.py tests/test_scan.py` passed 39 including the precision and spacing regressions added during the suite.
+- Ubuntu and Windows 11 each passed all 11 recovery tests in isolated engine copies. No platform-specific shell or UI changes. Desktop and paired chat forward attachments to the same description and tool path. The existing part controls show generated keyword defaults. No design or Paper changes.
 
 #### Decisions made
-- None yet.
+- Use the existing attachment conversation and ordinary part sliders. Read kept bytes through a read-only tool. Keep saving, approval and History on the normal part write path. To bypass recovery use the existing mesh workflow. Saved parts rebuild without the recovery tool.
 
 #### Blockers
 - None recorded.
@@ -550,6 +558,7 @@ Merged into main in #747.
 ### 2026-12-18
 
 - Phase 8 used the tracked features and existing size trials. Review found shared settings and helper rewinds could bypass a protected relationship. Limited checks to the affected parts and corrected the conflict response.
+- Phase 12 followed Phases 4 and 7. Review found tangent bores, rounding of translated STEP models and fractional grid spacing, and an override of declared phone units. Added guards and regression fixtures. No scan recovery in this phase.
 
 - Phase 7 ran independently after Phase 2. Added role checks and the existing label flow. Adversarial review exposed translated patterns, interrupted walls, scenery snapping and unnecessary invalidation of print evidence.
 - Implemented Phase 6 independently of physical fit trials. Checked the bore and tolerance, conflicting views, the source crop and the tool boundary. Review caught unscreened image paths, hardware replies in Markdown fences, unrelated files in the renderer, HEIC conversion, conflicting tolerances and lost context after a clarification. No live models or external publication.
@@ -571,6 +580,7 @@ Merged into main in #747.
 ## Files changed
 
 - Phase 8 changes engine features, requirements, spec, trials, revision storage, MCP, serve, tool schemas and the feature label guide. Added relationship tests and updated the plan, progress and screenshots.
+- Phase 12 adds engine recovery and its tests, the MCP handler and schema, attachment guidance, the mesh topic, plan, progress and two workbench captures.
 
 - Phase 7 changes the shared feature list, feature recognition, labels, database migration, build and request evidence, serve, MCP and its guide, the viewer, workbench, generated UI bundle, tests and phase records.
 - Phase 6 adds PDFium, a subprocess renderer, callout validation and tests. The engine changes cover serve, MCP, tools, build results and requirements. Desktop changes cover turn routing, photo classification, isolated image batches and tests. The shared UI changes cover SpecCard, dimension types, tests and compiled output.
@@ -585,6 +595,7 @@ Merged into main in #747.
 ## Architectural decisions
 
 - Check proposed source and restored helpers together in scratch before writing. Recheck the parent revisions, spec, references and approval after the worker returns. Keep ordinary print findings available for repair.
+- Run recovery on a copy of the kept asset outside the serve lock. Only emit generated plate source after a bidirectional comparison and a trial edit. No new storage or client protocol.
 
 - The saved label holds a geometric reference. Analytic measurements and display geometry belong to one build. A lost match on a saved edit requires reassignment. Slider previews leave the saved reference untouched.
 - A drawing gets up to four pages and 16 labels. Keep an in-memory ticket for the isolated read, store only the approved fields and regions, and reference them by ID in the pinned spec. A keyword check proves the parameter value only. Geometry still needs separate evidence.
@@ -597,6 +608,7 @@ Merged into main in #747.
 ## Lessons learned
 
 - A centered pattern on a plate at the origin can pass even when the holes never move. Offset the plate and compare both margins after a resize.
+- A float32 STL can turn an evenly spaced row into alternating pitches after rounding. Fit spacing from the ends and check each intermediate center against that fit.
 
 - A moving pattern can put a different hole nearest to the original point. Compare the relative centers for a rigid translation. Check the wall area too, since a cross drill can leave both rims intact.
 - A clarification answered before the modeling agent runs needs the original request and part identity. Carry both to the next same-chat answer. Compare tolerances as well as sizes and avoid rounding away conflicting values in the question.
