@@ -27,7 +27,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, db, edit, engine_run, fit_tests, labels, machines, objects, plate, raster, requirements, spec as spec_module, trials, variants, workshop
+from . import __version__, callouts, db, designs, edit, engine_run, fit_tests, labels, machines, objects, plate, raster, requirements, spec as spec_module, trials, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -61,7 +61,7 @@ SOURCE_PAGE_CHARS = 100000
 # The engine gets the time actually left after materialization, not a fresh 240 seconds.
 TOOL_TIMEOUT_SECONDS = 240
 TOOL_SAFETY_SECONDS = 15
-BUILD_TOOLS = {"write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source", "run_build", "restore_revision", "read_plate", "set_plate", "export_document"}
+BUILD_TOOLS = {"compare_designs", "write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source", "run_build", "restore_revision", "read_plate", "set_plate", "export_document"}
 
 DEFAULT_FINDINGS = 5
 MAX_FINDINGS = 20
@@ -2029,11 +2029,26 @@ def _guard_source(conn, project, name, source, deadline):
         raise Refused(str(exc)) from None
 
 
+def compare_designs(conn, args, base_url, deadline=None):
+    _project(conn, args["project_id"])
+    return _ok(designs.compare(conn, args, deadline))
+
+
 def write_part_source(conn, args, base_url, deadline=None):
     if deadline is None:
         deadline = time.monotonic() + TOOL_TIMEOUT_SECONDS - TOOL_SAFETY_SECONDS
     project = _project(conn, args["project_id"])
-    name, source = args["part_name"], args["source"]
+    name = args["part_name"]
+    if ("source" in args) == ("design_id" in args):
+        raise Refused("Supply either source or the selected design_id.")
+    choice = (conn, project["id"], name, args.get("design_id"), args.get("external_choice"))
+    source = args["source"] if "source" in args else designs.selected(*choice)
+
+    def guard():
+        _guard_source(conn, project["id"], name, source, deadline)
+        if "design_id" in args:
+            designs.selected(*choice, consume=True)
+
     row = _part(conn, project["id"], name)
     if row is not None and row["archived"]:
         raise Refused(f"{name} is archived; pick another name or ask the person to unarchive it first")
@@ -2042,7 +2057,7 @@ def write_part_source(conn, args, base_url, deadline=None):
     if row is None:
         if any(other["name"] == name for other in db.parts_of(conn, project["id"])):
             raise Refused(f"{name} is a module in this project; pick another name")
-        _guard_source(conn, project["id"], name, source, deadline)
+        guard()
         # The part the person started describing is already in the library, so the
         # first write names it rather than adding a second card beside it.
         chat = db.active_chat(conn, project["id"]) if project["folder"] else None
@@ -2057,6 +2072,8 @@ def write_part_source(conn, args, base_url, deadline=None):
         else:
             db.create_part(conn, project["id"], name, source)
     elif row["source"] == source:
+        if "design_id" in args:
+            guard()
         _record(
             conn,
             project["id"],
@@ -2067,7 +2084,7 @@ def write_part_source(conn, args, base_url, deadline=None):
         )
         return _ok({"changed": False, "note": "source unchanged from the current revision"})
     else:
-        _guard_source(conn, project["id"], name, source, deadline)
+        guard()
         db.add_revision(conn, row["id"], source, card_md=row["card_md"], note=args.get("note"))
     row = _part(conn, project["id"], name)
     return _build_result(
@@ -2803,6 +2820,7 @@ HANDLERS = {
     "read_measurements": read_measurements,
     "record_measurement": record_measurement,
     "ask_measurement": ask_measurement,
+    "compare_designs": compare_designs,
     "write_part_source": write_part_source,
     "edit_part_source": edit_part_source,
     "write_shared_source": write_shared_source,
@@ -2878,7 +2896,7 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
         lent_call = isinstance(result, Later)
         if lent_call:
             result = unlocked(result.work) if unlocked else result.work()
-    except (Refused, plate.PlateError, engine_run.NeedsApproval) as exc:
+    except (Refused, trials.Refused, plate.PlateError, engine_run.NeedsApproval) as exc:
         result = _error(str(exc))
     except Exception as exc:
         result = _error(f"{name} failed: {type(exc).__name__}: {exc}")
@@ -2886,7 +2904,7 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
     # otherwise leave the chat column with nothing to show for the call.
     # A lent call let go of the lock, so another line may have landed meanwhile; it
     # never writes its own, so it always gets one.
-    if name == "run_build" and "trial_values" in arguments:
+    if name == "compare_designs" or (name == "run_build" and "trial_values" in arguments):
         return result
     if project_id and (lent_call or _sequence(conn, project_id) == before):
         chat = db.active_chat(conn, project_id)
@@ -2924,6 +2942,7 @@ INSTRUCTIONS = (
     "For requests to keep features centered, equally spaced or a fixed distance apart, read_guide "
     "with topic feature-labels. Derive positions in the part function and pin the relationship. "
     "Never relax a lock or relationship to make an edit pass. Explain the conflict and ask which can change. "
+    "For an open choice between mechanisms, call compare_designs before writing either. "
     "Before recommending a size, use run_build with trial_values for that combination. "
     "These disposable samples prove no interval. Check each choice separately. "
     "When you name the controls, name the build result's `sliders` and `set_by_plan`: "

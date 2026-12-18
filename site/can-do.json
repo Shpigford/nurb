@@ -91,6 +91,7 @@
     { "section": "print", "name": "Your printer's bed", "line": "Checked against the size of the printer you pick.", "words": ["printer", "bed", "size", "bambu", "prusa", "creality", "voron"] },
     { "section": "print", "name": "A whole plate at once", "line": "Every part in a project, laid out in rows.", "words": ["plate", "batch", "all", "together", "set", "layout"] },
     { "section": "print", "name": "Sliders for every size", "line": "Change a number and the part rebuilds in front of you.", "words": ["slider", "sliders", "parameter", "size", "adjust", "resize", "customize"] },
+    { "section": "print", "name": "Compare two designs", "line": "Weigh a clip against a screw mount in chat and keep the one you choose.", "topic": "design-choices", "words": ["compare", "options", "alternatives", "designs", "mount"] },
     { "section": "print", "name": "Labels that follow a feature", "line": "Name a hole, slot or flat face and let the label follow it when you resize the part.", "topic": "feature-labels", "words": ["label", "labels", "spot", "hole", "slot", "face", "spacing", "diameter"] },
     { "section": "print", "name": "Download STL, 3MF or STEP", "line": "For any slicer or any other CAD tool.", "words": ["stl", "3mf", "step", "export", "download", "file"] },
 

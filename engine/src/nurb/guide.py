@@ -21,7 +21,9 @@ DROPPED = ("Cards",)
 
 PREAMBLE = (
     "The doctrine below is binding, not advice; call get_project before you write part "
-    "source so you edit what is there rather than what you remember."
+    "source so you edit what is there rather than what you remember. "
+    "Only when the person faces a real tradeoff between different constructions, read_guide "
+    "with topic design-choices and call compare_designs before writing either."
 )
 
 # Every line was measured against build123d 0.11.1, which is what nurb pins. A part
