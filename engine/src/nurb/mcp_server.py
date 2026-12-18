@@ -9,6 +9,7 @@ import ast
 import base64
 import collections
 import functools
+import hashlib
 import io
 import json
 import math
@@ -554,18 +555,28 @@ def recover_part(conn, args, base_url):
     project = _project(conn, args["project_id"])
     path, units = args["mesh"], args.get("units")
     suffix = pathlib.PurePosixPath(path).suffix.lower()
-    if suffix not in (*scan.STEP, ".stl") or path not in db.mesh_paths(conn, project["id"]):
-        raise Refused("Choose a kept STEP or STL from get_project's meshes.")
-    if suffix in scan.STEP and units:
-        raise Refused("STEP declares its own units. Omit units.")
+    capture = args.get("scan", False)
+    if suffix not in (*scan.STEP, ".stl", ".obj", ".ply", ".glb") or path not in db.mesh_paths(conn, project["id"]):
+        raise Refused("Choose a kept STEP, STL or scan from get_project's meshes.")
+    if suffix in scan.STEP and (units or capture):
+        raise Refused("STEP declares its own units. Omit units and scan options.")
     data = bytes(db.project_file(conn, project["id"], path)["content"])
-
     if suffix == ".stl" and data[:80].strip() == scan.PHONE_HEADER.encode():
-        raise Refused("Keep this phone scan as a reference in millimeters. Recovery requires a designed plate.")
+        if units:
+            raise Refused("Phone scans declare millimeters. Omit units.")
+        capture = True
+    if suffix in (".obj", ".ply", ".glb"):
+        capture = True
+
+    # A skipped card, camera estimate or guessed value must never calibrate a scan.
+    reference = None
+    if capture and not units:
+        width = recovery.width_name(hashlib.sha256(data).hexdigest())
+        reference = _on_file(conn, project["id"], width)
 
     def work():
-        result = recovery.from_bytes(data, suffix, units)
-        if "reason" in result and (suffix in scan.STEP or units):
+        result = recovery.from_bytes(data, suffix, units, capture=capture, reference_mm=reference)
+        if "reason" in result and not capture and (suffix in scan.STEP or units):
             argument = f", units={units!r}" if units else ""
             result["fallback"] = f"load_mesh({path!r}{argument})"
         return _ok(dict(mesh=path, **result))

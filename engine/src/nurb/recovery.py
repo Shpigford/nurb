@@ -1,5 +1,6 @@
 """Recover one flat plate in its original frame. Never edit the attachment."""
 
+import hashlib
 import json
 import math
 import pathlib
@@ -78,15 +79,20 @@ def _profiles(mesh):
     return [points for _, points in loops]
 
 
-def _bore(points):
-    if len(points) < 12:
-        raise Unsupported("An opening has too few facets to identify a round hole.")
+def _circle(points):
     origin = points.mean(axis=0)
     local = points - origin
     matrix = np.column_stack((2 * local, np.ones(len(points))))
     x, y, c = np.linalg.lstsq(matrix, (local ** 2).sum(axis=1), rcond=None)[0]
     center = origin + (x, y)
     radius = math.sqrt(x * x + y * y + c)
+    return center, radius
+
+
+def _bore(points):
+    if len(points) < 12:
+        raise Unsupported("An opening has too few facets to identify a round hole.")
+    center, radius = _circle(points)
     # The closest point on each chord bounds the inward error even on uneven facets.
     delta = np.roll(points, -1, axis=0) - points
     t = ((center - points) * delta).sum(axis=1) / (delta ** 2).sum(axis=1)
@@ -173,7 +179,7 @@ def _number(value):
     return round(value, 9)
 
 
-def _source(center, size, corner, holes, *, pitch_tolerance):
+def _source(center, size, corner, holes, *, pitch_tolerance, fit=None, pocket=None):
     if len(holes) > MAX_HOLES:
         raise Unsupported("Too many holes for an editable plate.")
     cx, cy, cz = map(_number, center)
@@ -188,7 +194,18 @@ def _source(center, size, corner, holes, *, pitch_tolerance):
     grid = (len(holes) > 1 and len(xs) * len(ys) == len(holes) and len({d for _, _, d in holes}) == 1
             and all(np.allclose(axis, np.linspace(axis[0], axis[-1], len(axis)), atol=pitch_tolerance, rtol=0)
                     for axis in (xs, ys)))
-    if grid:
+    if fit:
+        x, y, diameter = holes[0]
+        params.update(hole_x=x, hole_y=y)
+        body.append(f'hole_diameter = measured("{fit["name"]}") + hole_adjustment')
+        body.extend(["if hole_diameter <= 0:", '    reject("Keep the hole diameter positive.")'])
+        if pocket:
+            params["hole_depth"] = pocket
+            body.extend(["if hole_depth >= thickness:", '    reject("Keep material under the hole.")',
+                         "plate -= Pos(hole_x, hole_y, (thickness - hole_depth + 1) / 2) * Cylinder(hole_diameter / 2, hole_depth + 1)"])
+        else:
+            body.append("plate -= Pos(hole_x, hole_y) * Cylinder(hole_diameter / 2, thickness + 2)")
+    elif grid:
         params["hole_diameter"] = holes[0][2]
         for axis, values in (("x", xs), ("y", ys)):
             if len(values) > 1:
@@ -210,9 +227,14 @@ def _source(center, size, corner, holes, *, pitch_tolerance):
             '    reject("Keep each hole inside the plate and clear of the other holes.")',
         ])
     body.append(f"return Pos({cx}, {cy}, {cz}) * plate")
+    positive = [k for k in params if k not in ("hole_x", "hole_y")]
+    if fit:
+        params["hole_adjustment"] = 0.0
     defaults = ", ".join(f"{key}={value}" for key, value in params.items())
-    body[:0] = [f"if min({', '.join(params)}) <= 0:", '    reject("Use positive dimensions.")']
+    body[:0] = [f"if min({', '.join(positive)}) <= 0:", '    reject("Use positive dimensions.")']
     code = f"from nurb import *\n\n\n@part\ndef plate({defaults}):\n    " + "\n    ".join(body) + "\n"
+    if fit:
+        return code, {"hole_adjustment": -diameter * 0.1}, False
     name = "hole_diameter" if holes else "thickness"
     return code, {name: params[name] * 0.9}, grid
 
@@ -233,10 +255,27 @@ def _flex(base, trial, override, grid):
         raise Unsupported("A trial resize changed another feature.")
 
 
-def recover(path, units=None):
-    mesh, unit, source = scan.load(path, units)
-    if mesh.metadata.get("header") == scan.PHONE_HEADER:
-        raise Unsupported("Keep this phone scan as a reference. Recovery requires a designed plate.")
+def width_name(digest):
+    return f"plate_width_{digest[:8]}"
+
+
+def recover(path, units=None, *, capture=False, reference_mm=None):
+    mesh, unit, source = scan.load(path)
+    phone = mesh.metadata.get("header") == scan.PHONE_HEADER
+    capture = capture or phone or reference_mm is not None
+    if capture and source == "file" and units:
+        raise Unsupported("The scan declares its own units. Omit units.")
+    if units:
+        mesh.apply_scale(scan.UNITS[units] / scan.UNITS[unit])
+        unit, source = units, "argument"
+    if capture:
+        from . import scan_recovery
+
+        if reference_mm is not None and (not math.isfinite(reference_mm) or reference_mm <= 0):
+            raise Unsupported("Use a positive measured length in millimeters.")
+        with open(path, "rb") as file:
+            digest = hashlib.file_digest(file, "sha256").hexdigest()
+        return scan_recovery.recover(mesh, unit, source, reference_mm, digest)
     if source == "guess":
         raise Unsupported("Confirm the STL units before recovering dimensions.")
     solid = mesh.metadata.get("brep")
@@ -253,11 +292,11 @@ def recover(path, units=None):
     return dict(source=code, units=unit, unit_source=source, comparison=comparison, trial=override)
 
 
-def from_bytes(data, suffix, units):
+def from_bytes(data, suffix, units, **options):
     """Bound native CAD work and keep it out of the serve process."""
     try:
         result = subprocess.run(
-            [sys.executable, "-I", "-m", "nurb.recovery", suffix, units or ""],
+            [sys.executable, "-I", "-m", "nurb.recovery", suffix, units or "", json.dumps(options)],
             input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30,
         )
         if not result.returncode:
@@ -268,11 +307,13 @@ def from_bytes(data, suffix, units):
 
 
 if __name__ == "__main__":
+    from . import recovery
+
     with tempfile.TemporaryDirectory() as folder:
         path = pathlib.Path(folder) / ("input" + sys.argv[1])
         path.write_bytes(sys.stdin.buffer.read())
         try:
-            result = recover(path, sys.argv[2] or None)
-        except Unsupported as exc:
+            result = recovery.recover(path, sys.argv[2] or None, **json.loads(sys.argv[3]))
+        except recovery.Unsupported as exc:
             result = {"reason": str(exc)}
         print(json.dumps(result, allow_nan=False))

@@ -17,7 +17,7 @@
  {
   "name": "recover_part",
   "title": "Find editable dimensions",
-  "description": "Recover an editable flat plate from a kept STEP or STL download. Use for changes to the plate itself, including hole diameter or pattern spacing. Returns checked source for write_part_source or a reason to keep using the original mesh. Saves nothing. Do not use for scans or fitting another part around an object.",
+  "description": "Recover an editable flat plate from a kept STEP or STL download. Use for changes to the plate itself, including hole diameter or pattern spacing. Returns checked source for write_part_source or a reason to keep using the original mesh. Saves nothing. For a scanned replacement use scan=true. Use the returned ask_measurement fields for missing scale, then retry after a confirmed answer. Record a new provisional bore before saving. Do not use for a holder made around an object.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -42,7 +42,11 @@
       "m",
       "in"
      ],
-     "description": "Confirmed input units for unitless STL only. Never pass the size guess. STEP uses its own units."
+     "description": "Confirmed units for a unitless file. Never pass a guess or override declared units."
+    },
+    "scan": {
+     "type": "boolean",
+     "description": "Recover a scanned rectangular plate with one off-center round hole (STL, OBJ, PLY or GLB). Automatic for phone scans."
     }
    }
   },
