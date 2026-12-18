@@ -1,6 +1,6 @@
 use super::*;
 
-fn photo() -> String {
+pub(super) fn photo() -> String {
     let path = std::env::temp_dir().join(format!("{}.png", new_id()));
     std::fs::write(&path, b"unscaled fixture").unwrap();
     path.to_string_lossy().into_owned()
@@ -151,18 +151,20 @@ async fn blinded_mirrored_clips() {
     };
     let mut prompts = vec![];
     for path in fixture(&["pair"]).lines() {
-        for agent in ["codex", "claude"] {
+        for assisted in [false, true] {
             let (fake, turns) = bench();
             let project = turns.project("p1");
             let (release, wait) = oneshot::channel();
             *fake.scan_wait.lock().unwrap() = Some(wait);
-            project.send(Message { files: vec![path.into()], ..said("Copy this clip", agent) });
-            if agent == "claude" {
+            project.send(Message { files: vec![path.into()], ..said("Copy this clip", "codex") });
+            if assisted {
                 until("scan", || fake.scan_wait.lock().unwrap().is_none().then_some(())).await;
                 let input = fake.calls.lock().unwrap()[0].1.clone();
                 assert_eq!(input, [path]);
                 fake.scans.lock().unwrap().push_back(Ok(fixture(&["read", &input[0]])));
                 release.send(()).unwrap();
+            } else {
+                drop(release);
             }
             let prompt = fake.next().await;
             assert_eq!(prompt.files, [path]);

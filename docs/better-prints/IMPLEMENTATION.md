@@ -102,12 +102,14 @@ Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.m
 
 ## Phase 3: Review the result independently
 
+**Status:** Complete. Success criteria verified.
+
 **Objective** Catch a design mistake before the final reply. **Rationale** Geometric checks alone can miss a reversed slot or an omitted feature.
 
 ### Tasks
-- [ ] Trigger a read-only review for ambiguous or consequential changes. Give it the original brief, observations, fresh views and measured evidence without the builder's explanation. Reserve budget before starting.
-- [ ] Route supported discrepancies back through the authorized edit path once. Include any extra repair invocation in the cap. Rebuild and rerun checks. Preserve user intent, locks and approvals.
-- [ ] End on disagreement, exhausted budget or stale revision with a specific caveat in the existing reply. Keep one conversation entry for the outcome. Compare missed defects and unwanted edits on a blinded set.
+- [x] Trigger a read-only review for ambiguous or consequential changes. Give it the original brief, observations, fresh views and measured evidence without the builder's explanation. Reserve budget before starting.
+- [x] Route supported discrepancies back through the authorized edit path once. Include any extra repair invocation in the cap. Rebuild and rerun checks. Preserve user intent, locks and approvals.
+- [x] End on disagreement, exhausted budget or stale revision with a specific caveat in the existing reply. Keep one conversation entry for the outcome. Compare missed defects and unwanted edits on a blinded set.
 
 ### Success criteria
 - An omitted slot seeded in a test build is flagged independently.

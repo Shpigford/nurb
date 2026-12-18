@@ -25,7 +25,7 @@ def _parent(conn, part):
         raise engine_run.NeedsApproval(engine_run.NEEDS_APPROVAL)
     plan = requirements.snapshot(conn, part, {})
     return (
-        (plan or {}).get("inputs") or requirements.inputs(conn, part),
+        (plan or {}).get("inputs") or requirements.input_digest(conn, part),
         plan,
     )
 

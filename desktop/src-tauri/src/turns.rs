@@ -19,6 +19,7 @@ use tauri::{AppHandle, Manager, State};
 use tokio::sync::{mpsc, oneshot, Notify};
 
 mod photos;
+mod review;
 
 use crate::acp::{ChatEvent, PartWrite, PermissionChoice, Sink, PROJECT_CHAT};
 
@@ -54,6 +55,8 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn check_files(&self, agent: &str, files: Vec<String>) -> Later<Result<(), String>>;
     fn thumbnails(&self, files: Vec<String>) -> Later<Vec<Option<String>>>;
     fn scan(&self, agent: &str, session: Option<String>, files: Vec<String>, ask: &str) -> Later<Result<String, String>>;
+    fn model(&self, agent: &str, session: &str) -> Option<String>;
+    fn inspect(&self, agent: &str, model: String, image: crate::hardware::Image, ask: String) -> Later<Option<String>>;
     fn name(&self, agent: &str, text: String) -> Later<Option<String>>;
     fn post(&self, path: String, body: Value) -> Later<Result<Value, String>>;
     /// The session and agent that last answered in this chat.
@@ -367,7 +370,7 @@ fn finished_write(writes: &mut HashMap<String, Option<PartWrite>>, event: &ChatE
     let (id, title, status, part) = match event {
         ChatEvent::ToolCall { id, title, status, part_write, .. } => (id, Some(title), Some(status), part_write),
         ChatEvent::ToolCallUpdate { id, title, status, part_write, .. } => (id, title.as_ref(), status.as_ref(), part_write),
-        ChatEvent::PartWritten { part_write } => return Some(part_write.clone()),
+        ChatEvent::PartWritten { part_write, .. } => return Some(part_write.clone()),
         _ => return None,
     };
     let writing = title.is_some_and(|title| {
@@ -531,6 +534,10 @@ impl Project {
             }
         }
         if let Some(part) = finished_write(&mut live.writes, &event) {
+            if part.project_id == self.id && live.extras.review {
+                live.extras.review_key = review::write_key(&event);
+                live.extras.captured = matches!(event, ChatEvent::PartWritten { .. });
+            }
             if part.project_id == self.id && live.turn_id.is_some() && live.linked.insert(part.part_name.clone()) {
                 // The first write gives a new part its name, and what waits behind it
                 // was about that part.
@@ -548,7 +555,18 @@ impl Project {
             }
         }
         let driver = live.status.agent.as_deref() == Some("claude");
+        // Hold the closing block until its review. Claude repeats streamed text as Prose.
+        let reviewing = live.linked.len() == 1 && live.extras.review;
         match event {
+            ChatEvent::AgentText { text } if reviewing => {
+                if !driver { live.text.push_str(&text); }
+            }
+            ChatEvent::Prose { text } if reviewing => {
+                if !live.text.is_empty() {
+                    live.text.push_str("\n\n");
+                }
+                live.text.push_str(&text);
+            }
             // Titles have no home in the app, and a live turn's own words are known.
             ChatEvent::SessionInfo { .. } | ChatEvent::UserText { .. } | ChatEvent::PartWritten { .. } => {}
             ChatEvent::PermissionRequest { id, title, options } => {
@@ -590,7 +608,7 @@ impl Project {
                     other,
                     ChatEvent::ToolCall { .. } | ChatEvent::AgentThought { .. } | ChatEvent::Plan { .. }
                 );
-                if turns_away && !driver {
+                if turns_away && (!driver || reviewing) {
                     self.settle(&mut live);
                 }
                 live.log(other, None);
@@ -628,12 +646,12 @@ impl Project {
             if live.seen.contains(&message.id) {
                 return;
             }
-            let _provider = if !message.files.is_empty() {
+            let _provider = if self.pins_model(&message) {
                 let Some(guard) = self.providers.get(message.agent.as_str()).and_then(|lock| lock.try_read().ok()) else {
                     live.see(&message.id);
                     live.status.paused |= message.from.is_none();
                     live.returned.push(message);
-                    live.status.trouble = Some("Your model is changing. Send the attachments again once it’s ready.".into());
+                    live.status.trouble = Some("Your model is changing. Send the message again once it’s ready.".into());
                     live.tell_status();
                     return;
                 };
@@ -815,10 +833,15 @@ impl Project {
         }
     }
 
+    fn pins_model(&self, message: &Message) -> bool {
+        !message.files.is_empty() || (self.id != LIBRARY && review::consequential(&message.text)
+            && std::env::var_os("NURB_DISABLE_REVIEW").is_none())
+    }
+
     async fn turn(self: &Arc<Self>, message: &Message, stored: bool) -> End {
         let agent = self.live().status.agent.clone().unwrap_or_else(|| message.agent.clone());
-        // Never redirect a queued attachment or a phone message to another agent.
-        if (message.from.is_some() || !message.files.is_empty()) && message.agent != agent {
+        // Never redirect queued review evidence, attachments or a phone message to another agent.
+        if (message.from.is_some() || self.pins_model(message)) && message.agent != agent {
             return End::Unsent(Some("That message was written for another agent. Send it again if this one should have it.".into()));
         }
         if !message.files.is_empty() {
@@ -842,8 +865,15 @@ impl Project {
                 Ok(true) => {}
             }
         }
+        if stored {
+            let pinned = self.live().extras.model.clone();
+            if pinned.is_some() && self.host.model(&agent, &session) != pinned {
+                return End::Failed(Some("Your model changed during sign-in. Send the message again to use this model.".into()));
+            }
+        }
         let text = {
             let mut live = self.live();
+            live.extras.review_key = None;
             if live.stopped {
                 return End::Failed(Some("Stopped before the agent saw that message. Send it again if you still want it.".into()));
             }
@@ -906,7 +936,12 @@ impl Project {
         let Some(text) = text else { return End::Failed(None) };
         match self.host.prompt(&session, text, message.files.clone()).await {
             Ok(_) if self.live().stopped => End::Failed(None),
-            Ok(_) => End::Done,
+            Ok(_) => {
+                self.review(message, &agent).await;
+                let mut live = self.live();
+                live.extras.reviewing = false;
+                if live.stopped { End::Failed(None) } else { End::Done }
+            }
             Err(_) if self.live().stopped => End::Failed(None),
             Err(trouble) => End::Failed(Some(trouble)),
         }
@@ -946,8 +981,8 @@ impl Project {
         let part = said["part"].as_str().map(str::to_string);
         let drafted = said["drafted"] == json!(true);
         self.prepare(message, agent, drafted);
-        // Leave both slots for photos. A draft already has a usable title.
-        if drafted && !message.text.trim().is_empty()
+        // Leave both slots for photos or review. A draft already has a usable title.
+        if drafted && (!message.files.is_empty() || !self.live().extras.review) && !message.text.trim().is_empty()
             && !message.files.iter().any(|file| crate::acp::photo_type(std::path::Path::new(file)).is_some())
             && self.reserve(message, agent)
         {
@@ -1085,7 +1120,12 @@ impl Project {
             let mut live = self.live();
             match live.status.phase {
                 Phase::Idle | Phase::Restoring => return,
-                // Only a photo helper can be running. Leave the idle chat session alone.
+                // The main session is idle during the photo read and the final review.
+                Phase::Running if live.extras.reviewing => {
+                    live.stopped = true;
+                    self.stop_scan.notify_waiters();
+                    return;
+                }
                 Phase::Starting => {
                     live.stopped = true;
                     self.stop_scan.notify_waiters();
@@ -1388,12 +1428,12 @@ impl Turns {
         let projects: Vec<_> = self.projects.lock().unwrap().values().cloned().collect();
         for project in projects {
             let live = project.live();
-            let attached = |m: &Message| m.agent == agent && !m.files.is_empty();
-            if live.status.queue.iter().any(attached) || live.status.current.as_ref().is_some_and(attached) {
-                return Err("Wait for the agent to finish with your attachments, then try again.".into());
+            let pinned = |m: &Message| m.agent == agent && project.pins_model(m);
+            if live.status.queue.iter().any(pinned) || live.status.current.as_ref().is_some_and(pinned) {
+                return Err("Wait for the agent to finish your message, then try again.".into());
             }
-            if !refreshing_key && live.status.retry && live.last.as_ref().is_some_and(attached) {
-                return Err("Sign in to the same model to retry your attachments, or start a new conversation before switching.".into());
+            if !refreshing_key && live.status.retry && live.last.as_ref().is_some_and(pinned) {
+                return Err("Sign in to the same model to retry your message, or start a new conversation before switching.".into());
             }
         }
         Ok(guard)
@@ -1469,7 +1509,7 @@ impl Host for AppHost {
         Box::pin(async move {
             let kind = kind?;
             let model = if kind == crate::agents::AgentKind::Opencode {
-                Some(crate::acp::session_model(&app, session.as_deref()).ok_or("Check your OpenCode model.")?)
+                Some(session.as_deref().and_then(|id| crate::acp::session_model(&app, kind, id)).ok_or("Check your OpenCode model.")?)
             } else {
                 None
             };
@@ -1485,6 +1525,16 @@ impl Host for AppHost {
             }
             made
         })
+    }
+
+    fn model(&self, agent: &str, session: &str) -> Option<String> {
+        crate::acp::session_model(&self.0, crate::agents::AgentKind::parse(agent).ok()?, session)
+    }
+
+    fn inspect(&self, agent: &str, model: String, image: crate::hardware::Image, ask: String) -> Later<Option<String>> {
+        let launcher = self.0.state::<crate::env::Launcher>().inner().clone();
+        let kind = crate::agents::AgentKind::parse(agent).ok();
+        Box::pin(async move { crate::hardware::inspect(&launcher, kind?, model, image, &ask).await })
     }
 
     fn name(&self, agent: &str, text: String) -> Later<Option<String>> {

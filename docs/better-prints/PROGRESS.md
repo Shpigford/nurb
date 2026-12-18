@@ -1,12 +1,12 @@
 # Better prints progress
 
-## Status: Phases 1, 2 and 4 verified, Phase 3 ready to start
+## Status: Phases 1 through 4 verified, Phase 5 ready to start
 
 ## Quick reference
 
 - [Research and decisions](RESEARCH.md)
 - [Implementation, prerequisites and release checks](IMPLEMENTATION.md)
-- Next up is `/build phase 3 better-prints` to review the result independently.
+- Next up is `/build phase 5 better-prints` to learn from fit tests.
 - **Verified: Yes** means every listed success criterion passed independent verification. Open [pre-release checks](#pre-release-checklist) block release only. Reopen a phase if a check disproves a success criterion.
 - As each task lands, tick the corresponding plan checkbox and record the evidence below. Include command output, platform, adverse case, design references and screenshots where applicable. Keep the top status current.
 
@@ -16,11 +16,14 @@ Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#deli
 
 - [x] Phase 1 (Turn). Mirrored clips passed on Windows, Linux, a remote computer, iPhone, iPad and Android. Browser and MCP agreed on the opening in every case.
 - [x] Phase 2 (Part). Windows, Linux, the remote workbench, paired Android and MCP reported the same 2 mm miss.
+- [ ] Phases 1 and 3. Repeat with each installed adapter and a supported image model. Verify model identity, restricted access and the unsupported-model path, including Cursor and custom endpoints.
+- [ ] Phase 3 (Turn). Repeat the omitted-slot check from Linux, Windows, a remote desktop and paired iPhone, iPad and Android. Compare the stored reply and build evidence with the host and MCP. Check older engines without review keys.
 - [x] Phase 4 (Part). Windows, Linux, the remote workbench and all three paired mobile clients reproduced the coupled failure. See Phase 4 for the keyboard and older-engine fixes.
 - [x] Paired paths. All seven Android connected smoke tests passed on Android 15. The iPhone 17 simulator completed the end-to-end script with a workspace-specific name and ports and a longer simulated build. The original 10-second stub missed the alert prompt. At 42 seconds the prompt, delivery, offline queue, restart, reconnect and removal checks passed. Local relay and push stand-in only. No installed slicer or optional code expiry test.
-- [x] Accessibility checks. Tested keyboard-only web use, light and dark themes, reduced motion, iPad split view and keyboard, iPhone VoiceOver, Android touch and TalkBack. Verified screen reader focus and accessible text visually. Did not assess speech audio.
+- [x] Accessibility checks for Phases 1, 2 and 4. Tested keyboard-only web use, light and dark themes, reduced motion, iPad split view and keyboard, iPhone VoiceOver, Android touch and TalkBack. Verified screen reader focus and accessible text visually. Did not assess speech audio.
 - [ ] Native iPad pointer. Mouse clicks in Device Hub opened and closed Checks. Simulating a native pointer restarted the simulator input service. The physical iPad was unavailable to devicectl. Verify hover and click with a mouse or trackpad on an iPad before release.
-- [x] Older peers. The current workbench blocks default and variant saves until the host supports checked saves. The current engine also checks requests from the v1.38.3 workbench.
+- [x] Older peers for Phases 1, 2 and 4. The current workbench blocks default and variant saves until the host supports checked saves. The current engine also checks requests from the v1.38.3 workbench.
+- [ ] Phase 3 accessibility. Check iPad split view, keyboard and pointer, iOS VoiceOver, Android touch and TalkBack, keyboard-only web use, reduced motion and both themes.
 
 ## Phase progress
 
@@ -32,7 +35,7 @@ Merged into main in #744.
 **Verified:** Yes
 
 #### Tasks completed
-- Added a bounded, tool-free Claude photo read before the main prompt. The runner acknowledges a new design first. Other providers keep the original design request. Disable the pass with `NURB_DISABLE_REFERENCE_READ=1`.
+- Added a separate photo read using the active chat model before the main prompt. The runner acknowledges a new design first. If the adapter cannot confirm the model or restrict access, the original request still reaches the main session. Disable the pass with `NURB_DISABLE_REFERENCE_READ=1`.
 - Kept observation metadata on the user message. Desktop and served photo descriptions use the original direction. MCP separates subsequent user corrections from the reading.
 - Capped Nurb helper dispatches per accepted message. Sign-in reuses the prior result. A partial hardware import says so and all attachments continue to the main prompt.
 
@@ -52,7 +55,7 @@ Merged into main in #744.
 - The final provider-switch recheck on macOS at `eb579352` passed. `cargo test --locked --lib turns::` passed 60 tests with the mirrored fixture excluded. The fake runner returned a photo sent during an OpenCode switch, blocked switches while queued, active or awaiting sign-in, replayed the original files and allowed switching after completion. Saved-provider and custom-model tests passed too. No live provider accuracy test.
 
 #### Decisions made
-- Use Claude safe mode with no tools, no session persistence, no custom settings and a fresh directory. ACP permission refusal alone cannot guarantee isolation. Count helper dispatches by process launch. An adapter may make its own network retries.
+- Use a fresh directory and the model from the running chat. Claude runs in safe mode with no tools, session persistence or custom settings. ACP readers open new sessions without Nurb tools, decline permission requests and reject results with tool activity. Require image support and the selected model. Use Codex read-only mode, Cursor ask mode, Antigravity sandbox and plan mode, OpenCode plan mode with all permissions denied for both OpenCode and custom models, and Grok launch flags for plan mode with no built-in tools, web search or memory. Never try a different provider. Count Nurb helper dispatches by process launch. Adapters can make internal requests, including retries and automatic titles.
 - Keep a provider change and admission of an attachment mutually exclusive. Hold the guard through the live model update. A corrected key for the same custom provider, endpoint and model can resume a failed turn. An OpenCode inventory scan must confirm the active chat model before sending the photo.
 - Use the original attachment digest and zero-based file index. Read one view per call for at most 30 seconds total. Store only image-relative direction or uncertainty. A later photo starts fresh. Explicit corrections such as “It opens to the right” take priority.
 - Detect design requests from words in the message and attachment names. Bare photos and hardware requests retain the existing label import. Mixed messages share the two calls. This heuristic can miss ambiguous requests.
@@ -88,21 +91,33 @@ Merged into main in #747.
 - None for development. See the [pre-release checklist](#pre-release-checklist).
 
 ### Phase 3: Review the result independently
-**Status:** Not Started
+**Status:** Completed
 
-**Verified:** No
+**Verified:** Yes
 
 #### Tasks completed
-- None yet.
+- The desktop holds the closing words after a single-part write, sends the original brief, observations, fresh views and measurements to a fresh reader on the active chat model, then includes any caveat in the same reply. The desktop runner also serves paired senders. The engine checks the answering agent on every request. An unavailable reader leaves the part alone and the reply says the check was incomplete.
+- A write captured from a working folder can be reviewed when the engine returns the matching key. Leave corrections to the user in this case because an automatic edit would leave the working copy out of date.
+- A confirmed overall size miss can consume the remaining slot. The engine checks a disposable build, then rechecks the exact write, approval, locks and inputs before rewriting one literal default and rebuilding. History can undo the change. Visual doubts never authorize an edit.
 
 #### Evidence
-- Pending. Turn route.
+- Baseline and threshold before editing. Blind the reviewer to build order and builder prose. Compare a solid plate missing a requested through slot with a correctly slotted plate. The ordinary print checks alone miss the omission. Require one detection, zero false alarms and zero unwanted edits. Separately require an explicit 50 mm width request to move a 48 mm body into tolerance, with no repair on a newer edit, a locked dimension or an exhausted budget. No new decisions or controls for an ordinary spacer.
+- Live macOS run of `cargo test --locked --lib blinded_slot_reviews_on_photo_turns -- --ignored --nocapture` with the engine interpreter. Two shuffled OCCT builds, two real Claude photo reads and two real isolated reviews with a simulated builder and host. Both parts passed ordinary print checks. The reviewer identified the missing slot in the 6,000 mm³ plate and accepted the 5,232 mm³ control. One omission caught, zero false alarms, zero edits, two calls per message, 22.88 s total. No dollar cost measured or population claim.
+- On macOS, sent a photo turn through the debug desktop, OpenCode 2.4.5 and a local scripted model endpoint. The photo read and review each sent one image to the selected server model with zero tools. The main session had 56 tools and wrote the plate through MCP. The native conversation showed OpenCode, the acknowledgment and a single closing reply with the missing-slot warning. The engine stored `opencode-v1` on the photo and reported `missing_slot` through HTTP and MCP. OpenCode also requested a text title for each session from the same endpoint. The two-dispatch limit does not cap provider billing.
+- Live capability checks without prompts confirmed Codex switched from agent to read-only and Antigravity from default to plan while retaining the selected model. Grok accepted the restricted launch flags and advertised images. The runner tests cover all seven agent IDs using simulated replies. These checks do not measure model accuracy.
+- The provider follow-up passed 284 Rust library tests with four opt-in checks ignored, then nine focused tests after expanding the adapter coverage. The simulated ACP peer checked all six ACP adapters and withheld images on unsupported image input, configured MCP servers, refused modes, model mismatch and model resets. Tool activity and truncated responses invalidated the result. The mirrored clip fixture passed separately. The focused engine run passed 16 tests.
+- The opt-in slot benchmark now requires `NURB_BENCH_AGENT` and `NURB_BENCH_MODEL` alongside `NURB_TEST_PYTHON`. Repeated it through OpenCode with a local scripted endpoint using the supplied volumes to verify routing and both transcript outcomes. This run measured transport only.
+- Independent verifiers confirmed all five criteria by running focused tests, checking the live provider log and inspecting the implementation. The fake runner recorded no repair request after one photo and review or two photo reads. Closing chat kept one outcome. Stopping a blocked read dropped it.
+- Engine regression tests covered a measured 48 to 50 mm correction and rejection after a newer 62 mm edit, change of approval, spec, user, preview or invalid ticket. The served browser and MCP read_findings agreed on the warning and the corrected size in a scratch HTTP probe with scripted verdicts.
+- On macOS, built and launched the debug bundle against a scratch library with a stand-in Claude CLI. Invoked turn_send through the debug hook and verified each outcome in the native chat, the [served plate conversation](screenshots/phase-3-slot.png), the [served width conversation](screenshots/phase-3-width.png) and read_findings. The tool results carried the engine’s actual review keys. The warning and the repair each shared the closing message with the builder’s words. The only unsuccessful browser request was the missing favicon. Exported watertight spacer STLs at 20 × 10 × 3 and 25 × 10 × 3 mm.
+- The root check passed 367 UI, 205 workbench, 103 desktop and four staging tests. Rust passed 277 tests and exposed a STEP-only draft naming regression. Restored naming for non-photo attachments. Reran the turn tests with 63 passing, two ignored and four macOS dialog checks passing. After adding a stop-during-commit test, the final focused runner suite passed 64 tests with two opt-in tests ignored. Stopping the read leaves the idle agent alone. Stopping during a commit drains the accepted write and records its outcome. Ran the remaining engine stage separately with `uv run pytest -q -n 2 --dist loadfile`. 2,238 passed, 11 skipped, two Starlette deprecation warnings.
 
 #### Decisions made
-- None yet.
+- No new controls, screens or interaction changes. Existing conversation copy only, so no design or Paper work. Disable the pass with NURB_DISABLE_REVIEW=1. Keep both slots available for reference photos or a text-only design review and repair. Drafts with non-photo attachments retain automatic naming.
+- Limit automatic changes to an unambiguous request in millimeters for width, depth or height matching a failed user-requested measurement and an unlocked float default. Never accept source or dimensions from the reviewer. A supported correction uses a budget slot even though it needs no second model call.
 
 #### Blockers
-- None recorded.
+- None for development. See the [pre-release checklist](#pre-release-checklist).
 
 ### Phase 4: Try difficult sizes before the user does
 **Status:** Completed
@@ -494,6 +509,7 @@ Merged into main in #747.
 
 - Implemented Phase 4 independently of Phase 3. Review caught an in-flight preview canceling its own save, an unbounded wait for the worker, empty refusals, stale advice and checks against a preset’s old printer settings. Checked the successful and refused save paths on macOS. No public share or schema changes.
 
+- Built Phase 3. Adversarial checks added exact tool-result ownership, scoped chat checks, invalidation without typed requirements, disagreement with an apparent match and waiting for an accepted commit before advancing the queue.
 - On macOS at `eb579352`, `cargo test --locked --lib` passed 275 tests with three ignored. Ran `cargo test --locked --lib blinded_mirrored_clips -- --ignored --nocapture` separately with the engine interpreter. The assisted builds opened right and left, while both baseline builds opened right. `uv run pytest -q tests/test_spec.py` passed 32 tests, including the 2 mm miss and failed rebuild.
 - Confirmed the sixth Phase 1 criterion after the OpenCode change. All six Phase 1 and four Phase 2 criteria passed. Moved outstanding platform and accessibility checks to release QA so dependent development can proceed.
 
@@ -511,6 +527,7 @@ Merged into main in #747.
 
 - Phase 1 touches the desktop turn runner and photo tests, hardware and ACP adapters, provider settings, phone host tests, clip fixture and chat. The engine changes cover photo readings, serve, MCP, the tool contract and serve tests. Shared UI message types and descriptions, compiled UI output, the workbench transcript, plan, progress and screenshots complete the change.
 - Phase 2 touched the engine spec, tool schemas, requirement evaluator, mesh rules, build storage, serve and MCP readers, phone verdicts, relay documentation, test fixtures, screenshots and these trackers.
+- Phase 3 touches the desktop runner, isolated helper, runner tests and plate fixture, engine review, requirements, MCP and serve, engine tests and these trackers.
 
 ## Architectural decisions
 
@@ -522,6 +539,6 @@ Merged into main in #747.
 ## Lessons learned
 
 - A slider override and the rewritten defaults can differ. Check the resulting source, and check the requested preview separately when formatting or a skipped expression changes a value. A completed preview alone is not evidence of another edit.
-
-- An agent ID alone cannot pin the provider. OpenCode and custom models can change providers without changing agent IDs. Check every in-app model update against queued, current and replayable attachments.
+- A write after a message does not establish who made it. Tie every review to the actual tool response, including the run and shared inputs, before dispatch and before applying a correction.
+- An agent ID alone cannot pin the provider. OpenCode and custom models can change providers without changing agent IDs. Check every in-app model update against queued, current and replayable attachments and text turns that can send review images.
 - Compare raw geometry before display rounding. The 48.101 mm override would otherwise appear within a 0.1 mm tolerance. Check the run against live inputs after the build returns from the worker.

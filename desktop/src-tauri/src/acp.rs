@@ -3,6 +3,7 @@
 //! streaming updates to the turn runner (turns.rs).
 
 pub(crate) mod events;
+mod inspection;
 pub(crate) mod mcp;
 mod policy;
 pub(crate) mod sandbox;
@@ -105,7 +106,16 @@ pub(crate) const FIRST_WORD: &str = " When the part has no design yet, planning 
 /// How every hosted agent is spawned for a session: the provisioned PATH,
 /// your own model's isolated home and key, and OpenCode's per-session tool policy.
 fn agent_config(launcher: &crate::env::Launcher, kind: AgentKind, cwd: &Path) -> Result<AcpAgentConfig, String> {
+    configured_agent(launcher, kind, cwd, None)
+}
+
+fn configured_agent(
+    launcher: &crate::env::Launcher, kind: AgentKind, cwd: &Path, inspection_model: Option<&str>,
+) -> Result<AcpAgentConfig, String> {
     let (program, mut args) = launcher.adapter(kind);
+    if inspection_model.is_some() {
+        inspection::restrict_args(kind, &mut args);
+    }
     let key = crate::gemini::configure(kind, &mut args)?;
     let (program, args) = sandbox::wrap(program, args, cwd, &launcher.engine_root());
     let mut config = AcpAgentConfig::new(program).args(args);
@@ -137,6 +147,9 @@ fn agent_config(launcher: &crate::env::Launcher, kind: AgentKind, cwd: &Path) ->
         for (name, value) in crate::own_model::opencode_session_env() {
             config = config.env(name, value);
         }
+    }
+    if let Some(model) = inspection_model {
+        config = inspection::restrict_config(kind, config, model);
     }
     Ok(config)
 }
@@ -209,10 +222,11 @@ async fn capture_parts(capture: Capture, names: Vec<String>, channel: Sink) {
         )
         .await
         {
-            Ok(changed) => {
+            Ok((changed, review_key)) => {
                 capture.parts.lock().unwrap().insert(name.clone(), source);
                 if changed {
                     channel.send(ChatEvent::PartWritten {
+                        review_key,
                         part_write: PartWrite { project_id: capture.project_id.clone(), part_name: name },
                     });
                 }
@@ -312,7 +326,13 @@ pub(crate) async fn single_answer(
     serve: Option<crate::supervisor::ServeInfo>,
     prompt: String,
 ) -> Option<(String, String, bool)> {
-    single_prompt(launcher, kind, cwd, serve, vec![ContentBlock::Text(TextContent::new(prompt))], None).await
+    single_prompt(launcher, kind, cwd, serve, vec![ContentBlock::Text(TextContent::new(prompt))], Purpose::Probe).await
+}
+
+pub(crate) enum Purpose {
+    Probe,
+    Inventory(Option<String>),
+    Inspect(String),
 }
 
 pub(crate) async fn single_prompt(
@@ -321,10 +341,32 @@ pub(crate) async fn single_prompt(
     cwd: PathBuf,
     serve: Option<crate::supervisor::ServeInfo>,
     blocks: Vec<ContentBlock>,
-    photo_model: Option<String>,
+    purpose: Purpose,
 ) -> Option<(String, String, bool)> {
     std::fs::create_dir_all(&cwd).ok()?;
-    let config = agent_config(&launcher, kind, &cwd).ok()?;
+    let model = match &purpose {
+        Purpose::Inspect(model) => Some(model.as_str()),
+        _ => None,
+    };
+    let config = configured_agent(launcher, kind, &cwd, model).ok()?;
+    run_prompt(config, kind, cwd, serve, blocks, purpose).await
+}
+
+async fn run_prompt(
+    config: AcpAgentConfig,
+    kind: AgentKind,
+    cwd: PathBuf,
+    serve: Option<crate::supervisor::ServeInfo>,
+    blocks: Vec<ContentBlock>,
+    purpose: Purpose,
+) -> Option<(String, String, bool)> {
+    let inspect = matches!(purpose, Purpose::Inspect(_));
+    let photo_model = match purpose {
+        Purpose::Inspect(model) if serve.is_none() && !model.is_empty() => Some(model),
+        Purpose::Inspect(_) => return None,
+        Purpose::Inventory(model) => model,
+        Purpose::Probe => None,
+    };
     let (stdin, stdout, stderr, child) = AcpAgent::new(config).spawn_process().ok()?;
     let pgid = child.id() as i32;
     // A stopped photo scan drops this future before the usual reap below.
@@ -342,6 +384,10 @@ pub(crate) async fn single_prompt(
     // server connected, so the call itself counts.
     let called = Arc::new(AtomicBool::new(false));
     let saw_call = Arc::clone(&called);
+    let invalid = Arc::new(AtomicBool::new(false));
+    let used_tool = invalid.clone();
+    let permission = invalid.clone();
+    let rejected = invalid.clone();
     let transport = Arc::new(Mutex::new(String::new()));
     let chosen = Arc::clone(&transport);
     let probing = serve.is_some();
@@ -365,6 +411,9 @@ pub(crate) async fn single_prompt(
                                 }
                             }
                         }
+                        SessionUpdate::ToolCall(_) | SessionUpdate::ToolCallUpdate(_) if inspect => {
+                            used_tool.store(true, Ordering::Relaxed);
+                        }
                         SessionUpdate::ToolCall(call) => {
                             if mcp::probe_call(&call.title) {
                                 saw_call.store(true, Ordering::Relaxed);
@@ -380,6 +429,9 @@ pub(crate) async fn single_prompt(
             // waits out its timeout and the chat falls back to a folder copy.
             .on_receive_request(
                 async move |request: RequestPermissionRequest, responder, _cx| {
+                    if inspect {
+                        permission.store(true, Ordering::Relaxed);
+                    }
                     let outcome = match policy::auto_allow(&request).filter(|_| probing) {
                         Some(option) => RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(option)),
                         None => RequestPermissionOutcome::Cancelled,
@@ -398,28 +450,47 @@ pub(crate) async fn single_prompt(
                     let caps = &init.agent_capabilities.mcp_capabilities;
                     *chosen.lock().unwrap() = if mcp::speaks_http(kind, caps) { "http" } else { "none" }.to_string();
                     let entry = serve.as_ref().and_then(|s| mcp::nurb_mcp_server(kind, caps, s));
+                    if inspect && (!photos || !init.agent_capabilities.prompt_capabilities.image
+                        || init.meta.as_ref().and_then(|meta| meta.get("mcpServers")).is_some_and(|servers| servers != &serde_json::json!([])))
+                    {
+                        return Ok(());
+                    }
                     let mut opening = NewSessionRequest::new(cwd);
+                    if let Some(model) = &photo_model {
+                        if let Some(meta) = grok_open_meta(kind, &[("model".into(), model.clone())]) {
+                            opening = opening.meta(meta);
+                        }
+                    }
                     if let Some(entry) = entry {
                         opening = opening.mcp_servers(vec![entry]);
                     }
                     let session = cx.send_request(opening).block_task().await?;
                     if photos {
-                        let config = rows(session.config_options.as_deref().unwrap_or_default());
+                        let options = session.config_options.as_deref().unwrap_or_default();
+                        let config = picker_rows(options, session.meta.as_ref(), init.meta.as_ref());
+                        let menus = grok_model_menus(init.meta.as_ref()).unwrap_or_default();
                         let choices = match &photo_model {
                             Some(model) => vec![("model".into(), model.clone())],
                             None => crate::hardware::vision_choices(kind, &config),
                         };
-                        let applied = apply_choices(&cx, &session.session_id, config, choices, kind, &[]).await;
+                        let applied = apply_choices(&cx, &session.session_id, config, choices, kind, &menus).await;
                         if let Some(model) = photo_model {
-                            // Never send the photo to OpenCode's default provider on a failed pick.
+                            // Never fall back to a different model or provider.
                             if !applied.iter().any(|row| row.category == "model" && row.value == model) {
+                                return Ok(());
+                            }
+                            if inspect && !inspection::read_only(&cx, &session.session_id, kind, options, session.modes.as_ref(), &model).await {
                                 return Ok(());
                             }
                         }
                     }
-                    cx.send_request(PromptRequest::new(session.session_id, blocks))
-                    .block_task()
-                    .await?;
+                    if rejected.load(Ordering::Relaxed) {
+                        return Ok(());
+                    }
+                    let response = cx.send_request(PromptRequest::new(session.session_id, blocks)).block_task().await?;
+                    if inspect && response.stop_reason != agent_client_protocol::schema::v1::StopReason::EndTurn {
+                        rejected.store(true, Ordering::Relaxed);
+                    }
                     Ok(())
                 },
             ),
@@ -431,6 +502,9 @@ pub(crate) async fn single_prompt(
     // remembered; the next chat asks again.
     asked.ok()?.ok()?;
     let reply = said.lock().unwrap().clone();
+    if invalid.load(Ordering::Relaxed) || (inspect && reply.is_empty()) {
+        return None;
+    }
     let transport = transport.lock().unwrap().clone();
     Some((reply, transport, called.load(Ordering::Relaxed)))
 }
@@ -1881,11 +1955,16 @@ async fn apply_choices(
     current
 }
 
-pub(crate) fn session_model(app: &tauri::AppHandle, id: Option<&str>) -> Option<String> {
+pub(crate) fn session_model(app: &tauri::AppHandle, kind: AgentKind, id: &str) -> Option<String> {
     use tauri::Manager;
+    if kind == AgentKind::Claude {
+        let driver = app.state::<crate::claude::Drivers>().get(id)?;
+        return crate::claude::session_rows(&app.state::<PrefStore>(), &driver)
+            .into_iter().find(|row| row.category == "model").map(|row| row.value);
+    }
     let chats = app.state::<Chats>();
     let sessions = chats.sessions.lock().unwrap();
-    let chat = sessions.get(id?)?;
+    let chat = sessions.get(id).filter(|chat| chat.agent == kind)?;
     let config = chat.config.lock().unwrap();
     Some(config.iter().find(|row| row.category == "model" && !row.value.is_empty())?.value.clone())
 }
