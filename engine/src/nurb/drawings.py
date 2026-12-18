@@ -478,13 +478,13 @@ def add_artwork(body, name, face=None, *, size=None, depth=0.6, style="raised", 
         `margin`.
     depth: how far it stands up, or sinks in. 0.6 is three 0.2mm layers.
     style: "raised", "engraved", or "flush" (cut in and filled, level with the face, as a
-        second body for a second filament).
+        second body for a second filament). Engraved with a `color`, its floor prints in
+        that filament.
     rotation: degrees, counter-clockwise as you look at the face.
-    color: "#rrggbb" for raised and flush artwork. Declare a `FilamentColor` parameter
-        to make it adjustable.
+    color: "#rrggbb" for the artwork. Declare a `FilamentColor` parameter to make it
+        adjustable. Leave it out to engrave in the part's own color.
 
-    Call it last, with `add_text`. Raised and flush artwork shows and exports in its own
-    color, and the `text` check warns when its thinnest lines are too thin for the
+    Call it last, with `add_text`. The artwork shows and exports in its own color, and the `text` check warns when its thinnest lines are too thin for the
     printer at this size.
     """
     from .text import place

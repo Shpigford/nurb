@@ -416,7 +416,8 @@ def add_qr(body, text, face=None, *, size=None, depth=0.6, style="raised", error
         one-filament printer pauses for the color swap.
     style: "raised" squares stand on the face, "engraved" ones are cut into it, and
         "flush" ones are cut in and filled level, as a second body for a second filament.
-        Two colors scan best; an engraved code in one color reads only in raking light.
+        Engraved squares get a floor in `color`; with `color=None` they are the part's own
+        color, and the code reads only in raking light.
     error_correction: "L", "M" (default), "Q" or "H": how much of the code can be scuffed
         or covered and still scan, 7% to 30%. Higher means more, smaller squares.
     color: "#rrggbb" for the squares, black by default. A phone needs dark squares on a

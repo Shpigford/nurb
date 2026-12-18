@@ -7,9 +7,9 @@ on a computer without it the text is drawn in Standard and the `text` check says
 rather than letting build123d fall back to Arial without a word.
 
 Raised and flush text keep the letters as their own body, so the viewer can show them
-in a second color and the 3MF can hand them to a second filament. The part itself is
-still one solid, the base and letters fused: that is what prints, so it is what every
-check judges.
+in a second color and the 3MF can hand them to a second filament. Engraved text given a
+color does the same with the floor of its letters. The part itself is still one solid,
+the base and letters fused: that is what prints, so it is what every check judges.
 """
 
 import contextvars
@@ -118,7 +118,11 @@ SHORTEST = 0.01
 # faces, and the fuse onto the part slows with every one.
 FLATNESS = 0.001
 
-# Every raised or flush `add_text` in the build running now, as (style, letter body,
+# How thick the colored floor under engraved letters is, in mm: three 0.2mm layers, or
+# the part's own color shows through it.
+FLOOR = 0.6
+
+# Every `add_text` with a letter body in the build running now, as (style, letter body,
 # record). A part that labels its pieces and then joins them, like each step of a fit
 # test, builds a new shape that has lost its record; this is how the letters are found
 # again. None outside a build.
@@ -371,7 +375,7 @@ def add_text(body, text, face=None, *, size=None, depth=0.6, style="raised", fon
         where a filament swap lands cleanly for two-color raised text.
     style: "raised" letters stand on the face, "engraved" letters are cut into it, and
         "flush" letters are cut in and filled, level with the face, as a second body for a
-        second filament.
+        second filament. Engraved letters with a `color` get a floor in that filament.
     font: a name from FONTS: "Standard" (default), a plain Arial-style sans; "Heavy",
         whose thick strokes print best small; scripts like "Pacifico", rounded faces
         like "Fredoka", and the rest by kind. A stencil font is the one for text cut all
@@ -380,11 +384,12 @@ def add_text(body, text, face=None, *, size=None, depth=0.6, style="raised", fon
         wherever it is not installed. Declare a `Font` parameter to offer them all as a
         picker.
     rotation: degrees, counter-clockwise as you look at the face.
-    color: "#rrggbb" for raised and flush letters. Declare a `FilamentColor` parameter
-        to make it adjustable. Leave it out for light letters.
+    color: "#rrggbb" for the letters. Declare a `FilamentColor` parameter to make it
+        adjustable. Leave it out for light raised or flush letters, or to engrave in the
+        part's own color.
 
-    Call it last. Raised and flush text are carried on the returned part so they show,
-    and export, in their own color. Labelled pieces joined into the part keep their
+    Call it last. The letters are carried on the returned part so they show, and
+    export, in their own color. Labelled pieces joined into the part keep their
     letters, like each step of a fit test; a move, or a cut into the letters, after it
     makes the text the part's color. Empty text returns the part unchanged.
     """
@@ -427,7 +432,7 @@ def place(body, sketch_at, face=None, *, size, depth, style, margin, color, name
 
     if style not in STYLES:
         raise ValueError(f"style is one of {', '.join(STYLES)}, not {style!r}")
-    if style != "engraved" and color is not None:
+    if color is not None:
         color = checked(color)
     if depth <= 0:
         raise ValueError(f"depth must be more than 0mm, not {depth}")
@@ -456,27 +461,39 @@ def place(body, sketch_at, face=None, *, size, depth, style, margin, color, name
     structure = before.structure if before else body
     base = before.base if before else body
     letters = before.letters if before else None
-    if style == "engraved":
+    uncolored = style == "engraved" and color is None
+    if uncolored:
         color = before.color if before else None
     elif letters is not None and color != before.color:
         raise ValueError("all the text and artwork on a part print in one color; give every add_text and add_artwork the same color")
-    cut = None
+    cut = new = None
     if style == "raised":
         new = extrude(sketch, amount=depth, dir=normal)
         whole = body + new
         letters = new if letters is None else letters + new
     else:
-        cut = extrude(sketch, amount=depth, dir=-normal) & body
+        cut = extrude(sketch, amount=depth, dir=-normal)
+        if style == "flush":
+            cut = cut & body
         # On a part with no text yet, the base and the structure are the part itself:
         # one cut serves all three, which saves seconds on a QR code's hundreds of squares.
+        # A colored engraving cuts its base deeper, to make room for the floor.
         carved = body - cut if style == "engraved" or base is body else None
-        base = carved if base is body else base - cut
         if style == "engraved":
             whole = carved
             structure = carved if structure is body else structure - cut
+            if not uncolored:
+                # The letters' floor, under the cut. Letters cut clean through have none.
+                new = extrude(Pos(-normal * depth) * sketch, amount=FLOOR, dir=-normal) & body
+                cut = extrude(sketch, amount=depth + FLOOR, dir=-normal)
+            base = carved if uncolored and base is body else base - cut
             letters = None if letters is None else letters - cut
+            if new:
+                letters = new if letters is None else letters + new
         else:
             whole = body
+            new = cut
+            base = carved if base is body else base - cut
             letters = cut if letters is None else (letters - cut) + cut
 
     swap = None
@@ -508,8 +525,8 @@ def place(body, sketch_at, face=None, *, size, depth, style, margin, color, name
     )
     carry(body, whole, cut)
     drawn = DRAWN.get()
-    if drawn is not None and style != "engraved":
-        drawn.append((style, new if style == "raised" else cut, whole._nurb_text))
+    if drawn is not None and new:
+        drawn.append((style, new, whole._nurb_text))
     return whole
 
 

@@ -116,6 +116,38 @@ def test_every_style_is_one_valid_solid_that_fits_the_face(style):
         assert lettered.base.volume + lettered.letters.volume == pytest.approx(shape.volume, rel=1e-6)
 
 
+def test_engraved_letters_with_a_color_get_a_floor_in_it():
+    """The cut is the one a plain engraving makes; the color goes under it, not in it."""
+    plain = add_text(plate(), "AB", style="engraved", size=12)
+    shape = add_text(plate(), "AB", style="engraved", size=12, color="#F2F2EF")
+    lettered = lettering(shape)
+    assert shape.is_valid and len(shape.solids()) == 1
+    assert shape.volume == pytest.approx(plain.volume)
+    assert lettered.color == "#f2f2ef"
+    floor = lettered.letters.bounding_box()
+    assert (floor.min.Z, floor.max.Z) == pytest.approx((-0.2, 0.4))
+    assert lettered.base.volume + lettered.letters.volume == pytest.approx(shape.volume, rel=1e-6)
+    assert builder.by_filament([shape])[1] == [None, "#f2f2ef"]
+    assert all(builder._welded(b).is_watertight for b in (lettered.base, lettered.letters))
+
+
+def test_engraved_color_survives_joining_the_labelled_piece(tmp_path):
+    path = tmp_path / "joined.py"
+    path.write_text(
+        "from nurb import *\n@part\ndef joined():\n"
+        '    tag = add_text(Box(40, 20, 3), "AB", style="engraved", color="#f2f2ef")\n'
+        "    return tag + Pos(30, 0, 0) * Box(20, 20, 3)\n"
+    )
+    shape, _, _ = builder.build(path)
+    assert builder.by_filament([shape])[1] == [None, "#f2f2ef"]
+
+
+def test_letters_cut_clean_through_have_no_floor_to_color():
+    shape = add_text(plate(), "AB", style="engraved", size=12, depth=5, color="#f2f2ef")
+    assert shape.is_valid and lettering(shape).letters is None
+    assert builder.by_filament([shape])[1] is None
+
+
 def test_text_builds_the_same_shape_every_time():
     """The doctrine kept text off parts because a system font differs by machine. A
     bundled font is the same file everywhere, so two builds must agree exactly."""
