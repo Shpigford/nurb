@@ -27,7 +27,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, db, edit, engine_run, fit_tests, labels, machines, objects, plate, raster, requirements, spec as spec_module, variants, workshop
+from . import __version__, db, edit, engine_run, fit_tests, labels, machines, objects, plate, raster, requirements, spec as spec_module, trials, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -642,6 +642,7 @@ def save_variant(conn, args, base_url):
     try:
         values = variants.snapshot(params, edit.typed_values(params, args.get("values") or {}, row["name"]))
         name = variants.check_name(args["name"])
+        warning = trials.check(conn, row, values, variant=name)
         existed = variants.find(row["card_md"], name) is not None
         db.edit_card(conn, row["id"], lambda card: variants.save(card, name, values))
     except ValueError as exc:
@@ -654,7 +655,7 @@ def save_variant(conn, args, base_url):
         f"{'updated' if existed else 'saved'} the {name} variant of {row['name']}",
         {"part_name": row["name"]},
     )
-    return _ok({"part_name": row["name"], "name": name, "values": values, "replaced": existed})
+    return _ok({"part_name": row["name"], "name": name, "values": values, "replaced": existed, **(warning or {})})
 
 
 def delete_variant(conn, args, base_url):
@@ -2152,6 +2153,12 @@ def run_build(conn, args, base_url, deadline=None):
         raise Refused(
             f"no part called {args['part_name']} in this project; call write_part_source first"
         )
+    if "trial_values" in args:
+        try:
+            values = edit.typed_values(db.params_of(conn, row["id"]), args["trial_values"], row["name"])
+            return _ok(trials.check(conn, row, values, explore=True, deadline=deadline))
+        except ValueError as exc:
+            raise Refused(str(exc)) from None
     return _build_result(
         conn, project["id"], row, base_url, "run_build", args.get("note"), deadline
     )
@@ -2771,6 +2778,8 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
     # otherwise leave the chat column with nothing to show for the call.
     # A lent call let go of the lock, so another line may have landed meanwhile; it
     # never writes its own, so it always gets one.
+    if name == "run_build" and "trial_values" in arguments:
+        return result
     if project_id and (lent_call or _sequence(conn, project_id) == before):
         chat = db.active_chat(conn, project_id)
         db.add_message(
@@ -2804,6 +2813,8 @@ INSTRUCTIONS = (
     "build result carries one composite picture of the part, so look at the picture "
     "before you report. The user is watching the workbench at {base_url}, so after a "
     "build name the part and say what changed rather than describing the geometry. "
+    "Before recommending a size, use run_build with trial_values for that combination. "
+    "These disposable samples prove no interval. Check each choice separately. "
     "When you name the controls, name the build result's `sliders` and `set_by_plan`: "
     "they are exactly what the person sees, and the checks have already said whether "
     "the part is one closed piece."

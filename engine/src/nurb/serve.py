@@ -26,7 +26,7 @@ import urllib.parse
 import uuid
 
 from . import bambu, photo_readings, printer_status
-from . import __version__, db, edit, engine_run, fit_tests, labels, machines, materialize, mcp_server, og, plate, sandbox, share, spec, sync, turntable, variants, workshop
+from . import __version__, db, edit, engine_run, fit_tests, labels, machines, materialize, mcp_server, og, plate, sandbox, share, spec, sync, trials, turntable, variants, workshop
 from .platform_support import migrate_windows_home, take_lock
 
 STATE = "serve.json"
@@ -2231,6 +2231,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             part = _part_row(conn, request.path_params["part_id"])
             values = _values(conn, part, sent.get("values"))
+            trials.cancel(part["id"])
             run_id, result = engine_run.run_build(conn, part["id"], overrides=values or None)
             # Moving a guide invalidates a card for its old position. Slider
             # previews never post new questions to the conversation.
@@ -2258,10 +2259,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
             values = variants.snapshot(params, _values(conn, part, sent.get("values")))
             try:
                 name = variants.check_name(sent.get("name"))
+                warning = trials.check(conn, part, values, variant=name)
                 db.edit_card(conn, part["id"], lambda card: variants.save(card, name, values))
+            except trials.Refused as exc:
+                raise _Refused(409, str(exc)) from None
+            except engine_run.NeedsApproval:
+                raise
             except ValueError as exc:
                 raise _Refused(400, str(exc)) from None
-            return {"name": name, "values": values}
+            return {"name": name, "values": values, **(warning or {})}
 
         return await acted(work)
 
@@ -2283,6 +2289,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             part = _part_row(conn, request.path_params["part_id"])
+            if sent.get("expected_revision_id", part["current_revision_id"]) != part["current_revision_id"]:
+                raise _Refused(409, "The part changed. Check the new size again.")
             values = _values(conn, part, sent.get("values"))
             current = conn.execute(
                 "SELECT source, card_md FROM part_revisions WHERE id = ?",
@@ -2304,6 +2312,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     "skipped": skipped,
                     "build": _part_build(conn, part["project_id"], part, run),
                 }
+            try:
+                trials.check(conn, part, values, source=source)
+            except trials.Refused as exc:
+                raise _Refused(409, str(exc)) from None
             # Spoken the way the sliders are labelled: the transcript is read by
             # whoever owns the printer, not by whoever reads the signature.
             spoken = ", ".join(name.replace("_", " ") for name in written)
@@ -3714,6 +3726,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/labels/{name:path}", endpoint=answering(part_label_rename), methods=["PATCH"]),
         Route("/api/parts/{part_id}/labels/{name:path}", endpoint=answering(part_label_delete), methods=["DELETE"]),
         Route("/api/parts/{part_id}/params", endpoint=answering(part_params), methods=["POST"]),
+        # A new workbench must never send a save to an older host that writes before checking.
+        # Keep the original routes for installed clients. Both use the same checks.
+        Route("/api/parts/{part_id}/checked/apply", endpoint=answering(part_apply), methods=["POST"]),
+        Route("/api/parts/{part_id}/checked/variants", endpoint=answering(part_variant_save), methods=["POST"]),
         Route("/api/parts/{part_id}/apply", endpoint=answering(part_apply), methods=["POST"]),
         Route("/api/parts/{part_id}/variants", endpoint=answering(part_variant_save), methods=["POST"]),
         Route("/api/parts/{part_id}/variants/{name:path}", endpoint=answering(part_variant_delete), methods=["DELETE"]),

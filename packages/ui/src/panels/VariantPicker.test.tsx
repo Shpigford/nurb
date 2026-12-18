@@ -92,8 +92,14 @@ describe("VariantPicker", () => {
     const user = userEvent.setup()
     render(<Host start={{ width: 50 }} onSave={async () => Promise.reject(new Error("a variant's name is at most 40 characters"))} />)
     await user.click(screen.getByRole("button", { name: "Save as a variant" }))
-    await user.type(screen.getByLabelText("Save these values as"), "x{Enter}")
-    expect(await screen.findByText("a variant's name is at most 40 characters")).toBeTruthy()
+    await user.type(screen.getByLabelText("Save these values as"), "x")
+    await user.tab()
+    const save = screen.getByRole("button", { name: "Save" })
+    expect(document.activeElement).toBe(save)
+    await user.keyboard("{Enter}")
+    const error = await screen.findByText("a variant's name is at most 40 characters")
+    expect(error.getAttribute("role")).toBe("status")
+    expect(document.activeElement).toBe(save)
   })
 
   it("asks before deleting a variant, because nothing brings it back", async () => {

@@ -78,7 +78,7 @@ def _format(old, new, written=""):
     if isinstance(old, int) and float(new).is_integer():
         return str(int(new))
     # A slider lands on 0.30000000000000004, which is not a dimension anyone chose.
-    text = f"{float(new):.6g}"
+    text = f"{float(new):.15g}"
     return text if ("." in text or "e" in text) else text + ".0"
 
 
@@ -222,7 +222,7 @@ def typed_values(params, values, part_name):
             finite = math.isfinite(number)
         except (TypeError, ValueError, OverflowError):
             raise ValueError(f"{name} takes {wants}, not {value!r}") from None
-        if not finite:
+        if not finite or isinstance(value, bool) or (kind == "int" and isinstance(value, float) and number != value):
             raise ValueError(f"{name} takes {wants}, not {value!r}")
         typed[name] = number
     return typed

@@ -122,12 +122,14 @@ Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.m
 
 ## Phase 4: Try difficult sizes before the user does
 
+**Status:** Complete. Success criteria verified.
+
 **Objective** Catch a disappearing wall or frozen hole pattern before recommending a size. **Rationale** Disposable builds also make later comparisons safe.
 
 ### Tasks
-- [ ] Build in approved, bounded scratch trials. Sample both directions, count transitions, neighboring coupled values and return to baseline. Use draft only to shortlist.
-- [ ] Recheck suspects at full quality. Cancel on edit. Record exact failing inputs, rule and corrective guidance. Keep samples out of the live run, history, fit state and sync.
-- [ ] Prevent known invalid previews from being saved as defaults. Give the nearest tested working value in the existing size control. Validate unsampled input on use without claiming the whole interval is safe.
+- [x] Build in approved, bounded scratch trials. Sample both directions, count transitions, neighboring coupled values and return to baseline. Use draft only to shortlist.
+- [x] Recheck suspects at full quality. Cancel on edit. Record exact failing inputs, rule and corrective guidance. Keep samples out of the live run, history, fit state and sync.
+- [x] Prevent known invalid previews from being saved as defaults. Give the nearest tested working value in the existing size control. Validate unsampled input on use without claiming the whole interval is safe.
 
 ### Success criteria
 - A coupled failure missed by either single slider is reproduced in the trial fixture.
