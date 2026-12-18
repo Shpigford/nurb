@@ -1,6 +1,7 @@
 import { useState } from "react"
 import clsx from "clsx"
 import { Button, HardwareList, Icon, Menu, PartCard, SegmentedControl, totalHardware, type HardwareItem } from "@nurb/ui"
+import { SettingsDialog } from "./SharedSettings"
 import ProjectExport, { type ExportActions } from "./ProjectExport"
 import ApproveBuild from "./ApproveBuild"
 import AssembleHint from "./AssembleHint"
@@ -43,6 +44,7 @@ function sortParts(parts: Part[], sort: Sort): Part[] {
 export default function FolderOverview({
   folder,
   exportProps,
+  sharedSettings,
   projectId,
   needsApproval,
   parts,
@@ -56,6 +58,7 @@ export default function FolderOverview({
 }: {
   folder: string
   exportProps?: ExportActions
+  sharedSettings?: boolean
   projectId?: string
   /** Someone else's code waiting for a yes before anything builds. */
   needsApproval?: boolean
@@ -70,6 +73,7 @@ export default function FolderOverview({
   saved?: HardwareItem[] | null
   onManageHardware?: () => void
 }) {
+  const [settings, setSettings] = useState(false)
   const [exporting, setExporting] = useState(false)
   const active = parts.filter((p) => !p.archived)
   const archived = parts.filter((p) => p.archived)
@@ -173,6 +177,10 @@ export default function FolderOverview({
               }))}
             />
           ) : null}
+          {sharedSettings && projectId && !needsApproval && <>
+            <Button size="md" onClick={() => setSettings(true)}>Shared settings</Button>
+            {settings && <SettingsDialog projectId={projectId} close={() => setSettings(false)} />}
+          </>}
           {exportProps && projectId && !needsApproval && active.some(p => p.revision_id) ? (
             <>
               <Button size="md" icon="download" onClick={() => setExporting(true)}>Export</Button>

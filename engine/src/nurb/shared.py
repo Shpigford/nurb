@@ -53,6 +53,8 @@ def settings(source):
         if len(nodes) != 1 or not SETTING.match(name) or nodes[0].value is None:
             continue
         node = nodes[0]
+        if isinstance(node, ast.Assign) and len(node.targets) != 1:
+            continue
         value = _number(node.value)
         if value is None:
             continue
@@ -62,11 +64,17 @@ def settings(source):
     return out
 
 
+def panel_settings(source):
+    """Only captioned controls belong in the panel. Older files can expose kernel constants."""
+    return [s for s in settings(source) if s["note"]
+            and s["name"] not in {"EPS", "EPSILON", "OVERSHOOT"}]
+
+
 def set_setting(source, name, value):
     """The source with one setting's number replaced, or ValueError saying why not."""
     tree = ast.parse(source)
     nodes = _bindings(tree).get(name, [])
-    if len(nodes) != 1 or _number(nodes[0].value) is None:
+    if name not in {item["name"] for item in settings(source)}:
         raise ValueError(f"{name} is not a setting in this file")
     old = _number(nodes[0].value)
     if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
@@ -127,25 +135,46 @@ def cut(source):
 
 
 @functools.lru_cache(maxsize=4096)
-def _called(source, function):
+def _called(source, function, *, include_dynamic=False):
     try:
         tree = ast.parse(source or "")
     except SyntaxError:
         return ()
+    names, modules = {function}, {"nurb"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "nurb":
+            names.update(a.asname for a in node.names if a.name == function and a.asname)
+        elif isinstance(node, ast.Import):
+            modules.update(a.asname for a in node.names if a.name == "nurb" and a.asname)
     out = []
     for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == function
-            and node.args
-            and isinstance(node.args[0], ast.Constant)
-            and isinstance(node.args[0].value, str)
-        ):
-            name = node.args[0].value.replace("-", "_")
+        if not isinstance(node, ast.Call):
+            continue
+        fn = node.func
+        direct = isinstance(fn, ast.Name) and fn.id in names
+        qualified = (isinstance(fn, ast.Attribute) and fn.attr == function
+                     and isinstance(fn.value, ast.Name) and fn.value.id in modules)
+        if not direct and not qualified:
+            continue
+        arg = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "name"), None)
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            name = arg.value.replace("-", "_")
             if name not in out:
                 out.append(name)
+        elif include_dynamic:
+            return (None,)
     return tuple(out)  # cached, so it must not be mutable
+
+
+def dependencies(source, parts):
+    """A computed sibling name can select any part. Check it without guessing ownership."""
+    for function in ("use", "cut_from"):
+        for name in _called(source, function, include_dynamic=True):
+            if name is None:
+                yield from parts.values()
+                return
+            if name in parts:
+                yield parts[name]
 
 
 def owners(part_sources):

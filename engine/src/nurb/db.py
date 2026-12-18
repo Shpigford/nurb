@@ -1753,11 +1753,14 @@ def rewind_project(conn, project_id, message_id, check=None):
     not exist yet.
     """
     changes, later = rewind_changes(conn, project_id, message_id)
+    validate = None
     if check and changes:
-        check({(row["kind"], row["name"]): restored_source(conn, row, then) if row["kind"] == "part"
+        validate = check({(row["kind"], row["name"]): restored_source(conn, row, then) if row["kind"] == "part"
                else then["source"] for row, then in changes})
     with transaction(conn):
         # A scratch build may have released the store while checking these files.
+        if validate:
+            validate()
         if changes != rewind_changes(conn, project_id, message_id)[0]:
             raise RevisionMoved("The project changed during the check. Open the history again.")
         restored = []

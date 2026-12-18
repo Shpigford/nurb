@@ -48,7 +48,7 @@ export interface ArtworkSource {
 }
 /** "holster.stl and truck_insert.stl", the names the person attached them under. */
 export declare function meshNames(paths: string[]): string;
-export declare function NumberRow({ id, param, value, dirty, measurements, nozzle, restLabel, holeCount, onSizeHighlight, onValue, }: {
+export declare function NumberRow({ id, param, value, dirty, measurements, nozzle, restLabel, unit, invalid, holeCount, onSizeHighlight, onValue, }: {
     id: string;
     param: Param;
     value: number;
@@ -57,6 +57,8 @@ export declare function NumberRow({ id, param, value, dirty, measurements, nozzl
     nozzle?: number;
     /** What the stop at the starting value is called: a part's default, a project's saved number. */
     restLabel?: string;
+    unit?: string;
+    invalid?: boolean;
     holeCount?: number;
     onSizeHighlight?: ParamsPanelProps["onSizeHighlight"];
     onValue: (value: number) => void;

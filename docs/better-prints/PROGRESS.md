@@ -1,6 +1,6 @@
 # Better prints progress
 
-## Status: Phases 1 through 4, 6 through 10, 12, 13 and 15 verified, Phase 5 awaiting physical trials
+## Status: Phases 1 through 4, 6 through 10, 12, 13, 15 and 16 verified, Phase 5 awaiting physical trials
 
 ## Quick reference
 
@@ -33,6 +33,7 @@ Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#deli
 - [ ] Phase 12 (Part). Repeat the STEP hole edit in native desktop chat on each OS, remote desktop, iPhone, iPad and Android. Check older engines, provider tool discovery, keyboard and accessibility with the existing controls.
 - [ ] Phase 13 (Part). Exercise actual captures, native desktop adapters on all three systems, remote desktop and paired mobile chat. Check older peers, pointer and keyboard, accessibility and both themes. Validate scan thresholds against real objects before making any accuracy claim.
 - [ ] Phase 15 (Turn). Repeat no drilling in native desktop chat on each OS, with chat closed mid-turn, on remote desktop and paired iPhone, iPad and Android. Compare the persisted answer and build evidence in the workbench and MCP. Check live agent adapters, older peers, installed slicers and the platform accessibility checklist.
+- [ ] Phase 16 (Part). Repeat Notch on Windows, Linux, a remote computer and paired iPhone, iPad and Android. Check agent confirmation, older peers, light mode, accessibility, tablet input and reconnect.
 
 ## Phase progress
 
@@ -420,18 +421,29 @@ Merged into main in #747.
 - None recorded.
 
 ### Phase 16: Change matching parts together
-**Status:** Not Started
+**Status:** Completed
 
-**Verified:** No
+**Verified:** Yes
 
 #### Tasks completed
-- None yet.
+- The repeated-geometry prompt and guide ask which physical feature should match before extraction. The panel shows public numeric settings with inline explanations and omits EPS, EPSILON and OVERSHOOT. The existing imports, placed parts and cut coupons identify dependents.
+- Project settings, Overview and apply_shared_settings check a group in one scratch project. Source edits go through the same checks. Recheck the parents before committing the files, checked default builds and undo record in one transaction. Recheck a shared rewind before writing.
 
 #### Evidence
-- Pending. Part route.
+- Part route. Phases 4 and 8 verified. Baseline before implementation. Resize and export a standalone spacer without extra controls or decisions. Change Notch side clearance from 0.25 to 0.28 mm. Expect both bin channel spans to increase from 21.06 to 21.12 mm, an unrelated equal number to stay fixed, a broken preset to leave no new revisions and one undo to restore both bins. Model checks only.
+- Independent verification used available Codex agents. Opus was unavailable. The Notch test passed for two copies of the small-parts bin. All three channel spans on each measured 21.12 mm after the change and 21.06 mm after undo. The stored volumes matched the solids.
+- Independent MCP probe moved two widths from 20.25 to 20.28 mm. A separate 20.25 mm spacer retained its source, revisions, run and geometry hash through apply and undo.
+- Independent late failure probes via HTTP and MCP preserved eight revisions, three successful builds, geometry bytes and undo history. The first assembly probe missed a keyword argument. After the fix, the same request returned 409 naming the assembly and left the defaults unchanged.
+- Independent undo probe applied three settings across two files. After reopening the database one undo restored both sources byte for byte and all three original boxes. Replaying undo returned 409.
+- macOS scratch serve with the full Notch import. Changed side clearance to 0.28 mm for 13 parts and undid from a 390 px viewport. Entering 2 mm depth clearance returned 409 with the bin constraint in the dialog and project chat. No browser exceptions. The favicon returned 404. [Checking](screenshots/phase-16-checking.png), [saved](screenshots/phase-16-saved.png), [narrow](screenshots/phase-16-narrow.png), [undo](screenshots/phase-16-undo.png), [blocked](screenshots/phase-16-blocked.png), [project chat](screenshots/phase-16-chat.png).
+- Live HTTP MCP against the same scratch import. A two-setting request with a 3.1 mm top margin hit the 28 mm tape-measure mount limit. The workbench still read 3.0 and 0.25 mm. A 2.9 mm margin and 0.28 mm side clearance passed for all 13 parts in 16.58 seconds. The workbench returned both values and the same undo ID. MCP undo restored the original values in 17.08 seconds. One warm sample each, no extra model calls.
+- [Paper](https://app.paper.design/file/01M1ER2PDE9AWQFPCBWS2EZ30H/1-0), nurb product design, “Phase 16 · Shared settings” (aYB2), from the Notch Project panel. [X](https://mobbin.com/screens/e00feb2a-5421-448c-a2af-98f4313c9ab9) for compact sliders, [Monarch](https://mobbin.com/screens/e761a6d8-d2e7-4e29-a02f-2a45e679e830) for a counted action and [Square](https://mobbin.com/flows/eb7dcb3d-b4a0-43a0-aae4-f978a1870a39) for grouped changes. Taste favored high contrast with a restrained accent. No saved sample matched settings.
+- Desktop pass. ProjectPanel shares the same editor as workbench Overview. In the [macOS debug app](screenshots/phase-16-macos.png), Project settings saved 0.28 mm across all 13 Notch parts. Undo restored 0.25 mm. Paired clients can ask the host agent in chat. No new native operation or relay changes. Desktop type checking, 103 desktop tests, four build checks, 371 UI tests, 218 workbench tests and 291 Rust tests passed. Four Rust tests ignored.
+- Full `npm run check` passed. Engine results were 2,354 passed, 11 skipped and two Starlette deprecation warnings in 828.75 seconds. The standalone spacer resized from 20 to 25 mm, exported an STL and had no shared settings.
+- Design audit follow-up. Notch now shows three captioned dimensions. The 0.2 mm clearance slider spans 0.1 to 0.3 mm in 0.01 mm steps. Exact entry still accepts 2 mm for checking. The rejected row, saved value, bin name and reason stayed visible at 390 px. Three keyboard steps moved side clearance from 0.25 to 0.28 mm. In the macOS debug app one save showed both changes and Undo restored the 3 mm top margin and 0.25 mm side clearance. The four section headings aligned. After the full check, 14 engine, 37 slider, 3 workbench and 103 desktop tests passed along with type checks and builds.
 
 #### Decisions made
-- None yet.
+- Existing shared files remain the source of truth. Keep the last group undoable while its module revisions are current. Prompt for confirmation before connecting parts. Do not infer a physical connection from equal values. To skip shared edits, leave separate defaults on the parts.
 
 #### Blockers
 - None recorded.
@@ -593,6 +605,7 @@ Merged into main in #747.
 
 ### 2026-12-18
 
+- Phase 16 followed Phases 4 and 8. The independent probes and adversarial review caught keyword sibling calls, sibling imports, in-place preset changes, retired fields, fixed overlaps in driven assemblies and cached scratch solids.
 - Phase 15 followed Phases 3 and 4. Independent review caught a drilling restriction added after the offer, ambiguous replies, unrelated external chat history, size-only alternatives and missing slicer overrides. Added checks before promotion and kept the ordinary part write.
 - Phase 13 followed Phase 12 independently. Review caught a near-axis mirror match, a guessed reference retry, double-counted floor coverage and triangles closing a through hole. Added regressions and repeated independent probes.
 - Phase 10 verified direct resizing on a scratch plate, rectangular opening and sleeve. Independent checks used the available Codex model. Opus was unavailable.
@@ -620,6 +633,7 @@ Merged into main in #747.
 
 ## Files changed
 
+- Phase 16 adds family checks, engine and editor tests, SharedSettings and screenshots. Updates shared analysis, build recording, database rewind, serve, MCP, shared-files guide, ProjectPanel, workbench Overview, PartView, API and phase trackers.
 - Phase 15 adds engine designs, design-choices topic and tests. Updated engine_run, guide, mcp_server, the tool contract, site/can-do.json, plan, progress and screenshots.
 - Phase 13 adds scan recovery, tests and a workbench capture. Updates the plate generator, attachment description, MCP handler and tool schema, meshes and scanned objects topics, plan and progress.
 - Phase 10 changes engine dimensions, feature collection, request checks, preview route, feature guide and tests, shared viewer types and generated UI, workbench size tags, parameter builds, tests, plan, tracker and screenshots.
@@ -640,6 +654,7 @@ Merged into main in #747.
 
 ## Architectural decisions
 
+- Phase 16 publishes the checked geometry with the shared revisions. No second build queue or duplicate part revisions. Group undo uses the project transcript and current module parents.
 - Phase 15 uses the selected agent in its existing turn. Short-lived options refer to checked sources and their parent inputs. A chosen part works without the comparison tool. To skip comparisons, request a specific method.
 - Recover only observed plates in a local bounded subprocess. Keep scan estimates separate from confirmed dimensions. No storage change or raw geometry in the recovery response.
 - Phase 10 binds edits to the part revision. A selected tag can keep pointer capture through preview builds. The workbench uses the existing checked save and history paths. No new storage, dependency or phone operation.
@@ -657,6 +672,8 @@ Merged into main in #747.
 - Keep everyday editing in the existing workbench. The desktop runner owns extra agent work. Developer tooling stays separate.
 
 ## Lessons learned
+
+- A saved variant can change the card in place without moving a revision. Include cards in the shared edit snapshot. Read active preset fields from the proposed defaults.
 
 - The answer to a comparison can narrow the brief. Check intervening replies before using a choice, even if the stored part and pinned requirements have not changed.
 - Triangle area can count the same patch twice. Project each face separately and unwrap the bore wall. Check the interior of triangles over a hole because vertices and centroids can all miss a cap.

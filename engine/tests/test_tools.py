@@ -968,7 +968,7 @@ def {name}(width=20.0):
 """
 
 
-def test_a_shared_file_change_builds_one_importer_now_and_queues_the_rest(conn):
+def test_a_shared_file_change_publishes_every_importer_together(conn):
     """One edit to the family's shared file moves every part that imports it."""
     from nurb import engine_run
 
@@ -986,10 +986,10 @@ def test_a_shared_file_change_builds_one_importer_now_and_queues_the_rest(conn):
     assert result["importers"] == ["bin_a", "bin_b"]
     assert result["status"] == "ok"
     assert result["stats"]["bbox"][2] == pytest.approx(3.0)
-    queued = engine_run.take_rebuild()
-    assert queued is not None and engine_run.take_rebuild() is None
-    names = {row["id"]: row["name"] for row in db.parts_of(conn, project_id)}
-    assert names[queued] == "bin_b"
+    assert engine_run.take_rebuild() is None
+    for part in db.parts_of(conn, project_id):
+        if part["kind"] == "part":
+            assert json.loads(db.latest_run(conn, part["id"])["stats"])["bbox"][2] == pytest.approx(3.0)
 
 
 RACK = """from nurb import *

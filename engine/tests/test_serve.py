@@ -2431,7 +2431,7 @@ def test_library_thumbnail_is_one_view_on_a_transparent_ground(tmp_path, monkeyp
 
 def test_the_project_panel_reads_and_tunes_the_system(tmp_path, monkeypatch):
     """Settings are the plain numbers in a shared file, pieces are its functions, and
-    changing either a setting or a measurement queues the parts that use it."""
+    a shared edit publishes checked builds and a measurement queues its users."""
     import threading
 
     from starlette.applications import Starlette
@@ -2444,7 +2444,7 @@ def test_the_project_panel_reads_and_tunes_the_system(tmp_path, monkeypatch):
     project_id = db.create_project(conn, "shelf", folder=True)
     db.create_part(
         conn, project_id, "system",
-        'from nurb import *\nWALL = 2.0  # every wall\nCOUNT = 3\n_EPS = 1e-4\nDERIVED = WALL * 2\n\n'
+        'from nurb import *\nWALL = 2.0  # every wall\nCOUNT = 3  # Number of slots\n_EPS = 1e-4\nDERIVED = WALL * 2\n\n'
         'def slab(w):\n    return Box(w, w, WALL)\n',
         kind="module",
     )
@@ -2461,7 +2461,7 @@ def test_the_project_panel_reads_and_tunes_the_system(tmp_path, monkeypatch):
     assert file["used_by"] == ["bin_a", "lid"]
     assert [(s["name"], s["value"], s["kind"], s["note"]) for s in file["settings"]] == [
         ("WALL", 2.0, "float", "every wall"),
-        ("COUNT", 3, "int", ""),
+        ("COUNT", 3, "int", "Number of slots"),
     ]
     assert file["pieces"] == [{"name": "slab", "used_by": ["bin_a"]}]
     assert system["measurements"][0]["used_by"] == ["lid"]
@@ -2471,8 +2471,10 @@ def test_the_project_panel_reads_and_tunes_the_system(tmp_path, monkeypatch):
     ).json()["error"]
     after = client.post(f"/api/projects/{project_id}/settings", json={"file": "system", "name": "WALL", "value": 3.0}).json()
     assert after["files"][0]["settings"][0]["value"] == 3.0
-    queued = {engine_run.take_rebuild(), engine_run.take_rebuild()}
-    assert len(queued - {None}) == 2 and engine_run.take_rebuild() is None
+    assert engine_run.take_rebuild() is None
+    for part in db.parts_of(conn, project_id):
+        if part["kind"] == "part":
+            assert db.latest_run(conn, part["id"])["status"] == "ok"
 
     fixed = client.patch(f"/api/projects/{project_id}/measurements/rail_width", json={"value_mm": 21.5}).json()
     assert fixed["measurements"][0]["value_mm"] == 21.5

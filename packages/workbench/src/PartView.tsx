@@ -1345,6 +1345,7 @@ export default function PartView({
             <FolderOverview
               key={project.id}
               folder={project.name}
+              sharedSettings={project.shared?.some(file => file.tunable && file.used_by.length > 0)}
               exportProps={{
                 dragRegion,
                 suggest: onSuggestExportSettings, choose: onChooseExportFolder, save, manage: onManagePrinters,

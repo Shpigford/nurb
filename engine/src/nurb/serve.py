@@ -27,7 +27,7 @@ import urllib.parse
 import uuid
 
 from . import bambu, callouts, photo_readings, printer_status
-from . import __version__, db, edit, engine_run, fit_tests, labels, machines, materialize, mcp_server, og, plate, sandbox, share, spec, sync, trials, turntable, variants, workshop
+from . import __version__, db, edit, engine_run, family, fit_tests, labels, machines, materialize, mcp_server, og, plate, sandbox, share, shared, spec, sync, trials, turntable, variants, workshop
 from .platform_support import migrate_windows_home, take_lock
 
 STATE = "serve.json"
@@ -909,8 +909,6 @@ def _projects(conn):
 
 def _grouping(conn, project_id, rows=None):
     """Which parts are inside an assembly, and what each assembly places directly."""
-    from . import shared
-
     all_parts = [r for r in (rows or db.parts_of(conn, project_id)) if r["kind"] == "part"]
     # An archived assembly does not hide active parts it placed.
     active = {r["name"]: r["source"] for r in all_parts if not r["archived"]}
@@ -1132,6 +1130,7 @@ def _project(conn, project_id, part=None):
         "shared": [
             {
                 "name": entry["name"],
+                "tunable": bool(shared.panel_settings(entry["source"])),
                 "used_by": _rolled_up([user["name"] for user in mcp_server.importers(conn, project_id, entry["id"])], grouping[0]),
             }
             for entry in rows
@@ -1165,8 +1164,6 @@ def _grouped_repeats(runs, limit=5):
 def _system(conn, project_id):
     """The project as a system: its shared files with their settings and pieces, and
     its measurements, each with the parts that would rebuild if it changed."""
-    from . import shared
-
     rows = list(db.parts_of(conn, project_id))
     parts = [row for row in rows if row["kind"] == "part" and not row["archived"]]
     owner = _grouping(conn, project_id, rows)[0]
@@ -1178,7 +1175,7 @@ def _system(conn, project_id):
             {
                 "name": row["name"],
                 "used_by": _rolled_up([user["name"] for user in mcp_server.importers(conn, project_id, row["id"])], owner),
-                "settings": shared.settings(row["source"]),
+                "settings": shared.panel_settings(row["source"]),
                 "pieces": [
                     {
                         "name": piece,
@@ -1193,6 +1190,8 @@ def _system(conn, project_id):
     offers = fit_tests.printed_before(conn, project_id)
     return {
         "files": files,
+        "version": family.version(conn, project_id),
+        "undo": family.last_change(conn, project_id),
         # What sibling parts say twice: the moment a system is waiting to be lifted.
         "repeats": _grouped_repeats(shared.repeats({row["name"]: row["source"] for row in parts}, limit=20)),
         "measurements": [
@@ -1913,39 +1912,23 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return await acted(work)
 
     async def project_setting(request):
-        """Set one number in a shared file and rebuild every part that imports it."""
+        """Apply one checked batch. Older clients send a single setting."""
         sent = await body_of(request)
         project_id = request.path_params["project_id"]
 
         def work(conn):
-            from . import shared
-
-            file = word(sent, "file", "file must name the shared file")
-            name = word(sent, "name", "name must name the setting")
-            row = next(
-                (r for r in db.parts_of(conn, project_id) if r["kind"] == "module" and r["name"] == file), None
-            )
-            if row is None:
-                raise _Refused(404, f"no shared file called {file}")
+            if db.get_project(conn, project_id) is None:
+                raise _Refused(404, "no project")
             try:
-                source = shared.set_setting(row["source"], name, sent.get("value"))
+                family.settings(conn, project_id, sent)
+            except family.Blocked as exc:
+                return JSONResponse({"error": str(exc), "blocker": exc.blocker}, status_code=409)
+            except engine_run.NeedsApproval:
+                raise
+            except trials.Refused as exc:
+                raise _Refused(409, str(exc)) from None
             except ValueError as exc:
                 raise _Refused(400, str(exc)) from None
-            if source != row["source"]:
-                try:
-                    mcp_server.guard_files(conn, project_id, {("module", file): source})
-                except trials.Refused as exc:
-                    raise _Refused(409, str(exc)) from None
-                db.add_revision(conn, row["id"], source, note=f"Set {name} to {sent['value']} from the project panel")
-                users = mcp_server.importers(conn, project_id, row["id"])
-                engine_run.want_rebuild([user["id"] for user in users], project_id)
-                db.add_message(
-                    conn,
-                    project_id,
-                    "assistant",
-                    f"Set {name} to {sent['value']} in {file}; {len(users)} parts rebuilding.",
-                    {"tool": "apply_setting", "summary": f"{name} = {sent['value']} in {file}"},
-                )
             return _system(conn, project_id)
 
         return await acted(work)

@@ -334,9 +334,9 @@ Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.m
 **Objective** Adjust the rail once without breaking any of the bins that use it. **Rationale** Sharing a number is valuable only when all affected parts still work.
 
 ### Tasks
-- [ ] Use existing duplication and use-site analysis on finished parts. Confirm physical meaning before connecting settings. Ignore unrelated equal numbers and derived expressions.
-- [ ] Trial all dependent parts, saved variants, mating checks and assemblies against one dependency snapshot. Report the specific blocker in project chat.
-- [ ] Commit the selected change atomically after validating all parent revisions. Preserve grouped undo, invalidate affected results and handle concurrent edits.
+- [x] Use existing duplication and use-site analysis on finished parts. Confirm physical meaning before connecting settings. Ignore unrelated equal numbers and derived expressions.
+- [x] Trial all dependent parts, saved variants, mating checks and assemblies against one dependency snapshot. Report the specific blocker in project chat.
+- [x] Commit the selected change atomically after validating all parent revisions. Preserve grouped undo, invalidate affected results and handle concurrent edits.
 
 ### Success criteria
 - The Notch fixture rebuilds each dependent bin after changing its rail interface.

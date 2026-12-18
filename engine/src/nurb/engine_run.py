@@ -109,6 +109,7 @@ def _build_in_process(
     defer_render=False,
     measure=False,
     comparison=False,
+    check_mates=False,
 ):
     """Build one part out of a materialized folder. Never raises for a bad part.
 
@@ -131,6 +132,14 @@ def _build_in_process(
         finally:
             measurements.READ.reset(token)
         result["params"] = params
+        scene = getattr(shape, "_nurb_scene", None)
+        if check_mates and scene:
+            from .assembly import _hits
+
+            for index, solid in enumerate(scene.statics):
+                volume, _ = _hits(solid, scene.statics[:index] + scene.obstacles)
+                if volume:
+                    raise ValueError(f"Fixed pieces overlap by {volume:.3g} mm³. Check their spacing.")
     except registry.Rejected as exc:
         result["error"] = str(exc)
         result["params"] = getattr(exc, "_nurb_params", [])
@@ -846,6 +855,14 @@ def _worker_main(connection, walls=None):
             if op == "build" and request["scratch_root"] is not None:
                 path = pathlib.Path(request["scratch_root"]) / "parts" / f"{request['part_name']}.py"
                 result["traceback"] = _user_traceback(exc, path)
+        finally:
+            if request.get("check_mates"):
+                # A disposable family directory is never reused by a later edit.
+                from .assembly import _built
+
+                for key in list(_built):
+                    if pathlib.Path(key[0]).is_relative_to(request["scratch_root"]):
+                        del _built[key]
         try:
             connection.send(result)
         except (BrokenPipeError, EOFError, OSError):
@@ -1025,9 +1042,10 @@ def _on_worker(request, timeout):
         return _WORKER.run(request, timeout)
 
 
-def trial_build(root, name, values, measure, deadline, cancelled):
+def trial_build(root, name, values, measure, deadline, cancelled, *, check_mates=False):
     """A pre-approved scratch copy. Time in the build queue counts against the trial."""
-    request = dict(scratch_root=str(root), part_name=name, overrides=values, measure=measure, defer_render=True)
+    request = dict(scratch_root=str(root), part_name=name, overrides=values, measure=measure, defer_render=True,
+                   check_mates=check_mates)
     with store_released():
         if not _WORKER_LOCK.acquire(timeout=max(0, deadline - time.monotonic())):
             return None
@@ -1426,6 +1444,14 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, in
             measure=bool(plan and "revision" in plan),
         )
 
+    run_id = record_build(conn, row, result, started, overrides, tracked, plan, inputs)
+    if not overrides:
+        _rebuild_cut_from(conn, row)
+    return run_id, result
+
+
+def record_build(conn, row, result, started, overrides, tracked, plan, inputs):
+    """Store a finished build, including a default promoted with its shared files."""
     if inputs and result["stats"].get("_measurements_read"):
         result["stats"]["_fit_inputs"] = inputs
     else:
@@ -1436,7 +1462,7 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, in
     if conn.execute("SELECT 1 FROM part_revisions WHERE id = ?", (row["current_revision_id"],)).fetchone() is None:
         raise ValueError(f"{row['name']} was deleted while it built")
     run_id = db.new_id()
-    with conn:
+    with db.transaction(conn):
         conn.execute(
             "INSERT INTO build_runs (id, revision_id, status, error, findings, inspect_report, stats,"
             " params, overrides, glb, render, started_at, finished_at)"
@@ -1464,9 +1490,7 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, in
 
             labels.reconcile(conn, tracked, result["stats"].get("_features", []))
     db.changed("build", run_id, row["project_id"])
-    if not overrides:
-        _rebuild_cut_from(conn, row)
-    return run_id, result
+    return run_id
 
 
 def _rebuild_cut_from(conn, row):

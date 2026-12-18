@@ -204,6 +204,8 @@ export function NumberRow({
   measurements,
   nozzle,
   restLabel,
+  unit,
+  invalid,
   holeCount,
   onSizeHighlight,
   onValue,
@@ -216,6 +218,8 @@ export function NumberRow({
   nozzle?: number
   /** What the stop at the starting value is called: a part's default, a project's saved number. */
   restLabel?: string
+  unit?: string
+  invalid?: boolean
   holeCount?: number
   onSizeHighlight?: ParamsPanelProps["onSizeHighlight"]
   onValue: (value: number) => void
@@ -397,7 +401,7 @@ export function NumberRow({
           <label
             htmlFor={id}
             title={param.description}
-            className={clsx("mono-caption min-w-0 truncate", dirty ? "font-medium text-ink" : "text-muted")}
+            className={clsx("mono-caption min-w-0 truncate", invalid ? "text-fail" : dirty ? "font-medium text-ink" : "text-muted")}
           >
             {label(param.name)}
           </label>
@@ -433,14 +437,16 @@ export function NumberRow({
                 stepFrom(value, (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1), step)
               }
             }}
-            aria-describedby={describe}
+            aria-describedby={unit ? `${id}-unit` : describe}
+            aria-invalid={invalid}
             inputMode={int ? "numeric" : "decimal"}
             aria-label={`${param.name} value`}
             className={clsx(
               "mono-value w-16 cursor-ew-resize rounded-control border-0 bg-transparent p-0 text-right focus:bg-raised focus:outline-1 focus:outline-accent",
-              dirty ? "text-accent-ink" : "text-ink"
+              invalid ? "text-fail" : dirty ? "text-accent-ink" : "text-ink"
             )}
           />
+          {unit && <span id={`${id}-unit`} className="mono-caption text-muted">{unit}</span>}
         </div>
       </div>
       <motion.div
@@ -464,7 +470,8 @@ export function NumberRow({
           onPointerCancel={endTrackDrag}
           onLostPointerCapture={endTrackDrag}
           aria-label={label(param.name)}
-          aria-valuetext={`${value}`}
+          aria-invalid={invalid}
+          aria-valuetext={unit ? `${value} ${unit}` : `${value}`}
           className="param-slider w-full"
           style={{ "--pct": hi === lo ? 0 : (value - lo) / (hi - lo) } as CSSProperties}
         />
@@ -480,8 +487,8 @@ export function NumberRow({
             className="mono-caption text-accent-ink"
           >
             {limit.end === "max"
-              ? `${formatValue(hi, int, step)} ${UNIT} · widest this will go`
-              : `${formatValue(lo, int, step)} ${UNIT} · thinnest this will go`}
+              ? `${formatValue(hi, int, step)} ${unit ?? UNIT} · widest this will go`
+              : `${formatValue(lo, int, step)} ${unit ?? UNIT} · thinnest this will go`}
           </motion.p>
         ) : null}
       </AnimatePresence>

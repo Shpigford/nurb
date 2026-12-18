@@ -1,0 +1,202 @@
+"""A matching set changes in one step, including the geometry the viewer reads."""
+
+import json
+import shutil
+
+import pytest
+
+from nurb import builder, db, engine_run, family, folder, materialize, variants
+from test_notch_fit import PARTS, floors
+from test_plate import client, conn  # noqa: F401
+from test_tools import call, message, payload
+
+
+@pytest.fixture
+def rails(conn):
+    pid = db.create_project(conn, "Rails", folder=True)
+    db.create_part(conn, pid, "rail", "PITCH = 20.0\nDOUBLE = PITCH * 2\n_EPS = 0.1", kind="module")
+    db.create_part(conn, pid, "fit", "GAP = 1.0", kind="module")
+    db.create_part(conn, pid, "helper", "from rail import PITCH", kind="module")
+    source = """from nurb import *
+from helper import PITCH
+from fit import GAP
+
+@part
+def bin(limit=60.0):
+    if PITCH + GAP > limit:
+        raise ValueError("Too wide for the bracket")
+    return Box(PITCH, 12, GAP + 2)
+"""
+    db.create_part(conn, pid, "bin_a", source)
+    db.create_part(conn, pid, "bin_b", source, variants.save("", "Small", {"limit": 25.0}))
+    return pid
+
+
+def batch(conn, pid, pitch=22):
+    return dict(project_id=pid, version=family.version(conn, pid),
+                changes=[dict(file="rail", name="PITCH", value=pitch), dict(file="fit", name="GAP", value=2)])
+
+
+def sizes(conn, pid):
+    return [json.loads(db.latest_run(conn, p["id"])["stats"])["bbox"]
+            for p in db.parts_of(conn, pid) if p["kind"] == "part"]
+
+
+def test_two_files_one_undo(conn, client, rails):
+    url = f"/api/projects/{rails}"
+    sent = batch(conn, rails)
+    reply = client.post(url + "/settings", json=sent)
+    assert reply.status_code == 200, reply.text
+    assert sizes(conn, rails) == [[22, 12, 4]] * 2
+    assert client.post(url + "/settings", json=sent).status_code == 409
+    system = payload(call(conn, "get_project", {"project_id": rails}))["system"]
+    assert system["undo"]["changes"] == reply.json()["undo"]["changes"] == [
+        dict(file="rail", name="PITCH", before=20, value=22),
+        dict(file="fit", name="GAP", before=1, value=2),
+    ]
+    undo = dict(project_id=rails, version=system["version"], undo=system["undo"]["id"])
+    assert payload(call(conn, "apply_shared_settings", undo))["undo"] is None
+    assert sizes(conn, rails) == [[20, 12, 3]] * 2
+    assert client.post(url + "/settings", json=undo).status_code == 409
+
+
+def test_variant_vetoes_both_files_and_names_the_blocker(conn, client, rails):
+    before = family.version(conn, rails)
+    result = call(conn, "apply_shared_settings", batch(conn, rails, 24))
+    assert "bin_b (Small): Too wide" in message(result)
+    assert family.version(conn, rails) == before
+    assert not conn.execute("SELECT 1 FROM build_runs").fetchone()
+    chat = client.get(f"/api/projects/{rails}").json()["messages"]
+    assert chat[-1]["project_chat"] and "Bin b (Small)" in chat[-1]["content"]
+    assert "pitch 24" in chat[-1]["content"]
+    response = client.post(f"/api/projects/{rails}/settings", json=batch(conn, rails, 24))
+    assert response.status_code == 409
+    assert response.json()["blocker"] == dict(part="Bin b (Small)", reason="Too wide for the bracket")
+    for name in ("DOUBLE", "_EPS"):
+        assert client.post(f"/api/projects/{rails}/settings", json=dict(file="rail", name=name, value=5)).status_code == 400
+
+
+def test_concurrent_edit_cannot_be_overwritten(conn, rails, monkeypatch):
+    original = engine_run.trial_build
+    rail = next(p for p in db.parts_of(conn, rails) if p["name"] == "rail")
+
+    def edit(*args, **kwargs):
+        monkeypatch.setattr(engine_run, "trial_build", original)
+        db.add_revision(conn, rail["id"], "PITCH = 19.0")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(engine_run, "trial_build", edit)
+    assert "project changed" in message(call(conn, "apply_shared_settings", batch(conn, rails)))
+    assert not conn.execute("SELECT 1 FROM build_runs").fetchone()
+    assert [p["source"] for p in db.parts_of(conn, rails) if p["name"] in ("fit", "rail")] == ["GAP = 1.0", "PITCH = 19.0"]
+
+
+@pytest.mark.parametrize("first", ['use(name="bin_a")', 'use("bin_" + "a")'])
+def test_assembly_vetoes_shared_source_edit(conn, rails, first):
+    db.create_part(conn, rails, "rack", f"""from nurb import *
+@assembly
+def rack():
+    return {first}, Pos(21, 0, 0) * Box(22, 12, 3)
+""")
+    before = family.version(conn, rails)
+    result = call(conn, "edit_shared_source", dict(project_id=rails, name="rail", old_string="20.0", new_string="22.0"))
+    assert "rack: Fixed pieces overlap" in message(result)
+    assert family.version(conn, rails) == before
+
+
+def test_notch_bins_follow_the_channel_without_touching_an_equal_number(conn, client, tmp_path):
+    root = tmp_path / "Notch"
+    (root / "parts").mkdir(parents=True)
+    for file in ("system.py", "measurements.toml"):
+        shutil.copy(PARTS.parent / file, root)
+    for name in ("bin_small_parts", "second_bin"):
+        for suffix in (".py", ".md"):
+            shutil.copy(PARTS / ("bin_small_parts" + suffix), root / "parts" / (name + suffix))
+    pid, _ = folder.import_folder(conn, root)
+    db.approve_project(conn, pid)
+    other = db.create_part(conn, pid, "unrelated", "from nurb import *\n@part\ndef spacer(gap=0.25): return Box(20, 20, 3)")
+    url = f"/api/projects/{pid}/settings"
+    refused = client.post(url, json=dict(file="system", name="CLEARANCE", value=2))
+    assert refused.status_code == 409
+    assert "Raise it above" in refused.json()["error"]
+    assert refused.json()["blocker"]["part"] == "Bin small parts"
+    assert refused.json()["blocker"]["reason"].startswith("Item depth 6.0 leaves no material")
+    assert "Raise it above" not in refused.json()["blocker"]["reason"]
+    response = client.post(url, json=dict(file="system", name="SIDE_CLEARANCE", value=0.28))
+    assert response.status_code == 200, response.text
+    undo = response.json()["undo"]
+    assert undo["count"] == 2
+    system = next(f for f in response.json()["files"] if f["name"] == "system")
+    assert [s["name"] for s in system["settings"]] == ["TOP_MARGIN", "CLEARANCE", "SIDE_CLEARANCE"]
+    for width in (21.12, 21.06):
+        if width == 21.06:
+            assert client.post(url, json={"undo": undo["id"]}).status_code == 200
+        path = materialize.materialize(conn, pid, into=tmp_path / str(width))
+        for part in db.parts_of(conn, pid):
+            if part["kind"] != "part" or part["id"] == other:
+                continue
+            shape, _, _ = builder.build(path / "parts" / f"{part['name']}.py")
+            assert floors(shape) == [(0, width), (25.16, width), (50.32, width)]
+            run = db.latest_run(conn, part["id"])
+            assert json.loads(run["stats"])["volume"] == pytest.approx(shape.volume, abs=1)
+    assert len(db.list_revisions(conn, other)) == 1
+    assert db.latest_run(conn, other) is None
+
+
+def test_cut_from_through_an_alias_checks_the_mate(conn, rails):
+    db.create_part(conn, rails, "bin_fit_test", """from nurb import *
+import nurb as n
+@part
+def coupon():
+    piece = n.cut_from(name="bin_a", region=Box(30, 30, 30))
+    if piece.bounding_box().size.X > 21:
+        raise ValueError("Rail will not seat")
+    return piece
+""")
+    before = family.version(conn, rails)
+    assert "bin_fit_test: Rail will not seat" in message(call(conn, "apply_shared_settings", batch(conn, rails)))
+    assert family.version(conn, rails) == before
+
+
+def test_new_variant_during_trial_cancels_the_batch(conn, rails, monkeypatch):
+    original = engine_run.trial_build
+    part = next(p for p in db.parts_of(conn, rails) if p["name"] == "bin_a")
+
+    def add_preset(*args, **kwargs):
+        monkeypatch.setattr(engine_run, "trial_build", original)
+        db.edit_card(conn, part["id"], lambda card: variants.save(card, "Short", {"limit": 21.0}))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(engine_run, "trial_build", add_preset)
+    assert "project changed" in message(call(conn, "apply_shared_settings", batch(conn, rails)))
+    assert not conn.execute("SELECT 1 FROM build_runs").fetchone()
+    assert not family.last_change(conn, rails)
+
+
+def test_sibling_import_and_retired_variant_field(conn, rails):
+    db.create_part(conn, rails, "clip", """from nurb import *
+from parts.bin_b import PITCH
+
+@part
+def clip():
+    return Box(PITCH, 10, 3)
+""", variants.save("", "Older", {"retired": 4.0}))
+    result = payload(call(conn, "apply_shared_settings", batch(conn, rails)))
+    assert "clip" in result["importers"]
+    assert sizes(conn, rails)[-1] == [22, 10, 3]
+
+
+def test_ordinary_spacer_still_resizes_and_exports(conn, client):
+    pid = db.create_project(conn, "Spacer")
+    key = db.create_part(conn, pid, "spacer", """from nurb import *
+@part
+def spacer(width=20.0):
+    return Box(width, 10, 3)
+""")
+    engine_run.run_build(conn, key)
+    url = f"/api/parts/{key}"
+    assert client.post(url + "/apply", json={"values": {"width": 25}}).status_code == 200
+    assert sizes(conn, pid) == [[25, 10, 3]]
+    file = client.post(url + "/export", json={"format": "stl", "values": {}})
+    assert file.status_code == 200 and len(file.content) > 84
+    assert client.get(f"/api/projects/{pid}").json()["shared"] == []
