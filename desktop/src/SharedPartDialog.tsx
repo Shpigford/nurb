@@ -53,6 +53,9 @@ export default function SharedPartDialog({
         <h2 id="shared-title" className="font-display text-[18px] leading-6 font-bold tracking-[-0.02em] text-ink">
           {title ?? (error ? "This link did not open" : "Opening a shared part")}
         </h2>
+        {peek?.size_mm ? (
+          <p className="text-[13px] leading-[19px] text-ink-soft">Size: {peek.size_mm.map((n) => Number(n.toFixed(1))).join(" × ")} mm</p>
+        ) : null}
         {error ? (
           <p className="text-[13px] leading-[19px] text-fail" role="alert">
             {error}
