@@ -987,6 +987,10 @@
      "pattern": "^[a-z][a-z0-9_]*$",
      "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore."
     },
+    "trial_values": {
+     "type": "object",
+     "description": "Before recommending a size, give the parameter changes here ({} for defaults). Instead of a live build, check that exact choice, nearby singles and pairs on up to two numeric controls, and defaults, within 30 seconds. Each sample gives overrides and any failing rule. passed refers only to the requested point. Never infer a safe range. No history or preview changes."
+    },
     "note": {
      "type": "string",
      "description": "Plain words for the transcript: what this change is for."

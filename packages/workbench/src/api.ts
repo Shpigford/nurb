@@ -438,13 +438,25 @@ export function buildWithParams(
   return post(partUrl(partId, "params"), { values }, signal)
 }
 
-export function applyParams(partId: string, values: Params): Promise<ApplyResult> {
-  return post(partUrl(partId, "apply"), { values })
+// A legacy host accepts the same payload on the original paths without checking the size.
+async function checkedSave<T>(partId: string, action: "apply" | "variants", body: unknown): Promise<T> {
+  try {
+    return await post<T>(partUrl(partId, `checked/${action}`), body)
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404 && error.message === "Not Found") {
+      throw new ApiError("Not saved. Update nurb on the computer building this part so it can check these values.", 404)
+    }
+    throw error
+  }
+}
+
+export function applyParams(partId: string, values: Params, expected?: string | null): Promise<ApplyResult> {
+  return checkedSave(partId, "apply", { values, expected_revision_id: expected })
 }
 
 /** Save the slider values under a name on the part, replacing a variant of that name. */
-export function saveVariant(partId: string, name: string, values: Params): Promise<{ name: string; values: Params }> {
-  return post(partUrl(partId, "variants"), { name, values })
+export function saveVariant(partId: string, name: string, values: Params): Promise<{ name: string; values: Params; warning?: string }> {
+  return checkedSave(partId, "variants", { name, values })
 }
 
 export async function deleteVariant(partId: string, name: string): Promise<void> {

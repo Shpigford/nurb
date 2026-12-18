@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   absolute,
+  applyParams,
+  saveVariant,
   configure,
   createProject,
   deleteProject,
@@ -33,6 +35,19 @@ afterEach(() => {
 })
 
 describe("api", () => {
+  it("never falls back to an unchecked write on an older host", async () => {
+    const fetch = vi.fn(async () => new Response("Not Found", { status: 404 }))
+    vi.stubGlobal("fetch", fetch)
+    await expect(applyParams("p1", { width: 18 })).rejects.toThrow("Update nurb")
+    await expect(saveVariant("p1", "Short", { width: 18 })).rejects.toThrow("Update nurb")
+    expect(fetch.mock.calls.map((args) => args.at(0))).toEqual([
+      "/api/parts/p1/checked/apply",
+      "/api/parts/p1/checked/variants",
+    ])
+    fetch.mockImplementationOnce(async () => new Response(JSON.stringify({ error: "no such part" }), { status: 404 }))
+    await expect(applyParams("p1", { width: 18 })).rejects.toThrow("no such part")
+  })
+
   it("stays on the same origin until it is pointed somewhere", async () => {
     const calls = stubFetch({ projects: [] })
     await fetchProjects()

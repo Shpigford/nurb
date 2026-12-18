@@ -355,7 +355,8 @@ export default function PartView({
 
   const [values, setValues] = useState<Params>({})
   const { building, setBuilding, buildError, setBuildError, sendParams, cancelDrag, flush, pending } = useParamBuild()
-  const [applying, setApplying] = useState(false)
+  const editId = useRef(0)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [sliceStatus, setSliceStatus] = useState<ExportStatus | null>(null)
   const [settleKey, setSettleKey] = useState(0)
@@ -539,9 +540,11 @@ export default function PartView({
   // A part carries the overrides its newest run was built at, so the sliders open
   // where they were left rather than back at the declared defaults.
   useEffect(() => {
+    editId.current++
     cancelDrag()
     setValues(part?.overrides ?? {})
     setNote(null)
+    setSaveError(null)
     setBuildError(null)
     setBuilding(false)
     // The child's own effect runs before this one, so clearing here would wipe the
@@ -566,13 +569,19 @@ export default function PartView({
   // values, so the sliders follow the run on screen. Otherwise a download would
   // send the old numbers onto the new shape, or a parameter that no longer exists.
   useEffect(() => {
-    if (!pending()) setValues(part?.overrides ?? {})
+    setSaveError(null)
+    if (!pending()) {
+      setBuildError(null)
+      setValues(part?.overrides ?? {})
+    }
   }, [runId])
 
   const onParamsChange = useCallback(
     (next: Params) => {
+      editId.current++
       setValues(next)
       setNote(null)
+      setSaveError(null)
       const partId = part?.id
       const changed = Object.keys({ ...values, ...next }).filter((key) => values[key] !== next[key])
       // Nothing moved, so there is nothing to build or slice.
@@ -591,20 +600,22 @@ export default function PartView({
       cancelDrag()
       wasBuilding.current = false
       setBuilding(false)
-      setApplying(true)
+      const id = ++editId.current
       setNote(null)
+      setSaveError(null)
       try {
-        const result = await applyParams(part.id, diff)
+        const result = await applyParams(part.id, diff, part.revision_id)
+        if (id !== editId.current) return
         // The refetch brings the new defaults, so nothing is dirty any more.
+        setBuildError(null)
         setValues({})
         setNote(applyNote(result, part.params, diff))
       } catch (failure) {
-        setNote(failure instanceof Error ? failure.message : "The values did not save.")
-      } finally {
-        setApplying(false)
+        if (id === editId.current) setSaveError(failure instanceof Error ? failure.message : "The values did not save.")
+        throw failure
       }
     },
-    [part?.id, part?.params, cancelDrag, setBuilding]
+    [part?.id, part?.params, part?.revision_id, cancelDrag, setBuilding, setBuildError]
   )
 
   const save = useCallback(
@@ -1547,22 +1558,23 @@ export default function PartView({
                 values={values}
                 onChange={onParamsChange}
                 onRelease={flush}
-                onApply={(diff) => void onApply(diff)}
+                onApply={onApply}
                 building={building}
-                applying={applying}
                 stats={stats}
                 measurements={project?.measurements}
                 nozzle={project?.printer ? Number(project.printer.nozzle) : undefined}
                 artwork={artwork}
                 // While the banner is open it carries the reason; this is for a rebuild that never answered.
                 error={failedBuild ? null : buildError}
-                note={note}
+                note={note ?? saveError}
                 variants={part.variants}
                 fonts={fonts}
                 onSaveVariant={async (name) => {
-                  await saveVariant(part.id, name, values)
+                  const id = editId.current
+                  const { warning } = await saveVariant(part.id, name, values)
+                  if (id !== editId.current) return
                   setPreferred({ part: part.id, name })
-                  setNote(`Saved ${name}. Pick it at the top of this panel any time.`)
+                  setNote(warning ?? `Saved ${name}. Pick it at the top of this panel any time.`)
                 }}
                 onChooseJoint={
                   onPointAt
