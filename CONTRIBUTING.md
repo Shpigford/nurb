@@ -78,7 +78,8 @@ The public API is `engine/src/nurb/__init__.py`: everything exported there is a 
 Prerequisites:
 
 - [uv](https://docs.astral.sh/uv/). It fetches the right Python (3.13+) on its own.
-- For the desktop app only: a Rust toolchain and Node 22+. On macOS, install Xcode command line tools. On Windows x64, install Visual Studio Build Tools with Desktop development with C++ and the Windows SDK, plus WebView2. See [the Windows build guide](desktop/WINDOWS.md). On Linux, install the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux) (WebKitGTK 4.1 and friends); `sh desktop/scripts/release-linux.sh` builds a .deb and an AppImage locally.
+- Node 22+ and npm for the workbench and desktop.
+- For the desktop app only, a Rust toolchain. On macOS, install Xcode command line tools. On Windows x64, install Visual Studio Build Tools with Desktop development with C++ and the Windows SDK, plus WebView2. See [the Windows build guide](desktop/WINDOWS.md). On Linux, install the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/#linux) (WebKitGTK 4.1 and friends); `sh desktop/scripts/release-linux.sh` builds a .deb and an AppImage locally.
 
 ```bash
 git clone https://github.com/Shpigford/nurb.git
@@ -88,6 +89,27 @@ npm run build --workspace packages/workbench  # the page the engine serves
 cd engine
 uv sync --locked --all-extras --dev
 ```
+
+## Local development commands
+
+Run these from the repository root after setup. Conductor is optional.
+
+| Command | Purpose | Requirements |
+| --- | --- | --- |
+| `npm run check:fast` | Type check and test the desktop frontend. Pass `-- ui` or `-- workbench` to select a different workspace. | POSIX shell and Node |
+| `npm run check:fast -- engine tests/test_api.py` | Run an engine-relative pytest target. | POSIX shell, Node and uv |
+| `npm run check` | Run the full desktop, UI, workbench and engine checks, including Rust tests and host staging. | POSIX shell, Python 3, uv, Node and the desktop build prerequisites |
+| `npm run dev` | Serve the built workbench with a scratch engine library. | POSIX shell, Node and uv |
+| `npm run stop` | Stop this checkout's dev servers and desktop debug app. | macOS and Python 3 |
+| `sh desktop/scripts/dev.sh` | Build and launch the Mac debug bundle in the foreground. | macOS and the desktop build prerequisites |
+
+Use Ctrl+C to stop a foreground process on other platforms. On native Windows use the [PowerShell build guide](desktop/WINDOWS.md), workspace commands such as `npm test -w desktop`, and `uv run pytest` from `engine/`.
+
+The root checks and Mac launcher leave worker counts to the tools by default. On shared machines, use `NURB_WORKERS=3 npm run check` to limit frontend tests, Rust builds and tests, and the full pytest run. Set `NURB_PYTEST_WORKERS` separately for memory-heavy engine tests. Existing `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS` take precedence. The full check and Mac launcher use an installed `sccache` unless `RUSTC_WRAPPER` is already set.
+
+The server uses `.nurb-dev/home` in this checkout and chooses a free port. Override these with `NURB_HOME` and `NURB_PORT`. The Mac debug launcher uses `~/.nurb-dev` unless you set `NURB_DESKTOP_DATA`. Use scratch paths to keep test projects out of your personal library.
+
+With `CONDUCTOR_PORT` set, the server defaults to that port and both launchers use separate scratch directories under `.context/tmp/dev`. Outside CI, this also defaults the local scripts to three workers and two pytest workers. Explicit settings still win. Direct workspace commands and Cargo retain their own worker defaults.
 
 ## Run it against a real project
 
@@ -109,7 +131,7 @@ Runtime dependencies: build123d, manifold3d, mcp, pillow, trimesh, websockets. A
 
 ```bash
 uv run pytest           # the suite
-uv run pytest -n auto   # parallel; the suite is CPU-bound OCCT builds and scales almost perfectly
+uv run pytest -n 2 --dist loadfile  # keep shared fixtures together and leave room for other worktrees
 ```
 
 The parts in `engine/examples/` are the calibration set, asserted against dimensions from really-printed parts, so a broken example is a red build rather than a stale README. Fit tests use literal numbers, never the part's own constants, because a test that reads the same constant as the code cannot catch that constant being wrong.

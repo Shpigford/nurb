@@ -7,8 +7,8 @@
 #   sh .claude/scripts/session-setup.sh --sync      also fast-forward the branch onto origin/main
 #   sh .claude/scripts/session-setup.sh --json      report as Claude Code SessionStart hook JSON
 #
-# The slow installs run in the background and the report names the log, so a session start that
-# calls this is never blocked on npm. --sync fetches origin and fast-forwards ONLY when the branch
+# Stay in the foreground so cancellation reaches installs and failures reach the caller.
+# --sync fetches origin and fast-forwards ONLY when the branch
 # is clean and has no commits of its own; with local work it reports how far behind it is and
 # leaves the merge to you. Set NURB_SKIP_SESSION_SETUP=1 to make the whole thing a no-op.
 
@@ -63,10 +63,10 @@ fi
 
 # --- dependencies -------------------------------------------------------------
 NEED=""
-if [ ! -d node_modules ] || [ package-lock.json -nt node_modules ]; then
+if [ ! -x node_modules/.bin/vite ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then
   NEED="$NEED npm"
 fi
-if [ ! -x engine/.venv/bin/python ] || [ engine/uv.lock -nt engine/.venv ]; then
+if [ ! -x engine/.venv/bin/python ] || [ engine/uv.lock -nt engine/.venv/.nurb-synced ]; then
   NEED="$NEED uv"
 fi
 if [ ! -f engine/src/nurb/workbench/index.html ]; then
@@ -77,13 +77,19 @@ if [ -z "$NEED" ]; then
   note "- deps: node_modules, engine/.venv and the built workbench page are all present."
 else
   LOG="$ROOT/.claude/session-setup.log"
-  : > "$LOG"
-  CMDS=""
-  case "$NEED" in *npm*) CMDS="$CMDS npm ci;" ;; esac
-  case "$NEED" in *uv*) CMDS="$CMDS (cd engine && uv sync);" ;; esac
-  case "$NEED" in *workbench*) CMDS="$CMDS npm run build --workspace packages/workbench;" ;; esac
-  nohup sh -c "cd '$ROOT' && set -x && $CMDS echo SESSION_SETUP_DONE" >>"$LOG" 2>&1 &
-  note "- deps: installing$NEED in the background. Log: $LOG (it ends with SESSION_SETUP_DONE). Wait for it before running the suite, a build, or the serve."
+  (
+    set -ex
+    case "$NEED" in *npm*) npm ci --prefer-offline ;; esac
+    case "$NEED" in *uv*) (cd engine && uv sync --locked && touch .venv/.nurb-synced) ;; esac
+    case "$NEED" in *workbench*) npm run build --workspace packages/workbench ;; esac
+    echo SESSION_SETUP_DONE
+  ) > "$LOG" 2>&1
+  result=$?
+  if [ "$result" -ne 0 ]; then
+    tail -30 "$LOG" >&2
+    exit "$result"
+  fi
+  note "- deps: installed$NEED. Log: $LOG"
 fi
 
 if [ "$JSON" -eq 1 ]; then

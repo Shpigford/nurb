@@ -1,6 +1,12 @@
 {
   "name": "nurb-workspace",
   "private": true,
+  "scripts": {
+    "check:fast": "sh scripts/check.sh fast",
+    "check": "sh scripts/check.sh full",
+    "dev": "sh scripts/serve.sh",
+    "stop": "python3 scripts/stop.py"
+  },
   "workspaces": [
     "desktop",
     "packages/*"
