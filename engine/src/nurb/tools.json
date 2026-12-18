@@ -15,6 +15,43 @@
   }
  },
  {
+  "name": "recover_part",
+  "title": "Find editable dimensions",
+  "description": "Recover an editable flat plate from a kept STEP or STL download. Use for changes to the plate itself, including hole diameter or pattern spacing. Returns checked source for write_part_source or a reason to keep using the original mesh. Saves nothing. Do not use for scans or fitting another part around an object.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "mesh"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "mesh": {
+     "type": "string",
+     "description": "Exact meshes/ path from get_project."
+    },
+    "units": {
+     "type": "string",
+     "enum": [
+      "mm",
+      "cm",
+      "m",
+      "in"
+     ],
+     "description": "Confirmed input units for unitless STL only. Never pass the size guess. STEP uses its own units."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false
+  }
+ },
+ {
   "name": "get_project",
   "title": "Read a project",
   "description": "Read a project: its pinned spec, optional photo_readings (image directions and user corrections), measurements with provenance, meshes attached in chat and kept (a part opens one with load_mesh), the printer, material and nozzle it prints with, the hardware the person saved in Settings, screws to bearings (kept for the whole computer), and active parts with current source and last build summary. Archived parts are listed by name under archived_parts and can still be read with part_name. A build the app or slice_part has priced carries print: the print time in seconds and in words, the filament in grams, and the settings it was sliced with. Large responses say what was omitted; pass part_name and source_offset/source_limit to recover one source in bounded chunks.",

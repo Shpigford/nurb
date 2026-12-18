@@ -548,6 +548,31 @@ def import_artwork(conn, args, base_url):
     return _ok({**found, "note": drawings.told(found)}, image=_image(drawings.picture(drawing)))
 
 
+def recover_part(conn, args, base_url):
+    from . import recovery, scan
+
+    project = _project(conn, args["project_id"])
+    path, units = args["mesh"], args.get("units")
+    suffix = pathlib.PurePosixPath(path).suffix.lower()
+    if suffix not in (*scan.STEP, ".stl") or path not in db.mesh_paths(conn, project["id"]):
+        raise Refused("Choose a kept STEP or STL from get_project's meshes.")
+    if suffix in scan.STEP and units:
+        raise Refused("STEP declares its own units. Omit units.")
+    data = bytes(db.project_file(conn, project["id"], path)["content"])
+
+    if suffix == ".stl" and data[:80].strip() == scan.PHONE_HEADER.encode():
+        raise Refused("Keep this phone scan as a reference in millimeters. Recovery requires a designed plate.")
+
+    def work():
+        result = recovery.from_bytes(data, suffix, units)
+        if "reason" in result and (suffix in scan.STEP or units):
+            argument = f", units={units!r}" if units else ""
+            result["fallback"] = f"load_mesh({path!r}{argument})"
+        return _ok(dict(mesh=path, **result))
+
+    return Later(work)
+
+
 def _object_mesh(conn, project, name):
     row = db.project_file(conn, project["id"], objects.path_for(name))
     if row is None:
@@ -2734,6 +2759,7 @@ HANDLERS = {
     "read_plate": read_plate,
     "set_plate": set_plate,
     "get_project": get_project,
+    "recover_part": recover_part,
     "create_project": create_project,
     "read_guide": read_guide,
     "pin_spec": pin_spec,
