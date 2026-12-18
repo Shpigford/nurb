@@ -193,16 +193,36 @@ def relocate(ref, feature, point):
     return offset + feature["center"]
 
 
-def measure(features, metric, refs):
+def measure(features, metric, refs, center=None):
     matches = [resolve(features, ref) for ref in refs]
-    if not matches or any(not f or f["kind"] != "hole" for f in matches):
+    if not matches or not all(matches) or len(set(map(id, matches))) != len(matches):
         return
     hole = matches[0]
+    if hole["kind"] != "hole":
+        return
     if metric == "bore_diameter":
         return hole["diameter"]
     if metric == "hole_count":
         return sum(math.isclose(f["diameter"], hole["diameter"]) for f in _peers(features, hole))
     other = matches[1]
-    if hole is not other and hole["axis"] == other["axis"]:
-        axis = hole["axis"]
-        return math.dist(np.delete(hole["center"], axis), np.delete(other["center"], axis))
+    axis = hole["axis"]
+    if metric == "fixed_gap" and other["kind"] == "face":
+        side = other["axis"]
+        if side != axis and all(abs(a - b) <= length / 2 + 1e-6
+                                for i, (a, b, length) in enumerate(zip(hole["center"], other["center"], other["size"]))
+                                if i != side):
+            return other["sign"] * (other["center"][side] - hole["center"][side]) - hole["diameter"] / 2
+        return
+    if any(f["kind"] != "hole" or f["axis"] != axis for f in matches):
+        return
+    points = np.delete([f["center"] for f in matches], axis, axis=1)
+    if metric == "centered":
+        if center is not None:
+            return math.dist(points.mean(0), np.delete(center, axis))
+        return
+    if metric == "equal_spacing":
+        return math.dist(points[1], (points[0] + points[2]) / 2)
+    pitch = math.dist(*points)
+    if metric == "fixed_gap":
+        return pitch - (hole["diameter"] + other["diameter"]) / 2
+    return pitch

@@ -2022,6 +2022,13 @@ def _rebuild_answers(conn, project_id, answers):
         ], project_id)
 
 
+def _guard_source(conn, project, name, source, deadline):
+    try:
+        trials.guard_sources(conn, project, {("part", name): source}, deadline)
+    except trials.Refused as exc:
+        raise Refused(str(exc)) from None
+
+
 def write_part_source(conn, args, base_url, deadline=None):
     if deadline is None:
         deadline = time.monotonic() + TOOL_TIMEOUT_SECONDS - TOOL_SAFETY_SECONDS
@@ -2035,6 +2042,7 @@ def write_part_source(conn, args, base_url, deadline=None):
     if row is None:
         if any(other["name"] == name for other in db.parts_of(conn, project["id"])):
             raise Refused(f"{name} is a module in this project; pick another name")
+        _guard_source(conn, project["id"], name, source, deadline)
         # The part the person started describing is already in the library, so the
         # first write names it rather than adding a second card beside it.
         chat = db.active_chat(conn, project["id"]) if project["folder"] else None
@@ -2059,6 +2067,7 @@ def write_part_source(conn, args, base_url, deadline=None):
         )
         return _ok({"changed": False, "note": "source unchanged from the current revision"})
     else:
+        _guard_source(conn, project["id"], name, source, deadline)
         db.add_revision(conn, row["id"], source, card_md=row["card_md"], note=args.get("note"))
     row = _part(conn, project["id"], name)
     return _build_result(
@@ -2092,10 +2101,12 @@ def edit_part_source(conn, args, base_url, deadline=None):
         raise Refused(f"old_string matches {count} places; include more surrounding lines")
 
     # A plain replace, never re.sub: backslashes and \0 are ordinary text in Python source.
+    source = row["source"].replace(old, args["new_string"], 1)
+    _guard_source(conn, project["id"], name, source, deadline)
     db.add_revision(
         conn,
         row["id"],
-        row["source"].replace(old, args["new_string"], 1),
+        source,
         card_md=row["card_md"],
         note=args.get("note"),
     )
@@ -2112,13 +2123,15 @@ def edit_part_source(conn, args, base_url, deadline=None):
     )
 
 
-def importers(conn, project_id, module_id):
+def importers(conn, project_id, module_id, *, new_module=None):
     """The project's parts that import a shared file, directly or through another one,
     then the assemblies that place them."""
     from . import shared
 
     rows = list(db.parts_of(conn, project_id))
     modules, current = {}, {}
+    if new_module:
+        modules[new_module] = module_id
     for row in rows:
         if row["kind"] == "module":
             modules[row["name"]] = row["id"]
@@ -2155,6 +2168,17 @@ def _shared(conn, project_id, name):
     return None
 
 
+def guard_files(conn, project_id, files, deadline=None):
+    """A helper change must also preserve promises in the parts that use it."""
+    rows = {(r["kind"], r["name"]): r["id"] for r in db.parts_of(conn, project_id)}
+    users = set()
+    for kind, name in files:
+        if kind != "part":
+            key = rows.get((kind, name))
+            users.update(r["name"] for r in importers(conn, project_id, key, new_module=None if key else name))
+    trials.guard_sources(conn, project_id, files, deadline, users=users)
+
+
 def _save_shared(conn, project, name, source, note, tool, base_url, deadline):
     """Save a shared file, build the first part that imports it now so a break shows
     at once, and queue the rest for the background builder."""
@@ -2163,6 +2187,11 @@ def _save_shared(conn, project, name, source, note, tool, base_url, deadline):
     except SyntaxError as exc:
         raise Refused(f"{name}.py does not parse: line {exc.lineno}: {exc.msg}") from None
     row = _shared(conn, project["id"], name)
+    if row is None or row["source"] != source:
+        try:
+            guard_files(conn, project["id"], {("module", name): source}, deadline)
+        except trials.Refused as exc:
+            raise Refused(str(exc)) from None
     if row is None:
         if _part(conn, project["id"], name) is not None:
             raise Refused(f"{name} is a part in this project; pick another name for the shared file")
@@ -2477,6 +2506,8 @@ def pin_spec(conn, args, base_url):
     if problems:
         return _reject(problems)
     part_name = spec["part_name"]
+    if spec_module.current(conn, project["id"], part_name):
+        raise Refused("This part already has a brief. Use amend_spec to change only what the person asked for.")
     return _pin(
         conn,
         project["id"],
@@ -2500,6 +2531,8 @@ def amend_spec(conn, args, base_url):
         if problems:
             return _reject(problems)
     merged = spec_module.merge(base, incoming)
+    if set(incoming.get("remove_params", [])) & set(spec_module.locked(merged)):
+        raise Refused("A fixed parameter cannot be removed. Clarify which dimension can change first.")
     problems = spec_module.errors(merged)
     if problems:
         return _reject(problems)
@@ -2707,7 +2740,7 @@ def restore_revision(conn, args, base_url, deadline=None):
         raise Refused(f"{row['name']} is archived; ask the person to unarchive it before restoring a revision")
     chosen = _revision_by_number(db.list_revisions(conn, row["id"]), args["revision"], row["name"])
     try:
-        db.restore_revision(conn, row["id"], chosen["id"])
+        trials.restore(conn, row, chosen["id"], deadline=deadline)
     except (LookupError, ValueError) as exc:
         raise Refused(str(exc)) from None
     row = _part(conn, project["id"], row["name"])
@@ -2727,8 +2760,10 @@ def rewind(conn, project_id, message_id, number):
     """Put the project back as it stood at one chat message, queue what changed to
     rebuild, and say so in the transcript. Shared by the tool and the chat's menu."""
     try:
-        restored, later = db.rewind_project(conn, project_id, message_id)
-    except LookupError as exc:
+        restored, later = db.rewind_project(
+            conn, project_id, message_id, lambda files: guard_files(conn, project_id, files)
+        )
+    except (LookupError, trials.Refused, db.RevisionMoved) as exc:
         raise Refused(str(exc)) from None
     rows = {row["id"]: row for row in db.parts_of(conn, project_id)}
     names = sorted(rows[i]["name"] for i in restored)
@@ -2886,6 +2921,9 @@ INSTRUCTIONS = (
     "build result carries one composite picture of the part, so look at the picture "
     "before you report. The user is watching the workbench at {base_url}, so after a "
     "build name the part and say what changed rather than describing the geometry. "
+    "For requests to keep features centered, equally spaced or a fixed distance apart, read_guide "
+    "with topic feature-labels. Derive positions in the part function and pin the relationship. "
+    "Never relax a lock or relationship to make an edit pass. Explain the conflict and ask which can change. "
     "Before recommending a size, use run_build with trial_values for that combination. "
     "These disposable samples prove no interval. Check each choice separately. "
     "When you name the controls, name the build result's `sliders` and `set_by_plan`: "
