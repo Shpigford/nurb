@@ -21,7 +21,8 @@ def save(conn, project_id, message_id, readings):
     ).fetchone()
     payload = json.loads(row["payload"] or "{}") if row else {}
     files = payload.get("files", [])
-    if payload.get("agent") != "claude" or not isinstance(files, list):
+    agent = payload.get("agent")
+    if not isinstance(agent, str) or not agent or not isinstance(files, list):
         raise ValueError
     if not isinstance(readings, list) or not 1 <= len(readings) <= 2:
         raise ValueError
@@ -33,7 +34,7 @@ def save(conn, project_id, message_id, readings):
         if (
             type(index) is not int or not 0 <= index < len(files) or index in seen
             or not is_photo(files[index])
-            or reading["reader"] != "claude-v1" or reading["opening"] not in DIRECTIONS
+            or reading["reader"] != f"{agent}-v1" or reading["opening"] not in DIRECTIONS
             or not isinstance(reading["sha256"], str) or not re.fullmatch("[a-f0-9]{64}", reading["sha256"])
         ):
             raise ValueError

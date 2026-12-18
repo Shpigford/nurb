@@ -854,7 +854,7 @@ def _revision_view(conn, project_id, part, revision):
             "finished_at": run["finished_at"],
             "error": None,
             "findings": findings,
-            "stats": {k: v for k, v in json.loads(run["stats"]).items() if k != "_request"},
+            "stats": {k: v for k, v in json.loads(run["stats"]).items() if k not in ("_request", "_review")},
             "slice": None,
             "glb_url": _glb_url(project_id, part["name"], run["id"]),
             "render_url": _render_url(project_id, part["name"], run["id"]),
@@ -1590,6 +1590,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
             return {"named": db.title_draft(conn, project_id, part, title)}
 
         return await acted(work)
+
+    async def project_review(request):
+        from .review import review
+
+        sent = await body_of(request)
+        turn = word(sent, "id", "id must name this message", 64)
+        name = word(sent, "part_name", "part_name must name the part")
+        return await acted(lambda conn: review(conn, request.path_params["project_id"], turn, name, sent))
 
     async def project_photo_readings(request):
         sent = await body_of(request)
@@ -3652,6 +3660,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}", endpoint=answering(changing_shares(part_delete)), methods=["DELETE"]),
         Route("/api/parts/{part_id}", endpoint=answering(part_rename), methods=["PATCH"]),
         Route("/api/library/messages", endpoint=library_messages),
+        Route("/api/projects/{project_id}/review", endpoint=answering(project_review), methods=["POST"]),
         Route("/api/projects/{project_id}/photo-readings", endpoint=answering(project_photo_readings), methods=["POST"]),
         Route("/api/projects/{project_id}/messages", endpoint=answering(project_message), methods=["POST"]),
         Route("/api/projects/{project_id}/messages/import", endpoint=answering(project_import_chat), methods=["POST"]),
