@@ -4,7 +4,7 @@ import Icon from "../Icon"
 import Menu from "../Menu"
 
 type Direction = readonly [number, number, number]
-export type CameraView = Direction | "clockwise" | "counterclockwise" | "home"
+export type CameraView = Direction | "home"
 
 const directions = {
   Front: [0, -1, 0],
@@ -45,7 +45,7 @@ export function orientCube(cube: HTMLDivElement, camera: PerspectiveCamera) {
   cube.style.transform = `matrix3d(${m[0]},${-m[1]},${m[2]},0,${-m[8]},${m[9]},${-m[10]},0,${-m[4]},${m[5]},${-m[6]},0,0,0,0,1)`
 }
 
-export function ViewCube({ cube, snap, free }: { cube: Ref<HTMLDivElement>; snap: (view: CameraView) => void; free: boolean }) {
+export function ViewCube({ cube, snap }: { cube: Ref<HTMLDivElement>; snap: (view: CameraView) => void }) {
   const [hover, setHover] = useState("")
   return (
     <div
@@ -92,13 +92,7 @@ export function ViewCube({ cube, snap, free }: { cube: Ref<HTMLDivElement>; snap
           above
           trigger={() => <Icon name="chevron-up" />}
           triggerClassName="size-6 border-l border-line"
-          items={[
-            ...names.map((name) => ({ label: name, onSelect: () => snap(directions[name]) })),
-            ...(free ? [
-              { label: "Rotate left 90°", separated: true, onSelect: () => snap("counterclockwise") },
-              { label: "Rotate right 90°", onSelect: () => snap("clockwise") },
-            ] : []),
-          ]}
+          items={names.map((name) => ({ label: name, onSelect: () => snap(directions[name]) }))}
         />
       </div>
     </div>

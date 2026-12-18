@@ -348,7 +348,6 @@ export default function PartView({
   const [sceneryHidden, setSceneryHidden] = useHidden(SCENERY_HIDDEN_KEY)
   const [hardwareHidden, setHardwareHidden] = useHidden(HARDWARE_HIDDEN_KEY)
   const [gridHidden, setGridHidden] = useHidden("nurb.grid-hidden")
-  const [orbitLocked, setOrbitLocked] = useHidden("nurb.orbit-locked")
   const [sizesHidden, setSizesHidden] = useHidden(SIZES_HIDDEN_KEY)
   const [highlight, setHighlight] = useState<number | null>(null)
   const [sharpShown, setSharpShown] = useState(false)
@@ -1450,7 +1449,6 @@ export default function PartView({
             bed={copies.laid!.bed}
             keptClear={copies.laid!.kept_clear}
             floorGrid={!gridHidden}
-            freeOrbit={!orbitLocked}
             viewCube
             className={`min-h-0 flex-1 transition-opacity duration-300 ${building ? "opacity-45" : ""}`}
           />
@@ -1489,7 +1487,6 @@ export default function PartView({
             hardware={!hardwareHidden}
             bed={bedOf(project)}
             floorGrid={!gridHidden}
-            freeOrbit={!orbitLocked}
             viewCube
             camera={camera}
             settleKey={settleKey}
@@ -1588,7 +1585,6 @@ export default function PartView({
                 ? [{ label: "Conversation", checkbox: true, checked: !chatHidden, keepOpen: true, trailing: <Shortcut keys={"⌘\\"} />, onSelect: () => setChatHidden(!chatHidden) }]
                 : []),
               { label: "Floor grid", checkbox: true, checked: !gridHidden, keepOpen: true, onSelect: () => setGridHidden((v) => !v) },
-              { label: "Free orbit", checkbox: true, checked: !orbitLocked, keepOpen: true, onSelect: () => setOrbitLocked((v) => !v) },
               { label: "Spot labels", checkbox: true, checked: !labelsHidden, keepOpen: true, onSelect: () => setLabelsHidden((v) => !v) },
               { label: "Check markers", checkbox: true, checked: !markersHidden, keepOpen: true, onSelect: () => setMarkersHidden((v) => !v) },
               { label: "Stand-in objects", checkbox: true, checked: !sceneryHidden, keepOpen: true, onSelect: () => setSceneryHidden((v) => !v) },

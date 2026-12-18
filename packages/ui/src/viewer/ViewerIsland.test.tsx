@@ -651,41 +651,41 @@ it("keeps the floor and grid pitch label hidden through bed changes and rebuilds
   expect(view.container.textContent).toContain("GRID 42.0 MM")
 })
 
-it("tumbles past the pole, restores the inverted view and returns to upright orbit", async () => {
+it("stops a drag at the poles, upright, and restores the view", async () => {
   vi.useFakeTimers()
   const report = vi.fn()
-  const view = render(<ViewerIsland glbUrl="/a.glb" viewCube freeOrbit onCamera={report} />)
+  const view = render(<ViewerIsland glbUrl="/a.glb" viewCube onCamera={report} />)
   await settle()
   const h = viewer(view.container) as Holder & { camera: PerspectiveCamera; controls: { rotateUp(angle: number): void } }
-  const home = matrix(h)
   act(() => view.getByLabelText("Front view").click())
   await act(async () => {
     h.controls.rotateUp(Math.PI)
     await vi.runAllTimersAsync()
   })
-  expect(h.camera.position.y).toBeGreaterThan(0)
-  expect(h.camera.up.z).toBeCloseTo(-1, 4)
-  const inverted = matrix(h)
+  expect(h.camera.position.y).toBeLessThanOrEqual(0)
+  expect(h.camera.up.toArray()).toEqual([0, 0, 1])
+  const under = matrix(h)
   const saved = report.mock.calls.at(-1)![0]
-  expect(saved.up[2]).toBeCloseTo(-1, 4)
   view.unmount()
-  const restored = render(<ViewerIsland glbUrl="/a.glb" viewCube freeOrbit camera={saved} />)
+  const restored = render(<ViewerIsland glbUrl="/a.glb" viewCube camera={saved} />)
   await settle()
-  const next = viewer(restored.container) as Holder & { camera: PerspectiveCamera }
-  matrix(next).forEach((value, i) => expect(value).toBeCloseTo(inverted[i], 5))
-  restored.rerender(<ViewerIsland glbUrl="/b.glb" viewCube freeOrbit camera={saved} />)
+  matrix(viewer(restored.container)).forEach((value, i) => expect(value).toBeCloseTo(under[i], 5))
+})
+
+it.each(["Top", "Bottom"])("keeps the part's right side on the right in the %s view", async (name) => {
+  const view = render(<ViewerIsland glbUrl="/a.glb" viewCube />)
   await settle()
-  matrix(next).forEach((value, i) => expect(value).toBeCloseTo(inverted[i], 5))
-  restored.rerender(<ViewerIsland glbUrl="/b.glb" viewCube freeOrbit={false} camera={saved} />)
-  expect(next.camera.up.toArray()).toEqual([0, 0, 1])
-  act(() => restored.getByText("Home").click())
-  matrix(next).forEach((value, i) => expect(value).toBeCloseTo(home[i], 5))
+  act(() => view.getByLabelText(`${name} view`).click())
+  const h = viewer(view.container)
+  h.camera.updateMatrixWorld()
+  // The matrix's first column is the world direction that points right on screen.
+  expect(h.camera.matrixWorld.elements[0]).toBeCloseTo(1, 4)
 })
 
 it("stops an orbit immediately to inspect the underside without picking a spot", async () => {
   vi.useFakeTimers()
   const onPick = vi.fn()
-  const view = render(<ViewerIsland glbUrl="/a.glb" viewCube freeOrbit onPick={onPick} />)
+  const view = render(<ViewerIsland glbUrl="/a.glb" viewCube onPick={onPick} />)
   await settle()
   const h = viewer(view.container) as Holder & { camera: PerspectiveCamera; controls: { rotateUp(angle: number): void } }
   h.controls.rotateUp(1)
@@ -696,12 +696,11 @@ it("stops an orbit immediately to inspect the underside without picking a spot",
   expect(h.camera.position.z).toBeLessThan(0)
   expect(h.camera.position.x).toBeCloseTo(0)
   expect(h.camera.position.y).toBeCloseTo(0)
-  expect(h.camera.up.y).toBeCloseTo(-1)
   expect(onPick).not.toHaveBeenCalled()
 })
 
 it("snaps every patch of the cube to its face, edge or corner without changing zoom", async () => {
-  const view = render(<ViewerIsland glbUrl="/a.glb" viewCube freeOrbit />)
+  const view = render(<ViewerIsland glbUrl="/a.glb" viewCube />)
   await settle()
   const h = viewer(view.container) as Holder & { camera: PerspectiveCamera; controls: { target: Vector3 } }
   const distance = h.camera.position.distanceTo(h.controls.target)
@@ -718,14 +717,15 @@ it("snaps every patch of the cube to its face, edge or corner without changing z
     unique.add(normal.toArray().join())
     act(() => patch.click())
     const offset = h.camera.position.clone().sub(h.controls.target)
-    expect(offset.distanceTo(normal.setLength(distance))).toBeLessThan(1e-6)
+    // Straight down and straight up sit a hair off the pole, to keep a heading.
+    expect(offset.distanceTo(normal.setLength(distance))).toBeLessThan(1e-3)
   }
   expect(unique.size).toBe(26)
 })
 
 function touchViewer() {
   const pick = vi.fn()
-  const view = render(<ViewerIsland glbUrl="/a.glb" freeOrbit onPick={pick} />)
+  const view = render(<ViewerIsland glbUrl="/a.glb" onPick={pick} />)
   const canvas = view.container.querySelector("canvas")!
   const stage = canvas.parentElement!
   stage.getBoundingClientRect = canvas.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600)
