@@ -95,6 +95,7 @@ import AssemblyHint, { redrawnSiblings } from "./AssemblyHint"
 import Slice from "./Slice"
 import FitTest from "./FitTest"
 import SnapList from "./SnapList"
+import Bending from "./Bending"
 import SpringList from "./SpringList"
 import PegboardList from "./PegboardList"
 import ChannelList, { channelSize } from "./ChannelList"
@@ -1082,6 +1083,10 @@ export default function PartView({
   if (part && runBox) lastGood.current = { part: part.id, box: runBox, values: part.overrides ?? {} }
   const matched = lastGood.current?.part === part?.id ? lastGood.current : null
   const currentBuild = !viewing && !picking && !building && !buildError && !build?.stale && build?.status === "ok"
+  // The build request can finish before the change bus delivers its matching run.
+  const bending = currentBuild && build.stats.bending && part?.params.every(
+    (p) => (values[p.name] ?? p.default) === (part.overrides?.[p.name] ?? p.default)
+  ) ? build.stats.bending : undefined
   const ready = currentBuild && !apart
   const motion = currentBuild && !section && !part?.archived && build?.motion?.length ? build.motion : undefined
   const playback = usePlayback(runId, apart ? undefined : motion)
@@ -1330,7 +1335,7 @@ export default function PartView({
   )
 
   return (
-    <Stage className={viewing && !history.comparing ? "max-md:[&>div:last-child]:flex-col max-md:[&_aside]:max-h-[35%] max-md:[&_aside]:w-full" : undefined} header={headerEl} topInset={topInset} dragRegion={dragRegion}>
+    <Stage className={viewing && !history.comparing ? "max-md:[&>div:last-child]:flex-col max-md:[&_aside]:max-h-[35%] max-md:[&_aside]:w-full" : "max-md:[&>div:last-child]:overflow-x-auto"} header={headerEl} topInset={topInset} dragRegion={dragRegion}>
       {chat ? (
         <div hidden={chatHidden} className={chatHidden ? undefined : viewing ? "hidden lg:contents" : "contents"}>
           {chat}
@@ -1378,7 +1383,7 @@ export default function PartView({
           </StageColumn>
         )
       ) : (
-      <StageColumn>
+      <StageColumn className={viewing ? undefined : "max-md:min-w-64"}>
         {/* The column is the package's; the geometry on it is what the tests read. */}
         <div
           data-testid="stage"
@@ -1721,6 +1726,8 @@ export default function PartView({
                   />
                 ) : null}
               </RailDisclosure>
+
+              <Bending key={`bending-${part.id}`} report={bending} onAsk={part.archived ? undefined : ask} />
 
               {project && !viewing && !part.archived ? (
                 <FitMeasurements key={part.id} project={project} part={part} onError={stageFail} />

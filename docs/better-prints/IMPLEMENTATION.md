@@ -365,10 +365,12 @@ Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.m
 
 ## Phase 18: Estimate bending under a known load
 
+**Status:** Software implemented. [Physical release gate](BENDING.md) pending. No approved profile.
+
 **Objective** Explain likely flex and suggest a sturdier geometry for a supported household bracket. **Rationale** Measured cases must constrain any automated strength tradeoff.
 
 ### Tasks
-- [ ] Start with a rectangular cantilever, known support and static end load. Ask for weight or location in ordinary language. Record material, section, print orientation, walls and infill. Reject missing or unsupported conditions.
+- [x] Start with a rectangular cantilever, known support and static end load. Ask for weight or location in ordinary language. Record material, section, print orientation, walls and infill. Reject missing or unsupported conditions.
 - [ ] Compare a numerical model with an analytic beam solution and held-out printed specimens in multiple orientations. Predeclare the error tolerance, repeat count and applicability range before testing.
 - [ ] Give a bounded estimate of deflection, likely failure region and one actionable change only in validated cases. Keep the result separate from printability. Never rate a safety-critical part or infer a certified load.
 
