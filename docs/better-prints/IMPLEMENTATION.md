@@ -281,9 +281,9 @@ Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.m
 **Objective** Turn a scan into an adjustable replacement while keeping uncertain fit dimensions provisional. **Rationale** Real captures add missing surfaces, unknown scale and ambiguous pose.
 
 ### Tasks
-- [ ] Require known units or a reference length. Identify reliable overlap and candidate poses. Refine rigidly without scale or reflection. Reject low coverage and ambiguous alignment.
-- [ ] Reuse supported feature recovery on observed regions. Preserve a coverage mask and residuals. Never reconstruct a hidden fit face as measured fact.
-- [ ] Use the existing scan import or native capture, measurement question and fit-test flow. Keep raw capture private.
+- [x] Require known units or a reference length. Identify reliable overlap and candidate poses. Refine rigidly without scale or reflection. Reject low coverage and ambiguous alignment.
+- [x] Reuse supported feature recovery on observed regions. Preserve a coverage mask and residuals. Never reconstruct a hidden fit face as measured fact.
+- [x] Use the existing scan import or native capture, measurement question and fit-test flow. Keep raw capture private.
 
 ### Success criteria
 - A rotated asymmetric scan yields the same supported sizes as its aligned counterpart.

@@ -446,6 +446,12 @@ def describe(path, kept=None):
                 "call recover_part with the kept mesh before modeling. Confirm unitless STL units first. "
                 "Use the returned source with write_part_source, or explain the reason and keep the original mesh."
             )
+        if path.suffix.lower() in (".stl", ".obj", ".ply", ".glb"):
+            lines.append(
+                "For a replacement of a scanned rectangular plate with one off-center round hole, "
+                "call recover_part with scan=true on the kept mesh. Never pass guessed units. "
+                "Read the meshes guide for the measurement and fit steps. Keep the capture private."
+            )
     else:
         lines.append(
             "A mesh is only triangles, and this one is not stored with any project, so "
