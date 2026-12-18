@@ -108,6 +108,7 @@ def _build_in_process(
     project_id=None,
     defer_render=False,
     measure=False,
+    comparison=False,
 ):
     """Build one part out of a materialized folder. Never raises for a bad part.
 
@@ -357,6 +358,25 @@ def _build_in_process(
                 "face": None,
             },
         )
+
+    if comparison:
+        # Slice the checked solid itself. A second execution can return different geometry.
+        result["material"] = ctx.material
+        try:
+            import tempfile
+
+            from . import slicing
+
+            plate = builder.print_set(shape, ctx.bed)
+            if len(plate) == 1 and not stats.get("print_settings") and not builder.by_filament(plate)[1]:
+                result["settings"] = slicing.tuned(plate, ctx, own=checks.presets(root)[0])[0]
+                with tempfile.TemporaryDirectory() as folder:
+                    target = pathlib.Path(folder) / "trial.stl"
+                    builder.write_stl(plate[0], target)
+                    result["stl"] = target.read_bytes()
+        except Exception:
+            pass  # Missing estimates never invalidate a checked construction.
+        return result
 
     # Keep rendering in the killable worker. The same deadline now bounds geometry,
     # checks and the picture instead of letting rasterization run after the timer.
@@ -833,14 +853,15 @@ def _worker_main(connection, walls=None):
 
 
 class _EngineWorker:
-    def __init__(self):
+    def __init__(self, scratch=None):
+        self.scratch = scratch
         self.connection = None
         self.process = None
 
     def _start(self):
         context = multiprocessing.get_context("spawn")
         parent, child = context.Pipe()
-        walls = sandbox.walls(db.home() / "scratch")
+        walls = sandbox.walls(self.scratch or db.home() / "scratch")
         process = context.Process(target=_worker_main, args=(child, walls), daemon=True)
         process.start()
         child.close()

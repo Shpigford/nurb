@@ -312,12 +312,14 @@ Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.m
 
 ## Phase 15: Compare genuinely different designs
 
+**Status:** Complete. Success criteria verified.
+
 **Objective** Choose between a clip and a screw mount when the tradeoff matters. **Rationale** Comparable evidence makes alternatives useful without adding a mandatory chooser.
 
 ### Tasks
-- [ ] Generate distinct constructions together within the turn budget. Use parallel isolated trials only for relevant open choices. Normalize the brief, material and slicing settings.
-- [ ] Discard failed candidates. Rank by requested priorities, measured fit and available estimates. Present up to two meaningful options in chat. Keep a single clear winner in the normal flow.
-- [ ] Promote only the selected construction through ordinary approval and revision handling. Expire unchosen work. Do not store different mechanisms as parameter presets.
+- [x] Generate distinct constructions together within the turn budget. Use parallel isolated trials only for relevant open choices. Normalize the brief, material and slicing settings.
+- [x] Discard failed candidates. Rank by requested priorities, measured fit and available estimates. Present up to two meaningful options in chat. Keep a single clear winner in the normal flow.
+- [x] Promote only the selected construction through ordinary approval and revision handling. Expire unchosen work. Do not store different mechanisms as parameter presets.
 
 ### Success criteria
 - A no-drilling request excludes a screw-only candidate.

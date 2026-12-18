@@ -1,6 +1,6 @@
 # Better prints progress
 
-## Status: Phases 1 through 4, 6 through 10 and 12 through 13 verified, Phase 5 awaiting physical trials
+## Status: Phases 1 through 4, 6 through 10, 12, 13 and 15 verified, Phase 5 awaiting physical trials
 
 ## Quick reference
 
@@ -32,6 +32,7 @@ Before shipping each phase, complete its [delivery route](IMPLEMENTATION.md#deli
 - [ ] Phase 10 (Part). Before release, repeat the bore comparison on Windows, Linux and the remote workbench. Verify paired chat on iPhone, iPad and Android, older peers, accessibility, alternate theme and reduced motion.
 - [ ] Phase 12 (Part). Repeat the STEP hole edit in native desktop chat on each OS, remote desktop, iPhone, iPad and Android. Check older engines, provider tool discovery, keyboard and accessibility with the existing controls.
 - [ ] Phase 13 (Part). Exercise actual captures, native desktop adapters on all three systems, remote desktop and paired mobile chat. Check older peers, pointer and keyboard, accessibility and both themes. Validate scan thresholds against real objects before making any accuracy claim.
+- [ ] Phase 15 (Turn). Repeat no drilling in native desktop chat on each OS, with chat closed mid-turn, on remote desktop and paired iPhone, iPad and Android. Compare the persisted answer and build evidence in the workbench and MCP. Check live agent adapters, older peers, installed slicers and the platform accessibility checklist.
 
 ## Phase progress
 
@@ -397,18 +398,23 @@ Merged into main in #747.
 - None recorded.
 
 ### Phase 15: Compare genuinely different designs
-**Status:** Not Started
+**Status:** Completed
 
-**Verified:** No
+**Verified:** Yes
 
 #### Tasks completed
-- None yet.
+- Added compare_designs, the design-choices guide and selection by ID on write_part_source. The selected provider proposes both sources together. Two disposable CAD workers check the same brief. The original turn and revision path handles the reply.
 
 #### Evidence
-- Pending. Turn route.
+- Turn route. Baseline before edits. An ordinary spacer, resize and export need no extra choice or permanent control. Compare a removable edge clip with a screw plate for one bracket. Require zero drilled options under a no-drilling brief, two practical tradeoffs when both are allowed, zero invented timings without a slicer and zero extra library parts. This checks modeled geometry and workflow only.
+- Independent scratch probes built only the clip under a no-drilling request, explicit flag or pinned restriction. Two screw-only options built nothing. After a follow-up correction, the old screw ID was refused on both attempts. Selecting the clip created only the clip.
+- Independent 42 × 28 × 6 mm clip and screw plate both passed the pinned width. Each returned its own installation tradeoff and the instruction to wait. With an empty slicer directory and a Prusa MK4S, neither option had a time or weight, even when asked for the fastest print. Four independent comparisons made zero database changes. Reopening after selection found one part, revision and run.
+- macOS scratch serve with Notch and the real HTTP MCP endpoint. A scripted client supplied the designs and formatted the returned tradeoffs in the existing conversation. Both passed a 50 mm width target. The workbench showed [the options](screenshots/phase-15-options.png) and [the selected clip](screenshots/phase-15-clip.png). No browser console errors. The favicon returned 404. A separate spacer went from 20 to 25 mm and exported as STL without a comparison. No live model, installed slicer or physical print.
+- Desktop pass. Claude and ACP already load the engine guide. Desktop and paired chat understand compare calls, and the normal write returns the review key. No new shell or workbench surface. The existing conversation carries agent prose, so no UI design or Paper artboard.
+- Full macOS engine run with two workers passed 2,312 and skipped 11. Two failures. Added the missing guide entry to the shared feature list. The tool contract check compared the already loaded tools with the updated schema on disk. A fresh run of test_can_do, test_contract, test_toolschema, test_designs and test_trials passed all 41, including both failed checks and the review regressions. Desktop type checking and 103 tests passed. Searching the desktop list for “compare designs” returned the new entry. The subsequent full npm run check passed, including 2,317 engine tests with 11 skipped.
 
 #### Decisions made
-- None yet.
+- Keep choices in the serve for up to 15 minutes. For an explicit priority, break ties only beyond 5% of a comparable slicer estimate or one percentage point of the measured tolerance. With no deciding priority, show both methods. No new UI, protocol, preset, model invocation or database schema.
 
 #### Blockers
 - None recorded.
@@ -587,6 +593,7 @@ Merged into main in #747.
 
 ### 2026-12-18
 
+- Phase 15 followed Phases 3 and 4. Independent review caught a drilling restriction added after the offer, ambiguous replies, unrelated external chat history, size-only alternatives and missing slicer overrides. Added checks before promotion and kept the ordinary part write.
 - Phase 13 followed Phase 12 independently. Review caught a near-axis mirror match, a guessed reference retry, double-counted floor coverage and triangles closing a through hole. Added regressions and repeated independent probes.
 - Phase 10 verified direct resizing on a scratch plate, rectangular opening and sleeve. Independent checks used the available Codex model. Opus was unavailable.
 
@@ -613,6 +620,7 @@ Merged into main in #747.
 
 ## Files changed
 
+- Phase 15 adds engine designs, design-choices topic and tests. Updated engine_run, guide, mcp_server, the tool contract, site/can-do.json, plan, progress and screenshots.
 - Phase 13 adds scan recovery, tests and a workbench capture. Updates the plate generator, attachment description, MCP handler and tool schema, meshes and scanned objects topics, plan and progress.
 - Phase 10 changes engine dimensions, feature collection, request checks, preview route, feature guide and tests, shared viewer types and generated UI, workbench size tags, parameter builds, tests, plan, tracker and screenshots.
 
@@ -632,6 +640,7 @@ Merged into main in #747.
 
 ## Architectural decisions
 
+- Phase 15 uses the selected agent in its existing turn. Short-lived options refer to checked sources and their parent inputs. A chosen part works without the comparison tool. To skip comparisons, request a specific method.
 - Recover only observed plates in a local bounded subprocess. Keep scan estimates separate from confirmed dimensions. No storage change or raw geometry in the recovery response.
 - Phase 10 binds edits to the part revision. A selected tag can keep pointer capture through preview builds. The workbench uses the existing checked save and history paths. No new storage, dependency or phone operation.
 
@@ -649,6 +658,7 @@ Merged into main in #747.
 
 ## Lessons learned
 
+- The answer to a comparison can narrow the brief. Check intervening replies before using a choice, even if the stored part and pinned requirements have not changed.
 - Triangle area can count the same patch twice. Project each face separately and unwrap the bore wall. Check the interior of triangles over a hole because vertices and centroids can all miss a cap.
 - Moving an entire solid can look unchanged because the viewer recenters it. Check a positional edit against stationary geometry on the same part.
 

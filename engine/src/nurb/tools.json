@@ -898,16 +898,99 @@
   }
  },
  {
-  "name": "write_part_source",
-  "title": "Write the part source",
-  "description": "Save the complete Python source for the part and build it: the result carries the build's status, findings, stats and inspect. Check requirements separately. A printable part can miss the request. Replaces the previous revision entirely; send the whole file, never a diff. For a fix to an existing source, prefer edit_part_source. A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",
+  "name": "compare_designs",
+  "title": "Compare two designs",
+  "description": "Only for a meaningful open choice of construction. Generate both together before writing either. Test against one pinned brief in scratch. Explain the returned tradeoffs in chat, wait for a choice when there are two, and never invent missing estimates. No presets or library writes. Read the design-choices guide.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
    "required": [
     "project_id",
     "part_name",
-    "source"
+    "no_drilling",
+    "priority",
+    "designs"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore."
+    },
+    "no_drilling": {
+     "type": "boolean",
+     "description": "True if the request or brief rules out drilling."
+    },
+    "priority": {
+     "type": "string",
+     "enum": [
+      "tradeoff",
+      "fit",
+      "seconds",
+      "grams"
+     ],
+     "description": "Use tradeoff unless the person explicitly prioritizes closest measured fit, fastest print or least filament."
+    },
+    "designs": {
+     "type": "array",
+     "minItems": 2,
+     "maxItems": 2,
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "method",
+       "tradeoff",
+       "requires_drilling",
+       "source"
+      ],
+      "properties": {
+       "method": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 60,
+        "description": "Plain name of this construction, e.g. Edge clip."
+       },
+       "tradeoff": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 240,
+        "description": "What this makes easier and what the person gives up. No estimated times or weights."
+       },
+       "requires_drilling": {
+        "type": "boolean",
+        "description": "True if installation needs new holes, including screw-only mounts."
+       },
+       "source": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 50000,
+        "description": "Complete Python part source. Use the same part name and brief for both."
+       }
+      }
+     }
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "write_part_source",
+  "title": "Write the part source",
+  "description": "Supply exactly one of source or design_id. Save the complete Python source for the part and build it: the result carries the build's status, findings, stats and inspect. Check requirements separately. A printable part can miss the request. Replaces the previous revision entirely; send the whole file, never a diff. For a fix to an existing source, prefer edit_part_source. A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name"
    ],
    "properties": {
     "project_id": {
@@ -926,6 +1009,14 @@
     "note": {
      "type": "string",
      "description": "Plain words for the transcript: what this change is for."
+    },
+    "external_choice": {
+     "type": "string",
+     "description": "External MCP clients only. With design_id, quote the person's exact choice when their reply is outside the nurb conversation. Never supply for desktop or paired chat."
+    },
+    "design_id": {
+     "type": "string",
+     "description": "Instead of source, the selected option from compare_designs. Expires after 15 minutes or a change to the part."
     }
    }
   },
