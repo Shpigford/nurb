@@ -59,6 +59,7 @@ import {
   deleteLabel,
   deletePart,
   deleteVariant,
+  exportCopies,
   exportInstructions,
   exportPart,
   fetchFonts,
@@ -101,8 +102,10 @@ import PegboardList from "./PegboardList"
 import ChannelList, { channelSize } from "./ChannelList"
 import { isFitTest } from "./fits"
 import { joinSpots, measureReadout, measureText, spotText } from "./spot"
+import { spokenName } from "./cards"
 import { verdictOf } from "./verdict"
 import { useParamBuild } from "./useParamBuild"
+import { CopiesPanel, FillingBar, PlateCaption, PlateTabs, useCopies } from "./Copies"
 
 // The boards "Hang on a board" offers, and what the chat is asked once the face is picked.
 const BOARDS = {
@@ -451,6 +454,16 @@ export default function PartView({
   const printSettings = build?.stats?.print_settings ?? []
   const savedHardware = project?.hardware ?? null
   const runId = build?.id ?? null
+  const printer = project?.printer ?? null
+  const copies = useCopies({
+    // A fit test is printed once and then answered for.
+    partId: part && !part.archived && !isFitTest(part.name) ? part.id : null,
+    runId,
+    built: build?.status === "ok",
+    values: part?.overrides ?? {},
+    params: part?.params ?? [],
+    printerKey: bedOf(project) ? JSON.stringify([printer?.id, printer?.name, printer?.bed, printer?.nozzle, printer?.material, printer?.process, printer?.filament]) : null,
+  })
 
   // An earlier revision on stage in place of the current one. It is read-only: the
   // sliders, labels, exports and slicing all act on the part as it is now.
@@ -641,10 +654,22 @@ export default function PartView({
   const runExport = useCallback(
     async (format: ExportFormat) => {
       if (!part) throw new Error("There is no part to download yet.")
-      const filename = `${part.name}.${format}`
+      // The solid and the GIF are about the part itself. What gets printed is the plates.
+      const plates = copies.plated && (format === "3mf" || format === "stl") ? copies.laid!.plates : null
+      const filename = plates ? `${copies.total} copies of ${spokenName(part)}` : `${part.name}.${format}`
       const id = `export-${part.id}-${format}-${Date.now()}`
       activity({ id, title: `Exporting ${filename}`, tone: "working" })
       try {
+        if (plates) {
+          const done: string[] = []
+          for (const [i, { times }] of plates.entries()) {
+            const made = await exportCopies(part.id, format as "3mf" | "stl", i)
+            const where = await save(made.filename, made.blob)
+            done.push(`${where ? `Saved to ${where}` : `Saved ${made.filename}`}.${made.note ? ` ${made.note}.` : ""}${times > 1 ? ` Print it ${times} times.` : ""}`)
+          }
+          activity({ id, title: `Exporting ${filename}`, detail: done.join(" "), tone: "done" })
+          return
+        }
         const { blob, note } = await exportPart(part.id, format, values)
         const where = await save(filename, blob)
         const saved = where ? `Saved to ${where}` : "Saved"
@@ -659,7 +684,7 @@ export default function PartView({
         throw failure
       }
     },
-    [part?.id, part?.name, values, save]
+    [part?.id, part?.name, values, save, copies.plated, copies.laid, copies.total]
   )
 
   const runInstructions = useCallback(
@@ -767,22 +792,25 @@ export default function PartView({
       return !was
     })
   }
+  const plateShown = viewing ? null : copies.shown
   // The stage's keys, shown beside the controls they press. Typing in a field
   // or a dialog never reaches them, and a key held with Cmd or Ctrl belongs to
   // the browser or the app, except Cmd+\, which hides the conversation.
   const tools = useRef<HTMLDivElement>(null)
+  const tabs = useRef<HTMLDivElement>(null)
   const keys = useRef<(event: KeyboardEvent) => void>(() => {})
   keys.current = (event) => {
     // The shell keeps this screen mounted under the library and lays settings
     // over it; a stage whose tools are hidden or covered takes no keys.
     // A revision that never built has no stage tools, so the banner stands in for them.
-    if (event.defaultPrevented || event.isComposing || !stageOnTop(viewing ? history.banner.current : tools.current)) return
+    if (event.defaultPrevented || event.isComposing || !stageOnTop(viewing ? history.banner.current : plateShown !== null ? tabs.current : tools.current)) return
     const target = event.target
     if (target instanceof Element && target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='dialog']")) return
     const mod = event.metaKey || event.ctrlKey
     if (mod && !event.altKey && !event.shiftKey && event.key === "\\" && chat) {
       setChatHidden(!chatHidden)
-    } else if (mod || event.altKey) {
+    } else if (mod || event.altKey || plateShown !== null) {
+      // The rest are about the part, and the plate is on the stage.
       return
     } else if (history.comparing) {
       if (event.key !== "Escape" || history.restoring) return
@@ -998,20 +1026,28 @@ export default function PartView({
 
   const openInSlicer = useCallback(async () => {
     if (!part || !slicer || !onOpenInSlicer) return
-    const filename = `${part.name}.3mf`
+    const filename = copies.plated ? `a plate of ${spokenName(part)}` : `${part.name}.3mf`
     const id = `slicer-${part.id}-${Date.now()}`
     activity({ id, title: `Opening ${filename} in ${slicer.name}`, tone: "working" })
     try {
-      const { blob, note } = await exportPart(part.id, "3mf", values)
-      await onOpenInSlicer(filename, blob, slicer.app)
-      const detail = note ? `Saved to Downloads. ${note}` : "Saved to Downloads"
+      const { blob, note, filename: file } = copies.plated
+        ? await exportCopies(part.id, "3mf", copies.shown ?? 0)
+        : { ...(await exportPart(part.id, "3mf", values)), filename }
+      await onOpenInSlicer(file, blob, slicer.app)
+      const plates = copies.plated ? copies.laid!.plates : []
+      const times = plates[copies.shown ?? 0]?.times ?? 1
+      const detail = [
+        note ? `Saved to Downloads. ${note}` : "Saved to Downloads",
+        times > 1 ? `Print it ${times} times` : null,
+        plates.length > 1 ? "The other plate is a separate file. Pick its tab, then open it too" : null,
+      ].filter(Boolean).join(". ")
       activity({ id, title: `Opening ${filename} in ${slicer.name}`, detail, tone: "done" })
     } catch (failure) {
       const detail = failure instanceof Error ? failure.message : `${slicer.name} did not open it.`
       activity({ id, title: `Opening ${filename} in ${slicer.name}`, detail, tone: "fail" })
       throw failure
     }
-  }, [part?.id, part?.name, values, slicer, onOpenInSlicer])
+  }, [part?.id, part?.name, values, slicer, onOpenInSlicer, copies.plated, copies.shown, copies.laid])
 
   const onCamera = useCallback(
     (state: CameraState) => {
@@ -1020,6 +1056,10 @@ export default function PartView({
     },
     [part?.id]
   )
+
+  // With several copies on the plate, the plate is what prints, so it is what is priced.
+  const printStatus = copies.busy ? null : copies.plated ? copies.status : sliceStatus
+  const strip = onSelectPart && !part?.archived ? assemblyOf(part, activeParts) : []
 
   // The build records its bounding box; the panel's footer reads a size.
   const stats = useMemo<BuildStats | null>(() => {
@@ -1402,7 +1442,19 @@ export default function PartView({
           data-glb-url={glbUrl ?? ""}
           className="relative flex min-h-0 min-w-0 flex-1 flex-col"
         >
-        {glbUrl ? (
+        {glbUrl && plateShown !== null ? (
+          <ViewerIsland
+            key={`plate-${part?.id}`}
+            glbUrl={copies.glbUrl(plateShown)}
+            instantSwap
+            bed={copies.laid!.bed}
+            keptClear={copies.laid!.kept_clear}
+            floorGrid={!gridHidden}
+            freeOrbit={!orbitLocked}
+            viewCube
+            className={`min-h-0 flex-1 transition-opacity duration-300 ${building ? "opacity-45" : ""}`}
+          />
+        ) : glbUrl ? (
           <ViewerIsland
             key={viewing?.id ?? part?.id}
             glbUrl={absolute(glbUrl)}
@@ -1522,10 +1574,13 @@ export default function PartView({
             ) : null}
           </div>
         )}
-        {glbUrl && motion && (
+        {glbUrl && motion && plateShown === null && (
           <MotionBar key={runId} playback={playback} apart={apart} setApart={canSeparate ? setApart : undefined} />
         )}
-        {glbUrl ? (
+        {glbUrl && !viewing && copies.plated ? <PlateTabs ref={tabs} copies={copies} lower={strip.length > 1} /> : null}
+        {glbUrl && !viewing ? <FillingBar copies={copies} raised={plateShown === null} /> : null}
+        {glbUrl && plateShown !== null ? <PlateCaption copies={copies} printer={printer?.label ?? "Plate"} /> : null}
+        {glbUrl && plateShown === null ? (
           <StageTools
             ref={tools}
             viewItems={[
@@ -1560,9 +1615,9 @@ export default function PartView({
             togglePointing={onPointAt && !viewing ? togglePointing : undefined}
           />
         ) : null}
-        {onSelectPart && !part?.archived ? (
+        {onSelectPart && strip.length > 0 ? (
           <AssemblyStrip
-            group={assemblyOf(part, activeParts)}
+            group={strip}
             selected={part}
             onSelect={onSelectPart}
             onInstructions={runInstructions}
@@ -1589,7 +1644,7 @@ export default function PartView({
             </Button>
           </div>
         ) : null}
-        <StageBuilding open={building && !!glbUrl && !viewing} expected={seconds} />
+        <StageBuilding open={building && !!glbUrl && !viewing} expected={seconds} top={copies.plated ? (strip.length > 1 ? "top-32" : "top-16") : undefined} />
         {viewing && part ? (
           <RevisionBanner
             ref={history.banner}
@@ -1706,11 +1761,28 @@ export default function PartView({
             </>
             )
           }
+          copies={
+            copies.supported && build && !viewing ? (
+              <CopiesPanel
+                key={part.id}
+                copies={copies}
+                printer={!!bedOf(project)}
+                onChoosePrinter={() => {
+                  touched.current.slice = true
+                  setSliceOpen(true)
+                }}
+              />
+            ) : undefined
+          }
           readouts={{
             // A price is the current part's; the older shape was never sliced.
-            grams: !viewing && sliceStatus?.state === "succeeded" ? (sliceStatus.grams ?? null) : null,
-            seconds: !viewing && sliceStatus?.state === "succeeded" ? (sliceStatus.seconds ?? null) : null,
+            grams: !viewing && printStatus?.state === "succeeded" ? (printStatus.grams ?? null) : null,
+            seconds: !viewing && printStatus?.state === "succeeded" ? (printStatus.seconds ?? null) : null,
             heightMm,
+            pending: !viewing && copies.plated && printStatus?.state === "queued",
+            eachSeconds: viewing || !copies.plated
+              ? undefined
+              : printStatus?.state === "succeeded" && printStatus.seconds ? printStatus.seconds / copies.total : null,
           }}
           warnCount={counts.warn}
           failCount={counts.fail}
@@ -1726,12 +1798,15 @@ export default function PartView({
                   setChecksOpen((v) => !v)
                 }}
               >
-                <FindingsList
-                  findings={findings}
-                  verdict={verdict}
-                  highlight={highlight}
-                  onHighlight={setHighlight}
-                />
+                {/* A check is marked on the part, so picking one puts the part back on the stage. */}
+                <div onClick={plateShown !== null && findings.length > 0 ? () => copies.show(null) : undefined}>
+                  <FindingsList
+                    findings={findings}
+                    verdict={verdict}
+                    highlight={highlight}
+                    onHighlight={setHighlight}
+                  />
+                </div>
                 {objectFit ? <ObjectFitChecks fit={objectFit} onAsk={viewing || part?.archived ? undefined : ask} /> : null}
                 {polished ? (
                   <SharpEdges
@@ -1739,7 +1814,10 @@ export default function PartView({
                     kept={polished.kept}
                     placed={polished.sharp.length}
                     shown={sharpShown}
-                    onToggle={() => setSharpShown((v) => !v)}
+                    onToggle={() => {
+                      copies.show(null)
+                      setSharpShown((v) => !v)
+                    }}
                   />
                 ) : null}
               </RailDisclosure>
@@ -1846,6 +1924,7 @@ export default function PartView({
                       folder={project?.folder ?? false}
                       runId={runId}
                       seed={build?.slice ?? null}
+                      oneCopy={copies.plated}
                       onStatus={setSliceStatus}
                       // A choice clears the stored price, and an untouched row follows the
                       // stored price, so without this it closes under the hand that chose.
@@ -1891,7 +1970,8 @@ export default function PartView({
                   partId={part.id}
                   export={runExport}
                   onComparePrint={part.can_compare_print && part.revision_id && !noDesign ? () => openPrint.current?.() : undefined}
-                  status={sliceStatus}
+                  status={printStatus}
+                  disabled={copies.busy || (building && copies.plated)}
                   revision={part.revision ?? 0}
                   runId={runId}
                   openIn={slicer ? { name: slicer.name, open: openInSlicer } : null}

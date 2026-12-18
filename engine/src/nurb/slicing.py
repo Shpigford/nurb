@@ -680,7 +680,7 @@ def prusa_presets(exe, preset, layer="0.20", filament="PLA"):
     )
 
 
-def prusa_run(model, target, exe, presets, settings=None, timeout=None):
+def prusa_run(model, target, exe, presets, settings=None, timeout=None, arrange=True):
     """Slice one model with PrusaSlicer, and return ((seconds, grams), path) like `run`.
 
     Each preset is flattened into its own file and loaded in order, so nothing in the
@@ -710,7 +710,7 @@ def prusa_run(model, target, exe, presets, settings=None, timeout=None):
             full.write_text("".join(f"{k} = {v}\n" for k, v in data.items()), encoding="utf-8")
             loads += ["--load", str(full)]
         done = subprocess.run(
-            [*_cli_command(exe, out_dir, model, target.parent), "--datadir", str(out_dir / "data"), *loads, *place, "--export-gcode", "--output", str(target), str(model)],
+            [*_cli_command(exe, out_dir, model, target.parent), "--datadir", str(out_dir / "data"), *loads, *place, *([] if arrange else ["--dont-arrange"]), "--export-gcode", "--output", str(target), str(model)],
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -1063,7 +1063,7 @@ def _preset_args(out_dir, machine_path, process, filament, settings=None, colors
     ]
 
 
-def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, settings=None, timeout=None, *, colors=None, counted=False):
+def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, settings=None, timeout=None, *, colors=None, counted=False, arrange=True):
     """Slice one model to `target`, and return what the slicer predicted.
 
     Returns ((seconds, grams), path). Either number can be None: a slicer that changes
@@ -1078,6 +1078,7 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
     prediction is their sum; the gcode kept is the first plate's. A piece too big for a
     plate is left out without an error, so a short count is refused. `counted` also refuses
     a slicer that gives no count, for a caller that stakes a claim on the weight.
+    `arrange` is off for copies already nested, which an arrange would pull apart again.
     """
     exe = exe or app()
     target = pathlib.Path(target)
@@ -1095,7 +1096,7 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
                 *command,
                 "--curr-bed-type", plate,
                 *_preset_args(out_dir, machine_path, process, filament, settings, colors),
-                "--arrange", "1",
+                "--arrange", "1" if arrange else "0",
                 "--slice", "0",
                 "--outputdir", str(out_dir),
                 str(model),
@@ -1270,7 +1271,7 @@ def bambu_pauses(heights, process):
     return f'<?xml version="1.0" encoding="utf-8"?>\n<custom_gcodes_per_layer>\n<plate>\n<plate_info id="1"/>\n{codes}<mode value="SingleExtruder"/>\n</plate>\n</custom_gcodes_per_layer>\n'
 
 
-def write_project(model, target, machine_path, process, filament, exe=None, settings=None, plate=PLATE, colors=None, timeout=None, pauses=None):
+def write_project(model, target, machine_path, process, filament, exe=None, settings=None, plate=PLATE, colors=None, timeout=None, pauses=None, arrange=True):
     """Rewrite a bare 3MF as a project 3MF that carries its print settings.
 
     A bare 3MF is geometry and a unit; the settings a slicer honors on open live in
@@ -1281,7 +1282,8 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
     -11), and the full key set changes with slicer releases, so the one program
     guaranteed to know this version's complete schema is the slicer being asked to
     read it back. `--arrange` because a bare 3MF carries no plate, and a project
-    file whose part sits half off the bed opens as an error.
+    file whose part sits half off the bed opens as an error. Off for copies that `nest`
+    has already placed in the bed's own coordinates.
 
     `model` and `target` may be the same path: the export lands in a scratch
     directory and only replaces `target` once the slicer has succeeded.
@@ -1305,7 +1307,7 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
                 *command,
                 "--curr-bed-type", plate,
                 *_preset_args(out_dir, machine_path, process, filament, settings, colors, exclude=kept),
-                "--arrange", "1",
+                "--arrange", "1" if arrange else "0",
                 "--export-3mf", "project.3mf",
                 "--outputdir", str(out_dir),
                 str(model),

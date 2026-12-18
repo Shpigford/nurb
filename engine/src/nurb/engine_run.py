@@ -672,6 +672,8 @@ PLATE_TOO_FULL = (
 # dozen parts and a long session would otherwise keep every revision of each.
 _plate_shapes = {}
 PLATE_CACHE_LIMIT = 256
+# The part whose copies are being laid out, built once for the outline, file and price.
+_copies = {}
 
 
 def _part_digest(root, part_name, part_names):
@@ -842,6 +844,88 @@ def _plate_in_process(
         return {"bytes": output.read_bytes(), "filename": output.name, "note": note, "finish": finish, "colors": None}
 
 
+def _copies_in_process(
+    scratch_root, part_name, overrides=None, database_path=None, project_id=None,
+    want="outline", plate=(), tolerance=0.1,
+):
+    """One part for a plate of its copies: see `nest`. A copy is every piece the part
+    prints as, each turned about its own middle and standing on the bed.
+
+    As "outline", what the search needs and one copy's mesh for the page to draw. As
+    "3mf" or "stl", `plate`, the positions found, as the file to print; as "slice", the
+    same with what an estimate slices it with. Positions come in from the bed's middle
+    and go out in the slicer's coordinates, because nothing may move them after this.
+    """
+    import tempfile
+
+    import trimesh
+    from build123d import Compound, Pos, Rot
+
+    from . import nest, slicing
+    from .color import bodies, moved
+    from .magnets import pauses
+    from .meshpart import Mesh
+
+    root = _root_for(scratch_root, database_path, project_id)
+    key = (str(root), _part_digest(root, part_name, ()), repr(checks.printer(root)), part_name, json.dumps(overrides, sort_keys=True))
+    if key not in _copies:
+        _, shape, ctx = _solid(root, part_name, overrides, None, None, None)
+        whole = getattr(shape, "_nurb_pieces", None) or [shape]
+        pieces = []
+        for solid in builder.print_set(shape, ctx.bed):
+            box = solid.bounding_box()
+            middle = box.center()
+            pieces.append(moved(solid, Pos(-middle.X, -middle.Y, -box.min.Z)))
+            pieces[-1].label = getattr(solid, "label", "") or part_name
+        _copies.clear()  # only ever one part is being filled
+        _copies[key] = (pieces, ctx, pauses(whole))
+    pieces, ctx, heights = _copies[key]
+    kit, _ = slicing.kit(root, ctx.material)
+    filaments = builder.by_filament(pieces)[1] or [None]
+    bed = nest.bed_of(ctx.bed, slicing._flatten(kit[0]) if kit else None, len(filaments))
+    # With arranging off, nothing else moves the tower clear of the copies.
+    tower = {f"wipe_tower_{axis}": [f"{at:g}"] for axis, at in zip("xy", bed.tower)}
+    if want == "outline":
+        scene, outlines = trimesh.Scene(), []
+        for i, solid in enumerate(pieces):
+            outlines.append(nest.shadow(builder.to_mesh(solid, tolerance)))
+            # The viewer paints a mesh by its node's name, as `builder.plate_glb` does.
+            for n, (color, body) in enumerate(bodies(solid) or [(None, solid)]):
+                name = f"{i}:{builder.node_name(color, n)}"
+                scene.add_geometry(builder.to_mesh(body, tolerance), node_name=name, geom_name=name)
+        supported = any(getattr(getattr(p, "_nurb_print", None), "supports", False) for p in pieces)
+        return {
+            "outlines": outlines, "template": scene.export(file_type="glb"), "bed": bed,
+            "gap": nest.SUPPORTED_GAP if supported else nest.GAP,
+        }
+    chosen = []
+    for copy in plate:
+        for i, degrees, x, y in copy:
+            solid = moved(pieces[i], Pos(x + bed.origin[0], y + bed.origin[1], 0) * Rot(0, 0, degrees))
+            solid.label = pieces[i].label
+            chosen.append(solid)
+    count = f"{len(plate)} {'copy' if len(plate) == 1 else 'copies'}"
+    with tempfile.TemporaryDirectory() as scratch:
+        output = pathlib.Path(scratch) / f"{part_name}_x{len(plate)}.{'stl' if want == 'stl' else '3mf'}"
+        if want == "stl":
+            if isinstance(chosen[0], Mesh):
+                trimesh.util.concatenate([mesh.trimesh for mesh in chosen]).export(str(output), file_type="stl")
+            else:
+                builder.write_stl(Compound(children=chosen), output)
+            return {"bytes": output.read_bytes(), "filename": output.name, "note": count, "finish": None}
+        by_filament, colors = builder.by_filament(chosen)
+        if want == "slice":
+            builder.write_3mf(by_filament, output, colors)
+            tuned = dict(zip(("settings", "notes"), slicing.tuned(chosen, ctx, own=checks.presets(root)[0])))
+            tuned["settings"] = {**tuned["settings"], **tower}
+            return {"bytes": output.read_bytes(), "filename": output.name, "colors": colors, "tuned": tuned}
+        builder.write_3mf(by_filament, output, colors, heights)
+        finish, note = _print_finish(root, chosen, ctx, colors, pauses=heights)
+        if finish:
+            finish.update(arrange=False, settings={**finish["settings"], **tower})
+        return {"bytes": output.read_bytes(), "filename": output.name, "note": ", ".join(n for n in (count, note) if n), "finish": finish}
+
+
 def _last_line(exc):
     lines = str(exc).strip().splitlines()
     return lines[-1] if lines else type(exc).__name__
@@ -853,7 +937,7 @@ def _project_file(**request):
     return project_export.build(**request)
 
 
-OPS = {"project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process}
+OPS = {"project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process}
 
 
 def _worker_main(connection, walls=None):
@@ -1213,6 +1297,22 @@ def plate_geometry(database_path, project_id, items, part_names, *, split=False,
     return data, result["filename"], note
 
 
+def copies_geometry(identity, want, *, overrides=None, plate=()):
+    """One part's copies, from the worker: see `_copies_in_process`. A "3mf" comes back
+    with its print settings embedded when the project can have them."""
+    database_path, project_id, part_name = identity
+    result = _on_worker({
+        "op": "copies", "scratch_root": None, "database_path": database_path, "project_id": project_id,
+        "part_name": part_name, "overrides": overrides, "want": want, "plate": [list(copy) for copy in plate],
+    }, BUILD_TIMEOUT_SECONDS)
+    if result.get("error"):
+        raise ValueError(result["error"])
+    if result.get("finish"):
+        data, said = _with_settings(result["bytes"], result["filename"], result["finish"], BUILD_TIMEOUT_SECONDS)
+        result.update(bytes=data, note=", ".join(n for n in (result["note"], said) if n))
+    return result
+
+
 def _plates_in(data):
     """How many plates a slicer's project file holds, or None for a bare 3MF."""
     import io
@@ -1325,7 +1425,7 @@ def _with_settings(data, filename, finish, timeout, *, required=False):
             slicing.write_project(
                 target, target, machine, process, filament, exe,
                 settings=finish["settings"], colors=finish["colors"], timeout=timeout,
-                pauses=finish.get("pauses"),
+                pauses=finish.get("pauses"), arrange=finish.get("arrange", True),
             )
         except slicing.Unavailable as exc:
             if required:

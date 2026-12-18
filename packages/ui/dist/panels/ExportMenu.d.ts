@@ -22,5 +22,7 @@ export interface ExportMenuProps {
         name: string;
         open: () => Promise<void>;
     } | null;
+    /** What would be downloaded is still being worked out. */
+    disabled?: boolean;
 }
-export default function ExportMenu({ partId, export: runExport, status, revision, runId, openIn, onComparePrint }: ExportMenuProps): import("react").JSX.Element;
+export default function ExportMenu({ partId, export: runExport, status, revision, runId, openIn, onComparePrint, disabled }: ExportMenuProps): import("react").JSX.Element;
