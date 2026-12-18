@@ -28,6 +28,7 @@ import numpy as np
 
 from . import threemf
 
+PHONE_HEADER = "nurb scan units=mm"
 UNITS = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4}
 LONG = {"mm": "millimetres", "cm": "centimetres", "m": "metres", "in": "inches"}
 DECLARED = {
@@ -97,7 +98,7 @@ def load(path, units=None):
     # more than ten metres across, where the heuristic would be wrong by 1,000x.
     declared = DECLARED.get(str(mesh.units).lower()) if mesh.units else None
     # The phone always writes mm, including for objects smaller than the metre heuristic.
-    if path.suffix.lower() == ".stl" and mesh.metadata.get("header") == "nurb scan units=mm":
+    if path.suffix.lower() == ".stl" and mesh.metadata.get("header") == PHONE_HEADER:
         declared = "mm"
     if units:
         unit, source = units, "argument"
@@ -437,9 +438,14 @@ def describe(path, kept=None):
             f"Kept with this project as {kept}. To change it as it is (cut away, join to "
             f"another mesh or solid, move, scale), a part starts from {opened}"
             + (", naming one object by its number or name" if len(objects) > 1 else "")
-            + ", which keeps it as a mesh at any size; read_guide(topic=\"meshes\") has the rules. To get a "
-            "part whose own sizes are parameters, model it from these measurements instead."
+            + ", which keeps it as a mesh at any size; read_guide(topic=\"meshes\") has the rules."
         )
+        if path.suffix.lower() in (*STEP, ".stl") and mesh.metadata.get("header") != PHONE_HEADER:
+            lines.append(
+                "For a downloaded plate, offer editable sizes and hole spacing. To edit the plate itself, "
+                "call recover_part with the kept mesh before modeling. Confirm unitless STL units first. "
+                "Use the returned source with write_part_source, or explain the reason and keep the original mesh."
+            )
     else:
         lines.append(
             "A mesh is only triangles, and this one is not stored with any project, so "

@@ -264,9 +264,9 @@ Phases 1 and 2 meet the prerequisites for Phase 3. Track [release QA](PROGRESS.m
 **Objective** Change the bolt pattern in a downloaded bracket without redrawing it. **Rationale** Clean solids and designed meshes give a controlled baseline before noisy captures.
 
 ### Tasks
-- [ ] Keep originals and units. Read analytic STEP features first. Group flat faces and fit round features in STL with explicit error bounds. Start with plates, holes, fillets and repeated patterns.
-- [ ] Generate an ordinary editable part with only supported dimensions. Keep unexplained geometry intact or return the existing mesh workflow with a specific reason.
-- [ ] Compare the reconstructed base with the original in both directions. Flex one recovered dimension and check untouched features. Present the result in the normal viewer.
+- [x] Keep originals and units. Read analytic STEP features first. Group flat faces and fit round features in STL with explicit error bounds. Start with plates, holes, fillets and repeated patterns.
+- [x] Generate an ordinary editable part with only supported dimensions. Keep unexplained geometry intact or return the existing mesh workflow with a specific reason.
+- [x] Compare the reconstructed base with the original in both directions. Flex one recovered dimension and check untouched features. Present the result in the normal viewer.
 
 ### Success criteria
 - Changing a recovered STEP hole leaves the plate outline unchanged.
