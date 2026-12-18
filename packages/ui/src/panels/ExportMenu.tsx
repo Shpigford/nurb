@@ -24,6 +24,7 @@ export interface ExportMenuProps {
   revision?: number
   /** The build the prepared file came from; a newer one makes that file stale. */
   runId?: string | null
+  onComparePrint?: () => void
   /** The slicer on this computer, when the host can hand it a file. */
   openIn?: { name: string; open: () => Promise<void> } | null
 }
@@ -59,7 +60,7 @@ function rememberedFormat(): ExportFormat {
 
 // One click downloads the remembered type. The chevron beside it is the only way to
 // another type, and picking one there downloads it and makes it the new default.
-export default function ExportMenu({ partId, export: runExport, status, revision, runId, openIn }: ExportMenuProps) {
+export default function ExportMenu({ partId, export: runExport, status, revision, runId, openIn, onComparePrint }: ExportMenuProps) {
   const [format, setFormat] = useState<ExportFormat>(rememberedFormat)
   const [open, setOpen] = useState(false)
   const [preparing, setPreparing] = useState<ExportFormat | "slicer" | null>(null)
@@ -275,8 +276,22 @@ export default function ExportMenu({ partId, export: runExport, status, revision
               </span>
               <span className="text-xs leading-4 text-ink-soft">The part turning on a loop, to post with your print.</span>
             </button>
+            {onComparePrint ? (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={preparing !== null}
+                className="mt-1 flex items-center gap-2 border-t border-line-soft px-3 py-2.5 text-left text-[13px] font-medium text-ink hover:bg-raised focus-visible:bg-raised"
+                onClick={() => {
+                  setOpen(false)
+                  onComparePrint()
+                }}
+              >
+                <Icon name="ruler" />
+                Compare a print
+              </button>
+            ) : null}
           </div>
-
 
           {status ? (
             <div className="chrome border-t border-line-soft bg-raised px-3 py-2">

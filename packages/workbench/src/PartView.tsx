@@ -453,6 +453,7 @@ export default function PartView({
 
   // An earlier revision on stage in place of the current one. It is read-only: the
   // sliders, labels, exports and slicing all act on the part as it is now.
+  const openPrint = useRef<() => void>(null)
   const history = useRevisionHistory(part, {
     enter: () => {
       // A drag still settling would build the current part under the old one's picture,
@@ -1265,7 +1266,17 @@ export default function PartView({
             />
           ) : null}
           {part && part.revision_id && !noDesign ? (
-            <HistoryMenu partId={part.id} revision={part.revision ?? 0} viewing={viewing} comparing={history.comparing} onView={history.open} />
+            <HistoryMenu
+              key={part.id + ":" + part.revision_id + ":" + part.build?.id}
+              ref={openPrint}
+              partId={part.id}
+              canComparePrint={part.can_compare_print}
+              onAsk={part.archived || viewing ? undefined : ask}
+              revision={part.revision ?? 0}
+              viewing={viewing}
+              comparing={history.comparing}
+              onView={history.open}
+            />
           ) : null}
           {/* One cell names the project and opens its parts, because a row of tabs
            * runs off the header once a project holds a dozen. */}
@@ -1289,8 +1300,8 @@ export default function PartView({
                   }
                 >
                   <Icon name="folder" />
-                  <span className="mono-label">In {project.name}</span>
-                  <span className="mono-caption text-faint">
+                  <span className="mono-label max-sm:sr-only">In {project.name}</span>
+                  <span className="mono-caption text-faint max-sm:hidden">
                     · {parts.length} {parts.length === 1 ? "part" : "parts"}
                   </span>
                   {partAdded ? (
@@ -1864,6 +1875,7 @@ export default function PartView({
                   key={`export-${part.id}`}
                   partId={part.id}
                   export={runExport}
+                  onComparePrint={part.can_compare_print && part.revision_id && !noDesign ? () => openPrint.current?.() : undefined}
                   status={sliceStatus}
                   revision={part.revision ?? 0}
                   runId={runId}
@@ -1899,7 +1911,7 @@ function PartName({ name, onRename }: { name: string; onRename: (name: string) =
       type="button"
       title="Rename this part"
       onClick={() => setEditing(true)}
-      className="chrome rounded-[2px] text-left decoration-line underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+      className="chrome max-sm:max-w-[22vw] max-sm:truncate rounded-[2px] text-left decoration-line underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
     >
       {name}
     </button>

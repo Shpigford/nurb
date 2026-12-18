@@ -27,7 +27,7 @@ import urllib.parse
 import uuid
 
 from . import bambu, callouts, photo_readings, printer_status, revision_compare
-from . import __version__, db, edit, engine_run, family, fit_tests, labels, machines, materialize, mcp_server, og, plate, sandbox, share, shared, spec, sync, trials, turntable, variants, workshop
+from . import __version__, db, edit, engine_run, family, fit_tests, labels, machines, materialize, mcp_server, og, plate, print_compare, sandbox, share, shared, spec, sync, trials, turntable, variants, workshop
 from .platform_support import migrate_windows_home, take_lock
 
 STATE = "serve.json"
@@ -943,6 +943,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         "archived": bool(part["archived"]),
         "revision_id": part["current_revision_id"],
         "revision": db.revision_ordinal(conn, part["current_revision_id"]),
+        "can_compare_print": True,
         "source": part["source"],
         "card_md": part["card_md"],
         # Its own material, when its card names one; None prints in the project's.
@@ -2447,6 +2448,25 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    async def part_prints(request):
+        part_id = request.path_params["part_id"]
+        if request.method == "GET":
+            return await acted(lambda conn: {"downloads": print_compare.downloads(conn, _part_row(conn, part_id))})
+        if request.headers.get("content-type") == "application/octet-stream":
+            data = await request.body()
+            if not data or len(data) > MESH_KEEP_LIMIT:
+                raise _Refused(400, "Choose an STL scan up to 100 MB.")
+            args = dict(scan_bytes=data, units="mm", export_id=request.query_params.get("export_id"))
+        else:
+            args = await body_of(request)
+            if args.keys() - {"export_id", "axis", "measured_mm", "photo_sha256"}:
+                raise _Refused(400, "Choose one measurement, photo or scan.")
+        try:
+            work = await query(lambda conn: print_compare.prepare(conn, _part_row(conn, part_id), args))
+            return JSONResponse(await anyio.to_thread.run_sync(work))
+        except ValueError as exc:
+            raise _Refused(400, str(exc)) from None
+
     async def part_revisions(request):
         """The part's history, newest first."""
 
@@ -2566,7 +2586,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 run = _run_for(conn, part, values)
                 if run["glb"] is None:
                     raise _Refused(409, _said(run, part["name"]))
-                return part["name"], fmt, run["glb"], None, None, None
+                return part["name"], fmt, run["glb"], None, None, None, None
             # Only the part's identity under the lock. Exporting it is a round trip to
             # the build worker, which imports the CAD kernel when it is not warm yet,
             # and that is seconds of a held lock: a frozen app (issue #296).
@@ -2574,27 +2594,32 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 identity = engine_run.part_identity(conn, part["id"])
             except ValueError as exc:
                 raise _Refused(409, str(exc)) from None
+            record = None
             fit_export = None
             if fmt in ("3mf", "stl"):
+                record = print_compare.snapshot(conn, part, fmt, values)
                 run = db.latest_run(conn, part["id"], summary=True)
                 if run and (fit_tests.is_coupon(part) or json.loads(run["stats"]).get("_fit_inputs")):
                     measured, names = fit_inputs(conn, part, run)
                     basis = fit_tests.basis(conn, part, run, measured, names) if fit_tests.default_values(run, values) else None
                     printer = db.get_project(conn, part["project_id"])["printer_toml"]
                     fit_export = (part["id"], run["id"], basis, fit_tests.print_machine(conn, part, printer))
-            return part["name"], fmt, None, identity, values or None, fit_export
+            return part["name"], fmt, None, identity, values or None, fit_export, record
 
-        name, fmt, body, identity, overrides, fit_export = await query(prepare)
+        name, fmt, body, identity, overrides, fit_export, record = await query(prepare)
         note = None
         if fmt == "gif":
             body = await anyio.to_thread.run_sync(lambda: turntable.gif(body))
         elif body is None:
             try:
-                body, _, note = await anyio.to_thread.run_sync(
-                    lambda: engine_run.export_geometry(identity, fmt, overrides=overrides)
+                body, _, note, count = await anyio.to_thread.run_sync(
+                    lambda: engine_run.export_geometry(identity, fmt, overrides=overrides, include_piece_count=True)
                 )
             except ValueError as exc:
                 raise _Refused(409, str(exc)) from None
+            # Gaps between pieces laid out on a bed are not part dimensions.
+            if record is not None and count == 1 and len(body) <= MESH_KEEP_LIMIT:
+                await query(lambda conn: print_compare.remember(conn, part_id, record, body))
         if fit_export is not None:
             part_id, run_id, basis, machine = fit_export
 
@@ -3828,6 +3853,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/variants", endpoint=answering(part_variant_save), methods=["POST"]),
         Route("/api/parts/{part_id}/variants/{name:path}", endpoint=answering(part_variant_delete), methods=["DELETE"]),
         Route("/api/parts/{part_id}/material", endpoint=answering(part_material), methods=["POST"]),
+        Route("/api/parts/{part_id}/prints", endpoint=answering(part_prints), methods=["GET", "POST"]),
         Route("/api/parts/{part_id}/revisions", endpoint=answering(part_revisions)),
         Route("/api/parts/{part_id}/revisions/{revision_id}", endpoint=answering(part_revision)),
         Route("/api/parts/{part_id}/revisions/{revision_id}/compare/{other}", endpoint=answering(part_compare)),
