@@ -34,5 +34,5 @@ export function rimAt(holes: HoleControl[], point: Vector3, normal: Vector3, siz
     if (Math.abs(normal.getComponent(axis)) > 0.999) return Math.abs(height - depth / 2) < 0.001
     return Math.abs(height - depth / 2) <= tolerance && normal.dot(radial.normalize()) < -0.98
   })
-  return hits.length === 1 ? hits[0].param : null
+  return hits.length === 1 ? hits[0] : null
 }

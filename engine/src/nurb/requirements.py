@@ -188,6 +188,20 @@ def current(conn, part, run, stats):
         stats["review"] = review["verdict"]
     if not plan:
         return []
+    # A new lock must take effect even before a rebuild. A pinned diameter
+    # protects every opening driven by that same parameter.
+    holes = stats.get("hole_controls", [])
+    if holes:
+        for item in protected(plan):
+            predicate = item["predicate"]
+            if predicate["metric"] != "bore_diameter":
+                continue
+            ref = plan.get("roles", {}).get(predicate["roles"][0])
+            match = features.resolve(stats.get("_features", []), ref)
+            locked = {h["param"] for h in holes if not match or h["center"] == match["center"]}
+            for hole in holes:
+                if hole["param"] in locked:
+                    hole["editable"] = False
     if saved and "revision" in plan and saved["plan"] == plan and run["status"] == "ok" and run["revision_id"] == plan["revision"]:
         return saved["results"]
     return evaluate(plan, {}, [])

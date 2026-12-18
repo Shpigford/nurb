@@ -266,8 +266,9 @@ def _build_in_process(
     from . import features
 
     # Unsupported topology must never block an otherwise printable build.
+    flats = []
     try:
-        catalogue = features.catalogue(shape)
+        catalogue = features.catalogue(shape, flats=flats)
     except Exception:
         catalogue = []
     if catalogue:
@@ -280,6 +281,15 @@ def _build_in_process(
             controls = []
         if controls:
             stats["hole_controls"] = controls
+    if flats:
+        from .dimensions import face_controls
+
+        try:
+            faces = face_controls(path, params, flats)
+        except Exception:
+            faces = []
+        if faces:
+            stats["face_controls"] = faces
     if measure:
         result["values"] = requirements.measure(shape)
         result["values"]["features"] = catalogue

@@ -2314,6 +2314,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             part = _part_row(conn, request.path_params["part_id"])
+            if sent.get("expected_revision_id", part["current_revision_id"]) != part["current_revision_id"]:
+                raise _Refused(409, "The part changed. Check the new size again.")
             values = _values(conn, part, sent.get("values"))
             trials.cancel(part["id"])
             run_id, result = engine_run.run_build(conn, part["id"], overrides=values or None)

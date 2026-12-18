@@ -1,4 +1,4 @@
-import type { ExportFormat, Finding, HardwareItem, HoleControl, Message, Param, Params, FontChoice, Spec, Variant } from "@nurb/ui"
+import type { ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, Message, Param, Params, FontChoice, Spec, Variant } from "@nurb/ui"
 
 export interface ProjectSummary {
   id: string
@@ -54,7 +54,7 @@ export interface PartBuild {
   finished_at: string | null
   error: string | null
   findings: Finding[]
-  stats: { hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; [key: string]: unknown }
+  stats: { face_controls?: FaceControl[]; hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; [key: string]: unknown }
   glb_url: string | null
   render_url: string | null
   // One view on a transparent ground, for a library card.
@@ -435,9 +435,10 @@ export function listParts(): Promise<{ parts: LibraryPart[] }> {
 export function buildWithParams(
   partId: string,
   values: Params,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  expected?: string | null
 ): Promise<{ build: PartBuild }> {
-  return post(partUrl(partId, "params"), { values }, signal)
+  return post(partUrl(partId, "params"), { values, expected_revision_id: expected }, signal)
 }
 
 // A legacy host accepts the same payload on the original paths without checking the size.

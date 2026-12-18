@@ -129,13 +129,25 @@ export interface HardwareItem {
     count: number;
 }
 export interface HoleControl {
+    editable?: boolean;
     param: string;
     center: [number, number, number];
     axis: 0 | 1 | 2;
     diameter: number;
     depth: number;
 }
+export interface FaceControl {
+    param: string;
+    axis: 0 | 1 | 2;
+    center: [number, number, number];
+    sign: number;
+    /** Signed plane travel per millimeter of the parameter. */
+    travel: number;
+    position: boolean;
+}
+export type FeatureControl = HoleControl | FaceControl;
 export interface BuildStats {
+    face_controls?: FaceControl[];
     hole_controls?: HoleControl[];
     size_mm?: [number, number, number];
     /** Each layout the build drew, with every compartment's inside size in mm, across then deep. */
