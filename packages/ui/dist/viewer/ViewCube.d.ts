@@ -1,11 +1,10 @@
 import { Ref } from 'react';
 import { PerspectiveCamera } from 'three';
 type Direction = readonly [number, number, number];
-export type CameraView = Direction | "clockwise" | "counterclockwise" | "home";
+export type CameraView = Direction | "home";
 export declare function orientCube(cube: HTMLDivElement, camera: PerspectiveCamera): void;
-export declare function ViewCube({ cube, snap, free }: {
+export declare function ViewCube({ cube, snap }: {
     cube: Ref<HTMLDivElement>;
     snap: (view: CameraView) => void;
-    free: boolean;
 }): import("react").JSX.Element;
 export {};

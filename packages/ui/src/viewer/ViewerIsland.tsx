@@ -63,7 +63,6 @@ export type MeasurePoints = [Vec3] | [Vec3, Vec3]
 export interface CameraState {
   position: Vec3
   target: Vec3
-  up?: Vec3
 }
 
 export interface Section {
@@ -135,7 +134,6 @@ export interface ViewerIslandProps {
   /** Printer bed [width, depth] in mm; otherwise sized to the part. */
   bed?: [number, number] | null
   floorGrid?: boolean
-  freeOrbit?: boolean
   viewCube?: boolean
   /** Print-up axis of the part's coordinates. Default [0,0,1]. */
   up?: Vec3
@@ -355,7 +353,7 @@ interface Holder {
 
 const sameCamera = (a: CameraState | null | undefined, b: CameraState | null | undefined) => {
   if (!a || !b) return a === b
-  return a.up?.join() === b.up?.join() && a.position.every((v, i) => v === b.position[i]) && a.target.every((v, i) => v === b.target[i])
+  return a.position.every((v, i) => v === b.position[i]) && a.target.every((v, i) => v === b.target[i])
 }
 
 const firstGeometry = (scene: Object3D): BufferGeometry | null => {
@@ -373,8 +371,6 @@ function applyCamera(h: Holder, state: CameraState, box: Box3): boolean {
   const target = new Vector3().fromArray(state.target)
   if (!saneCamera(position, target, box)) return false
   h.controls.stopMotion()
-  h.camera.up.set(0, 0, 1)
-  if (h.controls.free && state.up) h.camera.up.fromArray(state.up).normalize()
   h.camera.position.copy(position)
   h.controls.target.copy(target)
   const size = box.getSize(new Vector3())
@@ -517,7 +513,6 @@ function nudgeAzimuth(h: Holder): void {
   if (h.nudgeRaf) cancelAnimationFrame(h.nudgeRaf)
   const target = controls.target.clone()
   const base = h.camera.position.clone().sub(target)
-  const up = h.camera.up.clone()
   const axis = new Vector3(0, 0, 1)
   const start = performance.now()
   const ms = duration.coast * 1000
@@ -526,7 +521,6 @@ function nudgeAzimuth(h: Holder): void {
     h.nudgeRaf = 0
     const p = Math.min(1, (performance.now() - start) / ms)
     if (p >= 1) h.quiet = false // the resting pose is the user's now, so it reports
-    h.camera.up.copy(up).applyAxisAngle(axis, NUDGE * eased(p, ease.out))
     h.camera.position.copy(base).applyAxisAngle(axis, NUDGE * eased(p, ease.out)).add(target)
     controls.update()
     h.render()
@@ -1078,7 +1072,6 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       latest.current.onCamera?.({
         position: h.camera.position.toArray() as Vec3,
         target: h.controls.target.toArray() as Vec3,
-        up: h.camera.up.toArray(),
       })
     }
     const onChange = () => {
@@ -1335,13 +1328,6 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     h.render()
   }, [bed?.[0], bed?.[1], !bed, props.floorGrid])
 
-  useEffect(() => {
-    const h = holderRef.current
-    if (!h?.controls) return
-    h.controls.setFree(!!props.freeOrbit)
-    h.render()
-  }, [props.freeOrbit])
-
   const nudgedFrom = useRef(settleKey)
   useEffect(() => {
     const h = holderRef.current
@@ -1439,20 +1425,13 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     unease(h)
     if (view === "home") {
       frameCamera(h.camera, h.controls, h.box)
-    } else if (typeof view === "string") {
-      const axis = h.camera.position.clone().sub(h.controls.target).normalize()
-      h.camera.up.applyAxisAngle(axis, view === "clockwise" ? Math.PI / 2 : -Math.PI / 2)
-      h.controls.update()
     } else {
       const distance = h.camera.position.distanceTo(h.controls.target)
       h.box.getCenter(h.controls.target)
-      const pole = view[0] === 0 && view[1] === 0 ? view[2] : 0
       h.camera.position.fromArray(view)
-      // At a pole the locked orbit needs a heading to keep +X pointing right.
-      if (pole && !h.controls.free) h.camera.position.y = -pole * 1e-6
+      // Looking straight down or up, the orbit needs a heading to keep +X pointing right.
+      if (view[0] === 0 && view[1] === 0) h.camera.position.y = -1e-6
       h.camera.position.setLength(distance).add(h.controls.target)
-      if (pole && h.controls.free) h.camera.up.set(0, pole, 0)
-      else h.camera.up.set(0, 0, 1)
       h.controls.update()
     }
     keepInView(h)
@@ -1680,7 +1659,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
             Two-finger pan<br />Pinch to zoom
           </div>
         )}
-        {props.viewCube && <ViewCube cube={cubeRef} snap={snap} free={!!props.freeOrbit} />}
+        {props.viewCube && <ViewCube cube={cubeRef} snap={snap} />}
       </div>
     </div>
   )

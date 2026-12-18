@@ -23,7 +23,6 @@ export function loadCamera(partId: string, projectId: string, partName: string):
     // A half-written or hand-edited value would otherwise reach the readout and
     // take the page down with it.
     if (!parsed || !vector(parsed.position) || !vector(parsed.target)) return null
-    if (parsed.up !== undefined && (!vector(parsed.up) || !Math.hypot(...parsed.up))) return null
     return parsed
   } catch {
     return null

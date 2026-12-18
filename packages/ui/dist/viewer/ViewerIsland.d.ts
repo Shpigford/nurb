@@ -8,7 +8,6 @@ export type MeasurePoints = [Vec3] | [Vec3, Vec3];
 export interface CameraState {
     position: Vec3;
     target: Vec3;
-    up?: Vec3;
 }
 export interface Section {
     axis: "x" | "y" | "z";
@@ -84,7 +83,6 @@ export interface ViewerIslandProps {
     /** Printer bed [width, depth] in mm; otherwise sized to the part. */
     bed?: [number, number] | null;
     floorGrid?: boolean;
-    freeOrbit?: boolean;
     viewCube?: boolean;
     /** Print-up axis of the part's coordinates. Default [0,0,1]. */
     up?: Vec3;
