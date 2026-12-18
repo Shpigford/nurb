@@ -75,6 +75,7 @@ import {
   type Project,
   type SliceResult,
 } from "./api"
+import { RevisionCompare } from "./RevisionCompare"
 import { HistoryMenu, RevisionBanner, RevisionParams, useRevisionHistory } from "./History"
 import { ShareMenu } from "./Share"
 import { useLive } from "./live"
@@ -463,9 +464,9 @@ export default function PartView({
       resetStageTools()
       setHighlight(null)
     },
-    restored: (from, to) => {
+    restored: (from, to, parameter) => {
       setValues({})
-      setNote(`Restored ${rev(from).toLowerCase()} as ${rev(to).toLowerCase()}.`)
+      setNote(`Restored ${parameter ? parameter.replace(/_/g, " ") + " from " : ""}${rev(from).toLowerCase()} as ${rev(to).toLowerCase()}.`)
     },
     failed: setStageError,
   })
@@ -780,6 +781,9 @@ export default function PartView({
       setChatHidden(!chatHidden)
     } else if (mod || event.altKey) {
       return
+    } else if (history.comparing) {
+      if (event.key !== "Escape" || history.restoring) return
+      history.back()
     } else if (viewing) {
       // Labels and pointing are about the part as it is now, not the one on stage.
       if ((event.key === "s" || event.key === "S") && glbUrl) {
@@ -1149,7 +1153,7 @@ export default function PartView({
       start={
         <>
           {header?.before}
-          <div className="flex h-full items-center px-4">
+          <div className="hidden h-full items-center px-4 sm:flex">
             <Lockup onNavigate={header?.onHome} />
           </div>
           <HeaderDivider />
@@ -1254,7 +1258,7 @@ export default function PartView({
             />
           ) : null}
           {part && part.revision_id && !noDesign ? (
-            <HistoryMenu partId={part.id} revision={part.revision ?? 0} viewing={viewing} onView={(entry) => void history.open(entry)} />
+            <HistoryMenu partId={part.id} revision={part.revision ?? 0} viewing={viewing} comparing={history.comparing} onView={history.open} />
           ) : null}
           {/* One cell names the project and opens its parts, because a row of tabs
            * runs off the header once a project holds a dozen. */}
@@ -1319,14 +1323,16 @@ export default function PartView({
   )
 
   return (
-    <Stage header={headerEl} topInset={topInset} dragRegion={dragRegion}>
+    <Stage className={viewing && !history.comparing ? "max-md:[&>div:last-child]:flex-col max-md:[&_aside]:max-h-[35%] max-md:[&_aside]:w-full" : undefined} header={headerEl} topInset={topInset} dragRegion={dragRegion}>
       {chat ? (
-        <div hidden={chatHidden} className={chatHidden ? undefined : "contents"}>
+        <div hidden={chatHidden} className={chatHidden ? undefined : viewing ? "hidden lg:contents" : "contents"}>
           {chat}
         </div>
       ) : null}
 
-      {folderBoard && project ? (
+      {part && viewing && history.comparing ? (
+        <RevisionCompare key={viewing.id} partId={part.id} view={viewing} current={part.revision ?? 0} history={history} camera={camera} />
+      ) : folderBoard && project ? (
         plateOpen ? (
           <PlateView
             projectId={project.id}
@@ -1374,7 +1380,7 @@ export default function PartView({
         >
         {glbUrl ? (
           <ViewerIsland
-            key={part?.id}
+            key={viewing?.id ?? part?.id}
             glbUrl={absolute(glbUrl)}
             gridfinity={!!shownBuild?.stats?.gridfinity}
             // A finding picked in the checks panel still shows its marker while the rest are hidden.
@@ -1411,7 +1417,7 @@ export default function PartView({
             camera={camera}
             settleKey={settleKey}
             purge={purge}
-            onCamera={onCamera}
+            onCamera={viewing ? undefined : onCamera}
             // The model on screen is the one before the change until the new one lands.
             className={`min-h-0 flex-1 transition-opacity duration-300 ${building ? "opacity-45" : ""}`}
           />
@@ -1564,6 +1570,7 @@ export default function PartView({
             restoring={history.restoring}
             error={history.error}
             onBack={history.back}
+            onCompare={history.compare}
             onRestore={() => void history.restore()}
           />
         ) : null}
@@ -1580,7 +1587,7 @@ export default function PartView({
 
       {/* Sheet 30: an empty project has no rail; the stage runs to the edge. So does a
        * part with no design yet, which has nothing to adjust. */}
-      {part && !noDesign ? (
+      {part && !noDesign && !history.comparing ? (
         <ParamRail
           count={viewing ? viewing.params.length : (part?.params?.length ?? 0)}
           variantPicker={

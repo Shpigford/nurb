@@ -40,6 +40,12 @@ export interface ViewerSize {
 export interface ViewerIslandProps {
     /** The part's GLB. Changing it swaps the geometry and keeps the camera. null clears the part. */
     glbUrl: string | null;
+    /** The two saved meshes and their differences share one placement and camera. */
+    comparison?: {
+        glb: string;
+        layer: "before" | "after" | "changes";
+        failed: () => void;
+    };
     /** A slider edit shows its new dimensions on the first frame without drawing both models. */
     instantSwap?: boolean;
     /** A gridfinity part: the plate keeps the 42mm grid and its label for as long as it is shown. */

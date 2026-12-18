@@ -280,6 +280,19 @@ it("reports the camera 250 ms after the last change, and not for its own framing
   expect(state.target).toEqual([0, 0, 10])
 })
 
+it("keeps an orbit when History opens before the camera debounce finishes", async () => {
+  const onCamera = vi.fn()
+  const view = render(<ViewerIsland glbUrl="/live.glb" onCamera={onCamera} />)
+  await settle()
+  const h = viewer(view.container)
+  act(() => {
+    h.camera.position.set(40, 20, 60)
+    h.controls.dispatchEvent({ type: "change" })
+  })
+  view.unmount()
+  expect(onCamera).toHaveBeenCalledWith(expect.objectContaining({ position: [40, 20, 60] }))
+})
+
 it("parks the clip plane when the section closes", async () => {
   const view = render(<ViewerIsland glbUrl="/a.glb" section={{ axis: "z", t: 0.5 }} />)
   await settle()

@@ -2084,7 +2084,7 @@
  {
   "name": "list_revisions",
   "title": "List revisions",
-  "description": "List the part's saved revisions, newest first: each one's number (rev N, as the person sees it), when it was saved, the note saying what changed, whether it built, which one is current, and the number of the chat message it was made for. Every write and every Apply from the sliders is a revision, and none is ever lost. Pass revision to also get that one revision's full source. Use it when the person asks what changed, or to go back to how the part was.",
+  "description": "List the part's saved revisions, newest first: each one's number (rev N, as the person sees it), when it was saved, the note saying what changed, whether it built, which one is current, and the number of the chat message it was made for. Every write and every Apply from the sliders is a revision, and none is ever lost. Pass revision for its source. Include compare_to to get measured holes, values and approximate removed and added material in model coordinates instead of source. Compare to the current revision to find restorable diameters. Use it when the person asks what changed, or to go back to how the part was.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -2107,6 +2107,7 @@
      "minimum": 1,
      "description": "A revision number from this list; the result then carries its source."
     },
+    "compare_to": { "type": "integer", "minimum": 1 },
     "limit": {
      "type": "integer",
      "minimum": 1,
@@ -2126,7 +2127,7 @@
  {
   "name": "restore_revision",
   "title": "Restore a revision",
-  "description": "Bring an earlier revision of the part back and build it. It is saved as a new revision on top, so nothing in between is lost and the restore can be undone the same way. Use it only when the person asks to go back. The result carries the build's status, findings, stats and picture, the same as run_build.",
+  "description": "Bring an earlier revision of the part back and build it. To restore ONLY one independent diameter, pass its parameter from restorable and comparison_key from list_revisions together. Never substitute a whole restore for a size request. It is saved as a new revision on top, so nothing in between is lost and the restore can be undone the same way. Use it only when the person asks to go back. The result carries the build's status, findings, stats and picture, the same as run_build.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -2149,7 +2150,9 @@
      "type": "integer",
      "minimum": 1,
      "description": "The revision number to bring back, from list_revisions."
-    }
+    },
+    "parameter": { "type": "string", "minLength": 1 },
+    "comparison_key": { "type": "string", "minLength": 1 }
    }
   },
   "annotations": {
