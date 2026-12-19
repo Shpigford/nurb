@@ -358,6 +358,34 @@ describe("the print plate", () => {
     expect(await screen.findByRole("combobox", { name: "Printer for Lid" })).toHaveAccessibleDescription("Too big for this printer. Fits Studio.")
   })
 
+  it("fills with one part, the pieces of an assembly included, and comes back to all of them", async () => {
+    const set = { ...part("shelf_set", "/glb/set.glb"), id: "part-set", uses: ["bin"] }
+    const assembled = project("p1", "Shelf", [set, { ...bin, assembly: "shelf_set" }, lid, { ...part("bin_fit_test", "/glb/t.glb"), id: "part-t" }])
+    render(<PartView project={assembled} partName={null} onSelectPart={() => {}} />)
+    await openPlate()
+    expect(await screen.findByText("Does not fit")).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole("button", { name: "Fill a plate with one part" }))
+    expect(screen.getAllByRole("menuitem").map((row) => row.textContent)).toEqual(["Shelf set", "Bin", "Lid"])
+    fireEvent.click(screen.getByRole("menuitem", { name: "Bin" }))
+    expect(await screen.findByLabelText("Copies of Bin")).toBeInTheDocument()
+    // The rows' count is about the plate with every part on it, not this one.
+    expect(screen.queryByText("Does not fit")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Back to all parts" }))
+    expect(await screen.findByRole("button", { name: "Fill a plate with one part" })).toBeInTheDocument()
+    expect(screen.getByText("Does not fit")).toBeInTheDocument()
+  })
+
+  it("opens a part's own plate from its download menu, and keeps copies off the part's panel", async () => {
+    render(<PartView project={shelf} partName="lid" onSelectPart={() => {}} />)
+    expect(screen.queryByText(/Copies/)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "More download options" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: /Print several copies/ }))
+    expect(await screen.findByLabelText("Copies of Lid")).toBeInTheDocument()
+    expect(screen.getByText("Parameters")).not.toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Back to Lid" }))
+    expect(screen.getByText("Parameters")).toBeVisible()
+  })
+
   it("says what hangs off and holds the export until the set is split or trimmed", async () => {
     render(<PartView project={shelf} partName={null} onSelectPart={() => {}} />)
     await openPlate()

@@ -398,7 +398,7 @@ it("keeps a comparison across menu changes and clears it when the evidence chang
   })
   await userEvent.keyboard("{Escape}")
   expect(screen.queryByText(/extra material/)).not.toBeInTheDocument()
-  await userEvent.click(screen.getByRole("button", { name: "Choose file type" }))
+  await userEvent.click(screen.getByRole("button", { name: "More download options" }))
   await userEvent.click(await screen.findByText("Compare a print"))
   expect(await screen.findByText(/extra material/)).toBeInTheDocument()
   await userEvent.selectOptions(screen.getByLabelText("Printed download"), "new")

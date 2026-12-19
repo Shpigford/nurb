@@ -25,10 +25,10 @@ export interface ExportMenuProps {
   /** The build the prepared file came from; a newer one makes that file stale. */
   runId?: string | null
   onComparePrint?: () => void
+  /** Opens the print plate for several copies of this part. */
+  onCopies?: () => void
   /** The slicer on this computer, when the host can hand it a file. */
   openIn?: { name: string; open: () => Promise<void> } | null
-  /** What would be downloaded is still being worked out. */
-  disabled?: boolean
 }
 
 const ROWS: { format: ExportFormat; caption: string; recommended?: boolean }[] = [
@@ -62,7 +62,7 @@ function rememberedFormat(): ExportFormat {
 
 // One click downloads the remembered type. The chevron beside it is the only way to
 // another type, and picking one there downloads it and makes it the new default.
-export default function ExportMenu({ partId, export: runExport, status, revision, runId, openIn, onComparePrint, disabled }: ExportMenuProps) {
+export default function ExportMenu({ partId, export: runExport, status, revision, runId, openIn, onComparePrint, onCopies }: ExportMenuProps) {
   const [format, setFormat] = useState<ExportFormat>(rememberedFormat)
   const [open, setOpen] = useState(false)
   const [preparing, setPreparing] = useState<ExportFormat | "slicer" | null>(null)
@@ -155,10 +155,10 @@ export default function ExportMenu({ partId, export: runExport, status, revision
 
   return (
     <div ref={rootRef} className="relative flex-1">
-      <div className={clsx("flex h-9 w-full overflow-hidden rounded-control bg-accent text-white", disabled && "opacity-50")}>
+      <div className="flex h-9 w-full overflow-hidden rounded-control bg-accent text-white">
         <button
           type="button"
-          disabled={disabled || preparing !== null}
+          disabled={preparing !== null}
           onClick={() => void download(format)}
           className="chrome btn-label inline-flex flex-1 items-center justify-center gap-2 px-3 transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white disabled:hover:bg-transparent"
         >
@@ -168,11 +168,10 @@ export default function ExportMenu({ partId, export: runExport, status, revision
         <button
           ref={triggerRef}
           type="button"
-          disabled={disabled}
           aria-haspopup="menu"
           aria-expanded={open}
-          aria-label="Choose file type"
-          title="Choose file type"
+          aria-label="More download options"
+          title="More download options"
           onClick={() => setOpen((v) => !v)}
           className="inline-flex w-9 shrink-0 items-center justify-center border-l border-white/25 transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
         >
@@ -240,6 +239,21 @@ export default function ExportMenu({ partId, export: runExport, status, revision
                 </button>
               )
             })}
+            {onCopies ? (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={preparing !== null}
+                onClick={() => {
+                  setOpen(false)
+                  onCopies()
+                }}
+                className="mt-1 flex w-full flex-col gap-0.5 border-t border-line-soft px-3 pt-2.5 pb-2 text-left transition-colors hover:bg-raised focus-visible:bg-raised focus-visible:outline-none disabled:opacity-60 disabled:hover:bg-transparent"
+              >
+                <span className="mono-value uppercase text-ink">Print several copies</span>
+                <span className="text-xs leading-4 text-ink-soft">Fill the print plate, or choose how many.</span>
+              </button>
+            ) : null}
             {openIn ? (
               <button
                 type="button"

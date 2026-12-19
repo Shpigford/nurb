@@ -2,8 +2,13 @@ import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Params } from "@nurb/ui"
-import type { Copies } from "./api"
-import { CopiesPanel, FillingBar, PlateTabs, copiesNote, useCopies } from "./Copies"
+import type { Copies, Part } from "./api"
+import CopiesPlate, { copiesNote } from "./Copies"
+
+vi.mock("@nurb/ui", async (original) => ({
+  ...(await original<object>()),
+  ViewerIsland: ({ glbUrl }: { glbUrl: string }) => <div data-testid="viewer" data-glb={glbUrl} />,
+}))
 
 const laid = (over: Partial<Copies> = {}): Copies => ({
   id: "a", version: 5, status: "done", asked: null, fits: 22, full: true, stopped: false, trying: null, error: null,
@@ -16,12 +21,16 @@ let next: (() => Promise<Copies>) | null
 let asks: { copies: number | null; gap: number | null; values: Params }[]
 let sliced: number
 let price: object
+let exported: unknown[]
+let partId = 0
 
 beforeEach(() => {
   current = null
   next = null
   asks = []
   sliced = 0
+  exported = []
+  partId++
   price = { kind: "slice", seconds: 7200, grams: 100 }
   answer = ({ copies }) => laid({ asked: copies, plates: [{ count: copies ?? 22, times: 1 }] })
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
@@ -29,6 +38,11 @@ beforeEach(() => {
     if (url.endsWith("/copies/slice")) {
       sliced++
       return reply(price)
+    }
+    if (url.endsWith("/copies/export")) {
+      const ask = JSON.parse(String(init!.body))
+      exported.push(ask)
+      return new Response("3mf", { headers: { "Content-Disposition": `attachment; filename="hook_${ask.plate + 1}.3mf"` } })
     }
     if (url.endsWith("/copies/stop")) return reply(laid({ asked: 18, fits: 18, full: false, stopped: true, plates: [{ count: 18, times: 1 }] }))
     if (init?.method === "POST") {
@@ -42,54 +56,55 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-function Bench({ run = "r1", values = {}, printer = "p1s", choose = () => {} }: { run?: string; values?: Params; printer?: string | null; choose?: () => void }) {
-  const copies = useCopies({
-    partId: "hook", runId: run, built: true, values, params: [{ name: "band", kind: "float", default: 9 }], printerKey: printer,
-  })
+const save = vi.fn(async () => {})
+const back = vi.fn()
+const openIn = vi.fn(async () => {})
+
+function Bench({ run = "r1", status = "ok", values = {}, printer = "p1s", choose = () => {} }: { run?: string; status?: string; values?: Params; printer?: string | null; choose?: () => void }) {
+  const part = {
+    id: `hook-${partId}`, name: "hook", title: "Shower hook", params: [{ name: "band", kind: "float", default: 9 }], overrides: values,
+    build: { id: run, status },
+  } as unknown as Part
   return (
-    <>
-      <CopiesPanel copies={copies} printer={!!printer} onChoosePrinter={choose} />
-      {copies.plated ? <PlateTabs copies={copies} /> : null}
-      <FillingBar copies={copies} raised={false} />
-      <output>{copies.status?.state ?? "unpriced"}</output>
-    </>
+    <CopiesPlate part={part} printer={printer ? { key: printer, name: "P1S" } : null} back="Back to Shower hook" onBack={back}
+      onChoosePrinter={choose} save={save} slicer={{ name: "Bambu Studio", app: "BambuStudio" }} onOpenInSlicer={openIn} />
   )
 }
 
-const count = () => (screen.getByLabelText("Copies") as HTMLInputElement).value
-const fill = () => screen.getByRole("button", { name: "Fill the plate" })
+const field = () => screen.getByLabelText("Copies of Shower hook") as HTMLInputElement
+const count = () => field().value
+const shownTime = (label: string) => screen.getByText(label).nextSibling?.textContent
 
 describe("Copies", () => {
-  it("fills, follows the search, and prices the plate once it settles", async () => {
+  it("fills as it opens, follows the search, and prices the plate once it settles", async () => {
     let finish = (_: Copies) => {}
     answer = () => laid({ version: 1, status: "searching", fits: 18, full: false, trying: 19, plates: [{ count: 18, times: 1 }] })
     next = () => new Promise((resolve) => (finish = resolve))
     render(<Bench />)
-    await userEvent.click(fill())
     expect(await screen.findByText("Looking for room for 19")).toBeTruthy()
     expect(screen.getByRole("button", { name: "Stop at 18" })).toBeTruthy()
-    expect(screen.getByRole("tab", { name: "Plate" })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("button", { name: "Export 3MF" })).toBeDisabled()
     expect(asks).toEqual([{ copies: null, gap: null, values: {} }])
     await act(async () => finish(laid()))
     expect(await screen.findByText("No room found for more")).toBeTruthy()
     expect(count()).toBe("22")
     expect(screen.queryByRole("button", { name: "Fill the plate" })).toBeNull()
-    await waitFor(() => expect(screen.getByText("succeeded")).toBeTruthy(), { timeout: 3000 })
+    await waitFor(() => expect(shownTime("Print time")).toBe("2 h 0 min"), { timeout: 3000 })
+    expect(shownTime("Each copy")).toBe("5 min")
+    expect(shownTime("Filament")).toBe("100 g")
     expect(sliced).toBe(1)
   })
 
   it("keeps what is on when the search is stopped, and offers to fill again", async () => {
     answer = () => laid({ status: "searching", fits: 18, full: false, trying: 19, plates: [{ count: 18, times: 1 }] })
     render(<Bench />)
-    await userEvent.click(fill())
     await userEvent.click(await screen.findByRole("button", { name: "Stop at 18" }))
     expect(await screen.findByText("Stopped early")).toBeTruthy()
-    expect(fill()).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Fill the plate" })).toBeTruthy()
   })
 
   it("refills when the part rebuilds, and says what the change was worth", async () => {
     const { rerender } = render(<Bench />)
-    await userEvent.click(fill())
     await screen.findByText("No room found for more")
     answer = () => laid({ id: "b", fits: 24, plates: [{ count: 24, times: 1 }] })
     rerender(<Bench run="r2" values={{ band: 8 }} />)
@@ -99,7 +114,6 @@ describe("Copies", () => {
 
   it("looks again at a full plate, and says when that found more", async () => {
     render(<Bench />)
-    await userEvent.click(fill())
     await userEvent.click(await screen.findByRole("button", { name: "Look for room again" }))
     await waitFor(() => expect(asks.at(-1)).toEqual({ copies: null, gap: null, values: {}, again: true }))
     expect(await screen.findByText("No room found for more")).toBeTruthy()
@@ -111,38 +125,76 @@ describe("Copies", () => {
   it("says why a plate has no print time", async () => {
     price = { kind: "build", error: "the slicer refused this model" }
     render(<Bench />)
-    await userEvent.click(fill())
     expect(await screen.findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent("No print time for this plate: the slicer refused this model")
   })
 
   it("does not offer another look when nothing could fit more", async () => {
     answer = () => laid({ fits: 4, most: true, plates: [{ count: 4, times: 1 }] })
     render(<Bench />)
-    await userEvent.click(fill())
     expect(await screen.findByText("4 is the most on one plate")).toBeTruthy()
     expect(screen.queryByRole("button", { name: /fill the plate|look for room/i })).toBeNull()
   })
 
-  it("leaves a single copy alone when the part rebuilds", async () => {
-    const { rerender } = render(<Bench />)
-    await waitFor(() => expect(fill()).toBeTruthy())
-    rerender(<Bench run="r2" />)
-    await act(async () => {})
-    expect(asks).toEqual([])
-    expect(screen.queryByRole("tab")).toBeNull()
+  it("fills again on coming back to a part that changed, and keeps the comparison", async () => {
+    const { unmount } = render(<Bench />)
+    await screen.findByText("No room found for more")
+    unmount()
+    answer = () => laid({ id: "b", fits: 24, plates: [{ count: 24, times: 1 }] })
+    render(<Bench run="r2" values={{ band: 8 }} />)
+    expect(await screen.findByText("2 more than at band 9")).toBeTruthy()
   })
 
-  it("takes a typed count past one plate and steps back down to the part", async () => {
+  it("takes a typed count past one plate, and exports a file for each", async () => {
     answer = ({ copies }) => laid({ asked: copies, plates: copies === 40 ? [{ count: 22, times: 1 }, { count: 18, times: 1 }] : [{ count: 1, times: 1 }] })
     render(<Bench />)
-    const field = screen.getByLabelText("Copies")
-    await userEvent.clear(field)
-    await userEvent.type(field, "40{Enter}")
+    await waitFor(() => expect(asks).toHaveLength(1))
+    await userEvent.clear(field())
+    await userEvent.type(field(), "40{Enter}")
     expect(await screen.findByText("2 plates, 22 and 18")).toBeTruthy()
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Part", "Plate 1", "Plate 2"])
-    await userEvent.clear(field)
-    await userEvent.type(field, "1{Enter}")
+    await userEvent.click(screen.getByRole("tab", { name: "Plate 2" }))
+    expect(screen.getByTestId("viewer").dataset.glb).toContain("/copies/1.glb")
+    await userEvent.click(screen.getByRole("button", { name: "Export 2 files" }))
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+    expect(exported).toEqual([{ format: "3mf", plate: 0 }, { format: "3mf", plate: 1 }])
+    await userEvent.click(screen.getByRole("button", { name: "Open this plate in Bambu Studio" }))
+    await waitFor(() => expect(openIn).toHaveBeenCalledWith("hook_2.3mf", expect.anything(), "BambuStudio"))
+    await userEvent.clear(field())
+    await userEvent.type(field(), "1{Enter}")
     await waitFor(() => expect(screen.queryByRole("tab")).toBeNull())
+  })
+
+  it("keeps the gap and count chosen when left in the middle of a search", async () => {
+    answer = ({ copies, gap }) => laid({ status: "searching", asked: copies, gap: gap ?? 1 })
+    const { unmount } = render(<Bench />)
+    await waitFor(() => expect(asks).toHaveLength(1))
+    await userEvent.clear(field())
+    await userEvent.type(field(), "30{Enter}")
+    await waitFor(() => expect(asks).toHaveLength(2))
+    unmount()
+    render(<Bench run="r2" values={{ band: 7 }} />)
+    await waitFor(() => expect(asks).toHaveLength(3))
+    expect(asks[2].copies).toBe(30)
+  })
+
+  it("does not export the last shape when a change did not build", async () => {
+    current = laid()
+    render(<Bench status="error" />)
+    expect(await screen.findByText(/did not build/)).toBeInTheDocument()
+    await waitFor(() => expect(count()).toBe("22"))
+    expect(screen.getByRole("button", { name: "Export 3MF" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Open in Bambu Studio" })).toBeDisabled()
+  })
+
+  it("goes back to where it was opened from", async () => {
+    render(<Bench />)
+    await userEvent.click(screen.getByRole("button", { name: "Back to Shower hook" }))
+    expect(back).toHaveBeenCalledOnce()
+  })
+
+  it("says an older engine cannot do this", async () => {
+    vi.stubGlobal("fetch", async () => new Response("Not Found", { status: 404 }))
+    render(<Bench />)
+    expect(await screen.findByText(/has an older nurb/)).toBeTruthy()
   })
 
   it("picks up a plate the engine still holds", async () => {
@@ -164,9 +216,8 @@ describe("Copies", () => {
   it("says why copies could not be laid out", async () => {
     answer = () => laid({ fits: 0, full: false, error: "The layout search failed", plates: [] })
     render(<Bench />)
-    await userEvent.click(fill())
     expect(await screen.findByText("The layout search failed")).toBeTruthy()
-    expect(fill()).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Fill the plate" })).toBeTruthy()
   })
 
   it.each([
@@ -184,7 +235,6 @@ describe("Copies", () => {
     vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
       init?.method === "POST" && ++posts > 1 ? new Promise(() => {}) : through(url, init))
     const { rerender } = render(<Bench />)
-    await userEvent.click(await screen.findByRole("button", { name: "Fill the plate" }))
     await screen.findByRole("button", { name: "Stop at 18" })
     rerender(<Bench run="r2" />)
     await waitFor(() => expect(posts).toBe(2))

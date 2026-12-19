@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type Ref } from "react"
 import clsx from "clsx"
-import { Button, Icon, ParamSlider, words, type ExportStatus, type Param, type Params } from "@nurb/ui"
-import { ApiError, askCopies, copiesGlbUrl, fetchCopies, sliceCopies, stopCopies, type Copies, type SliceResult } from "./api"
+import { Button, EmptyProject, Icon, PanelStrip, ParamSlider, StageColumn, ViewerIsland, words, type ExportStatus, type Param, type Params } from "@nurb/ui"
+import { activity } from "./activity"
+import { ApiError, askCopies, copiesGlbUrl, exportCopies, fetchCopies, sliceCopies, stopCopies, type Copies, type Part, type SliceResult } from "./api"
+import { printTime, spokenName } from "./cards"
 
 type Ask = { copies: number | null; gap: number | null }
 /** A settled fill, kept to say how the next one compares. */
 type Settled = { fits: number; values: Params }
+
+const FILL: Ask = { copies: null, gap: null }
+// What was last wanted of each part, so changing a size and coming back to the plate lays
+// it out again and says what the change was worth.
+const kept = new Map<string, { wanted: Ask; settled: Settled | null }>()
 
 const GAP: Param = { name: "gap_between_copies", kind: "float", default: 1, min: 0, max: 10, step: 0.5 }
 const PRICE_WAIT = 800
@@ -57,7 +64,7 @@ export function copiesNote(laid: Copies | null, asking: boolean, against: Settle
  * A part's copies on its plate. The engine holds the layout and the search; this asks,
  * follows along, and asks again whenever the part or its printer changes underneath.
  */
-export function useCopies({
+function useCopies({
   partId,
   runId,
   built,
@@ -65,7 +72,7 @@ export function useCopies({
   params,
   printerKey,
 }: {
-  partId: string | null
+  partId: string
   runId: string | null
   /** The run on screen is a good one. A failed build leaves the last plate standing. */
   built: boolean
@@ -78,16 +85,15 @@ export function useCopies({
   const [laid, setLaid] = useState<Copies | null>(null)
   const [asking, setAsking] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [shown, show] = useState<number | null>(null)
-  const [supported, setSupported] = useState(false)
+  const [shown, show] = useState(0)
   const [against, setAgainst] = useState<Settled | null>(null)
   const [price, setPrice] = useState<{ key: string; said?: SliceResult; error?: string } | null>(null)
-  const wanted = useRef<Ask | null>(null)
-  const settled = useRef<Settled | null>(null)
+  const wanted = useRef<Ask>(kept.get(partId)?.wanted ?? FILL)
+  const settled = useRef<Settled | null>(kept.get(partId)?.settled ?? null)
   const request = useRef<AbortController | null>(null)
-  const seen = useRef<string | null>(null)
   const full = { ...Object.fromEntries(params.map((p) => [p.name, p.default])), ...values } as Params
   const basis = `${runId}|${printerKey}`
+  const seen = useRef(basis)
 
   const follow = useCallback(async (id: string, from: Copies, at: Params, signal: AbortSignal) => {
     let now: Copies | null = from
@@ -99,14 +105,20 @@ export function useCopies({
       if (now) setLaid(now)
     }
     if (now && !now.error && !now.stopped && now.asked === null) settled.current = { fits: now.fits, values: at }
+    kept.set(id, { wanted: wanted.current, settled: settled.current })
     if (now?.error) setError(now.error)
   }, [])
 
+  // Kept as it is chosen, because leaving the plate drops a search still running.
+  const want = (next: Ask) => {
+    wanted.current = next
+    kept.set(partId, { wanted: next, settled: settled.current })
+  }
+
   const ask = async (next: Ask, compare = false, again?: boolean) => {
-    if (!partId) return
     request.current?.abort()
     const controller = (request.current = new AbortController())
-    wanted.current = next.copies === 1 ? null : next
+    want(next)
     setAsking(true)
     setError(null)
     setAgainst(compare ? settled.current : null)
@@ -122,49 +134,42 @@ export function useCopies({
     }
   }
 
-  // The engine remembers a plate across a reload and a trip to another part.
+  // The engine remembers a plate across a reload. With nothing remembered, opening the
+  // plate is asking for it to be filled.
   useEffect(() => {
     const controller = (request.current = new AbortController())
-    seen.current = basis
-    wanted.current = settled.current = null
-    setLaid(null)
-    setAsking(false)
-    setError(null)
-    show(null)
-    setAgainst(null)
-    setSupported(false)
-    if (partId) {
-      fetchCopies(partId, undefined, controller.signal)
-        .then((now) => {
-          if (controller.signal.aborted) return
-          setSupported(true)
-          if (!now || now.asked === 1) return
-          wanted.current = { copies: now.asked, gap: now.gap }
-          show(0)
+    fetchCopies(partId, undefined, controller.signal)
+      .then((now) => {
+        if (controller.signal.aborted) return
+        if (now) {
+          want({ copies: now.asked, gap: now.gap })
           return follow(partId, now, full, controller.signal)
-        })
-        .catch((failure) => {
-          // An older engine on another computer has no copies, so the block stays away.
-          if (!aborted(failure) && !(failure instanceof ApiError && failure.status === 404)) setSupported(true)
-        })
-    }
+        }
+        if (printerKey) return ask(wanted.current, true)
+      })
+      .catch((failure) => {
+        if (aborted(failure)) return
+        setError(
+          failure instanceof ApiError && failure.status === 404
+            ? "The computer running this project has an older nurb. Update it to lay out copies."
+            : message(failure, "The copies did not load.")
+        )
+      })
     return () => request.current?.abort()
   }, [partId])
 
   useEffect(() => {
     if (seen.current === basis || !built) return
     seen.current = basis
-    if (wanted.current && printerKey) void ask(wanted.current, true)
-    else if (!wanted.current) setLaid(null)
+    if (printerKey) void ask(wanted.current, true)
   }, [basis, built])
 
   const busy = asking || laid?.status === "searching"
-  const plated = total(laid) > 1
   const drawn = laid ? `${laid.id}-${laid.fits}-${total(laid)}` : ""
-  const key = plated && !busy ? drawn : null
+  const key = total(laid) > 0 && !busy ? drawn : null
 
   useEffect(() => {
-    if (!key || !partId || !laid) return
+    if (!key || !laid) return
     if (laid.price) {
       setPrice({ key, said: laid.price })
       return
@@ -199,37 +204,33 @@ export function useCopies({
     : { state: "failed", error: said.error ?? "the slicer did not answer" }
 
   return {
-    supported,
     laid,
     asking,
     busy,
     error,
     note: copiesNote(laid, asking, against, full),
-    /** More than one copy is on the plate, so the plate is what downloads. */
-    plated,
     count: countOf(laid),
     total: total(laid),
-    /** The plate on the stage, or null for the part itself. */
-    shown: plated && shown !== null ? Math.min(shown, laid!.plates.length - 1) : null,
+    /** The plate on the stage. */
+    shown: Math.min(shown, Math.max(0, (laid?.plates.length ?? 0) - 1)),
     show,
-    glbUrl: (plate: number) => copiesGlbUrl(partId!, plate, drawn),
+    glbUrl: (plate: number) => copiesGlbUrl(partId, plate, drawn),
     status,
     ask: (copies: number | null) => {
-      show(copies === 1 ? null : 0)
-      void ask({ copies, gap: wanted.current?.gap ?? null })
+      show(0)
+      void ask({ copies, gap: wanted.current.gap })
     },
     /** Another go at a plate that came out full, which can find a place the last one missed. */
-    again: () => void ask({ copies: laid && countOf(laid) > laid.fits ? laid.asked : null, gap: wanted.current?.gap ?? null }, true, true),
+    again: () => void ask({ copies: laid && countOf(laid) > laid.fits ? laid.asked : null, gap: wanted.current.gap }, true, true),
     setGap: (gap: number) => void ask({ copies: laid?.asked ?? null, gap }),
     stop: async () => {
-      if (!partId) return
       request.current?.abort()
       request.current = new AbortController()
       setAsking(false)
       try {
         const now = await stopCopies(partId)
         if (!now) return setLaid(null)
-        wanted.current = { copies: now.asked, gap: now.gap }
+        want({ copies: now.asked, gap: now.gap })
         setLaid(now)
       } catch (failure) {
         setError(message(failure, "The search did not stop."))
@@ -238,11 +239,12 @@ export function useCopies({
   }
 }
 
-type CopiesPlate = ReturnType<typeof useCopies>
+type Laid = ReturnType<typeof useCopies>
 
-/** How many to print, in the rail under the sliders. */
-export function CopiesPanel({ copies, printer, onChoosePrinter }: {
-  copies: CopiesPlate
+/** How many to print, and how close together. */
+function CopiesPanel({ copies, name, printer, onChoosePrinter }: {
+  copies: Laid
+  name: string
   printer: boolean
   onChoosePrinter: () => void
 }) {
@@ -262,15 +264,14 @@ export function CopiesPanel({ copies, printer, onChoosePrinter }: {
     setText(null)
   }
   const filled = !!laid?.full && count >= laid.fits
-  const note = error ?? copies.note
   const step = "flex size-7 items-center justify-center text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:opacity-40"
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3 px-4">
         <div className="flex min-w-0 flex-1 flex-col">
-          <label htmlFor="copies" className="text-[13px] leading-[18px] font-medium text-ink">Copies</label>
-          <span role="status" className={clsx("text-xs leading-4", error ? "text-fail" : "text-muted")}>{note}</span>
+          <label htmlFor="copies" className="text-[13px] leading-[18px] font-medium text-ink">Copies of {name}</label>
+          <span role="status" className="text-xs leading-4 text-muted">{error ? null : copies.note}</span>
         </div>
         <div className="flex shrink-0 items-center rounded-[3px] border border-line">
           <button type="button" aria-label="One fewer copy" disabled={count <= 1} onClick={() => copies.ask(count - 1)} className={step}>
@@ -295,6 +296,7 @@ export function CopiesPanel({ copies, printer, onChoosePrinter }: {
           </button>
         </div>
       </div>
+      {error ? <p role="alert" className="px-4 text-xs leading-4 text-fail">{error}</p> : null}
       {!printer ? (
         <div className="px-4">
           <Button size="md" className="w-full" trailingIcon="chevron-down" onClick={onChoosePrinter}>Choose a printer first</Button>
@@ -306,10 +308,7 @@ export function CopiesPanel({ copies, printer, onChoosePrinter }: {
           </Button>
         </div>
       )}
-      {copies.status?.state === "failed" ? (
-        <p role="alert" className="px-4 text-xs leading-4 text-fail">No print time for this plate: {copies.status.error}</p>
-      ) : null}
-      {laid && copies.plated ? (
+      {laid && copies.total > 1 ? (
         <ParamSlider
           id="copies-gap"
           param={GAP}
@@ -328,24 +327,21 @@ export function CopiesPanel({ copies, printer, onChoosePrinter }: {
   )
 }
 
-/** Part or plate, at the top of the stage once there is a plate to look at. */
-export function PlateTabs({ ref, copies, lower }: { ref?: Ref<HTMLDivElement>; copies: CopiesPlate; lower?: boolean }) {
+/** Which plate is on the stage, once they differ. */
+function PlateTabs({ copies }: { copies: Laid }) {
   const plates = copies.laid?.plates ?? []
+  if (plates.length < 2) return null
   let next = 1
-  const labels = plates.map(({ times }) => {
-    const first = next
-    next += times
-    if (plates.length === 1) return times === 1 ? "Plate" : `Plates 1-${times}`
-    return times === 1 ? `Plate ${first}` : `Plates ${first}-${next - 1}`
-  })
   return (
-    <div ref={ref} role="tablist" aria-label="Show on the stage" className={clsx("panel absolute left-1/2 z-10 flex max-w-full -translate-x-1/2 gap-1 rounded-[6px] p-1", lower ? "top-20" : "top-4")}>
-      {["Part", ...labels].map((label, i) => {
-        const on = (copies.shown ?? -1) === i - 1
+    <div role="tablist" aria-label="Plates" className="panel absolute top-4 left-1/2 z-10 flex max-w-full -translate-x-1/2 gap-1 rounded-[6px] p-1">
+      {plates.map(({ times }, i) => {
+        const first = next
+        next += times
+        const on = copies.shown === i
         return (
-          <button key={label} type="button" role="tab" aria-selected={on} onClick={() => copies.show(i ? i - 1 : null)}
+          <button key={i} type="button" role="tab" aria-selected={on} onClick={() => copies.show(i)}
             className={clsx("mono-label shrink-0 rounded-[3px] px-3 py-1.5 focus-visible:outline-2 focus-visible:outline-accent", on ? "bg-ink text-ground" : "text-ink-soft hover:bg-raised")}>
-            {label}
+            {times === 1 ? `Plate ${first}` : `Plates ${first}-${next - 1}`}
           </button>
         )
       })}
@@ -353,12 +349,12 @@ export function PlateTabs({ ref, copies, lower }: { ref?: Ref<HTMLDivElement>; c
   )
 }
 
-/** The search as it runs, with the way to take what it has. `raised` clears the stage tools. */
-export function FillingBar({ copies, raised }: { copies: CopiesPlate; raised: boolean }) {
+/** The search as it runs, with the way to take what it has. */
+function FillingBar({ copies }: { copies: Laid }) {
   const { laid } = copies
   if (copies.asking || laid?.status !== "searching") return null
   return (
-    <div role="group" aria-label="Filling the plate" className={clsx("panel absolute left-1/2 z-20 flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-3 rounded-[6px] py-1.5 pr-1.5 pl-3 text-[13px] leading-[18px] text-ink", raised ? "bottom-18" : "bottom-4")}>
+    <div role="group" aria-label="Filling the plate" className="panel absolute bottom-4 left-1/2 z-20 flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-3 rounded-[6px] py-1.5 pr-1.5 pl-3 text-[13px] leading-[18px] text-ink">
       <span aria-hidden className="size-3 shrink-0 rounded-full border-[1.5px] border-accent/25 border-t-accent motion-safe:animate-spin" />
       {laid.fits ? (
         <span><b className="font-medium">{laid.fits} {laid.fits === 1 ? "fits" : "fit"} so far.</b> Turning copies to make room for more.</span>
@@ -371,7 +367,7 @@ export function FillingBar({ copies, raised }: { copies: CopiesPlate; raised: bo
 }
 
 /** What the bed is, and what the shaded part of it means. */
-export function PlateCaption({ copies, printer }: { copies: CopiesPlate; printer: string }) {
+function PlateCaption({ copies, printer }: { copies: Laid; printer: string }) {
   const { laid } = copies
   if (!laid || laid.status === "searching") return null
   return (
@@ -381,5 +377,143 @@ export function PlateCaption({ copies, printer }: { copies: CopiesPlate; printer
         <span className="flex items-center gap-2"><span aria-hidden className="size-3 bg-panel-edge" /> Kept clear for the printer</span>
       ) : null}
     </div>
+  )
+}
+
+/** What a plate of copies is laid out on. The key changes with anything the layout depends on. */
+export type CopiesPrinter = { key: string; name: string }
+
+/** One part's print plate: as many copies as it holds, or as many as the person wants. */
+export default function CopiesPlate({ ref, part, printer, building, floorGrid, back, onBack, onChoosePrinter, save, slicer, onOpenInSlicer }: {
+  ref?: Ref<HTMLDivElement>
+  part: Part
+  /** Null until the project has a printer, because the bed decides the count. */
+  printer: CopiesPrinter | null
+  /** A changed part is on its way, so what is on the plate is the old one. */
+  building?: boolean
+  floorGrid?: boolean
+  /** Where the way out goes: "Back to Hook", "All parts". */
+  back: string
+  onBack: () => void
+  onChoosePrinter: () => void
+  save: (filename: string, blob: Blob) => Promise<string | void>
+  slicer: { name: string; app: string } | null
+  onOpenInSlicer?: (filename: string, blob: Blob, app: string) => Promise<void>
+}) {
+  const copies = useCopies({
+    partId: part.id,
+    runId: part.build?.id ?? null,
+    built: part.build?.status === "ok",
+    values: part.overrides ?? {},
+    params: part.params,
+    printerKey: printer?.key ?? null,
+  })
+  const { laid, shown, status } = copies
+  const plates = laid?.plates ?? []
+  const failed = part.build?.status === "error"
+  const blocked = copies.busy || building || failed || plates.length === 0
+  const priced = status?.state === "succeeded" ? status : null
+
+  const send = async (title: string, work: () => Promise<string>) => {
+    const id = `copies-${part.id}-${Date.now()}`
+    activity({ id, title, tone: "working" })
+    try {
+      activity({ id, title, detail: await work(), tone: "done" })
+    } catch (failure) {
+      activity({ id, title, detail: message(failure, "The plate did not export."), tone: "fail" })
+    }
+  }
+  const sentences = (...said: (string | null | false)[]) => said.filter(Boolean).map((line) => `${line}.`).join(" ")
+  const download = () =>
+    send(`Exporting ${copies.total} ${copies.total === 1 ? "copy" : "copies"} of ${spokenName(part)}`, async () => {
+      const done: string[] = []
+      for (const [i, { times }] of plates.entries()) {
+        const { blob, filename, note } = await exportCopies(part.id, i)
+        const where = await save(filename, blob)
+        done.push(sentences(where ? `Saved to ${where}` : `Saved ${filename}`, note, times > 1 && `Print it ${times} times`))
+      }
+      return done.join(" ")
+    })
+  const open = (app: { name: string; app: string }) =>
+    send(`Opening a plate of ${spokenName(part)} in ${app.name}`, async () => {
+      const { blob, filename, note } = await exportCopies(part.id, shown)
+      await onOpenInSlicer!(filename, blob, app.app)
+      const times = plates[shown].times
+      return sentences("Saved to Downloads", note, times > 1 && `Print it ${times} times`)
+    })
+
+  return (
+    <>
+      <StageColumn>
+        <div ref={ref} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          {laid && plates.length ? (
+            <ViewerIsland
+              glbUrl={copies.glbUrl(shown)}
+              instantSwap
+              bed={laid.bed}
+              keptClear={laid.kept_clear}
+              floorGrid={floorGrid}
+              viewCube
+              className={clsx("min-h-0 flex-1 transition-opacity duration-300", (building || copies.asking) && "opacity-45")}
+            />
+          ) : (
+            <EmptyProject
+              title={!printer ? "No printer yet" : copies.busy || !(laid || copies.error) ? "Laying out the copies" : "Nothing on the plate"}
+              caption={
+                !printer
+                  ? "The size of its bed decides how many copies fit."
+                  : copies.busy || !(laid || copies.error)
+                  ? "The first ones appear here in a moment."
+                  : copies.error ? "The copies could not be laid out." : "This part is bigger than the bed."
+              }
+            />
+          )}
+          <PlateTabs copies={copies} />
+          <FillingBar copies={copies} />
+          {printer ? <PlateCaption copies={copies} printer={printer.name} /> : null}
+        </div>
+      </StageColumn>
+
+      <aside aria-label="Print plate" className="panel flex w-[288px] shrink-0 flex-col overflow-hidden">
+        <PanelStrip label="Print plate" inset={16} />
+        <button type="button" onClick={onBack}
+          className="flex h-10 shrink-0 items-center gap-2 border-b border-line-soft px-4 text-left text-[13px] leading-[18px] font-medium text-ink-soft hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
+          <Icon name="chevron-left" className="shrink-0" />
+          <span className="truncate">{back}</span>
+        </button>
+        <div className="min-h-0 flex-1 overflow-y-auto py-4">
+          <CopiesPanel copies={copies} name={spokenName(part)} printer={!!printer} onChoosePrinter={onChoosePrinter} />
+        </div>
+        <div className="flex flex-col gap-3 border-t border-line bg-ground px-4 py-3">
+          <dl className={clsx("flex flex-col gap-3", status?.state === "queued" && "motion-safe:animate-pulse")}>
+            {[
+              ["Print time", priced?.seconds ? printTime(priced.seconds) : null],
+              ["Each copy", priced?.seconds && copies.total > 1 ? printTime(priced.seconds / copies.total) : null],
+              ["Filament", priced?.grams ? `${Math.round(priced.grams)} g` : null],
+            ].map(([label, value]) => (
+              <div key={label} className="flex justify-between text-[13px] text-ink-soft">
+                <dt>{label}</dt>
+                <dd className="mono-value text-ink">{value ?? "-"}</dd>
+              </div>
+            ))}
+          </dl>
+          {failed ? (
+            <p role="alert" className="text-xs leading-4 text-fail">The last change to this part did not build. Fix the part to export its copies.</p>
+          ) : status?.state === "failed" ? (
+            <p role="alert" className="text-xs leading-4 text-fail">No print time for this plate: {status.error}</p>
+          ) : null}
+          <div className="flex flex-col gap-2">
+            <Button variant="accent" size="md" icon="download" disabled={blocked} onClick={() => void download()}>
+              {plates.length > 1 ? `Export ${plates.length} files` : "Export 3MF"}
+            </Button>
+            {slicer && onOpenInSlicer ? (
+              <Button variant="outline" size="md" disabled={blocked} onClick={() => void open(slicer)}>
+                {plates.length > 1 ? `Open this plate in ${slicer.name}` : `Open in ${slicer.name}`}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      </aside>
+    </>
   )
 }

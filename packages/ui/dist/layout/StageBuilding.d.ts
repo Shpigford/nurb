@@ -1,5 +1,4 @@
-export declare function StageBuilding({ open, expected, top }: {
+export declare function StageBuilding({ open, expected }: {
     open: boolean;
     expected?: number | null;
-    top?: string;
 }): import("react").JSX.Element;
