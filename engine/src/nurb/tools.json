@@ -1348,7 +1348,7 @@
  {
   "name": "run_build",
   "title": "Build the part",
-  "description": "Build the current source again without changing it and run every check. Every write_part_source and edit_part_source already builds, so this is only for a rebuild of unchanged source. Returns status, findings, stats, sliders and set_by_plan (the controls the person sees: the parameters they can drag, and the sizes the plan fixed, which show locked), and inspect (the inspect report: findings resolved to faces, the edges polish left sharp with their midpoints, the largest faces, the concave edges). The passed flag covers print checks only. Read requirements separately for each requested measurement. Only pass proves a match. A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",
+  "description": "Build the current source again without changing it and run every check. Every write_part_source and edit_part_source already builds, so this is only for a rebuild of unchanged source. Returns status, findings, guides (the topic to read before fixing a finding, when one answers it), stats, sliders and set_by_plan (the controls the person sees: the parameters they can drag, and the sizes the plan fixed, which show locked), and inspect (the inspect report: findings resolved to faces, the edges polish left sharp with their midpoints, the largest faces, the concave edges). The passed flag covers print checks only. Read requirements separately for each requested measurement. Only pass proves a match. A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -2173,7 +2173,7 @@
  {
   "name": "read_findings",
   "title": "Read findings",
-  "description": "Read a page of diagnostic findings and any request checks (requirements) from the most recent build. Use next_offset to read every page; face triangle meshes are omitted.",
+  "description": "Read a page of diagnostic findings, the guides that answer them, and any request checks (requirements) from the most recent build. Use next_offset to read every page; face triangle meshes are omitted.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

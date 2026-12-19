@@ -1,4 +1,5 @@
 functions: bearing, pin
+rules: pin
 covers: ball and linear bearings, steel dowel pins, smooth rods and screws as axles, pressed or turning in a printed part
 
 ## Bearings, pins and rods
@@ -10,3 +11,7 @@ covers: ball and linear bearings, steel dowel pins, smooth rods and screws as ax
 - **An ordinary screw makes a good axle.** `pin(at, "M3", 25, fit="moving")` cuts a moving-fit hole and lists an M3 × 25 socket-head screw: the part turns on the smooth shank and a nut or insert on the far side, cut with `fasten`, holds it. The head sits on the face, so the hole runs right through the part. Reach for it when the person already has screws and no pins.
 
 Linear rods run in pairs, parallel to the print bed where the part allows, so both bearings print the same way in the same layers. A rod's length is set by the travel the part needs plus what each end clamps.
+
+## Thin printed pins
+
+- **A pin under 5mm across is perimeters with nothing inside.** There is no room between the walls for infill, so a thin printed pin is a tube, loaded in bending at the weakest weld it has, its base. Under 3mm the nozzle is re-melting each ring as it lays the next, and the pin may not survive its own printing. `pin` fires on a free-standing vertical cylinder taller than twice its diameter; a stub or a locating nub has nothing to lever with and stays silent. The fixes, in order: thicken it past 5mm, give its base a structural chamfer sized like any other loaded junction, or cut its hole with `pin` and press in a steel dowel pin (`read_guide(topic="bearings-and-pins")`), the same trade the fastener rules already make, because off-the-shelf steel beats printed plastic everywhere they compete.
