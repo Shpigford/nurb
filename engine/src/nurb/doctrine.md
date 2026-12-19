@@ -75,7 +75,7 @@ bounding box and still exports, so nothing downstream catches it.
 - `"counterbore"`: a socket head pocket, head plus 0.4 across and a layer deeper than the head, cut through `counterbore` so its ceiling prints without support. Put it on the bed side.
 - `"countersink"`: a 90 degree cone for a flat head screw. Put it on a top face; on the bed, its cone is a bevel on the first layer.
 - `"nut"`: a hex pocket for a nut, then the clearance hole on up. The same two bridge steps as a counterbore, so its ceiling prints too. Put it on the bed side.
-- `"insert"`: a blind pocket for a heat-set insert, `depth` deep, so make it the insert's length plus a millimetre. Usually from a top face.
+- `"insert"`: a blind pocket for a heat-set insert, `depth` deep, so make it the insert's length plus a millimetre. Usually from a top face. The mouth is already countersunk for the plastic a hot insert pushes up: add no chamfer, and set the insert flush.
 
 Declare the size as a choice the person can change, `screw: Literal["M3", "M4"] = "M3"`, and the viewer shows it as a picker.
 
@@ -99,7 +99,7 @@ Clearance is ISO 273, cap head is ISO 4762 socket head, flat head is ISO 10642 (
 
 **A hole rising out of a pocket on the bed side floats its ceiling.** The kinds above already handle it. For a pocket no kind covers, a custom head or a washer recess, cut it with `counterbore(hole_dia, head_dia, head_depth, depth)` rather than two cylinders.
 
-**Heat-set inserts are the exception that proves the rule.** Their hole is set by the insert a particular vendor ships and not by any standard, the same nominal thread differs by half a millimetre between brands, and the number that matters is the one on the bag in the user's drawer. `hole(kind="insert")` starts from a common size; when the person has inserts on hand, ask, record the hole with `measured()`, and pass it as `insert_dia`.
+**Heat-set inserts are the exception.** No standard sets their hole: the same thread differs by half a millimetre between brands, and the number that matters is the one on the bag in the user's drawer. `fasten` cuts the saved insert's hole, else a common size; `hole` takes the bag's as `insert_dia`.
 
 **Never model a thread under M5.** A printed thread below that is slivers arranged in a helix: the crests print as smears, and what does print strips the first time it is torqued. The hardware above is the answer, a nut in its pocket or a heat-set insert, and `hole` cuts both, and even past M5 a modelled thread is a choice the card justifies, never a default. From M5 to M8 the hardware still wins, and `thread` refuses anything under 8mm. From M8 up, and for a jar and its lid, `read_guide(topic="printed-threads")`.
 
