@@ -2048,7 +2048,7 @@
  {
   "name": "export_document",
   "title": "Export pages as a PDF",
-  "description": "Write pages with pictures of the project's parts to a PDF (or one PNG per page) on the person's computer: assembly instructions, a parts list, a build sheet. Each page has a heading (its step number unless you give one), a few sentences, and one to six pictures, each a part or an assembly from the angle you choose, at the parameter values you give over the values it last built at. For step-by-step assembly instructions, the assembly needs a step parameter that places only the first parts (see the guide's rule on instructions): make a page of every part to gather first, then one page per step with that step's value and a sentence saying what goes where. The result carries every page small: check them before you say where the file is. Never overwrites: a second export of the same title gets a number. Make one only when the person asks for it.",
+  "description": "Write pages with pictures of the project's parts to a PDF (or one PNG per page) on the person's computer: assembly instructions, a parts list, a build sheet. Each page has a heading (its step number unless you give one), a few sentences, and one to six pictures, each a part or an assembly from the angle you choose, at the parameter values you give over the values it last built at. For step-by-step assembly instructions, the assembly needs a step parameter that places only the first parts (see the guide's rule on instructions): make a page of every part to gather first, then one page per step with that step's value and a sentence saying what goes where. Screws, inserts and nuts are part of the instructions: name them in a page's hardware, on the first page with the totals from the build's hardware list and on each step with what that step uses. The result carries every page small: check them before you say where the file is. Never overwrites: a second export of the same title gets a number. Make one only when the person asks for it.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -2088,6 +2088,32 @@
         "type": "string",
         "maxLength": 400,
         "description": "One to three short sentences beside the heading, in plain words: what to pick up, where it goes, which way round. Optional."
+       },
+       "hardware": {
+        "type": "array",
+        "maxItems": 6,
+        "description": "The screws, inserts, nuts and other bought pieces this page uses, each drawn in a box at the top right with its count. Optional.",
+        "items": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "name",
+          "count"
+         ],
+         "properties": {
+          "name": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 80,
+           "description": "As the build's hardware list spells it, such as \"M4 × 12 mm flat-head screw\". A part or assembly pictured on this page has to hold it."
+          },
+          "count": {
+           "type": "integer",
+           "minimum": 1,
+           "description": "How many this page uses."
+          }
+         }
+        }
        },
        "pictures": {
         "type": "array",

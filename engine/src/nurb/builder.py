@@ -257,33 +257,62 @@ def placed_hardware(shape):
     """(spec, Location) for each piece of hardware on `shape`, where the shape is now.
 
     An assembly's own fasten() calls, if any, and whatever each placed part carries."""
+    return [(spec, at) for _, spec, at in _hardware_by_piece(shape)]
+
+
+def _hardware_by_piece(shape):
+    """(piece, spec, Location): `piece` is the part's place in an assembly's scene, the
+    number its own nodes end in, or None for hardware no placed part carries."""
     out = []
     held = getattr(shape, "_nurb_hardware", None)
     if held is not None:
         # A Mesh has no location, since a move bakes into its vertices; it keeps the moves as `moved`.
         moved = shape.location if hasattr(shape, "location") else getattr(shape, "moved", None)
         if held.placed or moved is None:
-            out.extend(held.items)
+            out.extend((None, spec, at) for spec, at in held.items)
         else:
-            out.extend((spec, moved * at) for spec, at in held.items)
+            out.extend((None, spec, moved * at) for spec, at in held.items)
     scene = getattr(shape, "_nurb_scene", None)
     if scene is not None:
         # A nested assembly's pieces stay in its own frame; placing it moved only it.
-        for solid in [h.solid for h in scene.hinges] + scene.statics:
-            out.extend((spec, shape.location * at) for spec, at in placed_hardware(solid))
+        for i, solid in enumerate([h.solid for h in scene.hinges] + scene.statics):
+            out.extend((i, spec, shape.location * at) for spec, at in placed_hardware(solid))
     return out
 
 
 def hardware_nodes(shape, tolerance, up):
     """The hardware as GLB nodes, brass for inserts, rubber for O-rings and steel for the rest, magnets too.
-    A circuit board is scenery the part is made for, so it is drawn as `context`."""
-    from .holes import hardware_solid
+    A circuit board is scenery the part is made for, so it is drawn as `context`.
+
+    Each is one mesh per material, and its `placed` metadata says what the mesh is made of,
+    in the order of its triangles: assembly instructions take single screws back out of it."""
+    from build123d import Pos
+
+    from .holes import hardware_name, hardware_solid
 
     nodes = {}
-    for spec, at in placed_hardware(shape):
+    for piece, spec, at in _hardware_by_piece(shape):
         metal = {"board": "context", "insert": "hardware-brass", "oring": "hardware-rubber", "bulb": "hardware-bulb"}.get(spec["kind"], "hardware-steel")
-        nodes.setdefault(metal, []).append(to_mesh(at * hardware_solid(spec), tolerance, up))
-    return nodes
+        mesh = to_mesh(at * hardware_solid(spec), tolerance, up)
+        mouth = (at * Pos(0, 0, 0)).position
+        way = (at * Pos(0, 0, 1)).position - mouth
+        meshes, rows = nodes.setdefault(metal, ([], []))
+        meshes.append(mesh)
+        rows.append({
+            "name": hardware_name(spec),
+            "kind": spec["kind"],
+            "embedded": spec.get("method") == "embed",
+            "piece": piece,
+            "mouth": [round(v, 4) for v in mouth],
+            "way": [round(v, 4) for v in way],
+            "faces": len(mesh.faces),
+        })
+    out = {}
+    for metal, (meshes, rows) in nodes.items():
+        merged = trimesh.util.concatenate(meshes)
+        merged.metadata["placed"] = rows
+        out[metal] = [merged]
+    return out
 
 
 def _build(path, overrides, draft):
