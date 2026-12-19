@@ -30,7 +30,7 @@ describe("AssemblyHint", () => {
     const ask = vi.fn()
     render(<AssemblyHint siblings={["drive_base", "drive_disk"]} onAsk={ask} />)
     expect(screen.getByText(/shares its shapes with drive base and drive disk/)).toBeTruthy()
-    await userEvent.click(screen.getByRole("button", { name: "Ask to make it an assembly" }))
+    await userEvent.click(screen.getByRole("button", { name: "Ask for an assembly" }))
     expect(ask).toHaveBeenCalledWith(expect.stringContaining("places the real drive_base and drive_disk parts"))
   })
 })
