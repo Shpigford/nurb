@@ -969,6 +969,21 @@ it("reveals the grouped control and links both inputs to the current holes witho
   expect(sent("/params")).toHaveLength(0)
 })
 
+it("hides the size handles by default but still opens a clicked hole's tag", async () => {
+  state = withPart({
+    params: [{ name: "width", kind: "float", default: 80 }, { name: "bore", kind: "float", default: 6 }],
+    build: { ...base.build!, stats: { bbox: [80, 40, 10], hole_controls: [
+      { param: "bore", editable: true, center: [0, 0, 0], axis: 2, diameter: 6, depth: 4 },
+    ] } },
+  })
+  install()
+  render(<App />)
+  const viewer = await screen.findByTestId("viewer")
+  expect(screen.queryByLabelText("width in mm")).toBeNull()
+  fireEvent.click(viewer)
+  expect(screen.getByLabelText("bore in mm")).toBeInTheDocument()
+})
+
 it("previews a picked bore by keyboard and sends only the checked default on save", async () => {
   state = withPart({
     params: [{ name: "bore", kind: "float", default: 6 }],
