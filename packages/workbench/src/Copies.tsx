@@ -264,7 +264,6 @@ function CopiesPanel({ copies, name, printer, onChoosePrinter }: {
     setText(null)
   }
   const filled = !!laid?.full && count >= laid.fits
-  const note = error ?? copies.note
   const step = "flex size-7 items-center justify-center text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:opacity-40"
 
   return (
@@ -272,7 +271,7 @@ function CopiesPanel({ copies, name, printer, onChoosePrinter }: {
       <div className="flex items-center gap-3 px-4">
         <div className="flex min-w-0 flex-1 flex-col">
           <label htmlFor="copies" className="text-[13px] leading-[18px] font-medium text-ink">Copies of {name}</label>
-          <span role="status" className={clsx("text-xs leading-4", error ? "text-fail" : "text-muted")}>{note}</span>
+          <span role="status" className="text-xs leading-4 text-muted">{error ? null : copies.note}</span>
         </div>
         <div className="flex shrink-0 items-center rounded-[3px] border border-line">
           <button type="button" aria-label="One fewer copy" disabled={count <= 1} onClick={() => copies.ask(count - 1)} className={step}>
@@ -297,6 +296,7 @@ function CopiesPanel({ copies, name, printer, onChoosePrinter }: {
           </button>
         </div>
       </div>
+      {error ? <p role="alert" className="px-4 text-xs leading-4 text-fail">{error}</p> : null}
       {!printer ? (
         <div className="px-4">
           <Button size="md" className="w-full" trailingIcon="chevron-down" onClick={onChoosePrinter}>Choose a printer first</Button>

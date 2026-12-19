@@ -18,7 +18,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import builder, checks, db, fit_tests, materialize, pieces, probe, raster, registry, requirements, sandbox
+from . import builder, checks, db, failures, fit_tests, materialize, pieces, probe, raster, registry, requirements, sandbox
 from .polish import stats as polish_stats
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -754,7 +754,7 @@ def _plate_in_process(
             try:
                 _plate_shapes[key] = builder.print_set(_solid(root, part_name, overrides, profile, None, None, bed)[1], bed)
             except Exception as exc:
-                _plate_shapes[key] = _last_line(exc)
+                _plate_shapes[key] = failures.said("".join(traceback.format_exception(exc)))
             finally:
                 PLATE_WALL.reset(token)
         built = _plate_shapes[key]
@@ -924,11 +924,6 @@ def _copies_in_process(
         if finish:
             finish.update(arrange=False, settings={**finish["settings"], **tower})
         return {"bytes": output.read_bytes(), "filename": output.name, "note": ", ".join(n for n in (count, note) if n), "finish": finish}
-
-
-def _last_line(exc):
-    lines = str(exc).strip().splitlines()
-    return lines[-1] if lines else type(exc).__name__
 
 
 def _project_file(**request):

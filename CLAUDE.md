@@ -54,7 +54,7 @@ relay/      the Cloudflare Worker a phone and a computer meet at; its own lockfi
 ios/        the iPhone and iPad app: SwiftUI, RealityKit, no packages (ios/README.md)
 android/    the Android phone app: Kotlin, Jetpack Compose, its own Gradle build (docs/android-app/PROGRESS.md)
 functions/  nurb.app's Pages Functions: shared-part links at /s/<id>, stored in the R2 bucket bound as SHARES
-video/      the launch video for a release: Remotion scenes cut to music, one scene list per version, outside the npm workspace (`/launch-video`)
+video/      the launch video for a release: Remotion scenes cut to music, one scene list per version, outside the npm workspace (`/launch-video`), and short clips of one feature cut from recordings of the real app (`/feature-clip`)
 ```
 
 ## Running it
@@ -106,6 +106,7 @@ engine/src/nurb/meshpart.py      load_mesh() and Mesh, a part that stays triangl
 engine/src/nurb/scan.py          a mesh file measured, and described as words plus a picture for a chat attachment
 engine/src/nurb/threemf.py       the 3MF reader, standard library only, Bambu multi-file layout included
 engine/src/nurb/measurements.py  measured(), and the refusal to guess
+engine/src/nurb/failures.py      why a part did not build, in one sentence for the person; the traceback stays with the agent
 engine/src/nurb/edit.py          the keyword-default rewrite behind Apply
 engine/src/nurb/labels.py        a person's names for spots on a part, snapped to the surface and checked against each build
 engine/src/nurb/text.py          add_text(), lettering in the bundled fonts in engine/src/nurb/fonts/, carried as its own body for colour

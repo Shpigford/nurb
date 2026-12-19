@@ -1,0 +1,58 @@
+"""Why a part did not build, said to the person looking at it.
+
+A run stores the whole traceback, because the agent that fixes the part needs it. The
+person dragging a slider does not: the kernel says `gp_Dir2d() - input vector has zero
+norm` and Python says `IndexError`, and neither tells them what to change. So the app
+gets one plain sentence, and the traceback stays in the run for the agent to read.
+"""
+
+import re
+
+UNKNOWN = "The shape can't be made this way. A size may be too big or too small for what sits next to it."
+SILENT = "This did not build, and the part gave no reason."
+MISTAKE = "There's a mistake in this part's design."
+
+# What the kernel and build123d say, in words about the part. The first match wins.
+_KNOWN = (
+    (r"creating a chamfer", "A beveled edge doesn't fit. It needs a smaller bevel, or more room around it."),
+    (r"creating a fillet", "A rounded edge doesn't fit. It needs a smaller radius, or more room around it."),
+    (
+        r"zero norm|zero length|U1 == U2|division by zero",
+        "Part of the shape shrank to nothing. A size may be zero, or too small for what sits next to it.",
+    ),
+    (r"build exceeded the", "This took too long to build, so it was stopped."),
+    (r"CAD engine stopped", "The shape crashed the build."),
+)
+
+_EXCEPTION = re.compile(r"^([A-Za-z_][\w.]*)(?:: (.*))?$")
+_KERNEL = re.compile(r"\b(?:OCP|Standard_|StdFail|BRep|TopoDS|Geom|gp_)")
+_FRAME = re.compile(r'^  File "([^"]+)"')
+
+
+def said(error):
+    """One sentence for the person, from a run's stored error."""
+    text = (error or "").strip()
+    if not text:
+        return SILENT
+    lines = text.splitlines()
+    frames = [i for i, line in enumerate(lines) if _FRAME.match(line)]
+    # Past the last frame, the source line and its carets are indented. The exception is
+    # the first line after them that reads like one; a hint for the agent can sit between.
+    tail = [line for line in lines[frames[-1] + 1 :] if line[:1].strip()] if frames else lines[:1]
+    kind, message = next(((m[1], m[2] or "") for m in map(_EXCEPTION.match, tail) if m), ("", ""))
+    if not frames and not re.search(r"(?:Error|Exception|Failure|Exit)$", kind):
+        kind, message = "", lines[0]  # a refusal, which is already a sentence
+
+    for pattern, sentence in _KNOWN:
+        if re.search(pattern, message):
+            return sentence
+    if _KERNEL.search(f"{kind} {message}"):
+        return UNKNOWN
+    if not kind:
+        return message
+    # A part that raises ValueError says why in its own words, and so does nurb. The same
+    # type out of Python itself ("math domain error") comes from a line that raises nothing.
+    raised = not frames or any(line.strip().startswith("raise ") for line in lines[frames[-1] + 1 :])
+    if raised and message and kind.rpartition(".")[2] in ("ValueError", "RuntimeError", "Rejected"):
+        return message
+    return MISTAKE

@@ -69,6 +69,7 @@ export type { FindingsListProps, Verdict } from "./layout/FindingsList"
 export { default as SharpEdges } from "./layout/SharpEdges"
 export type { SharpEdgesProps } from "./layout/SharpEdges"
 export { BuildFailedBanner, StageNotice } from "./layout/BuildFailed"
+export type { ValueChange } from "./layout/BuildFailed"
 export { StageBuilding } from "./layout/StageBuilding"
 export { default as UpdateCard } from "./UpdateCard"
 

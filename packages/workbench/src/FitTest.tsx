@@ -184,7 +184,7 @@ export default function FitTest({
       <p className="text-xs leading-4 text-muted">
         {`A small print of just the fitting part checks ${testing} before this ${hours(seconds)} print.`}
       </p>
-      <div className="mt-1 flex gap-1.5">
+      <div className="mt-1 flex flex-wrap gap-1.5 *:grow">
         {open ? (
           <Button size="sm" variant="ink" onClick={open}>
             Open fit test

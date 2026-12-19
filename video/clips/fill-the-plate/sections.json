@@ -1,0 +1,6 @@
+[
+  { "name": "Intro", "bars": 3, "styles": ["starts instantly on beat one", "Rhodes chords and light drums", "no bass yet", "short drum fill at the very end"] },
+  { "name": "Bass in", "bars": 3, "styles": ["round bass and the full boom-bap beat come in on the first beat", "slowly building", "short drum fill at the very end"] },
+  { "name": "Melody in", "bars": 3, "styles": ["a sunny Rhodes melody joins on the first beat", "full groove", "short drum fill at the very end"] },
+  { "name": "Ending", "bars": 2.4, "styles": ["fullest and brightest on the first beat", "one bar of groove, then one last warm Rhodes chord that rings out to silence", "clear ending"] }
+]
