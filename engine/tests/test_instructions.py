@@ -158,6 +158,118 @@ def hook():
     body = Pos(0, 0, 10) * Box(60, 60, 20) - keyhole(Pos(0, 0, 0)) - oring_groove(Pos(0, 0, 20) * Rot(180, 0, 0), 30)
     return body - magnet(Pos(22, 22, 20) * Rot(180, 0, 0), "6x2", method="embed") - bearing(Pos(-20, -20, 20) * Rot(180, 0, 0), "MR105")
 """,
+    # A pegged panel that one screw holds down, and what can go wrong round it.
+    "base": """
+@part
+def base(hole=10.0):
+    return Pos(0, 0, 5) * Box(60, 60, 10) - fasten(Pos(hole, 0, 10) * Rot(180, 0, 0), "M3", "insert", insert_dia=4.0, insert_length=4)
+""",
+    "top": """
+@part
+def top():
+    return Pos(0, 0, 13) * Box(60, 60, 6) - fasten(Pos(10, 0, 16) * Rot(180, 0, 0), "M3", "counterbore", depth=6, screw=8)
+""",
+    "plug": """
+@part
+def plug():
+    return Pos(10, 0, 18) * Cylinder(6, 4)
+""",
+    "capped": """
+@assembly
+def capped():
+    return [use("base"), use("top"), use("plug")]
+""",
+    "slotted": """
+@part
+def slotted():
+    return Pos(0, 0, 11.5) * Box(60, 60, 3) - Pos(0, 0, 11.5) * Box(50, 3.4, 10)
+""",
+    "clamp": """
+@part
+def clamp():
+    return Pos(10, 0, 14.5) * Box(14, 14, 3) - fasten(Pos(10, 0, 16) * Rot(180, 0, 0), "M3", "countersink", depth=3, screw=10)
+""",
+    "holes": """
+@assembly
+def holes():
+    return [use("base", hole=20.0), Pos(80, 0, 0) * use("base", hole=-20.0)]
+""",
+    "tag": """
+@part
+def tag(red=True):
+    return add_color(Box(20, 20, 4), "#ff0000" if red else "#0000ff")
+""",
+    "tags": """
+@assembly
+def tags():
+    return [use("tag"), Pos(30, 0, 0) * use("tag", red=False), Pos(60, 0, 0) * use("tag")]
+""",
+    "row": """
+@assembly
+def row(n=2):
+    return [use("board")] + [Pos(-30 + 20 * i, 0, 6) * use("puck") for i in range(n)]
+""",
+    "rows": """
+@assembly
+def rows():
+    return [use("row"), Pos(0, 100, 0) * use("row", n=4), Pos(0, 200, 0) * use("row")]
+""",
+    "single": """
+@assembly
+def single():
+    return [use("block"), obstacle(Pos(0, 0, 30) * Box(5, 5, 5))]
+""",
+    "pair": """
+@assembly
+def pair():
+    return [Pos(0, 0, -10) * use("block"), use("single")]
+""",
+    "cheek": """
+@part
+def cheek():
+    return Pos(0, 0, 20) * Box(5, 40, 40) - Pos(0, 0, 20) * Rot(0, 90, 0) * Cylinder(4.2, 20)
+""",
+    "rod": """
+@part
+def rod():
+    return Pos(0, 0, 20) * Rot(0, 90, 0) * Cylinder(4, 160)
+""",
+    "axle": """
+@assembly
+def axle():
+    return [Pos(-60, 0, 0) * use("cheek"), Pos(60, 0, 0) * use("cheek"), use("rod")]
+""",
+    "vesa": """
+@part
+def vesa():
+    body = Box(80, 80, 4)
+    for x in (-30, 30):
+        body -= fasten(Pos(x, 0, -2), "M3", "countersink", depth=4, screw=10)
+    return body
+""",
+    "stand": """
+@assembly
+def stand():
+    return [use("vesa"), obstacle(Pos(0, 0, 14) * Box(120, 90, 24), "your monitor")]
+""",
+    "holder": """
+@part
+def holder():
+    body = Pos(0, 0, 30) * Box(50, 10, 60) + Pos(0, -20, 3) * Box(50, 40, 6)
+    for x in (-15, 15):
+        body -= keyhole(Pos(x, 5, 45) * Rot(90, 0, 0))
+    return body
+""",
+    "hung": """
+@assembly
+def hung():
+    return [use("holder"), Pos(0, -22, 6) * use("puck"), obstacle(Pos(0, 10, 30) * Box(40, 10, 40), "the wall")]
+""",
+    "corner": """
+@part
+def corner():
+    return split_for_bed(Pos(200, 50, 0) * Box(400, 100, 12) + Pos(50, 200, 0) * Box(100, 400, 12), joint="glue")
+""",
 }
 
 
@@ -269,6 +381,72 @@ def test_a_part_cut_both_ways_is_built_in_rows(told):
     """Pins point along both cuts, so no corner piece could go on alone."""
     assert [text.split(". Put")[0] for text in steps(told("tray"))] == [
         "Build Row 1 first. Start with Piece 1.", "Add Piece 2", "Build Row 2 first. Start with Piece 3.", "Add Piece 4", "Start with Row 1.", "Add Row 2"]
+
+
+def test_nothing_is_moved_through_plastic(told):
+    """The wall round a long rod is a small share of it, and the rod still cannot cross it."""
+    assert steps(told("axle")) == ["Lay out 2 x Cheek.", "Add the Rod from the side."]
+
+
+def test_a_rod_goes_in_along_its_own_length(folder):
+    leaves, things = instructions._leaves(glb_of(folder, "axle")[0])
+    instructions._called(leaves.values(), str, "axle")
+    last = instructions._order(instructions._blocks(leaves, things, str), [], [])[-1]
+    assert [abs(way[0]).round(2) for way in last["ways"].values()] == [1.0]
+
+
+def test_a_cap_over_a_screw_waits_for_the_screw(told):
+    assert steps(told("capped"))[-2:] == ["Add the Top. Fasten it with 1 screw.", "Add the Plug."]
+
+
+def test_a_screw_passes_through_a_slot_however_long(folder):
+    """Its straight walls have no corner anywhere near the screw."""
+    screw = next(i for i in instructions.hardware_pieces(glb_of(folder, "clamp")[0]) if i["kind"] == "screw")
+    slotted, _ = instructions._leaves(glb_of(folder, "slotted")[0])
+    block, _ = instructions._leaves(glb_of(folder, "block")[0])
+    assert instructions._through(screw, slotted[""]["meshes"])
+    assert not instructions._through(screw, instructions._moved(block[""]["meshes"], (24, 0, 5)))
+
+
+def test_a_screw_into_a_bought_thing_waits_for_it(told):
+    assert steps(told("stand"))[-1].endswith("with 2 screws.") and "monitor" in steps(told("stand"))[-1]
+
+
+def test_a_thing_hung_on_screws_is_built_before_it_meets_the_wall(told):
+    pages = told("hung")
+    assert [text.split(".")[0] for text in steps(pages)] == ["Start with the Holder", "Add the Puck", "Drive 2 wall screws into the wall"]
+    assert not any("The wall" in labels for _, _, labels, _ in pages)
+
+
+def test_prints_that_differ_at_all_are_told_apart(told):
+    """A hole on the other side, or only the color."""
+    assert told("holes")[0][2] == ["1 x Base A", "1 x Base B"]
+    assert told("tags")[0][2] == ["2 x Tag A", "1 x Tag B"]
+
+
+def test_two_parts_with_one_title_are_told_apart(folder, monkeypatch):
+    monkeypatch.setattr(instructions, "page", lambda heading, text, pictures, *_, **__: [label for _, _, label in pictures])
+    glb, hardware = glb_of(folder, "cabinet")
+    assert instructions.assembly_pages(glb, "Cabinet", lambda name: "Box", hardware=hardware)[0] == ["1 x Box A", "1 x Box B"]
+
+
+def test_smaller_assemblies_that_differ_are_each_built(told):
+    said = [text.split(" Screw")[0] for text in steps(told("rows"))]
+    assert said[:4] == ["Build 2 x Row A first, all the same way. Start with the Board.", "Add 2 x Puck.", "Build Row B first. Start with the Board.", "Add 4 x Puck."]
+
+
+def test_one_part_keeps_its_name_inside_an_assembly_or_a_row(told):
+    assert not any("Single" in text for text in steps(told("pair")))
+    said = steps(told("corner"))
+    assert said[-1].startswith("Add Piece 3.") and not any("Row 2" in text for text in said)
+
+
+@pytest.mark.parametrize("name", ["stand", "hung", "rack"])
+def test_one_part_and_the_thing_it_holds_draw(folder, name):
+    """The pages themselves: a step with no picture cannot be drawn."""
+    glb, hardware = glb_of(folder, name)
+    pages = instructions.assembly_pages(glb, name, str, hardware=hardware)
+    assert len(pages) > 2 and all(drawn.size for drawn in pages)
 
 
 def test_each_kind_of_hardware_has_its_own_words(told):

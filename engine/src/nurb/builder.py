@@ -658,15 +658,17 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
             snaps = [[round(v, 3) for v in (at * Pos(*spec["mark"])).position] for spec, at in placed_snaps(leaf) if "mark" in spec]
             # The assembly a nested part belongs to, so instructions can build it on its own first.
             whole = {"within": piece} if place != str(i) else {}
-            # Two calls of one part that came out different are two things to print.
-            made = [round(leaf.volume, 1), *(round(v, 1) + 0.0 for v in leaf.moved(leaf.location.inverse()).center())]
+            bodies = placed_bodies(leaf) or [(None, leaf)]
+            # Two calls of one part that came out different are two things to print. A hole
+            # that only moved shifts the center by microns.
+            made = [round(leaf.volume, 1), *(round(v, 3) + 0.0 for v in leaf.moved(leaf.location.inverse()).center()), *(str(color) for color, _ in bodies)]
             stood = [[round(v, 5) for v in (leaf.location * Pos(*axis)).position - leaf.location.position] for axis in ((0, 0, 1), (1, 0, 0), (0, 1, 0))]
-            for color, body in placed_bodies(leaf) or [(None, leaf)]:
+            for color, body in bodies:
                 key = f"{node_name(color, i)}@{piece}@{i}"
                 nodes.setdefault(key, []).append(_told(
                     to_mesh(body, tolerance, up), kind="part", name=name, piece=place,
                     snaps=snaps, threads=getattr(leaf, "_nurb_threads", []), made=made, axes=stood,
-                    teeth=bool(getattr(leaf, "_nurb_teeth", None)), **whole,
+                    teeth=bool(getattr(leaf, "_nurb_teeth", None)), split=hasattr(leaf, "_nurb_split"), **whole,
                 ))
     if scene.obstacles:
         nodes["context"] = [_told(to_mesh(s, tolerance, up), kind="obstacle", name=getattr(s, "label", "")) for s in scene.obstacles]
