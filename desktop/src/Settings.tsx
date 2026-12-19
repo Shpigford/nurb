@@ -954,7 +954,7 @@ export default function Settings({
                         <div className="flex min-w-0 flex-col gap-0.5">
                           <span className="font-mono text-[11px] text-ink">Crash reports</span>
                           <span className="text-[13.5px] leading-[18px] text-muted">
-                            When nurb itself breaks, send the error to the nurb developers so it gets fixed. Your parts and chats are not attached, though an error's own text can mention one by name.
+                            When nurb itself breaks, send the error to the nurb developers so it gets fixed. After an update to the CAD engine, also send a count of how many of your parts still build. Your parts and chats are not attached, though an error's own text can mention one by name.
                           </span>
                         </div>
                         <button

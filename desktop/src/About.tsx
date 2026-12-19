@@ -138,7 +138,7 @@ export default function About({
           <License title="OCCT · LGPL 2.1 with exception">
             <p className="mb-3 font-mono text-[10px] leading-4 text-ink-soft">
               Geometry comes from Open CASCADE Technology
-              {occtVersion ? ` ${occtVersion}` : ""}, reached through build123d and the OCP bindings. nurb
+              {occtVersion ? ` ${occtVersion}` : ""}, reached through build123d and the nanocct bindings. nurb
               does not embed OCCT: first launch installs it into the app's data folder as separate,
               dynamically linked libraries you can inspect or replace.
             </p>
@@ -150,7 +150,7 @@ export default function About({
           </License>
           <License title="build123d · Apache 2.0">
             <p className="font-mono text-[10px] leading-4 text-ink-soft">
-              build123d and the OCP bindings are Apache-2.0. The workbench carries three.js r169 (MIT) and the
+              build123d and the nanocct bindings are Apache-2.0. The workbench carries three.js r169 (MIT) and the
               JetBrains Mono font (SIL OFL 1.1), each with its own licence file. Fetched at first launch
               rather than shipped: Node.js (MIT), the Codex chat adapter under its publisher's own terms, a standalone CPython (PSF), and the CAD engine's dependencies, including
               trimesh (MIT), manifold3d (Apache-2.0), websockets (BSD-3-Clause), numpy (BSD-3-Clause) and spyrrow (MIT), which

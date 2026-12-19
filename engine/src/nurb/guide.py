@@ -25,7 +25,7 @@ PREAMBLE = (
     "and use compare_designs before saving either."
 )
 
-# Every line was measured against build123d 0.11.1, which is what nurb pins. A part
+# Every line was measured against build123d 0.15.0, which is what nurb pins. A part
 # file has no shell to read site-packages with, so the reference rides in the guide.
 BUILD123D_SHEET = """# build123d reference
 
@@ -56,8 +56,6 @@ Placing (transforms compose right to left: the one nearest the shape applies fir
   Pos(x, y, z) * shape                   translate
   Rot(x_deg, y_deg, z_deg) * shape       rotate about the world axes through the origin
   Pos(0, 0, 10) * Rot(0, 0, 45) * shape  rotate, then lift
-  Rot(Axis.Y, 90) is WRONG: build123d accepts it and silently rotates about X. Write
-  Rot(0, 90, 0). Never pass an Axis to Rot.
   Box(10, 2, 1, rotation=(0, 0, 90)) rotates a primitive as it is made.
 
 Booleans: a + b union, a - b cut, a & b intersect. A part must end as one solid:
@@ -66,7 +64,7 @@ Booleans: a + b union, a - b cut, a & b intersect. A part must end as one solid:
 Measuring and selecting (these are all methods with parentheses):
   bb = shape.bounding_box(); bb.min.Z, bb.max.X, bb.size.Y, bb.center().Z
   face.center(), face.area, face.normal_at(), edge.length, shape.volume
-  shape.faces().filter_by(Axis.Z)    faces whose normal is parallel to Z
+  shape.faces().filter_by(GeomType.PLANE).filter_by(Axis.Z)  flat faces facing Z (Axis alone takes curved ones too)
   shape.edges().filter_by(Axis.Z)    edges parallel to Z
   shape.faces().sort_by(Axis.Z)[-1]  the top face; [0] the bottom
   shape.edges().group_by(Axis.Z)[-1] the edges at the top

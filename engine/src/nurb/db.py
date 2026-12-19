@@ -272,6 +272,21 @@ MIGRATIONS = [
     CREATE INDEX print_exports_part ON print_exports(part_id);
     """,
     lambda conn: _add_share_snapshot(conn),
+    # build123d 0.15 on OCCT 8 builds some parts differently, and a run from the old
+    # kernel would keep showing a shape that Download no longer makes. Every part
+    # rebuilds on first start. Runs are local and follow from the source, so none is lost.
+    # What built before is kept, so one crash report can say how the library came through.
+    """
+    CREATE TABLE kernel_rebuild (revision_id TEXT PRIMARY KEY, volume REAL, findings INTEGER);
+    INSERT INTO kernel_rebuild
+        SELECT build_runs.revision_id, json_extract(build_runs.stats, '$.volume'), json_array_length(build_runs.findings)
+        FROM build_runs
+        JOIN parts ON parts.current_revision_id = build_runs.revision_id
+        WHERE build_runs.status = 'ok' AND build_runs.overrides = '{}'
+        AND parts.kind = 'part' AND parts.archived = 0
+        GROUP BY build_runs.revision_id;
+    DELETE FROM build_runs;
+    """,
 ]
 
 # The tables a library is made of, parents before children so a merged row finds its

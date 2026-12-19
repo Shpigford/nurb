@@ -7,7 +7,7 @@ from pathlib import PurePosixPath
 from . import db, fit_tests
 
 
-RUNTIME = sys.stdlib_module_names | {"nurb", "build123d", "numpy", "trimesh", "OCP", "PIL", "manifold3d"}
+RUNTIME = sys.stdlib_module_names | {"nurb", "build123d", "numpy", "trimesh", "nanocct", "PIL", "manifold3d"}
 READS = {"use", "cut_from", "measured", "fit_steps", "load_mesh", "import_stl", "scanned",
          "artwork", "add_artwork", "read_text", "read_bytes", "open", "__import__", "import_module"}
 

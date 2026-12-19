@@ -488,7 +488,7 @@ class Scan:
 
     def bounding_box(self):
         from build123d import BoundBox
-        from OCP.Bnd import Bnd_Box
+        from nanocct.Bnd import Bnd_Box
 
         box = Bnd_Box()
         low, high = self.mesh.bounds
@@ -762,7 +762,7 @@ def _nearest_face(shape, point):
     bounding boxes first: a board model has thousands of faces and only a few are
     anywhere near a tap."""
     from build123d import Vector, Vertex
-    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from nanocct.BRepExtrema import BRepExtrema_DistShapeShape
 
     there = Vertex(point.X, point.Y, point.Z).wrapped
     p = np.array([point.X, point.Y, point.Z])

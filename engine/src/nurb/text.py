@@ -230,10 +230,10 @@ def _ring(wire, tolerance):
     and a tight one many, and read straight off OCCT's curves: a script's long outlines
     took seconds to walk with `position_at`.
     """
-    from OCP.BRepAdaptor import BRepAdaptor_Curve
-    from OCP.BRepTools import BRepTools_WireExplorer
-    from OCP.GCPnts import GCPnts_QuasiUniformDeflection
-    from OCP.TopAbs import TopAbs_REVERSED
+    from nanocct.BRepAdaptor import BRepAdaptor_Curve
+    from nanocct.BRepTools import BRepTools_WireExplorer
+    from nanocct.GCPnts import GCPnts_QuasiUniformDeflection
+    from nanocct.TopAbs import TopAbs_REVERSED
 
     points = []
     explorer = BRepTools_WireExplorer(wire.wrapped)

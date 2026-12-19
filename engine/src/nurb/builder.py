@@ -190,6 +190,10 @@ def build(path, overrides=None, draft=False):
     printing = PRINT.set(Print())
     try:
         shape, params, ms = _build(path, overrides, draft)
+        if getattr(shape, "is_empty", False):
+            # Nothing is left to carry hardware, settings or a frame, and build123d
+            # 0.12 on refuses to give an empty shape a location. The solids rule reports it.
+            return shape, params, ms
         if LOG.get():
             shape._nurb_polish = LOG.get()
         if TEETH.get():
@@ -432,10 +436,14 @@ def _triangulate(shape, tolerance, up=(0, 0, 1), angular=0.1):
     on a reversed face and the per-face vertex offset.
     """
     from build123d import GeomType, Vector
-    from OCP.BRep import BRep_Tool
-    from OCP.TopAbs import TopAbs_Orientation
-    from OCP.TopLoc import TopLoc_Location
+    from nanocct.BRep import BRep_Tool
+    from nanocct.TopAbs import TopAbs_Orientation
+    from nanocct.TopLoc import TopLoc_Location
 
+    # A part whose last cut removed everything has nothing to mesh, and build123d
+    # refuses to try. The `solids` rule has the words for it.
+    if shape.is_empty:
+        return [], [], []
     shape.mesh(tolerance, angular)
     up = Vector(*up).normalized()
     # Flat ceilings above the bed get tinted, the way a slicer previews bridges: these
@@ -507,9 +515,9 @@ def face_triangles(face):
     every shape this is asked about was tessellated whole on its way to the viewer, so
     an empty answer means a face OCCT declined, not a missing meshing pass.
     """
-    from OCP.BRep import BRep_Tool
-    from OCP.TopAbs import TopAbs_Orientation
-    from OCP.TopLoc import TopLoc_Location
+    from nanocct.BRep import BRep_Tool
+    from nanocct.TopAbs import TopAbs_Orientation
+    from nanocct.TopLoc import TopLoc_Location
 
     loc = TopLoc_Location()
     poly = BRep_Tool.Triangulation_s(face.wrapped, loc)
@@ -724,9 +732,9 @@ def write_stl(shape, target):
 
     from .meshpart import Mesh
 
+    if not shape.triangles if isinstance(shape, Mesh) else shape.is_empty:
+        raise BuildError(f"{pathlib.Path(target).stem} has no geometry to export; the build's findings say why")
     if isinstance(shape, Mesh):
-        if not shape.triangles:
-            raise BuildError(f"{pathlib.Path(target).stem} has no geometry to export; the build's findings say why")
         shape.trimesh.export(str(target), file_type="stl")
         return
     export_stl(shape, str(target), tolerance=0.01, angular_tolerance=0.2)

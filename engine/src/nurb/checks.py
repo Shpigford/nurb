@@ -14,17 +14,17 @@ from dataclasses import dataclass, field, replace
 from math import asin, atan2, cos, degrees, pi, sin, sqrt
 
 from build123d import TOLERANCE, Axis, CenterOf, Compound, Face, GeomType, Plane, Vector
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
-from OCP.BRepClass3d import BRepClass3d, BRepClass3d_SolidClassifier
-from OCP.BRepExtrema import BRepExtrema_DistShapeShape
-from OCP.BRepGProp import BRepGProp_Face
-from OCP.BRepIntCurveSurface import BRepIntCurveSurface_Inter
-from OCP.BRepTools import BRepTools
-from OCP.Geom import Geom_Line
-from OCP.GeomAdaptor import GeomAdaptor_Curve
-from OCP.Standard import Standard_ConstructionError
-from OCP.TopAbs import TopAbs, TopAbs_IN
-from OCP.gp import gp_Pnt, gp_Vec
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+from nanocct.BRepClass3d import BRepClass3d, BRepClass3d_SolidClassifier
+from nanocct.BRepExtrema import BRepExtrema_DistShapeShape
+from nanocct.BRepGProp import BRepGProp_Face
+from nanocct.BRepIntCurveSurface import BRepIntCurveSurface_Inter
+from nanocct.BRepTools import BRepTools
+from nanocct.Geom import Geom_Line
+from nanocct.GeomAdaptor import GeomAdaptor_Curve
+from nanocct.Standard import Standard_ConstructionError
+from nanocct.TopAbs import TopAbs, TopAbs_IN
+from nanocct.gp import gp_Pnt, gp_Vec
 
 FAIL = "fail"  # this will not print, or will not work
 WARN = "warn"  # this needs attention, most often support
@@ -740,8 +740,8 @@ def mesh(shape, ctx, *, triangles=None):
             FAIL,
             f"{len(bad)} mesh edges are not shared by exactly two triangles, so the STL and "
             "3MF do not close and the slicer's repair adds junk here. Most often two faces "
-            "lie on one surface (cones with the same apex and slope, cylinders with the same "
-            "axis and radius) and the boolean fused them into a face with a slit. Change "
+            "lie on one surface or just touch (two half shells at one radius, a bore that "
+            "grazes a flat face) and the boolean fused them into a face with a slit. Change "
             "one so they no longer coincide",
             plain="the file a slicer gets has a flaw here, and the slicer's repair will "
             "leave stray bits on the print",
@@ -1630,7 +1630,7 @@ def _pins(shape, up):
     fillet or a rounded corner never had it. A hole is the same surface with its
     normal pointing inward, so a group with any inward face is not a pin either.
     """
-    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from nanocct.BRepAdaptor import BRepAdaptor_Surface
 
     groups = {}
     for face in shape.faces():
@@ -2390,11 +2390,11 @@ WALL_EXIT_COSINE = 0.3
 def _wall_query(shape):
     """Nearest boundary point inside a probe sphere, or None if it fits."""
     import numpy as np
-    from OCP.Bnd import Bnd_Box
-    from OCP.BRepAdaptor import BRepAdaptor_Surface
-    from OCP.BRepBndLib import BRepBndLib
-    from OCP.TopAbs import TopAbs_COMPOUND, TopAbs_EDGE, TopAbs_FACE, TopAbs_SOLID, TopAbs_VERTEX
-    from OCP.TopExp import TopExp_Explorer
+    from nanocct.Bnd import Bnd_Box
+    from nanocct.BRepAdaptor import BRepAdaptor_Surface
+    from nanocct.BRepBndLib import BRepBndLib
+    from nanocct.TopAbs import TopAbs_COMPOUND, TopAbs_EDGE, TopAbs_FACE, TopAbs_SOLID, TopAbs_VERTEX
+    from nanocct.TopExp import TopExp_Explorer
 
     # A cut can return a bare solid. OCCT gives every interior point distance
     # zero to a solid, so measure its boundary just as we do for a Part.
@@ -2417,7 +2417,8 @@ def _wall_query(shape):
             plane = (0, 0, 0, 0)
             if face.geom_type == GeomType.PLANE:
                 plane = BRepAdaptor_Surface(face.wrapped).Plane().Coefficients()
-            bounds.append((*box.Get(), *plane))
+            low, high = box.CornerMin(), box.CornerMax()
+            bounds.append((low.X(), low.Y(), low.Z(), high.X(), high.Y(), high.Z(), *plane))
     if bounds:
         low, high, planes = np.split(np.array(bounds).T.copy(), [3, 6])
 

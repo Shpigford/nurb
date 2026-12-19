@@ -42,6 +42,8 @@ import math
 
 from build123d import Circle, Kind, Plane, Solid, Spline, Vector, Wire, section
 
+from . import reports
+
 SPACING = 0.5  # mm between path samples
 WELD = 0.05  # minimum mm of bead past a flush wall face: the union needs interference
 SLOPE = 2.0  # rise over run between samples; 60 degree ramps measure 1.74
@@ -204,8 +206,8 @@ def crown(wall, radius=None):
     # OCCT's own line-face intersector, because `Shape.intersect` wraps every hit in
     # topology and costs 2ms a probe; this is 30x cheaper and answers identically,
     # measured against it point for point.
-    from OCP.BRepIntCurveSurface import BRepIntCurveSurface_Inter
-    from OCP.gp import gp_Ax1, gp_Dir, gp_Lin, gp_Pnt
+    from nanocct.BRepIntCurveSurface import BRepIntCurveSurface_Inter
+    from nanocct.gp import gp_Ax1, gp_Dir, gp_Lin, gp_Pnt
 
     prober = BRepIntCurveSurface_Inter()
 
@@ -272,19 +274,34 @@ def crown(wall, radius=None):
     # area that measures negative, a volume off by up to 19%, on geometry that still
     # tessellates watertight at exactly the expected volume. Where the seam sits
     # decides it, so a union that comes back corrupt is retried with the seam moved a
-    # seventh of the way round. Every attempt to normalise the topology instead
-    # (halved sweeps, trimmed spines, tangent-matched thirds, divided closed faces)
-    # made OCCT segfault, hang, or fuse to nothing.
+    # fourteenth of the way round. OCCT 8 fails at more seams than 7.9 did, and four
+    # tries left rims that used to build refused. Every attempt to normalise the
+    # topology instead (halved sweeps, trimmed spines, tangent-matched thirds, divided
+    # closed faces) made OCCT segfault, hang, or fuse to nothing.
     flush = radius > t / 2 - WELD
     grow = radius + weld if flush else radius
     path_pts = _decimate(path_pts)
     n = len(path_pts)
-    for shift in (0, n // 7, 2 * n // 7, 3 * n // 7):
+    # On x86_64, OCCT 8 can also leave shards of a hundredth of a mm2 or less in a
+    # union that checks valid. The wall's own faces set how small a real face can be.
+    shard = min(0.1, min(f.area for f in wall.faces()) / 2)
+    for shift in [k * n // 14 for k in range(14)]:
         rotated = path_pts[shift:] + path_pts[:shift]
-        out = wall + _pipe(Spline(*rotated, periodic=True), grow)
-        clean = out.is_valid and not any(f.area < 0 for f in out.faces())
-        if clean and (out.volume > wall.volume or _mesh_volume(out) > 0.9 * wall.volume):
+        bead = _pipe(Spline(*rotated, periodic=True), grow)
+        try:
+            out = wall + bead
+        except ValueError:  # OCCT 8 returns a null shape at some seams
+            continue
+        clean = (
+            out.is_valid
+            and len(out.solids()) == 1
+            and not any(f.area < shard for f in out.faces())
+        )
+        # About half the bead stands above the wall. A union that gained less than a
+        # tenth of it dropped the bead, which OCCT 8 does at some seams with no error.
+        if clean and out.volume > wall.volume + 0.1 * bead.volume:
             return out
+    reports.report("helper_refused", helper="nurb.crown.crown", refusal="weld")
     raise _refuse(
         "the crown bead built but would not weld onto the wall.",
         [
@@ -323,25 +340,11 @@ def _decimate(pts, tolerance=0.01):
     return [pts[i] for i in keep]
 
 
-def _mesh_volume(shape, tolerance=0.1):
-    """The tessellation's volume, by the divergence theorem over its triangles."""
-    from .builder import _triangulate
-
-    points, tris = _triangulate(shape, tolerance)
-    total = 0.0
-    for i, j, k in tris:
-        (ax, ay, az), (bx, by, bz), (cx, cy, cz) = points[i], points[j], points[k]
-        total += (
-            ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)
-        )
-    return total / 6.0
-
-
 def _pipe(path, radius):
     """A circle swept along `path` on a fixed vertical binormal frame."""
-    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakePipeShell
-    from OCP.gp import gp_Dir
-    from OCP.TopoDS import TopoDS
+    from nanocct.BRepOffsetAPI import BRepOffsetAPI_MakePipeShell
+    from nanocct.gp import gp_Dir
+    import nanocct.TopoDS as TopoDS
 
     profile = Plane(origin=path.position_at(0), z_dir=path.tangent_at(0)) * Circle(radius)
     builder = BRepOffsetAPI_MakePipeShell(Wire([path]).wrapped)
@@ -349,6 +352,7 @@ def _pipe(path, radius):
     builder.Add(profile.wires()[0].wrapped)
     builder.Build()
     if not builder.IsDone() or not builder.MakeSolid():
+        reports.report("helper_refused", helper="nurb.crown.crown", refusal="sweep")
         raise _refuse(
             "the crown bead would not sweep.",
             [
@@ -357,4 +361,4 @@ def _pipe(path, radius):
                 "little further, or ease the steepest roofline transition.",
             ],
         )
-    return Solid(TopoDS.Solid_s(builder.Shape()))
+    return Solid(TopoDS.Solid(builder.Shape()))

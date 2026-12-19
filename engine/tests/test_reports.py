@@ -1,0 +1,117 @@
+"""What the engine hands the desktop app to send as a crash report, and what it never does."""
+
+import json
+import pathlib
+import sqlite3
+
+from nurb import db, reports
+
+
+def said(capfd):
+    return [json.loads(line.partition(reports.MARK)[2]) for line in capfd.readouterr().err.splitlines() if reports.MARK in line]
+
+
+def raised(tmp_path, innermost, code):
+    """An exception whose stack runs part file -> a nurb helper -> `innermost`."""
+    part = tmp_path / "parts" / "box.py"
+    part.parent.mkdir(parents=True)
+    space = {}
+    exec(compile("def deepest():\n" + code, innermost, "exec"), space)
+    exec(compile("def helper():\n    deepest()\n", str(reports.NURB / "helper_for_test.py"), "exec"), space)
+    exec(compile("def box():\n    helper()\n", str(part), "exec"), space)
+    try:
+        space["box"]()
+    except Exception as exc:
+        return exc, part
+
+
+def test_a_kernel_failure_inside_a_nurb_helper_is_reported(tmp_path, capfd):
+    exc, part = raised(tmp_path, "/venv/build123d/topology/three_d.py", "    raise RuntimeError('BRep_API: command not done')\n")
+    reports.build_failed(exc, part)
+    [one] = said(capfd)
+    assert one["kind"] == "helper_failed"
+    assert one["tags"]["reason"] == "kernel"
+    assert one["tags"]["error"] == "RuntimeError"
+    assert one["tags"]["helper"].endswith(".helper") and one["tags"]["failed_in"].endswith(".deepest")
+    assert "box" not in json.dumps(one), "nothing of the person's part goes in a report"
+
+
+def test_a_bug_in_nurb_is_reported_and_a_refusal_is_not(tmp_path, capfd, monkeypatch):
+    # linecache reads the helper's source to tell a written `raise` from Python raising.
+    lines = {"bug.py": "def deepest():\n    None.volume\n", "refusal.py": "def deepest():\n    raise TypeError('pegs go on a solid')\n"}
+    monkeypatch.setattr(reports.linecache, "getline", lambda name, n: lines[pathlib.Path(name).name].splitlines()[n - 1])
+    for name in lines:
+        exc, part = raised(tmp_path / name, str(reports.NURB / name), lines[name].partition("\n")[2])
+        reports.build_failed(exc, part)
+    assert [r["tags"]["reason"] for r in said(capfd)] == ["bug"]
+
+
+def test_a_failure_in_the_parts_own_code_is_not_reported(tmp_path, capfd):
+    part = tmp_path / "parts" / "box.py"
+    part.parent.mkdir()
+    space = {}
+    exec(compile("def box():\n    raise RuntimeError('BRep_API: command not done')\n", str(part), "exec"), space)
+    try:
+        space["box"]()
+    except RuntimeError as exc:
+        reports.build_failed(exc, part)
+    assert said(capfd) == []
+
+
+def test_a_crash_names_the_functions_above_the_part_and_not_below(tmp_path, capfd):
+    part = tmp_path / "scratch" / "p" / "parts" / "box.py"
+    dump = "\n".join(
+        [
+            "Fatal Python error: Segmentation fault",
+            "Current thread 0x1 (most recent call first):",
+            '  File "/venv/build123d/topology/three_d.py", line 10 in fillet',
+            f'  File "{reports.NURB / "polish.py"}", line 20 in polish',
+            f'  File "{part}", line 5 in box',
+            f'  File "{reports.NURB / "builder.py"}", line 30 in _build',
+        ]
+    )
+    reports.worker_crashed(dump, -11, tmp_path / "scratch")
+    [one] = said(capfd)
+    assert one["tags"] == {"exitcode": -11, "nurb_frame": "nurb.polish.polish", "build123d_frame": "three_d.fillet"}
+
+
+def test_the_same_fault_is_reported_once(capfd):
+    reports.report("helper_refused", helper="nurb.crown.crown", refusal="test-once")
+    reports.report("helper_refused", helper="nurb.crown.crown", refusal="test-once")
+    assert len(said(capfd)) == 1
+
+
+def test_a_library_that_rebuilt_on_a_new_kernel_is_counted_once(tmp_path, capfd):
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        project = db.create_project(conn, "p")
+        kept = db.create_part(conn, project, "kept", "from nurb import *\n")
+        grew = db.create_part(conn, project, "grew", "from nurb import *\n")
+        broke = db.create_part(conn, project, "broke", "from nurb import *\n")
+        current = {p: conn.execute("SELECT current_revision_id FROM parts WHERE id = ?", (p,)).fetchone()[0] for p in (kept, grew, broke)}
+        for name, part in (("a", kept), ("b", grew), ("c", broke)):
+            conn.execute(
+                "INSERT INTO build_runs (id, revision_id, status, stats, findings, started_at) VALUES (?, ?, 'ok', '{\"volume\": 100.0}', '[]', 'then')",
+                (name, current[part]),
+            )
+        conn.execute("DROP TABLE kernel_rebuild")  # as a library from before this version has it
+        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 1}")
+        conn.commit()
+    finally:
+        conn.close()
+
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        for name, part, status, volume, findings in (("d", kept, "ok", 100.0, "[]"), ("e", grew, "ok", 103.0, '[{"rule": "min_wall"}]'), ("f", broke, "error", None, "[]")):
+            conn.execute(
+                "INSERT INTO build_runs (id, revision_id, status, stats, findings, started_at) VALUES (?, ?, ?, ?, ?, 'now')",
+                (name, current[part], status, json.dumps({"volume": volume} if volume else {}), findings),
+            )
+        conn.commit()
+        reports.kernel_rebuild(conn)
+        reports.kernel_rebuild(conn)
+        [one] = said(capfd)
+        assert one["kind"] == "kernel_rebuild"
+        assert one["tags"] == {"parts": 3, "broke": 1, "changed_volume": 1, "changed_findings": 1, "unbuilt": 0}
+    finally:
+        conn.close()

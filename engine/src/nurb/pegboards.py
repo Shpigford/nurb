@@ -509,8 +509,10 @@ def _spec(board, kind, plane, chosen, fitting, low, high, **extra):
 
 def placed(shape):
     """(spec, Location) for each pegboard call on `shape`, where the shape is now."""
-    where = getattr(shape, "location", None) or Location()
     held = getattr(shape, "_nurb_pegboards", None) or getattr(shape, "pegboards", None) or []
+    if not held:
+        return []  # and an empty part has no location to ask for
+    where = getattr(shape, "location", None) or Location()
     return [(spec, where * spec["at"]) for spec in held]
 
 

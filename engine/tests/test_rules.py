@@ -76,17 +76,28 @@ def test_a_box_meshes_closed():
     assert only(Box(20, 20, 20), "mesh") == []
 
 
-def test_two_faces_on_one_cone_leave_a_mesh_that_does_not_close():
+def test_two_faces_on_one_cone_mesh_closed_on_occt_8():
+    """OCCT 7.9 fused these two cones into one face with a slit and could not mesh it.
+    OCCT 8 meshes it closed, and this keeps it that way."""
+    shape = _tip_with_collar(3.0)
+    assert shape.is_valid and len(shape.solids()) == 1
+    assert only(shape, "mesh") == []
+
+
+def test_a_mesh_with_a_hole_does_not_close():
+    import numpy as np
+    import trimesh
+
     from nurb import builder
 
-    shape = _tip_with_collar(3.0)
-    assert shape.is_valid and len(shape.solids()) == 1  # every B-rep rule is satisfied
-    found = only(shape, "mesh")
+    shape = Box(20, 20, 20)
+    whole = builder.to_mesh(shape, 0.1)
+    top = int(np.argmax(whole.vertices[whole.faces].mean(axis=1)[:, 2]))
+    holed = trimesh.Trimesh(whole.vertices, np.delete(whole.faces, top, axis=0), process=False)
+    found = run(shape, only={"mesh"}, triangles=holed)
     assert len(found) == 1
     assert found[0].severity == FAIL
-    assert found[0].where[2] == pytest.approx(10, abs=1.5)  # at the tip, not the base
-    _, triangles = builder.glb_with_mesh(shape)
-    assert run(shape, only={"mesh"}, triangles=triangles) == found
+    assert found[0].where[2] == pytest.approx(10, abs=1e-6)  # at the hole, on the top face
 
 
 def test_a_different_slope_meshes_closed():
@@ -761,6 +772,29 @@ def test_a_part_that_builds_nothing_still_tessellates():
     assert builder.to_glb(empty, 0.02), "an empty scene is still a GLB the viewer can load"
 
 
+@pytest.mark.parametrize(
+    "setup",
+    ["print_settings(supports=True)", "body = body - fasten((0, 0, -5), 'M3')", "body = leaf_spring(60, 1)"],
+)
+def test_a_part_that_builds_nothing_keeps_its_parameters(tmp_path, setup):
+    """An empty part that also asked for settings or hardware still reaches the solids rule.
+
+    build123d 0.12 on refuses to give an empty shape a location, and attaching those
+    records asked for one, so the build failed and stored no sliders to undo it with.
+    """
+    from nurb import builder, checks
+
+    part = tmp_path / "gone.py"
+    part.write_text(
+        "from nurb import *\n\n\n@part\ndef gone(size=20.0):\n"
+        f"    body = Box(10, 10, 10)\n    {setup}\n"
+        "    return body - Box(size * 20, size * 20, size * 20)\n"
+    )
+    shape, params, _ = builder.build(part)
+    assert [p["name"] for p in params] == ["size"]
+    assert [f.rule for f in checks.run(shape) if f.rule == "solids"] == ["solids"]
+
+
 # --- what a finding is called on screen ----------------------------------------
 
 
@@ -867,7 +901,11 @@ def test_reused_wall_rays_match_independent_queries_across_a_hole():
         for y in (0, 4, 8, 20, 0):
             axis = Axis((-20, y, 0), (1, 0, 0))
             actual = sorted(checks._wall_hits(rays, axis, 40), key=lambda hit: hit[0].X)
-            assert actual == part.find_intersection_points(axis)
+            expected = sorted(
+                ((Vector(v), f.normal_at(Vector(v))) for f in part.faces() for v in f.intersect(axis).vertices()),
+                key=lambda hit: hit[0].X,
+            )
+            assert actual == expected
             for x in (0, 15, 20):
                 point = Vector(x, y, 0)
                 assert checks._inside(solid, point) == solid.is_inside(point)
@@ -885,7 +923,7 @@ def test_shared_normals_keep_opposite_orientations_distinct():
 
 def test_curved_normals_match_point_projections_even_at_the_tip():
     from build123d import Face, GeomType
-    from OCP.Standard import Standard_ConstructionError
+    from nanocct.Standard import Standard_ConstructionError
     from nurb import checks
 
     cone = Pos(2, 1, 6) * Rot(24, 68, 0) * Cone(4, 0, 6)

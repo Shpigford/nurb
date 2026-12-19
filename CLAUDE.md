@@ -107,6 +107,7 @@ engine/src/nurb/scan.py          a mesh file measured, and described as words pl
 engine/src/nurb/threemf.py       the 3MF reader, standard library only, Bambu multi-file layout included
 engine/src/nurb/measurements.py  measured(), and the refusal to guess
 engine/src/nurb/failures.py      why a part did not build, in one sentence for the person; the traceback stays with the agent
+engine/src/nurb/reports.py       faults in nurb or the kernel during a build, handed to the desktop's crash reports; never the person's own mistakes
 engine/src/nurb/edit.py          the keyword-default rewrite behind Apply
 engine/src/nurb/labels.py        a person's names for spots on a part, snapped to the surface and checked against each build
 engine/src/nurb/text.py          add_text(), lettering in the bundled fonts in engine/src/nurb/fonts/, carried as its own body for colour
@@ -193,7 +194,7 @@ What does survive is physics: the print doctrine, sliver thresholds, chamfer siz
 
 ### Prefer `new_edges` over geometric selectors for chamfers
 
-Each chamfer changes topology, so selectors resolved against pristine geometry drift once an earlier chamfer runs. `new_edges(before, combined=after)` returns exactly the edges an operation created and sidesteps the problem. It is the algebra-mode equivalent of a builder's `Select.LAST`, and algebra mode is what a part file uses, so `part.edges() - last` is not available to you. Reach for it before falling back on strict operation ordering.
+Each chamfer changes topology, so selectors resolved against pristine geometry drift once an earlier chamfer runs. `new_edges(before, combined=after)` returns exactly the edges an operation created and sidesteps the problem. It is the algebra-mode equivalent of a builder's `Select.LAST`. Reach for it before falling back on strict operation ordering.
 
 ### Two chamfered edges need room between them
 
@@ -225,7 +226,7 @@ This is source-available under FSL-1.1-MIT, which converts each release to MIT t
 - **No secrets, ever.** No API keys, no absolute paths pointing into a home directory, no personal data in committed files or test fixtures.
 - **Public API is `engine/src/nurb/__init__.py`.** Anything exported there is a promise. Everything else is internal and free to change. Keep the surface small.
 - **Dependencies are a cost.** Eight right now: build123d, manifold3d, mcp, pillow, pypdfium2, spyrrow, trimesh, websockets. manifold3d is there because editing a downloaded mesh as it is needs mesh booleans, and converting a dense mesh to a solid costs a minute a save. spyrrow is there because filling a plate with nested copies is a research-grade packing problem, and its solver is compiled Rust. Adding a ninth needs a reason that survives being asked out loud.
-- **Watch the transitive license surface.** build123d is Apache-2.0, but it pulls OCP, whose wheel bundles OCCT native libraries under LGPL-2.1-with-exception. That is fine while we dynamically link and do not redistribute them. It stops being automatic if nurb is ever bundled into a single-file binary, which would require shipping the OCCT license and keeping the library replaceable. Attribution lives in the README's third-party notices.
+- **Watch the transitive license surface.** build123d is Apache-2.0, but it pulls nanocct, whose wheel bundles OCCT native libraries under LGPL-2.1-with-exception. That is fine while we dynamically link and do not redistribute them. It stops being automatic if nurb is ever bundled into a single-file binary, which would require shipping the OCCT license and keeping the library replaceable. Attribution lives in the README's third-party notices.
 - **Never commit Satoshi.** Its Fontshare license allows embedding it in the app and serving it on nurb.app, and forbids a public repository. `packages/ui/scripts/fetch-satoshi.sh` downloads it before the workbench and desktop builds (strict under `NURB_REQUIRE_FONTS=1`, which the release sets), and the site loads it from Fontshare's servers. The Nucleo icons in `Icon.tsx` are capped at 100 in public source by their license, and `@nurb/ui` stays private, because publishing it would make it an icon library.
 - **Errors are the interface.** Most users will meet this tool through a failure. Tracebacks get trimmed to the user's own file; messages say what went wrong and what to do, never just "invalid input".
 - **The doctrine ships in the package**, reached by an agent through the `read_guide` tool. One source of truth, assembled at call time so an upgrade cannot leave a stale copy teaching the wrong rules.

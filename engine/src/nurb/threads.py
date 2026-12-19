@@ -23,7 +23,7 @@ import copy
 import functools
 import math
 
-from build123d import Align, Axis, Cylinder, Face, Helix, Polyline, Pos, Wire, revolve, sweep
+from build123d import Align, Axis, Cylinder, Face, Helix, Polyline, Pos, SweepFrame, Wire, revolve, sweep
 
 from .holes import LEAD
 from .registry import reject
@@ -154,7 +154,7 @@ def _ridge(base, h, pitch, z0, z1, out):
     half = 0.1 * pitch  # the crest is a fifth of the pitch, and so is the root
     corners = [(-SINK, -(half + h + SINK)), (h, -half), (h, half), (-SINK, half + h + SINK)]
     section = _section([(base + out * x, z) for x, z in corners])
-    return Pos(0, 0, z0) * sweep(section, path=Helix(pitch, z1 - z0, base), is_frenet=True)
+    return Pos(0, 0, z0) * sweep(section, path=Helix(pitch, z1 - z0, base), frame=SweepFrame.FRENET)
 
 
 def _mark(*shapes):

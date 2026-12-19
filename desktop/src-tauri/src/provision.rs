@@ -437,14 +437,14 @@ fn pick_wheel(paths: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
         .map(|(_, path)| path)
 }
 
-/// The OCCT version behind the pinned OCP wheels: `cadquery-ocp-novtk==7.9.3.1.1`
-/// in the lock means OCCT 7.9.3, which the notices screen turns into a pointer
-/// at the exact sources.
+/// The OCCT version behind the pinned kernel bindings: nanocct's version starts with
+/// the OCCT release it binds, so `nanocct==8.0.2.2` in the lock means OCCT 8.0.2,
+/// which the notices screen turns into a pointer at the exact sources.
 fn occt_version(lock: &str) -> Option<String> {
     let pin = lock
         .lines()
-        .find_map(|line| line.trim().strip_prefix("cadquery-ocp"))?;
-    let version = pin.split("==").nth(1)?.split_whitespace().next()?;
+        .find_map(|line| line.trim().strip_prefix("nanocct=="))?;
+    let version = pin.split_whitespace().next()?;
     let parts: Vec<&str> = version.split('.').take(3).collect();
     (parts.len() == 3).then(|| parts.join("."))
 }
@@ -1063,9 +1063,9 @@ mod tests {
     }
 
     #[test]
-    fn occt_version_comes_from_the_ocp_pin() {
-        let lock = "build123d==0.10.0 \\\n    --hash=sha256:aa\ncadquery-ocp-novtk==7.9.3.1.1 \\\n    --hash=sha256:bb\n";
-        assert_eq!(occt_version(lock), Some("7.9.3".into()));
+    fn occt_version_comes_from_the_nanocct_pin() {
+        let lock = "build123d==0.15.0 \\\n    --hash=sha256:aa\nnanocct==8.0.2.2 \\\n    --hash=sha256:bb\n";
+        assert_eq!(occt_version(lock), Some("8.0.2".into()));
         assert_eq!(occt_version("trimesh==4.0.0"), None);
     }
 

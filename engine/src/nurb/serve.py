@@ -27,7 +27,7 @@ import urllib.parse
 import uuid
 
 from . import bambu, callouts, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, machines, materialize, mcp_server, nest, og, plate, print_compare, sandbox, share, shared, spec, sync, trials, turntable, variants, workshop
+from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, machines, materialize, mcp_server, nest, og, plate, print_compare, reports, sandbox, share, shared, spec, sync, trials, turntable, variants, workshop
 from .platform_support import migrate_windows_home, take_lock
 
 STATE = "serve.json"
@@ -4174,6 +4174,10 @@ def build_unbuilt(wake, stop):
                 else:
                     part_id = engine_run.take_rebuild()
                     if part_id is None:
+                        try:
+                            reports.kernel_rebuild(conn)
+                        except Exception as exc:
+                            print(f"  could not report the kernel rebuild: {exc}", flush=True)
                         break
                     if conn.execute("SELECT 1 FROM parts WHERE id = ? AND archived = 0", (part_id,)).fetchone() is None:
                         continue

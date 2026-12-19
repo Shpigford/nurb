@@ -19,7 +19,7 @@ SHRINKS = """from nurb import *
 @part
 def lid(width=40.0, wall=3.0):
     if wall < 1:
-        from OCP.gp import gp_Dir2d
+        from nanocct.gp import gp_Dir2d
         gp_Dir2d(0.0, 0.0)
     return Box(width, 10, wall)
 """
@@ -35,13 +35,17 @@ def built(tmp_path, body):
 @pytest.mark.parametrize(
     "body,expected",
     [
-        ("from OCP.gp import gp_Dir2d; gp_Dir2d(0.0, 0.0)", "shrank to nothing"),
+        ("from nanocct.gp import gp_Dir2d; gp_Dir2d(0.0, 0.0)", "shrank to nothing"),
         # Only the last line of this one's advice used to show: "The design rules have both cases in full."
         ("b = Box(size, 10, 2); return chamfer(b.edges(), 1.5)", "A beveled edge doesn't fit"),
         ("b = Box(size, 10, 2); return fillet(b.edges(), 5)", "A rounded edge doesn't fit"),
         ("return Box(0, 10, 10)", failures.UNKNOWN),
-        ("return Line((0, 0), (0, 0))", failures.UNKNOWN),
-        ("return offset(Box(10, 10, 10), -8)", failures.UNKNOWN),
+        ("return Line((0, 0), (0, 0))", "shrank to nothing"),
+        ("return offset(Box(10, 10, 10), -8)", "A wall can't be made this thick here"),
+        ("return offset(Box(10, 10, 10), 0)", "set to zero"),
+        ("return offset(Rectangle(5, 5), -5)", "An outline can't be offset this far"),
+        ("return offset(Polyline((0, 0), (10, 0), (10, 4, 1), (0, 4, 0)), 1)", "An outline can't be offset this far"),
+        ("return Cylinder(2, 4).faces().filter_by(GeomType.CYLINDER)[0].offset(-2)", "A wall can't be made this thick here"),
         ("return Bx(size)", failures.MISTAKE),
         ("import math; return math.sqrt(-1)", failures.MISTAKE),
         ("import nonexistent_cad_pkg", failures.MISTAKE),
@@ -49,6 +53,8 @@ def built(tmp_path, body):
         # The part's own words are already about the part.
         ("raise ValueError('The lid needs 2 mm of wall.')", "The lid needs 2 mm of wall."),
         ("reject('wall: make it 2 mm or more', param='size')", "wall: make it 2 mm or more"),
+        ("reject('Choose two different points for the hinge.', param='size')", "Choose two different points"),
+        ("raise ValueError('Unable to offset the logo past the edge.')", "Unable to offset the logo"),
     ],
 )
 def test_a_failure_is_said_about_the_part(tmp_path, body, expected):

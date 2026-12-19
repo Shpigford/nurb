@@ -16,16 +16,22 @@ MISTAKE = "There's a mistake in this part's design."
 _KNOWN = (
     (r"creating a chamfer", "A beveled edge doesn't fit. It needs a smaller bevel, or more room around it."),
     (r"creating a fillet", "A rounded edge doesn't fit. It needs a smaller radius, or more room around it."),
+    (r"offset distance is zero", "A wall or offset is set to zero. It needs a size above zero."),
     (
-        r"zero norm|zero length|U1 == U2|division by zero",
+        r"zero norm|zero length|U1 == U2|division by zero|^A line requires two different points",
         "Part of the shape shrank to nothing. A size may be zero, or too small for what sits next to it.",
     ),
+    (
+        r"^(?:offset|hollow) Error, an alternative kind|^Error applying thicken|^Unable to offset (?:Face|Shell) by|^Offsetting by \S+ collapsed",
+        "A wall can't be made this thick here. It needs a thinner wall, or smoother corners.",
+    ),
+    (r"^2D offset failed|^Unexpected result type", "An outline can't be offset this far. It needs a smaller offset, or a flat outline."),
     (r"build exceeded the", "This took too long to build, so it was stopped."),
     (r"CAD engine stopped", "The shape crashed the build."),
 )
 
 _EXCEPTION = re.compile(r"^([A-Za-z_][\w.]*)(?:: (.*))?$")
-_KERNEL = re.compile(r"\b(?:OCP|Standard_|StdFail|BRep|TopoDS|Geom|gp_)")
+_KERNEL = re.compile(r"\b(?:OCP|nanocct|Standard_|StdFail|BRep|TopoDS|Geom|gp_)")
 _FRAME = re.compile(r'^  File "([^"]+)"')
 
 

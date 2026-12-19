@@ -149,7 +149,7 @@ def add_hinge(
         reach = 0.0
         for at in (s0 + 0.2, (s0 + s1) / 2, s1 - 0.2):
             origin = start + a * at + far
-            hits = [(p - origin).dot(fall) for p, _ in body.find_intersection_points(Axis(origin, fall))]
+            hits = [(Vector(v) - origin).dot(fall) for v in body.intersect(Axis(origin, fall)).vertices()]
             reach = max(reach, min([t for t in hits if t > 1e-6], default=math.inf))
         if reach >= (start.Z + far.Z) * math.sqrt(2):
             return profile(None)
