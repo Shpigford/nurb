@@ -173,15 +173,18 @@ function HistoryGroup({
   const url = shown.thumbnail_url ? absolute(shown.thumbnail_url) : null
   return (
     <div className={clsx(on && !expanded ? "bg-accent-wash" : null)}>
-      <div className="flex items-center">
+      {/* The row paints the highlight, not the button, so it runs past the time to the panel's edge. */}
+      <div
+        className={clsx(
+          "flex items-center transition-colors has-[>button:first-child:focus-visible]:bg-raised",
+          on && !expanded ? null : "has-[>button:first-child:hover]:bg-raised"
+        )}
+      >
         <button
           type="button"
           aria-current={on ? "true" : undefined}
           onClick={() => onView(shown)}
-          className={clsx(
-            "flex min-w-0 flex-1 items-center gap-2.5 py-1.5 pl-2 text-left transition-colors focus-visible:bg-raised focus-visible:outline-none",
-            on && !expanded ? null : "hover:bg-raised"
-          )}
+          className="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 pl-2 text-left focus-visible:outline-none"
         >
           <span className="flex h-[36px] w-12 shrink-0 items-center justify-center overflow-hidden rounded-[3px] bg-raised">
             {url ? <img src={dark ? `${url}&theme=dark` : url} alt="" loading="lazy" className="size-full object-contain p-0.5" /> : null}
@@ -230,15 +233,15 @@ function HistoryGroup({
         )}
       </div>
       {expanded ? (
-        <ul className="pr-[30px] pb-1 pl-[66px]">
+        <ul className="pr-[22px] pb-1 pl-[66px]">
           {steps.map((step) => (
-            <li key={step.id} className="border-l border-line">
+            <li key={step.id} className="border-l border-line pl-0.5">
               <button
                 type="button"
                 aria-current={isOn(step) ? "true" : undefined}
                 onClick={() => onView(step)}
                 className={clsx(
-                  "flex h-6 w-full items-center gap-1.5 pl-2.5 text-left transition-colors focus-visible:bg-raised focus-visible:outline-none",
+                  "flex h-6 w-full items-center gap-1.5 rounded-[3px] px-2 text-left transition-colors focus-visible:bg-raised focus-visible:outline-none",
                   isOn(step) ? "bg-accent-wash" : "hover:bg-raised"
                 )}
               >
