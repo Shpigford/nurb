@@ -33,7 +33,7 @@ export default function AssemblyHint({ siblings, onAsk }: { siblings: string[]; 
       {onAsk ? (
         <div className="mt-1 flex">
           <Button size="sm" variant="ink" icon="chat" title="Writes the request in the chat for you to send" onClick={() => onAsk(askFor(siblings))}>
-            Ask to make it an assembly
+            Ask for an assembly
           </Button>
         </div>
       ) : null}
