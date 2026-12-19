@@ -1227,6 +1227,23 @@ def _document_name(title):
     return name or "Instructions"
 
 
+def _page_hardware(wanted, glbs):
+    """The screws and inserts a page names, each drawn from the parts that page shows."""
+    if not wanted:
+        return []
+    from . import instructions
+
+    found = {instructions.plain(item["name"]): item for glb in glbs for item in instructions.hardware_pieces(glb)}
+    out = []
+    for row in wanted:
+        name = instructions.plain(row["name"])
+        if name not in found:
+            has = f"They have: {', '.join(sorted(found))}." if found else "They have none; if a build lists some, build that part again."
+            raise ValueError(f"no hardware called {row['name']!r} in the parts this page shows. {has}")
+        out.append((instructions.hardware_picture(found[name]), row["count"], name))
+    return out
+
+
 def export_document(conn, args, base_url, deadline=None):
     project = _project(conn, args["project_id"])
     folder = _export_folder(args.get("folder"))
@@ -1249,7 +1266,7 @@ def export_document(conn, args, base_url, deadline=None):
             values = {**built, **(picture.get("values") or {})}
             source = run["glb"] if values == built else (engine_run.part_identity(conn, row["id"]), values)
             pictures.append((name, source, _page_view(picture.get("view", "iso")), picture.get("label", "")))
-        pages.append((spec.get("heading"), spec.get("text", ""), pictures))
+        pages.append((spec.get("heading"), spec.get("text", ""), pictures, spec.get("hardware") or []))
 
     # One budget for the whole document, the tool call's own, rather than a fresh one per picture.
     if deadline is None:
@@ -1261,7 +1278,7 @@ def export_document(conn, args, base_url, deadline=None):
         built = {}
         images = []
         steps = 0  # a page without a heading is the next step, numbered among steps only
-        for n, (heading, text, pictures) in enumerate(pages, 1):
+        for n, (heading, text, pictures, hardware) in enumerate(pages, 1):
             if heading is None:
                 steps += 1
             drawn = []
@@ -1282,8 +1299,9 @@ def export_document(conn, args, base_url, deadline=None):
                     source = built[key]
                 drawn.append((source, view, label))
             try:
+                boxed = _page_hardware(hardware, [glb for glb, _, _ in drawn])
                 images.append(
-                    document.page(str(steps) if heading is None else heading, text, drawn, (title, f"{n} / {len(pages)}"))
+                    document.page(str(steps) if heading is None else heading, text, drawn, (title, f"{n} / {len(pages)}"), boxed)
                 )
             except (ValueError, raster.Unrenderable) as exc:
                 raise Refused(f"page {n}: {exc}") from None

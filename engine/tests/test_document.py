@@ -177,4 +177,89 @@ def test_the_strip_button_draws_an_assemblys_instructions_without_an_agent(proje
     assert answer.content.startswith(b"%PDF") and len(re.findall(rb"/Type\s*/Page\b(?!s)", answer.content)) == 4
 
     refused = client.post(f"/api/parts/{ids['base']}/instructions", json={})
-    assert refused.status_code == 409 and "no steps" in refused.json()["error"]
+    assert refused.status_code == 409 and "nothing to put together" in refused.json()["error"]
+
+
+HARDWARE_PARTS = {
+    # Inserts in the front and the back, so no one view shows them both.
+    "floor": """from nurb import *
+
+
+@part
+def floor():
+    body = Box(60, 60, 12)
+    for y, turn in ((-30, -90), (30, 90)):
+        body -= fasten(Pos(0, y, 0) * Rot(turn, 0, 0), "M3", "insert", insert_dia=4.0, insert_length=4)
+    return body
+""",
+    # One screw into the floor, one into the roof, which goes on later.
+    "wall": """from nurb import *
+
+
+@part
+def wall():
+    body = Box(30, 4, 60)
+    for z in (-24, 24):
+        body -= fasten(Pos(0, -2, z) * Rot(-90, 0, 0), "M3", "countersink", depth=4, screw=8)
+    return body
+""",
+    "shed": """from nurb import *
+
+
+@assembly
+def shed():
+    return [use("floor"), Pos(0, -32, 24) * use("wall"), Pos(0, 0, 48) * use("floor"), Pos(0, 32, 24) * Rot(0, 0, 180) * use("wall")]
+""",
+}
+
+
+@pytest.fixture
+def shed(project):
+    conn, project_id = project
+    for name, source in HARDWARE_PARTS.items():
+        result = mcp_server.dispatch(conn, "write_part_source", {"project_id": project_id, "part_name": name, "source": source}, BASE)
+        assert result.is_error is False, result.content[0].text
+    run = conn.execute("SELECT b.* FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id JOIN parts p ON p.id = r.part_id WHERE p.name = 'shed'").fetchone()
+    return conn, project_id, run["glb"], json.loads(run["stats"])["hardware"]
+
+
+def test_the_button_draws_hardware_for_a_build_from_before_it_was_placed(shed, monkeypatch):
+    """A build kept from an older nurb lists its screws and cannot say where they go."""
+    import io
+    import threading
+
+    import trimesh
+    from starlette.applications import Starlette
+    from starlette.testclient import TestClient
+
+    from nurb import instructions, serve
+
+    conn, project_id, glb, _ = shed
+    part = conn.execute("SELECT id FROM parts WHERE name = 'shed'").fetchone()["id"]
+    old = trimesh.load(io.BytesIO(glb), file_type="glb", process=False)
+    for mesh in old.geometry.values():
+        mesh.metadata.pop("placed", None)
+    old = old.export(file_type="glb")
+    assert instructions.hardware_pieces(old) == []
+    conn.execute("UPDATE build_runs SET glb = ? WHERE glb = ?", (old, glb))
+    seen = []
+    real = instructions.assembly_pages
+    monkeypatch.setattr(instructions, "assembly_pages", lambda glb, *a, **k: (seen.append(glb), real(glb, *a, **k))[1])
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    client = TestClient(Starlette(routes=[r for r in routes if "/api/" in getattr(r, "path", "")]))
+    answer = client.post(f"/api/parts/{part}/instructions", json={})
+    assert answer.status_code == 200, answer.text
+    assert len(instructions.hardware_pieces(seen[0])) == 8
+    assert len(re.findall(rb"/Type\s*/Page\b(?!s)", answer.content)) == 6
+
+
+def test_an_agents_page_boxes_the_hardware_it_names(shed, tmp_path):
+    conn, project_id, *_ = shed
+    page = {"text": "Screw on the walls.", "pictures": [{"part_name": "shed"}], "hardware": [{"name": "M3 × 8 mm flat-head screw", "count": 4}]}
+    args = {"project_id": project_id, "title": "Shed", "pages": [page], "folder": str(tmp_path)}
+    result = mcp_server.dispatch(conn, "export_document", args, BASE)
+    assert result.is_error is False, result.content[0].text
+
+    page["hardware"][0]["name"] = "M5 × 8 mm flat-head screw"
+    refused = mcp_server.dispatch(conn, "export_document", args, BASE)
+    assert refused.is_error is True and "They have: M3 x 4 mm heat-set insert, M3 x 8 mm flat-head screw." in refused.content[0].text

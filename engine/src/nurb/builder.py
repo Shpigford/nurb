@@ -161,6 +161,7 @@ def build(path, overrides=None, draft=False):
     from .holes import HARDWARE
     from .channels import CHANNELS
     from .snaps import SNAPS
+    from .threads import THREADS
     from .springs import SPRINGS
     from .pegboards import PEGBOARDS
     from .measurements import STEPPED
@@ -180,6 +181,7 @@ def build(path, overrides=None, draft=False):
     teeth = TEETH.set(set())
     hardware = HARDWARE.set([])
     snaps = SNAPS.set([])
+    threads = THREADS.set(set())
     channels = CHANNELS.set([])
     springs = SPRINGS.set([])
     pegboards = PEGBOARDS.set([])
@@ -199,6 +201,8 @@ def build(path, overrides=None, draft=False):
         if SNAPS.get() and shape is not None:
             # Like the hardware, in the part's own frame: a later move of the whole part counts.
             shape._nurb_snaps = list(SNAPS.get())
+        if THREADS.get() and shape is not None:
+            shape._nurb_threads = sorted(THREADS.get())
         if CHANNELS.get() and shape is not None:
             shape._nurb_channels = list(CHANNELS.get())
         if SPRINGS.get() and shape is not None:
@@ -227,6 +231,7 @@ def build(path, overrides=None, draft=False):
         return shape, params, ms
     finally:
         SNAPS.reset(snaps)
+        THREADS.reset(threads)
         CHANNELS.reset(channels)
         SPRINGS.reset(springs)
         PEGBOARDS.reset(pegboards)
@@ -257,33 +262,93 @@ def placed_hardware(shape):
     """(spec, Location) for each piece of hardware on `shape`, where the shape is now.
 
     An assembly's own fasten() calls, if any, and whatever each placed part carries."""
+    return [(spec, at) for _, spec, at in _hardware_by_piece(shape)]
+
+
+def _hardware_by_piece(shape):
+    """(piece, spec, Location): `piece` says which of an assembly's parts carries it, the
+    way `_leaves` numbers them, or is "" for hardware no placed part carries."""
     out = []
     held = getattr(shape, "_nurb_hardware", None)
     if held is not None:
         # A Mesh has no location, since a move bakes into its vertices; it keeps the moves as `moved`.
         moved = shape.location if hasattr(shape, "location") else getattr(shape, "moved", None)
         if held.placed or moved is None:
-            out.extend(held.items)
+            out.extend(("", spec, at) for spec, at in held.items)
         else:
-            out.extend((spec, moved * at) for spec, at in held.items)
+            out.extend(("", spec, moved * at) for spec, at in held.items)
     scene = getattr(shape, "_nurb_scene", None)
     if scene is not None:
         # A nested assembly's pieces stay in its own frame; placing it moved only it.
-        for solid in [h.solid for h in scene.hinges] + scene.statics:
-            out.extend((spec, shape.location * at) for spec, at in placed_hardware(solid))
+        for i, solid in enumerate([h.solid for h in scene.hinges] + scene.statics):
+            out.extend((f"{i}.{piece}".rstrip("."), spec, shape.location * at) for piece, spec, at in _hardware_by_piece(solid))
     return out
 
 
 def hardware_nodes(shape, tolerance, up):
     """The hardware as GLB nodes, brass for inserts, rubber for O-rings and steel for the rest, magnets too.
     A circuit board is scenery the part is made for, so it is drawn as `context`."""
-    from .holes import hardware_solid
+    from build123d import Pos
+
+    from .holes import hardware_name, hardware_solid
 
     nodes = {}
-    for spec, at in placed_hardware(shape):
+    for piece, spec, at in _hardware_by_piece(shape):
         metal = {"board": "context", "insert": "hardware-brass", "oring": "hardware-rubber", "bulb": "hardware-bulb"}.get(spec["kind"], "hardware-steel")
-        nodes.setdefault(metal, []).append(to_mesh(at * hardware_solid(spec), tolerance, up))
+        mouth = (at * Pos(0, 0, 0)).position
+        # What stands on its place is recorded the way it faces, and the rest the way it goes in.
+        stands = spec["kind"] in ("board", "lamp_socket", "bulb", "lamp_puck")
+        way = (at * Pos(0, 0, -1 if stands else 1)).position - mouth
+        nodes.setdefault(metal, []).append(_told(
+            to_mesh(at * hardware_solid(spec), tolerance, up),
+            kind=spec["kind"], name=hardware_name(spec), piece=piece,
+            mouth=[round(v, 4) for v in mouth], way=[round(v, 4) for v in way],
+            **{k: spec[k] for k in ("method", "seat", "lip", "listed") if k in spec},
+        ))
     return nodes
+
+
+def _told(mesh, **what):
+    """`mesh`, carrying what it is through every merge into a node: the `placed` metadata
+    assembly instructions read single parts and screws back out of a GLB by."""
+    mesh.metadata["placed"] = [{**what, "faces": len(mesh.faces)}]
+    return mesh
+
+
+def _merged(meshes):
+    """The meshes as one, its `placed` rows in the order of its triangles."""
+    rows = [row for mesh in meshes for row in mesh.metadata.get("placed") or [{"faces": len(mesh.faces)}]]
+    out = trimesh.util.concatenate(meshes)
+    if any("kind" in row for row in rows):
+        out.metadata["placed"] = rows
+    return out
+
+
+def _leaves(solid, piece, name, at=None):
+    """(piece, name, solid) for every printed part in one placed solid: itself, or the parts
+    of the assembly it is, numbered "2.0", "2.1" under its own place "2", where they stand now."""
+    scene = getattr(solid, "_nurb_scene", None)
+    if scene is None:
+        yield piece, name, solid if at is None else _put(solid, at)
+        return
+    at = solid.location if at is None else at * solid.location
+    parts = {pathlib.Path(path).stem for path in scene.uses}
+    for i, inner in enumerate([h.solid for h in scene.hinges] + scene.statics):
+        yield from _leaves(inner, f"{piece}.{i}", _part_name(inner, parts), at)
+
+
+def _put(solid, at):
+    """`solid` moved by `at`, still carrying what its build recorded on it."""
+    out = copy.copy(solid)
+    out.location = at * solid.location
+    return out
+
+
+def _part_name(solid, parts):
+    """The part use() placed `solid` from, or "" for one made in the assembly itself: anyone
+    can set a label by hand. use() labels with the name asked for, which may have dashes."""
+    name = (getattr(solid, "label", "") or "").replace("-", "_")
+    return name if name in parts else ""
 
 
 def _build(path, overrides, draft):
@@ -534,7 +599,10 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     split = getattr(shape, "_nurb_pieces", None)
     if split:
         # A part cut to fit the bed: one node per piece, assembled, tinted in turn.
-        nodes = {f"piece-{i}-{getattr(p, '_nurb_tint', i % 2)}": [to_mesh(p, tolerance, up)] for i, p in enumerate(split)}
+        nodes = {
+            f"piece-{i}-{getattr(p, '_nurb_tint', i % 2)}": [_told(to_mesh(p, tolerance, up), kind="part", name="", piece=str(i), joint=getattr(p, "_nurb_joint", None), cell=getattr(p, "_nurb_cell", (i, 0)))]
+            for i, p in enumerate(split)
+        }
         shown = getattr(shape, "_nurb_shown", None)
         if shown:
             nodes["context"] = [_scenery(s, tolerance, up) for s in shown]
@@ -570,27 +638,40 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
             out.add_geometry(to_mesh(body, tolerance, up), node_name=name, geom_name=name)
         if shown or board:
             # What show_with() put beside the part is scenery, the same node an obstacle uses.
-            context = trimesh.util.concatenate([_scenery(s, tolerance, up) for s in shown or []] + board)
+            context = _merged([_scenery(s, tolerance, up) for s in shown or []] + board)
             out.add_geometry(context, node_name="context", geom_name="context")
         for name, meshes in metal.items():
-            out.add_geometry(trimesh.util.concatenate(meshes), node_name=name, geom_name=name)
+            out.add_geometry(_merged(meshes), node_name=name, geom_name=name)
         return out.export(file_type="glb"), None
+    from build123d import Pos
+
     from .color import placed_bodies
+    from .snaps import placed_snaps
 
     # A placed part keeps its colors and text, as nodes of its own piece.
     nodes = {}
     placed = [h.solid for h in scene.hinges] + scene.statics
-    # A label names a part only when use() placed that part: anyone can set one by hand.
     parts = {pathlib.Path(path).stem for path in scene.uses}
     for i, solid in enumerate(placed):
-        # use() labels with the name it was asked for, which may be spelled with dashes.
-        piece = (getattr(solid, "label", "") or "").replace("-", "_")
-        piece = piece if piece in parts else ""
-        for color, body in placed_bodies(solid) or [(None, solid)]:
-            key = f"{node_name(color, i)}@{piece}@{i}"
-            nodes.setdefault(key, []).append(to_mesh(body, tolerance, up))
+        piece = _part_name(solid, parts)
+        for place, name, leaf in _leaves(solid, str(i), piece):
+            snaps = [[round(v, 3) for v in (at * Pos(*spec["mark"])).position] for spec, at in placed_snaps(leaf) if "mark" in spec]
+            # The assembly a nested part belongs to, so instructions can build it on its own first.
+            whole = {"within": piece} if place != str(i) else {}
+            bodies = placed_bodies(leaf) or [(None, leaf)]
+            # Two calls of one part that came out different are two things to print. A hole
+            # that only moved shifts the center by microns.
+            made = [round(leaf.volume, 1), *(round(v, 3) + 0.0 for v in leaf.moved(leaf.location.inverse()).center()), *(str(color) for color, _ in bodies)]
+            stood = [[round(v, 5) for v in (leaf.location * Pos(*axis)).position - leaf.location.position] for axis in ((0, 0, 1), (1, 0, 0), (0, 1, 0))]
+            for color, body in bodies:
+                key = f"{node_name(color, i)}@{piece}@{i}"
+                nodes.setdefault(key, []).append(_told(
+                    to_mesh(body, tolerance, up), kind="part", name=name, piece=place,
+                    snaps=snaps, threads=getattr(leaf, "_nurb_threads", []), made=made, axes=stood,
+                    teeth=bool(getattr(leaf, "_nurb_teeth", None)), split=hasattr(leaf, "_nurb_split"), **whole,
+                ))
     if scene.obstacles:
-        nodes["context"] = [to_mesh(s, tolerance, up) for s in scene.obstacles]
+        nodes["context"] = [_told(to_mesh(s, tolerance, up), kind="obstacle", name=getattr(s, "label", "")) for s in scene.obstacles]
     for name, meshes in hardware_nodes(shape, tolerance, up).items():
         nodes.setdefault(name, []).extend(meshes)
     return _nodes_glb(nodes), None
@@ -616,7 +697,7 @@ def _nodes_glb(nodes):
     """{node name: [meshes]} as a GLB, each node's meshes merged into one."""
     out = trimesh.Scene()
     for name, meshes in nodes.items():
-        out.add_geometry(trimesh.util.concatenate(meshes), node_name=name, geom_name=name)
+        out.add_geometry(_merged(meshes), node_name=name, geom_name=name)
     return out.export(file_type="glb")
 
 
