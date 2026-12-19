@@ -27,7 +27,7 @@ import urllib.parse
 import uuid
 
 from . import bambu, callouts, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, db, edit, engine_run, family, fit_tests, labels, machines, materialize, mcp_server, nest, og, plate, print_compare, sandbox, share, shared, spec, sync, trials, turntable, variants, workshop
+from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, machines, materialize, mcp_server, nest, og, plate, print_compare, sandbox, share, shared, spec, sync, trials, turntable, variants, workshop
 from .platform_support import migrate_windows_home, take_lock
 
 STATE = "serve.json"
@@ -358,7 +358,7 @@ def _build_event(conn, run, project_id, part_name, summary):
         # The card lists findings; the face is geometry only the viewer uses.
         "findings": [{k: v for k, v in f.items() if k != "face"} for f in findings],
         "stats": _build_stats(stats),
-        "error": run["error"],
+        "error": None if ok else failures.said(run["error"]),
         "glb_url": _glb_url(project_id, part_name, run["id"]) if ok else None,
         "render_url": _render_url(project_id, part_name, run["id"]) if ok else None,
     }
@@ -740,15 +740,16 @@ def _values(conn, part, values):
         raise _Refused(400, str(exc)) from None
 
 
-def _said(run, part_name):
-    """The one line a refusal can carry about a failed build.
-
-    A run's error is the user's own traceback when the part raised. That belongs on
-    the build card, where there is room for it; a download or a load case gets the
-    sentence at the end of it.
-    """
-    error = (run["error"] or "").strip()
-    return error.splitlines()[-1].strip() if error else f"{part_name} does not build"
+def _undo(run, shown):
+    """The slider moves that broke a build, and the values that undo them. None when the
+    revision changed too, or nothing moved: putting a slider back would not fix those."""
+    if shown is None or run["status"] == "ok" or run["revision_id"] != shown["revision_id"]:
+        return None
+    defaults = {p["name"]: p.get("default") for p in json.loads(shown["params"])}
+    good, bad = json.loads(shown["overrides"]), json.loads(run["overrides"])
+    before, after = defaults | good, defaults | bad
+    changed = [{"name": k, "from": before[k], "to": v} for k, v in after.items() if k in before and before[k] != v]
+    return {"values": good, "changed": changed} if changed else None
 
 
 def _run_row(conn, run_id):
@@ -801,7 +802,8 @@ def _part_build(conn, project_id, part, run):
         "passed": ok and not any(f.get("severity") == "fail" for f in findings),
         "started_at": run["started_at"],
         "finished_at": run["finished_at"],
-        "error": run["error"],
+        "error": None if ok else failures.said(run["error"]),
+        "undo": _undo(run, shown),
         # With the face: the viewer glows the guilty triangles from it.
         "findings": [*findings, *requirements.notices(results)],
         **({"requirements": results} if results else {}),
@@ -888,7 +890,7 @@ def _revision_view(conn, project_id, part, revision):
         "current": revision["id"] == part["current_revision_id"],
         "status": db.revision_status(run, attempt),
         "can_compare": run is not None,
-        "error": _said(attempt, part["name"]) if run is None and attempt is not None else None,
+        "error": failures.said(attempt["error"]) if run is None and attempt is not None else None,
         "source": revision["source"],
         "build": build,
         "params": params,
@@ -2588,7 +2590,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 # values is worth a rebuild.
                 run = _run_for(conn, part, values)
                 if run["glb"] is None:
-                    raise _Refused(409, _said(run, part["name"]))
+                    raise _Refused(409, failures.said(run["error"]))
                 return part["name"], fmt, run["glb"], None, None, None, None
             # Only the part's identity under the lock. Exporting it is a round trip to
             # the build worker, which imports the CAD kernel when it is not warm yet,
@@ -2648,7 +2650,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             part = _part_row(conn, request.path_params["part_id"])
             run = _run_for(conn, part, _values(conn, part, sent.get("values")))
             if run["glb"] is None:
-                raise _Refused(409, _said(run, part["name"]))
+                raise _Refused(409, failures.said(run["error"]))
             rows = conn.execute("SELECT name, title FROM parts WHERE project_id = ?", (part["project_id"],))
             names = {row["name"]: row["title"] or row["name"].replace("_", " ").capitalize() for row in rows}
             hardware = json.loads(run["stats"] or "{}").get("hardware") or []
@@ -2724,7 +2726,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             run_id, _ = engine_run.run_build(conn, part["id"], overrides=values or None)
             run = _run_row(conn, run_id)
             if run["status"] != "ok" or run["glb"] is None:
-                raise _Refused(409, _said(run, part["name"]))
+                raise _Refused(409, failures.said(run["error"]))
             # The build let go of the lock, so the part may have moved on meanwhile, and
             # the link's files have to come from one source.
             if run["revision_id"] != _part_row(conn, part["id"])["current_revision_id"] or before != requirements.input_digest(conn, part):

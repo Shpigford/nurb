@@ -4,7 +4,7 @@ import math
 import tempfile
 import time
 
-from . import db, engine_run, materialize, requirements, spec, variants
+from . import db, engine_run, failures, materialize, requirements, spec, variants
 
 # One requested point, two axes in both directions, four corners, then defaults.
 SECONDS = 30
@@ -84,8 +84,12 @@ def _sample(conn, part, values, plan, deadline, cancelled, source, variant, *, f
         raise Refused("The size check ran out of time. Try again.")
     sample = {"values": values}
     if result["glb_bytes"] is None:
-        error = (result["error"] or "").strip() or "This size did not build."
-        sample.update(rule="build", message=error.splitlines()[-1][:240])
+        if files:
+            # A chat edit's failure goes back to the agent, which needs the kernel's own words.
+            message = ((result["error"] or "").strip() or "This size did not build.").splitlines()[-1][:240]
+        else:
+            message = failures.said(result.get("traceback") or result["error"])
+        sample.update(rule="build", message=message)
     else:
         if verify:
             verify(result["stats"])

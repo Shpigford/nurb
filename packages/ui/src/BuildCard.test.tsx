@@ -74,10 +74,10 @@ describe("BuildCard", () => {
     expect(screen.getAllByRole("button")).toHaveLength(4)
   })
 
-  it("shows the last line of the traceback on an engine error", () => {
-    const error = "Traceback (most recent call last):\n  File \"parts/shelf.py\", line 4\nTypeError: bad wall\n"
+  it("says why when nothing was built to check", () => {
+    const error = "A rounded edge doesn't fit."
     const errored: BuildEvent = { ...passed, status: "error", steps: [], findings: [], error }
     render(<BuildCard build={errored} />)
-    expect(screen.getByText("TypeError: bad wall")).toBeInTheDocument()
+    expect(screen.getByText(error)).toBeInTheDocument()
   })
 })
