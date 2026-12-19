@@ -1816,7 +1816,7 @@ export default function PartView({
                 </RailDisclosure>
               ) : null}
 
-              {strip.length === 0 && (hardware.length > 0 || stats?.joint) ? (
+              {assemblyOf(part, activeParts).length === 0 && (hardware.length > 0 || stats?.joint) ? (
                 <InstructionsRow key={`instructions-${part.id}`} onInstructions={() => runInstructions(part.name)} />
               ) : null}
 
