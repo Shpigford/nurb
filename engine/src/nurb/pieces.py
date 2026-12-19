@@ -179,6 +179,9 @@ def cut(shape, bed, joint="pins"):
                 if solid.volume > 1.0:
                     # Neighbours across a cut get different tints in the viewer.
                     solid._nurb_tint = (i + j) % 2
+                    solid._nurb_cell = (i, j)
+                    # What really holds it: a wall too thin for a pin hole is left with glue.
+                    solid._nurb_joint = "glue" if joint == "pins" and holes is None else joint
                     pieces.append(solid)
     return pieces
 

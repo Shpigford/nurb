@@ -12,7 +12,7 @@ import importlib.util
 import pathlib
 import sys
 
-from nurb import builder, document
+from nurb import builder, instructions
 
 video = pathlib.Path(__file__).resolve().parent.parent
 repo = video.parent
@@ -35,7 +35,7 @@ for name, path, overrides in release.MODELS:
 if getattr(release, "PAGES", None):
     path, title = release.PAGES
     shape, _, _ = builder.build(repo / path)
-    pages = document.assembly_pages(builder.to_glb(shape), title, lambda part: part.replace("_", " ").capitalize())
+    pages = instructions.assembly_pages(builder.to_glb(shape), title, lambda part: part.replace("_", " ").capitalize())
     for n, image in enumerate(pages, 1):
         image.save(screens / f"pdf-{n}.png")
     print(f"pages: {len(pages)} written as pdf-1..{len(pages)}.png", flush=True)

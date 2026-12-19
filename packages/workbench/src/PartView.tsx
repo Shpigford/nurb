@@ -88,6 +88,7 @@ import { SizeTag } from "./SizeTag"
 import { sizeHandles } from "./sizeHandles"
 import AssemblyStrip, { assemblyOf, partTree } from "./AssemblyStrip"
 import FolderOverview from "./FolderOverview"
+import InstructionsRow from "./InstructionsRow"
 import NameField from "./NameField"
 import ProjectNav, { type FolderView } from "./ProjectNav"
 import PlateView, { type PlateCount } from "./PlateView"
@@ -1839,6 +1840,10 @@ export default function PartView({
                 >
                   <HardwareList items={hardware} saved={savedHardware} onManage={onManageHardware} />
                 </RailDisclosure>
+              ) : null}
+
+              {strip.length === 0 && (hardware.length > 0 || stats?.joint) ? (
+                <InstructionsRow key={`instructions-${part.id}`} onInstructions={() => runInstructions(part.name)} />
               ) : null}
 
               {channels.length > 0 ? (

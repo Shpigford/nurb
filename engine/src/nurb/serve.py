@@ -2658,14 +2658,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
             return names.get(part["name"], part["name"]), run["glb"], names, hardware, again
 
         title, glb, names, hardware, again = await query(prepare)
-        from . import document, raster  # trimesh and the page fonts, only when asked
+        from . import document, instructions, raster  # trimesh and the page fonts, only when asked
 
         def draw():
             drawn = glb
-            if hardware and not document.hardware_pieces(glb):
-                # Built by a nurb from before a build said where each screw goes.
+            if instructions.outdated(glb):
+                # Built by a nurb from before a build said where each part and screw goes.
                 drawn = engine_run.picture_geometry(*again)
-            pages = document.assembly_pages(drawn, title, lambda name: names.get(name, name.replace("_", " ").capitalize()), hardware=hardware)
+            pages = instructions.assembly_pages(drawn, title, lambda name: names.get(name, name.replace("_", " ").capitalize()), hardware=hardware)
             return document.pdf(pages)
 
         try:

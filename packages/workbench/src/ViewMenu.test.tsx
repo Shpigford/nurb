@@ -440,4 +440,18 @@ describe("assembly instructions", () => {
     await waitFor(() => expect(button).not.toBeDisabled())
     vi.unstubAllGlobals()
   })
+
+  it("offers them on a part by itself only when it takes putting together", () => {
+    const screw = { kind: "screw" as const, size: "M3", length: 8, name: "M3 x 8 mm screw", count: 4 }
+    const one = (stats: object) => {
+      const made = part("case", "/glb/p4/case.glb")
+      return project("p4", "Case", [{ ...made, build: { ...made.build!, stats: { ...made.build!.stats, ...stats } } }], [])
+    }
+    const { rerender } = render(<PartView project={one({})} partName="case" />)
+    expect(screen.queryByRole("button", { name: /Instructions/i })).not.toBeInTheDocument()
+    rerender(<PartView project={one({ hardware: [screw] })} partName="case" />)
+    expect(screen.getByRole("button", { name: /Instructions/i })).toBeVisible()
+    rerender(<PartView project={one({ pieces: 3, joint: "dovetail" })} partName="case" />)
+    expect(screen.getByRole("button", { name: /Instructions/i })).toBeVisible()
+  })
 })

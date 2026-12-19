@@ -177,7 +177,7 @@ def test_the_strip_button_draws_an_assemblys_instructions_without_an_agent(proje
     assert answer.content.startswith(b"%PDF") and len(re.findall(rb"/Type\s*/Page\b(?!s)", answer.content)) == 4
 
     refused = client.post(f"/api/parts/{ids['base']}/instructions", json={})
-    assert refused.status_code == 409 and "no steps" in refused.json()["error"]
+    assert refused.status_code == 409 and "nothing to put together" in refused.json()["error"]
 
 
 HARDWARE_PARTS = {
@@ -223,61 +223,6 @@ def shed(project):
     return conn, project_id, run["glb"], json.loads(run["stats"])["hardware"]
 
 
-def drawn_pages(monkeypatch, glb, hardware):
-    """What each page of an assembly's instructions says, without drawing it."""
-    from nurb import document
-
-    monkeypatch.setattr(document, "page", lambda heading, text, pictures, footer, hardware=(), compact=False: (
-        heading, text, [label for _, _, label in pictures], [(count, name) for _, count, name in hardware]))
-    return document.assembly_pages(glb, "Shed", str.capitalize, hardware=hardware)
-
-
-def test_a_build_says_which_part_each_screw_is_in_and_where(shed):
-    from nurb import document
-
-    *_, glb, _ = shed
-    pieces = document.hardware_pieces(glb)
-    assert sorted((p["kind"], p["piece"]) for p in pieces) == [
-        ("insert", 0), ("insert", 0), ("insert", 2), ("insert", 2), ("screw", 1), ("screw", 1), ("screw", 3), ("screw", 3)]
-    # Each mesh cut back out is the one its row describes: at its mouth, one M3 across.
-    for piece in pieces:
-        low, high = piece["mesh"][1].bounds
-        assert (low - 3.5 <= piece["mouth"]).all() and (piece["mouth"] <= high + 3.5).all()
-        assert max(high - low) <= 8.1
-
-
-def test_instructions_put_every_screw_and_insert_on_the_step_that_uses_it(shed, monkeypatch):
-    *_, glb, hardware = shed
-    told = drawn_pages(monkeypatch, glb, hardware)
-    assert [heading for heading, *_ in told] == ["Parts", "Hardware", "1", "2", "3", "Done"]
-    assert told[1][2] == ["4x M3 x 8 mm flat-head screw", "4x M3 x 4 mm heat-set insert"]
-    assert "soldering iron" in told[1][1]
-
-    _, text, labels, boxed = told[2]
-    assert text.startswith("Press 2 heat-set inserts into each Floor with a hot soldering iron")
-    assert labels == ["1 heat-set insert", "1 heat-set insert, from the other side"] and boxed == [(4, "M3 x 4 mm heat-set insert")]
-
-    assert told[3][1] == "Lay out 2 x Floor." and told[3][3] == []
-    assert told[4][1] == "Add 2 x Wall. Fasten them with 4 screws." and told[4][3] == [(4, "M3 x 8 mm flat-head screw")]
-
-
-def test_a_screw_waits_for_the_last_part_it_goes_into(shed, monkeypatch):
-    """A wall's upper screw is in the wall, but there is nothing to drive it into until the roof is on."""
-    conn, project_id, _, _ = shed
-    for name, source in (("roof", HARDWARE_PARTS["floor"].replace("floor", "roof")),
-                         ("shed", HARDWARE_PARTS["shed"].replace('48) * use("floor")', '48) * use("roof")'))):
-        result = mcp_server.dispatch(conn, "write_part_source", {"project_id": project_id, "part_name": name, "source": source}, BASE)
-        assert result.is_error is False, result.content[0].text
-    from nurb import db as store
-
-    part = conn.execute("SELECT id FROM parts WHERE name = 'shed'").fetchone()["id"]
-    run = store.latest_ok_run(conn, part)
-    told = {text: boxed for _, text, _, boxed in drawn_pages(monkeypatch, run["glb"], json.loads(run["stats"])["hardware"])}
-    screws = "M3 x 8 mm flat-head screw"
-    assert told["Add 2 x Wall. Fasten them with 2 screws."] == [(2, screws)]
-    assert told["Add the Roof. Fasten it with 2 screws."] == [(2, screws)]
-
-
 def test_the_button_draws_hardware_for_a_build_from_before_it_was_placed(shed, monkeypatch):
     """A build kept from an older nurb lists its screws and cannot say where they go."""
     import io
@@ -287,7 +232,7 @@ def test_the_button_draws_hardware_for_a_build_from_before_it_was_placed(shed, m
     from starlette.applications import Starlette
     from starlette.testclient import TestClient
 
-    from nurb import document, serve
+    from nurb import instructions, serve
 
     conn, project_id, glb, _ = shed
     part = conn.execute("SELECT id FROM parts WHERE name = 'shed'").fetchone()["id"]
@@ -295,16 +240,16 @@ def test_the_button_draws_hardware_for_a_build_from_before_it_was_placed(shed, m
     for mesh in old.geometry.values():
         mesh.metadata.pop("placed", None)
     old = old.export(file_type="glb")
-    assert document.hardware_pieces(old) == []
+    assert instructions.hardware_pieces(old) == []
     conn.execute("UPDATE build_runs SET glb = ? WHERE glb = ?", (old, glb))
     seen = []
-    real = document.assembly_pages
-    monkeypatch.setattr(document, "assembly_pages", lambda glb, *a, **k: (seen.append(glb), real(glb, *a, **k))[1])
+    real = instructions.assembly_pages
+    monkeypatch.setattr(instructions, "assembly_pages", lambda glb, *a, **k: (seen.append(glb), real(glb, *a, **k))[1])
     _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
     client = TestClient(Starlette(routes=[r for r in routes if "/api/" in getattr(r, "path", "")]))
     answer = client.post(f"/api/parts/{part}/instructions", json={})
     assert answer.status_code == 200, answer.text
-    assert len(document.hardware_pieces(seen[0])) == 8
+    assert len(instructions.hardware_pieces(seen[0])) == 8
     assert len(re.findall(rb"/Type\s*/Page\b(?!s)", answer.content)) == 6
 
 

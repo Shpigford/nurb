@@ -1227,18 +1227,20 @@ def _document_name(title):
     return name or "Instructions"
 
 
-def _page_hardware(document, wanted, glbs):
+def _page_hardware(wanted, glbs):
     """The screws and inserts a page names, each drawn from the parts that page shows."""
     if not wanted:
         return []
-    found = {document.plain(item["name"]): item for glb in glbs for item in document.hardware_pieces(glb)}
+    from . import instructions
+
+    found = {instructions.plain(item["name"]): item for glb in glbs for item in instructions.hardware_pieces(glb)}
     out = []
     for row in wanted:
-        name = document.plain(row["name"])
+        name = instructions.plain(row["name"])
         if name not in found:
             has = f"They have: {', '.join(sorted(found))}." if found else "They have none; if a build lists some, build that part again."
             raise ValueError(f"no hardware called {row['name']!r} in the parts this page shows. {has}")
-        out.append((document.hardware_picture(found[name]), row["count"], name))
+        out.append((instructions.hardware_picture(found[name]), row["count"], name))
     return out
 
 
@@ -1297,7 +1299,7 @@ def export_document(conn, args, base_url, deadline=None):
                     source = built[key]
                 drawn.append((source, view, label))
             try:
-                boxed = _page_hardware(document, hardware, [glb for glb, _, _ in drawn])
+                boxed = _page_hardware(hardware, [glb for glb, _, _ in drawn])
                 images.append(
                     document.page(str(steps) if heading is None else heading, text, drawn, (title, f"{n} / {len(pages)}"), boxed)
                 )

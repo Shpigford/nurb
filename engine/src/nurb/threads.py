@@ -18,6 +18,7 @@ where the ridge ends. Nothing here is a cone through a ridge, which is also what
 clear of the kernel rule about a runout cone fusing with a tip cone.
 """
 
+import contextvars
 import copy
 import functools
 import math
@@ -39,6 +40,9 @@ CLEARANCE = 0.4
 # How far each ridge sinks into its core, so the two never share a cylinder (the kernel
 # rule about two faces on one surface).
 SINK = 0.1
+
+# Every thread() a build called, as (diameter, pitch), so instructions can say what screws onto what.
+THREADS = contextvars.ContextVar("nurb_threads", default=None)
 
 
 def thread_pitch(diameter):
@@ -105,6 +109,9 @@ def thread(diameter, length, pitch=None, clearance=CLEARANCE):
     outside = _outside(float(diameter), float(length), pitch)
     inside = _inside(float(diameter), float(length), pitch, float(clearance))
     _mark(outside, inside)
+    held = THREADS.get()
+    if held is not None:
+        held.add((float(diameter), float(pitch)))
     # Copies, so moving one in place cannot move the one the next call gets.
     return copy.copy(outside), copy.copy(inside)
 
