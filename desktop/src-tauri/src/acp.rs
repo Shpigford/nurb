@@ -22,7 +22,7 @@ use agent_client_protocol::schema::v1::{
     RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse, ResourceLink,
     SelectedPermissionOutcome, SessionConfigKind, SessionConfigOption, SessionConfigSelectOptions,
     SessionId, SessionModeId, SessionModeState, SessionNotification, SessionUpdate,
-    SetSessionConfigOptionRequest, SetSessionModeRequest, TextContent,
+    SetSessionConfigOptionRequest, SetSessionModeRequest, TextContent, ToolCallId, ToolCallStatus,
 };
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::{
@@ -278,7 +278,7 @@ async fn working_folder(
     note(
         channel,
         format!(
-            "The nurb tools did not reach {}, so this chat works in a copy of the project folder and every part it writes is captured back.",
+            "{} couldn't connect to nurb's tools, so it's working on a copy of your parts. Anything it changes still comes back here.",
             kind.label()
         ),
     );
@@ -361,6 +361,7 @@ async fn run_prompt(
     purpose: Purpose,
 ) -> Option<(String, String, bool)> {
     let inspect = matches!(purpose, Purpose::Inspect(_));
+    let probe = matches!(purpose, Purpose::Probe);
     let photo_model = match purpose {
         Purpose::Inspect(model) if serve.is_none() && !model.is_empty() => Some(model),
         Purpose::Inspect(_) => return None,
@@ -384,6 +385,11 @@ async fn run_prompt(
     // server connected, so the call itself counts.
     let called = Arc::new(AtomicBool::new(false));
     let saw_call = Arc::clone(&called);
+    // The finished call is the probe's whole answer. Waiting for the model to
+    // read a big library back ran past the timeout, so the call ends it.
+    let answered = Arc::new(tokio::sync::Notify::new());
+    let finished = Arc::clone(&answered);
+    let probe_calls = Arc::new(Mutex::new(Vec::<ToolCallId>::new()));
     let invalid = Arc::new(AtomicBool::new(false));
     let used_tool = invalid.clone();
     let permission = invalid.clone();
@@ -417,6 +423,22 @@ async fn run_prompt(
                         SessionUpdate::ToolCall(call) => {
                             if mcp::probe_call(&call.title) {
                                 saw_call.store(true, Ordering::Relaxed);
+                                if call.status == ToolCallStatus::Completed {
+                                    finished.notify_one();
+                                } else {
+                                    probe_calls.lock().unwrap().push(call.tool_call_id);
+                                }
+                            }
+                        }
+                        SessionUpdate::ToolCallUpdate(update) => {
+                            let mut calls = probe_calls.lock().unwrap();
+                            // Grok opens every call as "use_tool" and names the tool in an update.
+                            if update.fields.title.as_deref().is_some_and(mcp::probe_call) {
+                                saw_call.store(true, Ordering::Relaxed);
+                                calls.push(update.tool_call_id.clone());
+                            }
+                            if update.fields.status == Some(ToolCallStatus::Completed) && calls.contains(&update.tool_call_id) {
+                                finished.notify_one();
                             }
                         }
                         _ => {}
@@ -487,7 +509,15 @@ async fn run_prompt(
                     if rejected.load(Ordering::Relaxed) {
                         return Ok(());
                     }
-                    let response = cx.send_request(PromptRequest::new(session.session_id, blocks)).block_task().await?;
+                    let prompt = cx.send_request(PromptRequest::new(session.session_id, blocks)).block_task();
+                    let response = if probe {
+                        tokio::select! {
+                            response = prompt => response?,
+                            _ = answered.notified() => return Ok(()),
+                        }
+                    } else {
+                        prompt.await?
+                    };
                     if inspect && response.stop_reason != agent_client_protocol::schema::v1::StopReason::EndTurn {
                         rejected.store(true, Ordering::Relaxed);
                     }
@@ -3119,5 +3149,28 @@ exec sleep 60"#,
         let pid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
         assert!(!crate::process::alive(pid));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn the_probe_ends_when_the_tool_call_finishes() {
+        use super::*;
+        let cwd = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let serve = crate::supervisor::ServeInfo {
+            url: "http://127.0.0.1:1".into(),
+            port: 1,
+            pid: 0,
+            token: "t".into(),
+            remote: false,
+        };
+        for (kind, agent) in [(AgentKind::Codex, "codex"), (AgentKind::Grok, "grok"), (AgentKind::Antigravity, "antigravity")] {
+            let config = AcpAgentConfig::new("node").args([concat!(env!("CARGO_MANIFEST_DIR"), "/tests/probe.mjs"), agent]);
+            let blocks = vec![ContentBlock::Text(TextContent::new(mcp::PROBE_PROMPT))];
+            let started = Instant::now();
+            let answer = run_prompt(config, kind, cwd.clone(), Some(serve.clone()), blocks, Purpose::Probe).await;
+            let (reply, _, called) = answer.expect(agent);
+            assert!(mcp::tools_reached(&reply, called), "{agent}");
+            assert!(started.elapsed() < Duration::from_secs(10), "{agent}");
+        }
+        std::fs::remove_dir_all(cwd).ok();
     }
 }
