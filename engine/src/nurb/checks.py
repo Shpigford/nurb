@@ -326,6 +326,13 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
             spec = sum(1 for f in cosmetic.faces() if f.area < ctx.sliver_area and inside(f.center(), zones))
             accepted = {**ctx.accepted, "sliver": ctx.accepted.get("sliver", 0) + spec}
             found = [f for f in found if f.rule != "sliver"] + sliver(cosmetic, replace(ctx, accepted=accepted))
+    if any(f.rule == "bed_bevel" for f in found) and getattr(shape, "_nurb_hardware", None) is not None:
+        from .builder import placed_hardware
+        from .holes import at_insert_mouth
+
+        # fasten() countersinks an insert's mouth for the plastic it pushes up, on the bed too.
+        placed = placed_hardware(shape)
+        found = [f for f in found if f.rule != "bed_bevel" or not at_insert_mouth(f.where, placed)]
     return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
 
 

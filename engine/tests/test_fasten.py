@@ -21,6 +21,33 @@ def test_an_insert_from_the_top_is_a_pocket_its_length_plus_one_deep():
     assert part.is_inside(Vector(0, 0, 3.0))
 
 
+@pytest.mark.parametrize("at", [Pos(0, 0, 10) * Rot(180, 0, 0), Pos(20, 0, 5) * Rot(0, -90, 0)])
+def test_the_mouth_is_relieved_past_the_insert_in_the_bag(at):
+    # A 5.4 wide insert, wider than the common M3: the cone follows it, up or sideways.
+    from nurb import holes
+
+    part = block() - fasten(at, "M3", "insert", insert_dia=5.0, insert_length=4)
+    reach = 5.4 / 2 + holes.INSERT_RELIEF
+    assert not part.is_inside((at * Pos(0, reach - 0.1, 0.05)).position)
+    assert part.is_inside((at * Pos(0, reach + 0.1, 0.05)).position)
+
+
+def test_an_insert_set_from_the_bed_side_is_not_called_a_bevel(tmp_path):
+    from nurb.checks import run
+
+    (tmp_path / "parts").mkdir()
+    path = tmp_path / "parts" / "foot.py"
+    path.write_text(
+        "from nurb import *\n\n@part\ndef foot(polished=False, draft=False):\n"
+        "    body = Box(40, 20, 10, align=(Align.CENTER, Align.CENTER, Align.MIN))\n"
+        "    body = body - fasten((8, 0, 0), 'M3', 'insert')\n"
+        "    return body.chamfer(1.0, None, body.edges().group_by(Axis.Y)[0].group_by(Axis.Z)[0]) if polished else body\n"
+    )
+    assert run(builder.build(path)[0]) == []
+    # A real bevel on the bed beside it still is one.
+    assert [f.rule for f in run(builder.build(path, overrides={"polished": True})[0])] == ["bed_bevel"]
+
+
 def test_a_small_sideways_hole_stays_round():
     # A 4mm insert hole into the +x end face: no roof, the crown is the circle's.
     # Up to 16mm a sideways hole is round; bigger ones are covered in test_bearings.
