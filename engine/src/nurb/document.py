@@ -9,6 +9,7 @@ page out and writes the PDF itself, so this adds no dependency.
 import functools
 import io
 import math
+
 from PIL import Image, ImageDraw, ImageFont
 
 from . import raster
