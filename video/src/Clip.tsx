@@ -2,6 +2,7 @@ import React from "react";
 import { AbsoluteFill, Easing, Freeze, Img, OffthreadVideo, Sequence, interpolate, staticFile, useCurrentFrame } from "remotion";
 import { C, DISPLAY, MONO, SANS } from "./theme";
 import { Fade, Rise, Wipe, clamp } from "./kit";
+import { Track, type Music } from "./Video";
 
 export const CLIP = { fps: 30, width: 1080, height: 1350 };
 const BAND = 300; // the words' share of the frame; the app gets the rest
@@ -26,7 +27,18 @@ export type Shot = {
   note?: string;
 };
 
-export const clipFrames = (shots: Shot[], end: number) => shots.reduce((n, s) => n + Math.round(s.seconds * CLIP.fps), 0) + Math.round(end * CLIP.fps);
+export type Feature = {
+  size: [number, number];
+  music: Music;
+  /** The cuts, given the take and how many seconds a bar of the music lasts. */
+  shots: (take: Take, bar: number) => Shot[];
+  /** The last card, and how many bars it holds. */
+  end: { feature: string; line: string; bars: number };
+};
+
+const barOf = ({ bpm }: Music) => (4 * 60) / bpm;
+export const clipFrames = ({ shots, music, end }: Feature, take: Take) =>
+  Math.round((shots(take, barOf(music)).reduce((n, s) => n + s.seconds, 0) + end.bars * barOf(music)) * CLIP.fps);
 
 const along = (points: [number, number][], at: number, easing?: (t: number) => number) =>
   points.length === 1 ? points[0][1] : interpolate(at, points.map((p) => p[0]), points.map((p) => p[1]), { ...clamp, easing });
@@ -75,21 +87,23 @@ const End: React.FC<{ feature: string; line: string }> = ({ feature, line }) => 
   </AbsoluteFill>
 );
 
-/** One feature, shown with a take of the real app. */
-export const Clip: React.FC<{ name: string; take: Take; size: [number, number]; shots: Shot[]; end: { feature: string; line: string; seconds: number } }> = ({ name, take, size, shots, end }) => {
-  let from = 0;
-  const cuts = shots.map((shot) => {
-    const cut = { shot, from, frames: Math.round(shot.seconds * CLIP.fps) };
-    from += cut.frames;
-    return cut;
+/** One feature, shown with a take of the real app and cut to its music. */
+export const Clip: React.FC<Feature & { name: string; take: Take }> = ({ name, take, size, music, shots, end }) => {
+  let second = 0;
+  const cuts = shots(take, barOf(music)).map((shot) => {
+    const from = Math.round(second * CLIP.fps);
+    second += shot.seconds;
+    return { shot, from, frames: Math.round(second * CLIP.fps) - from };
   });
+  const last = Math.round(second * CLIP.fps);
   return (
     <AbsoluteFill>
       {cuts.map((c, i) => (
         <Sequence key={i} from={c.from} durationInFrames={c.frames}><ShotView name={name} take={take} size={size} shot={c.shot} first={i === 0} /></Sequence>
       ))}
-      <Sequence from={from}><End {...end} /></Sequence>
-      <Sequence from={from - 7} durationInFrames={14}><Wipe color={C.accent} /></Sequence>
+      <Sequence from={last}><End {...end} /></Sequence>
+      <Sequence from={last - 7} durationInFrames={14}><Wipe color={C.accent} /></Sequence>
+      <Track music={music} />
     </AbsoluteFill>
   );
 };

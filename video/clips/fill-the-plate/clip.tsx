@@ -1,7 +1,7 @@
 import type { Shot, Take, View } from "../../src/Clip";
 
 export const size: [number, number] = [1440, 1120];
-export const end = { feature: "Fill the plate", line: "New in nurb 1.39 for Mac, Windows and Linux", seconds: 2.6 };
+export const end = { feature: "Fill the plate", line: "New in nurb 1.39 for Mac, Windows and Linux", bars: 1.2 };
 
 const page: Omit<View, "at"> = { x: 920, y: 594, w: 1052 }; // the part and its sliders, without the chat
 const plate: Omit<View, "at"> = { x: 765, y: 598, w: 620 };
@@ -17,19 +17,23 @@ function layouts(take: Take, from: number, to: number, seconds: number): [number
   return found.flatMap(([at], i): [number, number][] => [[i * slot, at + 0.2], [(i + 1) * slot - 0.001, at + 0.2]]);
 }
 
-export function shots(take: Take): Shot[] {
+// 44, 65 and 73 each land three bars after the last, where sections.json changes the music.
+export function shots(take: Take, bar: number): Shot[] {
   const { reach, fill, full, resize, resized, refilled } = take.marks;
-  const rows = take.watched.copies.find(([, n]) => Number(n) > 1)![0];
-  const again = take.watched.copies.filter(([at]) => at > resized)[0][0];
+  const { copies } = take.watched;
+  const rows = copies.find(([, n]) => Number(n) > 1)![0];
+  const most = copies.filter(([at]) => at < full).pop()![0];
+  const again = copies.find(([at]) => at > resized)![0];
+  const mostAgain = copies.filter(([at]) => at < refilled).pop()![0];
   return [
-    { seconds: 2.6, time: layouts(take, rows + 1, full, 2.6), view: still(plate, 0.94), lines: ["How many hooks", "fit on one plate?"], note: "Sped up" },
-    { seconds: 2, time: [[0, 0.3], [2, 2.3]], view: still(page), lines: ["Start with one hook."] },
-    { seconds: 2.2, time: [[0, reach], [2.2, reach + 2.2]], view: [{ ...page, at: 0 }, { x: 1196, y: 768, w: 480, at: 0.9 }], lines: ["Press", "Fill the plate."] },
-    { seconds: 1.9, time: [[0, rows + 0.15], [1.9, rows + 0.15]], view: still(plate), count: { of: "copies", lines: ["hooks in", "straight rows"] } },
-    { seconds: 5, time: layouts(take, rows + 0.1, full, 5), view: still(plate, 0.94), count: { of: "copies", lines: ["as nurb turns", "them to fit more"] }, note: `Sped up from ${Math.round(full - fill)} seconds` },
-    { seconds: 2.6, time: [[0, full + 0.3], [2.6, full + 2.9]], view: [{ ...plate, w: plate.w * 0.94, at: 0 }, { ...page, at: 0.9 }], count: { of: "copies", lines: ["hooks on the", "same plate"] } },
-    { seconds: 2.6, time: [[0, resize + 0.3], [2.6, resize + 2.9]], view: [{ ...page, at: 0 }, { x: 1190, y: 313, w: 500, at: 0.8 }], lines: ["Change the size", "and it fills again."] },
-    { seconds: 1.6, time: layouts(take, again - 0.1, refilled, 1.6), view: still(plate, 0.94), count: { of: "copies", lines: ["shorter hooks", "and climbing"] }, note: `Sped up from ${Math.round(refilled - resized)} seconds` },
-    { seconds: 2.6, time: [[0, refilled + 0.4], [2.6, refilled + 3]], view: [{ ...page, at: 0.3 }, { x: 1196, y: 774, w: 480, at: 1.1 }], count: { of: "copies", lines: ["shorter hooks", "on one plate"] } },
+    { seconds: bar, time: layouts(take, rows + 1, full, bar), view: still(plate, 0.94), lines: ["How many hooks", "fit on one plate?"], note: "Sped up" },
+    { seconds: bar, time: [[0, 0.1], [bar, 0.1 + bar]], view: still(page), lines: ["Start with one hook."] },
+    { seconds: bar, time: [[0, reach], [rows + 0.2 - reach, rows + 0.2]], view: [{ ...page, at: 0 }, { x: 1196, y: 768, w: 480, at: 0.9 }], lines: ["Press", "Fill the plate."] },
+    { seconds: bar, time: [[0, rows + 0.15], [bar, rows + 0.15]], view: still(plate), count: { of: "copies", lines: ["hooks in", "straight rows"] } },
+    { seconds: 2 * bar, time: layouts(take, rows + 0.1, most, 2 * bar), view: still(plate, 0.94), count: { of: "copies", lines: ["as nurb turns", "them to fit more"] }, note: `Sped up from ${Math.round(full - fill)} seconds` },
+    { seconds: bar, time: [[0, full + 0.3], [bar, full + 0.3 + bar]], view: [{ ...plate, w: plate.w * 0.94, at: 0.4 }, { ...page, at: 1.2 }], count: { of: "copies", lines: ["hooks on the", "same plate"] } },
+    { seconds: bar, time: [[0, resize + 0.3], [bar, resize + 0.3 + bar]], view: [{ ...page, at: 0 }, { x: 1190, y: 313, w: 500, at: 0.8 }], lines: ["Change the size", "and it fills again."] },
+    { seconds: bar, time: layouts(take, again - 0.1, mostAgain, bar), view: still(plate, 0.94), count: { of: "copies", lines: ["shorter hooks", "and climbing"] }, note: `Sped up from ${Math.round(refilled - resized)} seconds` },
+    { seconds: bar, time: [[0, refilled + 0.4], [bar, refilled + 0.4 + bar]], view: [{ ...plate, at: 0.4 }, { x: 1196, y: 774, w: 480, at: 1.2 }], count: { of: "copies", lines: ["shorter hooks", "on one plate"] } },
   ];
 }

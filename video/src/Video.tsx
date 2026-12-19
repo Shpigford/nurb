@@ -12,9 +12,15 @@ export type Music = { file: string | null; bpm: number; offset: number };
 export const FPS = 30;
 export const frames = (scenes: Scene[], bpm: number) => Math.round(scenes.reduce((n, s) => n + s.bars, 0) * 4 * (60 / bpm) * FPS);
 
+/** The music under a video, from its first beat, faded out over the last second and a half. */
+export const Track: React.FC<{ music: Music }> = ({ music }) => {
+  const { fps, durationInFrames } = useVideoConfig();
+  return music.file && <Audio src={staticFile(`music/${music.file}`)} trimBefore={Math.round(music.offset * fps)} volume={(f) => interpolate(f, [0, durationInFrames - 45, durationInFrames - 2], [0.9, 0.9, 0], clamp)} />;
+};
+
 /** A release's scenes cut to the music: every scene starts on a bar, whatever the tempo. */
 export const Video: React.FC<{ scenes: Scene[]; music: Music }> = ({ scenes, music }) => {
-  const { fps, durationInFrames } = useVideoConfig();
+  const { fps } = useVideoConfig();
   const beat = (60 / music.bpm) * fps;
   let bar = 0;
   const cuts = scenes.map((s) => {
@@ -31,7 +37,7 @@ export const Video: React.FC<{ scenes: Scene[]; music: Music }> = ({ scenes, mus
         {cuts.slice(1).map((c, i) => (
           <Sequence key={i} from={c.from - 7} durationInFrames={14}><Wipe color={cuts[i].wipe ?? C.accent} /></Sequence>
         ))}
-        {music.file && <Audio src={staticFile(`music/${music.file}`)} trimBefore={Math.round(music.offset * fps)} volume={(f) => interpolate(f, [0, durationInFrames - 45, durationInFrames - 2], [0.9, 0.9, 0], clamp)} />}
+        <Track music={music} />
       </AbsoluteFill>
     </BeatFrames.Provider>
   );

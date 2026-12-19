@@ -25,5 +25,6 @@ A clip under 30 seconds for a social feed, cut from a recording of the real desk
 ```
 sh bin/setup.sh                          packages, fonts and brand marks
 python3 bin/capture.py fill-the-plate    the debug app the first time, then the take and when each step happened
+cd ../engine && uv run python ../video/bin/music.py fill-the-plate   the track, with ELEVENLABS_API_KEY set, and its tempo
 bin/render.sh fill-the-plate             out/fill-the-plate.mp4 and a sheet of its frames
 ```
