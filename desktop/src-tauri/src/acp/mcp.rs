@@ -240,8 +240,11 @@ fn tool_names() -> &'static [String] {
 /// `nurb_app/run_build`, codex-acp 2.14's `nurb_app: run_build`), and some pass the
 /// name through untouched, so the namespace is peeled off a separator at a time.
 pub(crate) fn nurb_tool(title: &str) -> Option<String> {
-    // Antigravity titles a call "Run mcp_nurb_list_projects".
-    let mut rest = title.strip_prefix("Run ").unwrap_or(title);
+    // Antigravity titles a call "Run mcp_nurb_list_projects" or "MCP Tool list_projects".
+    let mut rest = title
+        .strip_prefix("Run ")
+        .or_else(|| title.strip_prefix("MCP Tool "))
+        .unwrap_or(title);
     for host in ["mcp__", "mcp.", "mcp:", "mcp_"] {
         if let Some(without) = rest.strip_prefix(host) {
             rest = without;
@@ -262,8 +265,8 @@ pub(crate) fn nurb_tool(title: &str) -> Option<String> {
     }
     tool_names()
         .iter()
-        .any(|name| name == title)
-        .then(|| title.to_string())
+        .any(|name| name == rest)
+        .then(|| rest.to_string())
 }
 
 /// Title and kind for a tool call row: a nurb tool loses its namespace and
@@ -649,6 +652,9 @@ mod tests {
         assert!(probe_call("mcp__nurb_app__list_projects"));
         assert!(probe_call("Run mcp_nurb_app_list_projects"));
         assert!(probe_call("nurb_app: list_projects"));
+        assert!(probe_call("MCP Tool list_projects"));
+        assert!(probe_call("nurb_app__list_projects"));
+        assert!(!probe_call("use_tool"));
         assert!(!probe_call("mcp__nurb_app__startup"));
         assert!(!probe_call("mcp__nurb__startup"));
         assert!(!probe_call("Read"));
