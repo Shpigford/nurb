@@ -132,7 +132,8 @@ function scannedNames(stats: unknown): string[] {
 const MARKERS_HIDDEN_KEY = "nurb.markers-hidden"
 const SCENERY_HIDDEN_KEY = "nurb.scenery-hidden"
 const HARDWARE_HIDDEN_KEY = "nurb.hardware-hidden"
-const SIZES_HIDDEN_KEY = "nurb.sizes-hidden"
+// Size handles are opt-in: a new key, so an old "hidden" value from when they showed by default does not carry over.
+const SIZES_SHOWN_KEY = "nurb.sizes-shown"
 
 function readHidden(key: string): boolean {
   try {
@@ -350,7 +351,7 @@ export default function PartView({
   const [sceneryHidden, setSceneryHidden] = useHidden(SCENERY_HIDDEN_KEY)
   const [hardwareHidden, setHardwareHidden] = useHidden(HARDWARE_HIDDEN_KEY)
   const [gridHidden, setGridHidden] = useHidden("nurb.grid-hidden")
-  const [sizesHidden, setSizesHidden] = useHidden(SIZES_HIDDEN_KEY)
+  const [sizesShown, setSizesShown] = useHidden(SIZES_SHOWN_KEY)
   const [highlight, setHighlight] = useState<number | null>(null)
   const [sharpShown, setSharpShown] = useState(false)
   // A refused rename, delete or label move says why for a few seconds, then gets out of the way.
@@ -1129,7 +1130,8 @@ export default function PartView({
   const owner = holes?.length ? `${part?.id}:${runId}` : null
   const [size, setSize] = useState<{ owner: string | null; focus?: string; hover?: string; reveal?: { param: string } }>({ owner })
   if (size.owner !== owner) setSize({ owner })
-  const faces = sizesHidden || !ready
+  // Faces stay clickable with size handles off: a click still opens that one feature's tag.
+  const faces = !ready
     ? undefined : stats?.face_controls?.filter((f) => draggable.some((p) => p.name === f.param))
   const scope = JSON.stringify([part?.id, part?.revision_id])
   const [selection, select] = useState<{ scope: string; feature: FeatureControl; held?: boolean } | null>(null)
@@ -1142,10 +1144,10 @@ export default function PartView({
         h.center.every((v, i) => Math.abs(v - selected.center[i]) < 0.001))
     : stats?.face_controls?.find((f) => f.param === selected.param && f.axis === selected.axis && f.sign === selected.sign))
   const feature = selection?.held ? selected : !build?.stale && build?.status === "ok" ? match : null
-  if (selection && (!selected || viewing || picking || apart || sizesHidden || !draggable.some((p) => p.name === selected.param))) select(null)
+  if (selection && (!selected || viewing || picking || apart || !draggable.some((p) => p.name === selected.param))) select(null)
 
   const sizes = useMemo<ViewerSize[]>(() => {
-    if (sizesHidden || viewing || picking || apart) return []
+    if (viewing || picking || apart || (!sizesShown && !feature)) return []
     const param = feature && draggable.find((p) => p.name === feature.param)
     const handles = param && feature
       ? [{ param, axis: (["x", "y", "z"] as const)[feature.axis] }]
@@ -1169,7 +1171,7 @@ export default function PartView({
         />
       ),
     }))
-  }, [draggable, matched, feature, scope, sizesHidden, viewing, picking, apart, values, onParamsChange, flush])
+  }, [draggable, matched, feature, scope, sizesShown, viewing, picking, apart, values, onParamsChange, flush])
 
   const visibleFindings = useMemo(
     () => !markersHidden ? findings : highlight != null && findings[highlight] ? [findings[highlight]] : [],
@@ -1463,7 +1465,7 @@ export default function PartView({
             activeSize={size.hover ?? size.focus}
             faces={faces}
             onFeature={(feature) => {
-              select(feature && !sizesHidden && (!("diameter" in feature) || feature.editable) ? { scope, feature } : null)
+              select(feature && (!("diameter" in feature) || feature.editable) ? { scope, feature } : null)
               if (feature) setSize({ owner, focus: feature.param, reveal: { param: feature.param } })
             }}
             instantSwap={!viewing && !!part && Object.keys(part.overrides ?? {}).length > 0}
@@ -1585,7 +1587,7 @@ export default function PartView({
               { label: "Spot labels", checkbox: true, checked: !labelsHidden, keepOpen: true, onSelect: () => setLabelsHidden((v) => !v) },
               { label: "Check markers", checkbox: true, checked: !markersHidden, keepOpen: true, onSelect: () => setMarkersHidden((v) => !v) },
               { label: "Stand-in objects", checkbox: true, checked: !sceneryHidden, keepOpen: true, onSelect: () => setSceneryHidden((v) => !v) },
-              { label: "Size handles", checkbox: true, checked: !sizesHidden, keepOpen: true, onSelect: () => setSizesHidden((v) => !v) },
+              { label: "Size handles", checkbox: true, checked: sizesShown, keepOpen: true, onSelect: () => setSizesShown((v) => !v) },
               { label: "Hardware", checkbox: true, checked: !hardwareHidden, keepOpen: true, onSelect: () => setHardwareHidden((v) => !v) },
               { label: "Section cut", checkbox: true, checked: section !== null, trailing: <Shortcut keys="S" />, onSelect: toggleSection },
             ]}
