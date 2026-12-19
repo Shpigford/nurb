@@ -19,7 +19,7 @@ clears the shaft.
 
 import contextvars
 
-from build123d import Align, Box, Circle, Cone, Cylinder, Pos, RegularPolygon, extrude
+from build123d import Align, Box, Circle, Cone, Cylinder, Pos, RegularPolygon, Vector, extrude
 
 # How far the cutter reaches past its own mouth, so a caller seating the mouth flush
 # on the part's bottom face never leaves a coplanar-face boolean to the kernel's mood.
@@ -95,6 +95,11 @@ HEAD_SLACK = 0.4
 NUT_SLACK = 0.2
 DEPTH_SLACK = 0.2
 
+# A hot insert pushes plastic up, and in a straight hole that sets as a ridge that holds the
+# mating part off. The mouth is countersunk this far past the insert all round to take it, at
+# 45 degrees so it prints whichever way the hole points. A starting point, not a standard.
+INSERT_RELIEF = 0.5
+
 KINDS = ("clearance", "counterbore", "countersink", "nut", "insert")
 
 # A self-tapping screw cuts its own thread in a hole a little under its size. Printed
@@ -117,8 +122,9 @@ def hole(size, depth, kind="clearance", insert_dia=None):
     - "countersink": a 90 degree cone for a flat head screw.
     - "nut": a hex pocket for a nut, sized across the flats so the nut goes in, with the
       same bridge steps as a counterbore and the clearance hole above.
-    - "insert": a blind pocket for a heat-set insert, `depth` deep. Insert holes differ
-      by maker, so pass the one on the bag as `insert_dia`.
+    - "insert": a blind pocket for a heat-set insert, `depth` deep, its mouth countersunk
+      for the plastic the hot insert pushes up. Insert holes differ by maker, so pass the
+      one on the bag as `insert_dia`.
     - "self-tap": a pilot hole a self-tapping screw cuts its own thread in. Good for a
       circuit board that comes off rarely; an insert holds up to being undone often.
 
@@ -151,7 +157,8 @@ def hole(size, depth, kind="clearance", insert_dia=None):
         dia = INSERT_HOLES[key] if insert_dia is None else insert_dia
         if dia <= 0:
             raise ValueError(f"insert_dia must be positive, got {dia:g}")
-        return Pos(0, 0, -LEAD) * Cylinder(dia / 2, depth + LEAD, align=_SEATED)
+        bore = Pos(0, 0, -LEAD) * Cylinder(dia / 2, depth + LEAD, align=_SEATED)
+        return bore + _flare(_insert_od(INSERTS[key]["od"], dia) + 2 * INSERT_RELIEF, dia)
     if kind == "counterbore":
         return counterbore(
             shaft_dia, t["head_dia"] + HEAD_SLACK, t["head_height"] + DEPTH_SLACK, depth
@@ -163,10 +170,8 @@ def hole(size, depth, kind="clearance", insert_dia=None):
             raise ValueError(
                 f"depth {depth:g} is shallower than the {key} countersink, which takes {cone_height:g}"
             )
-        lead = Pos(0, 0, -LEAD) * Cylinder(mouth / 2, LEAD, align=_SEATED)
-        cone = Cone(mouth / 2, shaft_dia / 2, cone_height, align=_SEATED)
         shaft = Pos(0, 0, -LEAD) * Cylinder(shaft_dia / 2, depth + LEAD, align=_SEATED)
-        return lead + cone + shaft
+        return _flare(mouth, shaft_dia) + shaft
     # A nut sized on its across-corners number as a hexagon's corner-to-corner would be
     # narrower than the nut across its flats, so the hexagon is sized on the flats.
     pocket_depth = t["nut_height"] + DEPTH_SLACK
@@ -177,6 +182,17 @@ def hole(size, depth, kind="clearance", insert_dia=None):
         )
     hexagon = nut_hexagon(key, NUT_SLACK)
     return _stepped(hexagon, shaft_dia, pocket_depth, depth, 1.0)
+
+
+def _flare(mouth, dia):
+    """A 45 degree cone from `mouth` across at the face down to `dia`, led past the face."""
+    lead = Pos(0, 0, -LEAD) * Cylinder(mouth / 2, LEAD, align=_SEATED)
+    return lead + Cone(mouth / 2, dia / 2, (mouth - dia) / 2, align=_SEATED)
+
+
+def _insert_od(od, dia):
+    """An insert's outside diameter, never less than its hole leaves it to bite."""
+    return max(od, dia + 0.4)
 
 
 # A heat-set insert's length and outside diameter, a common short style per thread.
@@ -208,8 +224,9 @@ def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, ins
     counted in the part's hardware list, so the person knows what to buy.
 
     - "insert": a heat-set insert pocket, the insert's length plus 1mm deep unless
-      `depth` says. It is sized by the insert saved in Settings for that thread, else a
-      common one; pass `insert_dia` (the hole) and `insert_length` to override both.
+      `depth` says, its mouth countersunk for the plastic pushed up. It is sized
+      by the insert saved in Settings for that thread, else a common one; pass
+      `insert_dia` (the hole) and `insert_length` to override both.
     - "clearance", "counterbore", "countersink": the screw's side. `depth` is the
       hole's reach and `screw` is the screw's length, under the head for a socket head
       and overall for a flat head, as it is sold.
@@ -251,7 +268,7 @@ def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, ins
         stock = insert_stock(key) if insert_dia is None and insert_length is None else insert_stock(key, saved=False)
         length = float(insert_length if insert_length is not None else stock["length"])
         dia = float(insert_dia if insert_dia is not None else stock["hole"])
-        od = max(stock["od"], dia + 0.4)
+        od = _insert_od(stock["od"], dia)
         depth = length + 1.0 if depth is None else depth
         if depth < length:
             raise ValueError(f"depth {depth:g} is shorter than the {length:g}mm insert it holds")
@@ -266,7 +283,8 @@ def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, ins
     up = _local_up(at)
     sideways = abs(up[2]) < 0.3 and kind in ("insert", "clearance")
     if kind == "insert":
-        cutter = _bore(dia, depth, up) if sideways else hole(key, depth, "insert", insert_dia=dia)
+        bore = _bore(dia, depth, up) if sideways else Pos(0, 0, -LEAD) * Cylinder(dia / 2, depth + LEAD, align=_SEATED)
+        cutter = bore + _flare(od + 2 * INSERT_RELIEF, dia)
     elif kind == "clearance" and sideways:
         cutter = _bore(FASTENERS[key]["clearance"], depth, up)
     elif embed:
@@ -554,6 +572,15 @@ def _once(found, noun):
 def insert_wall(size):
     """The plastic an insert wants around it, mm: its thread's radius, never under 1.5."""
     return max(1.5, float(size[1:]) / 2)
+
+
+def at_insert_mouth(where, placed):
+    """Is this point on the relief fasten() cut around an insert's mouth?"""
+    return any(
+        (Vector(*where) - _axis(at)[0]).length < spec["od"] / 2 + INSERT_RELIEF + 0.1
+        for spec, at in placed
+        if spec["kind"] == "insert"
+    )
 
 
 def insert_findings(shape, placed):
