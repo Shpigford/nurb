@@ -73,18 +73,19 @@ def block_with(cutter):
     return Box(40, 40, 20, align=SEATED) - cutter
 
 
-@pytest.mark.parametrize("kind", ["clearance", "counterbore", "nut", "insert"])
+@pytest.mark.parametrize("kind", ["clearance", "counterbore", "nut"])
 @pytest.mark.parametrize("size", list(FASTENERS))
 def test_every_kind_cuts_a_part_the_rules_pass(size, kind):
     """From the bed side, the way these kinds are used: no finding, one solid."""
-    solid = block_with(hole(size, 12 if kind == "insert" else 25, kind=kind))
+    solid = block_with(hole(size, 25, kind=kind))
     assert len(solid.solids()) == 1
     assert run(solid) == []
 
 
 @pytest.mark.parametrize("size", list(FASTENERS))
-def test_a_countersink_on_a_top_face_passes(size):
-    solid = block_with(Pos(0, 0, 20) * Rot(180, 0, 0) * hole(size, 25, kind="countersink"))
+@pytest.mark.parametrize("kind", ["countersink", "insert"])
+def test_a_countersunk_mouth_on_a_top_face_passes(size, kind):
+    solid = block_with(Pos(0, 0, 20) * Rot(180, 0, 0) * hole(size, 25 if kind == "countersink" else 12, kind=kind))
     assert run(solid) == []
 
 
@@ -111,6 +112,16 @@ def test_an_insert_pocket_defaults_and_takes_the_bag_size():
     wide = block_with(hole("M3", 6, kind="insert", insert_dia=4.6))
     assert not wide.is_inside((2.25, 0, 3))
     assert wide.is_inside((0, 0, 7)), "blind: it stops at depth"
+
+
+def test_an_insert_pocket_has_room_at_its_mouth_for_the_plastic_pushed_up():
+    """The M3 insert is 4.6 across, so a hot one shoves plastic up past 2.3 out. The cone
+    starts 0.5 past that and is back to the hole before it costs the insert its grip."""
+    solid = block_with(hole("M3", 6.7, kind="insert"))
+    assert not solid.is_inside((2.7, 0, 0.05)), "room outside the insert, below the face"
+    assert solid.is_inside((2.9, 0, 0.05)), "and no wider"
+    assert solid.is_inside((2.4, 0, 0.5)), "45 degrees, so it prints either way up"
+    assert solid.is_inside((2.05, 0, 0.9)), "the hole below it is untouched"
 
 
 def test_a_size_is_read_loosely():
