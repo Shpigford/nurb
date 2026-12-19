@@ -2390,9 +2390,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     "build": _part_build(conn, part["project_id"], part, run),
                 }
             try:
-                trials.check(conn, part, values, source=source)
+                trial = trials.check(conn, part, values, source=source)
             except trials.Refused as exc:
                 raise _Refused(409, str(exc)) from None
+            plan = spec.follow(conn, part["project_id"], part["name"], values, trial.get("requirements", []))
             # Spoken the way the sliders are labelled: the transcript is read by
             # whoever owns the printer, not by whoever reads the signature.
             spoken = ", ".join(name.replace("_", " ") for name in written)
@@ -2420,6 +2421,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 },
                 part=part["name"],
             )
+            if plan:
+                # The last plan card in the conversation reads as the current plan.
+                db.add_message(conn, part["project_id"], "assistant", None,
+                               {"tool": "apply_params", "summary": f"updated the plan for {part['name']}",
+                                "type": "spec_pinned", "spec": plan}, part=part["name"])
             return {
                 "revision_id": revision_id,
                 "revision": db.revision_ordinal(conn, revision_id),

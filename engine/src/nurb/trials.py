@@ -160,7 +160,7 @@ def check(conn, part, values, *, explore=False, source=None, deadline=None, vari
                 result = build(point)
             samples.append(result)
             if not explore and "rule" not in result and len(samples) == 1:
-                return
+                return None if variant else result
         first = samples[0]
         for sample in samples:
             if "rule" in sample:
