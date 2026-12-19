@@ -727,19 +727,18 @@ export function copiesGlbUrl(partId: string, plate: number, drawn: string): stri
 /** One plate of copies, each where the stage shows it. */
 export async function exportCopies(
   partId: string,
-  format: "3mf" | "stl",
   plate: number
 ): Promise<{ blob: Blob; filename: string; note: string | null }> {
   const res = await fetch(base + partUrl(partId, "copies/export"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ format, plate }),
+    body: JSON.stringify({ format: "3mf", plate }),
   })
   if (!res.ok) throw await refusal(res, "The download did not finish.")
   const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
   return {
     blob: await res.blob(),
-    filename: named?.[1] ?? `copies.${format}`,
+    filename: named?.[1] ?? "copies.3mf",
     note: res.headers.get("X-Nurb-Print-Settings"),
   }
 }

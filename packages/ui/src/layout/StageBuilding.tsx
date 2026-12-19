@@ -9,12 +9,11 @@ const OUT = ease.out as [number, number, number, number]
 // the eye already is, counts the wait, and fills a bar over the last build's time so the
 // wait has a length. The bar stops short of full: the new model arriving is what ends it.
 // It owns its presence, like the failure banner, so the caller flips `open`.
-// `top` moves it below whatever else is at the top of the stage.
-export function StageBuilding({ open, expected, top }: { open: boolean; expected?: number | null; top?: string }) {
-  return <AnimatePresence>{open ? <Pill key="building" expected={expected ?? null} top={top} /> : null}</AnimatePresence>
+export function StageBuilding({ open, expected }: { open: boolean; expected?: number | null }) {
+  return <AnimatePresence>{open ? <Pill key="building" expected={expected ?? null} /> : null}</AnimatePresence>
 }
 
-function Pill({ expected, top = "top-4" }: { expected: number | null; top?: string }) {
+function Pill({ expected }: { expected: number | null }) {
   const reduced = useReducedMotion()
   const [started] = useState(() => performance.now())
   const [seconds, setSeconds] = useState(0)
@@ -36,7 +35,7 @@ function Pill({ expected, top = "top-4" }: { expected: number | null; top?: stri
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: reduced ? 0 : -6 }}
       transition={{ duration: duration.settle, ease: OUT }}
-      className={`${top} panel chrome pointer-events-none absolute left-1/2 z-10 flex h-8 -translate-x-1/2 items-center gap-2.5 overflow-hidden rounded-full pr-3.5 pl-3`}
+      className="panel chrome pointer-events-none absolute top-4 left-1/2 z-10 flex h-8 -translate-x-1/2 items-center gap-2.5 overflow-hidden rounded-full pr-3.5 pl-3"
     >
       <span
         aria-hidden

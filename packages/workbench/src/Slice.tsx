@@ -78,7 +78,6 @@ export default function Slice({
   folder = false,
   runId,
   seed,
-  oneCopy,
   onStatus,
   onChoose,
   onManagePrinters,
@@ -97,8 +96,6 @@ export default function Slice({
   folder?: boolean
   runId: string | null
   seed: SliceResult | null
-  /** Several are on the plate, so this row's numbers need saying what they are for. */
-  oneCopy?: boolean
   onStatus: (status: ExportStatus | null) => void
   /** Called as the person changes the machine, material, nozzle or a preset here. */
   onChoose?: () => void
@@ -551,7 +548,7 @@ export default function Slice({
               ) : sliced.spoken ? (
                 <span>{sliced.spoken}</span>
               ) : null}
-              {oneCopy ? <span>· one copy</span> : layer ? <span>· {layer} layers</span> : null}
+              {layer ? <span>· {layer} layers</span> : null}
             </span>
           </>
         ) : benchError ? (

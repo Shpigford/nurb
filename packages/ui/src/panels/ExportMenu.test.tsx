@@ -21,7 +21,7 @@ vi.stubGlobal("localStorage", {
   clear: () => store.clear(),
 })
 
-const chooser = () => screen.getByRole("button", { name: "Choose file type" })
+const chooser = () => screen.getByRole("button", { name: "More download options" })
 const open = async () => userEvent.click(chooser())
 
 describe("ExportMenu", () => {
