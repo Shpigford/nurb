@@ -1,4 +1,4 @@
-import type { MotionTrack, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, Message, Param, Params, FontChoice, Spec, Variant } from "@nurb/ui"
+import type { MotionTrack, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, Message, Param, Params, FontChoice, Spec, ValueChange, Variant } from "@nurb/ui"
 
 export interface ProjectSummary {
   id: string
@@ -69,7 +69,10 @@ export interface PartBuild {
   passed: boolean
   started_at: string
   finished_at: string | null
+  /** Why it did not build, in one sentence for the person. */
   error: string | null
+  /** The slider moves that broke it, and the values that built. Absent when a slider did not cause it. */
+  undo?: { values: Params; changed: ValueChange[] } | null
   findings: Finding[]
   stats: { bending?: BendingReport; face_controls?: FaceControl[]; hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; [key: string]: unknown }
   glb_url: string | null

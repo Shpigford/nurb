@@ -177,9 +177,11 @@ function bedOf(project: Project | null): [number, number] | null {
   return Array.isArray(bed) && bed.length >= 2 ? [Number(bed[0]), Number(bed[1])] : null
 }
 
-function lastLine(text: string): string {
-  const lines = text.trim().split("\n")
-  return lines[lines.length - 1] || text
+// The agent builds at the defaults, so a request about moved sliders has to name them.
+function fixRequest(part: Part, undo: PartBuild["undo"]): string {
+  if (!undo) return `${rev(part.revision ?? 0)} of ${spokenName(part)} did not build. Read the error from that build, fix it and rebuild.`
+  const moved = undo.changed.map(({ name, from, to }) => `${name.replace(/_/g, " ")} at ${to} (${from} builds)`)
+  return `${spokenName(part)} does not build with ${moved.join(", ")}. Read the error from that build, then make it work at these values or say why it can't.`
 }
 
 // How long the run on screen took, so the header's detail is about this geometry.
@@ -1525,7 +1527,7 @@ export default function PartView({
               caption={
                 viewing
                   ? viewing.error
-                    ? `${lastLine(viewing.error)} Restore it to try again, or go back.`
+                    ? `${viewing.error} Restore it to try again, or go back.`
                     : "Nothing was built from it, so there is no shape to show. Restore it to build it."
                   : offerStarters
                   ? "Describe it in the chat and it appears here."
@@ -1656,8 +1658,9 @@ export default function PartView({
         {stageError ? <StageNotice>{stageError}</StageNotice> : null}
         {failedBuild ? (
           <StageNotice>
-            {build?.shown_revision != null ? `Showing ${rev(build.shown_revision)} · ` : ""}
-            {rev(part?.revision ?? 0)} did not build
+            {build?.undo
+              ? "Showing the last shape that built"
+              : `${build?.shown_revision != null && build.shown_revision !== part?.revision ? `Showing ${rev(build.shown_revision)} · ` : ""}${rev(part?.revision ?? 0)} did not build`}
           </StageNotice>
         ) : null}
         </div>
@@ -1699,7 +1702,10 @@ export default function PartView({
                 open={failedBuild}
                 revision={part?.revision ?? 0}
                 shownRevision={build?.shown_revision ?? null}
-                error={failedBuild && build?.error ? lastLine(build.error) : null}
+                error={failedBuild ? build?.error : null}
+                changes={build?.undo?.changed}
+                onUndo={() => build?.undo && onParamsChange(build.undo.values)}
+                onAsk={ask && !part.archived ? () => ask(fixRequest(part, build?.undo)) : undefined}
               />
               {part.fixed_copy && (
                 <p className="px-4 py-3 text-[13px] leading-[19px] text-muted">

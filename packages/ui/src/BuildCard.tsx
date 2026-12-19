@@ -57,8 +57,8 @@ export default function BuildCard({ build, collapsed }: { build: BuildEvent; col
   const running = build.status === "running"
   const passed = build.status === "passed"
   const word = running ? "Building" : passed ? "Built" : "Failed"
-  // A crash has no findings to explain it, so the traceback's last line speaks.
-  const errorLine = build.status === "error" ? build.error?.trim().split("\n").pop() || "Something broke on my end." : null
+  // A crash has no findings to explain it, so the engine's reason speaks.
+  const errorLine = build.status === "error" ? build.error || "Something broke on my end." : null
   const strip = [
     build.revision != null ? rev(build.revision) : null,
     running ? <LiveClock key="clock" startedAt={build.started_at} /> : build.elapsed_s != null ? clock(build.elapsed_s) : null,

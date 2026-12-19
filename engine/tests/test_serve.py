@@ -554,7 +554,7 @@ def test_a_failed_build_keeps_the_last_good_picture(home):
     assert "findings" not in card["build"] and "source" not in card
     assert build["status"] == "error"
     assert build["passed"] is False
-    assert build["error"] == "ValueError: boom"
+    assert build["error"] == "boom"
     # The viewer glows the guilty triangles, so the detail keeps the face the
     # transcript's build card drops.
     assert build["findings"][0]["face"] == [1.0]

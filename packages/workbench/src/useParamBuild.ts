@@ -35,7 +35,7 @@ export function useParamBuild() {
       try {
         const { build } = await buildWithParams(partId, values, controller.signal, revision)
         if (controller.signal.aborted) return
-        if (!queued.current) setBuildError(build.status === "error" ? build.error?.trim().split("\n").at(-1) ?? null : null)
+        if (!queued.current) setBuildError(build.status === "error" ? build.error : null)
       } catch (failure) {
         if (controller.signal.aborted) return
         if (!queued.current) setBuildError(failure instanceof Error ? failure.message : "The rebuild did not finish.")
