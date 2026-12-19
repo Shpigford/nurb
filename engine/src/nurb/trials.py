@@ -97,7 +97,7 @@ def _sample(conn, part, values, plan, deadline, cancelled, source, variant, *, f
             results = requirements.evaluate(plan, result["values"], result["findings"])
             sample["requirements"] = results
             for check in results:
-                if "metric" in check and check["status"] != "pass":
+                if "metric" in check and check["status"] != "pass" and requirements.binds(check):
                     sample.update(rule=check["id"], message=next(requirements.notices([check]))["message"])
                     return sample
         if files:

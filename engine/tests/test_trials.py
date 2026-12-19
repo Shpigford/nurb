@@ -71,6 +71,23 @@ def test_frozen_count(conn, part, client):  # noqa: F811
     assert not db.parts_of(conn, part["project_id"])[0]["card_md"]
 
 
+@pytest.mark.parametrize("route", ["checked/apply", "checked/variants"])
+def test_asked_size_moves_with_the_slider(conn, part, client, route):  # noqa: F811
+    # Issue #787: "a 20 mm cube" pins a 20 mm check, and the slider stays free, so
+    # saving 22 is the person's new request. Only a locked or measured size refuses it.
+    target = requested(target=20)
+    args = dict(SPEC, project_id=part["project_id"], acceptance=[target])
+    assert not call(conn, "pin_spec", args)[0]
+    url = f"/api/parts/{part['id']}/{route}"
+    saved = client.post(url, json={"name": "Wide", "values": {"width": 22}})
+    assert saved.status_code == 200, saved.text
+    failed, _ = call(conn, "amend_spec", dict(project_id=part["project_id"], part_name="bracket",
+                                              acceptance=[requested(target=20, locked=True)]))
+    assert not failed
+    refused = client.post(url, json={"name": "Wider", "values": {"width": 24}})
+    assert refused.status_code == 409 and "50 mm wide" in refused.text, refused.text
+
+
 def test_cancel(conn, part, monkeypatch):  # noqa: F811
     before = db.latest_run(conn, part["id"])["id"]
     sample = trials._sample

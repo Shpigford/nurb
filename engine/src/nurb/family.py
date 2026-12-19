@@ -103,7 +103,7 @@ def _trial(root, part, plan, deadline):
             raise Blocked(part, preset, detail.removeprefix("ValueError: "))
         if plan:
             for check in requirements.evaluate(plan, result["values"], result["findings"]):
-                if "metric" in check and check["status"] != "pass":
+                if "metric" in check and check["status"] != "pass" and requirements.binds(check):
                     raise Blocked(part, preset, next(requirements.notices([check]))["message"])
         for finding in result["findings"]:
             if finding["severity"] == "fail":
