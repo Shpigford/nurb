@@ -97,12 +97,23 @@ def test_what_strips_or_binds_is_refused_with_the_number_that_works(kwargs, para
     assert refused.value.param == param
 
 
-def test_the_edges_of_each_limit_build():
-    thread(8, 6.4)
-    thread(10, 4.9, pitch=1.5)
-    thread(10, 30, pitch=5)
-    thread(10, 6.4, clearance=0.3)
-    thread(10, 6.4, clearance=0.6)
+@pytest.mark.parametrize(
+    "args, kwargs",
+    [
+        ((8, 6.4), {}),
+        ((10, 4.9), dict(pitch=1.5)),
+        ((10, 30), dict(pitch=5)),
+        ((10, 6.4), dict(clearance=0.3)),
+        ((10, 6.4), dict(clearance=0.6)),
+        ((26.28, 13), dict(pitch=2.2087)),
+    ],
+)
+def test_the_edges_of_each_limit_build(args, kwargs):
+    """A boolean the kernel drops still returns a shape, so each half is checked whole."""
+    rod, cutter = thread(*args, **kwargs)
+    for half in (rod, cutter):
+        assert half.is_valid
+        assert len(half.solids()) == 1
 
 
 def test_the_pitch_is_coarse_and_grows_with_the_diameter():

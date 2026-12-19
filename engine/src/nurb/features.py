@@ -115,7 +115,7 @@ def holes(shape):
     screw hole. None for a mesh, which has no cylinders to read.
     """
     from build123d import GeomType, Vector
-    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from nanocct.BRepAdaptor import BRepAdaptor_Surface
 
     from .meshpart import Mesh
 

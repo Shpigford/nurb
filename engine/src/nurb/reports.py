@@ -1,0 +1,164 @@
+"""Faults in nurb or the kernel that the desktop app sends as crash reports.
+
+The engine holds no Sentry client. The desktop shell owns the DSN and the person's
+switch, and reads the serve's stderr, which the build worker shares. A line that
+starts with MARK is one report, as JSON. A report names nurb's and build123d's own
+functions and counts, and never anything of the person's: no part names, source,
+parameters or geometry.
+
+A failure the person's own code caused is not a fault and is never reported. These
+are: the build worker dying, the kernel failing inside one of nurb's helpers, a
+plain bug in nurb, and how a library came through a kernel upgrade.
+"""
+
+import json
+import linecache
+import pathlib
+import sys
+
+from . import db
+
+MARK = "nurb-report: "
+NURB = pathlib.Path(__file__).resolve().parent
+
+# One report per fault per process. A slider dragged across a broken range would
+# otherwise send the same fault on every step.
+_sent = set()
+
+# The build worker's reports, while it holds them for the serve. Windows starts the
+# worker without the serve's stderr, so the worker hands them back with each result.
+held = None
+
+
+def report(kind, **tags):
+    key = (kind, *sorted(tags.items()))
+    if key in _sent:
+        return
+    _sent.add(key)
+    line = json.dumps({"kind": kind, "kernel": kernel(), "tags": {k: v for k, v in tags.items() if v is not None}})
+    if held is not None:
+        held.append(line)
+    else:
+        say(line)
+
+
+def say(line):
+    print(MARK + line, file=sys.stderr, flush=True)
+
+
+def kernel():
+    from importlib.metadata import version
+
+    try:
+        return f"build123d {version('build123d')}, nanocct {version('nanocct')}"
+    except Exception:
+        return None
+
+
+def _module(frame):
+    return frame.f_globals.get("__name__", "?")
+
+
+def _ours(filename):
+    return pathlib.Path(filename).resolve().is_relative_to(NURB)
+
+
+def build_failed(exc, part_path):
+    """Report a build failure that is nurb's fault, not the part's.
+
+    Two shapes count. A part called one of nurb's helpers, and the failure came from
+    below it, in build123d or the kernel: OCCT refusing geometry a helper made. Or
+    nurb's own code raised the kind of error that is a bug, not a refusal.
+    """
+    part = str(pathlib.Path(part_path).resolve())
+    frames, tb_lines = [], []
+    tb = exc.__traceback__
+    while tb is not None:
+        frames.append(tb.tb_frame)
+        tb_lines.append(tb.tb_lineno)
+        tb = tb.tb_next
+    # Only what ran after the part's own last line: the helper it called, and below.
+    last_part = max((i for i, f in enumerate(frames) if f.f_code.co_filename == part), default=None)
+    if last_part is None:
+        return
+    below = frames[last_part + 1 :]
+    helper = next((f for f in below if _ours(f.f_code.co_filename)), None)
+    if helper is None:
+        return
+    innermost = below[-1]
+    if _ours(innermost.f_code.co_filename):
+        # A `raise` in nurb is a refusal written for the person, whatever its type.
+        # Python itself raising one of these inside nurb is a bug.
+        said = linecache.getline(innermost.f_code.co_filename, tb_lines[-1]).strip()
+        if said.startswith("raise") or not isinstance(exc, (TypeError, AttributeError, IndexError, KeyError, NameError)):
+            return
+        reason = "bug"
+    else:
+        reason = "kernel"
+    report(
+        "helper_failed",
+        reason=reason,
+        helper=f"{_module(helper)}.{helper.f_code.co_name}",
+        failed_in=f"{_module(innermost)}.{innermost.f_code.co_name}",
+        error=type(exc).__name__,
+    )
+
+
+def worker_crashed(dump, exitcode, scratch):
+    """Report the build worker dying, with the innermost nurb and build123d functions
+    in the faulthandler dump that ran above the part's own code, when it wrote one.
+
+    The dump lists the most recent call first, and the person's files all live under
+    `scratch`, so the scan stops at the first of them: below it is nurb's builder,
+    which is on every stack and says nothing about the crash."""
+    scratch = pathlib.Path(scratch).resolve()
+    found = {"nurb": None, "build123d": None}
+    for line in dump.splitlines():
+        line = line.strip()
+        if not line.startswith('File "'):
+            continue
+        filename, _, rest = line[6:].partition('"')
+        name = rest.rpartition(" in ")[2]
+        path = pathlib.Path(filename).resolve()
+        if path.is_relative_to(scratch):
+            break
+        if found["nurb"] is None and path.is_relative_to(NURB):
+            found["nurb"] = ".".join(["nurb", *path.relative_to(NURB).with_suffix("").parts, name])
+        if found["build123d"] is None and "build123d" in path.parts:
+            found["build123d"] = f"{path.stem}.{name}"
+    report("worker_crashed", exitcode=exitcode, nurb_frame=found["nurb"], build123d_frame=found["build123d"])
+
+
+def kernel_rebuild(conn):
+    """Once the library has rebuilt on a new kernel, report how many parts that built
+    before still build, how many broke, and how many changed size, then forget them.
+
+    Called when the background builder runs out of work, so a part still unbuilt is
+    waiting for the person to approve it, and is counted as that."""
+    if conn.execute("SELECT 1 FROM kernel_rebuild LIMIT 1").fetchone() is None:
+        return
+    rows = conn.execute(
+        "SELECT kernel_rebuild.volume AS before, kernel_rebuild.findings AS findings_before, run.status,"
+        " json_extract(run.stats, '$.volume') AS after, json_array_length(run.findings) AS findings_after"
+        " FROM kernel_rebuild JOIN parts ON parts.current_revision_id = kernel_rebuild.revision_id AND parts.archived = 0"
+        " LEFT JOIN build_runs AS run ON run.id = ("
+        "   SELECT id FROM build_runs WHERE revision_id = kernel_rebuild.revision_id AND overrides = '{}'"
+        "   ORDER BY started_at DESC LIMIT 1)"
+    ).fetchall()
+    if rows:
+        built = [row for row in rows if row["status"] is not None]
+        report(
+            "kernel_rebuild",
+            parts=len(rows),
+            broke=sum(row["status"] != "ok" for row in built),
+            # A dropped chamfer moved the gridfinity shelf by 0.08%, so the bar sits below that.
+            changed_volume=sum(
+                row["status"] == "ok" and bool(row["before"]) and row["after"] is not None
+                and abs(row["after"] - row["before"]) > 5e-4 * abs(row["before"])
+                for row in built
+            ),
+            changed_findings=sum(row["status"] == "ok" and row["findings_after"] != row["findings_before"] for row in built),
+            unbuilt=len(rows) - len(built),
+        )
+    with db.transaction(conn):
+        conn.execute("DELETE FROM kernel_rebuild")

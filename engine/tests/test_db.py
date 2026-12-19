@@ -822,3 +822,28 @@ def test_moving_a_part_carries_the_artwork_it_reads(tmp_path):
         assert [row["path"] for row in db.project_files_of(conn, target)] == ["artwork/logo.svg"]
     finally:
         conn.close()
+
+
+def test_builds_from_the_old_kernel_are_dropped_so_the_library_rebuilds(tmp_path):
+    """OCCT 8 shapes some parts differently, so a 0.11 run must not stand in for a 0.15 build."""
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        project = db.create_project(conn, "p")
+        part = db.create_part(conn, project, "bracket", "from nurb import *\n")
+        revision = conn.execute("SELECT current_revision_id FROM parts WHERE id = ?", (part,)).fetchone()[0]
+        conn.execute(
+            "INSERT INTO build_runs (id, revision_id, status, started_at) VALUES ('old', ?, 'ok', 'then')",
+            (revision,),
+        )
+        conn.execute("DROP TABLE kernel_rebuild")  # as a library from before this version has it
+        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 1}")
+        conn.commit()
+    finally:
+        conn.close()
+
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM build_runs").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM part_revisions").fetchone()[0] == 1
+    finally:
+        conn.close()

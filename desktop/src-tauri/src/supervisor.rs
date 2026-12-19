@@ -472,6 +472,10 @@ fn watch_stderr(stderr: ChildStderr, tail: Arc<Mutex<VecDeque<String>>>) -> thre
                 }
                 tail.push_back(line.clone());
             }
+            if let Some(report) = line.strip_prefix(crash::REPORT_MARK) {
+                crash::engine_report(report);
+                continue;
+            }
             if let Some((title, text)) = traceback.feed(&line) {
                 crash::engine_error(&title, &text, None);
             }

@@ -118,6 +118,6 @@ def test_every_library_comes_ready_made_for_intel_macs():
     for package in lock["package"]:
         wheels.setdefault(package["name"], []).extend(w["url"].rsplit("/", 1)[-1] for w in package.get("wheels", []))
     compiled = {name for name, files in wheels.items() if any(_installs(w, ("arm64", "universal2")) for w in files)}
-    assert "cadquery-ocp-novtk" in compiled
+    assert "nanocct" in compiled
     missing = {name for name in compiled if not any(_installs(w, ("x86_64", "universal2")) for w in wheels[name])}
     assert not missing, f"no Intel Mac wheel for {sorted(missing)}: constrain each to its last version that has one"

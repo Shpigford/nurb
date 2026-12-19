@@ -6,6 +6,7 @@ sequence `nurb dev` runs, and write what came back into build_runs.
 
 import atexit
 import contextlib
+import faulthandler
 import hashlib
 import json
 import multiprocessing
@@ -18,10 +19,12 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import builder, checks, db, failures, fit_tests, materialize, pieces, probe, raster, registry, requirements, sandbox
+from . import builder, checks, db, failures, fit_tests, materialize, pieces, probe, raster, registry, reports, requirements, sandbox
 from .polish import stats as polish_stats
 
 BUILD_TIMEOUT_SECONDS = 240
+# Where the build worker leaves its stack when the kernel crashes it, inside scratch.
+FAULTS = "worker-faults.txt"
 
 
 def _empty_result(error, *, timed_out=False):
@@ -158,6 +161,10 @@ def _build_in_process(
                 return result
         error = f"{type(exc).__name__}: {exc}"
         tb = _user_traceback(exc, path)
+        try:
+            reports.build_failed(exc, path)
+        except Exception:
+            pass  # a report must never cost a build its result
         hint = _import_hint(exc)
         if hint:
             # Above the exception line, not after it: the app shows a failed
@@ -598,6 +605,8 @@ def _export_in_process(
                 raise ValueError(
                     f"{part_name} is a mesh, and STEP carries solids. Export it as STL or 3MF"
                 )
+            if shape.is_empty:
+                raise builder.BuildError(f"{part_name} has no geometry to export; the build's findings say why")
             export_step(shape, str(target))
         else:
             raise ValueError(f"nurb does not export {fmt!r}")
@@ -942,12 +951,16 @@ def _worker_main(connection, walls=None):
     their process-only isolation through the serve's health response.
     """
     refused = None
+    reports.held = []
     if walls is not None:
         # The serve already made and hardened the home these walls sit in. Naming it
         # keeps db.home() here from chmodding a folder the walls refuse (issue #631).
         os.environ["NURB_HOME"] = str(pathlib.Path(walls[0]).parent)
         try:
             sandbox.use_temp(walls[0])
+            # A kernel crash ends the worker with no traceback. This leaves its stack
+            # where the serve reads it after, to say which function it died in.
+            faulthandler.enable(open(pathlib.Path(walls[0]) / FAULTS, "w"))
             sandbox.confine(walls)
         except OSError as exc:
             refused = str(exc)
@@ -978,6 +991,9 @@ def _worker_main(connection, walls=None):
                 for key in list(_built):
                     if pathlib.Path(key[0]).is_relative_to(request["scratch_root"]):
                         del _built[key]
+        if isinstance(result, dict) and reports.held:
+            # A copy: a cached result would otherwise carry these into every later hit.
+            result, reports.held = {**result, "reports": reports.held}, []
         try:
             connection.send(result)
         except (BrokenPipeError, EOFError, OSError):
@@ -1040,10 +1056,21 @@ class _EngineWorker:
                     f"build exceeded the {timeout:g} second deadline; simplify the part and try again",
                     timed_out=True,
                 )
-            return self.connection.recv()
+            result = self.connection.recv()
+            for line in result.pop("reports", []) if isinstance(result, dict) else []:
+                reports.say(line)
+            return result
         except (BrokenPipeError, EOFError, OSError):
-            exitcode = self.process.exitcode if self.process is not None else None
+            process = self.process
             self._stop()
+            # Read after the join in `_stop`: a worker that just died may not have an exit code yet.
+            exitcode = process.exitcode if process is not None else None
+            scratch = pathlib.Path(sandbox.walls(self.scratch or db.home() / "scratch")[0])
+            try:
+                dump = (scratch / FAULTS).read_text(errors="replace")
+            except OSError:
+                dump = ""
+            reports.worker_crashed(dump, exitcode, scratch)
             return _empty_result(f"the CAD engine stopped during the build (exit code {exitcode})")
 
 

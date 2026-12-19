@@ -110,6 +110,39 @@ def test_a_45_degree_ramped_roofline_crowns_cleanly():
     out = crown(wall)
     assert out.is_valid
     assert not [f for f in out.faces() if f.area < 1.0]
+    # The bead is there: OCCT 8 can fuse it at one seam into the bare wall, no error.
+    assert out.volume > wall.volume + 250
+    assert out.bounding_box().max.Z > wall.bounding_box().max.Z + 1
+
+
+@pytest.mark.parametrize(
+    "drop, low, radius",
+    [
+        (-3, 12, None),  # the first seam's fuse comes back null
+        (-3, 6.4, 1.1),  # one seam returns a broken solid that only meshes plausibly
+        (-8, 12, 0.6),  # the first four seams all fail
+    ],
+)
+def test_ramped_rims_that_built_on_occt_7_still_build(drop, low, radius):
+    """OCCT 8 fails the union at more seams than 7.9, so these need the retries."""
+    wall = roofline_cut(
+        ring(RectangleRounded(50, 34, 6), 24),
+        [(-30, 20), (drop, 20), (drop + 8, low), (30, low), (30, 30), (-30, 30)],
+    )
+    out = crown(wall, radius)
+    assert out.is_valid
+    assert len(out.solids()) == 1
+    assert out.volume > wall.volume + 50
+    assert out.bounding_box().max.Z > wall.bounding_box().max.Z
+
+
+def test_a_round_rim_is_one_solid():
+    """A bead that comes back as a second solid beside the wall is not a crown."""
+    from build123d import Circle
+
+    wall = extrude(Circle(15) - Circle(15 - 1.2), 20)
+    out = crown(wall)
+    assert len(out.solids()) == 1
 
 
 def test_refuses_sharp_plan_corners_and_names_the_fillet_fix():

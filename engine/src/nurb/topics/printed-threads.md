@@ -14,3 +14,5 @@ From M8 up, and on anything a lid screws onto, a printed thread is a real option
 - **A thread needs three pitches of length and a little more** to keep a full turn between its two square starts, and `thread` refuses less. A jar lid that holds wants two turns of engagement, four pitches of neck or more.
 
 `thread` never makes either of the fused faces in the kernel rule on two faces on one surface: its ridges stop short of the tip chamfer and sink 0.1mm into the core they stand on.
+
+Matching a thread that already exists, like a hose or a bottle neck, is the one time to sweep a profile by hand, because its form is measured, not chosen. Sweep with `frame=SweepFrame.FRENET` so the profile stays square to the helix. If the outside is made by cutting a threaded nut out of a cylinder, give that cylinder 0.1mm more radius than the crest: with its skin exactly on the crest, the kernel can return an empty or broken solid. Then check that the result is one valid solid whose volume lies between the root and crest cylinders.

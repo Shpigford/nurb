@@ -1,6 +1,6 @@
-//! Crash reports: Rust panics, the engine dying, and the engine's unhandled
-//! errors go to Sentry. The page reports its own errors with the same DSN and
-//! the same switch.
+//! Crash reports: Rust panics, the engine dying, the engine's unhandled errors,
+//! and the faults the engine reports itself (`engine_report`) go to Sentry. The
+//! page reports its own errors with the same DSN and the same switch.
 //!
 //! Only a release build made by `scripts/release.sh` carries a DSN, so a fork,
 //! a source build and every debug build send nothing. Errors in a person's own
@@ -122,6 +122,61 @@ pub fn engine_error(title: &str, log: &str, probe: Option<&str>) {
     );
 }
 
+/// What starts a line the engine writes for `engine_report`.
+pub const REPORT_MARK: &str = "nurb-report: ";
+
+/// A fault the engine noticed in nurb or the kernel during a build: the build
+/// worker crashing, OCCT failing inside one of nurb's helpers, a bug in nurb, or
+/// how a library came through a kernel upgrade. `engine/src/nurb/reports.py`
+/// writes it as one JSON line, naming nurb's and build123d's own functions and
+/// counts, never anything of the person's part.
+pub fn engine_report(json: &str) {
+    if dsn().is_none() {
+        return;
+    }
+    if let Ok(report) = serde_json::from_str::<serde_json::Value>(json) {
+        send_report(&report);
+    }
+}
+
+fn send_report(report: &serde_json::Value) {
+    let (title, level) = report_title(report);
+    sentry::with_scope(
+        |scope| {
+            scope.set_tag("source", "engine");
+            scope.set_tag("report", report["kind"].as_str().unwrap_or("unknown"));
+            if let Some(kernel) = report["kernel"].as_str() {
+                scope.set_tag("kernel", kernel);
+            }
+            for (key, value) in report["tags"].as_object().into_iter().flatten() {
+                scope.set_tag(key, value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string()));
+            }
+        },
+        || sentry::capture_message(&title, level),
+    );
+}
+
+/// The title Sentry groups by, so each helper and each place it failed is its own issue.
+fn report_title(report: &serde_json::Value) -> (String, sentry::Level) {
+    let tag = |key: &str| report["tags"][key].as_str().unwrap_or("?").to_owned();
+    match report["kind"].as_str() {
+        Some("worker_crashed") => {
+            let at = report["tags"]["nurb_frame"]
+                .as_str()
+                .or(report["tags"]["build123d_frame"].as_str())
+                .unwrap_or("part code");
+            (format!("Build worker crashed in {at}"), sentry::Level::Error)
+        }
+        Some("helper_failed") => (
+            format!("{} failed: {} in {}", tag("helper"), tag("error"), tag("failed_in")),
+            sentry::Level::Error,
+        ),
+        Some("helper_refused") => (format!("{} refused: {}", tag("helper"), tag("refusal")), sentry::Level::Warning),
+        Some("kernel_rebuild") => ("Library rebuilt on a new kernel".to_owned(), sentry::Level::Info),
+        other => (format!("Engine report: {}", other.unwrap_or("unknown")), sentry::Level::Warning),
+    }
+}
+
 /// How much memory macOS considers free, 0 to 100: the level its
 /// memory-pressure killer acts on.
 #[cfg(target_os = "macos")]
@@ -190,7 +245,30 @@ pub fn set_crash_reports(reports: State<CrashReports>, enabled: bool) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{memory_free_percent, scrub_text};
+    use super::{memory_free_percent, report_title, scrub_text};
+
+    #[test]
+    fn an_engine_report_carries_its_kernel_and_tags() {
+        let report = serde_json::json!({"kind": "kernel_rebuild", "kernel": "build123d 0.15.0", "tags": {"parts": 13, "broke": 0}});
+        let events = sentry::test::with_captured_events(|| super::send_report(&report));
+        let tags = &events[0].tags;
+        assert_eq!(events[0].message.as_deref(), Some("Library rebuilt on a new kernel"));
+        assert_eq!(tags["report"], "kernel_rebuild");
+        assert_eq!(tags["kernel"], "build123d 0.15.0");
+        assert_eq!((tags["parts"].as_str(), tags["broke"].as_str()), ("13", "0"));
+    }
+
+    #[test]
+    fn an_engine_report_is_titled_by_where_it_failed() {
+        let crash = serde_json::json!({"kind": "worker_crashed", "tags": {"exitcode": -11, "build123d_frame": "three_d.fillet"}});
+        assert_eq!(report_title(&crash).0, "Build worker crashed in three_d.fillet");
+        let bare = serde_json::json!({"kind": "worker_crashed", "tags": {"exitcode": -11}});
+        assert_eq!(report_title(&bare).0, "Build worker crashed in part code");
+        let failed = serde_json::json!({"kind": "helper_failed", "tags": {"helper": "nurb.crown.crown", "error": "RuntimeError", "failed_in": "build123d.topology.three_d.fuse"}});
+        assert_eq!(report_title(&failed).0, "nurb.crown.crown failed: RuntimeError in build123d.topology.three_d.fuse");
+        let rebuilt = serde_json::json!({"kind": "kernel_rebuild", "tags": {"parts": 3}});
+        assert_eq!(report_title(&rebuilt), ("Library rebuilt on a new kernel".to_owned(), sentry::Level::Info));
+    }
 
     #[test]
     #[cfg(any(target_os = "macos", target_os = "linux"))]

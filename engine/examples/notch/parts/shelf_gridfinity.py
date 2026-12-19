@@ -105,10 +105,14 @@ def shelf_gridfinity(
     # get polished, and if their chamfer bands meet the kernel cannot build the
     # corner. Fusion failed in the same place with ASM_BL_NO_MATE; OCCT raises
     # "BRep_API: command not done" and needs a little more room than Fusion did.
+    #
+    # The tip stands 0.1mm back from where the middle sockets' corner arcs begin. Exactly
+    # on that point, OCCT cannot close the chamfer down the tip's inner corner.
+    tip = -(item_depth + grid_y * cell / 2) + 0.1
     section = Plane.XZ * Polygon(
         (MERGE_X, top),
-        (-(item_depth + grid_y * cell / 2), top),
-        (-(item_depth + grid_y * cell / 2), top + gusset_tip),
+        (tip, top),
+        (tip, top + gusset_tip),
         (-item_depth, -gusset_drop),
         (MERGE_X, -gusset_drop),
         align=None,

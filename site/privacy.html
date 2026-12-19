@@ -102,6 +102,7 @@
     <h2>Crash reports</h2>
     <div>
       <p>When the desktop app itself breaks, on Mac, Windows or Linux, it sends us a report through Sentry, a service for that. The report has the error, the last lines the engine wrote, the versions of nurb and your operating system, the kind of computer, and, on Mac and Linux, how much memory was free. Your home folder's name and your computer's name are taken out. Parts and chats are not attached, but an error's own words can name a part.</p>
+      <p>It also sends a report when the CAD engine fails or crashes inside nurb's own tools while building a part, and once after an update that changes the CAD engine, with counts of how many of your parts still build, broke, or changed size. These reports name nurb's own functions and give counts. They never carry a part's name, code, settings or shape.</p>
       <p>Turn this off in Settings, General. Versions up to 1.17 also told Sentry each time the app was opened, and sent the time zone and language with a report. Later versions do neither.</p>
       <p>The phone app sends no reports. Apple may share crash data from phones whose owners agreed to that with Apple.</p>
     </div>

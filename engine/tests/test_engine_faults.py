@@ -18,15 +18,15 @@ import urllib.request
 
 import pytest
 
-from nurb import db, engine_run, folder
+from nurb import db, engine_run, folder, reports
 
 SERVE = [sys.executable, "-m", "nurb.serve"]
 
 # The same kernel call issue #247 named, reached directly: an adaptor with no curve
 # dereferences null in `D0`. No Python traceback, no exception, just a dead process.
 CRASHING = """from nurb import *
-from OCP.Geom2dAdaptor import Geom2dAdaptor_Curve
-from OCP.gp import gp_Pnt2d
+from nanocct.Geom2dAdaptor import Geom2dAdaptor_Curve
+from nanocct.gp import gp_Pnt2d
 
 
 @part
@@ -82,7 +82,7 @@ def run_row(conn, run_id):
     return conn.execute("SELECT * FROM build_runs WHERE id = ?", (run_id,)).fetchone()
 
 
-def test_a_kernel_fault_is_an_error_and_the_next_build_still_runs(conn):
+def test_a_kernel_fault_is_an_error_and_the_next_build_still_runs(conn, capfd):
     """A segfault inside OCCT ends as one error row, not a dead process."""
     project_id = db.create_project(conn, "scratchpad")
     bracket = db.create_part(conn, project_id, "bracket", CRASHING)
@@ -93,6 +93,11 @@ def test_a_kernel_fault_is_an_error_and_the_next_build_still_runs(conn):
     assert row["status"] == "error"
     assert "engine stopped" in row["error"], row["error"]
     assert result["glb_bytes"] is None
+    # The crash is reported, and it happened in the part's own code, so no nurb
+    # function is named: the builder under every part is not where it died.
+    said = [json.loads(line.partition(reports.MARK)[2]) for line in capfd.readouterr().err.splitlines() if reports.MARK in line]
+    crashed = [r for r in said if r["kind"] == "worker_crashed"]
+    assert crashed and crashed[0]["tags"]["exitcode"] and "nurb_frame" not in crashed[0]["tags"]
 
     next_run, next_result = engine_run.run_build(conn, cube)
     assert run_row(conn, next_run)["status"] == "ok"
@@ -265,3 +270,20 @@ def test_a_kernel_fault_does_not_take_the_serve_down(tmp_path, monkeypatch):
         conn.close()
     assert row["status"] == "error"
     assert "engine stopped" in row["error"]
+
+
+def test_a_report_from_inside_the_worker_reaches_the_serves_stderr(conn, capfd):
+    """Windows starts the worker without the serve's stderr, so a report travels back with the result."""
+    project_id = db.create_project(conn, "scratchpad")
+    part = db.create_part(
+        conn,
+        project_id,
+        "probe",
+        "from nurb import *\nfrom nurb import reports\n\n\n@part\ndef probe(w=10.0):\n"
+        "    reports.report('helper_refused', helper='nurb.test.probe', refusal='worker')\n"
+        "    return Box(w, w, w)\n",
+    )
+    _, result = engine_run.run_build(conn, part)
+    assert result["glb_bytes"] and "reports" not in result
+    lines = [line for line in capfd.readouterr().err.splitlines() if line.startswith(reports.MARK)]
+    assert [json.loads(line.partition(reports.MARK)[2])["tags"] for line in lines] == [{"helper": "nurb.test.probe", "refusal": "worker"}]
