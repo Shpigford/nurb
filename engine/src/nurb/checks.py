@@ -81,6 +81,7 @@ LABELS = {
     "bulb_clearance": "bulb too close",
     "vase": "vase outline",
     "sealed_cavity": "sealed pocket",
+    "orientation": "turn it over",
 }
 
 
@@ -185,6 +186,11 @@ ACROSS = (
 )
 
 
+# Judged from what the rules found rather than from the part alone: another side down
+# that needs less support. Run by `_run` once the pose as modelled has been judged.
+ADVICE = ("orientation",)
+
+
 def rule(name):
     def register(fn):
         RULES[name] = fn
@@ -241,6 +247,7 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
             from .holes import screw_findings
 
             found = [*found, *screw_findings(placed_hardware(shape))]
+        found.extend(_pieces_print(scene, only))
         # Sorted like every other part's findings: a jam reads before a pass that rubs.
         return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
     ctx = ctx or Context()
@@ -269,7 +276,7 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
         # A part cut for the bed prints as its pieces, so each is judged as its own
         # print, and the whole once against what it is made for.
         found = []
-        per_piece = [r for r in (only or RULES) if r != "object"]
+        per_piece = [r for r in (only or [*RULES, *ADVICE]) if r != "object"]
         for i, piece in enumerate(split if per_piece else [], 1):
             for f in _run(piece, ctx, per_piece, stop):
                 found.append(replace(f, message=f"piece {i}: {f.message}", plain=f"piece {i}: {f.said}"))
@@ -314,6 +321,8 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
 
         found.extend(vase_findings(shape))
     found.extend(_wall_checks(shape, ctx, only, blank, cosmetic))
+    if not only or "orientation" in only:
+        found.extend(orientation(shape, blank, ctx, found))
     zones = getattr(shape, "_nurb_grid", None)
     if zones:
         from .gridfinity import inside
@@ -334,6 +343,96 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
         placed = placed_hardware(shape)
         found = [f for f in found if f.rule != "bed_bevel" or not at_insert_mouth(f.where, placed)]
     return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
+
+
+# What an assembly repeats about each part it prints: whether that part needs support
+# where it lies. Each part's own build has the rest of its findings.
+PRINTS = ("overhang", "floating", "stability", "orientation")
+
+
+def _pieces_print(scene, only):
+    """How each part an assembly prints will print, in the pose it was modelled in.
+
+    An assembly is judged on its motion, and that alone let a caster whose wheel and
+    fork both needed support say it was ready to print: the person looks at the
+    assembly, and the file they download is its parts. So it repeats the print
+    findings of each part once, with that part's own settings. No spot is attached,
+    because it would be in the part's frame and not where the part sits here.
+    """
+    rules = [r for r in PRINTS if not only or r in only]
+    if not rules:
+        return []
+    found, seen = [], set()
+    for instance in scene.instances:
+        key = (instance.path, instance.overrides)
+        if key in seen:
+            continue
+        seen.add(key)
+        name = pathlib.Path(instance.path).stem
+        try:
+            ctx = from_card(instance.path)
+        except ValueError:
+            ctx = Context()  # a card that does not parse is that part's build to report
+        kept = {}
+        for f in _run(instance.solid, ctx, rules):
+            kept.setdefault(f.rule, f)
+        found.extend(
+            replace(f, message=f"{name}: {f.message}", plain=f"{name}: {f.said}", where=None)
+            for f in kept.values()
+        )
+    return found
+
+
+# The other sides a part can print on: the side that goes down, what to call it to the
+# agent and to the person, and the rotation that puts it there, which the agent writes.
+SIDES = (
+    ((0.0, 0.0, 1.0), "upside down", "upside down", "Axis.X, 180"),
+    ((1.0, 0.0, 0.0), "on its +X side", "on its side", "Axis.Y, 90"),
+    ((-1.0, 0.0, 0.0), "on its -X side", "on its side", "Axis.Y, -90"),
+    ((0.0, 1.0, 0.0), "on its +Y side", "on its side", "Axis.X, -90"),
+    ((0.0, -1.0, 0.0), "on its -Y side", "on its side", "Axis.X, 90"),
+)
+
+
+def _needs_support(shape, ctx):
+    """The spots that cannot print unaided with `ctx.up` as the build direction."""
+    return [f for f in (*overhang(shape, ctx), *floating(shape, ctx)) if f.severity == FAIL]
+
+
+def orientation(shape, blank, ctx, found):
+    """Another side down that prints with fewer support spots than the part as modelled.
+
+    The rules judge the pose the part was modelled in, and a part modelled standing up
+    is often one turn away from printing clean: a wheel on its rim needs support all
+    round, and the same wheel on its side needs none. Only axis turns are tried,
+    because those are what a person can picture and an agent can write exactly. Snaps
+    and springs settle their own orientation, so a part carrying them is left alone.
+    """
+    if tuple(ctx.up) != (0.0, 0.0, 1.0) or getattr(shape, "_nurb_snaps", None) or getattr(shape, "_nurb_springs", None):
+        return []
+    now = sum(1 for f in found if f.rule in ("overhang", "floating") and f.severity == FAIL)
+    if not now:
+        return []
+    best = None
+    for down, side, said, turn in SIDES:
+        turned = replace(ctx, up=tuple(-c for c in down))
+        if any(f.severity == FAIL for f in stability(blank, turned)):
+            continue
+        left = len(_needs_support(blank, turned))
+        low, high = _span(blank, Vector(*turned.up))
+        score = (left, high - low)
+        if left < now and (best is None or score < best[0]):
+            best = (score, side, said, turn)
+    if best is None:
+        return []
+    (left, _), side, said, turn = best
+    message = f"{now} support findings as modelled, {left} printed {side}"
+    plain = f"needs support standing like this. Printed {said}, it needs {'less' if left else 'none'}"
+    message += (
+        f". Model it in that pose, `part.rotate({turn})`, before the polish pass so the "
+        "edges that land on the bed stay sharp, then build again"
+    )
+    return [Finding("orientation", WARN, message, value=float(left), plain=plain)]
 
 
 def _wall_checks(shape, ctx, only, blank, cosmetic):
