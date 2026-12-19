@@ -6,6 +6,8 @@ import { progressText, usePrinters } from "./printerStatus"
 import { useLive } from "./live"
 import { activity } from "./activity"
 import { priced, printTime, spokenName } from "./cards"
+import { partTree } from "./AssemblyStrip"
+import CopiesPlate, { type CopiesPrinter } from "./Copies"
 
 /** What a layout came to, for the breadcrumb's count. */
 export type PlateCount = { plates: number; hanging: number; needed: number; arranges: boolean }
@@ -30,6 +32,10 @@ export default function PlateView({
   slicer,
   onOpenInSlicer,
   onLayout,
+  onFilling,
+  fillable,
+  printer,
+  onChoosePrinter,
 }: {
   projectId: string
   folder: string
@@ -44,7 +50,21 @@ export default function PlateView({
   onOpenInSlicer?: (filename: string, blob: Blob, app: string) => Promise<void>
   /** Told each layout, so the breadcrumb can say how many plates it came to. */
   onLayout?: (laid: PlateCount) => void
+  /** Told when one part takes over the plate, because the rows' count says nothing about it. */
+  onFilling?: (filling: boolean) => void
+  /** The parts a whole plate can be filled with, the pieces of an assembly included. */
+  fillable: Part[]
+  /** The project's printer, which a plate of copies is laid out for. */
+  printer: CopiesPrinter | null
+  onChoosePrinter: (part: Part) => void
 }) {
+  const [filling, setFilling] = useState<string | null>(null)
+  const filled = fillable.find((p) => p.id === filling)
+  const isFilled = filled !== undefined
+  useEffect(() => {
+    onFilling?.(isFilled)
+    return () => onFilling?.(false)
+  }, [isFilled])
   const [layout, setLayout] = useState<PlateLayout | null>(null)
   const [error, setError] = useState<string | null>(null)
   // A refetch and a change can be out together, so the controls wait for both.
@@ -173,6 +193,22 @@ export default function PlateView({
   const arranges = arrangesIn(layout)
   const bed = single?.bed ?? layout?.bed
   const overflow = plates.length > groups.size
+
+  if (filled) {
+    return (
+      <CopiesPlate
+        key={filled.id}
+        part={filled}
+        printer={printer}
+        back="Back to all parts"
+        onBack={() => setFilling(null)}
+        onChoosePrinter={() => onChoosePrinter(filled)}
+        save={save}
+        slicer={slicer}
+        onOpenInSlicer={onOpenInSlicer}
+      />
+    )
+  }
 
   return (
     <>
@@ -317,6 +353,31 @@ export default function PlateView({
             )
           })}
         </ul>
+        {fillable.length > 0 ? (
+          <div className="border-t border-line px-4 py-3">
+            <Menu
+              label="Fill a plate with one part"
+              portal
+              above
+              filter={fillable.length > 8 ? "Find a part" : undefined}
+              className="w-full"
+              menuClassName="w-[254px] max-h-[min(420px,60vh)] overflow-y-auto!"
+              triggerClassName="flex h-9 w-full items-center justify-center gap-2 rounded-control border border-line text-ink-soft hover:border-panel-edge hover:text-ink"
+              trigger={() => (
+                <>
+                  <Icon name="grid" />
+                  <span className="btn-label">Fill with one part</span>
+                  <Icon name="chevron-down" />
+                </>
+              )}
+              items={partTree(fillable).map(({ part, depth }) => ({
+                label: spokenName(part),
+                depth,
+                onSelect: () => setFilling(part.id),
+              }))}
+            />
+          </div>
+        ) : null}
         <div className="flex flex-col gap-3 border-t border-line bg-ground px-4 py-3">
           <div className="flex justify-between text-[13px] text-ink-soft">
             <span>Print time</span>
