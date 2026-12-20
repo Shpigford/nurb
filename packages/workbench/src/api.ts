@@ -264,6 +264,7 @@ const SLICER_LABELS: Record<string, string> = {
   CrealityPrint: "Creality Print",
   AnycubicSlicerNext: "Anycubic Slicer Next",
   QIDIStudio: "QIDI Studio",
+  FlashStudio: "Flash Studio",
 }
 
 /** A slicer's name as people write it. */
