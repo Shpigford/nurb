@@ -27,8 +27,12 @@ const HEALTH_TIMEOUT: Duration = Duration::from_millis(500);
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 // A serve on its way out takes 0.75s from SIGTERM to exit on an idle machine.
 const EXIT_GRACE: Duration = Duration::from_secs(3);
-/// How much of the engine's stderr a crash report carries.
-const TAIL_LINES: usize = 80;
+/// How a probe that connected and heard nothing back begins.
+const NO_ANSWER: &str = "no answer within";
+/// How much of the engine's stderr a crash report carries: room for the stacks of
+/// every thread a hung serve has, idle ones included, without losing what came before.
+/// Sentry keeps 256KB of extra per event, and this is a few dozen.
+const TAIL_LINES: usize = 400;
 
 /// What the webview needs to reach the serve: it fetches and opens its
 /// websocket against this URL directly.
@@ -55,7 +59,7 @@ pub struct Supervisor {
     home: Option<PathBuf>,
     /// The last lines our serves wrote to stderr, across restarts, for a crash
     /// report to say what the engine said before it died.
-    tail: Arc<Mutex<VecDeque<String>>>,
+    tail: Arc<Mutex<Tail>>,
     /// Another computer's engine, reached at a loopback port, used instead of our own.
     remote: Mutex<Option<ServeInfo>>,
 }
@@ -63,6 +67,14 @@ pub struct Supervisor {
 struct SupervisorState {
     phase: Phase,
     shutting_down: bool,
+}
+
+#[derive(Default)]
+struct Tail {
+    lines: VecDeque<String>,
+    /// When the last line came. A report has no other way to tell a line written a
+    /// moment before a hang from one written hours earlier.
+    at: Option<Instant>,
 }
 
 enum Phase {
@@ -143,6 +155,16 @@ impl Supervisor {
                     };
                     drop(state);
                     if let Some(child) = dead.child {
+                        // Read before the stacks arrive, which are output too.
+                        let quiet = self.tail.lock().unwrap().at.map(|at| at.elapsed());
+                        // Only a serve whose port took the probe and never answered
+                        // is hung. One shutting down has closed its port, and a
+                        // signal landing after Python drops the handler would turn
+                        // its clean exit into a crash. The grace `failure` gives a
+                        // hung serve to exit is what lets the stacks reach the tail.
+                        if probe.as_ref().is_err_and(|error| error.starts_with(NO_ANSWER)) {
+                            ask_for_stacks(&child, dead.info.pid);
+                        }
                         let outcome = failure(&child);
                         let shutting_down = self.is_shutting_down();
                         let session_terminated = outcome == ExitOutcome::SessionTerminated;
@@ -151,7 +173,7 @@ impl Supervisor {
                                 ExitOutcome::Unexpected(title) => crash::engine_error(
                                     &title,
                                     &self.tail_text(),
-                                    probe.err().as_deref(),
+                                    probe.err().map(|error| with_quiet(error, quiet)).as_deref(),
                                 ),
                                 ExitOutcome::Clean => {
                                     let _ = writeln!(
@@ -294,7 +316,7 @@ impl Supervisor {
                 // the person should read. The reader thread may still be draining
                 // the pipe, so give it a moment.
                 thread::sleep(Duration::from_millis(200));
-                let said = last_words(&self.tail.lock().unwrap());
+                let said = last_words(&self.tail.lock().unwrap().lines);
                 return Err(NotReady::Exited(
                     said.unwrap_or_else(|| format!("the serve exited: {status}")),
                 ));
@@ -400,7 +422,7 @@ impl Supervisor {
 
     fn tail_text(&self) -> String {
         let tail = self.tail.lock().unwrap();
-        tail.iter().map(String::as_str).collect::<Vec<_>>().join("\n")
+        tail.lines.iter().map(String::as_str).collect::<Vec<_>>().join("\n")
     }
 
     pub fn home(&self) -> PathBuf {
@@ -452,7 +474,7 @@ fn last_words(tail: &VecDeque<String>) -> Option<String> {
 /// traceback uvicorn logs for an exception the serve did not handle. Reads
 /// bytes rather than lines: a line that is not UTF-8 must not stop the reader,
 /// or the pipe fills and the serve blocks on its next write.
-fn watch_stderr(stderr: ChildStderr, tail: Arc<Mutex<VecDeque<String>>>) -> thread::JoinHandle<()> {
+fn watch_stderr(stderr: ChildStderr, tail: Arc<Mutex<Tail>>) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let mut reader = BufReader::new(stderr);
         let mut buf = Vec::new();
@@ -467,10 +489,11 @@ fn watch_stderr(stderr: ChildStderr, tail: Arc<Mutex<VecDeque<String>>>) -> thre
             diagnostic!("{line}");
             {
                 let mut tail = tail.lock().unwrap();
-                if tail.len() == TAIL_LINES {
-                    tail.pop_front();
+                if tail.lines.len() == TAIL_LINES {
+                    tail.lines.pop_front();
                 }
-                tail.push_back(line.clone());
+                tail.lines.push_back(line.clone());
+                tail.at = Some(Instant::now());
             }
             if let Some(report) = line.strip_prefix(crash::REPORT_MARK) {
                 crash::engine_report(report);
@@ -481,6 +504,30 @@ fn watch_stderr(stderr: ChildStderr, tail: Arc<Mutex<VecDeque<String>>>) -> thre
             }
         }
     })
+}
+
+/// Asks a serve that stopped answering to write every thread's stack to stderr,
+/// which the serve registers for on SIGUSR1 (NURB-DESKTOP-3). Only while `pid` is
+/// still in the process group we started: SIGUSR1 ends any process that has not
+/// registered for it, and a serve that exited may have left its pid to another.
+fn ask_for_stacks(child: &ManagedChild, pid: u32) {
+    #[cfg(unix)]
+    {
+        let group = child.state.lock().unwrap().process.id() as i32;
+        if unsafe { libc::getpgid(pid as i32) } == group {
+            crate::process::signal_pid(pid as i32, libc::SIGUSR1);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (child, pid);
+}
+
+/// How the probe failed, and how long the engine had been quiet by then.
+fn with_quiet(error: String, quiet: Option<Duration>) -> String {
+    match quiet {
+        Some(quiet) => format!("{error}; its last output was {}s earlier", quiet.as_secs()),
+        None => format!("{error}; it had written nothing"),
+    }
 }
 
 /// Collects one unhandled-exception traceback out of uvicorn's log. The block
@@ -674,7 +721,7 @@ fn loopback_get(port: u16, path: &str, timeout: Duration) -> Result<String, Stri
     stream.read_to_string(&mut response).map_err(|e| match e.kind() {
         // macOS reports a read timeout as EAGAIN, which reads like something else.
         std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
-            format!("no answer within {:?}", timeout)
+            format!("{NO_ANSWER} {:?}", timeout)
         }
         _ => format!("response: {e}"),
     })?;
@@ -884,7 +931,7 @@ mod tests {
             let reader = watch_stderr(engine.stderr.take().unwrap(), Arc::clone(&tail));
             assert!(engine.wait().unwrap().success());
             reader.join().unwrap();
-            assert_eq!(last_words(&tail.lock().unwrap()).as_deref(), Some("stopped"));
+            assert_eq!(last_words(&tail.lock().unwrap().lines).as_deref(), Some("stopped"));
             return;
         }
 
@@ -1197,6 +1244,57 @@ server.serve_forever()
             ExitOutcome::Unexpected("The engine stopped answering".into())
         );
         kill_tree(&wedged);
+    }
+
+    #[test]
+    fn a_hung_serve_leaves_its_stacks_in_the_report() {
+        // Stuck in C with the GIL held, as a long OCCT call on a serve thread is, and
+        // registered for SIGUSR1 the way the serve is (NURB-DESKTOP-3).
+        let script = "import faulthandler, re, signal, sys\n\
+            faulthandler.register(signal.SIGUSR1, all_threads=True)\n\
+            print('ready', file=sys.stderr, flush=True)\n\
+            re.match(r'(a+)+$', 'a' * 64 + 'b')\n";
+        let mut process = crate::process::command("python3")
+            .args(["-c", script])
+            .stdin(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let pid = process.id();
+        let tail = Arc::<Mutex<Tail>>::default();
+        watch_stderr(process.stderr.take().unwrap(), Arc::clone(&tail));
+        let child = ManagedChild { state: Mutex::new(ChildState { process, stopped: false }) };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !tail.lock().unwrap().lines.contains(&"ready".to_string()) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+
+        ask_for_stacks(&child, pid);
+
+        assert_eq!(failure(&child), ExitOutcome::Unexpected("The engine stopped answering".into()));
+        let log = tail.lock().unwrap().lines.iter().cloned().collect::<Vec<_>>().join("\n");
+        assert!(log.contains("most recent call first") && log.contains("in <module>"), "{log}");
+        kill_tree(&child);
+    }
+
+    #[test]
+    fn stacks_are_asked_only_of_a_process_in_our_group() {
+        // SIGUSR1 ends a process that has not registered for it, so a pid that is no
+        // longer our serve's must never get one.
+        let ours = managed("sleep 60");
+        let stranger = managed("sleep 60");
+        let pid = stranger.state.lock().unwrap().process.id();
+
+        ask_for_stacks(&ours, pid);
+
+        thread::sleep(Duration::from_millis(300));
+        assert!(exited(&stranger).is_none());
+        // Its own group does get one, and it is the end of it.
+        ask_for_stacks(&stranger, pid);
+        thread::sleep(Duration::from_millis(300));
+        assert!(exited(&stranger).is_some());
+        kill_tree(&ours);
+        kill_tree(&stranger);
     }
 
     #[test]

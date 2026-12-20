@@ -8,6 +8,7 @@ import contextlib
 import json
 import os
 import pathlib
+import signal
 import socket
 import stat
 import subprocess
@@ -128,6 +129,21 @@ def serving(home, port=None, command=SERVE):
     finally:
         proc.kill()
         proc.wait()
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGUSR1"), reason="the app asks with SIGUSR1, which Windows lacks")
+def test_a_serve_asked_for_its_stacks_writes_them_and_keeps_serving(home):
+    """The app sends SIGUSR1 to a serve that stopped answering before replacing it,
+    and the stacks it writes to stderr are the report's one record of what it was
+    stuck in (NURB-DESKTOP-3)."""
+    with serving(home) as url:
+        os.kill(state_of(home)["pid"], signal.SIGUSR1)
+        log = home / "test-serve.log"
+        deadline = time.monotonic() + 10
+        while "most recent call first" not in log.read_text() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert "most recent call first" in log.read_text()
+        assert get(f"{url}/health")[0] == 200
 
 
 def test_a_home_keeps_its_token_and_port_across_serves(home):

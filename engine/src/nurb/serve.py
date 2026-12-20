@@ -10,6 +10,7 @@ import base64
 import hashlib
 import contextlib
 import datetime
+import faulthandler
 import json
 import math
 import os
@@ -4209,6 +4210,12 @@ def run(port=None):
     from starlette.middleware.cors import CORSMiddleware
     from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+    # The app asks a serve that stopped answering for every thread's stack before it
+    # replaces it, and that is the report's one record of what the serve was stuck in
+    # (NURB-DESKTOP-3). faulthandler writes from the signal handler itself, so a
+    # thread holding the GIL inside OCCT cannot keep it quiet.
+    if hasattr(signal, "SIGUSR1"):
+        faulthandler.register(signal.SIGUSR1, all_threads=True)
     migrate_windows_home()
     home = db.home()
     home.mkdir(parents=True, exist_ok=True)
