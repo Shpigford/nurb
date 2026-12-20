@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { AssistantMarkdown, IconButton, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, photoDescription, type Message } from "@nurb/ui"
+import { AssistantMarkdown, DesignsCard, IconButton, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, photoDescription, type Message } from "@nurb/ui"
 
 // Tool calls, the builds they ran, and sizes first written down (the plan lists those)
 // are how the part got made; the page shows what was said and what changed.
@@ -18,6 +18,8 @@ function Payload({ message }: { message: Message }) {
       return <SpecCard spec={payload.spec} model={payload.model} effort={payload.effort} />
     case "measurement":
       return <MeasurementCard measurement={payload.measurement} />
+    case "designs":
+      return <DesignsCard designs={payload.designs} />
   }
 }
 

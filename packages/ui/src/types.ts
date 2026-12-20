@@ -231,6 +231,13 @@ export interface MessageAttachment {
   height: number
 }
 
+/** One of two designs built for a choice: its name, what it trades, and a picture (base64 PNG). */
+export interface DesignOption {
+  method: string
+  tradeoff: string
+  picture: string
+}
+
 // `tool` names the tool call that wrote the row, so a transcript can match a
 // live step to the row that replaces it.
 export type MessagePayload =
@@ -238,6 +245,7 @@ export type MessagePayload =
   | { type: "spec"; spec: Spec; model?: string; effort?: string; tool?: string }
   | { type: "measurement"; measurement: Measurement; tool?: string }
   | { type: "ask"; ask: SizeAsk; tool?: string }
+  | { type: "designs"; designs: DesignOption[]; tool?: string }
   | { type: "step"; step: ToolStep; tool?: string }
   | { type: "part_written"; part_id: string; tool?: never }
 

@@ -229,6 +229,12 @@ export interface MessageAttachment {
     width: number;
     height: number;
 }
+/** One of two designs built for a choice: its name, what it trades, and a picture (base64 PNG). */
+export interface DesignOption {
+    method: string;
+    tradeoff: string;
+    picture: string;
+}
 export type MessagePayload = {
     type: "build";
     build: BuildEvent;
@@ -246,6 +252,10 @@ export type MessagePayload = {
 } | {
     type: "ask";
     ask: SizeAsk;
+    tool?: string;
+} | {
+    type: "designs";
+    designs: DesignOption[];
     tool?: string;
 } | {
     type: "step";
