@@ -15,12 +15,23 @@ UNITS.update(dict.fromkeys(RELATIONS, "mm"))
 ROLE_COUNTS = {"bore_diameter": 1, "hole_count": 1, **RELATIONS}
 
 
+def _fixed(p):
+    return p["metric"] in RELATIONS or p.get("locked") or p["source"] in ("measured", "standard")
+
+
 def protected(plan):
     """Ordinary acceptance checks can report a miss while a part is being designed."""
     for item in (plan or {}).get("items", []):
         p = item.get("predicate")
-        if p and (p["metric"] in RELATIONS or p.get("locked") or p["source"] in ("measured", "standard")):
+        if p and _fixed(p):
             yield item
+
+
+def binds(check):
+    """Whether a miss refuses values the person chose. A size they asked for is where the
+    part started, and the slider offers it, so moving it is their new request. A count
+    and a fixed size still hold."""
+    return check["unit"] == "count" or _fixed(check)
 
 
 def errors(items):

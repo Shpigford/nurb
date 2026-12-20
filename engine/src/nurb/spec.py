@@ -181,6 +181,32 @@ def locked(plan):
     return [d["name"] for d in (plan or {}).get("dimensions", []) if _fixed(d)]
 
 
+def follow(conn, project_id, part_name, values, results):
+    """Saved defaults are the person's new request, so the asked sizes they moved follow
+    them. A fixed size never moves here: its check refused the save first."""
+    brief = current(conn, project_id, part_name)
+    if not brief:
+        return
+    moved = {r["id"]: round(r["actual"], 3) for r in results
+             if r["status"] == "fail" and not requirements.binds(r)}
+    changed = False
+    for d in brief["dimensions"]:
+        value = values.get(d["name"])
+        if type(value) in (float, int) and not _fixed(d) and not d.get("callout") and d["value_mm"] != value:
+            brief["summary"] = brief["summary"].replace(f"{d['value_mm']:g} mm", f"{value:g} mm", 1)
+            d["value_mm"] = value
+            changed = True
+    for item in brief["acceptance"]:
+        p = item.get("predicate")
+        if p and p["id"] in moved:
+            item["criterion"] = item["criterion"].replace(f"{p['target']:g}", f"{moved[p['id']]:g}", 1)
+            p["target"] = moved[p["id"]]
+            changed = True
+    if changed:
+        pin(conn, project_id, brief)
+        return brief
+
+
 def pin(conn, project_id, spec):
     spec_id = db.new_id()
     with db.transaction(conn):

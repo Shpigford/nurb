@@ -97,7 +97,7 @@ def _sample(conn, part, values, plan, deadline, cancelled, source, variant, *, f
             results = requirements.evaluate(plan, result["values"], result["findings"])
             sample["requirements"] = results
             for check in results:
-                if "metric" in check and check["status"] != "pass":
+                if "metric" in check and check["status"] != "pass" and requirements.binds(check):
                     sample.update(rule=check["id"], message=next(requirements.notices([check]))["message"])
                     return sample
         if files:
@@ -160,7 +160,7 @@ def check(conn, part, values, *, explore=False, source=None, deadline=None, vari
                 result = build(point)
             samples.append(result)
             if not explore and "rule" not in result and len(samples) == 1:
-                return
+                return None if variant else result
         first = samples[0]
         for sample in samples:
             if "rule" in sample:

@@ -1,8 +1,10 @@
 """The trial worker builds real solids but cannot publish them."""
 
+import json
+
 import pytest
 
-from nurb import db, engine_run, trials
+from nurb import db, engine_run, spec, trials
 from test_plate import call, client, conn  # noqa: F401
 from test_spec import SPEC, requested
 
@@ -69,6 +71,46 @@ def test_frozen_count(conn, part, client):  # noqa: F811
     failed, error = call(conn, "save_variant", dict(values, project_id=part["project_id"], part_name="bracket"))
     assert failed and "Two pieces" in error
     assert not db.parts_of(conn, part["project_id"])[0]["card_md"]
+
+
+@pytest.mark.parametrize("route", ["checked/apply", "checked/variants"])
+def test_asked_size_moves_with_the_slider(conn, part, client, route):  # noqa: F811
+    # Issue #787: "a 20 mm cube" pins a 20 mm check, and the slider stays free, so
+    # saving 22 is the person's new request. Only a locked or measured size refuses it.
+    target = requested(target=20)
+    args = dict(SPEC, project_id=part["project_id"], acceptance=[target])
+    assert not call(conn, "pin_spec", args)[0]
+    url = f"/api/parts/{part['id']}/{route}"
+    saved = client.post(url, json={"name": "Wide", "values": {"width": 22}})
+    assert saved.status_code == 200, saved.text
+    failed, _ = call(conn, "amend_spec", dict(project_id=part["project_id"], part_name="bracket",
+                                              acceptance=[requested(target=20, locked=True)]))
+    assert not failed
+    refused = client.post(url, json={"name": "Wider", "values": {"width": 24}})
+    assert refused.status_code == 409 and "50 mm wide" in refused.text, refused.text
+
+
+def test_saved_default_becomes_the_request(conn, part, client):  # noqa: F811
+    # Saving 22 from the panel is the person's new request, so the plan and its
+    # check follow and the build passes. A variant leaves the defaults' plan alone.
+    target = requested(target=20)
+    target["criterion"] = "Width is 20 mm."
+    dims = [dict(name="width", value_mm=20, how="user stated", source="asked", provisional=False)]
+    args = dict(SPEC, project_id=part["project_id"], acceptance=[target], dimensions=dims)
+    assert not call(conn, "pin_spec", args)[0]
+    variant = client.post(f"/api/parts/{part['id']}/variants", json={"name": "Wide", "values": {"width": 30}})
+    assert variant.status_code == 200, variant.text
+    assert spec.current(conn, part["project_id"])["acceptance"][0]["predicate"]["target"] == 20
+    saved = client.post(f"/api/parts/{part['id']}/apply", json={"values": {"width": 22}})
+    assert saved.status_code == 200, saved.text
+    assert [r["status"] for r in saved.json()["build"]["requirements"]] == ["pass"]
+    brief = spec.current(conn, part["project_id"])
+    assert brief["acceptance"][0]["criterion"] == "Width is 22 mm."
+    assert brief["acceptance"][0]["predicate"]["target"] == 22
+    assert brief["dimensions"][0]["value_mm"] == 22
+    card, = conn.execute("SELECT payload FROM messages WHERE project_id = ? ORDER BY sequence_number DESC LIMIT 1",
+                         (part["project_id"],)).fetchone()
+    assert json.loads(card)["spec"] == brief
 
 
 def test_cancel(conn, part, monkeypatch):  # noqa: F811
