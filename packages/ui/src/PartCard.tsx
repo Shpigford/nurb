@@ -32,7 +32,8 @@ export interface PartCardPart {
   name: string
   bbox?: number[] | null
   /** A draft is described and not written yet, so there is nothing to build. */
-  status: "built" | "failed" | "building" | "unbuilt" | "draft"
+  /** "fix" built, but fails a check, so it is not ready to print. */
+  status: "built" | "fix" | "failed" | "building" | "unbuilt" | "draft"
   /** A draft whose agent turn is running right now. */
   designing?: boolean
   revision?: number | null
@@ -132,6 +133,8 @@ export default function PartCard({
               data-build={pulse ? "running" : "stalled"}
               className={`size-1.5 rounded-full bg-accent${pulse ? " motion-safe:animate-pulse" : ""}`}
             />
+          ) : part.status === "fix" ? (
+            <span className="text-fail" role="img" aria-label="Needs a fix before printing"><Icon name="warning" /></span>
           ) : part.status === "built" ? (
             <span className="text-pass"><Icon name="check" /></span>
           ) : null}

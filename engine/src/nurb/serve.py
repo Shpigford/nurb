@@ -1013,6 +1013,9 @@ def _card_entry(conn, project_id, part, grouping):
     if run:
         build = {
             **{key: run[key] for key in ("id", "status", "started_at", "finished_at")},
+            # So a card can say a part needs a fix, the same way the part's own build does.
+            "passed": run["status"] == "ok"
+            and not any(f.get("severity") == "fail" for f in json.loads(run["findings"] or "[]")),
             "stats": {"bbox": json.loads(run["stats"]).get("bbox")},
             "thumbnail_url": _thumbnail_url(project_id, part["name"], shown["id"]) if shown else None,
         }

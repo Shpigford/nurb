@@ -511,7 +511,7 @@ struct PartScreen: View {
         if part.checks == 0 { findings = [] }
         if part.state != .built { (hardware, printSettings) = ([], []) }
         guard part.state == .built || part.checks > 0, let detail = try? await state.detail(of: part), !Task.isCancelled else { return }
-        (findings, hardware, slicer) = (detail.findings, detail.hardware ?? [], state.ops.contains("part.open") ? detail.slicer : nil)
+        (findings, hardware, slicer) = (detail.findings.filter { $0.severity == "fail" }, detail.hardware ?? [], state.ops.contains("part.open") ? detail.slicer : nil)
         printSettings = detail.printSettings ?? []
     }
 }
@@ -551,7 +551,7 @@ private struct Steps: View {
     }
 }
 
-/// What the checks said, and what is inside an assembly.
+/// What to fix before printing, and what is inside an assembly.
 private struct Checks: View {
     let part: Part
     let findings: [Finding]
@@ -562,7 +562,7 @@ private struct Checks: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if findings.isEmpty, part.state == .built {
-                Text("Nothing to fix. The checks found no problems.").font(Theme.text(16, .callout)).foregroundStyle(Theme.inkSoft).padding(.top, 16)
+                Text("Nothing to fix before printing.").font(Theme.text(16, .callout)).foregroundStyle(Theme.inkSoft).padding(.top, 16)
             }
             if !findings.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {

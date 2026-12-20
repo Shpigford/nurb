@@ -449,11 +449,7 @@ extension Part {
         case .draft, .unbuilt, .building: nil
         case .failed: Theme.fail
         case .built:
-            switch verdict {
-            case .warn: Theme.warn
-            case .fail: Theme.fail
-            case .pass, .none: Theme.pass
-            }
+            verdict == .fail ? Theme.fail : Theme.pass
         }
     }
 }

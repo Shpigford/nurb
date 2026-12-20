@@ -195,3 +195,23 @@ def test_archive_syncs_between_libraries(tmp_path, monkeypatch):
     finally:
         first.close()
         second.close()
+
+
+def test_a_library_card_says_whether_the_part_failed_a_check(conn, client):
+    project_id = db.create_project(conn, "Set", folder=True)
+    ids = {name: db.create_part(conn, project_id, name, SLAB.replace("slab", name)) for name in ("fails", "warns")}
+    found = {
+        "fails": [{"rule": "overhang", "severity": "fail", "message": "droops"}],
+        "warns": [{"rule": "orientation", "severity": "warn", "message": "on its side"}],
+    }
+    for name, part_id in ids.items():
+        revision = conn.execute("SELECT current_revision_id FROM parts WHERE id = ?", (part_id,)).fetchone()[0]
+        conn.execute(
+            "INSERT INTO build_runs (id, revision_id, status, findings, stats, started_at, finished_at)"
+            " VALUES (?, ?, 'ok', ?, '{}', ?, ?)",
+            (db.new_id(), revision, json.dumps(found[name]), db.now(), db.now()),
+        )
+    conn.commit()
+    cards = {p["id"]: p for p in client.get("/api/parts?view=cards").json()["parts"]}
+    assert cards[ids["fails"]]["build"]["passed"] is False
+    assert cards[ids["warns"]]["build"]["passed"] is True

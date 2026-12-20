@@ -23,8 +23,6 @@ export interface ParamRailProps {
   /** Where the consumer drops <ParamsPanel/>. */
   params: ReactNode
   readouts?: RailReadouts
-  warnCount?: number
-  failCount?: number
   disclosures?: ReactNode
   actions: ReactNode
 }
@@ -54,20 +52,16 @@ function Rule({ children }: { children: string }) {
 }
 
 // The right rail: what the spec pinned, what the user may drag, and a pinned footer
-// of readouts, the warning count and the export. Passing checks stay silent until a
-// disclosure opens.
+// of readouts, the disclosures and the export.
 export default function ParamRail({
   count,
   variantPicker,
   pinned,
   params,
   readouts,
-  warnCount = 0,
-  failCount = 0,
   disclosures,
   actions,
 }: ParamRailProps) {
-  const flagged = failCount > 0 ? failCount : warnCount
   return (
     <aside className="panel flex w-[288px] shrink-0 flex-col overflow-hidden">
       <PanelStrip label="Parameters" inset={16} trailing={variantPicker ?? count} />
@@ -103,17 +97,6 @@ export default function ParamRail({
           </div>
         ) : null}
         <div className="h-px bg-line-soft" />
-        {/* The CHECKS disclosure carries the count when disclosures are present; the chip is for rails without them. */}
-        {flagged > 0 && !disclosures ? (
-          <div className="flex items-center gap-2 px-4 py-2">
-            <span className={failCount > 0 ? "text-fail" : "text-warn"}>
-              <Icon name={failCount > 0 ? "xmark" : "warning"} />
-            </span>
-            <span className="mono-label text-ink">
-              {flagged} {failCount > 0 ? (flagged === 1 ? "fail" : "fails") : flagged === 1 ? "warn" : "warns"}
-            </span>
-          </div>
-        ) : null}
         {disclosures}
         <div className="flex gap-2 p-4">{actions}</div>
       </div>

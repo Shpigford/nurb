@@ -1,9 +1,11 @@
 import type { ReactNode } from "react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
+import clsx from "clsx"
 import Icon from "../Icon"
 import Button from "../Button"
 import { rev } from "../format"
 import { duration, ease } from "../motion/tokens"
+import type { Finding } from "../types"
 
 const OUT = ease.out as [number, number, number, number]
 
@@ -109,6 +111,73 @@ export function BuildFailedBanner({
                     Ask for a fix
                   </Button>
                 ) : null}
+              </div>
+            ) : null}
+          </div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
+  )
+}
+
+// The rail's banner when the part built but will not print as it is: the failed checks
+// only, each in the sentence written for the person, because a warning is the agent's to
+// act on. Picking a line marks its spot on the part, and picking it again lets it go.
+export function ProblemsBanner({
+  problems,
+  highlight,
+  onHighlight,
+  onAsk,
+}: {
+  problems: Finding[]
+  highlight?: number | null
+  onHighlight?: (index: number | null) => void
+  /** Drafts a request for a fix in the chat. */
+  onAsk?: () => void
+}) {
+  const reduced = useReducedMotion()
+  // A line stands for every problem that says the same thing, wherever on the part it was picked.
+  const picked = highlight != null ? problems[highlight]?.message : undefined
+  return (
+    <AnimatePresence>
+      {problems.length > 0 ? (
+        <motion.div
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -8 }}
+          transition={{ duration: reduced ? 0 : duration.settle, ease: OUT }}
+          className="flex items-start gap-2 bg-fail-wash px-4 py-2.5"
+        >
+          <span className="mt-0.5 shrink-0 text-fail">
+            <Icon name="warning" />
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="mono-label text-fail">Fix before printing</span>
+            <ul className="-mx-1.5 flex flex-col">
+              {problems.map((problem, index) =>
+                // Two regions can fail in the same words. One line says it, and both keep their marker.
+                problems.findIndex((p) => p.message === problem.message) !== index ? null : (
+                <li key={`${problem.rule}:${problem.message}`}>
+                  <button
+                    type="button"
+                    aria-pressed={problem.message === picked}
+                    disabled={!onHighlight}
+                    onClick={() => onHighlight?.(problem.message === picked ? null : index)}
+                    className={clsx(
+                      "w-full rounded-sm px-1.5 py-[3px] text-left text-chat text-ink enabled:hover:bg-fail/8 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent",
+                      problem.message === picked && "bg-fail/8"
+                    )}
+                  >
+                    {problem.message.charAt(0).toUpperCase() + problem.message.slice(1)}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {onAsk ? (
+              <div className="flex pt-1 pb-0.5">
+                <Button title="Writes the request in the chat for you to send" onClick={onAsk}>
+                  Ask for a fix
+                </Button>
               </div>
             ) : null}
           </div>

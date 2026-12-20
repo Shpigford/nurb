@@ -41,9 +41,11 @@ export function partCard(
         ? "unbuilt"
         : !build.finished_at
           ? "building"
-          : build.status === "ok"
-            ? "built"
-            : "failed"
+          : build.status !== "ok"
+            ? "failed"
+            : build.passed === false || build.findings?.some((f) => f.severity === "fail")
+              ? "fix"
+              : "built"
   return {
     ...cardPicture(part),
     id: part.id,

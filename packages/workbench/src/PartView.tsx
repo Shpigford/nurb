@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import {
   BuildFailedBanner,
+  ProblemsBanner,
   Button,
   EmptyProject,
   ExportMenu,
-  FindingsList,
   SharpEdges,
   FloatingHeader,
   HeaderDivider,
@@ -31,6 +31,7 @@ import {
   type BuildStats,
   type CameraState,
   type FeatureControl,
+  type Finding,
   type ExportFormat,
   type ExportStatus,
   type MeasurePoints,
@@ -91,7 +92,6 @@ import InstructionsRow from "./InstructionsRow"
 import NameField from "./NameField"
 import ProjectNav, { type FolderView } from "./ProjectNav"
 import PlateView, { type PlateCount } from "./PlateView"
-import ObjectFitChecks from "./ObjectFitChecks"
 import AssemblyHint, { redrawnSiblings } from "./AssemblyHint"
 import Slice from "./Slice"
 import FitTest from "./FitTest"
@@ -183,6 +183,13 @@ function fixRequest(part: Part, undo: PartBuild["undo"]): string {
   if (!undo) return `${rev(part.revision ?? 0)} of ${spokenName(part)} did not build. Read the error from that build, fix it and rebuild.`
   const moved = undo.changed.map(({ name, from, to }) => `${name.replace(/_/g, " ")} at ${to} (${from} builds)`)
   return `${spokenName(part)} does not build with ${moved.join(", ")}. Read the error from that build, then make it work at these values or say why it can't.`
+}
+
+// What "Ask for a fix" puts in the chat when the part built but will not print as it is.
+function problemsRequest(part: Part, problems: Finding[]): string {
+  const said = [...new Set(problems.map((p) => p.message.trim()))]
+    .map((m) => m.charAt(0).toUpperCase() + m.slice(1) + (/[.!?]$/.test(m) ? "" : "."))
+  return `${spokenName(part)} won't print as it is. ${said.join(" ")} Read the findings from the latest build, fix them and rebuild.`
 }
 
 // How long the run on screen took, so the header's detail is about this geometry.
@@ -373,7 +380,6 @@ export default function PartView({
   const [settleKey, setSettleKey] = useState(0)
   const [purge, setPurge] = useState(false)
 
-  const [checksOpen, setChecksOpen] = useState(false)
   const [sliceOpen, setSliceOpen] = useState(false)
   const [hardwareOpen, setHardwareOpen] = useState(false)
   const [snapsOpen, setSnapsOpen] = useState(false)
@@ -382,7 +388,7 @@ export default function PartView({
   const [channelOpen, setChannelOpen] = useState(true)
   // Once the user has opened or closed a row themselves, the part's own answer stops
   // overruling them.
-  const touched = useRef({ checks: false, slice: false })
+  const touched = useRef({ slice: false })
   // The next part is opened to choose a printer on it.
   const slicePending = useRef(false)
 
@@ -497,9 +503,12 @@ export default function PartView({
   // The old revision's own run while looking back, or the part's; never one for the other.
   const shownBuild = viewing ? viewing.build : build
   const verdict = verdictOf(shownBuild)
-  const objectFit = !building && shownBuild?.status === "ok" ? shownBuild.stats?.object_fit : undefined
   const glbUrl = shownBuild?.glb_url ?? null
   const findings = shownBuild?.findings ?? []
+  // What a person sees of the checks: the failures. A warning is the agent's to act on.
+  const problems = useMemo(() => findings.filter((f) => f.severity === "fail"), [findings])
+  // A picked problem is a place in one build's list, so another build lets it go.
+  useEffect(() => setHighlight(null), [shownBuild?.id])
   // What polish() kept, from the same run as the findings, so it goes when that run does.
   const polished = shownBuild?.stats?.polish as { asked: number; kept: number; sharp: SharpEdge[] } | undefined
   const failedBuild = !viewing && build?.status === "error"
@@ -519,11 +528,9 @@ export default function PartView({
     }
   }
 
-  const hasFindings = findings.length > 0
-
   // The two cues a build is allowed to make, and the one flourish on a pass. Both
   // fire only when the build happened while the user was watching: opening a part
-  // that was already built is not news, and a warn is not worth a sound either.
+  // that was already built is not news.
   const wasBuilding = useRef(false)
   const resizing = useRef(false)
   useEffect(() => {
@@ -544,17 +551,16 @@ export default function PartView({
 
   // Another part is another question, so the rows go back to answering it themselves.
   useEffect(() => {
-    touched.current = { checks: false, slice: slicePending.current }
+    touched.current = { slice: slicePending.current }
     if (slicePending.current) setSliceOpen(true)
     slicePending.current = false
   }, [part?.id])
 
-  // A row opens on the part that has something to say there: findings, a price. The row
-  // itself is always in the rail, so a closed one is still one click away.
+  // The slice row opens on a part that has a price. The row itself is always in the
+  // rail, so a closed one is still one click away.
   useEffect(() => {
-    if (!touched.current.checks) setChecksOpen(hasFindings)
     if (!touched.current.slice) setSliceOpen(hasSlice)
-  }, [part?.id, hasFindings, hasSlice])
+  }, [part?.id, hasSlice])
 
   // The stored view is the proof a rebuild did not move the camera.
   useEffect(() => {
@@ -1174,14 +1180,9 @@ export default function PartView({
   }, [draggable, matched, feature, scope, sizesShown, viewing, picking, apart, values, onParamsChange, flush])
 
   const visibleFindings = useMemo(
-    () => !markersHidden ? findings : highlight != null && findings[highlight] ? [findings[highlight]] : [],
-    [markersHidden, findings, highlight]
+    () => !markersHidden ? problems : highlight != null && problems[highlight] ? [problems[highlight]] : [],
+    [markersHidden, problems, highlight]
   )
-
-  const counts = useMemo(() => {
-    const fail = findings.filter((f) => f.severity === "fail").length
-    return { fail, warn: findings.length - fail }
-  }, [findings])
 
   const heightMm = stats?.size_mm?.[2] ?? null
   const seconds = buildSeconds(build)
@@ -1459,7 +1460,7 @@ export default function PartView({
             key={viewing?.id ?? part?.id}
             glbUrl={absolute(glbUrl)}
             gridfinity={!!shownBuild?.stats?.gridfinity}
-            // A finding picked in the checks panel still shows its marker while the rest are hidden.
+            // A problem picked in the rail still shows its marker while the rest are hidden.
             findings={visibleFindings}
             holes={holes}
             activeSize={size.hover ?? size.focus}
@@ -1472,7 +1473,7 @@ export default function PartView({
             highlight={markersHidden && highlight != null ? 0 : highlight}
             sharpEdges={sharpShown ? polished?.sharp : null}
             measure={measurePoints}
-            // With one marker shown, its index in the viewer is 0, not its index in the checks.
+            // With one marker shown, its index in the viewer is 0, not its index in the rail.
             onHighlight={markersHidden ? (index) => index == null && setHighlight(null) : setHighlight}
             onPick={pointing || labelling || measuring || hanging ? onPick : null}
             // A piece is a part of its own, and clicking it opens that part.
@@ -1585,7 +1586,7 @@ export default function PartView({
                 : []),
               { label: "Floor grid", checkbox: true, checked: !gridHidden, keepOpen: true, onSelect: () => setGridHidden((v) => !v) },
               { label: "Spot labels", checkbox: true, checked: !labelsHidden, keepOpen: true, onSelect: () => setLabelsHidden((v) => !v) },
-              { label: "Check markers", checkbox: true, checked: !markersHidden, keepOpen: true, onSelect: () => setMarkersHidden((v) => !v) },
+              { label: "Problem markers", checkbox: true, checked: !markersHidden, keepOpen: true, onSelect: () => setMarkersHidden((v) => !v) },
               { label: "Stand-in objects", checkbox: true, checked: !sceneryHidden, keepOpen: true, onSelect: () => setSceneryHidden((v) => !v) },
               { label: "Size handles", checkbox: true, checked: sizesShown, keepOpen: true, onSelect: () => setSizesShown((v) => !v) },
               { label: "Hardware", checkbox: true, checked: !hardwareHidden, keepOpen: true, onSelect: () => setHardwareHidden((v) => !v) },
@@ -1707,6 +1708,12 @@ export default function PartView({
                 onUndo={() => build?.undo && onParamsChange(build.undo.values)}
                 onAsk={ask && !part.archived ? () => ask(fixRequest(part, build?.undo)) : undefined}
               />
+              <ProblemsBanner
+                problems={failedBuild ? [] : problems}
+                highlight={highlight}
+                onHighlight={setHighlight}
+                onAsk={ask && !part.archived ? () => ask(problemsRequest(part, problems)) : undefined}
+              />
               {part.fixed_copy && (
                 <p className="px-4 py-3 text-[13px] leading-[19px] text-muted">
                   Fixed-size copy. The original size controls weren’t shared.
@@ -1769,37 +1776,17 @@ export default function PartView({
             seconds: !viewing && sliceStatus?.state === "succeeded" ? (sliceStatus.seconds ?? null) : null,
             heightMm,
           }}
-          warnCount={counts.warn}
-          failCount={counts.fail}
           disclosures={
             <>
-              <RailDisclosure
-                label="CHECKS"
-                tone={verdict}
-                summary={findings.length === 0 ? undefined : `${counts.fail} fail · ${counts.warn} warn`}
-                open={checksOpen}
-                onToggle={() => {
-                  touched.current.checks = true
-                  setChecksOpen((v) => !v)
-                }}
-              >
-                <FindingsList
-                  findings={findings}
-                  verdict={verdict}
-                  highlight={highlight}
-                  onHighlight={setHighlight}
+              {polished ? (
+                <SharpEdges
+                  asked={polished.asked}
+                  kept={polished.kept}
+                  placed={polished.sharp.length}
+                  shown={sharpShown}
+                  onToggle={() => setSharpShown((v) => !v)}
                 />
-                {objectFit ? <ObjectFitChecks fit={objectFit} onAsk={viewing || part?.archived ? undefined : ask} /> : null}
-                {polished ? (
-                  <SharpEdges
-                    asked={polished.asked}
-                    kept={polished.kept}
-                    placed={polished.sharp.length}
-                    shown={sharpShown}
-                    onToggle={() => setSharpShown((v) => !v)}
-                  />
-                ) : null}
-              </RailDisclosure>
+              ) : null}
 
               <Bending key={`bending-${part.id}`} report={bending} onAsk={part.archived ? undefined : ask} />
 

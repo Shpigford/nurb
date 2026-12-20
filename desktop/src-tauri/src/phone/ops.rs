@@ -437,17 +437,23 @@ pub fn library(read: &Value) -> Value {
     })
 }
 
-/// One part, with what the checks said in the words the desktop shows.
+/// One part, with what it needs fixed in the words the desktop shows. A warning is the
+/// agent's to act on, so it stays off the phone the way it stays off the desktop.
 pub fn part(read: &Value, id: &str) -> Result<Value, Trouble> {
     let found = row(read, id)?;
     let mut said = entry(found);
-    said["findings"] = findings(found)
-        .iter()
+    // Two regions with the same problem read as one line, as on the desktop.
+    let mut seen = std::collections::HashSet::new();
+    said["findings"] = problems(found)
+        .filter(|finding| seen.insert(finding["message"].as_str().unwrap_or_default()))
         .map(|finding| {
+            let message = finding["message"].as_str().unwrap_or_default();
+            let mut letters = message.chars();
+            let message = letters.next().map(|first| first.to_uppercase().chain(letters).collect::<String>()).unwrap_or_default();
             json!({
                 "severity": finding["severity"],
                 "label": finding["label"].as_str().or(finding["rule"].as_str()),
-                "message": finding["message"],
+                "message": message,
             })
         })
         .collect();
@@ -483,8 +489,9 @@ fn parts(read: &Value) -> &[Value] {
     read["parts"].as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
-fn findings(part: &Value) -> &[Value] {
-    part["build"]["findings"].as_array().map(Vec::as_slice).unwrap_or_default()
+/// The failed checks: what a person has to fix before printing.
+fn problems(part: &Value) -> impl Iterator<Item = &Value> {
+    part["build"]["findings"].as_array().map(Vec::as_slice).unwrap_or_default().iter().filter(|f| f["severity"] == "fail")
 }
 
 /// What to say when a turn ended with nobody looking, and which part or conversation it
@@ -523,17 +530,15 @@ fn entry(part: &Value) -> Value {
     } else {
         "built"
     };
-    let found = findings(part);
-    // Released phones treat even a warning as ready to print.
-    let unproven = build["stale"] == true || found.iter().any(|f| f["rule"] == "requirement");
-    let verdict = if failed || unproven || found.iter().any(|f| f["severity"] == "fail") {
+    let found = problems(part).count();
+    // A stale preview is not the part as it is now, so it is never called ready. Released
+    // phones read anything but a fail as ready, which is why that is said as a fail.
+    let verdict = if failed || build["stale"] == true || found > 0 {
         "fail"
     } else if build.is_null() {
         "none"
-    } else if found.is_empty() {
-        "pass"
     } else {
-        "warn"
+        "pass"
     };
     // The run whose shape is on screen, which for a failed build is the last good one.
     let run = build["glb_url"].as_str().and_then(|url| url.rsplit_once("?run=")).map(|(_, run)| run);
@@ -547,7 +552,7 @@ fn entry(part: &Value) -> Value {
         "assembly": part["assembly"],
         "state": state,
         "verdict": verdict,
-        "checks": found.len(),
+        "checks": found,
         "size_mm": build["stats"]["bbox"],
         "built_at": build["finished_at"],
         "revision": part["revision"],
@@ -670,11 +675,14 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_check_or_stale_preview_never_announces_ready() {
+    fn a_failed_check_or_stale_preview_never_announces_ready() {
         let mut data = read();
         data["messages"] = json!([{"id":"start","payload":{"type":"build","build":{"part_name":"rail_bracket"}}}]);
         assert_eq!(ended(&data, "a1", "start", None).0, "ready");
+        // A request nobody checked yet is the agent's to follow up, not a reason to wait.
         data["parts"][0]["build"]["findings"][0]["rule"] = json!("requirement");
+        assert_eq!(ended(&data, "a1", "start", None).0, "ready");
+        data["parts"][0]["build"]["findings"][0]["severity"] = json!("fail");
         assert_eq!(ended(&data, "a1", "start", None).0, "reply");
         data["parts"][0]["build"]["findings"] = json!([]);
         data["parts"][0]["build"]["stale"] = json!(true);
@@ -685,7 +693,8 @@ mod tests {
     fn a_card_says_what_the_desktop_says_and_carries_no_source() {
         let said = library(&read());
         let part = &said["parts"][0];
-        assert_eq!((&part["name"], &part["state"], &part["verdict"]), (&json!("Rail bracket"), &json!("built"), &json!("warn")));
+        assert_eq!((&part["name"], &part["state"], &part["verdict"]), (&json!("Rail bracket"), &json!("built"), &json!("pass")));
+        assert_eq!(part["checks"], 0);
         assert_eq!(part["glb"], "glb.a1.rail_bracket.r9");
         assert_eq!(part["size_mm"], json!([10.0, 20.0, 3.5]));
         let draft = &said["parts"][1];
@@ -705,9 +714,18 @@ mod tests {
     }
 
     #[test]
-    fn a_part_carries_its_checks_without_their_geometry() {
-        let said = part(&read(), "p1").unwrap();
-        assert_eq!(said["findings"], json!([{ "severity": "warn", "label": "Thin strip", "message": "A strip is thin." }]));
+    fn a_part_carries_its_problems_without_their_geometry_or_its_warnings() {
+        assert_eq!(part(&read(), "p1").unwrap()["findings"], json!([]));
+        let mut raw = read();
+        raw["parts"][0]["build"]["findings"][0]["severity"] = json!("fail");
+        let thin = raw["parts"][0]["build"]["findings"][0].clone();
+        raw["parts"][0]["build"]["findings"][0]["message"] = json!("a strip is thin.");
+        raw["parts"][0]["build"]["findings"].as_array_mut().unwrap().push(thin);
+        raw["parts"][0]["build"]["findings"][1]["message"] = json!("a strip is thin.");
+        let said = part(&raw, "p1").unwrap();
+        // The same sentence from two regions is one line, begun with a capital.
+        assert_eq!(said["findings"], json!([{ "severity": "fail", "label": "Thin strip", "message": "A strip is thin." }]));
+        assert_eq!(said["verdict"], "fail");
         assert_eq!(
             said["hardware"],
             json!([
