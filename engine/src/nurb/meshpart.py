@@ -92,6 +92,11 @@ class Mesh:
                 out.fielded = remaining.fielded
                 out.sculpted = remaining.sculpted
         else:
+            if not (self.trimesh.is_volume and other.trimesh.is_volume):
+                raise ValueError(
+                    "one side of this cut or join is not a closed solid, so it has no inside to "
+                    "cut or join. A flat face or sketch needs extruding into a solid first"
+                )
             if self.sculpted or other.sculpted:
                 result, fielded = _tracked(self, other, operation)
                 out = Mesh(result, sources)
@@ -99,7 +104,7 @@ class Mesh:
                 if out.sculpted and not fielded.all():
                     out.fielded = fielded
             else:
-                out = Mesh(trimesh.boolean.boolean_manifold([self.trimesh, other.trimesh], operation), sources)
+                out = Mesh(trimesh.boolean.boolean_manifold([self.trimesh, other.trimesh], operation, check_volume=False), sources)
         out.pegboards = self.pegboards + other.pegboards
         return out
 

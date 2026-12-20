@@ -345,3 +345,10 @@ def test_a_mesh_part_lays_out_on_a_print_plate_beside_a_solid():
     assert isinstance(placed[0], Mesh) and placed[0].bounding_box().min.Z == pytest.approx(0)
     assert builder.off_plate(placed, bed) == 0
     assert builder.plate_glb(placed, bed)[:4] == b"glTF"
+
+
+def test_a_flat_operand_is_refused_in_words_rather_than_by_manifold():
+    from build123d import Rectangle
+
+    with pytest.raises(ValueError, match="not a closed solid"):
+        Mesh(Box(20, 20, 5)) - Mesh(Rectangle(5, 5))

@@ -73,6 +73,11 @@ def add_color(part, color, region=None):
     color = checked(color)
     if lettering(part) is not None:
         raise ValueError("add_color goes before add_text: the text is cut from the colored part, not the other way round")
+    if region is not None and not isinstance(region, Mesh) and region.volume <= 1e-6:
+        raise ValueError(
+            "a color region has to be a solid, and this one is flat, a face or sketch with no "
+            "thickness. Extrude it into a solid first, like extrude(face, 1)"
+        )
     before = coloring(part)
     base = before.base if before else part
     base_color = before.base_color if before else None

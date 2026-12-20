@@ -284,3 +284,15 @@ def test_an_empty_mesh_region_costs_no_filament():
         DRAFT.reset(token)
     assert [c for c, _ in bodies(part)] == [None]
     assert builder.by_filament([part])[1] is None
+
+
+def test_a_flat_region_is_refused_in_words_on_a_solid_and_a_mesh_part():
+    from build123d import Rectangle
+
+    from nurb import Mesh
+
+    # NURB-DESKTOP-S: a face as the region reached manifold, which refused it as "Not
+    # all meshes are volumes!", and OCCT, which said "Null TopoDS_Shape object".
+    for part in (Box(20, 20, 5), Mesh(Box(20, 20, 5))):
+        with pytest.raises(ValueError, match="this one is flat"):
+            add_color(part, "#e8704a", Rectangle(5, 5))
