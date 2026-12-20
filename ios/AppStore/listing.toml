@@ -39,7 +39,7 @@ Your Mac has to be awake with nurb open. While it isn't, you can still look at y
 
 # What's new, from the second version on. Apple takes none for the first.
 whats_new = """
-More from every scan. After you scan an object, nurb now uses the photos to estimate the size of plain boxes and the diameter of round objects. It also measures the spacing between screw holes and other dark marks, and warns you when a thin tip may be missing from the scan. Enter one size you've measured and nurb can refine the other estimates. Before you make a public link, the app now lists what it will include. That list needs nurb 1.39 or later on your computer.
+A part now says Ready to print unless something keeps it from printing. When it needs a fix, it lists only what to fix, without repeating the same problem twice.
 """
 
 review_notes = """
