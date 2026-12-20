@@ -115,3 +115,39 @@ def test_a_library_that_rebuilt_on_a_new_kernel_is_counted_once(tmp_path, capfd)
         assert one["tags"] == {"parts": 3, "broke": 1, "changed_volume": 1, "changed_findings": 1, "unbuilt": 0}
     finally:
         conn.close()
+
+
+def test_a_sibling_part_failing_under_use_is_the_persons_and_not_reported(tmp_path, capfd):
+    from nurb import builder, failures
+    from nurb.engine_run import _user_traceback
+
+    parts = tmp_path / "parts"
+    parts.mkdir()
+    (parts / "stand.py").write_text("from nurb import *\nfrom system import missing\n\n@part\ndef stand(size=10.0):\n    return Box(size, size, size)\n")
+    (parts / "desk.py").write_text("from nurb import *\n\n@assembly\ndef desk():\n    return use('stand')\n")
+    try:
+        builder.build(parts / "desk.py")
+    except ImportError as exc:
+        reports.build_failed(exc, parts / "desk.py")
+        said_to_person = failures.said(_user_traceback(exc, parts / "desk.py"))
+    assert said(capfd) == []
+    assert said_to_person == failures.MISTAKE
+
+
+def test_a_kernel_failure_under_a_helper_a_sibling_called_is_still_reported(tmp_path, capfd):
+    # part -> use() -> the sibling's own code -> a nurb helper -> the kernel
+    parts = tmp_path / "parts"
+    parts.mkdir()
+    space = {}
+    exec(compile("def below_stand():\n    raise RuntimeError('BRep_API: command not done')\n", "/venv/build123d/topology/three_d.py", "exec"), space)
+    exec(compile("def helper():\n    below_stand()\n", str(reports.NURB / "helper_for_test.py"), "exec"), space)
+    exec(compile("def stand():\n    helper()\n", str(parts / "stand.py"), "exec"), space)
+    exec(compile("def use():\n    stand()\n", str(reports.NURB / "assembly_for_test.py"), "exec"), space)
+    exec(compile("def desk():\n    use()\n", str(parts / "desk.py"), "exec"), space)
+    try:
+        space["desk"]()
+    except RuntimeError as exc:
+        reports.build_failed(exc, parts / "desk.py")
+    [one] = said(capfd)
+    assert one["tags"]["reason"] == "kernel"
+    assert one["tags"]["helper"].endswith(".helper") and one["tags"]["failed_in"].endswith(".below_stand")
