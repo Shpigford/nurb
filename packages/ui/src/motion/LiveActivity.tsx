@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { AnimatePresence, motion, useReducedMotion } from "motion/react"
+import { motion, useReducedMotion } from "motion/react"
 import clsx from "clsx"
 import Icon from "../Icon"
 import { IconButton } from "../Button"
@@ -91,9 +91,11 @@ export default function LiveActivity({
   className?: string
 }) {
   const reduced = useReducedMotion() === true
+  const shown = useLeaving(activity, reduced ? 0 : duration.settle * 1000)
+  const leaving = !activity && shown !== null
   const [spoken, setSpoken] = useState("")
   const said = useRef<Set<string>>(new Set())
-  const tone = activity?.tone ?? "working"
+  const tone = shown?.tone ?? "working"
 
   // One announcement per phase per activity: readers hear started, finished,
   // failed, never a stream.
@@ -113,47 +115,60 @@ export default function LiveActivity({
 
   return (
     <div role="region" aria-label={label} className={clsx("pointer-events-none flex justify-center", className)}>
-      <AnimatePresence initial={false} mode="wait">
-        {activity ? (
-          <motion.div
-            key={activity.id}
-            initial={reduced ? { opacity: 0 } : { opacity: 0, y: -10, scale: 0.94 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={reduced ? { opacity: 0, transition: INSTANT } : { opacity: 0, y: -8, scale: 0.97 }}
-            transition={reduced ? INSTANT : { duration: duration.settle, ease: OUT }}
-            style={{ transformOrigin: "50% 0%" }}
-            className={clsx(
-              "pointer-events-auto flex items-center gap-2 rounded-[12px] border border-line bg-ground px-3 py-2 shadow-[var(--shadow-panel)]",
-              tone === "fail" ? "max-w-[440px]" : "max-w-[320px]"
-            )}
-          >
-            <ToneGlyph tone={tone} reduced={reduced} />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px] leading-5 font-medium text-ink">{activity.title}</span>
-              {/* Running work names its subject in a word; a failure says what went wrong in a
-                  sentence, so it wraps in full and can be selected to copy. */}
-              {activity.detail ? (
-                <span
-                  className={clsx(
-                    "block",
-                    tone === "fail" ? "text-[12px] leading-4 break-words text-ink-soft select-text" : "mono-caption truncate text-muted"
-                  )}
-                >
-                  {activity.detail}
-                </span>
-              ) : null}
-            </span>
-            {onDismiss && tone !== "working" ? (
-              <IconButton icon="xmark" label="Dismiss activity" onClick={onDismiss} />
+      {shown ? (
+        <motion.div
+          key={shown.id}
+          initial={reduced ? { opacity: 0 } : { opacity: 0, y: -10, scale: 0.94 }}
+          animate={leaving ? (reduced ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.97 }) : { opacity: 1, y: 0, scale: 1 }}
+          transition={reduced ? INSTANT : { duration: duration.settle, ease: OUT }}
+          style={{ transformOrigin: "50% 0%" }}
+          className={clsx(
+            leaving ? "pointer-events-none" : "pointer-events-auto",
+            "flex items-center gap-2 rounded-[12px] border border-line bg-ground px-3 py-2 shadow-[var(--shadow-panel)]",
+            tone === "fail" ? "max-w-[440px]" : "max-w-[320px]"
+          )}
+        >
+          <ToneGlyph tone={tone} reduced={reduced} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] leading-5 font-medium text-ink">{shown.title}</span>
+            {/* Running work names its subject in a word; a failure says what went wrong in a
+                sentence, so it wraps in full and can be selected to copy. */}
+            {shown.detail ? (
+              <span
+                className={clsx(
+                  "block",
+                  tone === "fail" ? "text-[12px] leading-4 break-words text-ink-soft select-text" : "mono-caption truncate text-muted"
+                )}
+              >
+                {shown.detail}
+              </span>
             ) : null}
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
+          </span>
+          {onDismiss && tone !== "working" ? (
+            <IconButton icon="xmark" label="Dismiss activity" onClick={onDismiss} />
+          ) : null}
+        </motion.div>
+      ) : null}
       <span role="status" aria-live="polite" className="sr-only">
         {spoken}
       </span>
     </div>
   )
+}
+
+// The last activity, kept on screen for the length of its exit after it ends. A
+// timer removes it, not the exit animation finishing: a WKWebView that was hidden
+// can leave that animation unfinished for good, and the pod then stayed with a
+// close that did nothing.
+function useLeaving(activity: Activity | null, ms: number) {
+  const [shown, setShown] = useState(activity)
+  if (activity && activity !== shown) setShown(activity)
+  useEffect(() => {
+    if (activity) return
+    const timer = setTimeout(() => setShown(null), ms)
+    return () => clearTimeout(timer)
+  }, [activity, ms])
+  return activity ?? shown
 }
 
 function ToneGlyph({ tone, reduced }: { tone: ActivityTone; reduced: boolean }) {
