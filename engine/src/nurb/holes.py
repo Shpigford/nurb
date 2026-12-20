@@ -215,7 +215,7 @@ _SOCKET_KEY = {"M2": 1.5, "M2.5": 2.0, "M3": 2.5, "M4": 3.0, "M5": 4.0, "M6": 5.
 HARDWARE = contextvars.ContextVar("nurb_hardware", default=None)
 
 
-def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, insert_length=None, embed=False):
+def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, insert_length=None, embed=False, side_entry=None):
     """Cut a hole for a fastener at `at`, and record the hardware that goes in it.
 
     `at` is where the hole's mouth sits and which way it goes in, like
@@ -234,6 +234,10 @@ def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, ins
       the nut is closed in instead: its pocket sits 0.6mm under the face, the print
       pauses to drop it in and closes over it, and the screw comes in through the hole
       in that cover. It has to face straight up or down; the 3MF carries the pause.
+
+      For an M3 nut, side_entry is the distance in mm from the screw axis to
+      the open edge along local -Y. The screw points up from the bed. Slide the
+      nut in after printing and hold it against the stop while starting the screw.
 
     A hole that runs sideways stays round up to 16mm and gets a low roof past that.
 
@@ -255,6 +259,8 @@ def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, ins
         raise ValueError(f"fasten() has no kind {kind!r}. Pick one of: {', '.join(KINDS)}.")
     if kind != "insert" and (insert_dia is not None or insert_length is not None):
         raise ValueError('insert_dia and insert_length only size kind="insert"')
+    if side_entry is not None and (kind != "nut" or embed):
+        raise ValueError('Use side_entry with kind="nut" and leave out embed=True.')
     if embed and kind != "nut":
         raise ValueError('embed=True closes a nut into the print; for a magnet or a weight use magnet(method="embed") or weight()')
     if kind in screws and (screw is None or screw <= 0):
@@ -287,6 +293,10 @@ def fasten(at, size, kind="insert", depth=None, screw=None, insert_dia=None, ins
         cutter = bore + _flare(od + 2 * INSERT_RELIEF, dia)
     elif kind == "clearance" and sideways:
         cutter = _bore(FASTENERS[key]["clearance"], depth, up)
+    elif side_entry is not None:
+        from .side_nut import cutter as side_cutter
+
+        cutter = side_cutter(spec, depth, side_entry, up)
     elif embed:
         from .magnets import COVER, EMBED_SLACK, cavity, embedded
 
@@ -396,8 +406,8 @@ def hardware_solid(spec):
     if spec["kind"] == "nut":
         hexagon = RegularPolygon(t["nut_flats"] / 2, 6, major_radius=False, rotation=30)
         nut = extrude(hexagon, t["nut_height"]) - Cylinder(nominal * 0.42, t["nut_height"], align=_SEATED)
-        # An embedded nut sits in its closed pocket, under the cover.
-        return Pos(0, 0, spec["cover"] + DEPTH_SLACK / 2) * nut if spec.get("method") == "embed" else nut
+        # A closed or side-fed pocket leaves material between the face and nut.
+        return Pos(0, 0, spec["cover"] + DEPTH_SLACK / 2) * nut if "cover" in spec else nut
     length = spec["length"]
     if spec["head"] == "flat":
         head = t["flat_head_dia"]
@@ -471,7 +481,7 @@ def bill(placed, bed=None):
     carries a `note` with the heights to pause at."""
     from .magnets import pause_height, pause_note
 
-    rows, pauses = {}, {}
+    rows, pauses, sides = {}, {}, {}
     for spec, at in placed:
         # A bulb drawn in a shade is the one its base already lists.
         if spec.get("listed") is False:
@@ -480,10 +490,18 @@ def bill(placed, bed=None):
         key = tuple(sorted(item.items()))
         row = rows.setdefault(key, {**item, "name": hardware_name(item), "count": 0})
         row["count"] += 1
+        if spec.get("method") == "side" and spec["kind"] == "nut":
+            sides[key] = sides.get(key, 0) + 1
         if bed is not None and spec.get("method") == "embed":
             pauses.setdefault(key, []).append(pause_height(spec, at, bed(spec, at) if callable(bed) else bed))
     for key, heights in pauses.items():
-        rows[key]["note"] = pause_note(heights, rows[key]["count"])
+        rows[key]["note"] = pause_note(heights, rows[key]["count"], sides.get(key, 0))
+    for key, count in sides.items():
+        row = rows[key]
+        what = "the nut" if row["count"] == 1 else str(count)
+        hold = "it" if count == 1 else "each nut"
+        note = f"Slide {what} in from the side after printing. Hold {hold} against the stop while starting the screw."
+        row["note"] = f"{row['note']}. {note}" if row.get("note") else note
     from .mounts import mount_note
 
     from .lamps import lamp_note

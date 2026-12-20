@@ -93,6 +93,10 @@ export interface ArtworkSource {
   onAdd: (file: File) => Promise<string>
 }
 
+function dimensions(size: number[]): string {
+  return size.map((n) => Math.round(n * 10) / 10).join(" × ") + " mm"
+}
+
 function formatValue(value: number, int: boolean, step: number): string {
   return int ? String(Math.round(value)) : String(tidy(value, step))
 }
@@ -1155,8 +1159,11 @@ export default function ParamsPanel({
 
       {stats?.size_mm ? (
         <div className="chrome flex shrink-0 flex-col gap-0.5 border-t border-line-soft px-4 py-2">
+          {stats.finished_bbox ? (
+            <span className="mono-caption text-muted">Finished {dimensions(stats.finished_bbox)}</span>
+          ) : null}
           <span className="mono-caption text-muted">
-            {stats.size_mm.map((n) => Math.round(n * 10) / 10).join(" × ")} mm
+            {stats.finished_bbox ? "With fins " : null}{dimensions(stats.size_mm)}
             {stats.pieces && stats.pieces > 1 ? ` · prints in ${stats.pieces} pieces` : null}
             {stats.pieces && stats.pieces > 1 && stats.joint ? `, ${JOINED[stats.joint]}` : null}
             {building ? " · rebuilding" : null}

@@ -160,3 +160,39 @@ def test_different_slice_settings_are_not_comparable():
     a = dict(stl=b"a", settings={})
     b = dict(stl=b"b", settings={"brim_type": "outer_only"})
     assert not designs._estimates(None, None, [a, b], 1)
+
+
+def test_finished_size_survives_a_pinned_comparison(conn, project):
+    width = requested(metric="y", target=30)
+    width["criterion"] = "30 mm across after removing the fins."
+    assert not call(conn, "pin_spec", dict(SPEC, project_id=project, acceptance=[width]))[0]
+    diagonal = dict(CLIP, method="Diagonal", source=CLIP["source"].split("return")[0] + "return stand(Box(4, 30, 80))\n")
+    result = compare(conn, project, designs=[diagonal, SCREW])
+    option, = result["options"]
+    assert option["size_mm"][1] == 30
+    assert option["requirements"][0]["status"] == "pass"
+    assert not save(conn, project, option)[0]
+
+
+@pytest.mark.parametrize("comparable", [True, False])
+@pytest.mark.parametrize("brief", ["spacer", "vent", "loaded bracket"])
+def test_construction_tradeoffs(conn, project, monkeypatch, comparable, brief):
+    # Keep the vent slots in both alternatives. The additional holes in the
+    # second option reduce solid volume but add perimeters.
+    base = "Box(width, 30, 8)"
+    if brief == "vent":
+        base += " - Box(34, 4, 10)"
+    holes = " - [Pos(x, y, 0) * Cylinder(2, 10) for x in (-15, 0, 15) for y in (-8, 8)]"
+    choices = [dict(CLIP, method=name, source=CLIP["source"].split("return")[0] + "return " + body + "\n")
+               for name, body in [("Plain", base), ("Perforated", base + holes)]]
+    monkeypatch.setattr(slicing, "kit", lambda root, material: (("machine", "process", "filament", "exe"), None))
+    monkeypatch.setattr(bending, "preset_digest", lambda kit: "same")
+    weights = iter([14, 19 if comparable else None])
+    monkeypatch.setattr(slicing, "run", lambda model, target, *args, **kw: ((None, next(weights)), target))
+    priority = "tradeoff" if brief == "loaded bracket" else "grams"
+    options = compare(conn, project, priority=priority, designs=choices)["options"]
+    if comparable and priority == "grams":
+        assert [(o["method"], o["grams"]) for o in options] == [("Plain", 14)]
+    else:
+        assert len(options) == 2
+        assert all(("grams" in o) == comparable for o in options)

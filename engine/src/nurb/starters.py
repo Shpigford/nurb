@@ -17,6 +17,7 @@ STARTERS = {
     "sorting_tray": "Sorting tray",
     "cable_channel_piece": "Cable channel",
     "slide_lid_box": "Slide-lid box",
+    "grip_lid": "Grip lid",
     "bolt_and_nut": "Bolt and nut",
     "phone_stand": "Phone stand",
     "cable_chain": "Cable chain",

@@ -8,7 +8,7 @@ from build123d import Align, Axis, Box, Pos
 import pytest
 
 from nurb import stand
-from nurb.checks import run
+from nurb.checks import Context, run
 
 
 CORNER = (Align.MIN, Align.MIN, Align.MIN)
@@ -143,3 +143,32 @@ def test_a_support_finding_points_at_the_orientation_topic():
 
     found = [{"rule": f.rule} for f in run(Rot(0, 90, 0) * Cylinder(20, 10))]
     assert 'read_guide(topic="print-orientation") for overhang and orientation' in guide.for_findings(found)
+
+
+@pytest.mark.parametrize("tilt", [45, -45])
+def test_only_the_finished_part_counts_toward_a_requested_size(tilt):
+    from build123d import Rot
+    from nurb import builder, probe, requirements
+
+    printed = stand(Box(4, 30, 80), tilt=tilt)
+    stats = builder.stats(printed)
+    assert stats["bbox"][1] == 33.8
+    warning, = run(printed, only={"sliver"})
+    assert "Break off the fins" in warning.said
+    assert any("after removing fins and pads" in line for line in probe.report("plate", printed, Context(), [warning]))
+    clean = stand(Box(4, 30, 80), tilt=tilt, fins=False)
+    assert builder.stats(clean)["bbox"] == stats["finished_bbox"]
+    assert "finished_bbox" not in builder.stats(clean)
+    assert not run(clean, Context(bed=(60, 32, 60)), only={"build_volume"})
+    assert requirements.measure(stand(Box(4, 35, 80), tilt=tilt))["y"] == pytest.approx(35)
+    assert stats["finished_bbox"][1] == 30
+    assert run(printed, Context(bed=(60, 32, 60)), only={"build_volume"})
+    plan = {"items": [{"criterion": "width", "predicate": {"metric": "y", "target": 30, "tolerance": 0.1}}]}
+    assert requirements.evaluate(plan, requirements.measure(printed), [])[0]["status"] == "pass"
+    assert requirements.measure(Pos(4, 3, 0) * Rot(0, 0, 90) * printed)["x"] == pytest.approx(30)
+    # A permanent thin rib is not a breakaway support.
+    ribbed = Box(4, 30, 80) + Pos(0, 15, 0) * Box(1, 6, 40)
+    assert requirements.measure(ribbed)["y"] == pytest.approx(33)
+    edited = printed + Box(8, 46, 6)
+    assert "finished_bbox" not in builder.stats(edited)
+    assert requirements.measure(edited)["y"] == pytest.approx(46)

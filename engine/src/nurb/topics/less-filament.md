@@ -3,7 +3,9 @@ covers: using less filament, making a part lighter or cheaper to print, a percen
 
 ## Using less filament
 
-Call `reduce_filament`. It tries thinner steps, rebuilds each one, checks it and compares the two weights from the person's own slicer. Never edit walls by hand to save filament, estimate a weight from volume, or lower the walls or infill in the print settings to reach the goal.
+For an open construction choice, read `design-choices` and use `compare_designs` before committing to a shape. Compare an infilled body with a purposeful opening or simple web when the inside is free. Small cutouts add perimeters and can cost more filament. Preserve vents, grip, load paths, sizes, protected faces and any pattern the person chose.
+
+For an existing part with adjustable thickness, call `reduce_filament`. It tries thinner steps, rebuilds each one, checks it and compares the two weights from the person's own slicer. Never edit walls by hand to save filament, estimate a weight from volume, or lower the walls or infill in the print settings to reach the goal.
 
 **Choose what may shrink.** Name one to three parameters that only carry plastic: a wall, a floor, a rib, a solid core. Never name a size that only sets a color's area or depth, or where a region prints stronger. Put the one that matters least first. Stop each at a size that still prints and does its job, 1.2 mm or more for an ordinary wall on a 0.4 mm nozzle. Leave out anything measured, anything the person asked for, and walls around a screw, magnet or snap. If the part has no such parameter, say so and offer to add one as its own edit first.
 

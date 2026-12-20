@@ -150,6 +150,7 @@ export interface BuildStats {
     face_controls?: FaceControl[];
     hole_controls?: HoleControl[];
     size_mm?: [number, number, number];
+    finished_bbox?: [number, number, number];
     /** Each layout the build drew, with every compartment's inside size in mm, across then deep. */
     compartments?: {
         layout: string;

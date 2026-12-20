@@ -316,7 +316,7 @@ def _elapsed(started, finished):
 
 def _build_stats(stats):
     named = {
-        "size_mm": stats.get("bbox"),
+        "size_mm": stats.get("finished_bbox", stats.get("bbox")),
         "volume_mm3": stats.get("volume"),
         "build_s": (stats["ms"] / 1000) if stats.get("ms") is not None else None,
         "render_error": stats.get("render_error"),

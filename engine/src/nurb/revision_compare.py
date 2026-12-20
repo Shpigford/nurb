@@ -102,7 +102,7 @@ def prepare(conn, part, before, after):
     for label, (_, run, stats) in zip(("before", "after"), pair):
         overrides = json.loads(run["overrides"])
         result[label] = {
-            "size_mm": stats.get("bbox"),
+            "size_mm": stats.get("finished_bbox", stats.get("bbox")),
             "holes": [{"center": h["center"], "diameter": h["diameter"]} for h in stats.get("_features", []) if h["kind"] == "hole"],
             "values": {p["name"]: overrides.get(p["name"], p["default"]) for p in json.loads(run["params"])},
         }

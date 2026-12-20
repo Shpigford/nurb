@@ -303,6 +303,11 @@ def hardware_nodes(shape, tolerance, up):
         # What stands on its place is recorded the way it faces, and the rest the way it goes in.
         stands = spec["kind"] in ("board", "lamp_socket", "bulb", "lamp_puck")
         way = (at * Pos(0, 0, -1 if stands else 1)).position - mouth
+        if spec["kind"] == "nut" and spec.get("method") == "side":
+            from .side_nut import MID
+
+            mouth = (at * Pos(0, -spec["reach"], MID)).position
+            way = (at * Pos(0, 1, 0)).position - at.position
         nodes.setdefault(metal, []).append(_told(
             to_mesh(at * hardware_solid(spec), tolerance, up),
             kind=spec["kind"], name=hardware_name(spec), piece=piece,
@@ -1065,11 +1070,18 @@ def stl_triangles(target):
 
 def stats(shape):
     from . import meshpart
+    from .orient import finished
 
     if isinstance(shape, meshpart.Mesh):
         return meshpart.stats(shape)
+
     bb = shape.bounding_box()
+    cleaned = finished(shape)
+    extra = {}
+    if cleaned is not shape:
+        extra["finished_bbox"] = [round(n, 2) for n in cleaned.bounding_box().size]
     return {
+        **extra,
         "bbox": [round(bb.size.X, 2), round(bb.size.Y, 2), round(bb.size.Z, 2)],
         "volume": round(shape.volume, 1),
     }

@@ -16,3 +16,5 @@ covers: comparing a print with its download, making a fit test on request, stepp
 When someone asks to compare a print, call `compare_print` with the part and project. Match the actual download by revision, time, printer setup and slider values. Ask which one if ambiguous. Use that export ID even if the part has since changed. History keeps the ten most recent single-part STL and 3MF files up to 100 MB each on this computer.
 
 Pass one full outside span along X, Y or Z in millimeters, a photo name from `find_photos`, or a kept scan of a rectangular plate with one off-center round opening. Only give units when confirmed for a unitless scan. A photo can locate rubbing. Never derive a correction from its pixels. Ask for one full outside measurement only when that span controls the fit. Keep unseen surfaces unknown. Report the suggested change as a trial on a small copy of the mating feature. Leave the original alone. Never record a suggested correction as a measurement or a confirmed outcome.
+
+For a snug rectangular lid, read `grip-lids`. Keep opposing contacts and the whole flexure together. Spring travel must never become a learned clearance.

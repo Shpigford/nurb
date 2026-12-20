@@ -13,7 +13,7 @@ The corner gets shaved flat so the part stands on a real face. The doctrine's nu
 Past about twenty times the facet in height, adhesion is holding a lever, and the fix is
 fins: break-away triangular walls behind the lean, grown here because the recipe is
 print-farm practice with fixed numbers, not a judgement. The fin body stays clear of the
-part; only the tines touch, each a single-layer bead that rubs off with a fingernail.
+part; only the tines touch, small enough to break away after printing.
 """
 
 from math import radians, sin
@@ -27,7 +27,7 @@ FIN_THICK = 1.0  # a couple of beads of wall: stiff enough to hold, thin enough 
                  # not read a deliberate sacrificial blade as a defect
 FIN_RISE = 0.7  # how far up the part a fin reaches, as a fraction of its height
 GAP = 0.7  # horizontal clearance between fin and part, about half a millimetre square-on
-TINE = 0.3  # a tine is one layer tall, so it prints as a single continuous bead
+TINE = 0.3  # one or two layers at a 0.2mm layer height
 TINE_WIDE = 0.5  # and a bead or so wide, so it rubs off without a scar
 BITE = 0.6  # how far a tine reaches into each body, so both ends actually fuse
 PAD_THICK = 1.0  # the doctrine's base pad: thick enough to peel without leaving veneer
@@ -87,7 +87,19 @@ def stand(shape, tilt=45.0, axis=Axis.Y, facet=2.0, fins=True):
             "stand() grows fins for the default Y tilt axis only; rotate the model "
             "so its tilt is about Y, or pass fins=False and model the fin by hand."
         )
-    return seated + _fins(seated, height)
+    printed = seated + _fins(seated, height)
+    # A placement keeps the same kernel shape. A cut or union may copy attributes
+    # but changes the geometry, so never reuse the pre-edit dimensions there.
+    printed._nurb_finished = (printed.wrapped, printed.location, seated)
+    return printed
+
+
+def finished(shape):
+    record = getattr(shape, "_nurb_finished", None)
+    if not record or not shape.wrapped.IsPartner(record[0]):
+        return shape
+    _, original, seated = record
+    return (shape.location * original.inverse()) * seated
 
 
 def _underside(seated, s, z):
@@ -107,7 +119,7 @@ def _fins(seated, height):
 
     The recipe is print-farm practice: a thin wall whose top edge parallels the
     part's leaning underside across a small gap, standing on a 1mm pad for its own
-    adhesion, joined to the part by a handful of single-layer tines biased toward
+    adhesion, joined to the part by a handful of thin tines biased toward
     the bottom, where the young print is least stable. One fin at each side of the
     part, because scars hide at corners and two fins also stop twist.
     """

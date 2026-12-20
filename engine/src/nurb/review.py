@@ -50,7 +50,7 @@ def _current(conn, project, turn, name, key, agent):
         return
     readings = json.loads(user["payload"]).get("photo_readings")
     observations = [{"photos": readings}] if readings else photo_readings.latest(conn, db.get_project(conn, project), name)
-    evidence = dict(brief=user["content"], observations=observations, bbox_mm=stats.get("bbox"),
+    evidence = dict(brief=user["content"], observations=observations, bbox_mm=stats.get("finished_bbox", stats.get("bbox")),
                     volume_mm3=stats.get("volume"), checks=checks, views=raster.CAPTIONS,
                     print_failures=[f["rule"] for f in json.loads(run["findings"]) if f["severity"] == "fail"])
     stamp = hashlib.sha256(json.dumps([agent, turn, key, evidence], sort_keys=True).encode()).hexdigest()

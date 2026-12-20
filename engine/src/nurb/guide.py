@@ -179,6 +179,10 @@ def topic_text(slug):
     from . import api
 
     functions, _, body = topics()[slug]
+    if slug == "grip-lids":
+        from . import starters
+
+        body += "\n\n```python\n" + starters.source("grip_lid") + "```"
     return "\n\n".join(
         [f"# nurb {__version__} guide: {slug}", body, "\n".join(api.topic_rows(functions)).strip("\n")]
     )

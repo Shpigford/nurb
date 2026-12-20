@@ -103,7 +103,7 @@ def bundle(conn, part, run, values):
         "name": part["name"],
         "title": part["title"],
         "params": params,
-        "size_mm": stats.get("bbox"),
+        "size_mm": stats.get("finished_bbox", stats.get("bbox")),
         "hardware": [{k: row[k] for k in ("name", "count", "note") if k in row} for row in stats.get("hardware") or []],
         "print_settings": [line for line in stats.get("print_settings") or [] if isinstance(line, str)],
         "checks": {
