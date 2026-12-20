@@ -45,6 +45,21 @@ def test_every_function_a_topic_names_is_exported():
             assert name in nurb.__all__, f"topic {slug} names {name}, which nurb does not export"
 
 
+def test_every_rule_a_topic_answers_is_a_check():
+    from nurb.checks import LABELS
+
+    for rule, slugs in guide.answers().items():
+        assert rule in LABELS, f"{slugs} answer {rule!r}, which no check reports"
+
+
+def test_a_finding_names_the_topic_that_answers_it():
+    """A remedy lives in a topic and is read when its finding fires, so the core does
+    not carry it on every call. One line per topic, each rule named once."""
+    found = [{"rule": "warp_risk"}, {"rule": "warp_risk"}, {"rule": "min_wall"}]
+    assert guide.for_findings(found) == ['read_guide(topic="warping") for warp_risk']
+    assert guide.for_findings([{"rule": "min_wall"}]) == []
+
+
 def test_nothing_ships_undocumented():
     """Every name nurb adds is named in the core or claimed by a topic."""
     core = guide.condensed_doctrine()
@@ -112,3 +127,25 @@ def test_an_unknown_topic_is_refused_with_the_real_ones(conn):
     result = mcp_server.dispatch(conn, "read_guide", {"topic": "magnet"}, BASE)
     assert result.is_error is True
     assert "magnets" in result.content[0].text and "hinges" in result.content[0].text
+
+
+THIN_PIN = """from nurb import *
+
+@part
+def peg():
+    return Box(30, 30, 4) + Pos(0, 0, 12) * Cylinder(1.5, 20)
+"""
+
+
+def test_a_build_hands_the_agent_the_topic_for_its_findings(conn):
+    import json
+
+    pid = db.create_project(conn, "pegs")
+    args = dict(project_id=pid, part_name="peg", source=THIN_PIN)
+    result = mcp_server.dispatch(conn, "write_part_source", args, BASE)
+    assert not result.is_error, result.content[0].text
+    built = json.loads(result.content[0].text)
+    assert "pin" in [f["rule"] for f in built["findings"]]
+    assert 'read_guide(topic="bearings-and-pins") for pin' in built["guides"]
+    read = json.loads(mcp_server.dispatch(conn, "read_findings", dict(project_id=pid, part_name="peg"), BASE).content[0].text)
+    assert read["guides"] == built["guides"]

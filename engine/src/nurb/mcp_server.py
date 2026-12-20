@@ -28,7 +28,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, db, designs, edit, engine_run, family, fit_tests, labels, machines, objects, plate, raster, reduce, requirements, revision_compare, spec as spec_module, trials, variants, workshop
+from . import __version__, callouts, db, designs, edit, engine_run, family, fit_tests, guide, labels, machines, objects, plate, raster, reduce, requirements, revision_compare, spec as spec_module, trials, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -392,6 +392,7 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
         "passed": status == "ok" and not any(f["severity"] == "fail" for f in findings),
         "error": result.get("traceback") or result["error"],
         "findings": findings,
+        "guides": guide.for_findings(findings) or None,
         "inspect": "\n".join(result["inspect"]) if result["inspect"] else None,
         "total_findings": len(findings),
     }
@@ -2433,6 +2434,7 @@ def read_findings(conn, args, base_url):
         "status": run["status"],
         "error": run["error"],
         "findings": page,
+        "guides": guide.for_findings(findings) or None,
         "stats": _agent_stats(stats),
         "requirements": results or None,
         "inspect": "\n".join(inspect) if inspect and offset == 0 else None,

@@ -11,8 +11,11 @@ from . import __version__
 DOCTRINE = pathlib.Path(__file__).with_name("doctrine.md")
 
 # A feature's how-to, read on demand so the core stays small enough to take in at once.
-# Each file opens with a `functions:` line naming the helpers it documents and a
-# `covers:` line for the index, then a blank line and the text.
+# Each file opens with a `functions:` line naming the helpers it documents, an optional
+# `rules:` line naming the checks whose findings it answers, and a `covers:` line for
+# the index, then a blank line and the text. Functions point an agent at a topic before
+# it writes a part, and rules point it there when a build finds that problem, so a
+# remedy is read when it is needed instead of riding in the core on every call.
 TOPICS = pathlib.Path(__file__).with_name("topics")
 
 # Cards describe work this contract has no tool for, so they would read as instructions
@@ -103,15 +106,52 @@ def _split_sections(text):
     return sections
 
 
-def topics():
-    """{slug: (functions, covers, body)} for every topic, in name order."""
+def _heads():
+    """{slug: (header fields, body)} for every topic, in name order."""
     found = {}
     for path in sorted(TOPICS.glob("*.md")):
         head, _, body = path.read_text(encoding="utf-8").partition("\n\n")
         fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}
-        functions = [n.strip() for n in fields["functions"].split(",") if n.strip()]
-        found[path.stem] = (functions, fields["covers"], body.strip())
+        found[path.stem] = (fields, body.strip())
     return found
+
+
+def _names(field):
+    return [n.strip() for n in field.split(",") if n.strip()]
+
+
+def topics():
+    """{slug: (functions, covers, body)} for every topic, in name order."""
+    return {
+        slug: (_names(fields["functions"]), fields["covers"], body)
+        for slug, (fields, body) in _heads().items()
+    }
+
+
+def answers():
+    """{rule: [slugs of the topics that answer its findings]}."""
+    rules = {}
+    for slug, (fields, _) in _heads().items():
+        for rule in _names(fields.get("rules", "")):
+            rules.setdefault(rule, []).append(slug)
+    return rules
+
+
+def for_findings(findings):
+    """What to read about these findings: one line per topic, naming the rules it answers.
+
+    `findings` are build findings as stored, dicts with a `rule`. Empty when no topic
+    answers any of them, which is most builds.
+    """
+    claims = answers()
+    wanted = {}
+    for finding in findings:
+        for slug in claims.get(finding.get("rule"), ()):
+            wanted.setdefault(slug, []).append(finding["rule"])
+    return [
+        f'read_guide(topic="{slug}") for {" and ".join(dict.fromkeys(rules))}'
+        for slug, rules in wanted.items()
+    ]
 
 
 def claimed():
@@ -127,7 +167,7 @@ def index():
     lines = [
         "# Topics",
         "",
-        "Each feature's how-to is a topic. Before a part uses a feature below, or any helper the vocabulary marks with a topic, read it with `read_guide(topic=\"<name>\")`: the helper's rules and signature are there, not here.",
+        "Each feature's how-to is a topic. Before a part uses a feature below, or any helper the vocabulary marks with a topic, read it with `read_guide(topic=\"<name>\")`: the helper's rules and signature are there, not here. When a build's `guides` names a topic for a finding, read it before you fix that finding: the remedy is there.",
         "",
     ]
     lines += [f"- {slug}: {covers}" for slug, (_, covers, _) in topics().items()]
