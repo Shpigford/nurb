@@ -39,7 +39,7 @@ Your Mac has to be awake with nurb open. While it isn't, you can still look at y
 
 # What's new, from the second version on. Apple takes none for the first.
 whats_new = """
-A part now says Ready to print unless something keeps it from printing. When it needs a fix, it lists only what to fix, without repeating the same problem twice.
+A part now says Ready to print unless something keeps it from printing. When it needs a fix, it lists only what to fix, without repeating the same problem twice. In a project, a message you send from a part's screen now goes to that part's own conversation on your computer. That needs nurb 1.43 or later on your computer.
 """
 
 review_notes = """
