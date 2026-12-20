@@ -723,8 +723,8 @@ impl Phones {
     }
 
     /// Nothing goes to an agent its sender did not agree to.
-    fn agreed(&self, project: &Project, agent: &str) -> Result<(), Trouble> {
-        let answering = project.now().0.agent.unwrap_or_else(|| self.desk.default_agent());
+    fn agreed(&self, project: &Project, chat_id: Option<&str>, agent: &str) -> Result<(), Trouble> {
+        let answering = project.agent_for(chat_id).unwrap_or_else(|| self.desk.default_agent());
         if answering == agent {
             return Ok(());
         }
@@ -754,7 +754,7 @@ impl Phones {
     async fn size(&self, phone: &str, size: Size) -> Result<Value, Trouble> {
         let project = self.desk.project(size.chat.as_str());
         let (chat_id, on_stage) = self.part_chat(&size.chat, size.part.as_deref()).await?;
-        self.agreed(&project, &size.agent)?;
+        self.agreed(&project, chat_id.as_deref(), &size.agent)?;
         let answer = json!({ "size": size.size, "unit": size.unit, "how": size.how, "guess": size.size.is_none() && !size.skip, "skip": size.skip });
         let message = Message {
             id: size.msg.as_str().into(),
@@ -791,7 +791,7 @@ impl Phones {
             return Err(trouble("bad_request", "That message can't be sent as it is. Make it shorter."));
         }
         let (chat_id, on_stage) = self.part_chat(&sent.chat, sent.part.as_deref()).await?;
-        self.agreed(&project, &sent.agent)?;
+        self.agreed(&project, chat_id.as_deref(), &sent.agent)?;
         let photos: Option<Vec<Vec<u8>>> = {
             let inner = self.inner();
             let whole = |id: &Id| {
@@ -1307,15 +1307,21 @@ impl Line {
             }
             // Here rather than beside the others, so the first view of a conversation is
             // on the socket before anything that changes in it.
-            Op::Open { chat } => {
+            Op::Open { chat, part } => {
                 Self::look_away(&self.phones, open);
                 // It is being looked at, so there is nothing to tell about it any more.
                 self.phones.looked(&phone, chat.as_str());
                 let project = self.phones.desk.project(chat.as_str());
-                let (watching, first) =
-                    Watching::start(project, chat.as_str().into(), phone, self.phones.who(), conn, self.answers.clone());
-                open.watching = Some(watching);
-                return self.say(conn, &reply(id, Ok(first)));
+                let (phones, of) = (self.phones.clone(), chat.clone());
+                // The part's own conversation says which agent answers there. A phone that
+                // names no part follows the one on the computer's screen.
+                let part_chat: Later<Option<Option<String>>> = Box::pin(async move {
+                    phones.part_chat(&of, Some(part.as_deref()?)).await.ok().map(|(chat_id, _)| chat_id)
+                });
+                open.busy += 1;
+                let who = self.phones.who();
+                open.watching = Some(Watching::start(project, chat.as_str().into(), part_chat, phone, who, conn, id, self.answers.clone()));
+                return Vec::new();
             }
             Op::Close {} => {
                 Self::look_away(&self.phones, open);

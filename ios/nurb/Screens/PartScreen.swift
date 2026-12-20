@@ -86,7 +86,7 @@ struct PartScreen: View {
         .navigationTitle(part?.name ?? "New part")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .onAppear { state.show(chat) }
+        .onAppear { state.show(chat, part: id) }
         .onDisappear { state.hide(chat) }
         .asks($asking) { agent in
             if let sized { answer(sized.ask, sized.given) } else if let message = resending { state.sendAgain(message, to: agent) } else { send(to: agent) }

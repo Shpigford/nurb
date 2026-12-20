@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use super::super::channel::testing::{heard, Caller};
 use super::super::channel::{new_identity, CHUNK};
 use super::*;
-use crate::acp::{ChatEvent, Sink};
+use crate::acp::{ChatEvent, Sink, PROJECT_CHAT};
 use crate::turns::{self, Turns};
 
 struct FakeDesk {
@@ -28,6 +28,8 @@ struct Agent {
     waiting: Mutex<Vec<tokio::sync::oneshot::Sender<()>>>,
     stopped: Mutex<usize>,
     sink: Mutex<Option<Sink>>,
+    /// The agent each conversation last ran with, by chat.
+    saved: Mutex<HashMap<String, String>>,
 }
 
 struct FakeHost(Arc<Agent>, Arc<Mutex<Vec<(String, Value)>>>);
@@ -75,8 +77,8 @@ impl turns::Host for FakeHost {
         self.1.lock().unwrap().push((path, body));
         Box::pin(async move { Ok(json!({ "say": say })) })
     }
-    fn saved(&self, _: &str, _: &str) -> Option<(String, String)> {
-        None
+    fn saved(&self, _: &str, chat: &str) -> Option<(String, String)> {
+        self.0.saved.lock().unwrap().get(chat).map(|agent| (format!("session-{chat}"), agent.clone()))
     }
     fn select(&self, _: &str, _: &str, _: Option<String>) {}
     fn is_stored(&self, _: &str) -> bool {
@@ -694,6 +696,51 @@ async fn nothing_goes_to_an_agent_the_person_did_not_agree_to() {
 }
 
 #[tokio::test]
+async fn a_part_in_a_project_answers_with_the_agent_of_its_own_conversation() {
+    let mut computer = Computer::new();
+    let mut phone = paired(&mut computer, 1);
+    let library = json!({ "parts": [{ "id": PART, "project_id": CHAT, "name": "lid", "folder": true }] });
+    computer.desk.reads.lock().unwrap().insert("/api/parts?view=cards".into(), library.to_string().into_bytes());
+    // The project's Overview ran on Antigravity, and the lid's own conversation on ChatGPT.
+    let agent = computer.desk.agent.clone();
+    agent.saved.lock().unwrap().extend([(PROJECT_CHAT.to_string(), "antigravity".to_string()), (PART.to_string(), "codex".to_string())]);
+
+    let open = phone.get(&mut computer, "chat.open", json!({ "chat": CHAT, "part": PART })).await;
+    assert_eq!(open["ok"]["agent"]["id"], "codex");
+    // An older phone names no part, and follows the conversation the computer has on screen.
+    let older = phone.get(&mut computer, "chat.open", json!({ "chat": CHAT })).await;
+    assert_eq!(older["ok"]["agent"]["id"], "antigravity");
+    phone.get(&mut computer, "chat.close", json!({})).await;
+
+    let mut message = sent("make it deeper");
+    (message["new"], message["part"], message["agent"]) = (json!(false), json!(PART), json!("antigravity"));
+    let said = phone.get(&mut computer, "chat.send", message.clone()).await;
+    assert_eq!((&said["err"]["code"], &said["err"]["message"]), (&json!("agent_changed"), &json!("ChatGPT answers here now.")));
+    message["agent"] = json!("codex");
+    assert_eq!(phone.get(&mut computer, "chat.send", message).await["ok"], json!({}));
+    until("the agent was asked", || !agent.asked.lock().unwrap().is_empty()).await;
+    assert_eq!(computer.desk.project(CHAT).now().0.agent.as_deref(), Some("codex"));
+    agent.waiting.lock().unwrap().remove(0).send(()).unwrap();
+}
+
+#[tokio::test]
+async fn an_open_that_another_replaces_still_gets_an_answer() {
+    let mut computer = Computer::new();
+    let mut phone = paired(&mut computer, 1);
+    // The library read never finishes before the next open, so the first is answered as closed.
+    assert!(phone.send(&mut computer, "chat.open", json!({ "chat": CHAT, "part": PART }), 0).is_empty());
+    assert!(phone.send(&mut computer, "chat.open", json!({ "chat": CHAT }), 0).is_empty());
+    let mut codes = Vec::new();
+    for _ in 0..2 {
+        let out = computer.finish().await;
+        let said = phone.hear(&out[0]);
+        codes.push(said["err"]["code"].as_str().map(str::to_owned));
+    }
+    codes.sort();
+    assert_eq!(codes, [None, Some("closed".to_string())]);
+}
+
+#[tokio::test]
 async fn a_size_from_a_phone_is_recorded_and_goes_to_the_agent_it_agreed_to() {
     let mut computer = Computer::new();
     let mut phone = paired(&mut computer, 1);
@@ -837,7 +884,8 @@ async fn a_phone_that_shows_the_conversation_is_not_told_and_one_that_went_quiet
     let mut phone = waiting_phone(&mut computer).await;
     let at = now();
     assert!(phone.greet(&mut computer, at));
-    let out = phone.send(&mut computer, "chat.open", json!({ "chat": CHAT }), at);
+    phone.send(&mut computer, "chat.open", json!({ "chat": CHAT }), at);
+    let out = computer.finish().await;
     phone.hear(&out[0]);
     assert!(ended(&mut computer).await.is_empty());
     // It says something, so it saw the end, and leaving later brings no alert.

@@ -21,6 +21,8 @@ final class Conversation {
     private(set) var whole = false
     /// Screens showing it. A part inside an assembly has the same conversation.
     var screens = 0
+    /// The part on the newest screen, whose agent answers here.
+    var part: String?
 
     init(chat: String) { self.chat = chat }
 

@@ -499,6 +499,7 @@ final class AppState {
     // MARK: Conversations
 
     private struct ChatArgs: Encodable { let chat: String }
+    private struct OpenArgs: Encodable { let chat: String; let part: String? }
     private struct HistoryArgs: Encodable {
         let chat: String
         let after: Int
@@ -512,13 +513,20 @@ final class AppState {
 
     /// A screen shows this conversation, until it says otherwise. A part and the pieces of
     /// an assembly share one, and a screen goes away after the next one came.
-    func show(_ chat: String) {
+    /// `part` is the part on that screen: in a project each part has its own agent on the
+    /// computer, so another part's screen opens the conversation again.
+    func show(_ chat: String, part: String?) {
         guard !chat.isEmpty else { return }
         if conversation?.chat != chat { conversation = Conversation(chat: chat) }
         guard let conversation else { return }
         conversation.screens += 1
         Alerts.shared.clear(refs)
-        guard conversation.screens == 1 else { return }
+        let moved = conversation.part != part
+        conversation.part = part
+        guard conversation.screens == 1 else {
+            if moved, reach == .connected { Task { await open(conversation) } }
+            return
+        }
         Task {
             if let kept = await saved.blob("chat.\(chat)"), conversation.rows.isEmpty,
                 let history = try? JSONDecoder().decode(ChatHistory.self, from: kept)
@@ -540,7 +548,7 @@ final class AppState {
 
     /// What is going on first, because the transcript can wait behind a build.
     private func open(_ conversation: Conversation) async {
-        guard let connection, let now: ChatNow = try? await connection.ask("chat.open", ChatArgs(chat: conversation.chat)),
+        guard let connection, let now: ChatNow = try? await connection.ask("chat.open", OpenArgs(chat: conversation.chat, part: conversation.part)),
             conversation === self.conversation
         else { return }
         conversation.heard(now, first: true)

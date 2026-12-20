@@ -115,7 +115,7 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 | `blob.get` | `blob`, `offset` | one `0x02` piece |
 | `alerts.set` | `token`, `env` | empty. Where alerts for this phone go, or nowhere without a token |
 | `unpair` | none | empty, then the computer forgets the phone |
-| `chat.open` | `chat` | the conversation now, and a `chat` event each time it moves on, until another is opened |
+| `chat.open` | `chat`, `part` | the conversation now, and a `chat` event each time it moves on, until another is opened. One replaced before its answer is refused with `closed` |
 | `chat.close` | none | empty |
 | `chat.history` | `chat`, `after`, `sent` | `rows` of the transcript past that number, `last`, `sizes`, `planned`, `asks`, and `lost` |
 | `chat.send` | `chat`, `msg`, `text`, `photos`, `scans`, `files`, `agent`, `new`, `part` | empty, once the message is in the computer's hands |
@@ -141,7 +141,7 @@ A blob's name is opaque to the phone and never means different bytes later, so t
 
 A conversation is a project's, and both sides of it are in the project's transcript. `chat`, `msg` and `photo` are 32 hexadecimal digits. The phone makes `msg` and `photo`, and with `new` it makes `chat` too, so it can show the part it asked for before the computer has heard of it, and so anything sent twice is one thing. `part` names the part on the screen when the project has several.
 
-`agent` is the one the person agreed to send to. When another one answers, the computer refuses with `agent_changed` and sends nothing on. `hello` says who answers a new part, and `chat.open` who answers that conversation: an `id`, a `label`, and the `maker` the words go to.
+`agent` is the one the person agreed to send to. When another one answers, the computer refuses with `agent_changed` and sends nothing on. `hello` says who answers a new part, and `chat.open` who answers that conversation: an `id`, a `label`, and the `maker` the words go to. In a project each part has its own conversation on the computer, with its own agent, so a phone names the part on its screen in `part` and opens again when another part's screen shows. Without `part`, the computer says who answers the conversation it has on its own screen.
 
 ```
 {"chat":"…","agent":{…},"phase":"working","doing":"building the part","quiet_s":4,
