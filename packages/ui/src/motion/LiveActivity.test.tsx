@@ -1,8 +1,11 @@
-import { describe, it, expect, afterEach } from "vitest"
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { describe, it, expect, afterEach, vi } from "vitest"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import LiveActivity, { type Activity } from "./LiveActivity"
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 const working: Activity = { id: "a1", title: "Building shelf", detail: "notch/shelf", tone: "working" }
 
@@ -36,5 +39,19 @@ describe("LiveActivity", () => {
     render(<LiveActivity activity={null} />)
     expect(screen.queryByText("Building shelf")).toBeNull()
     expect(screen.getByRole("region", { name: "Activity" })).toBeTruthy()
+  })
+
+  // A hidden WKWebView can leave an exit animation unfinished for good, so the pod
+  // must not wait on one to leave.
+  it("leaves on a timer once the activity ends", () => {
+    vi.useFakeTimers()
+    const done: Activity = { ...working, tone: "done" }
+    const { rerender } = render(<LiveActivity activity={done} onDismiss={() => {}} />)
+    rerender(<LiveActivity activity={null} onDismiss={() => {}} />)
+    expect(screen.getByText("Building shelf")).toBeTruthy()
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(screen.queryByText("Building shelf")).toBeNull()
   })
 })
