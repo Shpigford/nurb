@@ -70,15 +70,23 @@ def build_failed(exc, part_path):
     below it, in build123d or the kernel: OCCT refusing geometry a helper made. Or
     nurb's own code raised the kind of error that is a bug, not a refusal.
     """
-    part = str(pathlib.Path(part_path).resolve())
+    part = pathlib.Path(part_path).resolve()
+    # The person's code is every file in the project, not only this part: a sibling
+    # that use() builds, and the shared modules any part imports, are theirs too.
+    project = part.parent.parent if part.parent.name == "parts" else part.parent
+
+    def mine(filename):
+        path = pathlib.Path(filename)
+        return path.is_absolute() and path.resolve().is_relative_to(project) and not _ours(filename)
+
     frames, tb_lines = [], []
     tb = exc.__traceback__
     while tb is not None:
         frames.append(tb.tb_frame)
         tb_lines.append(tb.tb_lineno)
         tb = tb.tb_next
-    # Only what ran after the part's own last line: the helper it called, and below.
-    last_part = max((i for i, f in enumerate(frames) if f.f_code.co_filename == part), default=None)
+    # Only what ran after the person's own last line: the helper it called, and below.
+    last_part = max((i for i, f in enumerate(frames) if mine(f.f_code.co_filename)), default=None)
     if last_part is None:
         return
     below = frames[last_part + 1 :]
