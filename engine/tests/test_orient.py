@@ -97,3 +97,49 @@ def test_fins_on_a_chunky_part_join_it(tilt):
     assert stood.bounding_box().size.Z > 40
     assert len(stood.solids()) == 1
     assert stood.volume > stand(Box(40, 40, 40), tilt=tilt, fins=False).volume
+
+
+def advice(shape):
+    return [f for f in run(shape) if f.rule == "orientation"]
+
+
+def test_a_part_one_turn_from_printing_clean_is_told_which_turn():
+    """The wheel on its rim needs support all round; on its side it needs none. The
+    finding names the rotation, and that rotation does clear every support finding."""
+    from build123d import Cylinder, Rot
+
+    wheel = Rot(0, 90, 0) * Cylinder(20, 10)
+    (found,) = advice(wheel)
+    assert found.said == "needs support standing like this. Printed on its side, it needs none"
+    assert "part.rotate(Axis.Y, 90)" in found.message
+    turned = wheel.rotate(Axis.Y, 90)
+    assert not [f for f in run(turned) if f.severity == "fail" or f.rule == "orientation"]
+
+
+def test_a_cap_on_a_stem_is_told_to_print_upside_down():
+    from build123d import Cylinder
+
+    mushroom = Pos(0, 0, 10) * Cylinder(5, 20) + Pos(0, 0, 25) * Cylinder(20, 10)
+    (found,) = advice(mushroom)
+    assert "upside down" in found.said and "Axis.X, 180" in found.message
+
+
+def test_a_part_that_prints_as_modelled_gets_no_advice():
+    assert advice(Box(20, 20, 10)) == []
+    assert advice(stand(bracket(), tilt=135, axis=Axis.Y)) == []
+
+
+def test_no_advice_when_no_side_does_better():
+    """A ball needs support whichever way it lies, so turning it is not advice."""
+    from build123d import Sphere
+
+    assert advice(Pos(0, 0, 10) * Sphere(10)) == []
+
+
+def test_a_support_finding_points_at_the_orientation_topic():
+    from build123d import Cylinder, Rot
+
+    from nurb import guide
+
+    found = [{"rule": f.rule} for f in run(Rot(0, 90, 0) * Cylinder(20, 10))]
+    assert 'read_guide(topic="print-orientation") for overhang and orientation' in guide.for_findings(found)

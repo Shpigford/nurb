@@ -142,6 +142,19 @@ def test_printability_rules_stay_off_assemblies(project):
     assert all(f.rule == "motion" for f in checks.run(shape))
 
 
+def test_an_assembly_says_when_a_part_it_prints_needs_support(project):
+    """The assembly is what the person looks at, and its parts are what they print,
+    so a wheel standing on its rim cannot hide behind a clean motion sweep. Said once
+    per part, with no spot, since the part's own frame is not where it sits here."""
+    write(project, "wheel", "from nurb import *\n\n@part\ndef wheel():\n    return Rot(0, 90, 0) * Cylinder(20, 10)\n")
+    write(project, "block", "from nurb import *\n\n@part\ndef block():\n    return Box(10, 10, 10)\n")
+    path = write(project, "caster", 'from nurb import *\n\n@assembly\ndef caster():\n    return [use("wheel"), Pos(0, 0, 30) * use("block"), Pos(0, 0, 60) * use("wheel")]\n')
+    shape, _, _ = builder.build(path)
+    found = checks.run(shape)
+    assert sorted(f.rule for f in found) == ["orientation", "overhang", "stability"]
+    assert all(f.said.startswith("wheel: ") and f.where is None for f in found)
+
+
 def test_a_shared_file_edit_reaches_through_the_use_cache(project):
     """measurements.toml and system.py feed geometry without touching the part
     file's mtime, so the cache stamp has to cover them or an assembly keeps
