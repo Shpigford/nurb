@@ -15,6 +15,7 @@ export { stackLabel, clock, rev, elapsedLabel, words } from './format';
 export type * from './types';
 export { default as SpecCard, sourceOf as dimensionSource } from './SpecCard';
 export { default as MeasurementCard } from './MeasurementCard';
+export { default as DesignsCard } from './DesignsCard';
 export { changedSize } from './MeasurementCard';
 export { default as SizeCard, askedSizes } from './SizeCard';
 export type { AskedSize } from './SizeCard';

@@ -27,6 +27,7 @@ import {
   ChatPanel,
   changedSize,
   CyclingPlaceholder,
+  DesignsCard,
   DropHint,
   Icon,
   IconButton,
@@ -41,6 +42,7 @@ import {
   useIsDark,
   words,
   type AskedSize,
+  type DesignOption,
   type MenuItem,
   type Message,
   type SizeAnswer,
@@ -350,7 +352,7 @@ function Said({ text }: { text: string }) {
   );
 }
 
-function Stored({ projectId, message, who, n, goBack }: { projectId: string; message: Message; who: string; n?: string; goBack?: GoBack }) {
+function Stored({ projectId, message, who, n, goBack, onChoose }: { projectId: string; message: Message; who: string; n?: string; goBack?: GoBack; onChoose?: (design: DesignOption) => void }) {
   const payload = message.payload;
   return (
     <div className="flex flex-col gap-4">
@@ -374,6 +376,7 @@ function Stored({ projectId, message, who, n, goBack }: { projectId: string; mes
         <SpecCard spec={payload.spec} model={payload.model} effort={payload.effort} />
       )}
       {payload?.type === "measurement" && <MeasurementCard measurement={payload.measurement} />}
+      {payload?.type === "designs" && <DesignsCard designs={payload.designs} onChoose={onChoose} />}
     </div>
   );
 }
@@ -758,7 +761,10 @@ function Chat({
       box.value = "";
       grow();
     }
-    const files = attachmentDraft.take();
+    send(text, attachmentDraft.take());
+  };
+
+  const send = (text: string, files: Promise<string[]>) => {
     const message = {
       id: crypto.randomUUID().replace(/-/g, ""),
       text,
@@ -1084,6 +1090,13 @@ function Chat({
     };
   };
 
+  // Two designs stay choosable until the person says anything after them.
+  let openChoice: string | null = null;
+  for (const message of ordered) {
+    if (message.payload?.type === "designs") openChoice = message.id;
+    else if (message.role === "user") openChoice = null;
+  }
+
   // The conversation in order: what was said, and the cards that carry meaning. The
   // tool calls in between are how it got there, and stay off the page.
   const flow: ({ kind: "stored"; message: Message } | { kind: "live"; item: Item; index: number })[] = [];
@@ -1147,6 +1160,7 @@ function Chat({
           who={AGENT_LABEL[entry.message.agent ?? ""] ?? label}
           n={storedTurn(entry.message)}
           goBack={goBackTo(entry.message)}
+          onChoose={entry.message.id === openChoice ? (design) => send(`Use ${design.method}`, Promise.resolve([])) : undefined}
         />
       );
     }

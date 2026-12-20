@@ -1,6 +1,7 @@
 """Two constructions for one brief. Only a normal source write can keep one."""
 
 import ast
+import base64
 import math
 import re
 import secrets
@@ -12,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import checks, db, edit, engine_run, machines, materialize, requirements, slicing, spec, trials
+from . import checks, db, edit, engine_run, machines, materialize, raster, requirements, slicing, spec, trials
 
 # The serve owns the store lock. Keep at most one pair per part, never in SQLite.
 _pending = {}
@@ -160,7 +161,7 @@ def compare(conn, args, deadline):
     try:
         _pending.pop(key, None)
         if not candidates:
-            return {"options": [], "next": "Both methods need drilling. Find a drill-free method."}
+            return {"options": [], "next": "Both methods need drilling. Find a drill-free method."}, []
         deadline = min(deadline if deadline is not None else math.inf, time.monotonic() + trials.SECONDS)
         if deadline <= time.monotonic():
             raise trials.Refused("The comparison timed out. Try again.")
@@ -202,10 +203,16 @@ def compare(conn, args, deadline):
         if len(_pending) >= 16:
             _pending.pop(next(iter(_pending)))
         _pending[key] = Offer(time.monotonic() + 900, parent, turn, chat, choices)
+    # The person chooses between two designs they can see, never between two names.
+    pictures = [
+        dict(method=row["method"], tradeoff=row["tradeoff"],
+             picture=base64.b64encode(raster.render(result["glb_bytes"], 480, 360, view="iso", shadow=None)).decode("ascii"))
+        for row, _, result in ranked
+    ] if len(ranked) == 2 else []
     steps = ["Neither passed. Explain the conflict or revise the designs.",
              "One winner. For a requested build use write_part_source with its design_id.",
              "Give both tradeoffs in chat and wait for the person's choice. Then use write_part_source with its design_id."]
-    return dict(options=options, rejected=rejected, material=material, next=steps[len(options)])
+    return dict(options=options, rejected=rejected, material=material, next=steps[len(options)]), pictures
 
 
 def _matches(reply, choices, token):

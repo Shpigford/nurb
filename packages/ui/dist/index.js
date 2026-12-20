@@ -9275,6 +9275,36 @@ function Z2({
     ] })
   ] });
 }
+function J2({ designs: e, onChoose: t }) {
+  return /* @__PURE__ */ g("div", { className: "flex flex-col overflow-hidden rounded-[6px] border border-line", children: [
+    /* @__PURE__ */ c("div", { className: "chrome flex h-[30px] items-center border-b border-line-soft bg-raised px-3", children: /* @__PURE__ */ c("span", { className: "mono-label text-ink", children: t ? "Choose a design" : "Two designs" }) }),
+    /* @__PURE__ */ c("div", { className: "grid grid-cols-2 divide-x divide-line-soft", children: e.map((n, i) => /* @__PURE__ */ g("div", { className: "flex min-w-0 flex-col gap-1.5 px-3 pt-2.5 pb-3", children: [
+      /* @__PURE__ */ c(
+        "img",
+        {
+          src: `data:image/png;base64,${n.picture}`,
+          alt: n.method,
+          className: "aspect-[4/3] w-full rounded-control bg-raised object-contain"
+        }
+      ),
+      /* @__PURE__ */ g("span", { className: "text-xs leading-4 text-ink", children: [
+        i + 1,
+        ". ",
+        n.method
+      ] }),
+      /* @__PURE__ */ c("p", { className: "flex-1 text-xs leading-4 text-muted", children: n.tradeoff }),
+      t ? /* @__PURE__ */ c(
+        "button",
+        {
+          type: "button",
+          onClick: () => t(n),
+          className: "btn-label chrome mt-0.5 self-start rounded-control focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent bg-ink px-2 py-1 text-ground transition-colors hover:bg-ink-soft",
+          children: "Use this one"
+        }
+      ) : null
+    ] }, n.method)) })
+  ] });
+}
 const Eb = {
   accent: "bg-accent text-white hover:bg-accent-hover",
   ink: "bg-ink text-ground hover:bg-ink-soft",
@@ -9411,11 +9441,11 @@ const Rb = [
   { value: "ruler", label: "Ruler" },
   { value: "lookup", label: "Looked up" }
 ];
-function J2(e) {
+function ek(e) {
   const t = e.flatMap((n) => n.payload?.type === "ask" ? [{ ...n.payload.ask, id: n.id }] : []);
   return t.some((n) => n.state === "open") ? t.filter((n) => n.state === "open" || n.state !== "dropped" && !n.told) : [];
 }
-function ek({
+function tk({
   asks: e,
   onAnswer: t,
   onPhoto: n,
@@ -9544,7 +9574,7 @@ function Fb(e, t) {
 function Id(e) {
   return e.every((t) => t[0] === 1 && t[5] === 1 && t[10] === 1);
 }
-function tk(e) {
+function nk(e) {
   return "axis" in e || /(^|_)(deg|degrees|turn|angle)$/i.test(e.name) ? "°" : /(^|_)(mm|travel|slide)$/i.test(e.name) || e.matrices.every(Id) ? "mm" : "°";
 }
 function Ib(e, t, n, i, r, o, s) {
@@ -10621,7 +10651,7 @@ function jv(e, t, n, i, r, o) {
     pxPerMm: y / m
   };
 }
-function nk(e) {
+function ik(e) {
   const { glbUrl: t, targetUrl: n, targetOffset: i, findings: r, highlight: o, sharpEdges: s, measure: a, bed: l, up: u, section: f, camera: d, settleKey: h, purge: m, explode: p, className: x } = e, [y, w] = F(!1), N = y || !!e.gridfinity, k = V(null), T = V(null), D = V(null), E = V(!1), S = V(null), C = V(null), L = V(null), b = V(e);
   b.current = e;
   const O = V(!1), W = V([]), B = V([]), Q = V(null), j = e.anchors ?? [], ae = e.sizes ?? [], J = [...j.map((v) => `${v.key}@${v.point.join(",")}`), ...ae.map((v) => `${v.key}@${v.axis}:${v.feature?.center}`)].join("|");
@@ -11876,7 +11906,7 @@ function mw({
     }
   );
 }
-function ik({ variants: e, current: t, dirty: n, onPick: i, onDelete: r }) {
+function rk({ variants: e, current: t, dirty: n, onPick: i, onDelete: r }) {
   const [o, s] = F(null);
   if (e.length === 0) return null;
   const a = t?.name ?? (n ? "Not saved" : "Defaults"), l = [
@@ -12008,7 +12038,7 @@ function yw(e, t) {
   }
   return n;
 }
-function rk(e, t, n, i) {
+function sk(e, t, n, i) {
   const r = e.filter(Li), o = n.filter((s) => r.every((a) => (t[a.name] ?? a.default) === (s.values[a.name] ?? a.default)));
   return o.find((s) => s.name === i) ?? o[0] ?? null;
 }
@@ -12661,7 +12691,7 @@ const Sw = {
   puzzle: "joined with puzzle tabs",
   glue: "glued flat"
 };
-function sk({
+function ok({
   holes: e,
   revealSize: t,
   onSizeHighlight: n,
@@ -12994,7 +13024,7 @@ function Mw() {
   }
   return "3mf";
 }
-function ok({ partId: e, export: t, status: n, revision: i, runId: r, openIn: o, onComparePrint: s, onCopies: a }) {
+function ak({ partId: e, export: t, status: n, revision: i, runId: r, openIn: o, onComparePrint: s, onCopies: a }) {
   const [l, u] = F(Mw), [f, d] = F(!1), [h, m] = F(null), [p, x] = F(null), y = V(null), w = V(null), N = V(null), k = V(null), T = V(0), D = V({ partId: e, revision: i, runId: r });
   z(() => {
     const L = D.current;
@@ -13214,7 +13244,7 @@ function ok({ partId: e, export: t, status: n, revision: i, runId: r, openIn: o,
     ) : null
   ] });
 }
-function ak({
+function lk({
   folder: e,
   printers: t,
   current: n,
@@ -13322,7 +13352,7 @@ function qi({
   );
 }
 const ms = (e) => e && e.length === 3 ? e.map((t) => Number.isInteger(t) ? String(t) : String(Math.round(t * 10) / 10)).join(" × ") : "", Ht = "h-8 w-full rounded-[3px] border border-line bg-ground px-2.5 text-[13px] text-ink outline-none focus:border-accent", oi = "font-mono text-[10px] leading-3 tracking-[0.08em] text-muted uppercase";
-function lk({
+function ck({
   catalogue: e,
   slicers: t,
   busy: n,
@@ -13603,7 +13633,7 @@ function lk({
   );
 }
 const Mt = "h-8 w-full rounded-[3px] border border-line bg-ground px-2.5 text-[13px] text-ink outline-none focus:border-accent", pn = "font-mono text-[10px] leading-3 tracking-[0.08em] text-muted uppercase";
-function ck({
+function uk({
   printer: e,
   sharedModel: t,
   slicers: n,
@@ -13837,7 +13867,7 @@ function hf({ bbox: e, ghost: t = !1, className: n }) {
   ] });
 }
 const $w = '<svg xmlns="http://www.w3.org/2000/svg" width="166" height="46" viewBox="0 0 165.53 45.81"><g transform="translate(0,0.00)"><g transform="translate(0,4.23) scale(1.8900)"><polygon points="3.34,7.00 3.42,6.86 3.51,6.74 3.61,6.62 3.72,6.51 3.84,6.41 3.96,6.32 4.09,6.24 10.97,2.27 11.25,2.14 11.54,2.05 11.85,2.00 12.15,2.00 12.46,2.05 12.75,2.14 13.03,2.27 19.91,6.24 20.04,6.32 20.16,6.41 20.28,6.51 20.39,6.62 20.49,6.74 20.58,6.86 20.66,7.00 17.36,8.90 6.64,8.90" fill="#FF7050" stroke="#A32409" stroke-width="0.5" stroke-linejoin="round"/><polygon points="12.00,22.00 11.85,21.99 11.69,21.98 11.54,21.95 11.39,21.91 11.25,21.86 11.10,21.80 10.97,21.72 4.09,17.75 3.84,17.58 3.61,17.37 3.42,17.13 3.27,16.86 3.15,16.57 3.08,16.27 3.06,15.97 3.06,8.03 3.07,7.87 3.08,7.72 3.11,7.57 3.15,7.42 3.20,7.27 3.27,7.13 3.34,7.00 6.64,8.90 12.00,18.19" fill="#F0421F" stroke="#A32409" stroke-width="0.5" stroke-linejoin="round"/><polygon points="20.66,7.00 20.73,7.13 20.80,7.27 20.85,7.42 20.89,7.57 20.92,7.72 20.93,7.87 20.94,8.03 20.94,15.97 20.92,16.27 20.85,16.57 20.73,16.86 20.58,17.13 20.39,17.37 20.16,17.58 19.91,17.75 13.03,21.72 12.90,21.80 12.75,21.86 12.61,21.91 12.46,21.95 12.31,21.98 12.15,21.99 12.00,22.00 12.00,18.19 17.36,8.90" fill="#C42D12" stroke="#A32409" stroke-width="0.5" stroke-linejoin="round"/><polygon points="6.64,8.90 17.36,8.90 12.00,18.19" fill="#FF8A6B" stroke="#A32409" stroke-width="0.5" stroke-linejoin="round"/></g><g transform="translate(51.03,0)"><path d="M11.503875968992247 40.91472868217054H3.147286821705426V13.782945736434108H11.015503875968992L11.55813953488372 16.604651162790695Q12.806201550387597 14.868217054263564 15.003875968992247 13.891472868217052Q17.2015503875969 12.91472868217054 19.86046511627907 12.91472868217054Q24.689922480620154 12.91472868217054 27.375968992248062 15.872093023255813Q30.06201550387597 18.829457364341085 30.06201550387597 24.147286821705425V40.91472868217054H21.705426356589147V26.155038759689923Q21.705426356589147 23.604651162790695 20.4031007751938 22.05813953488372Q19.100775193798448 20.51162790697674 16.930232558139533 20.51162790697674Q14.434108527131782 20.51162790697674 12.968992248062015 22.003875968992247Q11.503875968992247 23.49612403100775 11.503875968992247 26.046511627906973Z M51.06201550387597 13.782945736434108H59.41860465116279V40.91472868217054H51.55038759689923L51.007751937984494 37.87596899224806Q49.75968992248062 39.55813953488372 47.45348837209302 40.58914728682171Q45.14728682170542 41.62015503875969 42.70542635658914 41.62015503875969Q38.093023255813954 41.62015503875969 35.406976744186046 38.71705426356589Q32.72093023255814 35.81395348837209 32.72093023255814 30.821705426356587V13.782945736434108H41.07751937984496V27.782945736434108Q41.07751937984496 31.093023255813954 42.27131782945736 32.63953488372093Q43.46511627906976 34.18604651162791 46.01550387596899 34.18604651162791Q48.72868217054263 34.18604651162791 49.8953488372093 32.6937984496124Q51.06201550387597 31.201550387596896 51.06201550387597 27.89147286821705Z M81.12403100775194 13.782945736434108V21.651162790697672H78.46511627906978Q74.88372093023256 21.651162790697672 72.84883720930233 23.387596899224803Q70.81395348837209 25.124031007751938 70.81395348837209 29.139534883720927V40.91472868217054H62.457364341085274V13.83720930232558H70.32558139534883L70.97674418604652 19.643410852713178H70.2170542635659Q70.75968992248062 16.930232558139533 72.68604651162791 15.166666666666664Q74.6124031007752 13.403100775193796 77.92248062015504 13.403100775193796Q78.68217054263566 13.403100775193796 79.46899224806202 13.484496124031006Q80.25581395348837 13.565891472868216 81.12403100775194 13.782945736434108Z M90.7829457364341 40.91472868217054H82.91472868217053V0.0H91.27131782945736V16.930232558139533Q92.51937984496124 15.085271317829456 94.98837209302326 13.972868217054263Q97.45736434108527 12.86046511627907 100.3875968992248 12.86046511627907Q104.18604651162791 12.86046511627907 106.98062015503876 14.705426356589147Q109.7751937984496 16.550387596899224 111.29457364341084 19.860465116279066Q112.81395348837208 23.17054263565891 112.81395348837208 27.620155038759687Q112.81395348837208 31.798449612403097 111.15891472868216 34.972868217054256Q109.50387596899225 38.14728682170542 106.54651162790697 39.883720930232556Q103.5891472868217 41.62015503875969 99.73643410852713 41.62015503875969Q96.91472868217053 41.62015503875969 94.60852713178294 40.45348837209302Q92.30232558139534 39.286821705426355 91.21705426356588 37.44186046511628ZM91.32558139534883 27.186046511627907Q91.32558139534883 29.1937984496124 92.16666666666666 30.74031007751938Q93.0077519379845 32.286821705426355 94.5 33.127906976744185Q95.9922480620155 33.968992248062015 97.94573643410853 33.968992248062015Q99.95348837209302 33.968992248062015 101.39147286821705 33.10077519379845Q102.82945736434108 32.23255813953488 103.61627906976744 30.71317829457364Q104.40310077519379 29.1937984496124 104.40310077519379 27.186046511627907Q104.40310077519379 25.17829457364341 103.61627906976744 23.65891472868217Q102.82945736434108 22.139534883720927 101.39147286821705 21.27131782945736Q99.95348837209302 20.403100775193796 97.94573643410853 20.403100775193796Q95.9922480620155 20.403100775193796 94.5 21.244186046511626Q93.0077519379845 22.085271317829456 92.16666666666666 23.604651162790695Q91.32558139534883 25.124031007751938 91.32558139534883 27.186046511627907Z" fill="#121821"/></g></g></svg>', Ow = $w.replace('fill="#121821"', 'fill="currentColor"').replace(/width="[\d.]+" height="[\d.]+"/, 'width="100%" height="100%"');
-function uk({
+function dk({
   size: e = "header",
   onNavigate: t
 }) {
@@ -13948,7 +13978,7 @@ function Ww(e, t) {
     return () => clearTimeout(s);
   }, [e, n]), e ? Number.isNaN(n) ? !0 : i - n < Gl : !1;
 }
-function dk({
+function fk({
   part: e,
   onOpen: t,
   menu: n,
@@ -14045,7 +14075,7 @@ function Hw({ name: e, onDone: t }) {
     }
   );
 }
-function fk({
+function hk({
   project: e,
   onOpen: t,
   menu: n
@@ -14117,7 +14147,7 @@ function fk({
     ] })
   ] });
 }
-function hk({
+function mk({
   caption: e = "Describe a part and it builds here, live.",
   firstRun: t = !1,
   primary: n,
@@ -14138,7 +14168,7 @@ function hk({
     r
   ] });
 }
-function mk({
+function pk({
   title: e = "No part yet",
   caption: t = "It appears here, live, as soon as the plan is set.",
   compact: n = !1
@@ -14151,7 +14181,7 @@ function mk({
     ] })
   ] });
 }
-function pk({ header: e, children: t, className: n, style: i, topInset: r, dragRegion: o }) {
+function gk({ header: e, children: t, className: n, style: i, topInset: r, dragRegion: o }) {
   return /* @__PURE__ */ g(
     "div",
     {
@@ -14179,7 +14209,7 @@ function Gw({
     }
   );
 }
-function gk({ children: e, className: t }) {
+function xk({ children: e, className: t }) {
   return /* @__PURE__ */ c(Gw, { className: $("items-center justify-center", t), children: e });
 }
 const Kl = { insert: "#B5893B", board: "#78818D", bulb: "#E8C77A", oring: "#5A5E66" }, Kw = /* @__PURE__ */ new Set(["screw", "insert", "nut", "washer", "magnet", "bumper", "zip_tie", "oring", "bearing", "pin"]);
@@ -14188,7 +14218,7 @@ function qw(e, t) {
     (n) => n.kind === e.kind && n.size === e.size && (e.kind === "nut" || e.kind === "magnet" || e.kind === "bumper" || e.kind === "zip_tie" || e.kind === "oring" || e.kind === "bearing" || n.length === e.length) && (e.kind !== "nut" || (n.style ?? "hex") === (e.style ?? "hex")) && (e.kind !== "washer" || n.style === e.style) && (e.kind !== "screw" || n.head === e.head)
   ) : !0;
 }
-function xk({ items: e, saved: t, onManage: n }) {
+function yk({ items: e, saved: t, onManage: n }) {
   return /* @__PURE__ */ g("div", { className: "flex flex-col", children: [
     /* @__PURE__ */ c("ul", { className: "flex flex-col", children: e.map((i) => {
       const r = !!t?.length && !qw(i, t);
@@ -14222,7 +14252,7 @@ function xk({ items: e, saved: t, onManage: n }) {
     ) : null
   ] });
 }
-function yk(e) {
+function bk(e) {
   const t = /* @__PURE__ */ new Map();
   for (const i of e)
     for (const r of i ?? []) {
@@ -14232,7 +14262,7 @@ function yk(e) {
   const n = { board: -1, screw: 0, insert: 1, nut: 2, magnet: 3, weight: 4, nfc_tag: 4, bumper: 5, zip_tie: 6, oring: 7, bearing: 8, pin: 9, wall_screw: 10, strip: 11, lamp_socket: 12, bulb: 13, lamp_puck: 14 };
   return [...t.values()].sort((i, r) => (n[i.kind] ?? 15) - (n[r.kind] ?? 15) || i.name.localeCompare(r.name));
 }
-function bk({ start: e, cells: t, end: n, children: i, dragRegion: r }) {
+function vk({ start: e, cells: t, end: n, children: i, dragRegion: r }) {
   return /* @__PURE__ */ g(
     "header",
     {
@@ -14250,22 +14280,22 @@ function bk({ start: e, cells: t, end: n, children: i, dragRegion: r }) {
     }
   );
 }
-function vk() {
+function wk() {
   return /* @__PURE__ */ c("div", { className: "h-full w-px bg-line" });
 }
 function Yw({ children: e, className: t }) {
   return /* @__PURE__ */ c("div", { className: $("flex h-full items-center px-4", t), children: e });
 }
-function wk({ label: e, value: t, className: n }) {
+function kk({ label: e, value: t, className: n }) {
   return /* @__PURE__ */ c(Yw, { className: n, children: /* @__PURE__ */ g("div", { className: "flex flex-col gap-[3px]", children: [
     /* @__PURE__ */ c("span", { className: "mono-label text-[9px] leading-[10px] text-faint", children: e }),
     /* @__PURE__ */ c("span", { className: "mono-value text-ink", children: t })
   ] }) });
 }
-function kk({ children: e, className: t }) {
+function Nk({ children: e, className: t }) {
   return /* @__PURE__ */ c("div", { className: $("flex h-full items-center gap-1 px-3", t), children: e });
 }
-function Nk({ strip: e, picker: t, children: n, composer: i, hidden: r, dragRegion: o }) {
+function Tk({ strip: e, picker: t, children: n, composer: i, hidden: r, dragRegion: o }) {
   return /* @__PURE__ */ g("section", { className: "panel flex w-[372px] shrink-0 flex-col overflow-hidden", hidden: r, children: [
     /* @__PURE__ */ c("div", { ...o ? { "data-tauri-drag-region": !0 } : {}, children: /* @__PURE__ */ c(
       qi,
@@ -14298,7 +14328,7 @@ function Qw({ children: e }) {
     /* @__PURE__ */ c("span", { className: "h-px flex-1 bg-line-soft" })
   ] });
 }
-function Tk({
+function Ck({
   count: e,
   variantPicker: t,
   pinned: n,
@@ -14344,7 +14374,7 @@ const Zw = {
   pass: "text-pass",
   none: "text-muted"
 };
-function Ck({ label: e, summary: t, tone: n = "none", open: i, onToggle: r, children: o }) {
+function Sk({ label: e, summary: t, tone: n = "none", open: i, onToggle: r, children: o }) {
   const s = Zw[n];
   return /* @__PURE__ */ g("div", { className: "flex flex-col", children: [
     /* @__PURE__ */ g(
@@ -14366,7 +14396,7 @@ function Ck({ label: e, summary: t, tone: n = "none", open: i, onToggle: r, chil
     /* @__PURE__ */ c("div", { hidden: !i, className: "max-h-48 overflow-y-auto border-t border-line-soft", children: o })
   ] });
 }
-function Sk({ asked: e, kept: t, placed: n, shown: i, onToggle: r }) {
+function Ak({ asked: e, kept: t, placed: n, shown: i, onToggle: r }) {
   const o = e - t;
   return o <= 0 ? null : /* @__PURE__ */ g(
     "button",
@@ -14416,7 +14446,7 @@ function e2({ from: e, to: t }) {
   const [n, i] = [ql(e), ql(t)];
   return n.length + i.length > 24 ? "Changed" : `${n} → ${i}`;
 }
-function Ak({
+function Mk({
   open: e = !0,
   revision: t,
   shownRevision: n,
@@ -14464,7 +14494,7 @@ function Ak({
     }
   ) : null });
 }
-function Mk({
+function Pk({
   problems: e,
   highlight: t,
   onHighlight: n,
@@ -14506,14 +14536,14 @@ function Mk({
     }
   ) : null });
 }
-function Pk({ children: e }) {
+function Ek({ children: e }) {
   return /* @__PURE__ */ g("div", { className: "panel chrome absolute top-4 left-4 flex h-7 items-center gap-2 rounded-full px-3", children: [
     /* @__PURE__ */ c("span", { className: "size-1.5 shrink-0 rounded-full bg-fail" }),
     /* @__PURE__ */ c("span", { className: "mono-label text-ink", children: e })
   ] });
 }
 const t2 = de.out;
-function Ek({ open: e, expected: t }) {
+function Dk({ open: e, expected: t }) {
   return /* @__PURE__ */ c(Pe, { children: e ? /* @__PURE__ */ c(n2, { expected: t ?? null }, "building") : null });
 }
 function n2({ expected: e }) {
@@ -14558,7 +14588,7 @@ function n2({ expected: e }) {
   );
 }
 const i2 = de.out;
-function Dk({
+function Lk({
   version: e,
   installing: t = !1,
   onLater: n,
@@ -14606,7 +14636,7 @@ function r2(e, t = 900) {
     }, t)));
   }, [e, t]), z(() => () => o.current ? clearTimeout(o.current) : void 0, []), n;
 }
-function Lk({ value: e, format: t, label: n, hold: i = 900, className: r }) {
+function Rk({ value: e, format: t, label: n, hold: i = 900, className: r }) {
   const { direction: o, flashing: s, changeId: a } = r2(e, i), l = he(), u = t ? t(e) : String(e), [f, d] = F(u);
   z(() => {
     const p = setTimeout(() => d(u), 700);
@@ -14686,7 +14716,7 @@ function a2({ loading: e, delay: t = 120, minVisible: n = 380 }) {
     return () => clearTimeout(a);
   }, [e, i, t, n]), { showSkeleton: i };
 }
-function Rk({
+function Vk({
   loading: e,
   children: t,
   lines: n = 3,
@@ -14747,7 +14777,7 @@ function Rk({
   );
 }
 const Ql = de.out, Zl = 0.35, l2 = 2200;
-function Vk({
+function Fk({
   value: e,
   max: t = 100,
   segments: n,
@@ -14860,7 +14890,7 @@ function c2({
     dismiss: m
   };
 }
-function Fk({
+function Ik({
   title: e,
   description: t,
   children: n,
@@ -14951,7 +14981,7 @@ function Fk({
   ] });
 }
 const u2 = de.out, pf = { duration: 0 }, d2 = { duration: Z.coast, ease: "linear", repeat: 1 / 0 };
-function Ik({ linger: e = 2e3 } = {}) {
+function $k({ linger: e = 2e3 } = {}) {
   const [t, n] = F(null), i = V(0), r = V(null), o = ue(() => {
     r.current && clearTimeout(r.current), r.current = null;
   }, []), s = ue(
@@ -14980,7 +15010,7 @@ function Ik({ linger: e = 2e3 } = {}) {
   );
   return z(() => o, [o]), { activity: t, start: s, update: a, succeed: u, fail: f, dismiss: l };
 }
-function $k({
+function Ok({
   activity: e,
   onDismiss: t,
   label: n = "Activity",
@@ -15051,7 +15081,7 @@ function h2({ tone: e, reduced: t }) {
   );
 }
 const m2 = de.out, tc = { duration: 0 }, p2 = (e) => `${e} new ${e === 1 ? "item" : "items"}`;
-function Ok({
+function Bk({
   count: e,
   onClick: t,
   anchor: n = "bottom",
@@ -15147,7 +15177,7 @@ const v2 = {
   failed: "font-medium text-fail",
   pending: "text-faint"
 };
-function Bk({
+function jk({
   steps: e,
   current: t,
   failed: n = !1,
@@ -15254,7 +15284,7 @@ function C2(e, t) {
     return { key: o, d: l, visible: !T2(l) };
   });
 }
-function jk({
+function zk({
   preset: e = "check-close",
   active: t = 0,
   size: n = 12,
@@ -15307,7 +15337,7 @@ function S2({ value: e }) {
     e
   ) }) });
 }
-function zk({
+function _k({
   questions: e,
   onAnswer: t,
   className: n
@@ -15405,7 +15435,7 @@ function D2(e) {
   return n ? typeof t.old_string == "string" && typeof t.new_string == "string" ? { name: n, before: t.old_string, after: t.new_string } : typeof t.source == "string" ? { name: n, after: t.source } : null : null;
 }
 const ic = 12;
-function _k({ input: e, className: t }) {
+function Uk({ input: e, className: t }) {
   const [n, i] = F(null), [r, o] = F(!1), s = uo(n !== null), a = D2(e), l = a?.before !== void 0 ? P2(a.before, a.after) : [];
   if (!a) return null;
   const u = l.length > 0 ? l : [`edited ${a.name}`], f = E2(a.before ?? "", a.after), d = r ? f : f.slice(0, ic);
@@ -15453,7 +15483,7 @@ function _k({ input: e, className: t }) {
   ] });
 }
 const bf = de.out;
-function Uk({ active: e, label: t = "Drop the photo here" }) {
+function Wk({ active: e, label: t = "Drop the photo here" }) {
   const n = he() === !0;
   return /* @__PURE__ */ c(Pe, { initial: !1, children: e ? /* @__PURE__ */ c(
     Y.div,
@@ -15467,7 +15497,7 @@ function Uk({ active: e, label: t = "Drop the photo here" }) {
     }
   ) : null });
 }
-function Wk({
+function Hk({
   lines: e,
   active: t,
   everyMs: n = 4e3,
@@ -15491,84 +15521,85 @@ function Wk({
     r % e.length
   ) }) });
 }
-function Hk(e, t, n) {
+function Gk(e, t, n) {
   const i = n?.find((r) => r.index === t)?.opening;
   return i ? i === "unclear" ? `${e}. The opening is hard to see in this photo.` : `${e}. The opening appears to face ${i} in this photo.` : e;
 }
 export {
   Tb as ASSISTANT_MARKDOWN_DISALLOWED_ELEMENTS,
-  lk as AddPrinterDialog,
-  zk as ApprovalCard,
+  ck as AddPrinterDialog,
+  _k as ApprovalCard,
   X2 as AssistantMarkdown,
   Uw as BlurUpImage,
   Y2 as BuildCard,
-  Ak as BuildFailedBanner,
+  Mk as BuildFailedBanner,
   pe as Button,
-  Nk as ChatPanel,
-  Fk as CollapsibleBanner,
+  Tk as ChatPanel,
+  Ik as CollapsibleBanner,
   mw as ConfirmDialog,
-  Wk as CyclingPlaceholder,
+  Hk as CyclingPlaceholder,
+  J2 as DesignsCard,
   qv as DetentMarks,
-  Uk as DropHint,
-  _k as EditChips,
-  ck as EditPrinterDialog,
-  mk as EmptyProject,
-  hk as EmptyShelf,
-  ok as ExportMenu,
+  Wk as DropHint,
+  Uk as EditChips,
+  uk as EditPrinterDialog,
+  pk as EmptyProject,
+  mk as EmptyShelf,
+  ak as ExportMenu,
   lf as Floating,
-  bk as FloatingHeader,
-  xk as HardwareList,
+  vk as FloatingHeader,
+  yk as HardwareList,
   Yw as HeaderCell,
-  vk as HeaderDivider,
-  kk as HeaderIcons,
-  wk as HeaderStack,
+  wk as HeaderDivider,
+  Nk as HeaderIcons,
+  kk as HeaderStack,
   fw as HoldToConfirm,
   G as Icon,
   Gi as IconButton,
-  jk as IconMorph,
+  zk as IconMorph,
   hf as IsoBox,
-  $k as LiveActivity,
+  Ok as LiveActivity,
   Gv as LoadingButton,
-  uk as Lockup,
+  dk as Lockup,
   Z2 as MeasurementCard,
   Ki as Menu,
-  Ok as NewItemsPill,
+  Bk as NewItemsPill,
   qi as PanelStrip,
-  Tk as ParamRail,
+  Ck as ParamRail,
   Cw as ParamSlider,
-  sk as ParamsPanel,
-  dk as PartCard,
-  ak as PrinterMenu,
-  Mk as ProblemsBanner,
-  Vk as ProgressBar,
-  fk as ProjectCard,
-  Ck as RailDisclosure,
+  ok as ParamsPanel,
+  fk as PartCard,
+  lk as PrinterMenu,
+  Pk as ProblemsBanner,
+  Fk as ProgressBar,
+  hk as ProjectCard,
+  Sk as RailDisclosure,
   cs as SegmentedControl,
-  Sk as SharpEdges,
-  ek as SizeCard,
-  Rk as SkeletonSwap,
+  Ak as SharpEdges,
+  tk as SizeCard,
+  Vk as SkeletonSwap,
   Q2 as SpecCard,
-  pk as Stage,
-  Ek as StageBuilding,
+  gk as Stage,
+  Dk as StageBuilding,
   Gw as StageColumn,
-  gk as StageEmpty,
-  Pk as StageNotice,
-  Bk as TaskSteps,
+  xk as StageEmpty,
+  Ek as StageNotice,
+  jk as TaskSteps,
   cd as ToolStepCard,
   Kx as ToolStepGroup,
-  Dk as UpdateCard,
-  Lk as ValueFlash,
-  ik as VariantPicker,
-  nk as ViewerIsland,
+  Lk as UpdateCard,
+  Rk as ValueFlash,
+  rk as VariantPicker,
+  ik as ViewerIsland,
   Li as adjustable,
-  J2 as askedSizes,
+  ek as askedSizes,
   ms as bedLine,
   df as brand,
   E2 as changedLines,
   Pb as changedSize,
   sd as clock,
   wt as cue,
-  rk as currentVariant,
+  sk as currentVariant,
   af as decimals,
   P2 as diffDefaults,
   Mb as dimensionSource,
@@ -15580,8 +15611,8 @@ export {
   q2 as initials,
   uc as isDark,
   nc as keywordDefaults,
-  tk as motionUnit,
-  Hk as photoDescription,
+  nk as motionUnit,
+  Gk as photoDescription,
   of as rangeFor,
   j2 as readSoundPrefs,
   rh as readThemeChoice,
@@ -15595,7 +15626,7 @@ export {
   K2 as stackLabel,
   W2 as startTheme,
   an as tidy,
-  yk as totalHardware,
+  bk as totalHardware,
   Wv as useAsyncAction,
   uo as useAutoHeight,
   _w as useBlurUpImage,
@@ -15604,7 +15635,7 @@ export {
   H2 as useCopyToClipboard,
   dw as useHoldToConfirm,
   dc as useIsDark,
-  Ik as useLiveActivity,
+  $k as useLiveActivity,
   a2 as useSkeletonSwap,
   Kv as useSliderDetents,
   g2 as useTaskSteps,

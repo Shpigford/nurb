@@ -1,5 +1,8 @@
 """A comparison builds both options without creating either in the library."""
 
+import base64
+import json
+
 import pytest
 
 from nurb import bending, db, designs, engine_run, slicing
@@ -42,11 +45,16 @@ def save(conn, project, option, **extra):
 def test_choice_adopts_only_the_draft(conn, project):
     part, name = db.create_draft_part(conn, project)
     db.add_message(conn, project, "user", "What are my mounting options?", {}, part=name)
-    changes = conn.total_changes
     result = compare(conn, project, priority="seconds")
-    assert conn.total_changes == changes
     assert "wait" in result["next"]
     clip, screw = result["options"]
+    # The only write is the card that shows the person both designs, in the offered order.
+    card, = conn.execute("SELECT payload, part FROM messages WHERE project_id=? AND role='assistant'", (project,))
+    shown = json.loads(card["payload"])
+    assert shown["type"] == "designs" and card["part"] == name
+    assert [d["method"] for d in shown["designs"]] == [clip["method"], screw["method"]]
+    assert all(base64.b64decode(d["picture"]).startswith(b"\x89PNG") for d in shown["designs"])
+    assert all("picture" not in row for row in result["options"])
     assert [clip["tradeoff"], screw["tradeoff"]] == [CLIP["tradeoff"], SCREW["tradeoff"]]
     for row in (clip, screw):
         assert row["size_mm"] == [50, 20, 5]

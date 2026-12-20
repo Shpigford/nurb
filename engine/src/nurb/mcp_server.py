@@ -2085,8 +2085,17 @@ def _guard_source(conn, project, name, source, deadline):
 
 
 def compare_designs(conn, args, base_url, deadline=None):
-    _project(conn, args["project_id"])
-    return _ok(designs.compare(conn, args, deadline))
+    project = _project(conn, args["project_id"])["id"]
+    answer, pictures = designs.compare(conn, args, deadline)
+    if pictures:
+        # Into the conversation the person asked in, beside the agent's own words about them.
+        payload = {"tool": "compare_designs", "summary": f"two designs for {args['part_name']}",
+                   "type": "designs", "designs": pictures}
+        if db.active_chat(conn, project):
+            payload["scoped"] = True
+        db.add_message(conn, project, "assistant", None, payload, part=designs._turn(conn, project)[1])
+        answer["shown"] = "The person sees both designs as pictures in the chat, in this order, with a button to choose each."
+    return _ok(answer)
 
 
 def reduce_filament(conn, args, base_url, deadline=None):
