@@ -49,7 +49,12 @@ pub enum Op {
     #[serde(rename = "unpair")]
     Unpair {},
     #[serde(rename = "chat.open")]
-    Open { chat: Id },
+    Open {
+        chat: Id,
+        /// The part on the screen. In a project, each part has its own conversation and agent.
+        #[serde(default)]
+        part: Option<String>,
+    },
     #[serde(rename = "chat.close")]
     Close {},
     #[serde(rename = "chat.history")]

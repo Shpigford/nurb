@@ -243,7 +243,7 @@ class NurbModel(private val context: Context) {
     }
     private fun openRemoteChat(id: String) {
         if (newChat || !supports("chat.open")) return
-        client.request("chat.open", json("chat" to id)).whenComplete { value, failure -> main.post {
+        client.request("chat.open", json("chat" to id, "part" to selectedPartId)).whenComplete { value, failure -> main.post {
             if (!alive || chat != id || demo) return@post
             if (failure == null) { streamBlocks.clear(); rememberNow(value); requestHistory(true) } else fail(failure)
             emit()

@@ -465,6 +465,18 @@ impl Project {
         (live.status.clone(), live.entries.clone())
     }
 
+    /// The agent that answers in `chat`: the loaded one when this is the chat on screen,
+    /// otherwise the one that last ran it. None means a new conversation, on the default.
+    pub(crate) fn agent_for(&self, chat: Option<&str>) -> Option<String> {
+        {
+            let live = self.live();
+            if live.status.chat_id.as_deref() == chat {
+                return live.status.agent.clone();
+            }
+        }
+        self.host.saved(&self.id, chat.unwrap_or(PROJECT_CHAT)).map(|(_, agent)| agent)
+    }
+
     /// Whether this message has already come in.
     pub(crate) fn knows(&self, id: &str) -> bool {
         self.live().seen.iter().any(|seen| seen == id)

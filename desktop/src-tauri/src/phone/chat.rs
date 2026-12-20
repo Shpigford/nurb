@@ -2,14 +2,15 @@
 //! the runner holds into what fits on a phone, and the transcript into its rows.
 
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, Notify};
 
-use super::host::{now, Out};
+use super::host::{now, Later, Out};
 use super::channel::Say;
+use super::ops;
 use crate::acp::ChatEvent;
 use crate::agents::AgentKind;
 use crate::turns::{Entry, Message, Phase, Project, Status};
@@ -126,8 +127,7 @@ fn message(message: &Message, phone: &str) -> Value {
 }
 
 /// The conversation right now, less the finished blocks this phone was already given.
-pub fn view(chat: &str, phone: &str, who: &Who, ((status, entries), returned): &((Status, Vec<Entry>), Vec<String>), given: &mut HashSet<String>) -> Value {
-    let agent_id = status.agent.as_deref().unwrap_or(&who.agent);
+pub fn view(chat: &str, phone: &str, who: &Who, agent_id: &str, ((status, entries), returned): &((Status, Vec<Entry>), Vec<String>), given: &mut HashSet<String>) -> Value {
     let name = label(agent_id);
     let heard = entries.iter().map(|entry| entry.at).max().unwrap_or(0).max(status.since);
     let mut said = Vec::new();
@@ -179,37 +179,56 @@ pub struct Watching {
     pub project: Arc<Project>,
     watcher: u32,
     telling: tokio::task::JoinHandle<()>,
+    /// The request that opened it, until it has its answer.
+    opening: Arc<Mutex<Option<u32>>>,
+    conn: u32,
+    out: mpsc::UnboundedSender<Out>,
 }
 
 impl Watching {
-    /// Starts watching, and gives what the phone should show first.
-    pub fn start(project: Arc<Project>, chat: String, phone: String, who: Who, conn: u32, out: mpsc::UnboundedSender<Out>) -> (Self, Value) {
+    /// Starts watching, and answers request `id` with what the phone should show first once
+    /// `part_chat` says whose conversation it is. Its None follows the one the computer has
+    /// on screen, for a phone that names no part.
+    pub fn start(project: Arc<Project>, chat: String, part_chat: Later<Option<Option<String>>>, phone: String, who: Who, conn: u32, id: u32, out: mpsc::UnboundedSender<Out>) -> Self {
         let stirred = Arc::new(Notify::new());
         let stir = stirred.clone();
         // Called with the conversation locked, so it only says that something changed.
         let watcher = project.watch(Box::new(move |_| stir.notify_one()));
-        let mut given = HashSet::new();
-        let seen = |project: &Project, phone: &str| (project.now(), project.returned(phone));
-        let mut last = view(&chat, &phone, &who, &seen(&project, &phone), &mut given);
-        let first = last.clone();
-        let (watched, of) = (project.clone(), chat.clone());
+        let opening = Arc::new(Mutex::new(Some(id)));
+        let (watched, of, opened, to) = (project.clone(), chat.clone(), opening.clone(), out.clone());
         let telling = tokio::spawn(async move {
+            let target = part_chat.await;
+            let mut given = HashSet::new();
+            let mut see = || {
+                let seen = (watched.now(), watched.returned(&phone));
+                let answering = match &target {
+                    Some(chat) => watched.agent_for(chat.as_deref()),
+                    None => (seen.0).0.agent.clone(),
+                };
+                view(&chat, &phone, &who, answering.as_deref().unwrap_or(&who.agent), &seen, &mut given)
+            };
+            let mut last = see();
+            // The answer before any event, so the first view is on the socket before anything that changes in it.
+            let Some(id) = opened.lock().unwrap().take() else { return };
+            if to.send(Out { conn, say: ops::reply(id, Ok(last.clone())), answers: true }).is_err() {
+                return;
+            }
             loop {
                 stirred.notified().await;
                 tokio::time::sleep(GATHER).await;
-                let mut next = view(&chat, &phone, &who, &seen(&watched, &phone), &mut given);
+                let mut next = see();
                 if next == last {
                     continue;
                 }
                 let event = json!({ "ev": "chat", "data": next });
-                if out.send(Out { conn, say: Say::Json(event), answers: false }).is_err() {
+                if to.send(Out { conn, say: Say::Json(event), answers: false }).is_err() {
                     return;
                 }
                 next["said"] = json!([]);
                 last = next;
             }
         });
-        (Self { chat: of, project, watcher, telling }, first)
+        Self { chat: of, project, watcher, telling, opening, conn, out }
     }
 }
 
@@ -217,6 +236,11 @@ impl Drop for Watching {
     fn drop(&mut self) {
         self.telling.abort();
         self.project.unwatch(self.watcher);
+        // A phone waits for every answer, also to a conversation it already left.
+        if let Some(id) = self.opening.lock().unwrap().take() {
+            let closed = ops::trouble("closed", "Another conversation was opened.");
+            let _ = self.out.send(Out { conn: self.conn, say: ops::reply(id, Err(closed)), answers: true });
+        }
     }
 }
 
