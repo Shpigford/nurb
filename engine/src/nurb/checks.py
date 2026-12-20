@@ -65,6 +65,7 @@ LABELS = {
     "motion": "jams or rubs",
     "screw_fit": "screw length",
     "insert_wall": "insert wall",
+    "nut_slot": "nut access",
     "zip_tie_wall": "tie tears out",
     # Covers both of the rule's states: a board the part runs into, and a port facing wall.
     "board": "board fit",
@@ -169,6 +170,7 @@ ACROSS = (
     "living_hinge",
     "screw_fit",
     "insert_wall",
+    "nut_slot",
     "zip_tie_wall",
     "board",
     "keyhole",
@@ -508,6 +510,10 @@ def _hardware(shape, only):
 
     placed = placed_hardware(shape)
     found = []
+    if not only or "nut_slot" in only:
+        from .side_nut import findings as nut_slots
+
+        found.extend(nut_slots(shape, placed))
     if not only or "insert_wall" in only:
         found.extend(insert_findings(shape, placed))
     if not only or "zip_tie_wall" in only:
@@ -864,13 +870,19 @@ def sliver(shape, ctx):
     if len(small) <= allowed:
         return []
     worst = min(small, key=_area)
+    from .orient import finished
+
+    plain = (f"{len(small) - allowed} detail{'' if len(small) - allowed == 1 else 's'} "
+             "too small to print cleanly, coming out as smears rather than shapes")
+    cleaned = finished(shape)
+    if cleaned is not shape and not any(_area(f) < ctx.sliver_area for f in cleaned.faces()):
+        plain = "Check the thin fin contacts in the slicer. Break off the fins and pads after printing."
     return [
         Finding(
             "sliver",
             WARN,
             f"{len(small)} faces under {ctx.sliver_area}mm2, {allowed} accounted for",
-            plain=f"{len(small) - allowed} detail{'' if len(small) - allowed == 1 else 's'} "
-            "too small to print cleanly, coming out as smears rather than shapes",
+            plain=plain,
             value=round(_area(worst), 3),
             where=tuple(round(v, 2) for v in worst.center()),
         )

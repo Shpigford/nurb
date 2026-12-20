@@ -201,6 +201,13 @@ def report(name, shape, ctx, findings, limit=12):
         "",
     ]
 
+    from .orient import finished
+
+    cleaned = finished(shape)
+    if cleaned is not shape:
+        size = cleaned.bounding_box().size
+        lines.insert(1, f"  after removing fins and pads  {size.X:.2f} x {size.Y:.2f} x {size.Z:.2f} mm")
+
     # Findings first, and each one resolved to the face it fired on. This is the whole
     # point: "52deg over 210mm2" plus a coordinate is a lookup the agent was doing by
     # hand, and the answer is already sitting in the rows above.

@@ -290,7 +290,9 @@ def _build_in_process(
     # Unsupported topology must never block an otherwise printable build.
     flats = []
     try:
-        catalogue = features.catalogue(shape, flats=flats)
+        from .orient import finished
+
+        catalogue = features.catalogue(finished(shape), flats=flats)
     except Exception:
         catalogue = []
     if catalogue:

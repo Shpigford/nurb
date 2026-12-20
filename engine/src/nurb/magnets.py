@@ -273,14 +273,18 @@ def pause_height(spec, at, bed):
     return round(max(e.Z for e in ends) - bed, 2)
 
 
-def pause_note(heights, count):
+def pause_note(heights, count, side=0):
     """The line under a row in a hardware list when some are embedded: where to pause."""
     if None in heights:
         return "Lies on its side as printed, so it cannot be dropped in mid-print. Turn the part or press it in"
     at = sorted(set(heights))
     said = " and ".join(f"{h:g}" for h in at) if len(at) < 3 else ", ".join(f"{h:g}" for h in at[:-1]) + f" and {at[-1]:g}"
     if len(heights) < count:
-        return f"Pause the print at {said} mm and drop {len(heights)} in. Press the rest in after"
+        note = f"Pause the print at {said} mm and drop {len(heights)} in"
+        if side:
+            remaining = count - len(heights) - side
+            return note + (f". Press {remaining} in from the face after printing" if remaining else "")
+        return note + ". Press the rest in after"
     return f"Pause the print at {said} mm and drop {'it' if count == 1 else 'them'} in"
 
 

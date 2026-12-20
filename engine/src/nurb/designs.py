@@ -104,7 +104,8 @@ def _evaluate(candidates, results, plan):
             rejected.append(str(reason)[:240])
             continue
         row = {k: candidate[k] for k in ("method", "tradeoff", "requires_drilling")}
-        row["size_mm"] = result["stats"]["bbox"]
+        stats = result["stats"]
+        row["size_mm"] = stats.get("finished_bbox", stats["bbox"])
         row["requirements"] = measurements
         passing.append((row, candidate["source"], result))
     return passing, rejected

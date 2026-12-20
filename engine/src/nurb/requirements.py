@@ -144,7 +144,9 @@ def review_key(run_id, inputs):
 def measure(shape):
     from . import checks
     from .meshpart import Mesh, mesh_rules
+    from .orient import finished
 
+    shape = finished(shape)
     box = shape.bounding_box()
     size = box.size
     values = dict(x=size.X, y=size.Y, z=size.Z, volume=shape.volume,

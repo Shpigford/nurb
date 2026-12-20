@@ -955,7 +955,7 @@
  {
   "name": "compare_designs",
   "title": "Compare two designs",
-  "description": "Only for a meaningful open choice of construction. Generate both together before writing either. Test against one pinned brief in scratch. Explain the returned tradeoffs in chat, wait for a choice when there are two, and never invent missing estimates. No presets or library writes. Read the design-choices guide.",
+  "description": "For an open choice of construction, including an infilled body versus a web or opening to save filament. Generate both together before writing either. Test against one pinned brief in scratch. Explain the returned tradeoffs in chat, wait for a choice when there are two, and never invent missing estimates. No presets or library writes. Read the design-choices guide.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -1039,7 +1039,7 @@
  {
   "name": "reduce_filament",
   "title": "Use less filament",
-  "description": "Make one existing part lighter without losing its fit. Name up to three sizes that may shrink and how far each may go. Every step is rebuilt at full quality and dropped if it breaks a requirement, adds a print finding, moves a round hole, changes a protected side or passes the flex limit. The weight comes only from slicing both versions with the same settings. Saves nothing unless apply is true and the goal is met. Read the less-filament guide first.",
+  "description": "Thin adjustable walls of one existing part without losing its fit. For different constructions use compare_designs. Name up to three sizes that may shrink and how far each may go. Every step is rebuilt at full quality and dropped if it breaks a requirement, adds a print finding, moves a round hole, changes a protected side or passes the flex limit. The weight comes only from slicing both versions with the same settings. Saves nothing unless apply is true and the goal is met. Read the less-filament guide first.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

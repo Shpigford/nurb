@@ -680,7 +680,14 @@ def _readied(leaves, inside):
             mine = [item for p, item in every if p == place]
             if not mine:
                 continue
-            said = [READY[kind].format(what=_many(same), part=one, they_sit="it sits" if len(same) == 1 else "they sit") for kind in kinds_now if kind in READY and (same := [i for i in mine if i["kind"] == kind])]
+            said = []
+            for kind in kinds_now:
+                same = [i for i in mine if i["kind"] == kind and i.get("method") != "side"]
+                if kind in READY and same:
+                    said.append(READY[kind].format(what=_many(same), part=one, they_sit="it sits" if len(same) == 1 else "they sit"))
+            if side := [i for i in mine if i.get("method") == "side"]:
+                hold = "it" if len(side) == 1 else "each nut"
+                said.append(f"Slide {_many(side)} into {one} from the side. Hold {hold} against the stop while starting the screw.")
             if not said:
                 said = [f"Fasten the board with {_many(mine)}."]
             plan.append((None, " ".join(said), _labelled(_hardware_views(standing, mine, leaves, _size(meshes))), _boxed([item for _, item in every])))

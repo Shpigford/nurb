@@ -32,6 +32,17 @@ describe("ParamsPanel", () => {
   // vitest runs with globals off, so Testing Library never registers its own cleanup.
   afterEach(cleanup)
 
+  it("separates finished and printed sizes until a rebuild removes the fins", () => {
+    const props = { params, values: {}, onChange: vi.fn(), onApply: vi.fn() }
+    const { rerender } = render(
+      <ParamsPanel {...props} stats={{ size_mm: [59.4, 33.8, 58.4], finished_bbox: [59.4, 30, 58.4] }} />
+    )
+    expect(screen.getByText("Finished 59.4 × 30 × 58.4 mm")).toBeInTheDocument()
+    expect(screen.getByText("With fins 59.4 × 33.8 × 58.4 mm")).toBeInTheDocument()
+    rerender(<ParamsPanel {...props} stats={{ size_mm: [59.4, 30, 58.4] }} />)
+    expect(screen.queryByText(/fins/)).toBeNull()
+  })
+
   it("names the attached files a mesh part was made from, and nothing for a solid", () => {
     const { rerender } = render(
       <ParamsPanel
