@@ -17,9 +17,7 @@ export interface ParamRailProps {
     /** Where the consumer drops <ParamsPanel/>. */
     params: ReactNode;
     readouts?: RailReadouts;
-    warnCount?: number;
-    failCount?: number;
     disclosures?: ReactNode;
     actions: ReactNode;
 }
-export default function ParamRail({ count, variantPicker, pinned, params, readouts, warnCount, failCount, disclosures, actions, }: ParamRailProps): import("react").JSX.Element;
+export default function ParamRail({ count, variantPicker, pinned, params, readouts, disclosures, actions, }: ParamRailProps): import("react").JSX.Element;

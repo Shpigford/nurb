@@ -21,7 +21,8 @@ data class Part(val id: String, val name: String, val projectId: String, val pro
         "unbuilt" -> "Not built yet"
         "building" -> "Building"
         "failed" -> if (glb == null) "The build did not work" else "The last change did not build"
-        else -> when (verdict) { "fail" -> "Needs a fix"; "warn" -> "Ready, $checks ${if (checks == 1) "thing" else "things"} to check"; else -> "Ready to print" }
+        // A warning is the agent's to act on. An older computer still sends one, and it reads as ready.
+        else -> if (verdict == "fail") "Needs a fix" else "Ready to print"
     }
     companion object {
         fun from(value: JSONObject): Part {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { priced } from "./cards"
+import { partCard, priced } from "./cards"
 import { part } from "./fixtures"
 
 describe("priced", () => {
@@ -12,5 +12,17 @@ describe("priced", () => {
 
     bracket.default_slice = null
     expect(priced(bracket)).toBeNull()
+  })
+})
+
+describe("partCard", () => {
+  const built = { status: "ok" as const, id: "r1", started_at: "t0", finished_at: "t1", thumbnail_url: null, stats: {} }
+  const hook = { id: "p1", name: "hook", title: null, assembly: null, revision: 1, archived: false, source: "x" }
+
+  it("calls a built part with a failed check one that needs a fix, and ignores a warning", () => {
+    expect(partCard({ ...hook, build: { ...built, passed: false } }).status).toBe("fix")
+    expect(partCard({ ...hook, build: { ...built, passed: true, findings: [{ rule: "requirement", severity: "fail", message: "missed" }] } }).status).toBe("fix")
+    expect(partCard({ ...hook, build: { ...built, passed: true, findings: [{ rule: "orientation", severity: "warn", message: "side" }] } }).status).toBe("built")
+    expect(partCard({ ...hook, build: built }).status).toBe("built")
   })
 })

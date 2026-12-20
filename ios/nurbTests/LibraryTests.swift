@@ -25,7 +25,7 @@ struct LibraryTests {
         let library = try JSONDecoder.nurb.decode(Library.self, from: Data(sent.utf8))
         let part = try #require(library.parts.first)
         #expect(part.size == "10 × 20 × 3.5 mm")
-        #expect(part.headline == "Ready, 2 things to check")
+        #expect(part.headline == "Ready to print")
         #expect(abs(try #require(part.built).timeIntervalSince1970 - 1_796_247_084.08) < 0.01)
         // And it survives being saved and read again.
         #expect(try JSONDecoder().decode(Library.self, from: JSONEncoder().encode(library)) == library)
@@ -52,7 +52,8 @@ struct LibraryTests {
     @Test func eachStateSaysWhatItIs() {
         #expect(part("a").headline == "Ready to print")
         #expect(part("a").note == nil)
-        #expect(part("a", verdict: .warn, checks: 1).note == "1 thing to check")
+        // An older computer still says warn, which is ready to print.
+        #expect(part("a", verdict: .warn, checks: 1).note == nil)
         #expect(part("a", verdict: .fail, checks: 1).headline == "Needs a fix")
         #expect(part("a", state: .failed, verdict: .fail).headline == "The last change did not build")
         #expect(part("a", state: .failed, verdict: .fail, glb: nil).headline == "The build did not work")

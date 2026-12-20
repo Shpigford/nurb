@@ -64,13 +64,4 @@ describe("ParamRail", () => {
     rerender(<ParamRail count={1} params={null} actions={null} readouts={{}} />)
     expect(screen.getAllByText("-").length).toBe(3)
   })
-
-  it("surfaces only the warning count, never the passing checks", () => {
-    const { rerender } = render(<ParamRail count={1} params={null} actions={null} warnCount={0} />)
-    expect(screen.queryByText(/warn/i)).toBeNull()
-    rerender(<ParamRail count={1} params={null} actions={null} warnCount={1} />)
-    expect(screen.getByText("1 warn")).toBeTruthy()
-    rerender(<ParamRail count={1} params={null} actions={null} warnCount={1} failCount={2} />)
-    expect(screen.getByText("2 fails")).toBeTruthy()
-  })
 })

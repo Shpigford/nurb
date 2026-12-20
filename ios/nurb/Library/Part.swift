@@ -60,11 +60,8 @@ struct Part: Codable, Identifiable, Hashable, Sendable {
         case .building: "Building"
         case .failed: glb == nil ? "The build did not work" : "The last change did not build"
         case .built:
-            switch verdict {
-            case .warn: "Ready, \(Self.things(checks)) to check"
-            case .fail: "Needs a fix"
-            case .pass, .none: "Ready to print"
-            }
+            // A warning is the agent's to act on. An older computer still sends one, and it reads as ready.
+            verdict == .fail ? "Needs a fix" : "Ready to print"
         }
     }
 
@@ -74,18 +71,12 @@ struct Part: Codable, Identifiable, Hashable, Sendable {
         case .draft, .unbuilt, .building: headline
         case .failed: "Did not build"
         case .built:
-            switch verdict {
-            case .warn: "\(Self.things(checks)) to check"
-            case .fail: "Needs a fix"
-            case .pass, .none: size == nil ? "Ready to print" : nil
-            }
+            verdict == .fail ? "Needs a fix" : size == nil ? "Ready to print" : nil
         }
     }
-
-    private static func things(_ count: Int) -> String { count == 1 ? "1 thing" : "\(count) things" }
 }
 
-/// One thing the checks said, in `part.get`.
+/// One thing to fix before printing, in `part.get`. An older computer also sends warnings, which the phone leaves out.
 struct Finding: Codable, Hashable, Sendable {
     let severity: String
     let label: String?

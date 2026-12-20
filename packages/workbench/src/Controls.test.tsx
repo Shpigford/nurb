@@ -902,24 +902,33 @@ describe("download", () => {
 })
 
 describe("rail rows", () => {
-  it("opens the row that has something to say and leaves the others closed", async () => {
+  it("shows a failure at the top of the rail and keeps a warning out of the person's view", async () => {
     state = withPart({
       build: {
         ...base.build!,
-        findings: [{ rule: "overhang", severity: "warn", message: "chamfer to 45° for support-free" }],
+        passed: false,
+        findings: [
+          { rule: "overhang", severity: "warn", message: "chamfer to 45° for support-free" },
+          { rule: "requirement", severity: "fail", message: "You asked for a 25 mm seat. It measures 24.6 mm." },
+        ],
       },
     })
     install()
     render(<App />)
 
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: /CHECKS/ })).toHaveAttribute("aria-expanded", "true")
-    )
+    await screen.findByText("Fix before printing")
+    expect(screen.getByText("You asked for a 25 mm seat. It measures 24.6 mm.")).toBeInTheDocument()
+    expect(screen.queryByText("chamfer to 45° for support-free")).toBeNull()
+    expect(screen.queryByRole("button", { name: /CHECKS/ })).toBeNull()
   })
 
-  it("keeps CHECKS closed on a clean build, and opens SLICE on a seeded price", async () => {
+  it("says nothing about a build with only warnings, and opens SLICE on a seeded price", async () => {
     state = withPart({
-      build: { ...base.build!, slice: { kind: "slice", seconds: 4320, grams: 42, run_id: "b1" } },
+      build: {
+        ...base.build!,
+        findings: [{ rule: "orientation", severity: "warn", message: "prints with less support on its side" }],
+        slice: { kind: "slice", seconds: 4320, grams: 42, run_id: "b1" },
+      },
     })
     install()
     render(<App />)
@@ -927,7 +936,8 @@ describe("rail rows", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /SLICE/ })).toHaveAttribute("aria-expanded", "true")
     )
-    expect(screen.getByRole("button", { name: /CHECKS/ })).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByText("Fix before printing")).toBeNull()
+    expect(screen.queryByText(/less support/)).toBeNull()
   })
 })
 

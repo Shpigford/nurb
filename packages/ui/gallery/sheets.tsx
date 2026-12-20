@@ -8,7 +8,7 @@ import {
   EmptyProject,
   EmptyShelf,
   ExportMenu,
-  FindingsList,
+  ProblemsBanner,
   FloatingHeader,
   HeaderCell,
   HeaderDivider,
@@ -435,7 +435,6 @@ function BuiltSheet({ desktop, dirty, exportOpen, failed, disclosuresOpen }: Bui
   const [values, setValues] = useState<Params>(dirty ? { width: 96.5 } : {})
   const [highlight, setHighlight] = useState<number | null>(null)
   const [open, setOpen] = useState<Record<string, boolean>>({
-    checks: Boolean(disclosuresOpen),
     slice: Boolean(disclosuresOpen),
   })
   const toggle = (key: string) => setOpen((prior) => ({ ...prior, [key]: !prior[key] }))
@@ -465,7 +464,7 @@ function BuiltSheet({ desktop, dirty, exportOpen, failed, disclosuresOpen }: Bui
         {failed ? <StageNotice>Showing rev 04 · rev 05 did not build</StageNotice> : null}
         <ViewerIsland
           glbUrl="/flagged.glb"
-          findings={flaggedFindings}
+          findings={flaggedFindings.filter((f) => f.severity === "fail")}
           highlight={highlight}
           onHighlight={setHighlight}
           bed={[256, 256]}
@@ -478,6 +477,12 @@ function BuiltSheet({ desktop, dirty, exportOpen, failed, disclosuresOpen }: Bui
         params={
           <>
             {failed ? <BuildFailedBanner revision={5} shownRevision={4} /> : null}
+            <ProblemsBanner
+              problems={failed ? [] : flaggedFindings.filter((f) => f.severity === "fail")}
+              highlight={highlight}
+              onHighlight={setHighlight}
+              onAsk={() => {}}
+            />
             <ParamsPanel
               params={railParams}
               values={values}
@@ -488,18 +493,8 @@ function BuiltSheet({ desktop, dirty, exportOpen, failed, disclosuresOpen }: Bui
           </>
         }
         readouts={{ grams: 42, seconds: 4320, heightMm: 110 }}
-        warnCount={1}
         disclosures={
           <>
-            <RailDisclosure
-              label="Checks"
-              summary="1 warn"
-              tone="warn"
-              open={open.checks}
-              onToggle={() => toggle("checks")}
-            >
-              <FindingsList findings={flaggedFindings} verdict="warn" highlight={highlight} onHighlight={setHighlight} />
-            </RailDisclosure>
             <RailDisclosure label="Slice" summary="Prusa MK4" open={open.slice} onToggle={() => toggle("slice")}>
               <SliceRows />
             </RailDisclosure>

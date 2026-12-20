@@ -301,7 +301,8 @@ export interface Project {
 export interface CardPart extends Pick<Part, "id" | "name" | "title" | "assembly" | "revision" | "archived"> {
   /** Only drafts need this field. Older engines send the full source. */
   source?: string | null
-  build: Pick<PartBuild, "id" | "status" | "started_at" | "finished_at" | "thumbnail_url" | "stats"> | null
+  build: (Pick<PartBuild, "id" | "status" | "started_at" | "finished_at" | "thumbnail_url" | "stats"> &
+    Partial<Pick<PartBuild, "passed" | "findings">>) | null
 }
 
 export interface LibraryPart extends CardPart {

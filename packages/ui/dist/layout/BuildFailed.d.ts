@@ -1,4 +1,5 @@
 import { ReactNode } from 'react';
+import { Finding } from '../types';
 type Value = number | boolean | string;
 /** One slider move: where it stood in the last build that worked, and where it is now. */
 export interface ValueChange {
@@ -17,6 +18,13 @@ export declare function BuildFailedBanner({ open, revision, shownRevision, error
     changes?: ValueChange[];
     /** Puts those sliders back where they built. */
     onUndo?: () => void;
+    /** Drafts a request for a fix in the chat. */
+    onAsk?: () => void;
+}): import("react").JSX.Element;
+export declare function ProblemsBanner({ problems, highlight, onHighlight, onAsk, }: {
+    problems: Finding[];
+    highlight?: number | null;
+    onHighlight?: (index: number | null) => void;
     /** Drafts a request for a fix in the chat. */
     onAsk?: () => void;
 }): import("react").JSX.Element;

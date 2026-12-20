@@ -4,7 +4,8 @@ export interface PartCardPart {
     name: string;
     bbox?: number[] | null;
     /** A draft is described and not written yet, so there is nothing to build. */
-    status: "built" | "failed" | "building" | "unbuilt" | "draft";
+    /** "fix" built, but fails a check, so it is not ready to print. */
+    status: "built" | "fix" | "failed" | "building" | "unbuilt" | "draft";
     /** A draft whose agent turn is running right now. */
     designing?: boolean;
     revision?: number | null;

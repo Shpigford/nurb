@@ -4,6 +4,9 @@
 
 export type Severity = "fail" | "warn"
 
+/** A part as a person sees it: ready to print, needs a fix, or not built. Warnings are the agent's, so they never show here. */
+export type Verdict = "pass" | "fail" | "none"
+
 export interface Finding {
   rule: string
   label?: string

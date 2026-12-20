@@ -63,6 +63,11 @@ class CompanionModelTest {
         val demo = JSONObject(source.toString()).put("sizeMm", JSONArray(listOf(62.0, 73.3, 25.0))).put("builtAt", "2026-12-03T19:55:57Z")
         assertEquals(Part.from(desktop), Part.from(demo)); assertEquals("The last change did not build", Part.from(desktop).headline)
     }
+    @Test fun aWarningFromAnOlderComputerReadsAsReady() {
+        fun part(verdict: String) = Part.from(json("id" to "a", "project" to json("id" to "b"), "state" to "built", "verdict" to verdict, "checks" to 2))
+        assertEquals("Ready to print", part("warn").headline)
+        assertEquals("Needs a fix", part("fail").headline)
+    }
     @Test fun draftsPrecedeRecentlyBuiltParts() {
         fun part(id: String, state: String, built: String) = json("id" to id, "name" to id, "project" to json("id" to id), "state" to state, "built_at" to built)
         val ordered = Part.library(json("parts" to JSONArray(listOf(part("old", "built", "2020"), part("recent", "built", "2026"), part("draft", "draft", "")))))

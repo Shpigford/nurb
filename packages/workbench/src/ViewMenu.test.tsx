@@ -123,20 +123,20 @@ describe("the View menu", () => {
     expect(item("Floor grid")).toHaveAttribute("aria-checked", "false")
   })
 
-  it("hides spot labels and check markers on the part", () => {
+  it("hides spot labels and problem markers on the part, and never marks a warning", () => {
     render(<PartView project={bracket} partName="bracket" />)
     expect(viewer()).toHaveAttribute("data-anchors", "1")
-    expect(viewer()).toHaveAttribute("data-findings", "2")
+    expect(viewer()).toHaveAttribute("data-findings", "1")
 
     toggle("Spot labels")
-    toggle("Check markers")
+    toggle("Problem markers")
     expect(viewer()).toHaveAttribute("data-anchors", "0")
     expect(viewer()).toHaveAttribute("data-findings", "0")
 
     toggle("Spot labels")
-    toggle("Check markers")
+    toggle("Problem markers")
     expect(viewer()).toHaveAttribute("data-anchors", "1")
-    expect(viewer()).toHaveAttribute("data-findings", "2")
+    expect(viewer()).toHaveAttribute("data-findings", "1")
   })
 
   it("hides the objects a part is shown with", () => {
@@ -169,7 +169,7 @@ describe("the View menu", () => {
     const view = () => <PartView project={bracket} partName="bracket" chat={<p>Conversation text</p>} />
     const first = render(view())
     toggle("Conversation")
-    toggle("Check markers")
+    toggle("Problem markers")
     first.unmount()
 
     render(view())

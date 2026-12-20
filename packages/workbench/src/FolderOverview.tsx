@@ -126,7 +126,7 @@ export default function FolderOverview({
   const unpriced = prices.filter((p) => p === null).length
   // Counted like the print time: an assembly's list already covers every copy it places.
   const hardware = totalHardware(top.map((p) => p.build?.stats?.hardware))
-  const needs = cards.filter(({ part }) => ["warn", "fail"].includes(verdictOf(part.build))).length
+  const needs = cards.filter(({ part }) => verdictOf(part.build) === "fail").length
   const summary = [
     nested ? null : `${active.length} ${active.length === 1 ? "part" : "parts"}`,
     seconds > 0 ? `${printTime(seconds)} to print one of each` : null,
@@ -153,8 +153,8 @@ export default function FolderOverview({
           {summary.length ? <span className="mono-caption text-on-stage-muted">{summary.join(" · ")}</span> : null}
           {needs > 0 ? (
             <span className="mono-caption flex items-center gap-1.5 text-ink-soft">
-              <span className="size-1.5 rounded-full bg-warn" />
-              {needs} {needs === 1 ? "part needs" : "parts need"} a look
+              <span className="size-1.5 rounded-full bg-fail" />
+              {needs} {needs === 1 ? "part needs" : "parts need"} a fix before printing
             </span>
           ) : null}
         </div>

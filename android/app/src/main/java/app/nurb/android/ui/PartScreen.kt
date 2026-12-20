@@ -195,14 +195,14 @@ private fun MenuRow(text: String, icon: androidx.compose.ui.graphics.vector.Imag
 private fun StatusLine(model: NurbModel, part: Part?, drag: Modifier) {
     observe()
     val palette = LocalPalette.current
-    val findings = model.detail?.optJSONArray("findings")?.objects() ?: emptyList()
+    // Only what has to be fixed before printing. An older computer also sends warnings.
+    val findings = model.detail?.optJSONArray("findings")?.objects()?.filter { it.optString("severity") == "fail" } ?: emptyList()
     var open by rememberSaveable { mutableStateOf(false) }
     if (part == null) return
     val color = when {
         part.state == "failed" || part.verdict == "fail" -> palette.fail
         part.state == "building" -> palette.accent
         part.state in setOf("draft", "unbuilt") -> palette.muted
-        part.verdict == "warn" -> palette.warn
         else -> palette.pass
     }
     Column(drag.fillMaxWidth().clickable(enabled = findings.isNotEmpty()) { open = !open }.padding(horizontal = 20.dp).padding(bottom = 10.dp)) {
@@ -210,11 +210,11 @@ private fun StatusLine(model: NurbModel, part: Part?, drag: Modifier) {
             Dot(color)
             Text(part.headline, Modifier.padding(start = 10.dp).weight(1f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (part.size.isNotEmpty()) Text(part.size, Modifier.padding(start = 8.dp), style = numbers(), maxLines = 1)
-            if (findings.isNotEmpty()) Icon(Glyph.chevron, if (open) "Hide checks" else "Show checks", Modifier.padding(start = 6.dp).size(20.dp).rotate(if (open) 180f else 0f), tint = palette.muted)
+            if (findings.isNotEmpty()) Icon(Glyph.chevron, if (open) "Hide what to fix" else "Show what to fix", Modifier.padding(start = 6.dp).size(20.dp).rotate(if (open) 180f else 0f), tint = palette.muted)
         }
         if (open) Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             findings.forEach {
-                Text("${it.stringOrNull("label") ?: "Check"}: ${it.optString("message")}", style = MaterialTheme.typography.bodySmall.copy(color = if (it.optString("severity") == "fail") palette.fail else palette.inkSoft))
+                Text("${it.stringOrNull("label") ?: "Check"}: ${it.optString("message")}", style = MaterialTheme.typography.bodySmall.copy(color = palette.fail))
             }
         }
     }
