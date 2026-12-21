@@ -11713,12 +11713,12 @@ function dw({
       if (n || a.current === "committed" || a.current === "holding" || (h.current = k ?? null, l.current = !0, p("holding"), wt("press"), d.current)) return;
       f.current = performance.now();
       const T = (D) => {
-        const E = Math.min(64, D - f.current);
+        const E = Math.max(0, Math.min(64, D - f.current));
         if (f.current = D, u.current += l.current ? E : -E * sf, u.current >= t) {
           d.current = 0, u.current = t, l.current = !1, h.current = null, r(ri), p("committed"), m.current();
           return;
         }
-        if (u.current <= 0) {
+        if (u.current <= 0 && !l.current) {
           d.current = 0, u.current = 0, h.current = null, r(0), p("idle");
           return;
         }
@@ -11900,7 +11900,10 @@ function mw({
         ] }),
         /* @__PURE__ */ g("div", { className: "flex justify-end gap-1.5 border-t border-line-soft px-4 py-3", children: [
           /* @__PURE__ */ c(pe, { ref: a, variant: "outline", onClick: o, children: "Cancel" }),
-          i ? /* @__PURE__ */ c(fw, { label: n, confirmLabel: "Done", holdMs: 1200, onConfirm: r }) : /* @__PURE__ */ c(pe, { variant: "danger", onClick: r, children: n })
+          i ? (
+            // The label says to hold, because a click does nothing and a person has no other way to know.
+            /* @__PURE__ */ c(fw, { label: `Hold to ${n.toLowerCase()}`, confirmLabel: "Done", holdMs: 1200, onConfirm: r })
+          ) : /* @__PURE__ */ c(pe, { variant: "danger", onClick: r, children: n })
         ] })
       ]
     }

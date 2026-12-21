@@ -42,7 +42,7 @@ describe("ConfirmDialog", () => {
         No undo.
       </ConfirmDialog>
     )
-    const confirm = screen.getByRole("button", { name: "Delete" })
+    const confirm = screen.getByRole("button", { name: "Hold to delete" })
     fireEvent.click(confirm)
     expect(seen).toEqual([])
     expect(screen.getByText(/Press and hold/)).toBeTruthy()

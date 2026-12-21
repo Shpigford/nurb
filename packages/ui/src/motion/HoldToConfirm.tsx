@@ -66,7 +66,9 @@ export function useHoldToConfirm({
 
       last.current = performance.now()
       const loop = (now: number) => {
-        const dt = Math.min(64, now - last.current)
+        // A frame is stamped with its start time, which can be earlier than the press that
+        // scheduled it, so the first dt can be negative: it must never take time away.
+        const dt = Math.max(0, Math.min(64, now - last.current))
         last.current = now
         elapsed.current += down.current ? dt : -dt * RELEASE_RATE
 
@@ -80,7 +82,7 @@ export function useHoldToConfirm({
           confirm.current()
           return
         }
-        if (elapsed.current <= 0) {
+        if (elapsed.current <= 0 && !down.current) {
           raf.current = 0
           elapsed.current = 0
           origin.current = null
