@@ -45,6 +45,7 @@ SLICERS = (
     "CrealityPrint",
     "AnycubicSlicerNext",
     "QIDIStudio",
+    "FlashStudio",
 )
 DISPLAY_NAMES = {
     "OrcaSlicer": "OrcaSlicer",
@@ -55,6 +56,7 @@ DISPLAY_NAMES = {
     "CrealityPrint": "Creality Print",
     "AnycubicSlicerNext": "Anycubic Slicer Next",
     "QIDIStudio": "QIDI Studio",
+    "FlashStudio": "Flash Studio",
 }
 MAC_BUNDLES = {
     "OrcaSlicer": ("OrcaSlicer.app",),
@@ -64,6 +66,7 @@ MAC_BUNDLES = {
     "CrealityPrint": ("Creality Print.app", "CrealityPrint.app"),
     "AnycubicSlicerNext": ("AnycubicSlicerNext.app", "Anycubic Slicer Next.app"),
     "QIDIStudio": ("QIDIStudio.app", "QIDI Studio.app"),
+    "FlashStudio": ("Flash Studio.app",),
 }
 COMMANDS = {
     "OrcaSlicer": ("OrcaSlicer", "orcaslicer", "orca-slicer"),
@@ -74,6 +77,7 @@ COMMANDS = {
     "CrealityPrint": ("CrealityPrint", "creality-print"),
     "AnycubicSlicerNext": ("AnycubicSlicerNext", "anycubic-slicer-next"),
     "QIDIStudio": ("QIDIStudio", "qidi-studio"),
+    "FlashStudio": ("flash studio", "flash-studio", "flashstudio", "FlashStudio", "Flash Studio"),
 }
 WINDOWS_INSTALLS = {
     "OrcaSlicer": (("OrcaSlicer", "orca-slicer.exe"), ("OrcaSlicer", "OrcaSlicer.exe")),
@@ -84,6 +88,7 @@ WINDOWS_INSTALLS = {
     "CrealityPrint": (("Creality", "Creality Print", "CrealityPrint.exe"), ("Creality Print", "CrealityPrint.exe")),
     "AnycubicSlicerNext": (("AnycubicSlicerNext", "AnycubicSlicerNext.exe"), ("Anycubic Slicer Next", "AnycubicSlicerNext.exe")),
     "QIDIStudio": (("QIDIStudio", "qidi-studio.exe"), ("QIDI Studio", "qidi-studio.exe"), ("QIDIStudio", "QIDIStudio.exe")),
+    "FlashStudio": (("Flashforge", "Flash Studio Desktop", "flash studio.exe"),),
 }
 FLATPAKS = {
     "OrcaSlicer": "com.orcaslicer.OrcaSlicer",
@@ -309,8 +314,12 @@ def _installed(name, registry=None):
     for an executable.
     """
     if sys.platform == "darwin":
-        for bundle_name in MAC_BUNDLES.get(name, (f"{name}.app",)):
-            bundle_dir = APPLICATIONS / bundle_name
+        roots = [APPLICATIONS]
+        # An explicit root keeps tests and scratch sessions from finding real user installs.
+        if "NURB_SLICER_APPLICATIONS" not in os.environ:
+            roots.append(pathlib.Path.home() / "Applications")
+        bundles = MAC_BUNDLES.get(name, (f"{name}.app",))
+        for bundle_dir in (root / bundle for root in roots for bundle in bundles):
             direct = bundle_dir / "Contents" / "MacOS" / name
             if direct.is_file():
                 return direct
@@ -328,6 +337,8 @@ def _installed(name, registry=None):
     # AppImage filenames carry a version, so `which` cannot name one exactly.
     # Looking only on PATH keeps discovery explicit and bounded.
     patterns = (f"{name}*.AppImage", f"{name.replace('Studio', '_Studio')}*.AppImage")
+    if name == "FlashStudio":
+        patterns += ("Flash.Studio*.AppImage",)
     for folder in os.get_exec_path():
         for pattern in patterns:
             for found in sorted(pathlib.Path(folder).glob(pattern)):
@@ -359,6 +370,7 @@ WINDOWS_EXES = {
     "CrealityPrint": ("crealityprint.exe", "creality-print.exe"),
     "AnycubicSlicerNext": ("anycubicslicernext.exe", "anycubic-slicer-next.exe"),
     "QIDIStudio": ("qidi-studio.exe", "qidistudio.exe"),
+    "FlashStudio": ("flash studio.exe",),
 }
 
 
@@ -784,6 +796,8 @@ def _flavor(exe):
     """The application family, from a path or Flatpak command."""
     said = " ".join(str(v) for v in exe) if isinstance(exe, tuple) else str(exe)
     low = said.lower()
+    if re.match(r"flash[ ._-]?studio(?:[ ._-]|$)", pathlib.Path(low).name):
+        return "FlashStudio"
     if "elegoo" in low:
         return "ElegooSlicer"
     if "snapmaker" in low:
@@ -815,15 +829,22 @@ def _flatpak_roots(app_id):
 
 def _own_roots(flavor):
     """Where the slicer keeps the presets a person saved, one folder per account."""
+    return _profile_roots(flavor, "user")
+
+
+def _profile_roots(flavor, kind):
+    # Flash Studio still stores presets under its old name.
+    if flavor == "FlashStudio":
+        flavor = "Orca-Flashforge"
     home = pathlib.Path.home()
     config = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
-    windows = [pathlib.Path(os.environ["APPDATA"]) / flavor / "user"] if sys.platform == "win32" and os.environ.get("APPDATA") else []
+    windows = [pathlib.Path(os.environ["APPDATA"]) / flavor / kind] if sys.platform == "win32" and os.environ.get("APPDATA") else []
     roots = windows + [
-        home / "Library" / "Application Support" / flavor / "user",
-        config / flavor / "user",
+        home / "Library" / "Application Support" / flavor / kind,
+        config / flavor / kind,
     ]
     if flavor in FLATPAKS:
-        roots.append(home / ".var" / "app" / FLATPAKS[flavor] / "config" / flavor / "user")
+        roots.append(home / ".var" / "app" / FLATPAKS[flavor] / "config" / flavor / kind)
     return roots
 
 
@@ -875,16 +896,7 @@ def own_preset(exe, kind, name, machine_path):
 
 def _user_profile_roots(flavor):
     """Profile caches written after an AppImage or Flatpak has run once."""
-    home = pathlib.Path.home()
-    config = pathlib.Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
-    windows = [pathlib.Path(os.environ["APPDATA"]) / flavor / "system"] if sys.platform == "win32" and os.environ.get("APPDATA") else []
-    roots = windows + [
-        home / "Library" / "Application Support" / flavor / "system",
-        config / flavor / "system",
-    ]
-    if flavor in FLATPAKS:
-        roots.append(home / ".var" / "app" / FLATPAKS[flavor] / "config" / flavor / "system")
-    return roots
+    return _profile_roots(flavor, "system")
 
 
 def _readable(path):
@@ -1020,7 +1032,7 @@ def profiles_for(machine_path, layer="0.20", filament="PLA"):
     return process, stock
 
 
-def _preset_args(out_dir, machine_path, process, filament, settings=None, colors=None, exclude=None):
+def _preset_args(out_dir, machine_path, process, filament, settings=None, colors=None, exclude=None, *, exe=None):
     """The `--load-*` arguments, with the presets flattened into `out_dir` first.
 
     `settings` lays over the flattened process profile, which is how `tuned` reaches
@@ -1033,18 +1045,28 @@ def _preset_args(out_dir, machine_path, process, filament, settings=None, colors
     `filament` can be a list instead, one preset per entry, for a plate whose parts
     print in different materials. `exclude` replaces the machine's bed_exclude_area.
     """
+    machine = _flatten(machine_path)
+    process = _flatten(process)
+    if exclude is not None:
+        machine["bed_exclude_area"] = exclude
+    ids = machine.get("printer_extruder_id") or []
+    variants = machine.get("printer_extruder_variant") or []
+    flash_multi = _flavor(exe) == "FlashStudio" and len(ids) > 1 and len(ids) == len(variants)
+    if flash_multi:
+        # The Creator 5 Pro ships a one-head process for a four-head machine.
+        if "default_nozzle_volume_type" in machine:
+            machine.setdefault("nozzle_volume_type", machine["default_nozzle_volume_type"])
+        if process.get("print_extruder_id") == ["1"]:
+            process.update(print_extruder_id=ids, print_extruder_variant=variants)
+    if settings:
+        process.update(settings)
+        # On open Bambu Studio refreshes unmarked keys from the stock preset.
+        # Slot zero lists process overrides. The slicer fills the other slots.
+        changed = process.get("different_settings_to_system") or [""]
+        keys = set(changed[0].split(";")) - {""}
+        process["different_settings_to_system"] = [";".join(sorted(keys.union(settings))), *changed[1:]]
     flattened = []
-    for kind, source in (("machine", machine_path), ("process", process)):
-        data = _flatten(source)
-        if kind == "machine" and exclude is not None:
-            data["bed_exclude_area"] = exclude
-        if kind == "process" and settings:
-            data.update(settings)
-            # On open Bambu Studio refreshes unmarked keys from the stock preset.
-            # Slot zero lists process overrides. The slicer fills the other slots.
-            changed = data.get("different_settings_to_system") or [""]
-            keys = set(changed[0].split(";")) - {""}
-            data["different_settings_to_system"] = [";".join(sorted(keys.union(settings))), *changed[1:]]
+    for kind, data in (("machine", machine), ("process", process)):
         full = out_dir / f"{kind}.json"
         full.write_text(json.dumps(data), encoding="utf-8", newline="\n")
         flattened.append(full)
@@ -1052,6 +1074,11 @@ def _preset_args(out_dir, machine_path, process, filament, settings=None, colors
     filaments = []
     for i, color in enumerate(colors or [None]):
         data = _flatten(filament[i] if isinstance(filament, list) else filament)
+        if flash_multi:
+            # Flash Studio 1.7.9 crashes on a missing lift override. "nil" inherits
+            # the machine's value, and an explicit filament override still wins.
+            for key in ("filament_retract_lift_above", "filament_retract_lift_below", "filament_retract_lift_enforce"):
+                data.setdefault(key, ["nil"])
         if color:
             data["filament_colour"] = [color]
         full = out_dir / ("filament.json" if i == 0 else f"filament{i + 1}.json")
@@ -1095,7 +1122,7 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
             [
                 *command,
                 "--curr-bed-type", plate,
-                *_preset_args(out_dir, machine_path, process, filament, settings, colors),
+                *_preset_args(out_dir, machine_path, process, filament, settings, colors, exe=exe),
                 "--arrange", "1" if arrange else "0",
                 "--slice", "0",
                 "--outputdir", str(out_dir),
@@ -1306,7 +1333,7 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
             [
                 *command,
                 "--curr-bed-type", plate,
-                *_preset_args(out_dir, machine_path, process, filament, settings, colors, exclude=kept),
+                *_preset_args(out_dir, machine_path, process, filament, settings, colors, exclude=kept, exe=exe),
                 "--arrange", "1" if arrange else "0",
                 "--export-3mf", "project.3mf",
                 "--outputdir", str(out_dir),
@@ -1489,6 +1516,11 @@ def _parent_profile(path, name):
     top = kind_dir / f"{name}.json"
     if top.is_file():
         return top
+    # Flash Studio ships the same filename for 2.85 mm filament in Flashforge
+    # and 1.75 mm in OrcaFilamentLibrary/filament/base. Stay in the inheriting library.
+    base = kind_dir / "base" / f"{name}.json"
+    if kind == "filament" and base.is_file():
+        return base
     # Each vendor's own folder first: a system preset is nearly always there, and the
     # walk below reads every file in the tree, thousands of them.
     system = _tree(profiles.parent / "system") if profiles.name == "user" and (profiles.parent / "system").is_dir() else None
@@ -1522,6 +1554,8 @@ PRUSA_TIME = re.compile(r"estimated printing time \(normal mode\) = ([^\n]+)")
 # Not a list: several filaments have several densities, and no weight beats half of one.
 LENGTH = re.compile(r"total filament length \[mm\] ?: ?([\d.]+)(?![\d.,])")
 WEIGHT = re.compile(r"total filament weight \[g\] ?: ?([\d., ]+)")
+# Flash Studio rounds each tool separately, so their sum can miss the total.
+TOTAL_USED = re.compile(r"total filament used \[g\] ?= ?([\d., ]+)")
 # Orca on a Bambu machine writes no total weight line, only the per-extruder block:
 # `; filament used [g] = 3.08, 0.00`.
 USED = re.compile(r"filament used \[g\] ?= ?([\d., ]+)")
@@ -1555,7 +1589,7 @@ def _predicted(out_dir):
     for gcode, told in zip(gcodes, said):
         with gcode.open("r", encoding="utf-8", errors="replace") as fh:
             head = fh.read(4096) + _tail(gcode)
-        clock = TIME.search(head)
+        clock = TIME.search(head) or PRUSA_TIME.search(head)
         seconds.append(float(told) if told else _clock(clock[1]) if clock else None)
         grams.append(_grams(head))
     return _total(seconds), _total(grams)
@@ -1579,7 +1613,7 @@ def _total(readings):
 
 def _grams(head):
     """What the plate weighs, from the header's own figure or from its parts."""
-    for figure in (WEIGHT, USED):
+    for figure in (WEIGHT, TOTAL_USED, USED):
         # One number for each filament, so a part in two colors weighs the sum.
         if said := figure.search(head):
             total = sum(float(v) for v in said[1].split(",") if v.strip())

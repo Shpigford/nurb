@@ -62,9 +62,9 @@ The chat inside the app runs the agent you already have: Claude Code, Codex, Ant
 
 **Print problems caught before the printer.** Fifteen printability rules run against the exact solid, not an approximation: overhangs, thin walls, floating islands, warp-prone first layers, parts that tip over. Findings pin themselves to the exact faces they fired on, so a "wall too thin" warning points at the exact spot on the model.
 
-**Print time and filament cost up front.** The viewer's print time row drives the slicer you already have (Bambu Studio, OrcaSlicer or PrusaSlicer) and answers with minutes and grams, so a design change that doubles the print time is caught while the design can still move.
+**Print time and filament cost up front.** The viewer's print time row drives the slicer you already have (Bambu Studio, OrcaSlicer, Flash Studio or PrusaSlicer) and answers with minutes and grams, so a design change that doubles the print time is caught while the design can still move.
 
-**A 3MF that opens ready to print.** Exports default to 3MF with the print settings the part justifies already embedded: infill, walls, and a brim when the checks say the corners will lift. Your slicer opens it tuned, or **Open in** sends it straight to Bambu Studio, OrcaSlicer or PrusaSlicer. STL, STEP, and GLB are one click away.
+**A 3MF that opens ready to print.** Exports default to 3MF with the print settings the part justifies already embedded: infill, walls, and a brim when the checks say the corners will lift. Your slicer opens it tuned, or **Open in** sends it straight to Bambu Studio, OrcaSlicer, Flash Studio or PrusaSlicer. STL, STEP, and GLB are one click away.
 
 **Parts that fit the real world.** The dimensions that matter are recorded with how they were measured, and nurb refuses to let the AI guess them. A guess has to be marked as one, and stays marked until somebody picks up a caliper. Paste a photo into the chat and the AI can look at it to recognize the product or standard it has to fit. Attach a PDF, or a 3MF or STL from your slicer, and the AI sees that too.
 
@@ -124,7 +124,7 @@ def hose_adapter(vac_end=57.6, tool_end=35.0, wall=2.4):
 
 **The first build takes about 45 seconds.** That is the CAD kernel loading cold. It stays loaded, and every change after that lands in well under a second.
 
-**Print time says no slicer.** It drives an installed Bambu Studio, OrcaSlicer or PrusaSlicer; install one that knows your printer and it is found automatically. Export still writes the 3MF either way.
+**Print time says no slicer.** Install a slicer that has a profile for your printer and nozzle. For a Flashforge Creator 5 Pro, choose Flash Studio in Settings if you have several slicers. On Linux, put the unpacked app's `bin` folder on your `PATH` so nurb can find `flash studio` and its bundled profiles. Export still writes the 3MF either way.
 
 **A check passed but the print failed on a thin wall.** `min_wall` samples faces, so a pinch nothing lands near can be missed. A clean result means "no thin walls found", not "no thin walls".
 

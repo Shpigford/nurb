@@ -161,7 +161,7 @@ pub fn alert_ref(id: &str) -> String {
 }
 
 /// The supported built-in slicers, with stable names for the phone's labels.
-pub const SLICERS: [(&str, &str); 8] = [
+pub const SLICERS: [(&str, &str); 9] = [
     ("BambuStudio", "Bambu Studio"),
     ("OrcaSlicer", "OrcaSlicer"),
     ("PrusaSlicer", "PrusaSlicer"),
@@ -170,6 +170,7 @@ pub const SLICERS: [(&str, &str); 8] = [
     ("CrealityPrint", "Creality Print"),
     ("AnycubicSlicerNext", "Anycubic Slicer Next"),
     ("QIDIStudio", "QIDI Studio"),
+    ("FlashStudio", "Flash Studio"),
 ];
 
 fn mac_bundle_path(path: &str) -> Option<String> {
@@ -270,6 +271,7 @@ pub fn slicer(printers: &Value) -> Option<(String, String)> {
         "crealityprint.exe" | "creality-print.exe" => "Creality Print",
         "anycubicslicernext.exe" | "anycubic-slicer-next.exe" => "Anycubic Slicer Next",
         "qidi-studio.exe" | "qidistudio.exe" => "QIDI Studio",
+        "flash studio.exe" => "Flash Studio",
         _ => return None,
     };
     Some((path.to_string(), label.to_string()))
@@ -785,6 +787,9 @@ mod tests {
         assert_eq!(at("/Users/sam/Applications/PrusaSlicer.app"), Some(("PrusaSlicer".into(), "PrusaSlicer".into())));
         assert_eq!(at("/Applications/Snapmaker Orca.app/Contents/MacOS/SnapmakerOrca"), Some(("Snapmaker Orca".into(), "Snapmaker Orca".into())));
         assert_eq!(at("/Applications/ElegooSlicer.app"), Some(("ElegooSlicer".into(), "Elegoo Slicer".into())));
+        assert_eq!(at("/Applications/Flash Studio.app/Contents/MacOS/Flash Studio"), Some(("Flash Studio".into(), "Flash Studio".into())));
+        let flash = r"C:\Program Files\Flashforge\Flash Studio Desktop\flash studio.exe";
+        assert_eq!(at(flash), Some((flash.into(), "Flash Studio".into())));
         let windows = r"C:\Program Files\Bambu Studio\bambu-studio.exe";
         assert_eq!(at(windows), Some((windows.into(), "Bambu Studio".into())));
         let orca = "D:/Applications/OrcaSlicer/ORCA-SLICER.EXE";
@@ -834,6 +839,7 @@ mod tests {
     fn a_phone_opens_the_linux_slicer_the_engine_named() {
         let opener = |name: &str, path: &str| json!({ "opener": { "name": name, "path": path } });
         assert_eq!(slicer(&opener("OrcaSlicer", "/usr/bin/orca-slicer")), Some(("/usr/bin/orca-slicer".into(), "OrcaSlicer".into())));
+        assert_eq!(slicer(&opener("FlashStudio", "/opt/bin/flash studio")), Some(("/opt/bin/flash studio".into(), "Flash Studio".into())));
         assert_eq!(slicer(&opener("Other", "/bin/sh")), None);
         assert_eq!(slicer(&opener("OrcaSlicer", "orca-slicer")), None);
     }

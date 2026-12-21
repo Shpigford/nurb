@@ -189,6 +189,32 @@ def test_a_parent_can_live_in_the_global_filament_library(tmp_path):
     assert slicing._flatten(leaf)["filament_type"] == ["PLA"]
 
 
+@pytest.mark.parametrize("material, parent", [("PLA", "fdm_filament_pla"), ("PETG", "fdm_filament_pet")])
+def test_a_generic_filament_keeps_its_vendors_top_level_parent(tmp_path, material, parent):
+    folder = vendor(tmp_path) / "BBL" / "filament"
+    (folder / "base").mkdir()
+    leaf = folder / f"Generic {material}.json"
+    leaf.write_text(json.dumps({"inherits": f"Generic {material} @base"}))
+    (folder / f"Generic {material} @base.json").write_text(json.dumps({"inherits": parent}))
+    (folder / f"{parent}.json").write_text('{"inherits": "fdm_filament_common"}')
+    (folder / "fdm_filament_common.json").write_text('{"filament_diameter": ["1.75"]}')
+    (folder / "base" / f"{parent}.json").write_text('{"filament_diameter": ["2.85"]}')
+    assert slicing._flatten(leaf)["filament_diameter"] == ["1.75"]
+
+
+def test_a_process_still_uses_the_shared_parent_before_a_nested_base(tmp_path):
+    profiles = vendor(tmp_path)
+    folder = profiles / "BBL" / "process"
+    (folder / "base").mkdir()
+    shared = profiles / "Other" / "process"
+    shared.mkdir(parents=True)
+    leaf = folder / "Standard.json"
+    leaf.write_text('{"inherits": "common"}')
+    (folder / "base" / "common.json").write_text('{"wall_loops": "4"}')
+    (shared / "common.json").write_text('{"wall_loops": "2"}')
+    assert slicing._flatten(leaf)["wall_loops"] == "2"
+
+
 def test_split_out_template_fields_are_part_of_the_full_profile(tmp_path):
     profiles = vendor(tmp_path)
     leaf = profiles / "BBL" / "machine" / f"{PRINTER}.json"
@@ -418,6 +444,117 @@ def test_a_hyphenated_linux_command_and_share_tree_are_found(tmp_path, monkeypat
     found = slicing.app(search=("OrcaSlicer",))
     assert found == exe
     assert slicing.vendors(found) == profiles
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux executable names")
+@pytest.mark.parametrize("command", ["flash studio", "flash-studio", "flashstudio", "Flash.Studio_ubuntu24.04_V1.7.9.AppImage"])
+def test_flash_studio_on_path_finds_the_creator_5_pro(tmp_path, monkeypatch, command):
+    exe = tmp_path / "bin" / command
+    exe.parent.mkdir()
+    exe.touch()
+    exe.chmod(0o755)
+    monkeypatch.setenv("PATH", str(exe.parent))
+    machine = tmp_path / "resources" / "profiles" / "Flashforge" / "machine" / "Flashforge Creator 5 Pro 0.4 nozzle.json"
+    machine.parent.mkdir(parents=True)
+    machine.write_text("{}")
+    (tmp_path / "printer.toml").write_text('profile = "flashforge_creator_5_pro"\n')
+
+    printer, _ = checks.slicer_name(tmp_path)
+    assert printer == "Flashforge Creator 5 Pro"
+    assert slicing.app(printer=printer) == exe
+    # A case-insensitive file system (macOS) can name the same folder as Resources.
+    assert slicing.machine(slicing.vendors(exe), printer).samefile(machine)
+    assert slicing._flavor(exe) == "FlashStudio"
+    assert slicing.opener(printer) == ("FlashStudio", exe)
+    assert slicing.slicers_info()[0]["label"] == "Flash Studio"
+    assert slicing._detect_custom_kind(exe) == "orca"
+
+
+def test_flash_studio_in_the_macs_user_applications_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(slicing, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setenv("PATH", str(tmp_path))
+    home(monkeypatch, tmp_path)
+    contents = tmp_path / "Applications" / "Flash Studio.app" / "Contents"
+    exe = contents / "MacOS" / "Flash Studio"
+    exe.parent.mkdir(parents=True)
+    exe.touch()
+    profiles = contents / "Resources" / "profiles"
+    profiles.mkdir(parents=True)
+    assert slicing._installed("FlashStudio") is None
+    monkeypatch.delenv("NURB_SLICER_APPLICATIONS")
+    assert slicing._installed("FlashStudio") == exe
+    assert slicing.vendors(exe) == profiles
+    assert tmp_path / "Library" / "Application Support" / "Orca-Flashforge" / "user" in slicing._own_roots("FlashStudio")
+
+
+def test_flash_studio_uses_its_installer_path_or_a_registered_move(tmp_path, monkeypatch):
+    monkeypatch.setattr(slicing, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(slicing.shutil, "which", lambda _: None)
+    root = tmp_path / "Program Files"
+    monkeypatch.setenv("ProgramW6432", str(root))
+    exe = root / "Flashforge" / "Flash Studio Desktop" / "flash studio.exe"
+    exe.parent.mkdir(parents=True)
+    exe.touch()
+    assert slicing._installed("FlashStudio") == exe
+    moved = exe.rename(tmp_path / "flash studio.exe")
+    assert slicing._windows_registry_slicer("FlashStudio", lambda: ([moved], [])) == moved
+
+
+def test_flash_studio_prices_one_filament_on_a_four_head_creator(tmp_path, monkeypatch):
+    printer = "Flashforge Creator 5 Pro 0.4 nozzle"
+    profiles = vendor(
+        tmp_path, machines=[printer],
+        processes=[("0.20mm Standard @FF C5", [printer])],
+        filaments=[("Flashforge PLA Basic @FF C5P", [printer])],
+    )
+    flash = (profiles / "BBL").rename(profiles / "Flashforge")
+    machine = slicing.machine(profiles, "Flashforge Creator 5 Pro")
+    process, filament = slicing.profiles_for(machine)
+    machine.write_text(json.dumps({
+        "printer_extruder_id": ["1", "2", "3", "4"],
+        "printer_extruder_variant": ["Direct Drive Standard"] * 4,
+        "default_nozzle_volume_type": ["Standard"] * 4,
+    }))
+    process.write_text(json.dumps({"print_extruder_id": ["1"], "print_extruder_variant": ["Direct Drive Standard"]}))
+    filament.write_text(json.dumps({"inherits": "Generic PLA @System", "filament_retract_lift_above": ["2"]}))
+    library = profiles / "OrcaFilamentLibrary" / "filament"
+    (library / "base").mkdir(parents=True)
+    (library / "Generic PLA @System.json").write_text(json.dumps({"inherits": "fdm_filament_pla"}))
+    for folder, diameter in ((library / "base", "1.75"), (flash / "filament", "2.85")):
+        (folder / "fdm_filament_pla.json").write_text(json.dumps({"inherits": "fdm_filament_common"}))
+        (folder / "fdm_filament_common.json").write_text(json.dumps({"filament_diameter": [diameter]}))
+
+    def sliced(command, **kwargs):
+        out = pathlib.Path(command[command.index("--outputdir") + 1])
+        assert command[0] == str(tmp_path / "flash studio")
+        assert command[command.index("--load-filaments") + 1] == str(out / "filament.json")
+        assert json.loads((out / "machine.json").read_text())["nozzle_volume_type"] == ["Standard"] * 4
+        process = json.loads((out / "process.json").read_text())
+        assert process["print_extruder_id"] == ["1", "2", "3", "4"]
+        assert process["print_extruder_variant"] == ["Direct Drive Standard"] * 4
+        assert process["brim_type"] == "outer_only"
+        loaded = json.loads((out / "filament.json").read_text())
+        assert loaded["filament_diameter"] == ["1.75"]
+        assert loaded["filament_retract_lift_above"] == ["2"]
+        assert loaded["filament_retract_lift_below"] == loaded["filament_retract_lift_enforce"] == ["nil"]
+        (out / "result.json").write_text('{"sliced_plates":[{"id":1,"sliced_time":1}]}')
+        (out / "plate_1.gcode").write_text(
+            "; filament used [g] = 8.95\n; total filament used [g] = 8.95\n"
+            "; estimated printing time (normal mode) = 18m 55s\n"
+        )
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(slicing.subprocess, "run", sliced)
+    predicted, _ = slicing.run(
+        tmp_path / "bracket.stl", tmp_path / "bracket.gcode", machine, process, filament,
+        exe=tmp_path / "flash studio", settings={"brim_type": "outer_only", "brim_width": "5"},
+    )
+    assert predicted == (1135, 8.95)
+
+    # OrcaSlicer can use the same machine. Leave its process and overrides alone.
+    slicing._preset_args(tmp_path, machine, process, filament, exe=tmp_path / "orca-slicer")
+    assert json.loads((tmp_path / "process.json").read_text())["print_extruder_id"] == ["1"]
+    assert "filament_retract_lift_below" not in json.loads((tmp_path / "filament.json").read_text())
 
 
 def _fake_slicer(root, name, machines):
@@ -1254,7 +1391,11 @@ def test_bambu_can_slice_the_arranged_tiles_with_the_stock_corner_restored(insta
     subprocess.run([*command, "--slice", "0", "--outputdir", str(tmp_path), str(model)], check=True, timeout=60)
 
 
-def test_a_part_in_two_colors_weighs_both():
+def test_a_multicolor_part_uses_the_total_or_adds_the_tools():
+    assert slicing._grams(
+        "; filament used [g] = 0.48, 0.26, 0.34, 0.43\n"
+        "; total filament used [g] = 1.52\n"
+    ) == 1.52
     assert slicing._grams("; total filament weight [g] : 16.35,15.27\n") == pytest.approx(31.62)
     assert slicing._grams("; total filament length [mm] : 900.5,20.1\n; filament_density: 1.24,1.24\n; filament_diameter: 1.75,1.75\n") is None
 
