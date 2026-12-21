@@ -64,7 +64,8 @@ export default function ConfirmDialog({
           Cancel
         </Button>
         {hold ? (
-          <HoldToConfirm label={confirmLabel} confirmLabel="Done" holdMs={1200} onConfirm={onConfirm} />
+          // The label says to hold, because a click does nothing and a person has no other way to know.
+          <HoldToConfirm label={`Hold to ${confirmLabel.toLowerCase()}`} confirmLabel="Done" holdMs={1200} onConfirm={onConfirm} />
         ) : (
           <Button variant="danger" onClick={onConfirm}>
             {confirmLabel}

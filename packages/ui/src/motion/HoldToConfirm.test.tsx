@@ -58,4 +58,34 @@ describe("HoldToConfirm", () => {
     vi.useRealTimers()
     vi.restoreAllMocks()
   })
+
+  // Chromium (WebView2 on Windows) stamps a frame with its start time, and input is
+  // dispatched after that, so the first frame can read earlier than the press (#805).
+  it("survives a first frame stamped before the press", () => {
+    vi.useFakeTimers()
+    const seen: string[] = []
+    let now = 1000
+    const frames: FrameRequestCallback[] = []
+    vi.spyOn(performance, "now").mockImplementation(() => now)
+    vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => {
+      frames.push(fn)
+      return frames.length
+    })
+    vi.stubGlobal("cancelAnimationFrame", () => {})
+
+    render(<HoldToConfirm label="Delete part" confirmLabel="Deleted" holdMs={120} onConfirm={() => seen.push("gone")} />)
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Delete part" }), { pointerType: "mouse", button: 0 })
+
+    let stamp = now - 10
+    for (let i = 0; i < 5 && frames.length; i++) {
+      const next = frames.shift()!
+      act(() => next(stamp))
+      stamp += 64
+    }
+    expect(seen).toEqual(["gone"])
+
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
 })
