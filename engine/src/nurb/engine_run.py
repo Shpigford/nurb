@@ -343,6 +343,9 @@ def _build_in_process(
                     if spans:
                         stats["object_fit"]["spans"] = spans
                         found.extend(issues)
+            from .color import near_findings
+
+            found.extend(near_findings(shape, part_name, root))
             rows = probe.finding_faces(shape, ctx, found) if found else []
             if any(row is not None for row in rows):
                 shape.mesh(tolerance)  # checks.run destroys the GLB's tessellation
@@ -715,6 +718,21 @@ def _part_digest(root, part_name, part_names):
     return digest.hexdigest()
 
 
+def _by_filament(pieces, material_of):
+    """`pieces`, (row, solid) pairs, with those that print in the same filaments next to
+    each other, each set where it first appears. The rows fill plates in this order, so
+    red bins and blue bins split onto a red plate and a blue plate rather than two plates
+    that both need both colors. Colors one filament prints count as the same."""
+    from .color import bodies, slot, slots
+
+    found = [[c for c, _ in bodies(solid) or [(None, solid)]] for _, solid in pieces]
+    palette = slots([c for colors in found for c in colors])
+    groups = {}
+    for (row, solid), colors in zip(pieces, found):
+        groups.setdefault((material_of(row), frozenset(slot(palette, c) for c in colors)), []).append((row, solid))
+    return [piece for group in groups.values() for piece in group]
+
+
 def _plate_in_process(
     scratch_root,
     items,
@@ -783,6 +801,8 @@ def _plate_in_process(
         pieces += [(row, p) for _ in range(count) for p in built]
     if strict and (broken or oversize):
         raise ValueError("Cannot include " + ", ".join(list(oversize) + [b["name"] for b in broken]) + ". Check the build and printer size.")
+    sources = {item[3] if len(item) > 3 else item[0]: item[0] for item in items}
+    pieces = _by_filament(pieces, lambda row: _part_material(root, sources[row], machine))
     # The rows keep clear of where the printer draws its start lines, which only the
     # slicer's profile for it knows.
     kit, _ = slicing.kit(root, None, target)
@@ -828,7 +848,6 @@ def _plate_in_process(
     # a bed stays the slicer's call. The brim is the plate's, so the one that shrinks
     # most decides.
     # Variant labels identify rows, but the original part owns the material card.
-    sources = {item[3] if len(item) > 3 else item[0]: item[0] for item in items}
     materials = [_part_material(root, sources[row], machine) for row, _ in placed]
     kinds = list(dict.fromkeys(materials))
     slot_materials = None

@@ -9,6 +9,8 @@ it: that is what prints, so it is what every check judges.
 
 import copy
 import dataclasses
+import math
+import pathlib
 import re
 from dataclasses import dataclass
 from typing import Annotated
@@ -223,18 +225,101 @@ def moved(shape, location):
     return out
 
 
+# How far apart two colors are, in OKLab, before they need a filament each. Rack-style
+# near-blacks (#151619, #252629, #2a2b2e) sit within this; filaments people actually
+# own side by side, like white and light gray (0.13) or red and maroon (0.09), do not.
+NEAR = 0.08
+
+
+def _oklab(color):
+    linear = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in linear)
+    l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    return (
+        0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+    )
+
+
+def _apart(a, b):
+    return math.dist(_oklab(a), _oklab(b))
+
+
 def slots(colors):
     """Filament slots for a plate's colors: [slot 1's color, slot 2's, ...].
 
-    Slot 1 is the part's own color. Every other distinct color gets the next slot, so
-    two regions in one color share a filament.
+    Slot 1 is the part's own color. Every other color gets the next slot unless it is
+    within NEAR of a color a slot already prints, so three near-blacks print from the
+    one black spool a person owns. A slot prints the first of its colors.
     """
-    out = []
+    groups = []
     for color in colors:
         color = TEXT_COLOR if color == "text" else color
-        if color not in out:
-            out.append(color)
+        near = [g for g in groups if color in g or (color and any(c and _apart(c, color) < NEAR for c in g))]
+        if not near:
+            groups.append([color])
+            continue
+        # A color between two slots joins them: both were the same filament all along.
+        near[0].append(color)
+        for g in near[1:]:
+            near[0].extend(g)
+            groups.remove(g)
+    out = [g[0] for g in groups]
     if None in out:
         out.remove(None)
         out.insert(0, None)
+    return out
+
+
+def slot(palette, color):
+    """The 1-based slot in `palette`, from `slots`, that prints `color`."""
+    color = TEXT_COLOR if color == "text" else color
+    if color in palette:
+        return palette.index(color) + 1
+    return 1 + min((i for i, c in enumerate(palette) if c), key=lambda i: _apart(palette[i], color))
+
+
+HEX_LITERAL = re.compile(r"[\"'](#[0-9a-fA-F]{6})[\"']")
+
+
+def near_findings(shape, part_name, root):
+    """A color on this part a hair off another this part or the project uses.
+
+    Among colors close enough to print from one spool, the one most parts use is the
+    project's, and any other is reported with it to use instead. A color nothing else is
+    near is the person's to choose, however many the project has. Ties go to the same hex
+    for every part, so two parts are never each told to take the other's. The other
+    parts are read as source, not built, so a constant a shared file holds counts too.
+    Merging at export already saves the spool; this keeps the parts saying what prints.
+    """
+    from collections import Counter
+
+    from .checks import WARN, Finding
+
+    mine = list(dict.fromkeys(c for c, _ in bodies(shape) or [] if c and c != "text"))
+    used, owners = Counter(mine), {}
+    for path in sorted((pathlib.Path(root) / "parts").glob("*.py")):
+        if path.stem == part_name:
+            continue
+        for color in {c.lower() for c in HEX_LITERAL.findall(path.read_text(encoding="utf-8"))}:
+            used[color] += 1
+            owners.setdefault(color, []).append(path.stem)
+    out = []
+    for color in mine:
+        best = max((c for c in used if _apart(c, color) < NEAR), key=lambda c: (used[c], c))
+        if best == color:
+            continue
+        others = owners.get(best, [])
+        if others:
+            said = f"the {best} in {others[0] if len(others) == 1 else f'{len(others)} other parts'}"
+        else:
+            said = f"the {best} also on this part"
+        out.append(Finding(
+            "near_color", WARN,
+            f'{color} is a hair off {said}, and no one owns both spools: use "{best}" so the project keeps one hex per color',
+            plain=f"{color} is almost the same as {said}, so they come from one spool.",
+        ))
     return out

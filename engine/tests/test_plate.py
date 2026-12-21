@@ -199,6 +199,22 @@ def test_editing_one_part_rebuilds_only_that_part_for_the_plate(tmp_path, monkey
     assert built == ["tile", "lid", "lid"]
 
 
+def test_split_plates_keep_parts_in_one_color_together(tmp_path):
+    from nurb import engine_run
+
+    (tmp_path / "parts").mkdir()
+    for name, color in (("red_a", "#ff0000"), ("blue", "#0000ff"), ("red_b", "#ff0000")):
+        source = TILE.replace("tile", name).replace("return Box(size, size, 3)", f'return add_color(Box(size, size, 3), "{color}")')
+        (tmp_path / "parts" / f"{name}.py").write_text(source)
+    (tmp_path / "printer.toml").write_text("bed = [100, 100, 100]\n")
+    # Four 40 mm tiles to a 100 mm plate. In name order the first plate would hold
+    # both colors; grouped, each plate prints in one.
+    items = [("red_a", 2), ("blue", 2), ("red_b", 2)]
+    laid = engine_run._plate_in_process(tmp_path, items, [n for n, _ in items], split=True)
+    names = [[p["name"] for p in plate["pieces"]] for plate in laid["plates"]]
+    assert names == [["red_a", "red_a", "red_b", "red_b"], ["blue", "blue"]]
+
+
 def test_the_plate_lists_parts_in_the_order_people_read_numbers(conn, client):
     project_id = a_folder(conn)
     write(conn, project_id, "bin_100", TILE.replace("tile", "bin_100"))

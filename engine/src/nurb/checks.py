@@ -83,6 +83,7 @@ LABELS = {
     "vase": "vase outline",
     "sealed_cavity": "sealed pocket",
     "orientation": "turn it over",
+    "near_color": "same color",
 }
 
 
@@ -185,6 +186,7 @@ ACROSS = (
     "nfc_metal",
     "bulb_clearance",
     "vase",
+    "near_color",  # A color against the ones the project's other parts use.
 )
 
 
