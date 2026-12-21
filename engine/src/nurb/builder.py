@@ -866,7 +866,7 @@ def by_filament(plate):
     moves them about 25mm off the plate. `colors[i]` is slot i+1's "#rrggbb", or None
     for the slicer's own first filament; it is None when everything prints in one.
     """
-    from .color import TEXT_COLOR, bodies, slots
+    from .color import bodies, slot, slots
     from .text import lettering
 
     from .printsettings import regions, said
@@ -891,10 +891,10 @@ def by_filament(plate):
         lettered = lettering(shape)
         letters = lettered.letters if lettered is not None else None
         for i, (color, body) in enumerate(parts):
-            slot = colors.index(TEXT_COLOR if color == "text" else color) + 1
-            name = (getattr(shape, "label", "") or "part") if i == 0 else ("text" if body is letters else f"color {slot}")
+            n = slot(colors, color)
+            name = (getattr(shape, "label", "") or "part") if i == 0 else ("text" if body is letters else f"color {n}")
             body = copy.copy(body)
-            entry.append((slot, body, name))
+            entry.append((n, body, name))
         out.append(entry + modifiers)
     return out, (colors if len(colors) > 1 or (colors and colors[0]) else None)
 

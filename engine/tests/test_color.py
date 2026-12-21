@@ -7,7 +7,7 @@ import trimesh
 from build123d import Box, Cylinder, Pos
 
 from nurb import add_color, add_text, builder, edit, engine_run, raster
-from nurb.color import bodies, coloring, moved, slots
+from nurb.color import bodies, coloring, moved, slot, slots
 
 
 def shell():
@@ -97,7 +97,16 @@ def test_the_3mf_puts_each_color_on_its_own_filament_and_shares_a_repeated_one(t
 
 def test_slots_put_the_parts_own_filament_first():
     assert slots(["text", None]) == [None, "#ffffff"]
-    assert slots(["#aaaaaa", "#bbbbbb", "#aaaaaa"]) == ["#aaaaaa", "#bbbbbb"]
+    assert slots(["#aaaaaa", "#555555", "#aaaaaa"]) == ["#aaaaaa", "#555555"]
+
+
+def test_colors_no_one_owns_separate_spools_of_print_from_one():
+    # Three near-blacks, one chained to the first only through the second, are one spool.
+    assert slots(["#151619", "#2a2b2e", "#252629", "#e85a1b"]) == ["#151619", "#e85a1b"]
+    assert slot(["#151619", "#e85a1b"], "#2a2b2e") == 1
+    # Filaments people do own side by side keep a slot each.
+    for pair in (["#ffffff", "#d1d3d5"], ["#c12e1f", "#9d2235"], ["#f4ee2a", "#fec600"], ["#000000", "#545454"]):
+        assert slots(pair) == pair
 
 
 def test_a_plate_keeps_each_parts_colors_where_it_was_laid():
@@ -162,6 +171,15 @@ def test_a_region_that_consumes_the_base_only_allocates_real_filaments():
     part = add_text(part, "AB", style="engraved", size=8)
     assert builder.by_filament([part])[1] == ["#123456", "#fedcba"]
     assert sum(body.volume for _, body in bodies(part)) == pytest.approx(part.volume)
+
+
+def test_near_identical_colors_on_two_parts_share_one_filament():
+    body = add_color(add_color(shell(), "#252629"), "#e85a1b", screen())
+    other = add_color(shell(), "#2a2b2e")
+    entries, colors = builder.by_filament([body, other])
+    assert colors == ["#252629", "#e85a1b"]
+    assert [n for n, _, _ in entries[0]] == [1, 2]
+    assert [n for n, _, _ in entries[1]] == [1]
 
 
 def test_engraving_preserves_the_color_of_existing_letters():
@@ -296,3 +314,33 @@ def test_a_flat_region_is_refused_in_words_on_a_solid_and_a_mesh_part():
     for part in (Box(20, 20, 5), Mesh(Box(20, 20, 5))):
         with pytest.raises(ValueError, match="this one is flat"):
             add_color(part, "#e8704a", Rectangle(5, 5))
+
+
+def test_a_color_a_hair_off_the_projects_is_reported_with_the_one_to_use(tmp_path):
+    from nurb.color import near_findings
+
+    parts = tmp_path / "parts"
+    parts.mkdir()
+    (parts / "frame.py").write_text('BODY = "#252629"\nACCENT = "#E85A1B"\n')
+    (parts / "lid.py").write_text('add_color(part, "#252629")\n')
+    (parts / "base.py").write_text('add_color(part, "#252629")\n')
+    # One other part using the stray shade does not make it the project's.
+    (parts / "shelf.py").write_text('add_color(part, "#2A2B2E")\n')
+    part = add_color(add_color(shell(), "#2a2b2e"), "#e85a1b", screen())
+    (found,) = near_findings(part, "tray", tmp_path)
+    assert found.rule == "near_color"
+    assert '"#252629"' in found.message and "#2a2b2e" in found.message
+    # The project's own colors, exactly, are fine, and so is a color nothing is near.
+    assert near_findings(add_color(add_color(shell(), "#252629"), "#3366ff", screen()), "tray", tmp_path) == []
+
+
+def test_two_near_identical_colors_on_one_part_are_reported(tmp_path):
+    from nurb.color import near_findings
+
+    (tmp_path / "parts").mkdir()
+    part = add_color(add_color(shell(), "#7a3fa0"), "#7f44a5", screen())
+    (found,) = near_findings(part, "tray", tmp_path)
+    assert "this part" in found.message
+    # A project may have any number of colors; only near twins are reported.
+    part = add_color(add_color(shell(), "#999da2"), "#c12e1f", screen())
+    assert near_findings(part, "tray", tmp_path) == []
