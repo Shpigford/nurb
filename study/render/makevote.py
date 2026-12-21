@@ -69,7 +69,7 @@ def render(job,ids,slot):
    return ex.tile(n,{'phone':[2,0],'postcard':[2,1],'cards':[1,0]}.get(job,[0,1])[slot])
   if kind in levels.folders:
    p=levels.directory(kind,n)
-   if kind=='G':
+   if kind in levels.multipart:
     import gauntlet
     return gauntlet.tile(p,slot,paint)
    info,=[json.loads(f.read_text()) for f in p.glob('*.info.json')]
@@ -93,13 +93,15 @@ def render(job,ids,slot):
 def build(job):
  title,prompt=spec[job]
  designs={}
+ retired={}
  ids={}
  def add(row,kind,n):
   uid=hashlib.sha256(('A/B-v1'+row['design']).encode()).hexdigest()[:14]
   ids[uid]=(kind,n)
   model={'codex':'gpt'}.get(row['agent'],row['agent'])
   level=row['effort'] if kind in levels.folders else 'medium'
-  designs.setdefault(f'{model}:{level}',[]).append(uid)
+  # Opus 5.5 and Sonnet 5.5 gave way to 5.6. Their old votes still need these designs.
+  (retired if model in ('claude','opus') else designs).setdefault(f'{model}:{level}',[]).append(uid)
  if job=='drawer':
   for row in csv.DictReader((root/'private/key.csv').open()):
    if row['status']=='eligible':add(row,'D',row['design'])
@@ -110,7 +112,7 @@ def build(job):
   if n in reviewed:add(row,'R',n)
  for k,row in levels.approved():
   if row['brief']==job:add(row,k,row['design'])
- cats=dict(title=title,prompt=prompt,views=labels.get(job,['First view','Other view']),designs=designs)
+ cats=dict(title=title,prompt=prompt,views=labels.get(job,['First view','Other view']),designs=designs,retired=retired)
  (staging/(job+'.json')).write_text(json.dumps([cats,ids],indent=2))
  if not ids:return
  for slot in [0,1]:render(job,ids,slot)
@@ -123,7 +125,7 @@ def build(job):
    if not slot:ImageDraw.Draw(sheet).text((x+1,y+1),kind+str(n)[:3],fill='black')
  sheet.save(staging/(job+'-sheet.png'))
  print(job,list(ids.values()),flush=True)
-flip_handles={'cfb0daa002ee','daac6aa0b58d','75736e7413bf','e4efe6f9a7ab','bcfd8f5941c0','47ac65c65a99','5210e957e9be'}  # Present every scoop with the grip on the right.
+flip_handles={'cfb0daa002ee','daac6aa0b58d','75736e7413bf','e4efe6f9a7ab','bcfd8f5941c0','47ac65c65a99','5210e957e9be','00d9365840c6','de728bc9fa00'}  # Present every scoop with the grip on the right.
 reviewed={1,5,6,7,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31}
 if __name__=='__main__':
  jobs=sys.argv[1:] or spec.keys()

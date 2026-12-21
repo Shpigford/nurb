@@ -46,12 +46,22 @@ test('community includes zero-vote models and shows only real settings for each 
   }
 })
 
+test('a vote against a retired design counts only for the current one',()=>{
+  const [job,{designs,retired}]=Object.entries(catalog).find(([,j])=>Object.keys(j.retired).length)
+  const old=Object.values(retired)[0][0],current=Object.entries(designs)[0]
+  const {insights,objects}=standings([{root:1,job,a:old,b:current[1][0],left_wins:2,right_wins:1}])
+  assert.deepEqual(Object.keys(insights.all.configs),[current[0]])
+  assert.equal(insights.all.models[current[0].split(':')[0]].wins,1)
+  assert.equal(insights.all.models[current[0].split(':')[0]].seen,3)
+  assert.ok(!('opus' in objects.all.models)&&!('claude' in objects.all.models))
+})
+
 test('one win never outranks an established model and zero picks are distinct from zero wins',()=>{
   const rows=rank({
-    claude:{wins:1,seen:1},opus:{wins:8,seen:20},
+    sonnet56:{wins:1,seen:1},opus56:{wins:8,seen:20},
     fable:{wins:33,seen:55},sol:{wins:0,seen:0},gpt:{wins:0,seen:19}
   },'models')
-  assert.deepEqual(rows.map(r=>r.name),[models.fable,models.opus,models.claude,models.sol,models.gpt])
+  assert.deepEqual(rows.map(r=>r.name),[models.fable,models.opus56,models.sonnet56,models.sol,models.gpt])
   assert.deepEqual(rows.map(r=>r.early),[false,false,true,true,true])
   assert.equal(rows[3].seen,0)
   assert.equal(rows[4].seen,19)

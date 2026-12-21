@@ -144,7 +144,7 @@ The phone's side of the desktop is `desktop/src-tauri/src/phone/`, in Rust with 
 
 Linux and Windows have test machines: `ssh linux-dev` (Ubuntu with a logged-in GNOME session; `~/run-nurb.sh <cmd>` starts a GUI program in it from SSH, `~/shot.py <out.png>` screenshots it while an RDP client is connected, a non-interactive shell needs `. ~/.nvm/nvm.sh` and `~/.cargo/bin` on PATH, and a Tauri build needs `TMPDIR` in the home folder because the `/tmp` tmpfs fills up) and `ssh win-dev`. A Linux or Windows change is verified there, not reasoned about from the Mac. Build from a copy of the worktree in its own folder, never the box's own checkout, which other sessions use.
 
-The model leaderboard (tasks, scorer, runner, and every submitted run) lives in its own repo, [Shpigford/nurb-benchmarks](https://github.com/Shpigford/nurb-benchmarks): submissions dwarf everything else and keep growing, so they stay out of this repo. `site/benchmarks.html` here is regenerated from that repo's submissions by the `/leaderboard` skill.
+Models are compared in the blind design vote in `study/` ([study.nurb.app](https://study.nurb.app)), and `study/README.md` is the guide to it. A new version of a model gets its own key and replaces the version it supersedes on the ballot, whose designs are retired rather than deleted. The older leaderboard repo, Shpigford/nurb-benchmarks, is no longer updated.
 
 ## Rules
 

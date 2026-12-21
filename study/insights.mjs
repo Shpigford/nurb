@@ -21,6 +21,8 @@ export function insights(rows) {
     for(const scope of ['all',functional.has(job)?'functional':'decorative',job]){
       const group=groups[scope]??={models:{},configs:{},direct:{},within:{}}
       for(const [side,wins] of [[left,left_wins],[right,right_wins]]){
+        // A vote against a retired design still counts for the current one.
+        if(side.retired)continue
         function mark(table,key){
           const samples=table[key]??=new Map()
           const score=samples.get(root)??{wins:0,seen:0}

@@ -13,7 +13,7 @@ def add(table, model, passes, trials):
 
 def build(private, report):
     study, benchmarks = {}, {}
-    for batch in "GCLH":
+    for batch in "GCLHNM":
         with (private / f"runs-{batch}.csv").open() as source:
             for row in csv.DictReader(source):
                 if row["status"] not in ("eligible", "held", "missing"):

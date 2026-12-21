@@ -24,7 +24,7 @@ export function reachedGoal(previous: number, current: number) {
   return next !== undefined && current >= next;
 }
 export const provider: Record<string, string> = {
-  gpt: "codex", sol: "codex", claude: "claude", opus: "claude", fable: "claude",
+  gpt: "codex", sol: "codex", sonnet56: "claude", opus56: "claude", fable: "claude",
   antigravity: "antigravity", grok: "grok",
 };
 
@@ -35,7 +35,7 @@ export function modelKey(agent: string, value: string) {
 
 // Claude resolves these picker choices against the user's plan. Offer the
 // family for new chats without promising the version that won the study.
-const claudeAliases: Record<string, string> = { claude: "sonnet", opus: "opus", fable: "fable" };
+const claudeAliases: Record<string, string> = { sonnet56: "sonnet", opus56: "opus", fable: "fable" };
 
 // Only the model menu can show a study result beside an alias. Name the
 // tested version there and keep thinking advice tied to exact IDs.
