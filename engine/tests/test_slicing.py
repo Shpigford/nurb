@@ -462,7 +462,8 @@ def test_flash_studio_on_path_finds_the_creator_5_pro(tmp_path, monkeypatch, com
     printer, _ = checks.slicer_name(tmp_path)
     assert printer == "Flashforge Creator 5 Pro"
     assert slicing.app(printer=printer) == exe
-    assert slicing.machine(slicing.vendors(exe), printer) == machine
+    # A case-insensitive file system (macOS) can name the same folder as Resources.
+    assert slicing.machine(slicing.vendors(exe), printer).samefile(machine)
     assert slicing._flavor(exe) == "FlashStudio"
     assert slicing.opener(printer) == ("FlashStudio", exe)
     assert slicing.slicers_info()[0]["label"] == "Flash Studio"
