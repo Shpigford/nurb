@@ -136,7 +136,7 @@ uv run pytest -n 2 --dist loadfile  # keep shared fixtures together and leave ro
 
 The parts in `engine/examples/` are the calibration set, asserted against dimensions from really-printed parts, so a broken example is a red build rather than a stale README. Fit tests use literal numbers, never the part's own constants, because a test that reads the same constant as the code cannot catch that constant being wrong.
 
-The model benchmark (tasks, scorer, and every submitted run) lives in its own repo, [Shpigford/nurb-benchmarks](https://github.com/Shpigford/nurb-benchmarks), with its own suite and CI.
+Models are compared in the blind design vote in `study/` ([study.nurb.app](https://study.nurb.app)). See `study/README.md`.
 
 CI runs the pytest suite (`.github/workflows/engine.yml`) and the package and desktop tests (`.github/workflows/ui.yml`) on every push and PR. The engine job builds every part in `engine/examples/`, which exercises the rules against the real library on a machine they were not calibrated on. The Windows workflow (`.github/workflows/windows.yml`) checks native locks, CAD builds and export, desktop Rust tests, isolated Credential Manager storage, and the NSIS installer on Windows x64. The Linux workflow (`.github/workflows/linux.yml`) runs the desktop Rust tests on Ubuntu 22.04 and, on main, builds the AppImage and .deb the release ships.
 

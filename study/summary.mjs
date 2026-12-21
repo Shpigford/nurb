@@ -1,10 +1,13 @@
 import catalog from './catalog.mjs'
 
 const lookup=new Map()
+// Retired designs leave the ballot, but their votes still need a name.
 for(const [job,data] of Object.entries(catalog)){
-  for(const [combo,ids] of Object.entries(data.designs)){
-    const [model,effort]=combo.split(':')
-    for(const id of ids)lookup.set(id,{model,effort,combo,job})
+  for(const [retired,designs] of [[false,data.designs],[true,data.retired??{}]]){
+    for(const [combo,ids] of Object.entries(designs)){
+      const [model,effort]=combo.split(':')
+      for(const id of ids)lookup.set(id,{model,effort,combo,job,retired})
+    }
   }
 }
 export function matchup({a,b,job}){

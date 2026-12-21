@@ -18,18 +18,20 @@ test("study model identity requires the exact model and provider", () => {
 
 test("new chats can use Claude picker aliases without attributing votes to them", () => {
   const options = ["Default", "Fable", "Opus", "Sonnet"].map(name => ({ value: name.toLowerCase(), name }));
-  assert.deepEqual(favoriteChoice("opus", options), { value: "opus", name: "Claude Opus" });
-  assert.deepEqual(favoriteChoice("claude", options), { value: "sonnet", name: "Claude Sonnet" });
+  assert.deepEqual(favoriteChoice("opus56", options), { value: "opus", name: "Claude Opus" });
+  assert.deepEqual(favoriteChoice("sonnet56", options), { value: "sonnet", name: "Claude Sonnet" });
   assert.deepEqual(favoriteChoice("fable", options), { value: "fable", name: "Claude Fable" });
-  assert.equal(favoriteChoice("opus", options.slice(0, 2)), undefined);
+  assert.equal(favoriteChoice("opus56", options.slice(0, 2)), undefined);
   assert.equal(favoriteChoice("gpt", options), undefined);
-  assert.deepEqual(favoriteChoice("opus", [...options, { value: versions.opus, name: "Opus" }]),
-    { value: versions.opus, name: "Claude Opus 5.5" });
+  assert.deepEqual(favoriteChoice("opus56", [...options, { value: versions.opus56, name: "Opus" }]),
+    { value: versions.opus56, name: "Claude Opus 5.6" });
 });
 
 test("picker identifies the tested Claude version without treating aliases as exact IDs", () => {
-  assert.deepEqual(pickerStudy("claude", "opus"), { key: "opus", tested: "Opus 5.5" });
-  assert.deepEqual(pickerStudy("claude", "sonnet"), { key: "claude", tested: "Sonnet 5.5" });
+  assert.deepEqual(pickerStudy("claude", "opus"), { key: "opus56", tested: "Opus 5.6" });
+  assert.deepEqual(pickerStudy("claude", "sonnet"), { key: "sonnet56", tested: "Sonnet 5.6" });
+  assert.deepEqual(pickerStudy("claude", "claude-opus-5-6"), { key: "opus56" });
+  assert.equal(pickerStudy("claude", "claude-opus-5-5"), undefined);
   assert.deepEqual(pickerStudy("claude", "fable"), { key: "fable", tested: "Fable 5.2" });
   assert.deepEqual(pickerStudy("codex", versions.gpt), { key: "gpt" });
   assert.equal(pickerStudy("own", "opus"), undefined);
@@ -38,12 +40,12 @@ test("picker identifies the tested Claude version without treating aliases as ex
 });
 
 test("onboarding features the current community leader without changing the sign-in threshold", () => {
-  const scores = { gpt: score(.71, 64, 354), antigravity: score(.61), opus: score(.53), fable: score(.48) };
+  const scores = { gpt: score(.71, 64, 354), antigravity: score(.61), opus56: score(.53), fable: score(.48) };
   assert.equal(onboardingResult("codex", scores), "Community favorite · GPT-6.3 Astra · 71% blind wins");
   assert.equal(leader(scores, "default"), undefined);
-  assert.equal(onboardingResult("claude", scores), "Claude Opus 5.5 · 53% blind wins · 60 picks");
-  assert.doesNotMatch(onboardingResult("codex", { ...scores, opus: score(.70) })!, /favorite/);
-  assert.match(onboardingResult("claude", { ...scores, opus: score(.80) })!, /^Community favorite/);
+  assert.equal(onboardingResult("claude", scores), "Claude Opus 5.6 · 53% blind wins · 60 picks");
+  assert.doesNotMatch(onboardingResult("codex", { ...scores, opus56: score(.70) })!, /favorite/);
+  assert.match(onboardingResult("claude", { ...scores, opus56: score(.80) })!, /^Community favorite/);
   assert.equal(onboardingResult("codex"), undefined);
 });
 

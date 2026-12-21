@@ -5,7 +5,7 @@ import {deal,decode,fresh,profile,record,show,poolFor,variant} from './match.mjs
 import {goal,rank} from './public/report.mjs'
 import catalog from './catalog.mjs'
 
-import {models as names} from './public/models.mjs'
+import {models as names,retired} from './public/models.mjs'
 const models=Object.keys(names)
 const pool=poolFor(catalog)
 const key=({a,b})=>[a.id,b.id].sort().join('')
@@ -15,9 +15,10 @@ test('each opaque design appears once with two angles and an actual setting',()=
   assert.equal(Object.keys(catalog).length,12)
   for(const job of Object.values(catalog)){
     assert.ok(job.views.length===2&&job.title&&job.prompt)
-    for(const [name,ids] of Object.entries(job.designs)){
+    // Retired designs keep their images so older picks still show them.
+    for(const [name,ids,roster] of [...Object.entries(job.designs).map(e=>[...e,models]),...Object.entries(job.retired).map(e=>[...e,Object.keys(retired)])]){
       const [model,level]=name.split(':')
-      assert.ok(models.includes(model))
+      assert.ok(roster.includes(model))
       assert.ok(['medium','high','xhigh'].includes(level))
       for(const id of ids){
         assert.match(id,/^[a-f0-9]{14}$/)

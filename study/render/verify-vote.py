@@ -16,7 +16,7 @@ assert set(approved)=={tuple(x) for x in lookup.values() if x[0] in levels.folde
 count=0
 for job,data in catalog.items():
  d=data['designs']
- for variant,pool in d.items():
+ for variant,pool in [*d.items(),*data['retired'].items()]:
   agent,level=variant.split(":")
   for uid in pool:
    kind,n=lookup[uid]
@@ -44,7 +44,8 @@ for job,data in catalog.items():
  count += sum(len(a)*len(b) for a,b in combinations(d.values(),2))
  print(job, {k:len(b) for k,b in d.items()})
 print('Designs',len(lookup),'distinct matchups',count)
-assert len(lookup)==sum(len(pool) for j in catalog.values() for pool in j['designs'].values())
+assert len(lookup)==sum(len(pool) for j in catalog.values() for pool in [*j['designs'].values(),*j['retired'].values()])
+assert not {k.split(':')[0] for j in catalog.values() for k in j['designs']}&{'claude','opus'}
 allowed={'.js','.mjs','.css','.html','.webp','.png','.ttf','.svg','.txt'}
 for p in (v/'public').rglob('*'):
  if p.is_file():assert p.name=='_headers' or p.suffix in allowed or (p.parent==v/'public/rotation' and p.suffix=='.bin')

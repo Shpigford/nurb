@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {renderReport} from './public/report.mjs'
+import {label} from './public/models.mjs'
+
+test('older picks still name a retired model',()=>{
+  assert.equal(label('opus:high'),'Claude Opus 5.5 · High')
+  assert.equal(label('opus56:high'),'Claude Opus 5.6 · High')
+})
 
 test('personal reports show counts but withhold the match and share claim until 50 picks',()=>{
   const node={querySelector:()=>({})}
