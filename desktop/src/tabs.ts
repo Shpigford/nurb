@@ -20,6 +20,11 @@ export function openTab(tabs: Tabs, tab: Tab): Tabs {
   return { open: tabs.open.map((open, i) => (i === at ? tab : open)), active: at };
 }
 
+/** Adds the project's tab after the others and stays where the person is. */
+export function addTab(tabs: Tabs, tab: Tab): Tabs {
+  return tabs.open.some((open) => same(open, tab)) ? tabs : { open: [...tabs.open, tab], active: tabs.active ?? 0 };
+}
+
 /**
  * The workspace moved in place (the folder's strip, the header's part switcher, a
  * draft getting its name, a part moved into a folder), and the active tab goes with

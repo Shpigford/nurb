@@ -1434,7 +1434,7 @@ def test_the_transcript_names_a_parameter_the_way_the_slider_does(home):
 
         detail = json.loads(get(f"{url}/api/projects/{project_id}")[2])
         assert detail["messages"][-1]["content"] == (
-            "Applied wall thickness from the sliders to switched."
+            "Saved from the sliders: Wall thickness 2 to 3."
         )
         conn = db.connect()
         try:
@@ -1444,6 +1444,8 @@ def test_the_transcript_names_a_parameter_the_way_the_slider_does(home):
         finally:
             conn.close()
         assert note == "Applied wall thickness from the sliders"
+        row = json.loads(get(f"{url}/api/parts/{part_id}/revisions")[2])["revisions"][0]
+        assert row["change"] == row["group_change"] == "Wall thickness 2 to 3"
 
 
 def simple_post(url, origin=None):
@@ -3331,6 +3333,112 @@ def test_library_handoff_identifies_only_its_own_creation(home):
                     assert event == {"kind": "library_project", "id": origin, "project_id": created}
                     return
             pytest.fail("no library handoff")
+
+
+def test_a_library_turn_is_kept_with_the_part_it_makes(home):
+    """The part's own chat opens with the request and ends with the answer, once each."""
+
+    def mcp(name, **arguments):
+        call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
+        answer = json.loads(post_mcp(url, call, token, f"?library={'1' * 32}")[1]["result"]["content"][0]["text"])
+        return answer
+
+    def said(project):
+        return [
+            (m["role"], m["content"], bool(m.get("from_library")))
+            for m in json.loads(get(f"{url}/api/projects/{project}")[2])["messages"]
+            if m["role"] != "event" and m["content"]
+        ]
+
+    with serving(home, free_port()) as url:
+        token = state_of(home)["token"]
+        library = f"{url}/api/projects/library/messages"
+        post(library, {"role": "user", "content": "Which printers?"})
+        post(library, {"role": "assistant", "content": "Two."})
+        ask = {"role": "user", "content": "Make a cable clip", "id": "a" * 32, "agent": "claude"}
+        post(library, ask)
+        post(library, {"role": "assistant", "content": "I'll make that.", "agent": "claude"})
+        project = mcp("create_project")["id"]
+        # A draft at once, named by the request, before anything is written.
+        (part,) = json.loads(get(f"{url}/api/projects/{project}")[2])["parts"]
+        assert part["title"] == "Make a cable clip" and part["source"] is None
+        assert said(project) == [("user", "Make a cable clip", True), ("assistant", "I'll make that.", True)]
+        post(library, {"role": "assistant", "content": "How thick is the cable?", "agent": "claude"})
+        assert said(project)[-1] == ("assistant", "How thick is the cable?", True)
+
+        # The person answers in the part. Its agent is told what the library chat said, once.
+        route = f"{url}/api/projects/{project}/messages"
+        answer = json.loads(post(route, {"role": "user", "content": "6 mm"})[2])
+        assert answer["library"]["turn"] == "a" * 32
+        assert [m["content"] for m in answer["library"]["said"]] == [
+            "Make a cable clip", "I'll make that.", "How thick is the cable?"
+        ]
+        # The library may still be on its message, which a part waits for even with nothing new said.
+        assert json.loads(post(route, {"role": "user", "content": "and red"})[2])["library"] == {"turn": "a" * 32, "said": []}
+        # What the library says after that is new to the part's agent at the next message.
+        post(library, {"role": "assistant", "content": "Waiting for the size.", "agent": "claude"})
+        later = json.loads(post(route, {"role": "user", "content": "and flat"})[2])["library"]["said"]
+        assert [m["content"] for m in later] == ["Waiting for the size."]
+
+        # Or in the library, and that turn is kept too, ahead of what it wrote.
+        post(library, {"role": "user", "content": "6 mm", "agent": "claude"})
+        mcp("write_part_source", project_id=project, part_name="cable_clip", source=SLAB.replace("slab", "cable_clip"))
+        mcp("edit_part_source", project_id=project, part_name="cable_clip", old_string="width=100", new_string="width=101")
+        post(library, {"role": "assistant", "content": "Done.", "agent": "claude"})
+        assert [row for row in said(project) if row[2]][4:] == [("user", "6 mm", True), ("assistant", "Done.", True)]
+        # A chat about something else goes nowhere, and a repeat of a message adds nothing.
+        post(library, ask)
+        post(library, {"role": "user", "content": "What's printing?"})
+        post(library, {"role": "assistant", "content": "Nothing."})
+        assert len([row for row in said(project) if row[2]]) == 6
+        rows = json.loads(get(f"{url}/api/parts/{part['id']}/revisions")[2])["revisions"]
+        assert {row["prompt"] for row in rows} == {"6 mm"}
+
+        # A second part makes it a project. The new part hears about it, and the first only once.
+        post(library, {"role": "user", "content": "Add a hook"})
+        mcp("write_part_source", project_id=project, part_name="hook", source=SLAB.replace("slab", "hook"))
+        assert ("Add a hook", "hook") in [
+            (m["content"], m["part"]) for m in json.loads(get(f"{url}/api/projects/{project}")[2])["messages"]
+        ]
+        assert ("Add a hook", "cable_clip") not in [
+            (m["content"], m["part"]) for m in json.loads(get(f"{url}/api/projects/{project}")[2])["messages"]
+        ]
+        mcp("edit_part_source", project_id=project, part_name="cable_clip", old_string="width=101", new_string="width=102")
+        mcp("edit_part_source", project_id=project, part_name="hook", old_string="width=100", new_string="width=101")
+        post(library, {"role": "assistant", "content": "Added."})
+        kept = [(m["part"], m["content"]) for m in json.loads(get(f"{url}/api/projects/{project}")[2])["messages"]
+                if m.get("from_library")][6:]
+        assert sorted(kept) == [("cable_clip", "Add a hook"), ("cable_clip", "Added."), ("hook", "Add a hook"), ("hook", "Added.")]
+
+
+def test_a_library_turn_in_a_project_keeps_to_the_part_it_is_about(home):
+    """A new part's request comes before its first version, a size card goes to the part it
+    is for, and the turn of another part's own agent is not taken over."""
+    from nurb import db
+
+    with contextlib.closing(db.connect()) as conn:
+        desk = db.create_project(conn, "Desk", folder=True)
+        tray = db.create_part(conn, desk, "tray", SLAB.replace("slab", "tray"))
+
+    def mcp(tool, query="", /, **arguments):
+        call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}
+        return post_mcp(url, call, token, query)[1]["result"]
+
+    size = dict(project_id=desk, unit="mm", guess_mm=5, measure="Across.", why="It has to fit.")
+    with serving(home, free_port()) as url:
+        token = state_of(home)["token"]
+        post(f"{url}/api/projects/{desk}/messages", {"role": "user", "content": "Make a tray", "chat_id": tray})
+        post(f"{url}/api/projects/library/messages", {"role": "user", "content": "Add a pen cup"})
+        library = f"?library={'2' * 32}"
+        mcp("write_part_source", library, project_id=desk, part_name="cup", source=SLAB.replace("slab", "cup"))
+        mcp("ask_measurement", library, name="pen_width", **size)
+        mcp("ask_measurement", name="tray_width", **size)
+        read = json.loads(get(f"{url}/api/projects/{desk}")[2])
+        cup = next(p["id"] for p in read["parts"] if p["name"] == "cup")
+        (row,) = json.loads(get(f"{url}/api/parts/{cup}/revisions")[2])["revisions"]
+        assert row["prompt"] == "Add a pen cup"
+        asked = {m["payload"]["ask"]["name"]: m["part"] for m in read["messages"] if (m["payload"] or {}).get("type") == "ask"}
+        assert asked == {"pen_width": "cup", "tray_width": "tray"}
 
 
 def test_legacy_printer_actions_never_use_a_display_name_as_the_profile(home):

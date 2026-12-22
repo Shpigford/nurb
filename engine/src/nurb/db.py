@@ -7,6 +7,7 @@ stays the source of truth.
 
 import ast
 import contextlib
+import contextvars
 import datetime
 import functools
 import json
@@ -976,13 +977,24 @@ def title_draft(conn, project_id, part, title):
     return True
 
 
+# Set while the library's agent has a call running. Its turn is a copy in the chat of the
+# part it is about, and the turn of an agent in the project itself never is.
+library_call = contextvars.ContextVar("library_call", default=False)
+
+
+def asked(conn, project_id):
+    """The message this project's running turn answers: what the person last said here."""
+    return conn.execute(
+        "SELECT *, json_extract(payload, '$.scoped') AS scoped FROM messages"
+        " WHERE project_id = ? AND role = 'user' AND (? OR json_extract(payload, '$.from_library') IS NULL)"
+        " ORDER BY sequence_number DESC LIMIT 1",
+        (project_id, library_call.get()),
+    ).fetchone()
+
+
 def active_chat(conn, project_id):
     """One desktop turn runs at a time per project. Its tools belong to the chat that asked, even when they write a sibling."""
-    row = conn.execute(
-        "SELECT part, json_extract(payload, '$.scoped') AS scoped FROM messages"
-        " WHERE project_id = ? AND role = 'user' ORDER BY sequence_number DESC LIMIT 1",
-        (project_id,),
-    ).fetchone()
+    row = asked(conn, project_id)
     return row if row and row["scoped"] else None
 
 
@@ -1500,7 +1512,7 @@ def attachments_of(conn, project_id):
     ).fetchall()
 
 
-def add_message(conn, project_id, role, content, payload, part=None, message_id=None):
+def add_message(conn, project_id, role, content, payload, part=None, message_id=None, at=None):
     message_id = message_id or new_id()
     with transaction(conn):
         if project_id == LIBRARY_CHAT:
@@ -1515,7 +1527,7 @@ def add_message(conn, project_id, role, content, payload, part=None, message_id=
         conn.execute(
             "INSERT INTO messages (id, project_id, role, content, payload, part, sequence_number, created_at)"
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (message_id, project_id, role, content, json.dumps(payload), part, seq, now()),
+            (message_id, project_id, role, content, json.dumps(payload), part, seq, at or now()),
         )
     changed("message", message_id, project_id)
     return message_id
@@ -1613,7 +1625,7 @@ def list_revisions(conn, part_id):
     it is the one in force, its status, and the id of the run that shows it."""
     # The same order revision_ordinal counts in, so the two never disagree.
     rows = conn.execute(
-        "SELECT r.id, r.note, r.created_at, r.id = p.current_revision_id AS current,"
+        "SELECT r.id, r.note, r.source, r.created_at, r.id = p.current_revision_id AS current,"
         " ROW_NUMBER() OVER (ORDER BY r.created_at, r.rowid) AS ordinal,"
         f" ({_SHOWN_RUN.format(columns='id', revision='r.id')}) AS run_id,"
         " EXISTS (SELECT 1 FROM build_runs WHERE revision_id = r.id) AS attempted,"
@@ -1641,7 +1653,49 @@ def list_revisions(conn, part_id):
         for row in rows
     ]
     _group_by_turn(entries, [row["turn"] for row in rows])
+    _name_changes(entries, [row["source"] for row in rows])
     return entries
+
+
+_FROM_SLIDERS = re.compile(r"^Applied .* from the sliders$")
+
+
+def _change(note, before, source):
+    """What one revision changed, in words: its sizes when the sliders wrote it, the
+    writer's own note, or the sizes that moved. None when nothing says."""
+    from . import edit
+
+    sizes = lambda: edit.changed(before, source) if before is not None else None  # noqa: E731
+    note = (note or "").strip()
+    if not note or _FROM_SLIDERS.match(note):
+        return sizes() or note or None
+    # A note can carry a part's name as the code spells it.
+    return re.sub(r"(?<=[A-Za-z0-9])_(?=[A-Za-z0-9])", " ", note)
+
+
+def revision_change(conn, revision):
+    before = conn.execute("SELECT source FROM part_revisions WHERE id = ?", (revision["parent_id"],)).fetchone()
+    return _change(revision["note"], before and before["source"], revision["source"])
+
+
+def _name_changes(entries, sources):
+    """Give each revision `change`, and each group `group_change`: what its first edit was
+    for, or what its sizes came to. The edits after the first mostly correct it."""
+    for at, entry in enumerate(entries):
+        entry["change"] = _change(entry["note"], sources[at + 1] if at + 1 < len(entries) else None, sources[at])
+    start = 0
+    while start < len(entries):
+        end = start
+        while end + 1 < len(entries) and entries[end + 1]["group"] == entries[start]["group"]:
+            end += 1
+        steps = entries[start : end + 1]
+        name = next((step["change"] for step in reversed(steps) if step["note"]), None)
+        if name is None and end + 1 < len(entries):
+            shown = next((at for at in range(start, end + 1) if entries[at]["status"] == "ok"), start)
+            name = _change(None, sources[end + 1], sources[shown])
+        for step in steps:
+            step["group_change"] = name or ("First version" if end + 1 == len(entries) else None)
+        start = end + 1
 
 
 # What a person did by hand rather than asked for: each is one step of its own, never

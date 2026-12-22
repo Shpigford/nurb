@@ -17,6 +17,9 @@ struct PartScreen: View {
     @State private var findings: [Finding] = []
     @State private var hardware: [HardwareRow] = []
     @State private var printSettings: [String] = []
+    @State private var steps: [NextStep] = []
+    /// The replies whose next steps were already answered, by picking one or by writing.
+    @State private var stepsGone: Set<String> = []
     @State private var orbit = Orbit()
     @State private var placed = false
     @State private var text = ""
@@ -114,6 +117,7 @@ struct PartScreen: View {
             }
         }
         .onChange(of: part?.glb) { handoff.forget() }
+        .onChange(of: text.isEmpty) { if !text.isEmpty, let lastSaid { stepsGone.insert(lastSaid) } }
         .task(id: "\(part?.glb ?? "") \(state.reach)") { await load() }
         .task(id: "\(part?.id ?? "") \(part?.glb ?? "") \(part?.builtAt ?? "") \(part?.checks ?? 0) \(state.reach == .connected)") { await check() }
     }
@@ -274,7 +278,8 @@ struct PartScreen: View {
                 } else if let conversation {
                     TalkView(
                         conversation: conversation, part: part, edit: edit, again: again,
-                        sizing: sizing, sizeFocus: $measuring, answer: answer, photo: photograph)
+                        sizing: sizing, sizeFocus: $measuring, answer: answer, photo: photograph,
+                        steps: offered, pick: pick)
                     .onPreferenceChange(SizeCardHeight.self) { if $0 > 0 { card = $0 } }
                 }
             }
@@ -419,6 +424,29 @@ struct PartScreen: View {
         }
     }
 
+    // MARK: Next steps
+
+    private var lastSaid: String? { conversation?.rows.last { $0.text != nil }?.id }
+    /// The steps this phone can do now, until the person writes or picks one.
+    private var offered: [NextStep] {
+        guard state.reach == .connected, agent != nil, text.isEmpty, photos.isEmpty, spots.isEmpty, scan == nil,
+            let lastSaid, !stepsGone.contains(lastSaid) else { return [] }
+        return steps.filter { $0.say != nil || ($0.id == "print_file" && state.ops.contains("part.file")) }
+    }
+
+    private func pick(_ step: NextStep) {
+        if let lastSaid { stepsGone.insert(lastSaid) }
+        if let say = step.say {
+            text = say
+            submit()
+        } else if let part {
+            handoff.run("Getting the file from \(state.computer?.name ?? "your computer")") {
+                handoff.file = SharedFile(url: try await state.file(of: part))
+                return nil
+            }
+        }
+    }
+
     // MARK: Writing
 
     private func submit() {
@@ -510,9 +538,11 @@ struct PartScreen: View {
         guard let part else { return }
         if part.checks == 0 { findings = [] }
         if part.state != .built { (hardware, printSettings) = ([], []) }
-        guard part.state == .built || part.checks > 0, let detail = try? await state.detail(of: part), !Task.isCancelled else { return }
+        if part.state != .built, part.state != .failed { steps = [] }
+        guard part.state == .built || part.state == .failed || part.checks > 0, let detail = try? await state.detail(of: part), !Task.isCancelled else { return }
         (findings, hardware, slicer) = (detail.findings.filter { $0.severity == "fail" }, detail.hardware ?? [], state.ops.contains("part.open") ? detail.slicer : nil)
-        printSettings = detail.printSettings ?? []
+        printSettings = part.state == .built ? detail.printSettings ?? [] : []
+        steps = detail.nextSteps ?? []
     }
 }
 

@@ -1,6 +1,7 @@
 import clsx from "clsx"
 import { rev } from "@nurb/ui"
 import type { Part } from "./api"
+import { spokenName } from "./cards"
 import { verdictDot, verdictOf } from "./verdict"
 
 export default function PartList({
@@ -30,7 +31,7 @@ export default function PartList({
               )}
             >
               <span className={clsx("size-2 shrink-0 rounded-full", verdictDot(verdict))} />
-              <span className="mono-value truncate text-ink">{part.name}</span>
+              <span className="mono-value truncate text-ink">{spokenName(part)}</span>
               <span className="mono-caption ml-auto shrink-0 text-muted">{rev(part.revision)}</span>
             </button>
           </li>

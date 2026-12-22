@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stands in for Claude Code in ios/bin/e2e, so the checks cost nothing and go the same way
 every time. Words in the message say what it does: "slow" talks for a while, "limit" fails,
-"make" writes a part, and "measure" asks for two sizes and makes a part of the answers. It writes down every prompt in asked.jsonl, in the project's folder."""
+"make" writes a part (in the library chat it starts one first, "ask first" stops at a question, and "break off" fails after the build), and "measure" asks for two sizes and makes a part of the answers. It writes down every prompt in asked.jsonl, in the project's folder."""
 import json, os, pathlib, re, signal, sys, time, urllib.request
 
 args = sys.argv[1:]
@@ -25,7 +25,9 @@ def stop(*_):
 signal.signal(signal.SIGINT, stop)
 server = json.loads(args[args.index("--mcp-config") + 1])["mcpServers"]["nurb"]
 base = server["url"].removesuffix("/mcp")
-project = re.search(r'project_id "(\w+)"', " ".join(args)).group(1)
+found = re.search(r'project_id "(\w+)"', " ".join(args))
+# The library chat belongs to no part, so its agent starts one.
+project = found and found.group(1)
 # Where it was started, because nurb lets an agent write almost nowhere else.
 log = pathlib.Path("asked.jsonl")
 out({"type": "system", "subtype": "init", "session_id": "x", "tools": ["mcp__nurb__read_guide"], "mcp_servers": [{"name": "nurb", "status": "connected"}]})
@@ -48,6 +50,7 @@ def tool(name, arguments):
     except OSError as error:
         answer = str(error)
     out({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": name, "content": answer[:400]}]}})
+    return answer
 
 
 for line in sys.stdin:
@@ -75,6 +78,12 @@ for line in sys.stdin:
         tool("ask_measurement", {"project_id": project, "name": "lip_height", "unit": "mm", "guess_mm": 8, "measure": "From the shelf up to the top of the lip.", "why": "The hook has to clear it."})
     elif "make" in words:
         say("I'll make that. The cable is the only size that matters.")
+        if not found:
+            project = json.loads(json.loads(tool("create_project", {}))["result"]["content"][0]["text"])["id"]
+        if "ask first" in words:
+            say("How thick is the cable, in mm?")
+            out({"type": "result", "subtype": "success", "is_error": False, "result": "ok", "stop_reason": "end_turn"})
+            continue
         tool("record_measurement", {"project_id": project, "name": "cable_width", "value_mm": 6, "how": "user stated", "provisional": False})
         time.sleep(2)
         tool("pin_spec", {
@@ -92,6 +101,9 @@ for line in sys.stdin:
         # Long enough to look at the wait, on a busy Mac too.
         time.sleep(10)
         tool("write_part_source", {"project_id": project, "part_name": "cable_clip", "source": f"# Written {time.time()}, because the same source again is no new build.\nfrom nurb import *\n\n\n@part\ndef cable_clip(width=40.0):\n    return Box(width, 20, 10)\n"})
+        if "break off" in words:
+            out({"type": "result", "is_error": True, "result": "You have hit your limit. It resets at 3pm."})
+            continue
         say("Here is the **cable clip**.\n\n- It is 40 mm wide\n- The slot fits your 6 mm cable")
     else:
         say(f"You said: {text.splitlines()[0][:60]}")

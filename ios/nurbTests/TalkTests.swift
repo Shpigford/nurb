@@ -26,6 +26,17 @@ import simd
         return out as Data
     }
 
+    @Test func aRowFromTheLibrarySaysSoAndAnOlderComputerSendsNoSteps() throws {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let row = try decoder.decode(ChatRow.self, from: Data(#"{"id":"a","seq":1,"mine":true,"text":"Make a clip","agent":null,"files":[],"from_library":true}"#.utf8))
+        #expect(row.fromLibrary == true)
+        let old = try decoder.decode(PartDetail.self, from: Data(#"{"findings":[]}"#.utf8))
+        #expect(old.nextSteps == nil)
+        let new = try decoder.decode(PartDetail.self, from: Data(#"{"findings":[],"next_steps":[{"id":"fix","label":"Fix this","say":"It is thin."},{"id":"print_file","label":"Get the print file"}]}"#.utf8))
+        #expect(new.nextSteps?.map(\.say) == ["It is thin.", nil])
+    }
+
     @Test func aPhotoIsMadeSmallerAndUprightAndForgetsWhereItWasTaken() throws {
         let original = picture(3000, 1000)
         let read = { (data: Data) in

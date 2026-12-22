@@ -21,6 +21,9 @@ pub(super) struct Extras {
     pub(super) drawing: Option<String>,
     pub(super) detected_drawing: bool,
     pub(super) followup: Option<String>,
+    /// What the library chat said about this part, and its message that did.
+    pub(super) library: Option<String>,
+    pub(super) library_turn: Option<String>,
     summary: Option<String>,
     readings: Vec<Value>,
     screened: HashMap<usize, String>,

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react"
 import clsx from "clsx"
 import Icon from "../Icon"
 import Floating from "../layout/Floating"
@@ -15,6 +15,8 @@ export interface ExportStatus {
 }
 
 export interface ExportMenuProps {
+  /** Opens the file types, for a host that offers the download somewhere else too. */
+  ref?: Ref<{ open: () => void }>
   /** Stable identity of the part being exported. */
   partId: string
   /** Builds the file and hands it over. The menu shows a pending state until this settles. */
@@ -62,7 +64,7 @@ function rememberedFormat(): ExportFormat {
 
 // One click downloads the remembered type. The chevron beside it is the only way to
 // another type, and picking one there downloads it and makes it the new default.
-export default function ExportMenu({ partId, export: runExport, status, revision, runId, openIn, onComparePrint, onCopies }: ExportMenuProps) {
+export default function ExportMenu({ ref, partId, export: runExport, status, revision, runId, openIn, onComparePrint, onCopies }: ExportMenuProps) {
   const [format, setFormat] = useState<ExportFormat>(rememberedFormat)
   const [open, setOpen] = useState(false)
   const [preparing, setPreparing] = useState<ExportFormat | "slicer" | null>(null)
@@ -72,6 +74,13 @@ export default function ExportMenu({ partId, export: runExport, status, revision
   const menuRef = useRef<HTMLDivElement>(null)
   const popRef = useRef<HTMLDivElement>(null)
   const requestIdRef = useRef(0)
+  useImperativeHandle(ref, () => ({
+    open: () => {
+      setOpen(true)
+      // The keyboard follows, so Enter takes the first file type and Escape closes the menu.
+      requestAnimationFrame(() => menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus())
+    },
+  }), [])
   const previousGeometryRef = useRef({ partId, revision, runId })
 
   // A download in flight describes one build; a rebuild makes its answer moot.

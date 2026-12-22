@@ -48,13 +48,13 @@ import LibraryChat, { LIBRARY } from "./LibraryChat";
 import ProjectPanel from "./ProjectPanel";
 import { chooseExportFolder } from "./exportFolder";
 import { openInSlicer, saveToDownloads } from "./downloads";
-import { isDraft, moveTargets, titleCase } from "./parts";
+import { isDraft, moveTargets } from "./parts";
 import ProjectPicker from "./ProjectPicker";
 import SharedPartDialog from "./SharedPartDialog";
 import Setup from "./Setup";
 import HeaderTabs, { type TabView } from "./HeaderTabs";
 import WindowControls from "./WindowControls";
-import { closeTab, keepProjects, openTab, readTabs, renameInTabs, settleActive, stepTab, writeTabs, type Tab, type Tabs } from "./tabs";
+import { addTab, closeTab, keepProjects, openTab, readTabs, renameInTabs, settleActive, stepTab, writeTabs, type Tab, type Tabs } from "./tabs";
 import Settings, { type AboutInfo, type SettingsSection } from "./Settings";
 import { broughtOver, importV1Folders, notBroughtOver } from "./v1Import";
 import { readEngine } from "./phones";
@@ -163,6 +163,12 @@ function App() {
   const [busyChats, setBusyChats] = useState<Record<string, TurnActivity>>({});
   const busyRef = useRef(busyChats);
   busyRef.current = busyChats;
+  // The parts the library's running turn is making. Their own chats show that turn, so a
+  // person who opened one sees it being made.
+  const [making, setMaking] = useState<ReadonlySet<string>>(new Set());
+  const makingRef = useRef(making);
+  makingRef.current = making;
+  const isBusy = (id: string) => id in busyChats || making.has(id);
   // Projects whose turn ended while nobody was looking.
   const [unseenChats, setUnseenChats] = useState<ReadonlySet<string>>(new Set());
 
@@ -416,7 +422,7 @@ function App() {
       // The workspace shows its own project's result in the viewer already.
       if (screen === "workspace" && part.project_id === projectId) continue;
       activityId.current = `build-${build.id}`;
-      startActivity({ title: titleCase(part.name), detail: ok ? "Built" : "Did not build" });
+      startActivity({ title: spokenName(part), detail: ok ? "Built" : "Did not build" });
       failedPart.current = ok ? null : part.id;
       if (ok) {
         activityDone();
@@ -504,7 +510,11 @@ function App() {
 
   // Who is at work on the part on screen, for the stage of a part with no design yet.
   const working = projectId && busyChats[projectId];
-  const designer = working && working.chatId === conversation?.id ? AGENT_LABEL[working.agent] ?? null : null;
+  const fromLibrary = projectId !== null && making.has(projectId);
+  const library = fromLibrary ? busyChats[LIBRARY] : undefined;
+  const designer = library
+    ? AGENT_LABEL[library.agent] ?? null
+    : working && working.chatId === conversation?.id ? AGENT_LABEL[working.agent] ?? null : null;
 
   // What a turn's end means for this window, read when it ends.
   const watchedChat = useRef<string | null>(null);
@@ -517,7 +527,11 @@ function App() {
         return busy ? { ...rest, [id]: payload } : rest;
       });
       if (busy) return;
-      if (id !== LIBRARY && watchedChat.current !== id) setUnseenChats((seen) => new Set(seen).add(id));
+      // The library's turn ends for each part it made, too.
+      const ended = id === LIBRARY ? [...makingRef.current] : [id];
+      if (id === LIBRARY) setMaking(new Set());
+      const unwatched = ended.filter((project) => watchedChat.current !== project);
+      if (unwatched.length > 0) setUnseenChats((seen) => new Set([...seen, ...unwatched]));
       // Every completed turn gets a cue: "ready" is for someone watching the part,
       // "arrival" carries to another window, where the reply is news.
       if (completed) cue(document.hasFocus() ? "ready" : "arrival");
@@ -751,6 +765,22 @@ function App() {
     }
   }, [loadProjects, openPart]);
 
+  // The library's agent started a part. It opens at once, unless the person has gone to
+  // another part meanwhile: then its tab only joins the others.
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
+  const libraryStarted = useCallback(
+    async (id: string) => {
+      setMaking((ids) => new Set(ids).add(id));
+      await loadProjects();
+      if (screenRef.current !== "library") return setTabs((open) => addTab(open, { projectId: id, part: null }));
+      setPartChatHidden(false);
+      setShowArchived(false);
+      openPart(id, null);
+    },
+    [loadProjects, openPart],
+  );
+
   // A starter becomes the project's part, built, and the workspace opens on it. From the
   // library, with no project open, it gets a new one of its own the way New part does.
   const startFromStarter = useCallback(
@@ -780,12 +810,12 @@ function App() {
 
   // A project card shows activity from any conversation in the project.
   const designing = useMemo(() => {
-    const busy = (projectId: string) => projectId in busyChats;
+    const busy = (projectId: string) => projectId in busyChats || making.has(projectId);
     return new Set([
       ...allParts.filter((part) => !part.folder && busy(part.project_id)).map((part) => part.id),
       ...projects.filter((project) => project.folder && busy(project.id)).map((project) => project.id),
     ]);
-  }, [allParts, projects, busyChats]);
+  }, [allParts, projects, busyChats, making]);
 
   // The part's own container becomes the folder when it has no project yet;
   // otherwise the folder is made and the part moves into it.
@@ -1038,10 +1068,10 @@ function App() {
       folder: Boolean(folder?.folder),
       label:
         // The same name the header has always shown, so a tab reads as the part.
-        folder?.folder ? folder.name : part && !isDraft(part) ? part.title ?? part.name : "New part",
+        folder?.folder ? folder.name : part && !isDraft(part) ? spokenName(part) : part?.title ?? "New part",
       renamable: Boolean(!folder?.folder && part && !isDraft(part)),
       thumbnail: !folder?.folder && part && !isDraft(part) && part.build?.thumbnail_url ? absolute(part.build.thumbnail_url) : null,
-      busy: tab.projectId in busyChats,
+      busy: isBusy(tab.projectId),
       unseen: unseenChats.has(tab.projectId),
     };
   });
@@ -1247,7 +1277,7 @@ function App() {
                   project?.folder
                     ? project.name
                     : project?.parts[0] && !isDraft(project.parts[0])
-                    ? project.parts[0].name
+                    ? spokenName(project.parts[0])
                     : "this part"
                 }
                 messages={conversation.messages}
@@ -1263,6 +1293,7 @@ function App() {
                 onOpenPart={showPart}
                 newPart={startingPart}
                 onPartStarted={startingPart ? setPartName : undefined}
+                fromLibrary={fromLibrary}
               />
             ) : null
           }
@@ -1279,13 +1310,7 @@ function App() {
               agents={chatAgents}
               onAgent={chooseAgent}
               onSignIn={signInAgent}
-              parts={allParts}
-              busy={Boolean(busyChats[LIBRARY])}
-              onLibraryPart={(id, name) => {
-                setPartChatHidden(false);
-                setShowArchived(false);
-                openPart(id, name);
-              }}
+              onLibraryPart={(id) => void libraryStarted(id)}
             />
           )}
           projects={projects}

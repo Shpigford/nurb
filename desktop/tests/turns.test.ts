@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyUpdate, type TurnStatus } from "../src/turns.ts";
+import { applyUpdate, librarySide, type TurnStatus } from "../src/turns.ts";
 
 const status: TurnStatus = {
   agent: "codex",
@@ -39,4 +39,18 @@ test("a new snapshot replaces everything the last turn left", () => {
   });
   const after = applyUpdate(before, { type: "snapshot", status: { ...status, phase: "starting" }, entries: [] });
   assert.deepEqual(after?.items, []);
+});
+
+test("a part shows the library's turn without repeating what it has a copy of", () => {
+  let turn = applyUpdate(null, {
+    type: "snapshot",
+    status,
+    entries: [{ at: 1, row: "old", event: { type: "prose", text: "An earlier answer." } }],
+  });
+  turn = applyUpdate(turn, { type: "event", entry: { at: 2, row: "r1", event: { type: "prose", text: "I'll make it." } } });
+  turn = applyUpdate(turn, { type: "event", entry: { at: 3, event: { type: "agent_text", text: "Nearly" } } });
+  assert.ok(turn);
+  const words = (messages: { from_library?: string }[]) => librarySide(turn, messages).map((item) => "text" in item && item.text);
+  assert.deepEqual(words([]), ["I'll make it.", "Nearly"]);
+  assert.deepEqual(words([{ from_library: "r1" }]), ["Nearly"]);
 });

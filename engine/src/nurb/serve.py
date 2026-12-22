@@ -28,7 +28,7 @@ import urllib.parse
 import uuid
 
 from . import bambu, callouts, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, machines, materialize, mcp_server, nest, og, plate, print_compare, reports, sandbox, share, shared, spec, sync, trials, turntable, variants, workshop
+from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, materialize, mcp_server, nest, next_steps, og, plate, print_compare, reports, sandbox, share, shared, spec, sync, trials, turntable, variants, workshop
 from .platform_support import migrate_windows_home, take_lock
 
 STATE = "serve.json"
@@ -485,6 +485,8 @@ def _message(conn, row, number=None):
         "files": payload.get("files") or [],
         "thumbnails": payload.get("thumbnails") or [],
         **({"photo_readings": payload["photo_readings"]} if payload.get("photo_readings") else {}),
+        # Said in the library chat, and kept here because it is about this part.
+        **({"from_library": payload["from_library"]} if payload.get("from_library") else {}),
         "payload": _shaped(conn, row, payload),
     }
 
@@ -834,6 +836,9 @@ def _revision_entry(project_id, part, row):
         "revision": row["ordinal"],
         "created_at": row["created_at"],
         "note": row["note"],
+        # What to call it, and what to call the message's whole group of edits.
+        "change": row["change"],
+        "group_change": row["group_change"],
         "current": row["current"],
         "status": row["status"],
         # The chat message it was made for, and the oldest revision made for the same one.
@@ -890,6 +895,7 @@ def _revision_view(conn, project_id, part, revision):
         "revision": ordinal,
         "created_at": revision["created_at"],
         "note": revision["note"],
+        "change": db.revision_change(conn, revision),
         "current": revision["id"] == part["current_revision_id"],
         "status": db.revision_status(run, attempt),
         "can_compare": run is not None,
@@ -949,6 +955,9 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
     # Without a revision_id: a crashed edit still shows the last picture, stale.
     run = _newest_run(conn, part)
     params = (json.loads(run["params"]) or _params_of(conn, part)) if run else []
+    build = _part_build(conn, project_id, part, run)
+    revision = db.revision_ordinal(conn, part["current_revision_id"])
+    uses = placed.get(part["name"], [])
     return {
         "id": part["id"],
         "name": part["name"],
@@ -956,14 +965,14 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         "kind": part["kind"],
         "archived": bool(part["archived"]),
         "revision_id": part["current_revision_id"],
-        "revision": db.revision_ordinal(conn, part["current_revision_id"]),
+        "revision": revision,
         "can_compare_print": True,
         "source": part["source"],
         "card_md": part["card_md"],
         # Its own material, when its card names one; None prints in the project's.
         "material": mcp_server.card_material(part["card_md"]),
         # An assembly names the parts it places; a part inside one names the assembly.
-        "uses": placed.get(part["name"], []),
+        "uses": uses,
         "assembly": owner.get(part["name"]),
         "params": [
             {
@@ -982,7 +991,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         "overrides": json.loads(run["overrides"]) if run is not None else {},
         # The named sets of slider values saved on the part, for the picker.
         "variants": variants.of(part["card_md"], params),
-        "build": _part_build(conn, project_id, part, run),
+        "build": build,
+        "next_steps": next_steps.offered(part, revision, build, uses, fit_tests.is_coupon(part)),
         # What the plate and the overview add up: the part as it prints, at its defaults.
         "default_slice": json.loads(priced) if (priced := db.default_slice(conn, part["current_revision_id"])) else None,
         "fixed_copy": part["source"] == share.fixed_source(part["name"]),
@@ -1525,9 +1535,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 message_id = db.add_message(conn, project_id, role, content, payload, part=part, message_id=message_id)
                 if role == "user" and not (library or drafted or files):
                     fit_tests.feedback(conn, project, part, content)
+                if library and role == "assistant":
+                    library_story.follow(conn)
             row = conn.execute("SELECT * FROM messages WHERE id = ?", (message_id,)).fetchone()
             # drafted: this turn started a part, which the app then gives a short name.
             result = {**_message(conn, row), "drafted": drafted}
+            if role == "user" and not library:
+                if story := library_story.told(conn, project_id, part, row["sequence_number"]):
+                    result["library"] = story
             if role == "user" and not files and not drafted and not library:
                 previous = conn.execute(
                     "SELECT json_extract(payload,'$.drawing_question'), content, part, json_extract(payload,'$.agent') FROM messages"
@@ -2428,7 +2443,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 conn,
                 part["project_id"],
                 "assistant",
-                f"{note} to {part['name']}.",
+                f"Saved from the sliders: {edit.changed(current['source'], source) or spoken}.",
                 {
                     "tool": "apply_params",
                     "summary": f"{part['name']} built: {run['status']}, "

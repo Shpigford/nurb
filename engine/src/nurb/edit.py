@@ -10,6 +10,7 @@ Variants are written into the card, not the source; see variants.py.
 """
 
 import ast
+import functools
 import json
 import math
 import re
@@ -89,6 +90,42 @@ def _splice(source, node, text):
     tail = lines[node.end_lineno - 1].encode()[node.end_col_offset :].decode()
     lines[node.lineno - 1 : node.end_lineno] = [head + text + tail]
     return "".join(lines)
+
+
+@functools.lru_cache(maxsize=1024)
+def _sizes(source):
+    """Parameter name -> the default its signature writes, or nothing when it does not parse."""
+    try:
+        return {name: _literal(node) for name, node in _defaults(_part_function(ast.parse(source), "it")).items()}
+    except (EditError, SyntaxError, ValueError):
+        return {}
+
+
+def _said(value):
+    """One default as a person reads it. An edit can turn text into a number and back."""
+    if isinstance(value, str):
+        return f"“{value}”"
+    return ("on" if value else "off") if isinstance(value, bool) else f"{value:.6g}"
+
+
+def changed(before, after, most=3):
+    """The defaults that moved between two sources, as a person reads them: "Wall 2.4 to 3".
+    None when none did."""
+    old, new = _sizes(before), _sizes(after)
+    moved = []
+    for name, value in new.items():
+        was = old.get(name)
+        if was is None or value is None or was == value:
+            continue
+        spoken = name.replace("_", " ")
+        if isinstance(value, bool):
+            moved.append(f"{spoken} {'on' if value else 'off'}")
+        else:
+            moved.append(f"{spoken} {_said(was)} to {_said(value)}")
+    if not moved:
+        return None
+    said = ", ".join(moved[:most]) + (f" and {len(moved) - most} more" if len(moved) > most else "")
+    return said[:1].upper() + said[1:]
 
 
 def apply_to_source(source, values, *, freeze=False):

@@ -83,4 +83,15 @@ class ConversationTest {
         rule.runOnIdle { append("Finished"); ui.tick++ }
         rule.onNodeWithText("Finished").assertIsNotDisplayed()
     }
+
+    @Test fun aPartFromTheLibraryShowsItsRequest() {
+        rows.put(JSONObject().put("id", "a").put("text", "Make a cable clip").put("mine", true).put("from_library", true))
+        rows.put(JSONObject().put("id", "b").put("text", "It is ready.").put("mine", false).put("agent", "Claude").put("from_library", true))
+        model.resumeMessage(message)
+        model.history.put("rows", rows)
+        rule.setContent { NurbTheme { App(ui) } }
+        rule.onNodeWithText("Make a cable clip").assertIsDisplayed()
+        rule.onNodeWithText("From library chat").assertIsDisplayed()
+        rule.onNodeWithText("Claude · From library chat").assertIsDisplayed()
+    }
 }

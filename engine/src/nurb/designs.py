@@ -31,11 +31,8 @@ class Offer:
 
 
 def _turn(conn, project):
-    row = conn.execute(
-        "SELECT id, part, content FROM messages WHERE project_id=? AND role='user' ORDER BY sequence_number DESC LIMIT 1",
-        (project,),
-    ).fetchone()
-    return tuple(row) if row else (None, None, "")
+    row = db.asked(conn, project)
+    return (row["id"], row["part"], row["content"]) if row else (None, None, "")
 
 
 def _parent(conn, project, name):

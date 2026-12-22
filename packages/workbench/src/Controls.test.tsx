@@ -316,7 +316,7 @@ describe("first build", () => {
     install({ "POST /api/parts/part-lid/params": () => ({ build: base.build }) })
     render(<App />)
 
-    await userEvent.click(await screen.findByRole("button", { name: "Build lid" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Build Lid" }))
     await waitFor(() => expect(sent("/params")).toHaveLength(1), { timeout: 5000 })
     expect(sent("/params")[0].body).toEqual({ values: {} })
   })

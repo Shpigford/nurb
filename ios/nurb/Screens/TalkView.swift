@@ -12,6 +12,9 @@ struct TalkView: View {
     let sizeFocus: FocusState<Bool>.Binding
     let answer: (ChatAsk, Sizing.Given) -> Void
     let photo: (ChatAsk) -> Void
+    /// What to do next, for after a finished reply.
+    let steps: [NextStep]
+    let pick: (NextStep) -> Void
     @Environment(AppState.self) private var state
     @State private var position = ScrollPosition(edge: .bottom)
 
@@ -27,6 +30,13 @@ struct TalkView: View {
     private var unsent: [Outgoing] {
         let shown = rowIDs.union(now.map { [$0.current?.id].compactMap { $0 } + $0.queue.map(\.id) } ?? [])
         return state.outbox.messages.filter { $0.chat == conversation.chat && !shown.contains($0.id) }
+    }
+
+    /// Offered under the last answer, and only while nothing else is waiting for the person.
+    private var offered: [NextStep] {
+        guard let now, now.phase == .idle, now.trouble == nil, now.notes.isEmpty, conversation.missing == 0, unsent.isEmpty,
+            conversation.rows.last(where: { $0.text != nil })?.mine == false else { return [] }
+        return steps
     }
 
     var body: some View {
@@ -47,6 +57,15 @@ struct TalkView: View {
                 ForEach(now?.questions ?? []) { asked($0) }
                 ForEach(now?.queue ?? []) { waiting($0) }
                 ForEach(unsent) { pending($0) }
+                if !offered.isEmpty {
+                    FlowRow(spacing: 8) {
+                        ForEach(offered) { step in
+                            Button(step.label) { pick(step) }
+                                .buttonStyle(StepButton())
+                                .accessibilityIdentifier("next-\(step.id)")
+                        }
+                    }
+                }
                 if conversation.missing > 0 {
                     SizeCard(asks: conversation.asks, busy: conversation.busy, agent: conversation.agent?.label ?? "your agent", sizing: sizing, focus: sizeFocus, answer: answer, photo: photo)
                 }
@@ -65,6 +84,7 @@ struct TalkView: View {
             // In the demo it is read from the beginning, by somebody who was not there.
             if state.reach != .demo, was.content != now.content || was.window != now.window, was.below < 40 { position.scrollTo(edge: .bottom) }
         }
+        .onChange(of: offered) { was, now in if was.isEmpty, !now.isEmpty, state.reach != .demo { position.scrollTo(edge: .bottom) } }
         .onChange(of: unsent.count) { was, now in if now > was { position.scrollTo(edge: .bottom) } }
         .scrollDismissesKeyboard(.interactively)
         .accessibilityIdentifier("talk")
@@ -95,9 +115,13 @@ struct TalkView: View {
                 .buttonStyle(.plain)
             }
         } else if row.mine == true {
-            Mine(text: row.text ?? "", files: row.files ?? [])
+            VStack(alignment: .trailing, spacing: 6) {
+                if row.fromLibrary == true { caption("From library chat") }
+                Mine(text: row.text ?? "", files: row.files ?? [])
+            }
         } else {
-            Said(agent: row.agent ?? conversation.agent?.label, text: row.text ?? "")
+            let who = row.agent ?? conversation.agent?.label
+            Said(agent: row.fromLibrary == true ? [who, "From library chat"].compactMap { $0 }.joined(separator: " · ") : who, text: row.text ?? "")
         }
     }
 
@@ -399,6 +423,20 @@ struct SmallButton: ButtonStyle {
             .background(Theme.ground, in: .rect(cornerRadius: 8))
             .opacity(configuration.isPressed ? 0.7 : 1)
             .contentShape(.rect.inset(by: -4))
+    }
+}
+
+/// A next step, on the conversation's own ground.
+private struct StepButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Theme.text(15, .subheadline).weight(.semibold))
+            .foregroundStyle(Theme.ink)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.line, lineWidth: 1) }
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .contentShape(.rect)
     }
 }
 

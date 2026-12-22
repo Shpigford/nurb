@@ -25,10 +25,9 @@ const STATUS_DOT: Record<RevisionEntry["status"], string> = {
   unbuilt: "bg-line",
 }
 
-// "Applied width from the sliders" says what changed; a revision an agent wrote says
-// nothing, and the number and the time are then the whole row.
-function noteOf(entry: { note: string | null; current?: boolean }): string | null {
-  return entry.note?.trim() || null
+/** What a revision changed: the engine's words for it, or the note an older engine sends. */
+function changeOf(entry: { note: string | null; change?: string | null }): string | null {
+  return entry.change ?? (entry.note?.trim() || null)
 }
 
 /**
@@ -168,8 +167,8 @@ function HistoryGroup({
   const isOn = (row: RevisionEntry) => (viewing ? viewing.id === row.id : row.current)
   const on = steps.some(isOn)
   const current = steps.some((step) => step.current)
-  const title = steps[0].prompt ?? null
-  const note = noteOf(shown)
+  const prompt = steps[0].prompt ?? null
+  const title = steps[0].group_change ?? (steps.length === 1 ? changeOf(shown) : null) ?? prompt ?? STATUS_WORD[shown.status]
   const url = shown.thumbnail_url ? absolute(shown.thumbnail_url) : null
   return (
     <div className={clsx(on && !expanded ? "bg-accent-wash" : null)}>
@@ -191,27 +190,24 @@ function HistoryGroup({
           </span>
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex items-center gap-2">
-              {title ? (
-                <span className="truncate text-[13px] leading-[18px] font-medium text-ink" title={title}>
-                  {title}
-                </span>
-              ) : (
-                <span className="mono-label text-ink">{rev(shown.revision)}</span>
-              )}
+              <span
+                className="truncate text-[13px] leading-[18px] font-medium text-ink"
+                title={prompt && prompt !== title ? `${title}\nYou asked: ${prompt}` : title}
+              >
+                {title}
+              </span>
               <span className="mono-caption ml-auto shrink-0 text-muted">{relativeTime(shown.created_at)}</span>
             </span>
             <span className="flex items-center gap-1.5">
               <Dot status={shown.status} />
-              {title || steps.length > 1 ? (
-                <span className="mono-caption truncate text-ink-soft">
-                  {title && steps[0].message ? `Message ${steps[0].message} · ` : null}
-                  {title ? rev(shown.revision) : null}
-                  {title && steps.length > 1 ? " · " : null}
-                  {steps.length > 1 ? `${steps.length} edits` : null}
-                </span>
-              ) : (
-                <span className="truncate text-[12px] leading-4 text-ink-soft">{note ?? STATUS_WORD[shown.status]}</span>
-              )}
+              <span className="mono-caption truncate text-ink-soft">
+                {[
+                  rev(shown.revision),
+                  steps.length > 1 ? `${steps.length} edits` : null,
+                  steps[0].message ? `Message ${steps[0].message}` : null,
+                  shown.status === "ok" ? null : STATUS_WORD[shown.status],
+                ].filter(Boolean).join(" · ")}
+              </span>
               {current ? <span className="mono-caption text-accent-ink">CURRENT</span> : null}
             </span>
           </span>
@@ -247,7 +243,7 @@ function HistoryGroup({
               >
                 <Dot status={step.status} />
                 <span className="mono-caption w-11 shrink-0 text-ink">{rev(step.revision)}</span>
-                <span className="truncate text-[12px] leading-4 text-ink-soft">{noteOf(step) ?? STATUS_WORD[step.status]}</span>
+                <span className="truncate text-[12px] leading-4 text-ink-soft">{changeOf(step) ?? STATUS_WORD[step.status]}</span>
                 <span className="mono-caption ml-auto shrink-0 text-muted">{relativeTime(step.created_at)}</span>
               </button>
             </li>
@@ -273,7 +269,7 @@ export function HistoryMenu({
   onView,
 }: {
   partId: string
-  ref?: Ref<() => void>
+  ref?: Ref<(compare?: boolean) => void>
   canComparePrint?: boolean
   onAsk?: (text: string) => void
   /** The part's current revision number, which the trigger names. */
@@ -286,8 +282,8 @@ export function HistoryMenu({
   const [open, setOpen] = useState(false)
   const [rows, setRows] = useState<RevisionEntry[] | null>(null)
   const comparison = usePrintComparison()
-  useImperativeHandle(ref, () => () => {
-    comparison.setExpanded(true)
+  useImperativeHandle(ref, () => (compare = true) => {
+    comparison.setExpanded(compare)
     setOpen(true)
   }, [comparison.setExpanded])
   const [error, setError] = useState<string | null>(null)
@@ -464,7 +460,7 @@ export function RevisionBanner({
             {when ? ` · ${when}` : ""}
           </span>
           <span className="mono-caption truncate text-muted">
-            {noteOf(view) ?? `The part is on ${rev(current).toLowerCase()} now`}
+            {changeOf(view) ?? `The part is on ${rev(current).toLowerCase()} now`}
           </span>
         </span>
         <span className="flex flex-wrap gap-1.5">

@@ -92,12 +92,22 @@ struct HardwareRow: Codable, Hashable, Sendable {
     let note: String?
 }
 
+/// One thing to do next with a part, picked by the computer from its build.
+struct NextStep: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    let label: String
+    /// What it says in the conversation. Nil for something this phone does itself.
+    let say: String?
+}
+
 struct PartDetail: Codable, Sendable {
     let findings: [Finding]
     /// Nil from a computer older than the hardware list.
     let hardware: [HardwareRow]?
     /// What the part asks of the slicer, like vase mode, one line each. Nil from an older computer.
     let printSettings: [String]?
+    /// Nil from an older computer.
+    let nextSteps: [NextStep]?
     /// The slicer this part opens in on the computer. Nil when there is none.
     let slicer: String?
 }

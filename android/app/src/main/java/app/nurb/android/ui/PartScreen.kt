@@ -239,7 +239,7 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
             val rowFiles = row.optJSONArray("files")?.objects()?.mapNotNull(::rowAttachment) ?: emptyList()
             if (text.isNotEmpty() || rowFiles.isNotEmpty()) {
                 val who = if (row.optBoolean("mine")) null else (row.stringOrNull("agent") ?: speaker)
-                add("t$key" to { Message(who, text, rowFiles) })
+                add("t$key" to { Message(who, text, rowFiles, fromLibrary = row.optBoolean("from_library")) })
             }
             row.optJSONObject("plan")?.stringOrNull("summary")?.let { add("p$key" to { Plan(it) }) }
             row.optJSONObject("size")?.let { size -> add("s$key" to { Text("${size.optString("name")}: ${size.optDouble("mm")} mm", style = MaterialTheme.typography.bodySmall) }) }
@@ -259,6 +259,8 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
         model.history.optJSONArray("asks")?.objects()?.filter { it.optBoolean("open") }?.forEach { ask -> add("ask" + ask.optString("id") to { SizeCard(model, ask) }) }
         // Keep delivery status next to the composer even when questions fill the sheet.
         pending.forEach { item -> add("out" + item.id to { Waiting(model, item) }) }
+        val steps = model.offeredSteps()
+        if (steps.isNotEmpty()) add("next" to { NextSteps(model, steps) })
         if (rows.isEmpty() && pending.isEmpty() && now?.stringOrNull("text") == null) add("empty" to {
             Column(Modifier.padding(top = 8.dp)) {
                 Text(if (model.demo) "No conversation for this part." else "What should it be?", style = MaterialTheme.typography.titleLarge)
@@ -298,9 +300,10 @@ private fun rowAttachment(entry: JSONObject): RowAttachment? {
 }
 
 @Composable
-private fun Message(who: String?, words: String, files: List<RowAttachment> = emptyList()) {
+private fun Message(who: String?, words: String, files: List<RowAttachment> = emptyList(), fromLibrary: Boolean = false) {
     val palette = LocalPalette.current
     if (who == null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (fromLibrary) Text("From library chat", style = MaterialTheme.typography.labelMedium.copy(color = palette.muted))
         files.forEach { file ->
             Row(Modifier.clip(RoundedCornerShape(10.dp)).background(palette.raised).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(file.icon, null, Modifier.size(14.dp), tint = palette.inkSoft)
@@ -312,8 +315,29 @@ private fun Message(who: String?, words: String, files: List<RowAttachment> = em
                 style = MaterialTheme.typography.bodyLarge)
         }
     } else Column {
-        Text(who, Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.labelMedium.copy(color = palette.muted))
+        Text(if (fromLibrary) "$who · From library chat" else who, Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.labelMedium.copy(color = palette.muted))
         SelectionContainer { ProseText(words) }
+    }
+}
+
+/** What to do next with the part, under the last answer. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NextSteps(model: NurbModel, steps: List<JSONObject>) {
+    observe()
+    val palette = LocalPalette.current
+    val context = LocalContext.current
+    var saving by remember { mutableStateOf(false) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        steps.forEach { step ->
+            val say = step.stringOrNull("say")
+            Surface({
+                if (say != null) model.say(say) else { saving = true; exportPart(context, model) { saving = false; model.dropSteps() } }
+            }, enabled = !saving, shape = RoundedCornerShape(8.dp), color = palette.sheet, border = BorderStroke(1.dp, palette.line)) {
+                Text(if (saving && say == null) "Getting the file…" else step.optString("label"),
+                    Modifier.heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 14.dp), style = MaterialTheme.typography.labelLarge.copy(color = palette.ink))
+            }
+        }
     }
 }
 
@@ -470,7 +494,7 @@ private fun Composer(ui: Ui) {
                     pickFile.launch(arrayOf("*/*"))
                 }
             }
-            BasicTextField(text, { text = it; model.draft = it }, Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 11.dp).focusRequester(focus),
+            BasicTextField(text, { if (text.isEmpty() && it.isNotEmpty()) model.dropSteps(); text = it; model.draft = it }, Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 11.dp).focusRequester(focus),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.ink), cursorBrush = SolidColor(palette.accent), maxLines = 5,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 decorationBox = { field -> Box { if (text.isEmpty()) Text(if (model.selectedPart == null) "What do you want to make?" else "Ask for a change", style = MaterialTheme.typography.bodyLarge.copy(color = palette.muted)); field() } })

@@ -133,6 +133,24 @@ describe("history", { timeout: 15000 }, () => {
     expect(calls.some((c) => c.url.endsWith("/revisions/rA"))).toBe(true)
   })
 
+  it("names a row by what changed, with the revision under it", async () => {
+    const named: RevisionEntry[] = [
+      { ...rows[0], id: "r5", revision: 5, prompt: "make the wall thicker", message: 4, group: "r4", change: "Wall 3 to 4", group_change: "Added a hole" },
+      { ...rows[1], id: "r4", revision: 4, prompt: "make the wall thicker", message: 4, group: "r4", change: "Added a hole", group_change: "Added a hole" },
+      { ...rows[2], id: "r3", revision: 3, change: "Wall 2.4 to 3", group_change: "Wall 2.4 to 3" },
+    ]
+    install({ ...history, "GET /api/parts/part-lid/revisions": () => ({ revisions: named }) })
+    render(<App />)
+    await userEvent.click(await screen.findByRole("button", { name: /history/i }))
+    const panel = await screen.findByRole("dialog", { name: "Part history" })
+    expect(await within(panel).findByText("Wall 2.4 to 3")).toBeInTheDocument()
+    expect(within(panel).getByText("REV 03")).toBeInTheDocument()
+    expect(within(panel).queryByText(/from the sliders/)).toBeNull()
+    expect(within(panel).getByText("Added a hole")).toBeInTheDocument()
+    expect(within(panel).queryByText("make the wall thicker")).toBeNull()
+    expect(within(panel).getByText("REV 05 · 2 edits · Message 4")).toBeInTheDocument()
+  })
+
   it("puts an earlier revision's own geometry on stage, read-only, and comes back", async () => {
     install(history)
     render(<App />)

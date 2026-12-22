@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties } from "react"
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
 import { Icon, motionUnit, type MotionTrack, type Playback } from "@nurb/ui"
 import { Slider } from "./StageTools"
 
@@ -19,6 +19,41 @@ export function usePlayback(run: string | null, tracks?: MotionTrack[]): Playbac
       set({ run, index, frame, dragged: dragged || (current?.index === index && current.dragged) })
     },
   }
+}
+
+const SWEEP_MS = 1400
+
+/** Plays the motion once, out to the far end and back to where it was built. Taking hold of
+ * it stops the play. With reduced motion it goes to the far end and stays there. */
+export function useSweep(playback?: Playback): () => void {
+  const latest = useRef(playback)
+  latest.current = playback
+  const timer = useRef<ReturnType<typeof setInterval>>(undefined)
+  const track = playback?.track
+  useEffect(() => () => clearInterval(timer.current), [track])
+  return useCallback(() => {
+    clearInterval(timer.current)
+    const start = latest.current
+    if (!start) return
+    const { track, seek } = start
+    const last = track.positions.length - 1
+    const built = Math.max(0, track.positions.indexOf(track.at))
+    const far = last - built >= built ? last : 0
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return seek(track, far)
+    const way = Math.sign(far - built) || 1
+    const there = Array.from({ length: Math.abs(far - built) + 1 }, (_, i) => built + i * way)
+    const path = [...there, ...there.slice(0, -1).reverse()]
+    let at = 0
+    let shown = start.frame
+    timer.current = setInterval(() => {
+      const now = latest.current
+      // Somebody moved it, or another motion was picked.
+      if (!now || now.track !== track || (at > 0 && now.frame !== shown)) return clearInterval(timer.current)
+      shown = path[at]
+      now.seek(track, shown)
+      if (++at >= path.length) clearInterval(timer.current)
+    }, Math.max(16, SWEEP_MS / path.length))
+  }, [])
 }
 
 const label = (t: MotionTrack) => t.name.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())

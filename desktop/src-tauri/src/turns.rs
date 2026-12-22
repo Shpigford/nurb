@@ -60,6 +60,10 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn inspect(&self, agent: &str, model: String, image: crate::hardware::Image, ask: String) -> Later<Option<String>>;
     fn name(&self, agent: &str, text: String) -> Later<Option<String>>;
     fn post(&self, path: String, body: Value) -> Later<Result<Value, String>>;
+    /// Resolves once the library's agent is no longer on this message.
+    fn library_done(&self, _message: String) -> Later<()> {
+        Box::pin(async {})
+    }
     /// The session and agent that last answered in this chat.
     fn saved(&self, project: &str, chat: &str) -> Option<(String, String)>;
     fn select(&self, project: &str, chat: &str, session: Option<String>);
@@ -769,7 +773,12 @@ impl Project {
                 stored = false;
                 live.started = None;
                 self.begin(&mut live, &message);
-                if live.status.chat_id != message.chat_id {
+                if self.id == LIBRARY {
+                    // A part the last message made is done with, whatever this one is about.
+                    drop(live);
+                    self.report(false, true);
+                    self.report(true, false);
+                } else if live.status.chat_id != message.chat_id {
                     drop(live);
                     self.focus(message.chat_id.as_deref(), true);
                     self.report(true, false);
@@ -884,6 +893,17 @@ impl Project {
                 return End::Failed(Some("Your model changed during sign-in. Send the message again to use this model.".into()));
             }
         }
+        // The library's agent may still be making this part, and two at once would write over each other.
+        let library = self.live().extras.library_turn.clone();
+        if let Some(library) = library {
+            let stopped = self.stop_scan.notified();
+            if !self.live().stopped {
+                tokio::select! {
+                    _ = stopped => {}
+                    _ = self.host.library_done(library) => {}
+                }
+            }
+        }
         let text = {
             let mut live = self.live();
             live.extras.review_key = None;
@@ -897,6 +917,9 @@ impl Project {
             let mut notes = Vec::new();
             if let Some(question) = &live.extras.followup {
                 notes.push(question.clone());
+            }
+            if let Some(story) = &live.extras.library {
+                notes.push(story.clone());
             }
             if let Some(from) = live.switched_from.as_deref().filter(|_| self.id != LIBRARY) {
                 let prev = agent_label(from);
@@ -1009,6 +1032,15 @@ impl Project {
         if let Some(context) = said["drawing_followup"].as_object() {
             self.live().extras.followup = Some(format!(
                 "(Earlier drawing request and clarification: {}. If answering it, read get_project for that part and pin the chosen callout with its matching float default.)", json!(context)
+            ));
+        }
+        if let Some(story) = said["library"].as_object() {
+            let mut live = self.live();
+            live.extras.library_turn = story["turn"].as_str().map(str::to_string);
+            let new = story["said"].as_array().is_some_and(|said| !said.is_empty());
+            live.extras.library = new.then(|| format!(
+                "(The person talked about this part in the library chat, which you did not see. It was: {}. \
+                The part may have changed since, so call get_project before you change it.)", story["said"]
             ));
         }
         // Leave both slots for photos or review. A draft already has a usable title.
@@ -1573,6 +1605,15 @@ impl Host for AppHost {
             .await
             .map_err(|error| error.to_string())??;
             crate::acp::mcp::post(&serve, path, body).await
+        })
+    }
+
+    fn library_done(&self, message: String) -> Later<()> {
+        let library = self.0.state::<Turns>().project(LIBRARY);
+        Box::pin(async move {
+            while library.now().0.current.is_some_and(|current| current.id == message) {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
         })
     }
 

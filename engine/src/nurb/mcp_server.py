@@ -28,7 +28,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, db, designs, edit, engine_run, family, fit_tests, guide, labels, machines, objects, plate, raster, reduce, requirements, revision_compare, spec as spec_module, trials, variants, workshop
+from . import __version__, callouts, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, plate, raster, reduce, requirements, revision_compare, spec as spec_module, trials, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -3096,6 +3096,15 @@ def make_server(conn, base_url, lock=None, lent=None):
                 )
             try:
                 with engine_run.holding(guard):
+                    # A turn in the desktop's library chat, which this call may make about a part.
+                    origin = ctx.request.query_params.get("library") if ctx.request is not None else None
+                    told = bool(origin) and params.name in library_story.TOOLS
+                    sent = params.arguments or {}
+                    if told:
+                        # Before the write, so the history has the request ahead of what it changed.
+                        library_story.keep(conn, sent.get("project_id"), sent.get("part_name"))
+                    began = db.now()
+                    db.library_call.set(bool(origin))
                     result = dispatch(
                         conn,
                         params.name,
@@ -3107,10 +3116,11 @@ def make_server(conn, base_url, lock=None, lent=None):
                     )
                     # Some agents report only that a tool finished. Tell the originating
                     # desktop which project is its own, even with other clients creating.
-                    if params.name == "create_project" and not result.is_error and ctx.request is not None:
-                        origin = ctx.request.query_params.get("library")
-                        if origin and re.fullmatch("[a-f0-9]{32}", origin):
-                            db.changed("library_project", origin, json.loads(_text_of(result))["id"])
+                    if told and not result.is_error:
+                        made = json.loads(_text_of(result))["id"] if params.name == "create_project" else None
+                        library_story.keep(conn, made or sent.get("project_id"), sent.get("part_name"), at=began)
+                        if made and re.fullmatch("[a-f0-9]{32}", origin):
+                            db.changed("library_project", origin, made)
                     return result
             finally:
                 guard.release()

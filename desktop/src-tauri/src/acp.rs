@@ -852,8 +852,8 @@ fn updated_note(engine: &str) -> String {
 pub(crate) const LIBRARY_CONTEXT: &str = "Context: nurb library. You are in the desktop library, with no part selected. \
     Use list_printers for the person's printers, read_printer_status for live progress, list_projects and get_project for their parts. \
     Answer questions without creating or changing anything. When asked to make a new part, \
-    call create_project once, then use its returned id with write_part_source and run_build. \
-    The app opens the result in its own chat. Use only the nurb tools, never shell commands or files. \
+    call create_project once and first, before you read the guide or ask about a size, then use its returned id with \
+    write_part_source and run_build. The app opens the part at once and keeps what you both say here in its own chat. Use only the nurb tools, never shell commands or files. \
     Read read_guide before designing. Speak plainly to a 3D printing hobbyist, without code, paths or URLs.";
 
 /// The framing block appended to every ACP prompt (stripped again on replay by

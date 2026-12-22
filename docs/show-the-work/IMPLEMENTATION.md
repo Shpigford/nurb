@@ -73,14 +73,14 @@ Everything about a part is in the part, from the first word to the next step.
 Today a part started in the library chat opens only when the whole reply ends, and its own chat has neither the request nor the answer.
 
 ### Tasks
-- [ ] Open the part in its own tab when the library chat creates it, with the chat still running beside it.
-- [ ] If the agent asks a question before the first design, show that question in the part's chat.
-- [ ] Copy the person's request and the final answer into the part's chat, marked "From library chat".
-- [ ] Show two or three next steps after each finished reply, picked from the build, not by the agent. For example: findings give "Fix this", an assembly gives "Pull it apart", a hinge gives "Test the hinge", a clean part gives "Get the print file".
-- [ ] Next steps go away when the person types or picks one.
-- [ ] Name each history row after what changed: "Wall 2.4 to 3", "Added a hole", or the agent's note. Keep the revision number, smaller.
-- [ ] Use the part's real title in the tab, the library, the history and the composer. No underscores.
-- [ ] Phones: show the copied messages and the next steps that a phone can do.
+- [x] Open the part in its own tab when the library chat creates it, with the chat still running beside it.
+- [x] If the agent asks a question before the first design, show that question in the part's chat.
+- [x] Copy the person's request and the final answer into the part's chat, marked "From library chat".
+- [x] Show two or three next steps after each finished reply, picked from the build, not by the agent. For example: findings give "Fix this", an assembly gives "Pull it apart", a hinge gives "Test the hinge", a clean part gives "Get the print file".
+- [x] Next steps go away when the person types or picks one.
+- [x] Name each history row after what changed: "Wall 2.4 to 3", "Added a hole", or the agent's note. Keep the revision number, smaller.
+- [x] Use the part's real title in the tab, the library, the history and the composer. No underscores.
+- [x] Phones: show the copied messages and the next steps that a phone can do.
 
 ### Success Criteria
 - Sending a new part request in the library chat opens a tab for that part before its first build finishes.

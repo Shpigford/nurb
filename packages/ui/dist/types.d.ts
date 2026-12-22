@@ -293,4 +293,6 @@ export interface Message {
     part?: string | null;
     /** Who answered, or who was asked. Absent on rows from before this was kept. */
     agent?: string | null;
+    /** The library chat's row this one is a copy of: it was said there, about this part. */
+    from_library?: string;
 }
