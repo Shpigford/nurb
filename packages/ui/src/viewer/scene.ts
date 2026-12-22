@@ -561,7 +561,17 @@ export function plateGroup(group: Group, placed = false): Box3 {
  * `exact` reads every corner, because a box round a piece that is turned reaches well past the piece. */
 export function printedBox(group: Group, exact = false): Box3 {
   const box = new Box3()
-  for (const child of printed(group)) box.expandByObject(child, exact)
+  const corner = new Vector3()
+  for (const child of printed(group)) {
+    if (!exact) {
+      box.expandByObject(child)
+      continue
+    }
+    // The mesh alone: its outline is drawn from a template whose own corners are nowhere on the part.
+    child.updateWorldMatrix(true, false)
+    const at = (child as Mesh).geometry.getAttribute("position")
+    for (let i = 0; i < at.count; i++) box.expandByPoint(corner.fromBufferAttribute(at, i).applyMatrix4(child.matrixWorld))
+  }
   return box
 }
 

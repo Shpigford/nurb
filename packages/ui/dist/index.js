@@ -10798,8 +10798,16 @@ function $2(e, t = !1) {
   return e.position.copy(s).applyQuaternion(o.invert()), e.updateMatrixWorld(!0), n.translate(s);
 }
 function Cr(e, t = !1) {
-  const n = new It();
-  for (const i of Vi(e)) n.expandByObject(i, t);
+  const n = new It(), i = new I();
+  for (const r of Vi(e)) {
+    if (!t) {
+      n.expandByObject(r);
+      continue;
+    }
+    r.updateWorldMatrix(!0, !1);
+    const s = r.geometry.getAttribute("position");
+    for (let o = 0; o < s.count; o++) n.expandByPoint(i.fromBufferAttribute(s, o).applyMatrix4(r.matrixWorld));
+  }
   return n;
 }
 const Wc = {
@@ -15521,7 +15529,7 @@ function P4({ header: e, children: t, className: n, style: i, topInset: r, dragR
       style: r == null ? i : { ...i, paddingTop: r },
       ...s ? { "data-tauri-drag-region": !0 } : {},
       children: [
-        o ? /* @__PURE__ */ u("div", { className: "fixed inset-x-0 top-0 z-[1] h-[84px]", "data-tauri-drag-region": !0 }) : null,
+        s ? /* @__PURE__ */ u("div", { className: "fixed inset-x-0 top-0 z-[1] h-[84px]", "data-tauri-drag-region": !0 }) : null,
         e,
         /* @__PURE__ */ u("div", { className: "relative flex min-h-0 flex-1 gap-4", children: t })
       ]
