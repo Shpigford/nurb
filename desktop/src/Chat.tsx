@@ -169,18 +169,20 @@ type GoBack = { label: string; onSelect: () => void };
 const GO_BACK_TITLE =
   "Puts every part and shared file back the way it was at this message. Nothing is lost: each comes back as a new version, so you can go forward again the same way.";
 
-/** A turn: who spoke and its number over the prose itself. */
+/** One message. The person's sits in a tinted block set in from the left; a reply is plain
+    text the width of the panel, with the agent's name over the first of a run. */
 // A right-click on a turn copies the whole of it, which a drag across a long
 // reply with tables and lists in it does badly.
-function Turn({ who, n, text, goBack, fromLibrary, children }: { who: string; n?: string; text?: string; goBack?: GoBack; fromLibrary?: boolean; children: ReactNode }) {
+function Turn({ mine, who, named, n, text, goBack, fromLibrary, children }: { mine?: boolean; who: string; named?: boolean; n?: number; text?: string; goBack?: GoBack; fromLibrary?: boolean; children: ReactNode }) {
   const context = useContextMenu();
   const items: MenuItem[] = [
     ...(text ? [{ label: "Copy message", onSelect: () => void writeText(text) }] : []),
     ...(goBack ? [goBack] : []),
   ];
+  const library = fromLibrary && (mine || named) ? <span className={clsx("text-[11px] leading-[14px]", mine ? "block text-muted" : "text-faint")}>From library chat</span> : null;
   return (
     <div
-      className="group/turn flex flex-col gap-1.5"
+      className={clsx("group/turn relative", mine && "ml-8 rounded-content bg-raised px-3 py-2")}
       onContextMenu={(e) => {
         // A selection gets the webview's own Copy, which copies just that.
         if (window.getSelection()?.toString()) return;
@@ -188,26 +190,28 @@ function Turn({ who, n, text, goBack, fromLibrary, children }: { who: string; n?
       }}
     >
       {context.menu}
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="flex items-baseline gap-2">
-          <span className="text-label text-muted">{who}</span>
-          {fromLibrary ? <span className="text-[11px] leading-[14px] text-faint">From library chat</span> : null}
-        </span>
-        <span className="flex items-baseline gap-3">
-          {goBack ? (
-            <button
-              type="button"
-              title={GO_BACK_TITLE}
-              onClick={goBack.onSelect}
-              className="text-caption text-muted opacity-0 transition-opacity group-hover/turn:opacity-100 hover:text-ink focus-visible:opacity-100 focus-visible:outline-none focus-visible:text-ink"
-            >
-              {goBack.label}
-            </button>
-          ) : null}
-          {n ? <span className="text-caption text-faint">{n}</span> : null}
-        </span>
-      </div>
+      <span className="sr-only">{n ? `${who}, message ${n}` : who}</span>
+      {/* The number is how a person and an agent name one message, so every message keeps its own. */}
+      {n ? <span aria-hidden="true" className={clsx("text-caption chrome float-right ml-2 leading-[18px]", mine ? "text-muted" : "text-faint")}>{n}</span> : null}
+      {named && !mine ? (
+        <div className="mb-1.5 flex items-baseline gap-2">
+          <span aria-hidden="true" className="text-label text-muted">{who}</span>
+          {library}
+        </div>
+      ) : null}
+      {mine ? library : null}
       {children}
+      {/* In the gap above the message, so it never covers the words. */}
+      {goBack ? (
+        <button
+          type="button"
+          title={GO_BACK_TITLE}
+          onClick={goBack.onSelect}
+          className="text-caption absolute right-0 bottom-full text-muted opacity-0 transition-opacity group-hover/turn:opacity-100 hover:text-ink focus-visible:opacity-100 focus-visible:outline-none focus-visible:text-ink"
+        >
+          {goBack.label}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -243,7 +247,7 @@ function Attached({ projectId, names, thumbnails, readings }: { projectId?: stri
             className="size-20 rounded-[4px] border border-line object-cover"
           />
         ) : (
-          <span key={i} className="text-caption rounded-[3px] bg-raised px-1.5 py-0.5 text-muted">
+          <span key={i} className="text-caption rounded-[3px] bg-ground px-1.5 py-0.5 text-muted">
             {name}
           </span>
         );
@@ -357,19 +361,17 @@ function Said({ text }: { text: string }) {
           ))}
         </span>
       )}
-      {rest && <p className="text-chat whitespace-pre-wrap text-ink-soft select-text">{rest}</p>}
+      {rest && <p className="text-chat whitespace-pre-wrap break-words text-ink select-text">{rest}</p>}
     </>
   );
 }
 
-function Stored({ projectId, message, who, n, goBack, onChoose }: { projectId: string; message: Message; who: string; n?: string; goBack?: GoBack; onChoose?: (design: DesignOption) => void }) {
+function Stored({ projectId, message, who, named, n, goBack, onChoose }: { projectId: string; message: Message; who: string; named: boolean; n?: number; goBack?: GoBack; onChoose?: (design: DesignOption) => void }) {
   const payload = message.payload;
-  // What the person did on the part. Nobody said it, so nobody signs it.
-  if (message.role === "event" && message.content) return <p className="text-caption text-muted select-text">{message.content}</p>;
   return (
     <div className="flex flex-col gap-4">
       {message.content || message.files?.length ? (
-        <Turn who={message.role === "user" ? "You" : who} n={n} text={message.content ?? undefined} goBack={goBack} fromLibrary={Boolean(message.from_library)}>
+        <Turn mine={message.role === "user"} who={who} named={named} n={n} text={message.content ?? undefined} goBack={goBack} fromLibrary={Boolean(message.from_library)}>
           {message.role === "user" ? (
             <>
               {message.content && <Said text={message.content} />}
@@ -1129,18 +1131,27 @@ function Chat({
   // produced that has not reached the store yet. A stored message carries the
   // engine's number, the one an agent can look up when the person quotes it.
   let counted = 0;
-  const nextTurn = () => String(++counted).padStart(2, "0");
+  // The library chat has nothing to go back to, so its messages carry no numbers.
+  const nextTurn = () => (library ? undefined : ++counted);
   const storedTurn = (message: Message) => {
     if (!message.number) return undefined;
     counted = message.number;
-    return String(counted).padStart(2, "0");
+    return counted;
+  };
+
+  // Several messages from one speaker read as one reply, named once.
+  let speaker = "";
+  const startsRun = (who: string, fromLibrary = false) => {
+    const before = speaker;
+    speaker = `${who} ${fromLibrary}`;
+    return speaker !== before;
   };
 
   // Going back while a turn runs would race the agent's own edits, so it waits.
   const goBackTo = (message: Message): GoBack | undefined => {
     if (busy || !message.number || (message.role !== "user" && message.role !== "assistant")) return undefined;
     return {
-      label: message.role === "user" ? "Go back to before this" : "Go back to here",
+      label: message.role === "user" ? `Go back to before message ${message.number}` : `Go back to message ${message.number}`,
       onSelect: () => {
         setNote(null);
         restoreToMessage(projectId, message.id).catch((e) => setNote(e instanceof Error ? e.message : String(e)));
@@ -1210,16 +1221,25 @@ function Chat({
 
   const renderEntry = (entry: (typeof flow)[number]) => {
     if (entry.kind === "stored") {
-      if (entry.message.payload?.type === "part_written") return null;
+      const { message } = entry;
+      if (message.payload?.type === "part_written") return null;
+      if (message.role === "event" && message.content) {
+        // What the person did on the part. Nobody said it, so nobody signs it, and whoever speaks next is named again.
+        speaker = "";
+        return <p key={message.id} className="text-caption text-muted select-text">{message.content}</p>;
+      }
+      const who = message.role === "user" ? "You" : AGENT_LABEL[message.agent ?? ""] ?? label;
+      const spoke = Boolean(message.content || message.files?.length);
       return (
         <Stored
-          key={entry.message.id}
+          key={message.id}
           projectId={projectId}
-          message={entry.message}
-          who={AGENT_LABEL[entry.message.agent ?? ""] ?? label}
-          n={storedTurn(entry.message)}
-          goBack={goBackTo(entry.message)}
-          onChoose={entry.message.id === openChoice ? (design) => send(`Use ${design.method}`, Promise.resolve([])) : undefined}
+          message={message}
+          who={who}
+          named={spoke && startsRun(who, Boolean(message.from_library))}
+          n={storedTurn(message)}
+          goBack={goBackTo(message)}
+          onChoose={message.id === openChoice ? (design) => send(`Use ${design.method}`, Promise.resolve([])) : undefined}
         />
       );
     }
@@ -1227,7 +1247,7 @@ function Chat({
     switch (item.kind) {
       case "agent":
         return (
-          <Turn key={index} who={label} n={nextTurn()} text={item.text}>
+          <Turn key={index} who={label} named={startsRun(label)} n={nextTurn()} text={item.text}>
             <div className="text-chat text-ink-soft select-text">
               <AssistantMarkdown
                 content={item.text}
@@ -1455,7 +1475,7 @@ function Chat({
         </form>
   );
   const transcript = (
-      <div ref={scrollRef} className="flex flex-col gap-4 px-4 pt-3.5 pb-3">
+      <div ref={scrollRef} className="flex flex-col gap-4 px-4 pt-4 pb-3">
         {library && !said && !busy && (
           <p className="text-chat text-muted">Ask what's printing or what you've made, or describe a part and it opens as a new one.</p>
         )}
@@ -1519,7 +1539,7 @@ function Chat({
         )}
         {/* Nothing said yet and the agent is known to be signed out: ask before the first message bounces. */}
         {!said && !busy && !restoring && !trouble && signedOut && (
-          <div className="flex flex-col items-start gap-2 rounded-[6px] bg-raised p-3">
+          <div className="flex flex-col items-start gap-2 rounded-[6px] border border-panel-edge p-3">
             <p className="text-chat text-muted">
               {isOwn
                 ? "Choose which model to use to start."
@@ -1553,7 +1573,7 @@ function Chat({
           </Fragment>
         ))}
         {current && (
-          <Turn who="You" n={nextTurn()} text={current.text}>
+          <Turn mine who="You" n={nextTurn()} text={current.text}>
             <Said text={current.text} />
             {current.files.length > 0 && <Attached names={current.files.map(basename)} />}
           </Turn>
@@ -1577,7 +1597,7 @@ function Chat({
         )}
         {[troubleNote, note].map((text) => text && <p key={text} className="text-chat text-muted select-text">{text}</p>)}
         {signInNeeded && (
-          <div className="flex flex-col items-start gap-2 rounded-[6px] bg-raised p-3">
+          <div className="flex flex-col items-start gap-2 rounded-[6px] border border-panel-edge p-3">
             <p className="text-chat text-muted">
               {isOwn
                 ? "Your own model isn't set up on this computer."

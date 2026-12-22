@@ -87,7 +87,7 @@ export default function ApprovalCard({
   }
 
   return (
-    <div className={clsx("flex flex-col gap-2.5 rounded-[6px] bg-raised p-3", className)}>
+    <div className={clsx("flex flex-col gap-2.5 rounded-[6px] border border-panel-edge p-3", className)}>
       {total > 1 ? (
         <div className="flex items-center gap-1">
           <span aria-hidden="true" className="text-caption flex items-center gap-1 text-faint">

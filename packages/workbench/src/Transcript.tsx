@@ -48,9 +48,10 @@ export default function Transcript({ messages }: { messages: Message[] }) {
             message.role === "event" ? (
               <p className="text-caption text-muted">{message.content}</p>
             ) : message.role === "user" ? (
-              <p className="text-chat ml-8 rounded-content bg-raised px-3 py-2 text-ink">{message.content}</p>
+              <p className="text-chat relative ml-8 rounded-content bg-raised px-3 py-2 text-ink"><span className="sr-only">You: </span>{message.content}</p>
             ) : (
-              <div className="text-chat text-ink-soft">
+              <div className="text-chat relative text-ink-soft">
+                <span className="sr-only">Agent: </span>
                 <AssistantMarkdown content={message.content} />
               </div>
             )
