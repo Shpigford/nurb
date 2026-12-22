@@ -243,8 +243,8 @@ def test_the_button_draws_hardware_for_a_build_from_before_it_was_placed(shed, m
     assert instructions.hardware_pieces(old) == []
     conn.execute("UPDATE build_runs SET glb = ? WHERE glb = ?", (old, glb))
     seen = []
-    real = instructions.assembly_pages
-    monkeypatch.setattr(instructions, "assembly_pages", lambda glb, *a, **k: (seen.append(glb), real(glb, *a, **k))[1])
+    real = instructions.assembly_plan
+    monkeypatch.setattr(instructions, "assembly_plan", lambda glb, *a, **k: (seen.append(glb), real(glb, *a, **k))[1])
     _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
     client = TestClient(Starlette(routes=[r for r in routes if "/api/" in getattr(r, "path", "")]))
     answer = client.post(f"/api/parts/{part}/instructions", json={})

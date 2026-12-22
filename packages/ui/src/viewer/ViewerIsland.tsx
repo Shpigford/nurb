@@ -21,6 +21,7 @@ import type { BufferGeometry, Material, Object3D } from "three"
 import { dragVector, handlePath, pose, type MotionTrack, type Playback } from "./assemblyMotion"
 import MotionHandle, { type HandleEls } from "./MotionHandle"
 import { alike, featureAt, holeAlong, measure, type Feature, type Found, type Measurement } from "./measure"
+import { sideAt } from "./sides"
 import { bindTouch } from "./touch"
 import { PartControls } from "./PartControls"
 import { ViewCube, orientCube, type CameraView } from "./ViewCube"
@@ -151,6 +152,9 @@ export interface ViewerIslandProps {
   /** While set, a click on the part reports that spot instead, in the part's own mm. */
   /** `on` says whether the spot is on the part or on the object shown beside it. */
   onPick?: ((pick: { point: Vec3; normal: Vec3; on: "part" | "object" }) => void) | null
+  /** While set, the flat side under the pointer is lit when its piece could stand on it, and a click reports
+   * which way it faces and the piece's number. A click on anything else of the part reports null. */
+  onSide?: ((side: { normal: Vec3; piece: number } | null) => void) | null
   /** An assembly's piece is lit and named under the pointer. A click on it, with either button, reports it, and a click anywhere else reports null. */
   onPiece?: ((piece: Piece | null) => void) | null
   /** The pieces of the model on screen, each time a model lands: none for a part. */
@@ -1238,7 +1242,7 @@ function placeHandle(h: Holder, el: HTMLElement | null): void {
   el.style.transform = `translate(${at[0]}px, ${at[1]}px) rotate(${Math.atan2(spot.dir[1], spot.dir[0])}rad)`
 }
 
-/** Put each motion's handle on the edge of what it moves, inside the free box and off the panels, with its number above it. */
+/** Put each motion's handle on the edge of what it moves, inside the free box and off the panels, with its number beside it. */
 function placeMotion(h: Holder, playback: Playback | undefined, els: (HandleEls | null)[], cut: HTMLElement | null, marked: [number, number] | null): void {
   const taken: [number, number][] = []
   // The cut's own handle can stand on the same edge, and it was there first.
@@ -1268,7 +1272,9 @@ function placeMotion(h: Holder, playback: Playback | undefined, els: (HandleEls 
     // Upside down reads the same way round, so the arrows never hang under the curve.
     el.handle.style.transform = `translate(${x}px, ${y}px) rotate(${Math.abs(turn) > Math.PI / 2 ? turn + Math.PI : turn}rad)`
     if (el.tag) {
-      const spot = inside(x + size / 2 - el.tag.offsetWidth / 2, y - el.tag.offsetHeight - 8, el.tag.offsetWidth, el.tag.offsetHeight)
+      // At the top of the stage there is no room over the handle, so the number goes under it.
+      const over = y - el.tag.offsetHeight - 8
+      const spot = inside(x + size / 2 - el.tag.offsetWidth / 2, over < top ? y + size + 8 : over, el.tag.offsetWidth, el.tag.offsetHeight)
       el.tag.style.transform = `translate(${Math.round(spot[0])}px, ${Math.round(spot[1])}px)`
     }
   }
@@ -2178,6 +2184,17 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     return featureAt(hit.object as Mesh, hit.faceIndex, hit.object.worldToLocal(hit.point.clone()), hit.face.normal, edges ? perPx * (touch ? 14 : 7) : 0, hit === onPart ? "part" : "object")
   }
 
+  /** The side of a piece under the pointer that it could stand on: null for any other spot on the part, undefined off it. */
+  function sideUnder(h: Holder, ray: Raycaster): Found | null | undefined {
+    const meshes = (h.part?.children ?? []).filter((o) => (o as Mesh).isMesh && o.visible && !notPrinted(o.name)) as Mesh[]
+    const hit = ray.intersectObjects(meshes, false)[0]
+    if (!hit?.face) return undefined
+    const piece = hit.object.userData.piece?.index
+    return sideAt(meshes.filter((m) => m.userData.piece?.index === piece), {
+      mesh: hit.object as Mesh, point: hit.object.worldToLocal(hit.point.clone()), normal: hit.face.normal,
+    })
+  }
+
   function movingHit(h: Holder, ray: Raycaster | null) {
     const play = latest.current.playback
     if (!play || !ray || !h.part || h.loadedUrl !== glbUrl || h.loaded !== h.generation) return
@@ -2208,7 +2225,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   return (
     <div
       ref={containerRef}
-      className={clsx("relative block h-full w-full", (props.onPick || props.measuring) && "cursor-crosshair", className)}
+      className={clsx("relative block h-full w-full", (props.onPick || props.measuring || props.onSide) && "cursor-crosshair", className)}
       onMouseDown={(e) => {
         // Only suppress the synthetic mouse down that would blur a just-revealed slider.
         if (tappedRim.current) e.preventDefault()
@@ -2263,6 +2280,11 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           playback.seek(track, Math.max(0, Math.min(last, drag.start + step)), true)
           return
         }
+        if (latest.current.onSide) {
+          if (!h?.part || e.buttons || e.target !== h.renderer?.domElement) return
+          const ray = rayAt(e, h)
+          return drawHover(h, (ray && sideUnder(h, ray)) || null)
+        }
         if (latest.current.measuring) {
           if (!h?.part || e.buttons || e.target !== h.renderer?.domElement) return
           const ray = rayAt(e, h)
@@ -2292,11 +2314,18 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const down = downRef.current
         downRef.current = null
         const h = holderRef.current
-        const { onHighlight: report, onPick: pick, onPiece: open, holes, faces, onFeature, measuring, onMeasure, onSelect: select } = latest.current
+        const { onHighlight: report, onPick: pick, onPiece: open, holes, faces, onFeature, measuring, onMeasure, onSelect: select, onSide } = latest.current
         // 5 px tells a click from the end of an orbit (v1's pick gate).
-        if (!down || !h || (!report && !pick && !open && !onFeature && !measuring && !select) || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return
+        if (!down || !h || (!report && !pick && !open && !onFeature && !measuring && !select && !onSide) || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return
         const ray = rayAt(e, h)
         if (!ray) return
+        if (onSide) {
+          if (e.button !== 0 || h.loaded !== h.generation) return
+          const side = sideUnder(h, ray)
+          if (side === undefined) return
+          drawHover(h, null)
+          return onSide(side && { normal: side.feature.normal, piece: side.feature.piece })
+        }
         if (measuring) {
           if (e.button !== 0 || h.loaded !== h.generation) return
           const found = under(h, ray, true, e.pointerType === "touch")

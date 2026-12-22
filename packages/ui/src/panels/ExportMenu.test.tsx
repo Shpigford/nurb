@@ -42,16 +42,17 @@ describe("ExportMenu", () => {
     const run = vi.fn().mockResolvedValue(undefined)
     const send = vi.fn().mockResolvedValue(undefined)
     render(<ExportMenu partId="shelf" export={run} />)
-    await open()
-    expect(screen.queryByRole("menuitem", { name: /open in/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /open in/i })).toBeNull()
 
     cleanup()
     render(<ExportMenu partId="shelf" export={run} openIn={{ name: "Bambu Studio", open: send }} />)
-    await open()
-    await userEvent.click(screen.getByRole("menuitem", { name: /open in bambu studio/i }))
+    await userEvent.click(screen.getByRole("button", { name: "Open in Bambu Studio" }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     expect(run).not.toHaveBeenCalled()
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+    // The file types are still there, for a slicer on another computer.
+    await open()
+    await userEvent.click(screen.getByRole("menuitem", { name: /3mf/i }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith("3mf"))
   })
 
   it("offers every print format behind the chevron", async () => {
@@ -133,13 +134,6 @@ describe("ExportMenu", () => {
     expect(screen.getByRole("menuitem", { name: /stl/i })).toHaveFocus()
     await userEvent.keyboard("{ArrowUp}")
     expect(screen.getByRole("menuitem", { name: /3mf/i })).toHaveFocus()
-  })
-
-  it("reads the slicer estimate from the status prop", async () => {
-    render(<ExportMenu partId="shelf" export={vi.fn()} status={{ state: "succeeded", grams: 42.4, seconds: 5400 }} revision={7} />)
-    await open()
-    expect(screen.getByText("Estimate · 42 g · 1.5 hr")).toBeInTheDocument()
-    expect(screen.getByText("Rev 7")).toBeInTheDocument()
   })
 
   it("hands the keyboard back to the chevron when Escape closes the menu", async () => {

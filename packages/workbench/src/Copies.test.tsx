@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Params } from "@nurb/ui"
 import type { Copies, Part } from "./api"
-import CopiesPlate, { copiesNote } from "./Copies"
+import { copiesNote } from "./Copies"
+import PrintView from "./PrintView"
 
 vi.mock("@nurb/ui", async (original) => ({
   ...(await original<object>()),
@@ -15,6 +16,10 @@ const laid = (over: Partial<Copies> = {}): Copies => ({
   most: false, gap: 1, bed: [256, 256], kept_clear: [], plates: [{ count: 22, times: 1 }], price: null, ...over,
 })
 
+const bed = {
+  bed: [256, 256], arranger: "BambuStudio", beside: [], colors: 1, price: null, plates: [{ pieces: [0], colors: [null], glb_url: "/one.glb" }],
+  pieces: [{ id: "hook", name: "hook", up: [0, 0, 1], fixed: null, size: [10, 10, 10], supports: null, too_big: false, grams: 5 }],
+}
 let current: Copies | null
 let answer: (ask: { copies: number | null; gap: number | null; values: Params }) => Copies
 let next: (() => Promise<Copies>) | null
@@ -35,6 +40,7 @@ beforeEach(() => {
   answer = ({ copies }) => laid({ asked: copies, plates: [{ count: copies ?? 22, times: 1 }] })
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const reply = (body: unknown) => new Response(JSON.stringify(body))
+    if (url.endsWith("/print")) return reply(bed)
     if (url.endsWith("/copies/slice")) {
       sliced++
       return reply(price)
@@ -57,17 +63,17 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 const save = vi.fn(async () => {})
-const back = vi.fn()
 const openIn = vi.fn(async () => {})
 
-function Bench({ run = "r1", status = "ok", values = {}, printer = "p1s", choose = () => {} }: { run?: string; status?: string; values?: Params; printer?: string | null; choose?: () => void }) {
+function Bench({ run = "r1", status = "ok", values = {}, printer = "p1s", fill = true }: { run?: string; status?: string; values?: Params; printer?: string | null; fill?: boolean }) {
   const part = {
     id: `hook-${partId}`, name: "hook", title: "Shower hook", params: [{ name: "band", kind: "float", default: 9 }], overrides: values,
-    build: { id: run, status },
+    build: { id: run, status, glb_url: "/hook.glb" },
   } as unknown as Part
   return (
-    <CopiesPlate part={part} printer={printer ? { key: printer, name: "P1S" } : null} back="Back to Shower hook" onBack={back}
-      onChoosePrinter={choose} save={save} slicer={{ name: "Bambu Studio", app: "BambuStudio" }} onOpenInSlicer={openIn} />
+    <PrintView part={part} named={(name) => name} values={values} building={false} printer={printer ? { key: printer, name: "P1S" } : null} fill={fill}
+      slice={null} sliceStatus={null} hardware={[]} savedHardware={null} assembled={false} save={save}
+      slicer={{ name: "Bambu Studio", app: "BambuStudio" }} onOpenInSlicer={openIn} onExport={async () => {}} onInstructions={async () => {}} onDesign={() => {}} />
   )
 }
 
@@ -83,7 +89,7 @@ describe("Copies", () => {
     render(<Bench />)
     expect(await screen.findByText("Looking for room for 19")).toBeTruthy()
     expect(screen.getByRole("button", { name: "Stop at 18" })).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Export 3MF" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Download 3MF" })).toBeDisabled()
     expect(asks).toEqual([{ copies: null, gap: null, values: {} }])
     await act(async () => finish(laid()))
     expect(await screen.findByText("No room found for more")).toBeTruthy()
@@ -153,14 +159,17 @@ describe("Copies", () => {
     expect(await screen.findByText("2 plates, 22 and 18")).toBeTruthy()
     await userEvent.click(screen.getByRole("tab", { name: "Plate 2" }))
     expect(screen.getByTestId("viewer").dataset.glb).toContain("/copies/1.glb")
-    await userEvent.click(screen.getByRole("button", { name: "Export 2 files" }))
+    await userEvent.click(screen.getByRole("button", { name: "Download 2 files" }))
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
     expect(exported).toEqual([{ format: "3mf", plate: 0 }, { format: "3mf", plate: 1 }])
     await userEvent.click(screen.getByRole("button", { name: "Open this plate in Bambu Studio" }))
     await waitFor(() => expect(openIn).toHaveBeenCalledWith("hook_2.3mf", expect.anything(), "BambuStudio"))
+    expect(screen.getByRole("region", { name: "How to print" })).toHaveTextContent("Press Slice plate.")
     await userEvent.clear(field())
     await userEvent.type(field(), "1{Enter}")
     await waitFor(() => expect(screen.queryByRole("tab")).toBeNull())
+    // One is the part's own file again.
+    expect(screen.getByTestId("viewer").dataset.glb).toContain("/one.glb")
   })
 
   it("keeps the gap and count chosen when left in the middle of a search", async () => {
@@ -171,7 +180,7 @@ describe("Copies", () => {
     await userEvent.type(field(), "30{Enter}")
     await waitFor(() => expect(asks).toHaveLength(2))
     unmount()
-    render(<Bench run="r2" values={{ band: 7 }} />)
+    render(<Bench run="r2" values={{ band: 7 }} fill={false} />)
     await waitFor(() => expect(asks).toHaveLength(3))
     expect(asks[2].copies).toBe(30)
   })
@@ -179,16 +188,19 @@ describe("Copies", () => {
   it("does not export the last shape when a change did not build", async () => {
     current = laid()
     render(<Bench status="error" />)
-    expect(await screen.findByText(/did not build/)).toBeInTheDocument()
+    expect(await screen.findByText(/did not build, so there is no file/)).toBeInTheDocument()
     await waitFor(() => expect(count()).toBe("22"))
-    expect(screen.getByRole("button", { name: "Export 3MF" })).toBeDisabled()
-    expect(screen.getByRole("button", { name: "Open in Bambu Studio" })).toBeDisabled()
+    expect(screen.queryByRole("button", { name: /Download|Open in/ })).toBeNull()
+    expect(screen.getByRole("button", { name: "Fix it in Design" })).toBeEnabled()
   })
 
-  it("goes back to where it was opened from", async () => {
-    render(<Bench />)
-    await userEvent.click(screen.getByRole("button", { name: "Back to Shower hook" }))
-    expect(back).toHaveBeenCalledOnce()
+  it("asks for nothing until somebody wants more than one", async () => {
+    render(<Bench fill={false} />)
+    await waitFor(() => expect(screen.getByTestId("viewer").dataset.glb).toContain("/one.glb"))
+    expect(asks).toEqual([])
+    await userEvent.click(screen.getByRole("button", { name: "One more copy" }))
+    await waitFor(() => expect(asks).toEqual([{ copies: 2, gap: null, values: {} }]))
+    expect(count()).toBe("2")
   })
 
   it("says an older engine cannot do this", async () => {
@@ -198,19 +210,16 @@ describe("Copies", () => {
   })
 
   it("picks up a plate the engine still holds", async () => {
-    current = laid({ asked: 12, plates: [{ count: 12, times: 1 }] })
+    current = laid()
     render(<Bench />)
-    expect(await screen.findByText("Room for more")).toBeTruthy()
-    expect(count()).toBe("12")
+    expect(await screen.findByText("No room found for more")).toBeTruthy()
+    expect(count()).toBe("22")
     expect(asks).toEqual([])
   })
 
-  it("asks for a printer when there is no bed to fill", async () => {
-    const choose = vi.fn()
-    render(<Bench printer={null} choose={choose} />)
+  it("lays out no copies without a printer, because its bed decides the count", async () => {
+    render(<Bench printer={null} fill={false} />)
     expect(screen.getByRole("button", { name: "One more copy" })).toBeDisabled()
-    await userEvent.click(screen.getByRole("button", { name: "Choose a printer first" }))
-    expect(choose).toHaveBeenCalled()
   })
 
   it("says why copies could not be laid out", async () => {
@@ -233,7 +242,7 @@ describe("Copies", () => {
     answer = () => laid({ status: "searching", fits: 18, full: false, trying: 19 })
     const through = fetch
     vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
-      init?.method === "POST" && ++posts > 1 ? new Promise(() => {}) : through(url, init))
+      url.endsWith("/copies") && init?.method === "POST" && ++posts > 1 ? new Promise(() => {}) : through(url, init))
     const { rerender } = render(<Bench />)
     await screen.findByRole("button", { name: "Stop at 18" })
     rerender(<Bench run="r2" />)

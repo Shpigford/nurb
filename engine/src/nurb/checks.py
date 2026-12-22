@@ -379,6 +379,14 @@ def jams(tracks):
     ]
 
 
+def propped(found, ctx):
+    """A part somebody laid on another side prints on supports there, which its print file
+    turns on (`orient.laid`). What they hold up is then something to know, not to fix."""
+    if tuple(ctx.up) == (0.0, 0.0, 1.0):
+        return found
+    return [replace(f, severity=WARN) if f.rule in ("overhang", "floating") else f for f in found]
+
+
 def _pieces_print(scene, only):
     """How each part an assembly prints will print, in the pose it was modelled in.
 
@@ -398,12 +406,9 @@ def _pieces_print(scene, only):
             continue
         seen.add(key)
         name = pathlib.Path(instance.path).stem
-        try:
-            ctx = from_card(instance.path)
-        except ValueError:
-            ctx = Context()  # a card that does not parse is that part's build to report
+        ctx = card_or_default(instance.path)
         kept = {}
-        for f in _run(instance.solid, ctx, rules):
+        for f in propped(_run(instance.solid, ctx, rules), ctx):
             kept.setdefault(f.rule, f)
         found.extend(
             replace(f, message=f"{name}: {f.message}", plain=f"{name}: {f.said}", where=None)
@@ -2229,6 +2234,12 @@ def settings_of(text, where="the card"):
         raise ValueError(f"{where}: settings block is not valid TOML ({exc})") from exc
 
 
+def is_direction(up):
+    return isinstance(up, (list, tuple)) and len(up) == 3 and any(up) and all(
+        isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e9 for v in up
+    )
+
+
 def _apply(ctx, block, where):
     ctx.accepted = {**ctx.accepted, **block.get("accepted", {})}
     tunables = {**block.get("printer", {}), **block.get("part", {})}
@@ -2239,6 +2250,8 @@ def _apply(ctx, block, where):
                 f"have: {', '.join(sorted(vars(Context())))}"
             )
         setattr(ctx, field_name, tuple(value) if isinstance(value, list) else value)
+    if "up" in tunables and not is_direction(ctx.up):
+        raise ValueError(f"{where}: up must be three numbers, the direction that points up when it prints, not {ctx.up!r}")
     if ctx.material is not None:
         ctx.material = str(ctx.material).lower()
         if ctx.material not in SHRINK:
@@ -2270,6 +2283,15 @@ def from_card(part_path, base=None):
     card = pathlib.Path(part_path).with_suffix(".md")
     base = base or printer(_project_root(part_path))
     return _apply(base, settings(part_path), card.name)
+
+
+def card_or_default(part_path):
+    """`from_card`, for a piece of an assembly: a card that does not parse is that part's
+    own build to report."""
+    try:
+        return from_card(part_path)
+    except ValueError:
+        return Context()
 
 
 def configurations(part_path, base=None):

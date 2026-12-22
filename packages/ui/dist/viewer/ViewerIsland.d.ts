@@ -90,6 +90,12 @@ export interface ViewerIslandProps {
         normal: Vec3;
         on: "part" | "object";
     }) => void) | null;
+    /** While set, the flat side under the pointer is lit when its piece could stand on it, and a click reports
+     * which way it faces and the piece's number. A click on anything else of the part reports null. */
+    onSide?: ((side: {
+        normal: Vec3;
+        piece: number;
+    } | null) => void) | null;
     /** An assembly's piece is lit and named under the pointer. A click on it, with either button, reports it, and a click anywhere else reports null. */
     onPiece?: ((piece: Piece | null) => void) | null;
     /** The pieces of the model on screen, each time a model lands: none for a part. */

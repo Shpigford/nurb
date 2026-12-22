@@ -21,7 +21,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import builder, checks, db, failures, fit_tests, materialize, pieces, probe, raster, registry, reports, requirements, sandbox
+from . import builder, checks, db, failures, fit_tests, materialize, orient, pieces, probe, raster, registry, reports, requirements, sandbox
 from .polish import stats as polish_stats
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -334,6 +334,8 @@ def _build_in_process(
     with checks.shared_spans():
         try:
             found = checks.run(shape, ctx, stop=_unwanted if early else None, triangles=triangles)
+            if tuple(ctx.up) != orient.Z_UP and not orient.fixed(shape):
+                found = checks.propped(found, ctx)
             scene = getattr(shape, "_nurb_scene", None)
             tracks = scene.tracks if scene else getattr(shape, "_nurb_tracks", None)
             if tracks:
@@ -412,7 +414,8 @@ def _build_in_process(
             from . import slicing
             from .printsettings import asked
 
-            plate = builder.print_set(shape, ctx.bed)
+            shape._nurb_side = ctx
+            plate, ctx = builder.print_set(shape, ctx.bed), replace(ctx, up=orient.Z_UP)
             result["settings"] = slicing.tuned(plate, ctx, own=checks.presets(root)[0])[0]
             result["asked"] = [asked(piece) for piece in plate]
             if comparison == "fit" and len(plate) > 1:
@@ -520,7 +523,10 @@ def _solid(scratch_root, part_name, overrides, profile, database_path, project_i
     # economy, and a file somebody downloads is on its way to a slicer.
     shape, params, _ = builder.build(path, overrides=overrides)
     ctx = _context(root, path, profile, params)[0]
-    return root, pieces.apply(shape, plate_bed or ctx.bed), ctx
+    shape = pieces.apply(shape, plate_bed or ctx.bed)
+    # `print_set` lays it on the side its card names.
+    shape._nurb_side = ctx
+    return root, shape, ctx
 
 
 def _export_in_process(
@@ -553,7 +559,9 @@ def _export_in_process(
     )
     note = finish = colors = None
     # STEP is for CAD and keeps an assembly assembled; the print formats get the parts.
-    plate = builder.print_set(shape, ctx.bed) if fmt in ("3mf", "stl") else [shape]
+    plate = [shape]
+    if fmt in ("3mf", "stl"):
+        plate, ctx = builder.print_set(shape, ctx.bed), replace(ctx, up=orient.Z_UP)
     if strict and any(a > b + 1e-6 for p in plate for a, b in zip(p.bounding_box().size, ctx.bed)):
         raise ValueError(f"{part_name} exceeds the selected build volume. Choose another printer or export geometry only.")
     laid_out = f"{len(plate)} parts laid out to print" if len(plate) > 1 else None
@@ -585,12 +593,14 @@ def _export_in_process(
         if fmt == "3mf":
             from .magnets import pauses
 
-            # The pieces before they were laid out, where their hardware still lines up.
+            # The pieces before they were laid out, where their hardware still lines up. A part
+            # with a pause is never laid on another side.
             heights = [] if for_slice else pauses(getattr(shape, "_nurb_pieces", None) or plate)
             builder.write_3mf(plate_by_filament, target, colors, heights)
             if for_slice:
                 return {"bytes": target.read_bytes(), "filename": target.name, "colors": colors, "tuned": tuned}
-            lettered = lettering(shape)
+            # Off the part as it lies: on another side the letters are not the last layers.
+            lettered = lettering(plate[0] if len(plate) == 1 else shape)
             text_note = None
             if colors and len(colors) > 1:
                 assignments = [
@@ -923,7 +933,7 @@ def _copies_in_process(
             pieces.append(moved(solid, Pos(-middle.X, -middle.Y, -box.min.Z)))
             pieces[-1].label = getattr(solid, "label", "") or part_name
         _copies.clear()  # only ever one part is being filled
-        _copies[key] = (pieces, ctx, pauses(whole))
+        _copies[key] = (pieces, replace(ctx, up=orient.Z_UP), pauses(whole))
     pieces, ctx, heights = _copies[key]
     kit, _ = slicing.kit(root, ctx.material)
     filaments = builder.by_filament(pieces)[1] or [None]
@@ -971,13 +981,180 @@ def _copies_in_process(
         return {"bytes": output.read_bytes(), "filename": output.name, "note": ", ".join(n for n in (count, note) if n), "finish": finish}
 
 
+# The part whose Print view is open, built once however it is split.
+_prints = {}
+
+# What plastic weighs, in g/cm3, as the slicers' own stock filaments have it.
+DENSITY = {"pla": 1.24, "petg": 1.27, "tpu": 1.21, "abs": 1.05, "asa": 1.07, "pc": 1.2, "pp": 0.9}
+
+
+def _rough_grams(solid, material, nozzle):
+    """A print's weight from its shape alone, for before a slicer has answered: the skin
+    solid and the rest at the infill nurb sets. No supports, brim or purge."""
+    from . import slicing
+    from .printsettings import carried
+
+    area = solid.trimesh.area if hasattr(solid, "trimesh") else solid.area
+    if getattr(carried(solid), "vase", False):
+        filled = area / 2 * nozzle
+    else:
+        # Walls, top and bottom come to about three lines of plastic round the outside.
+        skin = min(solid.volume, area * int(slicing.TUNED["wall_loops"]) * nozzle * 0.9)
+        filled = skin + (solid.volume - skin) * float(slicing.TUNED["sparse_infill_density"].rstrip("%")) / 100
+    return filled / 1000 * DENSITY.get(material or "pla", 1.24)
+
+
+def _beside(shape):
+    """What else it takes, as [{name, count}]: what the part is made for and shown with, such
+    as the batteries in a case, and what joins its pieces. A count of 0 is "some".
+    Not a wall or a desk, which is where it goes. Something nobody named says its size."""
+    from .instructions import PLACES
+    from .objects import Scan
+
+    scene = getattr(shape, "_nurb_scene", None)
+    out, unnamed = {}, {}
+    for item in (scene.obstacles if scene else getattr(shape, "_nurb_shown", None)) or []:
+        name = (item.name if isinstance(item, Scan) else getattr(item, "label", "")) or ""
+        name = " ".join(name.replace("_", " ").split())
+        if PLACES.search(name.lower()):
+            continue
+        if name in ("", "an obstacle"):
+            # Two alike can measure a hair apart, and are still one kind of thing.
+            size = sorted(item.bounding_box().size, reverse=True)
+            name = unnamed.setdefault(round(item.volume), "Object " + " × ".join(f"{v:.0f}" for v in size) + " mm")
+        name = name[:1].upper() + name[1:]
+        out[name] = out.get(name, 0) + 1
+    # What the steps for joining the pieces reach for, however much of it there is.
+    joint = getattr(shape, "_nurb_joint", None)
+    out.update({"1.75 mm filament": 0} if joint == "pins" else {}, **({"Glue": 0} if joint else {}))
+    return [{"name": name, "count": count} for name, count in out.items()]
+
+
+def _print_in_process(
+    scratch_root, part_name, overrides=None, database_path=None, project_id=None,
+    by_color=False, plate=None, want="glb", tolerance=0.1,
+):
+    """One part's Print view: what goes on the bed, how each piece lies there and whether it
+    needs supports, laid out in rows on as many plates as that takes.
+
+    `by_color` gives each color plates of its own. As "3mf", the one plate numbered `plate`
+    as the file to print; as "slice", the same with what an estimate slices it with. Only
+    plates split by color come out this way: the whole part has its own export.
+    """
+    import tempfile
+
+    from . import slicing
+    from .color import bodies, slot, slots
+    from .printsettings import carried
+
+    root = _root_for(scratch_root, database_path, project_id)
+    key = (str(root), _part_digest(root, part_name, ()), repr(checks.printer(root)), part_name, json.dumps(overrides, sort_keys=True))
+    if key not in _prints:
+        _, shape, ctx = _solid(root, part_name, overrides, None, None, None)
+        scene = getattr(shape, "_nurb_scene", None)
+        # The pieces as modeled, in the order `print_set` lays them out.
+        split = getattr(shape, "_nurb_pieces", None)
+        modeled = [(i.solid, checks.card_or_default(i.path)) for i in scene.instances] if scene else [(s, ctx) for s in split or [shape]]
+        seen, rows = {}, []
+        for (solid, its), flat in zip(modeled, builder.print_set(shape, ctx.bed)):
+            name = part_name if scene is None else flat.label
+            size = [round(v, 2) for v in flat.bounding_box().size]
+            alike = (name, *size, round(flat.volume, 2))
+            if alike not in seen:
+                kept = orient.fixed(shape if split else solid)
+                its = replace(its, up=orient.Z_UP) if kept else its
+                asks = bool(getattr(carried(flat), "supports", False))
+                needs = asks or orient.needs_support(solid, its)
+                seen[alike] = {
+                    "name": name, "up": list(its.up), "fixed": kept, "size": size,
+                    # Whether it needs supports, and whether the print file turns them on.
+                    "supports": "on" if asks else "off" if needs else None,
+                    "too_big": any(a > b + 1e-6 for a, b in zip(size, ctx.bed)),
+                    "grams": round(_rough_grams(flat, its.material or ctx.material, float(checks.nozzle(root))), 1),
+                }
+            rows.append((flat, seen[alike]))
+        _prints.clear()
+        _prints[key] = (rows, replace(ctx, up=orient.Z_UP), _beside(shape))
+    rows, ctx, beside = _prints[key]
+    solids = [solid for solid, _ in rows]
+    found = [[c for c, _ in bodies(s) or [(None, s)]] for s in solids]
+    palette = slots([c for colors in found for c in colors])
+    groups = {}
+    for i, colors in enumerate(found):
+        groups.setdefault(frozenset(slot(palette, c) for c in colors), []).append(i)
+    kit, _ = slicing.kit(root, ctx.material)
+    front = slicing.front_band(kit[0]) if kit else 0.0
+    laid = [
+        (sorted(used), placed)
+        for used, members in (groups.items() if by_color else [(frozenset().union(*groups), range(len(solids)))])
+        for placed in builder.plates([(i, solids[i]) for i in members], ctx.bed, split=True, front=front)
+    ]
+    if want == "glb":
+        return {
+            "bed": [ctx.bed[0], ctx.bed[1]],
+            # The slicer that writes print settings into the file, and arranges what is in it.
+            "arranger": slicing.label(kit[3]) if kit else None,
+            "pieces": [row for _, row in rows],
+            "beside": beside,
+            # How many sets of plates one color each would give: 1 is nothing to split. A piece in
+            # two colors needs both on its plate, so a part with one cannot be split at all.
+            "colors": len(groups) if all(len(used) == 1 for used in groups) else 1,
+            "plates": [
+                {
+                    "pieces": [i for i, _ in placed],
+                    "colors": [palette[n - 1] for n in used],
+                    "glb": _bed_glb(placed, rows, tolerance),
+                }
+                for used, placed in laid
+            ],
+        }
+    if plate is None or not 0 <= plate < len(laid):
+        raise ValueError("That plate is out of date. Open Print again.")
+    chosen = [solid for _, solid in laid[plate][1]]
+    if not all(builder.on_plate(s, ctx.bed) for s in chosen):
+        raise ValueError(PLATE_TOO_FULL)
+    from .magnets import pauses
+
+    heights = pauses(chosen)
+    with tempfile.TemporaryDirectory() as scratch:
+        output = pathlib.Path(scratch) / f"{part_name}_plate_{plate + 1}.3mf"
+        by_filament, colors = builder.by_filament(chosen)
+        if want == "slice":
+            builder.write_3mf(by_filament, output, colors)
+            tuned = dict(zip(("settings", "notes"), slicing.tuned(chosen, ctx, own=checks.presets(root)[0])))
+            return {"bytes": output.read_bytes(), "filename": output.name, "colors": colors, "tuned": tuned}
+        builder.write_3mf(by_filament, output, colors, heights)
+        finish, note = _print_finish(root, chosen, ctx, colors, pauses=heights)
+        count = f"{len(chosen)} {'part' if len(chosen) == 1 else 'parts'} on this plate"
+        return {"bytes": output.read_bytes(), "filename": output.name, "note": ", ".join(n for n in (count, note) if n), "finish": finish}
+
+
+def _bed_glb(placed, rows, tolerance):
+    """What stands on one plate, each piece with nodes of its own, so the page knows which
+    piece a click is on. See `builder.to_glb` for what the names say."""
+    from .color import bodies
+
+    alone = len(rows) == 1
+    nodes = {}
+    for i, solid in placed:
+        split = bodies(solid)
+        if alone and split is None and getattr(solid, "_nurb_in_place", None):
+            for n, (tint, body) in enumerate(builder._tinted(solid)):
+                nodes[f"body-{n}-{tint}"] = [builder.to_mesh(body, tolerance)]
+            continue
+        for n, (color, body) in enumerate(split or [(None, solid)]):
+            name = builder.node_name(color, n)
+            nodes[name if alone else f"{name}@{rows[i][1]['name']}@{i}"] = [builder.to_mesh(body, tolerance)]
+    return builder._nodes_glb(nodes)
+
+
 def _project_file(**request):
     from . import project_export
 
     return project_export.build(**request)
 
 
-OPS = {"project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process}
+OPS = {"project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process}
 
 
 # In the worker, the way to hand over a shape whose checks have not run yet.
@@ -1428,6 +1605,22 @@ def copies_geometry(identity, want, *, overrides=None, plate=()):
     result = _on_worker({
         "op": "copies", "scratch_root": None, "database_path": database_path, "project_id": project_id,
         "part_name": part_name, "overrides": overrides, "want": want, "plate": [list(copy) for copy in plate],
+    }, BUILD_TIMEOUT_SECONDS)
+    if result.get("error"):
+        raise ValueError(result["error"])
+    if result.get("finish"):
+        data, said = _with_settings(result["bytes"], result["filename"], result["finish"], BUILD_TIMEOUT_SECONDS)
+        result.update(bytes=data, note=", ".join(n for n in (result["note"], said) if n))
+    return result
+
+
+def print_geometry(identity, *, overrides=None, by_color=False, want="glb", plate=None):
+    """One part's Print view, from the worker: see `_print_in_process`. A "3mf" comes back
+    with its print settings embedded when the project can have them."""
+    database_path, project_id, part_name = identity
+    result = _on_worker({
+        "op": "print", "scratch_root": None, "database_path": database_path, "project_id": project_id,
+        "part_name": part_name, "overrides": overrides, "by_color": by_color, "want": want, "plate": plate,
     }, BUILD_TIMEOUT_SECONDS)
     if result.get("error"):
         raise ValueError(result["error"])

@@ -26,6 +26,7 @@ import threading
 import time
 import urllib.parse
 import uuid
+from dataclasses import dataclass
 
 from . import bambu, callouts, photo_readings, printer_status, publication, requirements, revision_compare
 from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, materialize, mcp_server, nest, next_steps, og, plate, print_compare, reports, sandbox, share, shared, showing, sketch, spec, sync, trials, turntable, variants, workshop
@@ -518,6 +519,22 @@ class _Refused(Exception):
         self.said = said
 
 
+@dataclass
+class _Bed:
+    """A part's Print view: what `engine_run.print_geometry` laid out, and what it was laid
+    out from. With one color to a plate it is also what `slice_part` prices."""
+
+    key: str
+    version: str
+    made: dict
+    identity: tuple
+    meta: dict
+    price: dict | None = None
+
+    def plates(self):
+        return [(i, 1) for i in range(len(self.made["plates"]))]
+
+
 def _part_row(conn, part_id):
     row = conn.execute(
         "SELECT * FROM parts WHERE id = ? AND kind = 'part'", (part_id,)
@@ -988,6 +1005,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         "source": part["source"],
         "card_md": part["card_md"],
         # Its own material, when its card names one; None prints in the project's.
+        "side": mcp_server.card_side(part["card_md"]),
         "material": mcp_server.card_material(part["card_md"]),
         # An assembly names the parts it places; a part inside one names the assembly.
         "uses": uses,
@@ -2564,6 +2582,123 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    async def part_side(request):
+        """Lay this part on another side to print: `normal` is the flat face that goes on the
+        bed, read off the part as it stands with `up` as its build direction. Null puts it
+        back the way it was designed. The checks read the side, so the part is built again."""
+        sent = await body_of(request)
+        normal, up = sent.get("normal"), sent.get("up") or [0, 0, 1]
+        numbers = [v for side in (normal or [], up) for v in side] if all(isinstance(side, (list, type(None))) for side in (normal, up)) else ["?"]
+        if (normal is not None and len(normal) != 3) or len(up) != 3 or not all(isinstance(v, (int, float)) and math.isfinite(v) for v in numbers) or (normal is not None and not any(normal)) or not any(up):
+            raise _Refused(400, "normal must be the direction the face points, as three numbers, or null")
+
+        def work(conn):
+            from . import sides
+
+            row = _part_row(conn, request.path_params["part_id"])
+            part = mcp_server._part(conn, row["project_id"], row["name"])
+            try:
+                revision_id = mcp_server.choose_side(conn, part, sides.side_down(up, normal) if normal else None)
+            except mcp_server.Refused as exc:
+                raise _Refused(400, str(exc)) from None
+            if revision_id is not None:
+                # At the sizes on the page, saved or not: turning a part over changes none of them.
+                was = db.latest_run(conn, part["id"], summary=True)
+                engine_run.run_build(conn, part["id"], overrides=json.loads(was["overrides"] or "null") if was else None)
+            return {"side": mcp_server.card_side(mcp_server._part(conn, row["project_id"], row["name"])["card_md"])}
+
+        return await acted(work)
+
+    # The Print views laid out last, newest last. By version, so one page splitting a part by
+    # color never takes away the plates another is showing. Memory only, like the plates.
+    beds = {}
+    one_bed = asyncio.Lock()
+
+    async def bed_of(part_id, values, by_color):
+        """The part's Print view at these values, laid out again when anything it was laid
+        out from has changed."""
+
+        def prepare(conn):
+            part = _part_row(conn, part_id)
+            now = _values(conn, part, values)
+            run = _run_for(conn, part, now)
+            if run["glb"] is None:
+                raise _Refused(409, failures.said(run["error"]))
+            return engine_run.part_identity(conn, part_id), now, json.dumps([part_id, by_color, fill_key(conn, part, now, None)])
+
+        try:
+            identity, now, key = await query(prepare)
+            # Asked twice at once, for the plates and for their price, it is still one layout.
+            async with one_bed:
+                bed = next((b for b in beds.values() if b.key == key), None)
+                if bed is None:
+                    made = await anyio.to_thread.run_sync(lambda: engine_run.print_geometry(identity, overrides=now or None, by_color=by_color))
+                    bed = _Bed(key, db.new_id(), made, identity, {"values": now})
+                    beds[bed.version] = bed
+                    for old in list(beds)[:-FILLS_KEPT]:
+                        beds.pop(old, None)
+        except ValueError as exc:
+            raise _Refused(409, str(exc)) from None
+        return bed
+
+    async def part_print(request):
+        """What the Print view shows: see `engine_run._print_in_process`."""
+        sent = await body_of(request)
+        part_id = request.path_params["part_id"]
+        bed = await bed_of(part_id, sent.get("values"), sent.get("by_color") is True)
+        def ids(conn):
+            project_id = _part_row(conn, part_id)["project_id"]
+            return {row["name"]: row["id"] for row in db.parts_of(conn, project_id)}
+
+        named = await query(ids)
+        return JSONResponse({
+            **{k: v for k, v in bed.made.items() if k in ("bed", "arranger", "colors", "beside")},
+            # A piece is laid on another side by its own part's id.
+            "pieces": [{**piece, "id": named.get(piece["name"], part_id)} for piece in bed.made["pieces"]],
+            "price": bed.price,
+            "plates": [
+                {"pieces": p["pieces"], "colors": p["colors"], "glb_url": f"/api/parts/{part_id}/print/{bed.version}/{i}.glb"}
+                for i, p in enumerate(bed.made["plates"])
+            ],
+        }, headers={"Cache-Control": "no-store"})
+
+    async def part_print_glb(request):
+        bed = beds.get(request.path_params["version"])
+        index = request.path_params["index"]
+        if bed is None or index >= len(bed.made["plates"]):
+            return JSONResponse({"error": "that plate is out of date"}, status_code=404)
+        return Response(bed.made["plates"][index]["glb"], media_type="model/gltf-binary", headers={"Cache-Control": "no-store"})
+
+    async def part_print_export(request):
+        """One color's plate as a 3MF. The whole part goes out through `part_export`."""
+        sent = await body_of(request)
+        bed = await bed_of(request.path_params["part_id"], sent.get("values"), True)
+        index = sent.get("plate")
+        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(bed.made["plates"]):
+            raise _Refused(400, "plate must be the plate's number, counting from 0")
+        try:
+            made = await anyio.to_thread.run_sync(lambda: engine_run.print_geometry(
+                bed.identity, overrides=bed.meta["values"] or None, by_color=True, want="3mf", plate=index,
+            ))
+        except ValueError as exc:
+            raise _Refused(409, str(exc)) from None
+        headers = {"Content-Disposition": f'attachment; filename="{made["filename"]}"', "Cache-Control": "no-store"}
+        if made["note"]:
+            headers["X-Nurb-Print-Settings"] = " ".join(made["note"].split())
+        return Response(made["bytes"], media_type=EXPORTS["3mf"], headers=headers)
+
+    async def part_print_slice(request):
+        """What every color's plate costs together."""
+        sent = await body_of(request)
+        part_id = request.path_params["part_id"]
+        bed = await bed_of(part_id, sent.get("values"), True)
+        if bed.price is None:
+            price = await slice_part(part_id, bed)
+            if price["kind"] != "slice":
+                return JSONResponse(price)
+            bed.price = price
+        return JSONResponse(bed.price)
+
     async def part_prints(request):
         part_id = request.path_params["part_id"]
         if request.method == "GET":
@@ -2752,9 +2887,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
             await query(remember)
         return name, fmt, body, note
 
-    async def part_instructions(request):
-        """Flat-pack instructions for an assembly as a PDF, drawn from its build at the
-        values the page is holding: the button's own, with no agent in the loop."""
+    # The last few assemblies' steps, each from one run. Memory only: made again in seconds.
+    plans = {}
+
+    async def plan_of(request):
+        """(run id, title, steps): how this goes together, read off its build at the values
+        the page is holding. The page shows these steps and the PDF prints them."""
         sent = await body_of(request)
 
         def prepare(conn):
@@ -2766,21 +2904,71 @@ def _routes(conn, lock, server, token, pid, lent=None):
             names = {row["name"]: row["title"] or row["name"].replace("_", " ").capitalize() for row in rows}
             hardware = json.loads(run["stats"] or "{}").get("hardware") or []
             again = engine_run.part_identity(conn, part["id"]), json.loads(run["overrides"] or "null")
-            return names.get(part["name"], part["name"]), run["glb"], names, hardware, again
+            return run["id"], names.get(part["name"], part["name"]), run["glb"], names, hardware, again
 
-        title, glb, names, hardware, again = await query(prepare)
-        from . import document, instructions, raster  # trimesh and the page fonts, only when asked
+        run_id, title, glb, names, hardware, again = await query(prepare)
+        kept = plans.get(run_id)
+        if kept and kept[0] == names:
+            return run_id, title, kept[1]
+        from . import instructions, raster  # trimesh and the page fonts, only when asked
 
-        def draw():
+        def work():
             drawn = glb
             if instructions.outdated(glb):
                 # Built by a nurb from before a build said where each part and screw goes.
                 drawn = engine_run.picture_geometry(*again)
-            pages = instructions.assembly_pages(drawn, title, lambda name: names.get(name, name.replace("_", " ").capitalize()), hardware=hardware)
-            return document.pdf(pages)
+            return instructions.assembly_plan(drawn, title, lambda name: names.get(name, name.replace("_", " ").capitalize()), hardware=hardware)
 
         try:
-            body = await anyio.to_thread.run_sync(draw)
+            steps = await anyio.to_thread.run_sync(work)
+        except (ValueError, raster.Unrenderable) as exc:
+            raise _Refused(409, str(exc)) from None
+        plans[run_id] = (names, steps)
+        for old in list(plans)[:-FILLS_KEPT]:
+            plans.pop(old, None)
+        return run_id, title, steps
+
+    async def part_steps(request):
+        """The assembly steps for the page to show, each with where its pictures are."""
+        run_id, title, steps = await plan_of(request)
+        url = f"/api/parts/{request.path_params['part_id']}/steps/{run_id}"
+        return JSONResponse({"title": title, "steps": [
+            {
+                "heading": step["heading"], "text": step["text"],
+                "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label} for k, (_, _, label) in enumerate(step["pictures"])],
+                "hardware": [
+                    {"url": f"{url}/{n}/{k}.png", "count": count, "name": name}
+                    for k, (_, count, name) in enumerate(step["hardware"], len(step["pictures"]))
+                ],
+            }
+            for n, step in enumerate(steps)
+        ]})
+
+    async def part_step_picture(request):
+        from . import instructions, raster
+
+        params = request.path_params
+        steps = plans.get(params["run_id"], (None, []))[1]
+        if params["step"] >= len(steps) or params["picture"] >= len(steps[params["step"]]["pictures"]) + len(steps[params["step"]]["hardware"]):
+            return JSONResponse({"error": "those steps are out of date"}, status_code=404)
+        step = steps[params["step"]]
+        big = params["picture"] < len(step["pictures"])
+        # Twice what the page shows it at. Several share the page, so they are drawn smaller.
+        width, height = ((1200, 900) if len(step["pictures"]) == 1 else (720, 600)) if big else (240, 180)
+        dark = request.query_params.get("theme") == "dark"
+        try:
+            body = await anyio.to_thread.run_sync(lambda: raster.encode_png(instructions.picture(step, params["picture"], width, height, dark)))
+        except raster.Unrenderable as exc:
+            raise _Refused(409, str(exc)) from None
+        return Response(body, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
+    async def part_instructions(request):
+        """The same steps as a PDF: the button's own, with no agent in the loop."""
+        _, title, steps = await plan_of(request)
+        from . import document, instructions, raster
+
+        try:
+            body = await anyio.to_thread.run_sync(lambda: document.pdf(instructions.drawn(steps, title)))
         except (ValueError, raster.Unrenderable) as exc:
             raise _Refused(409, str(exc)) from None
         filename = f"{title} instructions.pdf"
@@ -3017,7 +3205,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def slice_part(part_id, fill=None):
         """What this print costs: the two numbers only a slicer knows. With `fill`, what
-        every plate of the part's copies costs together.
+        every plate of the part's copies costs together, or with a `_Bed` every color's.
 
         Anything other than a number is a state the page can act on rather than a
         crash, so it comes back as 200 with a `kind`. `choose` is the common one and
@@ -3025,6 +3213,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         a picker, not a sentence about a file the user has never opened.
         """
         version, plates = (fill.version, fill.plates()) if fill else (None, [(None, 1)])
+        # Copies are where the search put them. Anything else is laid out for the slicer to move.
+        arrange = not fill or isinstance(fill, _Bed)
 
         import tempfile
 
@@ -3135,12 +3325,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 identity = engine_run.part_identity(conn, part["id"])
             except ValueError as exc:
                 return {"kind": "build", "error": str(exc)}
-            return run["id"], identity, overrides, job, settings, profile, prusa is None, layer, print_choice(conn, part["project_id"])
+            slicer = "PrusaSlicer" if prusa else slicing.label(exe)
+            return run["id"], identity, overrides, job, settings, profile, prusa is None, layer, print_choice(conn, part["project_id"]), slicer
 
         prepared = await query(work)
         if isinstance(prepared, dict):
             return prepared
-        run_id, identity, overrides, job, settings, profile, multicolor, layer, choice = prepared
+        run_id, identity, overrides, job, settings, profile, multicolor, layer, choice, slicer = prepared
 
         def sliced():
             from . import slicing
@@ -3158,7 +3349,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
                             return engine_run.slice_geometry(
                                 identity, overrides=overrides, profile=profile, multicolor=multicolor,
                             )
-                        made = engine_run.copies_geometry(identity, "slice", overrides=overrides, plate=plate)
+                        made = (
+                            engine_run.print_geometry(identity, overrides=overrides, by_color=True, want="slice", plate=plate)
+                            if isinstance(fill, _Bed) else engine_run.copies_geometry(identity, "slice", overrides=overrides, plate=plate)
+                        )
                         return made["bytes"], made["filename"], made["colors"] if multicolor else None, made["tuned"]
 
                     try:
@@ -3169,7 +3363,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     model.write_bytes(data)
                     try:
                         try:
-                            (took, used), _ = job(model, model.with_suffix(".gcode"), colors, tuned["settings"], plate is None)
+                            (took, used), _ = job(model, model.with_suffix(".gcode"), colors, tuned["settings"], arrange)
                         except slicing.Unavailable:
                             if not colors:
                                 raise
@@ -3179,7 +3373,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                             data, filename, colors, tuned = geometry(False)
                             model = pathlib.Path(scratch) / filename
                             model.write_bytes(data)
-                            (took, used), _ = job(model, model.with_suffix(".gcode"), colors, tuned["settings"], plate is None)
+                            (took, used), _ = job(model, model.with_suffix(".gcode"), colors, tuned["settings"], arrange)
                     except slicing.Unavailable as exc:
                         return {"kind": "build", "error": str(exc)}
                     except Exception as exc:
@@ -3198,6 +3392,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 "profile": profile,
                 "settings": f"{settings} / {', '.join(tuned['notes'])}",
                 "layer": layer,
+                "slicer": slicer,
             }
 
         payload = await anyio.to_thread.run_sync(sliced)
@@ -3230,7 +3425,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         run = db.latest_ok_run(conn, part["id"])
         printer = db.get_project(conn, part["project_id"])["printer_toml"]
         profile = mcp_server._printer_summary(printer).get("profile")
-        return json.dumps([run and run["id"], values, printer, checks.profiles().get(profile), gap], sort_keys=True, default=str)
+        # An assembly's pieces each lie on the side, and weigh what the plastic does, that their own cards name.
+        sides = [(mcp_server.card_side(p["card_md"]), mcp_server.card_material(p["card_md"])) for p in db.parts_of(conn, part["project_id"])]
+        return json.dumps([run and run["id"], values, printer, checks.profiles().get(profile), gap, sides], sort_keys=True, default=str)
 
     async def fill_of(request):
         """The part's copies as they are laid out now, or None once anything they were
@@ -4210,8 +4407,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/revisions/{revision_id}/reapply", endpoint=answering(part_restore), methods=["POST"]),
         Route("/api/parts/{part_id}/revisions/{revision_id}/restore", endpoint=answering(part_restore), methods=["POST"]),
         Route("/api/parts/{part_id}/export", endpoint=answering(part_export), methods=["POST"]),
+        Route("/api/parts/{part_id}/steps", endpoint=answering(part_steps), methods=["POST"]),
+        Route("/api/parts/{part_id}/steps/{run_id}/{step:int}/{picture:int}.png", endpoint=answering(part_step_picture)),
         Route("/api/parts/{part_id}/instructions", endpoint=answering(part_instructions), methods=["POST"]),
         Route("/api/parts/{part_id}/confirm-fit", endpoint=answering(confirm_fit), methods=["POST"]),
+        Route("/api/parts/{part_id}/side", endpoint=answering(part_side), methods=["POST"]),
+        Route("/api/parts/{part_id}/print", endpoint=answering(part_print), methods=["POST"]),
+        Route("/api/parts/{part_id}/print/{version}/{index:int}.glb", endpoint=part_print_glb),
+        Route("/api/parts/{part_id}/print/export", endpoint=answering(part_print_export), methods=["POST"]),
+        Route("/api/parts/{part_id}/print/slice", endpoint=answering(part_print_slice), methods=["POST"]),
         Route("/api/parts/{part_id}/slice", endpoint=answering(part_slice), methods=["POST"]),
         Route("/api/parts/{part_id}/copies", endpoint=answering(copies_read)),
         Route("/api/parts/{part_id}/copies", endpoint=answering(copies_ask), methods=["POST"]),

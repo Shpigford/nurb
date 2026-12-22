@@ -1,6 +1,6 @@
 import clsx from "clsx"
 import { useEffect, useRef, useState } from "react"
-import { Icon, useIsDark } from "@nurb/ui"
+import { useIsDark } from "@nurb/ui"
 import { absolute, type Part } from "./api"
 
 /** The assembly a part belongs to, then the parts it places: what the strip shows. */
@@ -45,20 +45,16 @@ export default function AssemblyStrip({
   group,
   selected,
   onSelect,
-  onInstructions,
 }: {
   group: Part[]
   selected: Part | null
   onSelect: (name: string) => void
-  /** Draws and saves this assembly's printable instructions; the button waits on it. */
-  onInstructions?: (assembly: string) => Promise<void>
 }) {
   const dark = useIsDark()
   const row = useRef<HTMLDivElement | null>(null)
   // Which ends have more parts past them, so the edge fades instead of a scrollbar
   // drawing over the tiles.
   const [more, setMore] = useState({ left: false, right: false })
-  const [drawing, setDrawing] = useState(false)
   const measure = () => {
     const el = row.current
     if (!el) return
@@ -121,29 +117,6 @@ export default function AssemblyStrip({
       >
         {pieces.map((part) => tile(part))}
       </div>
-      {/* Instructions are about the whole set, so they sit on the strip that names it. */}
-      {onInstructions ? (
-        <>
-          <span aria-hidden="true" className="h-7 w-px shrink-0 bg-line" />
-          <button
-            type="button"
-            title="Download step-by-step assembly instructions as a PDF"
-            disabled={drawing}
-            aria-busy={drawing}
-            onClick={() => {
-              setDrawing(true)
-              // A failure is reported by the caller; the button only has to come back.
-              onInstructions(top.name)
-                .catch(() => {})
-                .finally(() => setDrawing(false))
-            }}
-            className="flex shrink-0 items-center h-9 gap-2 rounded-[5px] px-2.5 text-left text-ink-soft transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:cursor-progress disabled:hover:bg-transparent"
-          >
-            <Icon name={drawing ? "loader" : "file"} className={drawing ? "text-accent motion-safe:animate-spin" : undefined} />
-            <span className="text-label">{drawing ? "Drawing pages…" : "Instructions"}</span>
-          </button>
-        </>
-      ) : null}
     </nav>
   )
 }

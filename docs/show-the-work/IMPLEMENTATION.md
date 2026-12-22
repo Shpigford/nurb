@@ -392,15 +392,15 @@ One place answers "how do I make this?"
 nurb has the parts already, and does more than the other tool: real slicing, print time, nesting, instructions. They sit in five different places.
 
 ### Tasks
-- [ ] A Design and Print switch on every part, not only in projects.
-- [ ] Print shows the part on the person's own bed, with print time and filament from the slicer, and a rough weight until it answers. Say which one is shown.
-- [ ] Group what's needed: print these, you'll also need these, put it together.
-- [ ] Show the assembly steps in the app, from the same source as the PDF.
-- [ ] "Lay on this side": click a flat face to put it on the bed, with the support check beside it.
-- [ ] One color per plate, for parts with several colors.
-- [ ] A short "How to print" for the person's slicer after a download.
-- [ ] Keep Open in slicer as the main button when a slicer is installed.
-- [ ] Bring copies, slice, hardware and instructions here, and remove their old places.
+- [x] A Design and Print switch on every part, not only in projects.
+- [x] Print shows the part on the person's own bed, with print time and filament from the slicer, and a rough weight until it answers. Say which one is shown.
+- [x] Group what's needed: print these, you'll also need these, put it together.
+- [x] Show the assembly steps in the app, from the same source as the PDF.
+- [x] "Lay on this side": click a flat face to put it on the bed, with the support check beside it.
+- [x] One color per plate, for parts with several colors.
+- [x] A short "How to print" for the person's slicer after a download.
+- [x] Keep Open in slicer as the main button when a slicer is installed.
+- [x] Bring copies, slice, hardware and instructions here, and remove their old places.
 
 ### Success Criteria
 - A single part has a Print view.

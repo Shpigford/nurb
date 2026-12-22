@@ -24,6 +24,8 @@ export interface SliceResult {
   settings?: string
   /** The process's layer height in mm, from its settings rather than its name. */
   layer?: string | null
+  /** The slicer that said so. Missing from a price stored before it was kept. */
+  slicer?: string
   run_id?: string
 }
 
@@ -113,6 +115,8 @@ export interface Part {
   card_md: string | null
   /** The material this part prints in when it differs from its project's; null when it prints in the project's. */
   material?: string | null
+  /** What points up when it prints, once it was laid on another side than it was designed on. */
+  side?: number[] | null
   params: Param[]
   /** Dimensions fixed by this part’s plan. Older engines send only the newest project plan. */
   set_by_plan?: string[]
@@ -622,6 +626,70 @@ export async function exportInstructions(partId: string, values: Params): Promis
   return { blob: await res.blob(), filename: named?.[1] ?? "instructions.pdf" }
 }
 
+/** One thing a part prints as, and how it lies on the bed. */
+export interface PrintPiece {
+  /** The part it is, which for an assembly is one of its pieces. */
+  id: string
+  name: string
+  /** What points up as it prints, in the part's own axes. */
+  up: [number, number, number]
+  /** Why it can only print the way it was designed. */
+  fixed: string | null
+  size: [number, number, number]
+  /** Needs supports: "on" when the print file turns them on, "off" when that is left to the person. */
+  supports: "on" | "off" | null
+  too_big: boolean
+  /** From the shape alone. */
+  grams: number
+}
+
+/** A part as its Print view shows it: see `_print_in_process` in the engine. */
+export interface PrintBed {
+  bed: [number, number]
+  /** The slicer that writes print settings into the file, or null when nothing can. */
+  arranger: string | null
+  pieces: PrintPiece[]
+  /** What the part is made for and shown with, which is not printed. A count of 0 is "some". */
+  beside: { name: string; count: number }[]
+  /** How many sets of plates one color each comes to. */
+  colors: number
+  plates: { pieces: number[]; colors: (string | null)[]; glb_url: string }[]
+  price: SliceResult | null
+}
+
+export function fetchPrintBed(partId: string, values: Params, byColor: boolean, signal?: AbortSignal): Promise<PrintBed> {
+  return post(partUrl(partId, "print"), { values, by_color: byColor }, signal)
+}
+
+/** What every color's plate costs together. */
+export function slicePrintBed(partId: string, values: Params): Promise<SliceResult> {
+  return post(partUrl(partId, "print/slice"), { values })
+}
+
+/** One color's plate as a 3MF. */
+export function exportColorPlate(partId: string, values: Params, plate: number) {
+  return file(partUrl(partId, "print/export"), { values, plate })
+}
+
+/** Lays a part on the flat side that faces `normal`, as it stands with `up` pointing up, or
+ * back the way it was designed for null. */
+export function setPrintSide(partId: string, side: { normal: number[]; up: number[] } | null): Promise<{ side: number[] | null }> {
+  return post(partUrl(partId, "side"), side ?? { normal: null })
+}
+
+/** A step of putting a part together: what the PDF prints, for the page to show. */
+export interface AssemblyStep {
+  /** The step's number, or what the page is: Parts, Hardware, Done. */
+  heading: string
+  text: string
+  pictures: { url: string; label: string }[]
+  hardware: { url: string; count: number; name: string }[]
+}
+
+export function fetchSteps(partId: string, values: Params, signal?: AbortSignal): Promise<{ title: string; steps: AssemblyStep[] }> {
+  return post(partUrl(partId, "steps"), { values }, signal)
+}
+
 /** One row on a folder's print plate: a part at its defaults or at one variant, and
  * what the person chose for it. A part with several variants on can have several rows. */
 export interface PlateItem {
@@ -765,20 +833,22 @@ export function copiesGlbUrl(partId: string, plate: number, drawn: string): stri
 }
 
 /** One plate of copies, each where the stage shows it. */
-export async function exportCopies(
-  partId: string,
-  plate: number
-): Promise<{ blob: Blob; filename: string; note: string | null }> {
-  const res = await fetch(base + partUrl(partId, "copies/export"), {
+export function exportCopies(partId: string, plate: number) {
+  return file(partUrl(partId, "copies/export"), { format: "3mf", plate })
+}
+
+/** A print file the engine answers a request with, its name, and what it carries besides the shape. */
+async function file(url: string, body: unknown): Promise<{ blob: Blob; filename: string; note: string | null }> {
+  const res = await fetch(base + url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ format: "3mf", plate }),
+    body: JSON.stringify(body),
   })
   if (!res.ok) throw await refusal(res, "The download did not finish.")
   const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
   return {
     blob: await res.blob(),
-    filename: named?.[1] ?? "copies.3mf",
+    filename: named?.[1] ?? "part.3mf",
     note: res.headers.get("X-Nurb-Print-Settings"),
   }
 }

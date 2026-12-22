@@ -1,6 +1,6 @@
 # Show the Work Progress
 
-## Status: Phase 8 - Completed. Next: Phase 9. The plan ends at Phase 10
+## Status: Phase 9 - Completed. Next: Phase 10, the last one
 
 ## Quick Reference
 - Research: `docs/show-the-work/RESEARCH.md`
@@ -512,17 +512,56 @@ Real turns in the app, on scratch data, none of them told to point at anything:
 ---
 
 ### Phase 9: One print view
-**Status:** Not Started
-**Verified:** No
+**Status:** Completed
+**Verified:** Yes, except for the slicer's own window. See Known gaps.
 
 #### Tasks Completed
-- (none yet)
+- [x] A Design and Print switch in the header of every part. It holds from one part of a project to the next, and through a look at an old revision.
+- [x] Print shows the part on the chosen printer's bed. The time and weight name the slicer they came from. Until then the weight says "about" and "Rough weight, worked out from the shape", and there is no time.
+- [x] Three groups: Print this (or these), You'll also need, Put it together.
+- [x] The steps one at a time in the app, from the same plan the PDF is drawn from.
+- [x] Change side: click a flat side on the outside and it goes on the bed. The support note, the checks, the slicer's numbers and every print file follow.
+- [x] One color per plate, for an assembly whose pieces are each in one color, with a file for each.
+- [x] A short "How to print" after the file is out, in the words of that slicer.
+- [x] Open in slicer is the main button when a slicer is installed. The file types are behind the arrow.
+- [x] Copies are a stepper here. Slicing, copies, hardware, instructions and the download are gone from their old places, and "Fill with one part" on a project's print plate opens that part's Print view.
+- [x] From Phase 7: the hinge's angle goes under the handle when there is no room over it.
 
 #### Evidence
-- (none yet)
+| Check | Result |
+|---|---|
+| 12 untouched example parts, 3MF and STL against main's | the same, but for random ids Bambu Studio writes into each 3MF |
+| Battery box turned on its side, the 3MF read back | stands on z = 0, 110.2 mm tall, tree supports on, P1S named |
+| The same file through Bambu Studio's command line | accepted, drawn in its new position, 3 h 19 min and 98 g. As designed: 1 h 56 min and 79 g |
+| Two color box | on one plate 1 h 10 min and 35 g, one color per plate 45 min and 26 g, because nothing is purged |
+| Rough weight against Bambu Studio, 13 parts | 7% under to 28% over. The small ones are the furthest off |
+| Full check | 2,795 engine tests, 320 workbench, 449 UI, 302 desktop, all passing |
+| Steps on the page against the PDF | the same pages, by a test and by an agent that read both |
+
+- In the app, on a scratch library: [the bed](screenshots/phase-9-print.jpg), [on another side](screenshots/phase-9-side.jpg), [one color per plate](screenshots/phase-9-colors.jpg), [a step, dark](screenshots/phase-9-steps-dark.jpg), [two sets, dark](screenshots/phase-9-copies-dark.jpg), [a filled plate](screenshots/phase-9-fill.jpg), [the smallest window](screenshots/phase-9-smallest.jpg).
+- A second agent with no context checked the criteria in a browser. Nine passed, and one passed on the files and failed on the screen: plate 2 of a color split showed plate 1's piece. "Open in slicer" was checked in code there, and pressed once in the app. Everything it found is fixed except choosing a side by keyboard.
+- A third agent reviewed the code and found eight faults, two of them serious: no Print view for any mesh part, and no supports for a mesh part that was turned. All are fixed.
+
+#### Design
+- References: [Superhuman's order summary](https://mobbin.com/screens/011cc384-3592-4518-8ab5-9b9aedc36413) for a stepper among plain rows over one total, and [Webflow](https://mobbin.com/screens/4795be46-14b0-4557-a161-56cb91687a47) for a mode switch in the header. Mobbin has nothing close to a print bed.
+- Paper, nurb product design, page "83 · Show the work, phase 9: one print view" ([mockup](screenshots/phase-9-mock.jpg)).
 
 #### Decisions Made
-- (none yet)
+- The side is `up` in the part's card, which the checks already read. So there is no new table, and it goes along with sync, folders and shared links. The design never turns, and STEP keeps it as drawn.
+- A side the person chose can need supports, so that file turns on tree supports from the bed. The design then has a warning and not a problem to fix.
+- Parts that were made to print one way say why and stay: pieces cut for the bed, vase mode, a pause for hardware, and `stand()` with its own flat.
+- One copy is the part's own file, the same as before. Two or more go through the nested plate.
+- The slicer still prices each build in the background, as it did from the old card.
+- The gap between copies is a number box. It was the last slider about printing.
+- What a part is shown with is listed by its label, and by its size when nobody named it. The guide now tells the agent to name it.
+
+#### Known gaps
+- The slicer's window was never looked at. One press of the button in the app saved the file and launched the real Bambu Studio, which was then closed. After the last fixes the button is covered by component tests only.
+- The button names in "How to print" were not checked against the slicers' own screens.
+- A side is chosen with a pointer only.
+- Restoring an old revision keeps the side the part has now, the same as its material.
+- A part with one piece in two colors is not offered a plate per color.
+- Agent pointers do not show in Print.
 
 #### Blockers
 - (none)
@@ -562,6 +601,14 @@ Real turns in the app, on scratch data, none of them told to point at anything:
 ---
 
 ## Session Log
+
+### 2026-12-22, Phase 9
+- Built and verified Phase 9.
+- For Phase 10: the side a part prints on is a direction in the part's own axes. An edit that changes which side should be down has to look at `up` in the card.
+- For Phase 10: `sideAt` in `viewer/sides.ts` finds the flat side under a click, joins faces level with it, and refuses one inside a pocket. `onSide` on `ViewerIsland` lights it first.
+- For Phase 10: Escape leaves a mode from `PrintView` with its own listener, and `keys` in `PartView` stays out while Print is open. Hand edits belong to Design.
+- For Phase 10: `part.side` says a part prints on another side. `POST /api/parts/{id}/side` makes a revision and builds at the sizes on the page.
+- The post-implementation list at the end of the plan is still open: the battery box prompt three times, the UI audit, and site wording with the release.
 
 ### 2026-12-22, Try it decision
 - The user left Try it out for now, so the plan ends at Phase 10. The reasons are in the Phase 11 block.
@@ -655,6 +702,8 @@ Phase 7: `engine/src/nurb/` `motion.py`, `inplace.py`, `hinges.py`, `assembly.py
 
 Phase 8: `engine/src/nurb/` `showing.py`, `mcp_server.py`, `serve.py`, `tools.json`, `topics/feature-labels.md`; `packages/workbench/src/` `following.tsx`, `PartView.tsx`, `StageTools.tsx`, `live.ts`, `useProject.ts`; `packages/ui/src/viewer/` `ViewerIsland.tsx`, `section.ts`, `views.ts`; `desktop/src/chatItems.ts`, `desktop/src-tauri/src/phone/chat.rs`.
 
+Phase 9: `engine/src/nurb/` `orient.py`, `sides.py`, `builder.py`, `engine_run.py`, `checks.py`, `card.py`, `instructions.py`, `raster.py`, `mcp_server.py`, `serve.py`, `doctrine.md`, `topics/instructions.md`; `packages/ui/src/` `viewer/sides.ts`, `viewer/ViewerIsland.tsx`, `panels/ExportMenu.tsx`, `layout/HardwareList.tsx`, `Menu.tsx`; `packages/workbench/src/` `PrintView.tsx`, `AssemblySteps.tsx`, `Copies.tsx`, `Slice.tsx`, `PartView.tsx`, `PlateView.tsx`, `AssemblyStrip.tsx`, `api.ts`; `desktop/src/HeaderTabs.tsx`.
+
 ## Architectural Decisions
 - A stored build is keyed by contents, and by nurb's own source, so an update never shows what the last version built.
 - A run has its id before it is built. The early shape and the finished build have one address, so the page loads the geometry once.
@@ -663,6 +712,10 @@ Phase 8: `engine/src/nurb/` `showing.py`, `mcp_server.py`, `serve.py`, `tools.js
 - A timeout saves and says so. Only a real failure refuses.
 
 ## Lessons Learned
+- **A stand-in for a slicer has to be tried before it is trusted.** The desktop opens known slicers by name from /Applications, so a fake one in the test folder did not catch the press, and the real app opened.
+- **Click the second tab.** The color plates looked right, because only the first one had been looked at.
+- **Two requests for one layout are one layout.** The page asked for the plates and their price together, and the second answer threw away the first one's files.
+- **Try a mesh part.** Everything about solids passed, and every downloaded model failed.
 - **Stand in for the person's state, don't change it.** Phase 8 passes another cut, pose and camera to the viewer and leaves theirs alone, so there is nothing to put back wrong.
 - **Compare by name, not by object, after a reload.** The page reads the project on every message, and each read brings new objects. A hinge that was only being held swung again each time.
 - **Say what the build found next to what the agent says.** It costs one line, and it is the only check on a sentence.

@@ -26,29 +26,31 @@ export interface HardwareListProps {
   saved?: HardwareItem[] | null
   /** Opens where the saved hardware is kept. The served page has none. */
   onManage?: () => void
+  /** Part of a longer list: no rules between the rows, and no dot to match a piece on the stage. */
+  plain?: boolean
 }
 
 // What to buy for this part: one row per distinct piece of hardware, with how many.
-export default function HardwareList({ items, saved, onManage }: HardwareListProps) {
+export default function HardwareList({ items, saved, onManage, plain }: HardwareListProps) {
   return (
     <div className="flex flex-col">
       <ul className="flex flex-col">
         {items.map((item) => {
           const missing = !!saved?.length && !onHand(item, saved)
           return (
-            <li key={item.name} className="flex items-start gap-2 border-t border-line-soft px-4 py-2">
-              <span className="flex w-4 shrink-0 pt-[5px]" aria-hidden>
+            <li key={item.name} className={plain ? "flex items-start gap-2 px-4 py-[3px]" : "flex items-start gap-2 border-t border-line-soft px-4 py-2"}>
+              {plain ? null : <span className="flex w-4 shrink-0 pt-[5px]" aria-hidden>
                 <span
                   className="size-2 rounded-full"
                   style={item.kind === "oring" ? { border: `2px solid ${METAL.oring}` } : { backgroundColor: METAL[item.kind] ?? "#5A5E66" }}
                 />
-              </span>
+              </span>}
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="text-[13px] leading-[18px] text-ink-soft">{item.name}</span>
                 {item.note ? <span className="text-[12px] leading-4 text-muted">{item.note}</span> : null}
                 {missing ? <span className="text-caption text-warn">Not in your hardware</span> : null}
               </span>
-              <span className="w-8 shrink-0 text-right font-mono text-[11px] leading-[18px] text-ink">×{item.count}</span>
+              <span className={plain ? "text-label shrink-0 text-ink" : "w-8 shrink-0 text-right font-mono text-[11px] leading-[18px] text-ink"}>×{item.count}</span>
             </li>
           )
         })}
@@ -56,7 +58,7 @@ export default function HardwareList({ items, saved, onManage }: HardwareListPro
       {onManage ? (
         <button
           type="button"
-          className="chrome text-caption border-t border-line-soft px-4 py-2 text-left text-accent-ink transition-colors hover:text-accent"
+          className={`chrome text-caption px-4 py-2 text-left ${plain ? "" : "border-t border-line-soft"} text-accent-ink transition-colors hover:text-accent`}
           onClick={onManage}
         >
           {saved?.length ? "Edit your hardware" : "Add the hardware you own"}

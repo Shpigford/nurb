@@ -81,6 +81,11 @@ const typed = (field: HTMLElement, value: string) => {
   fireEvent.blur(field)
 }
 // A box drags sideways, four pixels a step. jsdom has no PointerEvent, so a MouseEvent carries the place.
+/** Over to Print, with the printer's row open unless there is no printer yet. */
+const toPrint = async (row = true) => {
+  await userEvent.click(await screen.findByRole("radio", { name: "Print" }))
+  if (row) await userEvent.click(await screen.findByRole("button", { name: / mm$/, expanded: false }))
+}
 const slideTo = (field: HTMLElement, type: "pointerdown" | "pointermove" | "pointerup", steps = 0) =>
   fireEvent(field, new MouseEvent(type, { bubbles: true, clientX: 100 + steps * 4 }))
 
@@ -452,11 +457,12 @@ describe("print time", () => {
       "POST /api/parts/part-lid/slice": () => ({ kind: "slice", profile: model.name, grams: 37 }),
     })
     render(<App />)
-    await userEvent.click(await screen.findByRole("button", { name: "change" }))
+    await toPrint()
+    await userEvent.click(await screen.findByRole("button", { name: "Change" }))
     expect(await screen.findByText("Whole project")).toBeInTheDocument()
     await userEvent.click(await screen.findByRole("menuitemradio", { name: "Garage" }))
     expect(sent("/printer")[0].body).toEqual({ machine_id: "two" })
-    expect(await screen.findByText("Garage")).toBeInTheDocument()
+    expect((await screen.findAllByText("Garage")).length).toBeGreaterThan(0)
     expect(screen.getByRole("combobox", { name: "Nozzle" })).toHaveDisplayValue("0.6 mm (printer)")
   })
 
@@ -469,9 +475,10 @@ describe("print time", () => {
       "POST /api/projects/p2/printer": () => ({ printer: printer("prusa_mk4", [250, 210, 220]) }),
     })
     render(<App />)
+    await toPrint(false)
 
     expect(await screen.findByText("Which printer is this part for?")).toBeInTheDocument()
-    await userEvent.click(await screen.findByRole("button", { name: "choose a printer" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Choose a printer" }))
     await userEvent.click(await screen.findByRole("menuitemradio", { name: /Prusa MK4/ }))
 
     await waitFor(() => expect(sent("/printer")).toHaveLength(1))
@@ -489,9 +496,8 @@ describe("print time", () => {
     })
     render(<App />)
 
-    // The closed row says No printer; the answer to it is inside.
-    await userEvent.click(await screen.findByRole("button", { name: /Slice/ }))
-    expect(await screen.findByText(/No printer yet/)).toBeInTheDocument()
+    await toPrint(false)
+    expect(await screen.findByText(/Add your printer/)).toBeInTheDocument()
     await userEvent.click(await screen.findByRole("button", { name: "Add a printer" }))
     await userEvent.click(await screen.findByRole("button", { name: /Prusa MK4/ }))
     await userEvent.click(screen.getByRole("button", { name: "Add printer" }))
@@ -515,6 +521,7 @@ describe("print time", () => {
       "POST /api/parts/part-lid/slice": () => ({ kind: "slice", profile: "prusa_mk4", grams: 40, seconds: 4000 }),
     })
     render(<App />)
+    await toPrint()
 
     await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Material" }), "PETG")
 
@@ -538,6 +545,7 @@ describe("print time", () => {
       "POST /api/parts/part-lid/material": (body) => ({ material: body?.material ?? null, build: base.build }),
     })
     render(<App />)
+    await toPrint()
 
     const material = await screen.findByRole("combobox", { name: "Material" })
     expect(material).toHaveValue("project:petg")
@@ -572,6 +580,7 @@ describe("print time", () => {
       "POST /api/parts/part-lid/slice": () => ({ kind: "slice", profile: "prusa_mk4", grams: 50, seconds: 5000 }),
     })
     render(<App />)
+    await toPrint()
 
     expect(screen.queryByRole("combobox", { name: "Filament preset" })).toBeNull()
     await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Print preset" }), "Strong")
@@ -593,6 +602,7 @@ describe("print time", () => {
     }
     install({ "GET /api/printers": () => BENCH })
     render(<App />)
+    await toPrint()
 
     expect(await screen.findByRole("combobox", { name: "Material" })).toBeInTheDocument()
     expect(screen.queryByRole("combobox", { name: "Print preset" })).toBeNull()
@@ -617,6 +627,7 @@ describe("print time", () => {
       "POST /api/parts/part-lid/slice": () => new Promise(() => {}),
     })
     render(<App />)
+    await toPrint()
 
     await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Material" }), "PETG")
     await waitFor(() => expect(sent("/printer")).toHaveLength(1))
@@ -626,7 +637,7 @@ describe("print time", () => {
 
     await waitFor(() => expect(fetched()).toBeGreaterThan(before))
     await act(() => new Promise((done) => setTimeout(done, 50)))
-    expect(screen.getByRole("button", { name: /Slice/ })).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("button", { name: / mm$/ })).toHaveAttribute("aria-expanded", "true")
   })
 
   it("prices the rebuilt part once, whichever lands first", async () => {
@@ -649,6 +660,7 @@ describe("print time", () => {
       "POST /api/parts/part-lid/slice": () => ({ ...priced, grams: 35 }),
     })
     render(<App />)
+    await toPrint()
 
     await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Material" }), "part:asa")
 
@@ -671,6 +683,7 @@ describe("print time", () => {
       "POST /api/parts/part-lid/slice": () => ({ kind: "slice", profile: "prusa_mk4", grams: 40, seconds: 3000 }),
     })
     render(<App />)
+    await toPrint()
     expect(await screen.findByRole("combobox", { name: "Nozzle" })).toHaveValue("0.4")
     expect(sent("/api/parts/part-lid/slice")).toHaveLength(0)
 
@@ -691,8 +704,9 @@ describe("print time", () => {
     }
     install({ "GET /api/printers": () => BENCH })
     render(<App />)
+    await toPrint()
 
-    const change = await screen.findByRole("button", { name: "change" })
+    const change = await screen.findByRole("button", { name: "Change" })
     await userEvent.click(change)
     expect(await screen.findByRole("menu", { name: "Print on" })).toBeInTheDocument()
 
@@ -711,7 +725,7 @@ describe("print time", () => {
     })
     render(<App />)
 
-    await userEvent.click(await screen.findByRole("button", { name: /Slice/ }))
+    await toPrint(false)
     await userEvent.click(await screen.findByRole("button", { name: "Add a printer" }))
     await userEvent.click(await screen.findByRole("button", { name: /Prusa MK4/ }))
     await userEvent.click(screen.getByRole("button", { name: "Add printer" }))
@@ -728,9 +742,10 @@ describe("print time", () => {
     }
     install({ "GET /api/printers": () => ({ ...BENCH, printers: [] }) })
     render(<App />)
+    await toPrint(false)
 
-    expect(await screen.findByText("No slicer found")).toBeInTheDocument()
-    expect(screen.queryByText(/No printer yet/)).toBeNull()
+    expect(await screen.findByText(/there is none on this computer/)).toBeInTheDocument()
+    expect(screen.queryByText(/Add your printer/)).toBeNull()
   })
 
   it("leaves a way back to another printer when the slicer refuses this one", async () => {
@@ -746,10 +761,11 @@ describe("print time", () => {
     }
     install({ "GET /api/printers": () => BENCH })
     render(<App />)
+    await toPrint()
 
     expect(await screen.findByText("OrcaSlicer has no profile for prusa_mk4.")).toBeInTheDocument()
-    expect(await screen.findByText("Prusa MK4")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "change" })).toBeInTheDocument()
+    expect((await screen.findAllByText("Prusa MK4")).length).toBeGreaterThan(0)
+    expect(screen.getByRole("button", { name: "Change" })).toBeInTheDocument()
   })
 
   describe("when a build lands while the slicer is still working", () => {
@@ -781,7 +797,7 @@ describe("print time", () => {
       }
       const pending = slicer()
       render(<App />)
-      await userEvent.click(await screen.findByRole("button", { name: /Slice/ }))
+        await toPrint(false)
       await waitFor(() => expect(pending).toHaveLength(1))
 
       state = {
@@ -848,7 +864,7 @@ describe("print time", () => {
     })
     render(<App />)
 
-    await userEvent.click(await screen.findByRole("button", { name: /Slice/ }))
+    await toPrint(false)
     await userEvent.click(await screen.findByRole("button", { name: "Add a printer" }))
     await userEvent.click(screen.getByRole("button", { name: "Add a custom printer" }))
     await userEvent.type(screen.getByPlaceholderText(/Custom CoreXY/i), "My 270")
@@ -878,6 +894,7 @@ describe("download", () => {
       clicked.push(this)
     })
     render(<App />)
+    await toPrint(false)
 
     await userEvent.click(await screen.findByRole("button", { name: "Download 3MF" }))
 
@@ -899,6 +916,7 @@ describe("download", () => {
     FakeSocket.instances[0].emit({ kind: "build", id: "b2", project_id: "p2" })
     await waitFor(() => expect(screen.queryByLabelText("wall value")).not.toBeInTheDocument())
 
+    await toPrint(false)
     await userEvent.click(await screen.findByRole("button", { name: "Download 3MF" }))
     await waitFor(() => expect(sent("/export")).toHaveLength(1))
     expect(sent("/export")[0].body).toEqual({ format: "3mf", values: {} })
@@ -912,6 +930,7 @@ describe("download", () => {
     const listen = (event: Event) => said.push((event as CustomEvent<(typeof said)[number]>).detail)
     window.addEventListener("nurb:activity", listen)
     render(<App />)
+    await toPrint(false)
 
     await userEvent.click(await screen.findByRole("button", { name: "Download 3MF" }))
     await waitFor(() => expect(said).toHaveLength(2))
@@ -945,7 +964,7 @@ describe("rail rows", () => {
     expect(screen.queryByRole("button", { name: /CHECKS/ })).toBeNull()
   })
 
-  it("says nothing about a build with only warnings, and opens Slice on a seeded price", async () => {
+  it("says nothing about a build with only warnings, and shows a seeded price in Print", async () => {
     state = withPart({
       build: {
         ...base.build!,
@@ -956,9 +975,9 @@ describe("rail rows", () => {
     install()
     render(<App />)
 
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: /Slice/ })).toHaveAttribute("aria-expanded", "true")
-    )
+    await toPrint(false)
+    expect(screen.getByText("1 h 12 min")).toBeInTheDocument()
+    expect(screen.getByText("42 g")).toBeInTheDocument()
     expect(screen.queryByText("Fix before printing")).toBeNull()
     expect(screen.queryByText(/less support/)).toBeNull()
   })

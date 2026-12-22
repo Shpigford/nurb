@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react"
-import { AddPrinterDialog, Button, ProgressBar, PrinterMenu, ValueFlash, cue, type CustomPrinterInput, type ExportStatus } from "@nurb/ui"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { AddPrinterDialog, Button, Icon, PrinterMenu, cue, type CustomPrinterInput, type ExportStatus } from "@nurb/ui"
 import {
   addPrinter,
   createCustomPrinter,
@@ -15,9 +15,6 @@ import {
   type Workshop,
 } from "./api"
 import { useLive } from "./live"
-
-// "42g" is how the engine writes a weight; a row reads it with the unit off the number.
-const spacedGrams = (weight?: string | null) => weight?.replace(/g$/, " g") ?? null
 
 const keyOf = (p: Printer | null) =>
   p ? [p.id ?? p.name, p.material, p.nozzle, p.process, p.filament].join("\u0000") : ""
@@ -66,9 +63,11 @@ function LessFilament({ onAsk }: { onAsk?: (text: string) => void }) {
   )
 }
 
-// What the plate costs, from the slicer the user already has. It is the one fact about
-// a part that the geometry cannot answer, so it is asked for rather than measured on
-// every rebuild: a slice is seconds of a real slicer.
+// The printer a part prints on, and what it costs there, from the slicer the user already
+// has. The cost is the one fact about a part that the geometry cannot answer, so it is asked
+// for rather than measured on every rebuild: a slice is seconds of a real slicer. The numbers
+// go out through `onStatus`; what is drawn here is the printer, folded to one row, and
+// anything that keeps a number from coming.
 export default function Slice({
   partId,
   projectId,
@@ -83,6 +82,9 @@ export default function Slice({
   onManagePrinters,
   onAsk,
   archived = false,
+  open,
+  onOpen,
+  children,
 }: {
   partId: string
   projectId: string
@@ -105,6 +107,10 @@ export default function Slice({
   onAsk?: (text: string) => void
   /** An archived part is read only, so it offers no change. */
   archived?: boolean
+  open: boolean
+  onOpen: (open: boolean) => void
+  /** What else the part says about its slicing, under the choices. */
+  children?: ReactNode
 }) {
   const [result, setResult] = useState<SliceResult | null>(seed)
   const [running, setRunning] = useState(false)
@@ -175,18 +181,19 @@ export default function Slice({
   // The download menu's estimate line is this tile's answer, seen from the other side.
   // An unchosen printer and a missing slicer are not failures, so they say nothing there.
   useEffect(() => {
-    if (running) {
+    // Between a new shape and its checks the slicer has not started, and it is about to.
+    if (running || (stale && !runId)) {
       onStatus({ state: "queued" })
     } else if (error) {
       onStatus({ state: "failed", error })
     } else if (result?.kind === "slice") {
-      onStatus({ state: "succeeded", grams: result.grams, seconds: result.seconds })
+      onStatus({ state: "succeeded", grams: result.grams, seconds: result.seconds, slicer: result.slicer })
     } else if (result && result.kind !== "choose" && result.kind !== "slicer") {
       onStatus({ state: "failed", error: result.error ?? "the slicer did not answer" })
     } else {
       onStatus(null)
     }
-  }, [running, error, result, onStatus])
+  }, [running, error, result, stale, runId, onStatus])
 
   const ask = useCallback(async () => {
     setRunning(true)
@@ -363,6 +370,7 @@ export default function Slice({
   const label = options.find((p) => p.name === chosen)?.label ?? made?.label ??
     workshop?.catalogue.find((p) => p.name === chosen)?.label ?? printer ?? chosen
   const layer = sliced?.layer ? `${Number(sliced.layer)} mm` : layerOf(sliced?.settings ?? undefined)
+  const material = (own ?? made?.material)?.toUpperCase()
   // Nothing on the bench is the one state that has an answer the person can act on.
   // A part that already names a printer is not in it, whatever the bench list says.
   const empty = workshop !== null && bench.length === 0 && !printer
@@ -383,7 +391,7 @@ export default function Slice({
           aria-expanded={picking}
           className="btn-label shrink-0 text-accent-ink transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
         >
-          change
+          Change
         </button>
       </div>
       {made ? (
@@ -522,108 +530,75 @@ export default function Slice({
     />
   ) : null
 
-  return (
-    <div className="relative flex flex-col gap-1.5">
-      {/* Always mounted: a live region only announces text that changes inside it. */}
-      <div role="status" className="flex flex-col gap-1.5">
-        {running ? (
-          // The slicer never says how far along it is, so the bar crawls rather than lying.
-          <ProgressBar value={null} label="Slicing" pendingLabel="working" />
-        ) : error ? (
-          <>
-            {printerLine}
-            <span className="text-[12px] leading-[17px] text-fail">{error}</span>
-          </>
-        ) : sliced ? (
-          <>
-            {printerLine}
-            {/* Both figures move on their own after every rebuild, so both say which way. */}
-            <span className="text-label flex items-center gap-1 text-ink-soft">
-              {sliced.grams ? (
-                <ValueFlash value={sliced.grams} label="Weight" format={(g) => spacedGrams(sliced.weight) ?? `${g} g`} />
-              ) : null}
-              {sliced.grams && sliced.seconds ? <span aria-hidden>·</span> : null}
-              {sliced.seconds ? (
-                <ValueFlash value={sliced.seconds} label="Print time" format={() => sliced.spoken ?? ""} />
-              ) : sliced.spoken ? (
-                <span>{sliced.spoken}</span>
-              ) : null}
-              {layer ? <span>· {layer} layers</span> : null}
-            </span>
-          </>
-        ) : benchError ? (
-          <div className="flex items-center justify-between gap-2">
-            <span className="min-w-0 text-[12px] leading-[17px] text-fail">{benchError}</span>
-            <button
-              type="button"
-              onClick={() => void loadBench()}
-              className="btn-label shrink-0 text-accent-ink transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-            >
-              try again
-            </button>
-          </div>
-        ) : empty ? (
-          <>
-            <span className="text-[12px] leading-[17px] text-ink-soft">
-              No printer yet. Add the one on your bench and the weight and print time show up here after
-              every build.
-            </span>
-            <div className="flex items-center gap-2">
-              <Button className="h-7" onClick={() => setAdding(true)}>
-                Add a printer
-              </Button>
-              <span className="shrink-0 text-caption text-faint">
-                For every part
-              </span>
-            </div>
-          </>
-        ) : kind === "choose" ? (
-          <>
-            <span className="text-[12px] leading-[17px] text-ink-soft">Which printer is this part for?</span>
-            {/* The server says nothing is decided yet, so this is the ask, not a swap. */}
-            <button
-              ref={triggerRef}
-              type="button"
-              onClick={() => setPicking((v) => !v)}
-              aria-expanded={picking}
-              className="btn-label self-start text-accent-ink transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-            >
-              choose a printer
-            </button>
-          </>
-        ) : kind === "slicer" ? (
-          <>
-            {printerLine}
-            <span className="text-label text-muted">No slicer found</span>
-            <span className="text-[12px] leading-[17px] text-ink-soft">
-              the 3mf download still works, for whatever you do slice with
-            </span>
-          </>
-        ) : result ? (
-          <>
-            {printerLine}
-            <span className="text-[12px] leading-[17px] text-fail">{result.error}</span>
-          </>
-        ) : stale ? (
-          <>
-            {printerLine}
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[12px] leading-[17px] text-ink-soft">The shape changed.</span>
-              <button
-                type="button"
-                onClick={() => void ask()}
-                className="btn-label shrink-0 text-accent-ink transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-              >
-                price again
-              </button>
-            </div>
-          </>
-        ) : !runId ? (
-          <span className="text-[12px] leading-[17px] text-ink-soft">Build the part first.</span>
-        ) : null}
-      </div>
-      {sliced?.grams && sliced.grams >= WORTH_SAVING_GRAMS && !error && !archived ? <LessFilament onAsk={onAsk} /> : null}
+  const said = "text-[12px] leading-[17px] text-fail"
+  const link = "btn-label shrink-0 text-accent-ink transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+  const trouble = running || sliced ? null : error ? (
+    <span className={said}>{error}</span>
+  ) : benchError ? (
+    <div className="flex items-center justify-between gap-2">
+      <span className={`min-w-0 ${said}`}>{benchError}</span>
+      <button type="button" onClick={() => void loadBench()} className={link}>Try again</button>
+    </div>
+  ) : empty ? (
+    <>
+      <span className="text-[13px] leading-[18px] text-ink-soft">
+        Add your printer to see it on its own bed, with the print time.
+      </span>
+      <Button className="h-8 self-start" onClick={() => setAdding(true)}>
+        Add a printer
+      </Button>
+    </>
+  ) : kind === "choose" ? (
+    <>
+      <span className="text-[13px] leading-[18px] text-ink-soft">Which printer is this part for?</span>
+      {/* The server says nothing is decided yet, so this is the ask, not a swap. */}
+      <button ref={triggerRef} type="button" onClick={() => setPicking((v) => !v)} aria-expanded={picking} className={`${link} self-start`}>
+        Choose a printer
+      </button>
+    </>
+  ) : kind === "slicer" ? (
+    <span className="text-[12px] leading-[17px] text-ink-soft">
+      The print time comes from a slicer, and there is none on this computer. Bambu Studio and OrcaSlicer are free. The download works without one.
+    </span>
+  ) : result ? (
+    <span className={said}>{result.error}</span>
+  ) : stale && runId ? (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-[12px] leading-[17px] text-ink-soft">The shape changed.</span>
+      <button type="button" onClick={() => void ask()} className={link}>Slice again</button>
+    </div>
+  ) : null
 
+  return (
+    <div className="relative flex flex-col">
+      {/* Always mounted: a live region only announces text that changes inside it. */}
+      <div role="status" className="flex flex-col gap-2 px-4 pb-3 empty:hidden">{trouble}</div>
+      {chosen ? (
+        <>
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => onOpen(!open)}
+            className="chrome flex h-10 w-full items-center gap-2 border-t border-line-soft px-4 text-left hover:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+          >
+            <span className="text-label min-w-0 flex-1 truncate font-normal text-ink-soft">{label}</span>
+            {made ? <span className="text-label shrink-0 font-normal text-muted">{[material, `${made.nozzle} mm`].filter(Boolean).join(" · ")}</span> : null}
+            <Icon name="chevron-down" className={`shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
+          </button>
+          {/* Hidden, not unmounted: the list of printers is placed from a button in here. */}
+          <div hidden={!open} className={open ? "flex flex-col gap-1.5 border-t border-line-soft px-4 py-3" : undefined}>
+            {printerLine}
+            {layer ? (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-label text-muted">Layers</span>
+                <span className="text-label text-ink">{layer}</span>
+              </div>
+            ) : null}
+            {children}
+            {sliced?.grams && sliced.grams >= WORTH_SAVING_GRAMS && !error && !archived ? <LessFilament onAsk={onAsk} /> : null}
+          </div>
+        </>
+      ) : null}
       {picking ? (
         <PrinterMenu
           folder={folder}

@@ -96,7 +96,8 @@ engine/src/nurb/compare.py       deviation from a target mesh, the ghost's numbe
 engine/src/nurb/polish.py        the bisecting polish pass, and chamfer with real errors
 engine/src/nurb/springs.py       serpentine, leaf, spiral and centering springs, laid out from their travel and judged by strain
 engine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
-engine/src/nurb/orient.py        stand(), the diagonal print stance with its bed facet
+engine/src/nurb/orient.py        stand(), the diagonal print stance with its bed facet, and laid(), a part turned to the side its card names
+engine/src/nurb/sides.py         that side as plain vectors, for the serve, which never loads the kernel
 engine/src/nurb/probe.py         what the inspect tool measures, in the rules' own units
 engine/src/nurb/api.py           the vocabulary, derived from __all__ so it cannot drift
 engine/src/nurb/printers.toml    shipped printer profiles, named by a project's printer.toml
@@ -124,7 +125,7 @@ engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE
 engine/src/nurb/og.py            the link card a shared part shows when its link is pasted somewhere
 engine/src/nurb/starters.py      the finished parts New part offers, from starter_parts/, each with its picture
 engine/src/nurb/document.py      pages with pictures of parts as a PDF, for export_document and for instructions.py
-engine/src/nurb/instructions.py  assembly instructions from a build alone, for the Instructions button: the order, the way each part goes on, what holds it
+engine/src/nurb/instructions.py  assembly steps from a build alone, for Put it together in the Print view and its PDF: the order, the way each part goes on, what holds it
 engine/src/nurb/doctrine.md      the doctrine itself, shipped in the package
 engine/src/nurb/topics/          one feature's how-to per file, read with read_guide(topic=...)
 engine/src/nurb/serve.py         HTTP, websocket and MCP on one port, the one process that owns the database
@@ -185,9 +186,11 @@ A project is a folder. Someone who knows several parts are coming can make one e
 
 People only ever see the word "project". "Folder" is the code's name for a project someone named (`folder = true`), and it stays in the code: in a desktop app it reads as a folder in Finder, which is a different thing, the one Import reads and checkout writes.
 
-A folder has one tab. On desktop each part has its own conversation, the pieces of an assembly share the assembly's conversation, and Overview has the project conversation for shared changes. The runner serializes turns across the project and resumes each conversation by stable part id. The folder's tab opens on its overview, its strip moves between the overview, the print plate and each part, and the print plate lays the parts out in rows on the project's bed, one 3MF per plate when they need more than one. Rows rather than a tighter packing, because the slicer's own arrange packs better and rows are what a person can predict. Copies of one part are the exception: a print plate of one part nests them by their real outline, and the slicer gets that file with its own arranging off. It opens from Fill with one part on the print plate, or Print several copies above a part's Download button, and never sits in the part's own panel.
+A folder has one tab. On desktop each part has its own conversation, the pieces of an assembly share the assembly's conversation, and Overview has the project conversation for shared changes. The runner serializes turns across the project and resumes each conversation by stable part id. The folder's tab opens on its overview, its strip moves between the overview, the print plate and each part, and the print plate lays the parts out in rows on the project's bed, one 3MF per plate when they need more than one. Rows rather than a tighter packing, because the slicer's own arrange packs better and rows are what a person can predict. Copies of one part are the exception: a print plate of one part nests them by their real outline, and the slicer gets that file with its own arranging off. It is the Copies count in a part's Print view, which Fill with one part on the project's print plate opens too.
 
 The part's page is the model with panels over it. The viewer fills the window and centers the part in the space the panels leave (`free` on `ViewerIsland`), so a new panel must sit inside the stage's column or beside it, never on a corner of its own. The card at the top right shows only what a person picks: counts, options, on and off, words, colors and anything the part tags `Main`. Plain sizes wait behind one row as number boxes, never sliders, and the size tags on the part show only while that row is open, never from a hover or a click on the model. It starts closed, so nothing a person needs may live only behind it. The chat folds too. One tool is on at a time (`Tool` in `StageTools.tsx`), its controls take the bar's place, and Done or Escape puts the part back. A tool shows only when the part on the stage can use it.
+
+Every part has a Print view beside its design (`PrintView.tsx`), and what it takes to make the part is there and nowhere else: the bed, copies, the printer and what a slicer says it costs, what else to have ready, the assembly steps and the file. It stays quiet: a new print setting goes behind the printer's one row. A number nurb worked out itself is called rough, and one from a slicer names the slicer. Which side goes on the bed is `up` in the part's card, the direction the checks already judge along, and `orient.laid` turns the part to it in every print file. The design never turns, and STEP keeps it as drawn.
 
 The light in `packages/ui/src/viewer/light.ts` is set by measurement so a face that looks up shows its material's own color. A material's color is therefore the color it is seen in, and nothing is dimmed to suit the light. A material that is not lit takes `toneMapped: false`. The share page repeats the light and the body colors, so change both together.
 
