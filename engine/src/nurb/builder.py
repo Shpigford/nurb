@@ -162,6 +162,7 @@ def build(path, overrides=None, draft=False):
     from .channels import CHANNELS
     from .snaps import SNAPS
     from .threads import THREADS
+    from .hand import DONE
     from .springs import SPRINGS
     from .pegboards import PEGBOARDS
     from .measurements import STEPPED
@@ -176,6 +177,7 @@ def build(path, overrides=None, draft=False):
     # or a shared one is the natural way to write it.
     token = ROOT.set(path.parent.parent if path.parent.name == "parts" else path.parent)
     log = LOG.set([])
+    by_hand = DONE.set([])
     # Open before the module runs, so a `fit_steps` call at the top of the file counts too.
     stepped = STEPPED.set({})
     teeth = TEETH.set(set())
@@ -196,6 +198,8 @@ def build(path, overrides=None, draft=False):
             return shape, params, ms
         if LOG.get():
             shape._nurb_polish = LOG.get()
+        if DONE.get():
+            shape._nurb_hand = DONE.get()
         if TEETH.get():
             shape._nurb_teeth = Teeth(TEETH.get())
         if HARDWARE.get() and shape is not None:
@@ -244,6 +248,7 @@ def build(path, overrides=None, draft=False):
         HARDWARE.reset(hardware)
         PRINT.reset(printing)
         LOG.reset(log)
+        DONE.reset(by_hand)
         STEPPED.reset(stepped)
         TEETH.reset(teeth)
         ROOT.reset(token)

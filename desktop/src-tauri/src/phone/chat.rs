@@ -339,6 +339,14 @@ fn shown(row: &Value, room: &mut usize) -> Option<Value> {
     let files = row["files"].as_array().map(Vec::as_slice).unwrap_or_default();
     let text = row["content"].as_str().unwrap_or_default();
     let role = row["role"].as_str().unwrap_or_default();
+    if role == "event" && !text.is_empty() {
+        // What the person did on the part, on the computer. Theirs, so no agent signs it.
+        out["mine"] = json!(false);
+        out["text"] = json!(text);
+        out["agent"] = json!("You");
+        out["files"] = json!([]);
+        return Some(out);
+    }
     if !matches!(role, "user" | "assistant") || (text.is_empty() && files.is_empty()) {
         return None;
     }
@@ -429,6 +437,14 @@ mod tests {
         assert_eq!(all["lost"], json!(["x"]));
         assert!(!all.to_string().contains("secret"));
         assert_eq!(history(&read, 5, &[])["rows"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn what_the_person_did_is_theirs_and_no_agent_signs_it() {
+        let row = json!({ "id": "1", "sequence_number": 1, "role": "event", "content": "You added a 4 mm hole on the top.", "agent": null, "payload": { "type": "build", "tool": "hand_edit" } });
+        let said = history(&json!({ "messages": [row] }), 0, &[]);
+        assert_eq!((&said["rows"][0]["agent"], &said["rows"][0]["mine"]), (&json!("You"), &json!(false)));
+        assert_eq!(said["rows"][0]["text"], "You added a 4 mm hole on the top.");
     }
 
     #[test]

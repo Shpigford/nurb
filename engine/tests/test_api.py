@@ -113,6 +113,8 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "center_distance",
         "print_in_place",
         "add_hinge",
+        "hand_hole",
+        "hand_round",
         "living_hinge",
         "drag_chain",
         "bend_chain",

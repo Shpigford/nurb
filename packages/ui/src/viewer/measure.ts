@@ -57,7 +57,7 @@ interface Faces {
 const known = new WeakMap<BufferGeometry, Faces | null>()
 
 /** The faces the kernel drew. It gives each face corners of its own, so triangles that share a corner share a face. */
-function facesOf(geometry: BufferGeometry): Faces | null {
+export function facesOf(geometry: BufferGeometry): Faces | null {
   if (known.has(geometry)) return known.get(geometry)!
   const { index } = geometry
   let out: Faces | null = null
@@ -91,7 +91,7 @@ function facesOf(geometry: BufferGeometry): Faces | null {
   return out
 }
 
-function corners(geometry: BufferGeometry, triangles: number[]): Float32Array {
+export function corners(geometry: BufferGeometry, triangles: number[]): Float32Array {
   const at = geometry.getAttribute("position")
   const index = geometry.index!
   const out = new Float32Array(triangles.length * 9)
@@ -211,7 +211,7 @@ type Line = [Vector3, Vector3]
 
 /** The edges round these triangles. A full cylinder is drawn cut open along a line that is not an edge, so a
  * side both ends of which turn up twice is left out. */
-function borderOf(shape: Float32Array): Line[] {
+export function borderOf(shape: Float32Array): Line[] {
   const sides = new Map<string, { line: Line; times: number }>()
   for (let t = 0; t < shape.length / 9; t++) {
     const tri = [v(shape, t * 3), v(shape, t * 3 + 1), v(shape, t * 3 + 2)]
@@ -228,7 +228,7 @@ function borderOf(shape: Float32Array): Line[] {
   return [...sides.values()].filter((s) => s.times === 1).map((s) => s.line)
 }
 
-function nearestOn([a, b]: Line, p: Vector3): Vector3 {
+export function nearestOn([a, b]: Line, p: Vector3): Vector3 {
   const along = b.clone().sub(a)
   const t = Math.max(0, Math.min(1, p.clone().sub(a).dot(along) / (along.lengthSq() || 1)))
   return a.clone().addScaledVector(along, t)

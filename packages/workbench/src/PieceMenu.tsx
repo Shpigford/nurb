@@ -1,11 +1,13 @@
 import { Icon, words, type IconName } from "@nurb/ui"
 
 /** What can be done with the piece that was clicked, standing beside it. Its first line is which piece it is. */
-export default function PieceMenu({ part, at, of, onChange, onShowOnly, onHide, onOpen }: {
+export default function PieceMenu({ part, at, of, byHand, onChange, onShowOnly, onHide, onOpen }: {
   part: string
   /** Which of its copies this is, and how many there are. */
   at: number
   of: number
+  /** What can be done by hand to the edge or face of it that was clicked. */
+  byHand?: { kind: "round" | "hole"; start: () => void }
   /** Starts a message about it. Left out where there is no chat to write in. */
   onChange?: () => void
   onShowOnly: () => void
@@ -28,6 +30,7 @@ export default function PieceMenu({ part, at, of, onChange, onShowOnly, onHide, 
         <span className="min-w-0 truncate text-[13px] font-bold text-ink">{words(part)}</span>
         {of > 1 ? <span className="shrink-0 text-xs text-muted">{at} of {of}</span> : null}
       </div>
+      {byHand ? row("plus", byHand.kind === "round" ? "Round this edge" : "Add a hole here", byHand.start) : null}
       {onChange ? row("chat", "Change", onChange) : null}
       {row("focus", "Show only this", onShowOnly)}
       {row("eye-slash", "Hide", onHide)}

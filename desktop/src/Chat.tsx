@@ -364,6 +364,8 @@ function Said({ text }: { text: string }) {
 
 function Stored({ projectId, message, who, n, goBack, onChoose }: { projectId: string; message: Message; who: string; n?: string; goBack?: GoBack; onChoose?: (design: DesignOption) => void }) {
   const payload = message.payload;
+  // What the person did on the part. Nobody said it, so nobody signs it.
+  if (message.role === "event" && message.content) return <p className="text-caption text-muted select-text">{message.content}</p>;
   return (
     <div className="flex flex-col gap-4">
       {message.content || message.files?.length ? (

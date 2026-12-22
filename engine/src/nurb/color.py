@@ -181,12 +181,12 @@ def bodies(shape):
     return out or None
 
 
-def placed_bodies(shape):
-    """`bodies`, for a part an assembly moved after its colors and text were set.
+def settled(shape):
+    """A part an assembly or its own source moved after its colors and text were set, with them
+    moved along to where it now sits. The part itself when it carries none.
 
     A move keeps the same OCCT shape at a new location, so the colors still describe
-    it; only a boolean or a rebuild makes them stale. This puts them where the part now
-    sits instead of dropping them.
+    it; only a boolean or a rebuild makes them stale.
     """
     wrapped = getattr(shape, "wrapped", None)
     found = {
@@ -195,14 +195,20 @@ def placed_bodies(shape):
         if (record := getattr(shape, attr, None)) is not None and wrapped is not None and wrapped.IsPartner(record.owner)
     }
     if not found:
-        return None
+        return shape
     # The part as it stood when the records were made, so `moved` can carry them.
     at = next(iter(found.values())).location
     original = copy.copy(shape)
     original.wrapped = wrapped.Located(at.wrapped)
     for attr, record in found.items():
         setattr(original, attr, dataclasses.replace(record, owner=original.wrapped, location=original.location))
-    return bodies(moved(original, shape.location * at.inverse()))
+    return moved(original, shape.location * at.inverse())
+
+
+def placed_bodies(shape):
+    """`bodies`, for a part an assembly moved after its colors and text were set."""
+    placed = settled(shape)
+    return None if placed is shape else bodies(placed)
 
 
 def moved(shape, location):

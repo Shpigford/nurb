@@ -32,6 +32,7 @@ import {
   VariantPicker,
   ViewerIsland,
   cue,
+  plug,
   motionUnit,
   currentVariant,
   dirtyValues,
@@ -51,6 +52,7 @@ import {
   type Section,
   type Selected,
   type SharpEdge,
+  type HandSpot,
   type FontChoice,
   type ViewerAnchor,
   type ViewerSize,
@@ -61,6 +63,7 @@ import ApproveBuild, { APPROVAL_CAPTION } from "./ApproveBuild"
 import { NextStepsContext, type OfferedStep } from "./nextSteps"
 import { MotionControls, usePlayback, useSweep } from "./MotionBar"
 import PieceMenu from "./PieceMenu"
+import { HandCard, HandMenu, handRequest, useHandEdit, type HandClick } from "./HandEdit"
 import StageTools, { type Tool } from "./StageTools"
 import Starters from "./Starters"
 import {
@@ -456,7 +459,8 @@ export default function PartView({
   const free = useRef<HTMLDivElement>(null)
   const printCard = useRef<HTMLElement>(null)
   const settingsCard = useRef<HTMLElement>(null)
-  const covers = useMemo(() => [printCard, settingsCard], [])
+  const handCard = useRef<HTMLElement>(null)
+  const covers = useMemo(() => [printCard, settingsCard, handCard], [])
   // Asked only once a part has a choice, since only a choice can be a font picker.
   const [fonts, setFonts] = useState<FontChoice[]>([])
   const hasChoice = Boolean(part?.params?.some((p) => p.kind === "choice"))
@@ -815,8 +819,26 @@ export default function PartView({
   )
   // The piece that was clicked, whose name and actions stand beside it.
   const [chosen, setChosen] = useState<number | null>(null)
+  // What can be done by hand where the part was clicked, and the change once it is asked for.
+  const [clickedAt, setClickedAt] = useState<HandClick | null>(null)
+  const revisions = useMemo(() => new Map(parts.map((p) => [p.id, p.revision_id])), [parts])
+  const byHand = useHandEdit({ partId: part?.id, values, revisions, onSaved: () => setClickedAt(null), onResize: async (param, size) => {
+    // Only this size is saved. Any other the person is trying stays as it is.
+    const { [param]: _, ...trying } = values
+    return (await applyParams(part!.id, { [param]: size }, part!.revision_id, trying)).revision_id
+  } })
+  const handling = byHand.edit?.step === "asked" || byHand.edit?.step === "saving" || byHand.edit?.step === "refused"
+  const leaveHand = useRef(() => {})
+  leaveHand.current = () => {
+    setClickedAt(null)
+    // A change being saved is finished, and its card comes back with Undo.
+    if (byHand.edit && byHand.edit.step !== "saving") byHand.close()
+  }
   const pieceSet = pieces.map((p) => p.part).join("\n")
   useEffect(() => setChosen(null), [part?.id, viewing?.id, tool, pieceSet])
+  useEffect(() => {
+    if (tool || viewing) leaveHand.current()
+  }, [viewing?.id, tool])
   // A problem marks a spot on the part, so showing one brings every piece back.
   useEffect(() => {
     if (highlight != null) setSplit((was) => (was.hidden.length ? { ...was, hidden: [] } : was))
@@ -844,6 +866,7 @@ export default function PartView({
   useEffect(() => {
     setMeasurement(null)
     pickFeature(null)
+    setClickedAt(null)
     setDraft(null)
     setMoving(null)
     setTool((was) => (was === "label" ? null : was))
@@ -1176,6 +1199,7 @@ export default function PartView({
   const sweep = useSweep(playback)
   const setApart = (apart: number) => setSplit((was) => ({ ...was, apart }))
   // Every tool this part can use, in the order the bar shows them.
+  const previewing = playback && playback.track.positions[playback.frame] !== playback.track.at
   const usable: Tool[] = !glbUrl ? [] : viewing ? ["measure", "section"] : [
     "measure",
     "section",
@@ -1193,6 +1217,34 @@ export default function PartView({
   }
   const sweepNow = useRef(sweep)
   sweepNow.current = sweep
+  // Edges and faces are the kernel's own, on a part that is one shape as it was built. A mesh has
+  // none, a part cut for the bed is drawn in pieces, and while an agent works the part is its to change.
+  const handy = currentBuild && !checking && !designer && !part?.archived && !part?.fixed_copy && !project?.needs_approval &&
+    !Array.isArray(build?.stats?.meshes) && !build?.stats?.pieces && !previewing && (tool === null || tool === "apart")
+  const onHand = (spot: HandSpot | null, piece: Piece | null) => {
+    if (byHand.edit?.step === "saving") return
+    if (byHand.edit) byHand.close()
+    setClickedAt(spot && (!pieces.length || piece?.part) ? { spot, piece: piece?.part || undefined } : null)
+  }
+  const handEdits = (build?.stats?.hand_edits ?? []) as MadeByHand[]
+  const made = selected ? madeByHand(selected, handEdits) : undefined
+  const startHand = (click: HandClick) => {
+    setClickedAt(null)
+    setChosen(null)
+    pickFeature(null)
+    void byHand.start(click)
+  }
+  const askByHand = ask && ((text: string) => {
+    leaveHand.current()
+    pickFeature(null)
+    ask(text)
+  })
+  const placing = handling && byHand.edit ? byHand.edit : null
+  const plugged = placing && placing.step !== "refused" && placing.click.spot.kind === "hole" ? { ...placing.click.spot, size: placing.size } : null
+  const handSketch = useMemo(
+    () => plugged && { id: `by-hand:${plugged.id}:${plugged.at.join()}:${plugged.size}`, shapes: [plug(plugged.at, plugged.normal, plugged.size)], motion: null },
+    [plugged?.id, plugged?.at.join(), plugged?.size]
+  )
   const keys = useRef<(event: KeyboardEvent) => void>(() => {})
   keys.current = (event) => {
     // The shell keeps this screen mounted under the library and lays settings
@@ -1222,6 +1274,10 @@ export default function PartView({
       else return
     } else if (event.key === "Escape" && show) {
       endShowing()
+    } else if (event.key === "Escape" && (clickedAt || (byHand.edit && byHand.edit.step !== "saving"))) {
+      setChosen(null)
+      leaveHand.current()
+      if (selected) pickFeature(null)
     } else if (event.key === "Escape" && clicked) {
       setChosen(null)
     } else if (event.key === "Escape" && tool && !draft) {
@@ -1247,7 +1303,6 @@ export default function PartView({
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
   }, [])
-  const previewing = playback && playback.track.positions[playback.frame] !== playback.track.at
   // The rail's own button writes the same request in the chat, for the person to send.
   const fix = part?.archived ? undefined : part?.next_steps?.find((step) => step.id === "fix")?.say
   const askForFix = ask && fix ? () => ask(fix) : undefined
@@ -1372,6 +1427,7 @@ export default function PartView({
                   }
                 : undefined
             }
+            byHand={clickedAt?.piece === clicked.part && !clickedAt.spot.tight ? { kind: clickedAt.spot.kind, start: () => startHand(clickedAt) } : undefined}
             onShowOnly={() => {
               setChosen(null)
               setSplit((was) => ({ ...was, hidden: was.pieces.filter((p) => p.index !== clicked.index).map((p) => p.index) }))
@@ -1391,6 +1447,31 @@ export default function PartView({
     [show]
   )
   const shownPiece = useMemo(() => (show && show.piece !== null ? { index: show.piece, node: null } : null), [show])
+  const handMenu: ViewerAnchor[] = clickedAt && !clickedAt.piece && handy && !draft
+    ? [{
+        key: `by-hand:${clickedAt.spot.id}:${clickedAt.spot.shown.join()}`,
+        point: clickedAt.spot.shown,
+        asShown: true,
+        node: (
+          <HandMenu
+            click={clickedAt}
+            onStart={() => startHand(clickedAt)}
+            onAsk={askByHand && (() => askByHand(handRequest(clickedAt)))}
+          />
+        ),
+      }]
+    : made && !handling && handy
+      ? [{
+          key: `made-by-hand:${made.name}`,
+          point: selected!.at,
+          asShown: true,
+          node: <HandMenu made onChangeSize={() => {
+            pickFeature(null)
+            const normal = made.kind === "hole" ? (made.facing as [number, number, number]) : selected!.normal
+            byHand.resize({ spot: { id: selected!.id, kind: made.kind, at: made.at, normal, shown: made.at } }, made.param!, made.size)
+          }} />,
+        }]
+      : []
   const shownAnchors = useMemo<ViewerAnchor[]>(
     () => (show ? [...anchors.filter((a) => !a.asShown), { key: `show:${show.id}`, point: show.at, asShown: true, node: <ShowPointer say={show.say} /> }] : anchors),
     [show, anchors]
@@ -1713,7 +1794,7 @@ export default function PartView({
             covers={covers}
             key={viewing?.id ?? part?.id}
             glbUrl={glbUrl && absolute(glbUrl)}
-            sketch={sketch}
+            sketch={sketch ?? handSketch}
             change={change}
             gridfinity={!!shownBuild?.stats?.gridfinity}
             // A problem picked in the rail still shows its marker while the rest are hidden.
@@ -1731,7 +1812,8 @@ export default function PartView({
             measuring={measuring}
             measurement={measurement}
             onMeasure={setMeasurement}
-            selected={selected?.id ?? null}
+            selected={placing?.click.spot.id ?? (clickedAt?.spot.kind === "round" ? clickedAt.spot.id : null) ?? selected?.id ?? null}
+            onHand={handy && !picking && !show && !draft ? onHand : undefined}
             onSelect={viewing || picking || show || part?.archived ? undefined : (feature) => pickFeature(feature, feature ? drivenBy(feature, stats) : undefined)}
             // With one marker shown, its index in the viewer is 0, not its index in the rail.
             onHighlight={markersHidden ? (index) => index == null && setHighlight(null) : setHighlight}
@@ -1753,7 +1835,7 @@ export default function PartView({
             onRemoveView={part && !viewing ? (name) => deleteView(part.id, name).catch(stageFail) : undefined}
             playback={stagePlayback}
             trail={show ? !!show.motion : tool === "move"}
-            anchors={shownAnchors}
+            anchors={show ? shownAnchors : [...shownAnchors, ...handMenu]}
             sizes={previewing || show ? [] : sizes}
             scenery={!sceneryHidden}
             hardware={!hardwareHidden}
@@ -2000,6 +2082,21 @@ export default function PartView({
           folded={!sizesOpen}
           printRef={printCard}
           cardRef={settingsCard}
+          handRef={handCard}
+          handDone={!handling}
+          hand={byHand.edit && !viewing ? (
+            <HandCard
+              key={byHand.edit.click.spot.at.join()}
+              edit={byHand.edit}
+              copies={pieces.filter((p) => p.part === byHand.edit!.click.piece).length}
+              onSize={byHand.setSize}
+              onFollow={byHand.follow}
+              onSave={() => void byHand.save()}
+              onUndo={() => void byHand.undo()}
+              onClose={() => leaveHand.current()}
+              onAsk={askByHand}
+            />
+          ) : undefined}
           onFold={(folded) => setSizesOpen(!folded)}
           problem={trouble}
           variantPicker={
@@ -2245,6 +2342,35 @@ function drivenBy(feature: Selected, stats: BuildStats | null): string | undefin
   const hole = center && stats?.hole_controls?.find((h) => Math.abs(h.diameter - (across ?? 0)) < 0.01 && Math.hypot(...h.center.map((c, i) => c - center[i])) < 0.05)
   const face = stats?.face_controls?.find((f) => f.sign * normal[f.axis] > 0.999 && Math.abs(at[f.axis] - f.center[f.axis]) < 0.01)
   return hole?.param ?? (feature.kind === "face" ? face?.param : undefined)
+}
+
+/** A hole or a rounded edge the person made by hand, as the build found it on the part. */
+interface MadeByHand {
+  name: string
+  kind: "round" | "hole"
+  param: string | null
+  size: number
+  at: [number, number, number]
+  facing: number[] | number[][]
+  /** Along the edge it was, for a rounded one. */
+  line?: [number, number, number][]
+}
+
+function madeByHand({ kind, across, center, axis, at }: Selected, edits: MadeByHand[]): MadeByHand | undefined {
+  const off = (p: number[], q: number[]) => Math.hypot(...p.map((v, i) => v - q[i]))
+  return edits.find((e) => {
+    if (!e.param || across === undefined || Math.abs(across - e.size * (e.kind === "hole" ? 1 : 2)) > 0.02) return false
+    if (e.kind === "hole") {
+      if (kind !== "hole" || !center || !axis) return false
+      const along = e.at.reduce((n, v, i) => n + (v - center[i]) * axis[i], 0)
+      return off(e.at, center.map((v, i) => v + along * axis[i])) < 0.05
+    }
+    if (kind !== "round" || !e.line || e.line.length !== 2) return false
+    const [a, b] = e.line
+    const span = b.map((v, i) => v - a[i])
+    const t = Math.max(0, Math.min(1, at.reduce((n, v, i) => n + (v - a[i]) * span[i], 0) / span.reduce((n, v) => n + v * v, 0)))
+    return off(at, a.map((v, i) => v + t * span[i])) < e.size
+  })
 }
 
 /** What a part needs around it to move: its height where that is what grows, or its footprint too. */

@@ -1,5 +1,5 @@
-functions:
-covers: following a hole, flat face or slot through edits, checking hole size, count and spacing, resizing holes and flats on the part, saving a camera view of a detail, and pointing at a spot on the person's screen
+functions: hand_hole, hand_round
+covers: following a hole, flat face or slot through edits, checking hole size, count and spacing, resizing holes and flats on the part, saving a camera view of a detail, pointing at a spot on the person's screen, and keeping the holes and rounded edges a person added by hand
 
 ## Follow a feature
 
@@ -58,3 +58,15 @@ Say the view's name in your answer, so the person knows it is there.
 The result's `build_found` is what the build found at that position. If your sentence says something else, your sentence is wrong.
 
 When the person asks where something is or how it works, answer with `show` first and words after: the place, then the cut or the position that explains it. Two or three in a turn are plenty, because each stays up long enough to be read.
+
+## Keep what the person changed by hand
+
+The person can click an edge and round it, or click a flat face and add a hole. nurb writes each one as a step at the end of the part, `hand_round` or `hand_hole`, with its size as a keyword default. These are the person's own decisions, so treat them like a fixed size. Never write one of these steps yourself: for a hole or a rounded edge you make, use ordinary geometry.
+
+When you change or rewrite a part that has them:
+
+- Keep every step, its name, and its size as the same keyword default. Leave them last, after `polish()`, in the same order.
+- `near` is a spot in the part's own coordinates, written as sums of the part's sizes. If you rename a size, use the new name. If you move the origin or replace the sizes, work out the same physical spot in the new terms. `facing` is the way the face or the two faces point.
+- A write that leaves a step out is refused. If the person asked for it to go, name it in `remove_hand_edits` and drop its keyword default too. If the change they asked for takes away the face or the edge it sits on, say so and ask what they want.
+- Read `hand_edits` in the build result. `was_at` or `was_size` means your write moved or resized one. Fix it unless that is what they asked for, or the part grew and it moved along.
+- A build that fails with the name of one, such as "Added hole: the face it was made on has moved", means `near` no longer lands on it. Correct `near`. Don't take the step out to get a passing build.

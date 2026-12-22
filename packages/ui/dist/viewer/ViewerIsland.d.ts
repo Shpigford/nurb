@@ -1,6 +1,7 @@
 import { JSX, ReactNode, RefObject } from 'react';
 import { Box3, PerspectiveCamera, Object3D } from 'three';
 import { Playback } from './assemblyMotion';
+import { HandSpot } from './handEdit';
 import { Feature, Measurement } from './measure';
 import { Sketch } from './sketch';
 import { SizeChange } from './sizeChange';
@@ -77,6 +78,9 @@ export interface ViewerIslandProps {
     selected?: string | null;
     /** A click on a face reports what it is, and one on empty ground reports null. */
     onSelect?: (feature: Selected | null) => void;
+    /** While set, a click says what can be done by hand at that spot, or null where nothing can. An edge that
+     * can be rounded then counts as the thing clicked, before the face it is on. */
+    onHand?: (spot: HandSpot | null, piece: Piece | null) => void;
     /** Called when the user clicks a finding's glow (index) or empty space (null). */
     onHighlight?: (index: number | null) => void;
     /** A rough shape drawn until there is a model, or over one to mark what is about to change. A model that lands as it goes takes its place. */

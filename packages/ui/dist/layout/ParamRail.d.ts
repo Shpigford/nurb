@@ -21,6 +21,10 @@ export interface ParamRailProps {
         top: ReactNode;
         details: ReactNode;
     }) => ReactNode;
+    /** A change being made by hand on the part. It takes the settings' place while its size is chosen. */
+    hand?: ReactNode;
+    /** The change is made and only says so, above the settings. */
+    handDone?: boolean;
     /** What is wrong with the part, for the print card to say while the sizes that explain it are closed. */
     problem?: {
         text: string;
@@ -32,7 +36,8 @@ export interface ParamRailProps {
     /** The print card, for the stage to keep clear of. */
     printRef?: Ref<HTMLElement>;
     cardRef?: Ref<HTMLElement>;
+    handRef?: Ref<HTMLElement>;
     folded?: boolean;
     onFold?: (folded: boolean) => void;
 }
-export default function ParamRail({ label, choices, unsaved, variantPicker, pinned, notes, params, problem, print, actions, printRef, cardRef, folded, onFold, }: ParamRailProps): import("react").JSX.Element;
+export default function ParamRail({ label, choices, unsaved, variantPicker, pinned, notes, params, hand, handDone, problem, print, actions, printRef, cardRef, handRef, folded, onFold, }: ParamRailProps): import("react").JSX.Element;

@@ -10,6 +10,7 @@ Variants are written into the card, not the source; see variants.py.
 """
 
 import ast
+import dataclasses
 import functools
 import json
 import math
@@ -263,3 +264,156 @@ def typed_values(params, values, part_name):
             raise ValueError(f"{name} takes {wants}, not {value!r}")
         typed[name] = number
     return typed
+
+
+# --- changes made by hand on the part -----------------------------------------
+
+HAND = {"hand_round": ("round", "radius", "rounded_edge"), "hand_hole": ("hole", "diameter", "added_hole")}
+
+
+@dataclasses.dataclass
+class HandStep:
+    kind: str
+    near: str
+    facing: list
+    size: float
+    where: str
+    needs: list = dataclasses.field(default_factory=list)
+
+
+def hand_place(source, name):
+    """(part function, its last return), where a step can go in: after everything else the part does."""
+    unclear = "This part's design has no one place where nurb can add a change by hand."
+    try:
+        fn = _part_function(ast.parse(source), name)
+    except SyntaxError:
+        raise EditError(unclear) from None
+    returns, waiting = [], [(n, False) for n in fn.body]
+    while waiting:
+        node, draft = waiting.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        if isinstance(node, ast.Return):
+            if not draft:
+                returns.append(node)
+            continue
+        quick = isinstance(node, ast.If) and isinstance(node.test, ast.Name) and node.test.id == "draft"
+        if quick:
+            waiting += [(n, True) for n in node.body] + [(n, draft) for n in node.orelse]
+        else:
+            waiting += [(n, draft) for n in ast.iter_child_nodes(node)]
+    if len(returns) != 1 or returns[0] is not fn.body[-1] or returns[0].value is None:
+        raise EditError(unclear)
+    return fn, returns[0]
+
+
+def _numbered(values):
+    return "(" + ", ".join(f"{round(float(v), 4) + 0.0:g}" for v in values) + ")"
+
+
+def _free(name, taken):
+    return next(n for n in (name, *(f"{name}_{i}" for i in range(2, 1000))) if n not in taken)
+
+
+def _add_param(source, fn, name, value):
+    """`name=value` after the last setting in the signature, on a line of its own where they have one each."""
+    text = f"{name}={value!r}"
+    args = [*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs]
+    defaults = _defaults(fn)
+    if fn.args.kwonlyargs and any(a.arg not in defaults for a in args) or fn.args.vararg:
+        raise EditError("This part's design has no one place where nurb can add a change by hand.")
+    lines = source.splitlines(keepends=True)
+    if not args:
+        row = fn.lineno - 1
+        head, paren, tail = lines[row].partition("(")
+        lines[row] = head + paren + text + tail
+        return "".join(lines)
+    # `draft` is the build's own switch and reads best last.
+    real = [a for a in args if a.arg != "draft"] or args
+    last = real[-1]
+    end = defaults.get(last.arg) or last.annotation or last
+    row = lines[end.end_lineno - 1].encode()
+    head, tail = row[: end.end_col_offset].decode(), row[end.end_col_offset :].decode()
+    alone = lines[last.lineno - 1][: last.col_offset].strip() == "" and last.lineno != fn.lineno and not tail.strip().startswith(")")
+    if alone and (not tail.lstrip().startswith(",") or not tail.lstrip()[1:].strip() or tail.lstrip()[1:].strip().startswith("#")):
+        if not tail.lstrip().startswith(","):
+            tail = "," + tail
+        lines[end.end_lineno - 1] = head + tail + lines[last.lineno - 1][: last.col_offset] + text + ",\n"
+    else:
+        lines[end.end_lineno - 1] = head + ", " + text + tail
+    return "".join(lines)
+
+
+def add_hand_step(source, name, step):
+    """The source with one named step before the part returns. Returns (source, the setting that holds its size)."""
+    call, (_, size, stem) = next((c, h) for c, h in HAND.items() if h[0] == step.kind)
+    fn, last = hand_place(source, name)
+    tree = ast.parse(source)
+    taken = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
+    param = _free(stem, taken)
+    lines = source.splitlines(keepends=True)
+    pad = lines[last.lineno - 1][: last.col_offset]
+    if pad.strip():
+        raise EditError("This part's design has no one place where nurb can add a change by hand.")
+    facing = "(" + ", ".join(_numbered(f) for f in step.facing) + ")" if step.kind == "round" else _numbered(step.facing)
+    what = f"Edge between {step.where} rounded" if step.kind == "round" and " and " in step.where else f"Edge on {step.where} rounded" if step.kind == "round" else f"Hole on {step.where} added"
+    body = last.value.id if isinstance(last.value, ast.Name) else _free("made", taken)
+    text = [
+        f"{pad}# {what} by hand. Keep this step when you change the part.\n",
+        f'{pad}{body} = {call}({body}, "{param}", near={step.near}, facing={facing}, {size}={param})\n',
+        f"{pad}return {body}\n",
+    ]
+    end = last.end_lineno
+    if isinstance(last.value, ast.Name):
+        # A comment beside the return stays beside it.
+        text[-1] = "".join(lines[last.lineno - 1 : end])
+        if not text[-1].endswith("\n"):
+            text[-1] += "\n"
+    else:
+        whole = "".join(lines[last.lineno - 1 : end])
+        if not whole.endswith("\n"):
+            whole += "\n"
+        text.insert(0, pad + body + " =" + whole[len(pad) + len("return") :])
+    lines[last.lineno - 1 : end] = text
+    out = _add_param("".join(lines), fn, param, step.size)
+    out = _add_imports(out, call, step.needs)
+    check = _part_function(ast.parse(out), name)
+    if _number(_defaults(check)[param]) != step.size or [s["name"] for s in hand_steps(out)].count(param) != 1:
+        raise EditError("Writing this change into the part did not come out right.")
+    return out, param
+
+
+def _add_imports(source, call, needs):
+    tree = ast.parse(source)
+    imports = [n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))]
+    star = any(isinstance(n, ast.ImportFrom) and n.module == "nurb" and any(a.name in ("*", call) for a in n.names) for n in imports)
+    wanted = ([] if star else [("nurb", call)]) + list(dict.fromkeys(needs))
+    if not wanted:
+        return source
+    lines = source.splitlines(keepends=True)
+    after = imports[-1].end_lineno if imports else 0
+    lines[after:after] = [f"from {module} import {name}\n" for module, name in wanted]
+    return "".join(lines)
+
+
+def hand_steps(source):
+    """Each change made by hand that a part's source holds: its name, kind, the setting with its size, and the size."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return []
+    out = []
+    sizes = _sizes(source)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        called = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+        if called not in HAND or len(node.args) < 2 or not isinstance(node.args[1], ast.Constant):
+            continue
+        kind, word, _ = HAND[called]
+        given = {k.arg: k.value for k in node.keywords}
+        size = given.get(word)
+        param = size.id if isinstance(size, ast.Name) else None
+        out.append(dict(name=node.args[1].value, kind=kind, param=param, size=sizes.get(param) if param else _number(size) if size is not None else None,
+                        text=ast.get_source_segment(source, node)))
+    return out

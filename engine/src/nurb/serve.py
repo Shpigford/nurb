@@ -1582,6 +1582,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if role == "user" and not library:
                 if story := library_story.told(conn, project_id, part, row["sequence_number"]):
                     result["library"] = story
+                if did := db.done_by_person(conn, project_id, part, row["sequence_number"]):
+                    result["by_person"] = did
             if role == "user" and not files and not drafted and not library:
                 previous = conn.execute(
                     "SELECT json_extract(payload,'$.drawing_question'), content, part, json_extract(payload,'$.agent') FROM messages"
@@ -2524,7 +2526,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
             revision_id = db.add_revision(
                 conn, part["id"], source, card_md=current["card_md"], note=note
             )
-            run_id, _ = engine_run.run_build(conn, part["id"])
+            # Other sizes the person is trying and has not saved stay on the page.
+            trying = _values(conn, _part_row(conn, part["id"]), sent.get("trying"))
+            run_id, _ = engine_run.run_build(conn, part["id"], overrides=trying or None)
             run = _run_row(conn, run_id)
             part = _part_row(conn, part["id"])  # its current revision has moved
             build = _part_build(conn, part["project_id"], part, run)
@@ -2533,7 +2537,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             db.add_message(
                 conn,
                 part["project_id"],
-                "assistant",
+                "event",
                 f"Saved by hand: {edit.changed(current['source'], source) or spoken}.",
                 {
                     "tool": "apply_params",
@@ -2556,6 +2560,93 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 "skipped": skipped,
                 "build": build,
             }
+
+        return await acted(work)
+
+    # Where each click could go, worked out while the person types a size. Memory only: a
+    # click is about the part as it stands, and saving looks again.
+    hand_plans = {}
+
+    async def part_hand_plan(request):
+        """Whether an edge can be rounded or a hole added where the person clicked, and what
+        there is to choose. `piece` names the part clicked in an assembly: the change goes
+        into that part's own design."""
+        sent = await body_of(request)
+        kind, piece = sent.get("kind"), word(sent, "piece", "piece must be a part's name")
+        spots = [sent.get("at"), sent.get("normal")]
+        if kind not in ("round", "hole") or not all(
+            isinstance(s, list) and len(s) == 3 and all(type(v) in (int, float) and math.isfinite(v) for v in s) for s in spots
+        ):
+            raise _Refused(400, "Send kind, at and normal: what to do, where, and which way that face points.")
+
+        def work(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            values = _values(conn, part, sent.get("values"))
+            made = engine_run.by_hand(conn, part, "plan", name=part["name"], values=values, kind=kind,
+                                      at=spots[0], normal=spots[1], piece=piece or None)
+            if "refused" in made:
+                return made
+            target = mcp_server._part(conn, part["project_id"], made["part"])
+            if target is None or target["source"] != made["source"]:
+                return {"refused": "The part changed since you clicked. Click the spot again."}
+            if target["archived"]:
+                return {"refused": "This part is archived. Unarchive it to change it."}
+            key = db.new_id()
+            hand_plans[key] = (target["id"], target["current_revision_id"], values if target["id"] == part["id"] else None, made)
+            while len(hand_plans) > 32:
+                hand_plans.pop(next(iter(hand_plans)))
+            return {"id": key, "part_id": target["id"], "part": target["name"], "size": made["size"], "asks": made["asks"]}
+
+        return await acted(work)
+
+    async def part_hand(request):
+        """Save one worked out change: a named step in the part's source, built and checked
+        here first, at these sizes and at others. `refused` says why it was not saved."""
+        sent = await body_of(request)
+        size, stay = sent.get("size"), sent.get("stay") or {}
+        if type(size) not in (int, float) or not 0 < size < 1000 or not isinstance(stay, dict):
+            raise _Refused(400, "size takes a number of mm above zero")
+
+        def work(conn):
+            found = hand_plans.get(sent.get("plan"))
+            if found is None:
+                return {"refused": "nurb started again since you clicked. Click the spot again."}
+            part_id, revision_id, values, made = found
+            moved = {"refused": "The part changed since you clicked. Click the spot again."}
+            part = _part_row(conn, part_id)
+            if part["current_revision_id"] != revision_id:
+                return moved
+            done = engine_run.by_hand(conn, part, "write", made=made, size=size, stay=stay)
+            if "refused" in done:
+                return done
+            try:
+                late = trials.guard_sources(conn, part["project_id"], {("part", part["name"]): done["source"]})
+            except trials.Refused as exc:
+                return {"refused": str(exc)}
+            part = mcp_server._part(conn, part["project_id"], part["name"])
+            if part is None or part["current_revision_id"] != revision_id:
+                return moved
+            where = done["where"]
+            said = f"a {size:g} mm hole on {where}" if made["kind"] == "hole" else f"an edge rounded at {size:g} mm, {'between' if ' and ' in where else 'on'} {where}"
+            note = f"Added by hand: {said}"
+            saved = db.add_revision(conn, part_id, done["source"], card_md=part["card_md"], note=note)
+            if late:
+                trials.unfinished(conn, [part_id])
+            hand_plans.pop(sent.get("plan"), None)
+            # At the sizes on the page, saved or not: a change by hand changes none of them.
+            run_id, _ = engine_run.run_build(conn, part_id, overrides=values or None)
+            run = _run_row(conn, run_id)
+            part = _part_row(conn, part_id)
+            build = _part_build(conn, part["project_id"], part, run)
+            # Clicked in an assembly, the part has to be named: the chat is about all of them.
+            whose = "" if part_id == request.path_params["part_id"] else f" of {part['name'].replace('_', ' ')}"
+            did = f"You added {said}{whose}." if made["kind"] == "hole" else f"You rounded an edge{whose} at {size:g} mm, {'between' if ' and ' in where else 'on'} {where}."
+            db.add_message(conn, part["project_id"], "event", did, {
+                "tool": "hand_edit", "summary": f"{part['name']} built: {run['status']}, {len(build['findings'])} findings",
+                "run_id": run_id, "part_name": part["name"],
+            }, part=part["name"])
+            return {"part_id": part_id, "revision_id": saved, "before": revision_id, "param": done["param"],
+                    "problems": done["problems"], "later": done["later"]}
 
         return await acted(work)
 
@@ -2788,7 +2879,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             db.add_message(
                 conn,
                 part["project_id"],
-                "assistant",
+                "event",
                 f"{note} of {part['name']}.",
                 {
                     "tool": "restore_revision",
@@ -4411,6 +4502,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/steps/{run_id}/{step:int}/{picture:int}.png", endpoint=answering(part_step_picture)),
         Route("/api/parts/{part_id}/instructions", endpoint=answering(part_instructions), methods=["POST"]),
         Route("/api/parts/{part_id}/confirm-fit", endpoint=answering(confirm_fit), methods=["POST"]),
+        Route("/api/parts/{part_id}/hand/plan", endpoint=answering(part_hand_plan), methods=["POST"]),
+        Route("/api/parts/{part_id}/hand", endpoint=answering(part_hand), methods=["POST"]),
         Route("/api/parts/{part_id}/side", endpoint=answering(part_side), methods=["POST"]),
         Route("/api/parts/{part_id}/print", endpoint=answering(part_print), methods=["POST"]),
         Route("/api/parts/{part_id}/print/{version}/{index:int}.glb", endpoint=part_print_glb),

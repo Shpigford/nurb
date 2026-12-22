@@ -1628,6 +1628,20 @@ def add_message(conn, project_id, role, content, payload, part=None, message_id=
     return message_id
 
 
+def done_by_person(conn, project_id, part, before):
+    """What the person did to the part themselves since the last thing said about it, in
+    order. An agent's own conversation never held it, so its next turn is told."""
+    return [
+        row["content"]
+        for row in conn.execute(
+            "SELECT content FROM messages WHERE project_id=? AND part IS ? AND role='event' AND content != '' AND sequence_number<?"
+            " AND sequence_number > COALESCE((SELECT MAX(sequence_number) FROM messages WHERE project_id=? AND part IS ?"
+            " AND role='user' AND sequence_number<?), 0) ORDER BY sequence_number",
+            (project_id, part, before, project_id, part, before),
+        )
+    ]
+
+
 def latest_run(conn, part_id, revision_id=None, *, summary=False):
     """The part's newest build attempt, whatever its status, across every revision.
 
@@ -1897,12 +1911,13 @@ class RevisionMoved(Exception):
 def message_numbers(conn, project_id):
     """Message id -> the number the chat shows beside it, counting from one.
 
-    Only what was said is numbered: a message with words or files in it. The page reads
+    Only what was said is numbered: a message with words or files in it, and not a line
+    about what the person did. The page reads
     these instead of counting for itself, so the number a person quotes is the one an
     agent can look up.
     """
     rows = conn.execute(
-        "SELECT id, content, payload FROM messages WHERE project_id = ? ORDER BY sequence_number, created_at",
+        "SELECT id, content, payload FROM messages WHERE project_id = ? AND role != 'event' ORDER BY sequence_number, created_at",
         (project_id,),
     ).fetchall()
     numbers = {}

@@ -12,6 +12,8 @@ function facing([x, y, z]: Vec3): string {
   return "a sloped face"
 }
 
+export const facingWords = facing
+
 /** The sentence a click drops into the chat, ahead of whatever the person asks: on the
  * part, or on the object shown beside it (a scan of the thing the part is for). */
 export function spotText(point: Vec3, normal: Vec3, on: "part" | "object" = "part"): string {
