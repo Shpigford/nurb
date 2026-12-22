@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type CSSProperties, type ReactNode, type Ref } from "react"
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react"
 import { Button, Icon, Menu, SegmentedControl, type IconName, type MenuItem, type Section } from "@nurb/ui"
 
 /** What the pointer or the bar is doing to the part. One at a time, and none puts the part back as it was. */
@@ -36,9 +36,38 @@ export function Slider({ label, value, onChange }: { label: string; value: numbe
       value={value}
       onChange={(e) => onChange(Number(e.target.value))}
       aria-label={label}
-      className="param-slider w-44 min-w-16 shrink"
+      className="param-slider w-44 min-w-12 shrink"
       style={{ "--pct": value } as CSSProperties}
     />
+  )
+}
+
+/** Where the cut stands, in mm from the part's low end, to read or to type. */
+function CutPosition({ section, setSection, size }: { section: Section; setSection: (section: Section) => void; size: number }) {
+  const [draft, edit] = useState<string>()
+  const commit = () => {
+    const mm = Number(draft?.replace(",", "."))
+    if (draft?.trim() && Number.isFinite(mm)) setSection({ ...section, t: Math.max(0, Math.min(1, mm / size)) })
+    edit(undefined)
+  }
+  return (
+    <label className="mono-value flex h-7 shrink-0 items-center gap-1 rounded-[4px] border border-line px-2 text-ink focus-within:border-ink pointer-coarse:h-11">
+      <input
+        type="text"
+        inputMode="decimal"
+        aria-label="Cut position in millimeters"
+        title={section.axis === "z" ? "How far up from the bottom the cut is" : section.axis === "x" ? "How far from the left the cut is" : "How far from the front the cut is"}
+        className="w-9 bg-transparent text-right outline-none"
+        value={draft ?? (section.t * size).toFixed(1)}
+        onChange={(e) => edit(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit()
+          if (e.key === "Escape") edit(undefined)
+        }}
+      />
+      <span className="text-muted">mm</span>
+    </label>
   )
 }
 
@@ -51,6 +80,8 @@ interface StageToolsProps {
   onTool: (tool: Tool | null) => void
   section: Section | null
   setSection: (section: Section) => void
+  /** The part's size along x, y and z, once a build has said. */
+  size?: [number, number, number]
   apart: number
   setApart: (value: number) => void
   /** How many of the two spots are placed, and how far apart they are once both are. */
@@ -70,7 +101,7 @@ interface StageToolsProps {
  * tool's controls in place of the rest, and Done, or Escape, puts them back.
  */
 export default function StageTools({
-  ref, viewItems, tools, tool, onTool, section, setSection, apart, setApart, measured, onMeasureAgain, moving, boards, motion, beside,
+  ref, viewItems, tools, tool, onTool, section, setSection, size, apart, setApart, measured, onMeasureAgain, moving, boards, motion, beside,
 }: StageToolsProps) {
   const bar = useRef<HTMLDivElement>(null)
   // Swapping the bar takes away the button that was pressed. A keyboard stays in the bar:
@@ -110,13 +141,17 @@ export default function StageTools({
     ) : say(measured.spots ? "Click the second spot" : "Click the first spot"),
     section: () => section ? (
       <>
-        <SegmentedControl
-          label="Cut across"
-          value={section.axis}
-          onValueChange={(axis) => setSection({ ...section, axis: axis as Section["axis"] })}
-          options={[{ value: "x", label: "X" }, { value: "y", label: "Y" }, { value: "z", label: "Z" }]}
-        />
+        <span className="shrink-0">
+          <SegmentedControl
+            label="Cut across"
+            value={section.axis}
+            onValueChange={(axis) => setSection({ axis: axis as Section["axis"], t: 0.5 })}
+            options={[{ value: "x", label: "X" }, { value: "y", label: "Y" }, { value: "z", label: "Z" }]}
+          />
+        </span>
         <Slider label="Section position" value={section.t} onChange={(t) => setSection({ ...section, t })} />
+        {size ? <CutPosition section={section} setSection={setSection} size={size["xyz".indexOf(section.axis)]} /> : null}
+        <Button size="sm" className="h-8 text-ink" title="Show the other half" onClick={() => setSection({ ...section, flip: !section.flip })}>Flip</Button>
       </>
     ) : null,
     apart: () => <Slider label="Pull apart" value={apart} onChange={setApart} />,
@@ -135,14 +170,14 @@ export default function StageTools({
         role="group"
         aria-label={on ? on.label : "Part tools"}
         onKeyDown={onKeyDown}
-        className={`panel pointer-events-auto flex min-h-14 max-w-full min-w-0 items-center ${on ? "gap-3.5 pr-[11px] pl-4" : "p-1"}`}
+        className={`panel pointer-events-auto flex min-h-14 max-w-full min-w-0 items-center ${on ? "gap-3.5 pr-[11px] pl-4" : "p-1"} ${tool === "section" ? "max-[1360px]:gap-2" : ""}`}
       >
         {on ? (
           <>
             <Icon name={on.icon} className="size-4! text-ink" />
-            {on.tool === "move" ? null : <span className="text-label shrink-0 font-semibold text-ink">{on.tool === "section" ? "Section cut" : on.label}</span>}
+            {on.tool === "move" ? null : <span className={`text-label shrink-0 font-semibold text-ink ${on.tool === "section" ? "max-[1360px]:sr-only" : ""}`}>{on.tool === "section" ? "Section cut" : on.label}</span>}
             {controls[on.tool]()}
-            <Button variant="ink" className="ml-3.5 h-8 px-3.5" title="Put the part back and show the tools (Esc)" onClick={() => pick(null)}>
+            <Button variant="ink" className={`${tool === "section" ? "max-[1360px]:ml-0" : ""} ml-3.5 h-8 shrink-0 px-3.5`} title="Put the part back and show the tools (Esc)" onClick={() => pick(null)}>
               Done
             </Button>
           </>

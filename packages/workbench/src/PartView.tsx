@@ -69,6 +69,7 @@ import {
   deleteLabel,
   deletePart,
   deleteVariant,
+  deleteView,
   exportInstructions,
   exportPart,
   fetchFonts,
@@ -77,6 +78,7 @@ import {
   renameLabel,
   renamePart,
   saveVariant,
+  saveView,
   setLabel,
   slicerName,
   type ApplyResult,
@@ -381,6 +383,8 @@ export default function PartView({
   const [hardwareHidden, setHardwareHidden] = useHidden(HARDWARE_HIDDEN_KEY)
   const [gridHidden, setGridHidden] = useHidden("nurb.grid-hidden")
   const [sizesHidden, setSizesHidden] = useHidden(SIZES_HIDDEN_KEY)
+  // Kept for one part: another opens solid.
+  const [through, setThrough] = useState<string | null>(null)
   const [sizesOpen, setSizesOpen] = useHidden(SIZES_OPEN_KEY)
   const [highlight, setHighlight] = useState<number | null>(null)
   const [sharpShown, setSharpShown] = useState(false)
@@ -1650,6 +1654,11 @@ export default function PartView({
             // A past revision shows assembled, with no slider to pull it apart.
             explode={viewing ? 0 : apart}
             section={section}
+            onSection={setSection}
+            seeThrough={through === part?.id}
+            views={viewing ? undefined : part?.views}
+            onSaveView={part && !viewing ? (view) => saveView(part.id, view) : undefined}
+            onRemoveView={part && !viewing ? (name) => deleteView(part.id, name).catch(stageFail) : undefined}
             playback={playback}
             anchors={previewing ? [] : anchors}
             sizes={previewing ? [] : sizes}
@@ -1756,7 +1765,8 @@ export default function PartView({
             beside={sizesFolded}
             ref={tools}
             viewItems={[
-              { label: "Floor grid", checkbox: true, checked: !gridHidden, keepOpen: true, onSelect: () => setGridHidden((v) => !v) },
+              { label: "See-through", checkbox: true, checked: !!part && through === part.id, keepOpen: true, onSelect: () => setThrough((v) => (v === part?.id ? null : part?.id ?? null)) },
+              { label: "Floor grid", separated: true, checkbox: true, checked: !gridHidden, keepOpen: true, onSelect: () => setGridHidden((v) => !v) },
               { label: "Spot labels", checkbox: true, checked: !labelsHidden, keepOpen: true, onSelect: () => setLabelsHidden((v) => !v) },
               { label: "Problem markers", checkbox: true, checked: !markersHidden, keepOpen: true, onSelect: () => setMarkersHidden((v) => !v) },
               { label: "Stand-in objects", checkbox: true, checked: !sceneryHidden, keepOpen: true, onSelect: () => setSceneryHidden((v) => !v) },
@@ -1769,6 +1779,7 @@ export default function PartView({
             onTool={startTool}
             section={section}
             setSection={setSection}
+            size={shownBuild?.stats?.bbox as [number, number, number] | undefined}
             apart={apart}
             setApart={setApart}
             measured={{

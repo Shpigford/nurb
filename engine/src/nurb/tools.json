@@ -2676,6 +2676,110 @@
   }
  },
  {
+  "name": "save_view",
+  "title": "Save a view of the part",
+  "description": "Save a named camera view with the part, so the person can jump to the detail you mean from the camera menu. Use it once a build passes and the part has a detail worth a close look, such as a latch, a hinge or a cable exit. A plain part needs none. Up to 3 of yours per part. An existing name of yours is moved. After an edit moves the detail, save the view again at its new place.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name",
+    "name",
+    "at",
+    "from",
+    "across"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore."
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 100,
+     "description": "The detail in the person's words, one or two of them: Latch, Hinge, Cable exit."
+    },
+    "at": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 3,
+     "maxItems": 3,
+     "description": "The spot in the middle of the picture, [x, y, z] in the part's own mm."
+    },
+    "from": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 3,
+     "maxItems": 3,
+     "description": "The way from that spot to the camera, [x, y, z]. [1, -1, 0.8] looks from the front right, above. Pick a side where nothing stands in front of the detail."
+    },
+    "across": {
+     "type": "number",
+     "minimum": 1,
+     "maximum": 5000,
+     "description": "How many mm the picture spans. Two to three times the detail's own size shows what is around it."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "delete_view",
+  "title": "Remove a saved view",
+  "description": "Remove one of the views you saved with save_view, when the detail it shows is gone or you need room for a better one. The person's own views stay.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name",
+    "name"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore."
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "description": "The view's exact name."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true
+  }
+ },
+ {
   "name": "list_variants",
   "title": "List variants",
   "description": "List the part's variants: named sets of parameter values the person or an agent saved, such as a 0.6 nozzle version or a large size. Each has every parameter's value as saved; a parameter the part has since added reads its default, and one it has lost is named under dropped. The person picks a variant beside the part in the app, and the print plate can print a part at one.",

@@ -11,6 +11,7 @@ export function holeRims(hole: HoleControl, plane: Plane, size: number) {
     const ring = new Mesh(
       new RingGeometry(radius - width / 2, radius + width / 2, 96),
       new MeshBasicMaterial({
+        toneMapped: false,
         color: 0x172737, side: DoubleSide, clippingPlanes: [plane],
         polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false,
       })
