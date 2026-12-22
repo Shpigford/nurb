@@ -3,6 +3,7 @@
 import io
 import json
 import math
+import pathlib
 import tempfile
 import threading
 import zipfile
@@ -88,10 +89,10 @@ def view(client, part, **asked):
 
 def model(data, fmt="3mf"):
     if fmt == "3mf":
-        with tempfile.NamedTemporaryFile(suffix=".3mf") as file:
-            file.write(data)
-            file.flush()
-            return trimesh.util.concatenate([mesh for _, mesh in threemf.items(file.name)])
+        with tempfile.TemporaryDirectory() as folder:
+            file = pathlib.Path(folder) / "part.3mf"
+            file.write_bytes(data)
+            return trimesh.util.concatenate([mesh for _, mesh in threemf.items(file)])
     return trimesh.load(io.BytesIO(data), file_type=fmt)
 
 
