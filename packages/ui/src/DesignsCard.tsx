@@ -1,4 +1,22 @@
-import type { DesignOption } from "./types"
+import type { DesignOption, Message } from "./types"
+
+/** The comparisons nobody has to choose from: the agent saved that part itself before the
+    person said anything. `messages` is the conversation in order. */
+export function settledDesigns(messages: Message[]): Set<string> {
+  const settled = new Set<string>()
+  let open: { id: string; part?: string | null }[] = []
+  for (const { id, role, payload } of messages) {
+    if (role === "user") open = []
+    else if (payload?.type === "designs") open.push({ id, part: payload.part_name })
+    else if (payload?.tool === "write_part_source" || payload?.tool === "edit_part_source") {
+      // nurb refuses a write that should have waited for the person, and that saved nothing.
+      if (payload.type === "step" && payload.step.status === "failed") continue
+      const saved = payload.type === "build" ? payload.build.part_name : payload.type === "step" ? payload.step.object : null
+      for (const card of open) if (!card.part || card.part === saved) settled.add(card.id)
+    }
+  }
+  return settled
+}
 
 // Two designs the agent built side by side for one choice, as pictures, so the person
 // chooses between shapes they can see. `onChoose` is given only while the choice is open.

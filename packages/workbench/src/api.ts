@@ -109,6 +109,8 @@ export interface Part {
   /** Named sets of slider values saved on the part. */
   variants?: Variant[]
   build: PartBuild | null
+  /** Saved before its size check finished; the engine is finishing it now. */
+  checking_sizes?: boolean
   /** The slicer's price for the current revision at its defaults, which is how the plate prints it. */
   default_slice?: SliceResult | null
   labels?: PartLabel[]

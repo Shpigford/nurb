@@ -1054,6 +1054,21 @@ def _winding(points, mesh, chunk=200):
     return out
 
 
+def _solid(mesh):
+    """The mesh as a manifold, or None for one that does not close, like most scans."""
+    import manifold3d
+    import trimesh
+
+    welded = trimesh.Trimesh(vertices=mesh.vertices, faces=mesh.faces, process=True)
+    welded.merge_vertices()
+    if not welded.is_watertight or welded.volume <= 0:
+        return None
+    solid = manifold3d.Manifold(manifold3d.Mesh(
+        vert_properties=np.asarray(welded.vertices, np.float32), tri_verts=np.asarray(welded.faces, np.uint32)
+    ))
+    return solid if solid.status() == manifold3d.Error.NoError else None
+
+
 def interference(shape, shown):
     """Where the part cuts into what `show_with` put beside it, as findings.
 
@@ -1072,6 +1087,7 @@ def interference(shape, shown):
         return []
     low, high = part.bounds
     found = object_fit.access_findings(shape, access or {})
+    solid = _solid(part)
     for item in shown:
         name = getattr(item, "name", None) if isinstance(item, Scan) else None
         mesh = item.mesh if isinstance(item, Scan) else builder.to_mesh(item, 0.2)
@@ -1082,13 +1098,26 @@ def interference(shape, shown):
         if insert:
             label = f"the {name.replace('_', ' ')}" if name else "the object"
             found.extend(object_fit.travel(part, mesh, insert, label))
+        # Measuring how deep points sit takes seconds an object, and most objects only
+        # touch the part. The two solids say where they overlap in milliseconds, so only
+        # points there are measured. A scan that does not close has no such answer.
+        other = _solid(mesh) if solid is not None else None
+        overlaps = None if other is None else [piece.bounding_box() for piece in (solid ^ other).decompose()]
+        if overlaps == []:
+            continue
         points, _ = trimesh.sample.sample_surface(mesh, SAMPLES, seed=0)
         points = np.vstack([points, mesh.vertices[:: max(1, len(mesh.vertices) // SAMPLES)]])
         near = np.all((points > low - 1e-6) & (points < high + 1e-6), axis=1)
+        if overlaps:
+            # The solids are single precision, so a box a hair small must not drop a point.
+            boxes = np.asarray(overlaps)
+            near &= np.logical_or.reduce(
+                [np.all((points > box[:3] - 0.01) & (points < box[3:] + 0.01), axis=1) for box in boxes]
+            )
         points = points[near]
         if not len(points):
             continue
-        depth, _, _ = compare.nearest(points, part)
+        depth = compare.depths(points, part)
         # Inside or out by winding number, never by the nearest face's normal: at an
         # edge sharper than square, like the lip of a slot that holds the object, the
         # nearest face is as often the wrong one and space reads as material.

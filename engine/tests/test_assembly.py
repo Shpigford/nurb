@@ -155,33 +155,92 @@ def test_an_assembly_says_when_a_part_it_prints_needs_support(project):
     assert all(f.said.startswith("wheel: ") and f.where is None for f in found)
 
 
-def test_a_shared_file_edit_reaches_through_the_use_cache(project):
-    """measurements.toml and system.py feed geometry without touching the part
-    file's mtime, so the cache stamp has to cover them or an assembly keeps
-    serving the old solid -- silently, which is the failure measured() exists
-    to prevent."""
-    import os
+def built_siblings(monkeypatch):
+    """The names of the siblings that really build from here on."""
+    seen, real = [], builder.build
 
-    # The module, not the decorator `from nurb import assembly` would fetch.
-    from nurb import assembly as _decorator  # noqa: F401  -- documents the trap
+    def spy(path, *args, **kwargs):
+        seen.append(pathlib.Path(path).stem)
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(builder, "build", spy)
+    return seen
+
+
+def test_a_sibling_rebuilds_for_what_the_files_say_and_not_for_when(project, tmp_path, monkeypatch):
+    """A build writes the folder out again every time, so a cache on file times never
+    hits, and one that misses a file that feeds geometry serves the old solid in silence."""
     from nurb.assembly import _built
 
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     shared = project / "system.py"
-    shared.write_text("# shared\n")
-    write(project, "plate", PLATE)
+    shared.write_text("WIDE = 10.0\n")
+    plate = "from system import WIDE\n" + PLATE.replace("width=10.0", "width=WIDE")
+    write(project, "plate", plate)
+    path = write(project, "carrier", USE_ASM)
+    _built.clear()
+    seen = built_siblings(monkeypatch)
+
+    def rebuilds():
+        seen.clear()
+        shape = builder.build(path, overrides={"open_deg": 10.0})[0]
+        return "plate" in seen, round(shape._nurb_scene.instances[0].solid.bounding_box().size.X, 3)
+
+    assert rebuilds() == (True, 10.0)
+    for name, text in (("system.py", shared.read_text()), ("parts/plate.py", plate), ("parts/carrier.py", USE_ASM)):
+        (project / name).unlink()
+        (project / name).write_text(text)
+    assert rebuilds() == (False, 10.0)
+    shared.write_text("WIDE = 12.0\n")
+    assert rebuilds() == (True, 12.0)
+    assert len(_built) == 1  # the old entry was evicted, not joined
+    hardware = tmp_path / "config" / "nurb" / "hardware.toml"
+    hardware.parent.mkdir(parents=True)
+    hardware.write_text("hardware = []\n")
+    assert rebuilds() == (True, 12.0)
+    assert rebuilds() == (False, 12.0)
+
+
+def test_a_reused_sibling_follows_the_printer(project, tmp_path, monkeypatch):
+    """A vent's web is as thin as the nozzle allows, and the nozzle can live in Settings
+    or belong to the plate being laid out, neither of which is a file in the project."""
+    from nurb.grille import PLATE_WALL
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    write(project, "plate", "from nurb import *\n\n\n@part\ndef plate():\n    return Box(60, 60, 2) - grille(50, 50, 4)\n")
     path = write(project, "carrier", USE_ASM)
 
-    _built.clear()
-    builder.build(path)
-    before = set(_built)
-    assert len(before) == 1
+    def volume():
+        return builder.build(path)[0]._nurb_scene.instances[0].solid.volume
 
-    stat = shared.stat()
-    os.utime(shared, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
-    builder.build(path)
-    after = set(_built)
-    assert len(after) == 1
-    assert after != before  # the old entry was evicted, not joined
+    thin = volume()
+    token = PLATE_WALL.set(3.0)
+    try:
+        thick = volume()
+    finally:
+        PLATE_WALL.reset(token)
+    assert thick > thin and volume() == pytest.approx(thin)
+    config = tmp_path / "config" / "nurb" / "config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text("min_wall = 3.0\n")
+    assert volume() == pytest.approx(thick)
+
+
+def test_a_reused_sibling_still_says_what_it_measured(project):
+    """A fit that rests on a sibling's measurement goes stale by name, reused or not."""
+    from nurb import measurements
+
+    (project / "measurements.toml").write_text('[slot]\nvalue = 10.0\nunit = "mm"\nhow = "calipers"\n')
+    write(project, "plate", PLATE.replace("Box(width, 10, 2)", 'Box(measured("slot"), 10, 2)'))
+    path = write(project, "carrier", USE_ASM)
+    for _ in range(2):
+        used = set()
+        token = measurements.READ.set(used)
+        try:
+            builder.build(path)
+        finally:
+            measurements.READ.reset(token)
+        assert used == {"slot"}
 
 
 def test_an_assembly_glb_keeps_each_piece_as_its_own_nodes(project):

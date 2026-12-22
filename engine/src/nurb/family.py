@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import sqlite3
 import tempfile
 import time
 
@@ -11,13 +12,17 @@ from . import db, engine_run, materialize, requirements, shared, trials, variant
 MOVED = "The project changed. Reset the changes and check the new settings."
 
 
+def _title(part):
+    return part["title"] or part["name"].replace("_", " ").capitalize()
+
+
 class Blocked(trials.Refused):
     """Keep the exact part identifier for the agent and its display title for the panel."""
 
     def __init__(self, part, preset, reason):
         suffix = f" ({preset['name']})" if preset else ""
         super().__init__(f"Shared changes not saved. {part['name']}{suffix}: {reason}")
-        title = part["title"] or part["name"].replace("_", " ").capitalize()
+        title = _title(part)
         # A part's suggested remedy can refer to a field outside this editor.
         # Keep the full diagnostic for the agent and show the constraint here.
         sentence, stop, _ = reason.partition(". ")
@@ -91,13 +96,14 @@ def settings(conn, project, sent, deadline=None):
 
 
 def _trial(root, part, plan, deadline):
+    """The part's default build, or None, and whether everything it saves was checked in time."""
     name = part["name"]
 
     def build(preset=None):
         values = preset["values"] if preset else None
         result = engine_run.trial_build(root, name, values, bool(plan), deadline, lambda: False, check_mates=True)
         if not result or result["timed_out"] or time.monotonic() >= deadline:
-            raise Blocked(part, preset, "The check ran out of time. Try again.")
+            return None
         if result["glb_bytes"] is None:
             detail = (result["error"] or "Build failed").strip().splitlines()[-1][:300]
             raise Blocked(part, preset, detail.removeprefix("ValueError: "))
@@ -111,20 +117,67 @@ def _trial(root, part, plan, deadline):
         return result
 
     default = build()
-    for preset in variants.of(part["card_md"], default["params"]):
-        build(preset)
-    return default
+    if default is None:
+        return None, False
+    presets = [build(preset) for preset in variants.of(part["card_md"], default["params"])]
+    return default, None not in presets
+
+
+def finish(conn, part_id):
+    """The check a save did not wait for. The part's own page reports its defaults. A saved
+    size has no page of its own until it is picked, so a failing one is said in the chat."""
+    owed = conn.execute("SELECT token, presets FROM unfinished_checks WHERE part_id=?", (part_id,)).fetchone()
+    if owed is None:
+        return
+    part = conn.execute(
+        "SELECT p.*, r.source, r.card_md FROM parts p JOIN part_revisions r ON r.id=p.current_revision_id WHERE p.id=?",
+        (part_id,),
+    ).fetchone()
+    said = None
+    try:
+        if part is None or part["archived"]:
+            return _settle(conn, part_id, owed["token"])
+        engine_run.run_build(conn, part_id)
+        if owed["presets"]:
+            scratch = db.home() / "scratch"
+            with tempfile.TemporaryDirectory(dir=scratch) as folder:
+                root = materialize.materialize(conn, part["project_id"], into=folder)
+                try:
+                    _, done = _trial(root, part, requirements.snapshot(conn, part, {}),
+                                     time.monotonic() + engine_run.BUILD_TIMEOUT_SECONDS)
+                    if not done:
+                        said = f"Some sizes of {_title(part)} take too long to check. Pick each one to see it before you print it."
+                except Blocked as exc:
+                    said = f"The last shared change does not work for {exc.blocker['part']}. {exc.blocker['reason']}"
+    except sqlite3.OperationalError:
+        # Another writer held the database, so nothing was recorded and the check is still owed.
+        raise
+    except Exception:
+        _settle(conn, part_id, owed["token"], part)
+        raise
+    _settle(conn, part_id, owed["token"], part, said)
+
+
+def _settle(conn, part_id, token, part=None, said=None):
+    """A newer edit may have left its own check owing while this one ran, and that one stays."""
+    with db.transaction(conn):
+        mine = conn.execute("DELETE FROM unfinished_checks WHERE part_id=? AND token=?", (part_id, token)).rowcount
+        if mine and part is not None:
+            if said:
+                db.add_message(conn, part["project_id"], "assistant", said, {"scoped": True})
+            db.changed("part", part_id, part["project_id"])
 
 
 def check(conn, project, files, users, deadline):
-    """Return the results together with a check to run inside the write transaction."""
+    """Return a check to run inside the write transaction, the results that are ready, and
+    the parts that ran out of time. Running out of time is no answer, so it never refuses."""
     def snapshot():
         if engine_run.needs_approval(conn, project):
             raise engine_run.NeedsApproval(engine_run.NEEDS_APPROVAL)
         return version(conn, project), {p["id"]: requirements.snapshot(conn, p, {}) for p in users}
 
     before = snapshot()
-    defaults = {}
+    defaults, late = {}, []
     if users:
         scratch = db.home() / "scratch"
         scratch.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -135,15 +188,17 @@ def check(conn, project, files, users, deadline):
                 target = root if kind == "module" else root / "parts"
                 (target / f"{name}.py").write_text(source, encoding="utf-8")
             for part in users:
-                defaults[part["id"]] = _trial(root, part, before[1][part["id"]], deadline)
+                built, done = _trial(root, part, before[1][part["id"]], deadline)
+                if built:
+                    defaults[part["id"]] = built
+                if not done:
+                    late.append(part["id"])
 
     def validate():
         if before != snapshot():
             raise trials.Refused(MOVED)
-        if time.monotonic() >= deadline:
-            raise trials.Refused("The shared check ran out of time. Try again.")
 
-    return validate, defaults
+    return validate, defaults, late
 
 
 def save(conn, project, sources, note, deadline, *, expected=None, undo=False, edits=None):
@@ -164,7 +219,7 @@ def save(conn, project, sources, note, deadline, *, expected=None, undo=False, e
         for part in importers(conn, project, key, new_module=None if key else name):
             users[part["id"]] = part
     try:
-        validate, defaults = check(conn, project, files, list(users.values()), deadline)
+        validate, defaults, late = check(conn, project, files, list(users.values()), deadline)
         with db.transaction(conn):
             validate()
             revisions = {}
@@ -174,15 +229,22 @@ def save(conn, project, sources, note, deadline, *, expected=None, undo=False, e
                 else:
                     db.create_part(conn, project, name, source, kind="module")
             for key, part in users.items():
+                conn.execute("DELETE FROM unfinished_checks WHERE part_id=?", (key,))
+                if key not in defaults:
+                    continue
                 plan = requirements.snapshot(conn, part, {})
                 tracked = [r for r in db.labels_of(conn, key) if r["role"]]
                 engine_run.record_build(conn, part, defaults[key], db.now(), None, tracked, plan,
                                         requirements.input_digest(conn, part))
             if revisions:
                 summary = note or "Updated the shared design."
-                count = len(users)
-                db.add_message(conn, project, "assistant", f"{summary} Checked {count} part{'s' if count != 1 else ''}." if edits is not None else None,
+                count = len(users) - len(late)
+                checked = f"Checked {count} part{'s' if count != 1 else ''}."
+                if late:
+                    checked += f" Still checking {len(late)}."
+                db.add_message(conn, project, "assistant", f"{summary} {checked}" if edits is not None else None,
                                dict(scoped=True, shared_revisions={} if undo else revisions, checked_parts=count, shared_changes=edits or []))
+            trials.unfinished(conn, late, presets=True)
     except trials.Refused as exc:
         if db.get_project(conn, project):
             message = str(exc)

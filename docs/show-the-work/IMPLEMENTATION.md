@@ -34,14 +34,14 @@ A design that builds and passes the plan is on screen as soon as it builds.
 Small, measured fixes. They would have cut the first model from 6:23 to about 2:50 on the battery box, more than any new feature.
 
 ### Tasks
-- [ ] `interference`: ask manifold3d whether part and object overlap, and measure depth only on objects that do. Open scan meshes keep today's path.
-- [ ] `guard_sources`: on a timeout, save the revision and mark its size check unfinished. A failed check still refuses.
-- [ ] Do the same for the shared checks in `family.py` that say "ran out of time. Try again."
-- [ ] Show "Still checking sizes" on a part with an unfinished check, and finish it in the background.
-- [ ] `assembly._stamp`: stamp the contents of the project's files, not their times.
-- [ ] Hide a design choice card once the agent has saved the part itself in the same turn.
-- [ ] Tell the agent in `topics/design-choices.md` that `compare_designs` is for a choice the person will make.
-- [ ] Look through crash reports for earlier size-check timeouts and note how common they are.
+- [x] `interference`: ask manifold3d whether part and object overlap, and measure depth only on objects that do. Open scan meshes keep today's path.
+- [x] `guard_sources`: on a timeout, save the revision and mark its size check unfinished. A failed check still refuses.
+- [x] Do the same for the shared checks in `family.py` that say "ran out of time. Try again."
+- [x] Show "Still checking sizes" on a part with an unfinished check, and finish it in the background.
+- [x] `assembly._stamp`: stamp the contents of the project's files, not their times.
+- [x] Hide a design choice card once the agent has saved the part itself in the same turn.
+- [x] Tell the agent in `topics/design-choices.md` that `compare_designs` is for a choice the person will make.
+- [x] Look through crash reports for earlier size-check timeouts and note how common they are.
 
 ### Success Criteria
 - `objects.interference` on `battery_box.py` returns in under 1 second.

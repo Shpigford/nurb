@@ -258,6 +258,7 @@ export type MessagePayload = {
 } | {
     type: "designs";
     designs: DesignOption[];
+    part_name?: string | null;
     tool?: string;
 } | {
     type: "step";

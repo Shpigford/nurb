@@ -12,4 +12,9 @@ describe("StageBuilding", () => {
     rerender(<StageBuilding open={false} expected={2} />)
     await waitFor(() => expect(screen.queryByText("Rebuilding")).toBeNull())
   })
+
+  it("names other work the stage waits on", () => {
+    render(<StageBuilding open label="Still checking sizes" />)
+    expect(screen.getByRole("status")).toHaveTextContent("Still checking sizes")
+  })
 })

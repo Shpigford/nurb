@@ -408,7 +408,7 @@ def _message_payload(conn, row, payload):
                 dim["drawing"] = callouts.find(conn, row["project_id"], key, preview=True)
         return {"type": "spec", "spec": plan}
     if payload.get("type") == "designs":
-        return {"type": "designs", "designs": payload["designs"]}
+        return {"type": "designs", "designs": payload["designs"], "part_name": payload.get("part_name")}
     if payload.get("type") == "ask":
         ask = payload["ask"]
         kept = ("name", "measure", "why", "unit", "guess_mm", "state", "value_mm")
@@ -934,11 +934,20 @@ def _rolled_up(names, owner):
     return out
 
 
+def _newest_run(conn, part):
+    """The part's last build. One that ran out of time while its size check is still owed
+    is not the answer yet, so the build before it stands until the background one lands."""
+    run = db.latest_run(conn, part["id"], summary=True)
+    if run is not None and run["status"] == "error" and trials.owes(conn, part["id"]):
+        return db.latest_ok_run(conn, part["id"])
+    return run
+
+
 def _part_entry(conn, project_id, part, grouping=({}, {})):
     """One part as a page draws it: its source, its sliders, and its last build."""
     owner, placed = grouping
     # Without a revision_id: a crashed edit still shows the last picture, stale.
-    run = db.latest_run(conn, part["id"], summary=True)
+    run = _newest_run(conn, part)
     params = (json.loads(run["params"]) or _params_of(conn, part)) if run else []
     return {
         "id": part["id"],
@@ -978,6 +987,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         "default_slice": json.loads(priced) if (priced := db.default_slice(conn, part["current_revision_id"])) else None,
         "fixed_copy": part["source"] == share.fixed_source(part["name"]),
         "share": _share_of(conn, part["id"], run),
+        # Saved before its size check finished. The background builder is on it.
+        "checking_sizes": trials.owes(conn, part["id"]),
     }
 
 
@@ -1008,7 +1019,7 @@ def _share_of(conn, part_id, run):
 
 def _card_entry(conn, project_id, part, grouping):
     """Only what a library card and the desktop tabs draw on each build event."""
-    run = db.latest_run(conn, part["id"], summary=True)
+    run = _newest_run(conn, part)
     shown = _shown(conn, part, run)
     build = None
     if run:
@@ -4159,10 +4170,16 @@ def next_unbuilt(conn, skip=()):
     return (row["id"], row["current_revision_id"]) if row else None
 
 
+def next_unfinished(conn, skip):
+    """The next part saved before its size check finished, as (part_id, token), or None."""
+    rows = conn.execute("SELECT part_id, token FROM unfinished_checks").fetchall()
+    return next(((r["part_id"], r["token"]) for r in rows if r["token"] not in skip), None)
+
+
 def build_unbuilt(wake, stop):
     """Build every part that has never been built, one at a time, so a library an
     import just filled gets its pictures without anyone opening each part, then every
-    part a shared file change queued.
+    part a shared file change queued, then every size check a save did not wait for.
 
     Its own connection, not the serve's lock: a cold kernel takes most of a minute,
     and the page's reads must not wait on it. The warm worker builds one part at a
@@ -4185,6 +4202,15 @@ def build_unbuilt(wake, stop):
                     tried.add(revision_id)
                 else:
                     part_id = engine_run.take_rebuild()
+                    if part_id is None and (owed := next_unfinished(conn, tried)):
+                        tried.add(owed[1])
+                        try:
+                            family.finish(conn, owed[0])
+                        except Exception as exc:
+                            print(f"  could not finish the size check of {owed[0]}: {exc}", flush=True)
+                            if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_BUSY:
+                                tried.discard(owed[1])
+                        continue
                     if part_id is None:
                         try:
                             reports.kernel_rebuild(conn)

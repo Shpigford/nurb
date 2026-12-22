@@ -287,6 +287,16 @@ MIGRATIONS = [
         GROUP BY build_runs.revision_id;
     DELETE FROM build_runs;
     """,
+    # Parts saved before their size check finished. The background builder works through
+    # them, so the page can say so until it has. `presets` is 1 when a shared edit owes
+    # the part's saved sizes a check too, not only its defaults.
+    """
+    CREATE TABLE unfinished_checks (
+        part_id TEXT PRIMARY KEY REFERENCES parts(id) ON DELETE CASCADE,
+        token TEXT NOT NULL,
+        presets INTEGER NOT NULL
+    );
+    """,
 ]
 
 # The tables a library is made of, parents before children so a merged row finds its

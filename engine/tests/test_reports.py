@@ -94,8 +94,10 @@ def test_a_library_that_rebuilt_on_a_new_kernel_is_counted_once(tmp_path, capfd)
                 "INSERT INTO build_runs (id, revision_id, status, stats, findings, started_at) VALUES (?, ?, 'ok', '{\"volume\": 100.0}', '[]', 'then')",
                 (name, current[part]),
             )
-        conn.execute("DROP TABLE kernel_rebuild")  # as a library from before this version has it
-        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 1}")
+        # As a library from before the kernel changed has it.
+        conn.execute("DROP TABLE kernel_rebuild")
+        conn.execute("DROP TABLE unfinished_checks")
+        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 2}")
         conn.commit()
     finally:
         conn.close()
