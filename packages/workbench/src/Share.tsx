@@ -130,7 +130,7 @@ export function ShareMenu({
         )}
       >
         <Icon name="share" className={share ? "text-accent" : undefined} />
-        <span className="mono-label max-sm:sr-only">{share ? "Shared" : "Share"}</span>
+        <span className="text-label max-sm:sr-only">{share ? "Shared" : "Share"}</span>
       </button>
       {open
         ? createPortal(
@@ -143,7 +143,7 @@ export function ShareMenu({
               className="z-30 flex w-[340px] max-w-[calc(100vw-16px)] flex-col overflow-y-auto outline-none rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]"
             >
               <div className="flex h-8 shrink-0 items-center justify-between border-b border-line-soft px-3">
-                <span className="font-mono text-[9.5px] leading-3 font-medium tracking-[0.12em] text-faint uppercase">
+                <span className="text-caption font-medium text-faint">
                   {share ? "Public link" : "Share"}
                 </span>
                 {share ? (

@@ -39,7 +39,7 @@ export default function HardwareDrawer({ items, busy, remove }: {
             <div key={item.name} className="flex min-h-9 items-center gap-3 py-1 pr-2">
               <HardwareName item={item} />
               <button type="button" disabled={busy} onClick={() => remove(item.name)} aria-label={`Remove ${item.name}`}
-                className="chrome mono-label text-faint hover:text-fail disabled:opacity-50">Remove</button>
+                className="chrome text-label text-faint hover:text-fail disabled:opacity-50">Remove</button>
             </div>
           ))}
         </div>}

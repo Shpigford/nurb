@@ -40,7 +40,7 @@ export default function Transcript({ messages }: { messages: Message[] }) {
   return (
     <div ref={scroller} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
       {messages.length === 0 ? (
-        <p className="mono-caption text-muted">Nothing here yet. Ask your agent to build a part.</p>
+        <p className="text-caption text-muted">Nothing here yet. Ask your agent to build a part.</p>
       ) : null}
       {messages.filter((message) => shown(message) && !settled.has(message.id)).map((message) => (
         <div key={message.id} className="flex flex-col gap-3">
@@ -59,7 +59,7 @@ export default function Transcript({ messages }: { messages: Message[] }) {
                 const description = photoDescription(name, i, message.photo_readings)
                 return message.thumbnails?.[i]
                   ? <img key={i} src={message.thumbnails[i]!} alt={description} title={description} className="size-20 rounded-control object-cover" />
-                  : <span key={i} className="mono-id text-muted">{description}</span>
+                  : <span key={i} className="text-caption text-muted">{description}</span>
               })}
             </div>
           ) : null}
@@ -80,7 +80,7 @@ export function EarlierChats({ messages }: { messages: Message[] }) {
     <>
       <button
         type="button"
-        className="chrome mono-label h-[50px] border-l border-line px-3.5 text-muted transition-colors hover:text-ink"
+        className="chrome text-label h-[50px] border-l border-line px-3.5 text-muted transition-colors hover:text-ink"
         onClick={() => setOpen(true)}
       >
         Earlier chats

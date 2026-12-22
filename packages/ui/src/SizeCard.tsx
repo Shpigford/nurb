@@ -93,10 +93,10 @@ export default function SizeCard({
       {/* A new question is a new form, so the switches do not slide over from the last one. */}
       <form key={ask.id} onSubmit={submit} className="flex flex-col overflow-hidden rounded-[6px] border border-panel-edge bg-ground">
         <div className="chrome flex h-[30px] items-center justify-between gap-2 border-b border-line-soft bg-raised px-3">
-          <span className="mono-label truncate text-ink">{words(ask.name)}</span>
+          <span className="text-label truncate text-ink">{words(ask.name)}</span>
           <span className="flex shrink-0 items-center gap-2.5">
             {asks.length > 1 ? (
-              <span className="mono-caption text-muted">
+              <span className="text-caption text-muted">
                 {answered.length + 1} of {asks.length}
               </span>
             ) : null}
@@ -106,7 +106,7 @@ export default function SizeCard({
                 aria-label={`Skip ${words(ask.name)}`}
                 disabled={busy}
                 onClick={() => void answer({ skip: true })}
-                className="mono-caption rounded-[2px] text-ink-soft underline decoration-line underline-offset-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
+                className="text-caption rounded-[2px] text-ink-soft underline decoration-line underline-offset-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
               >
                 Skip
               </button>

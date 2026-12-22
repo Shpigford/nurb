@@ -18,7 +18,7 @@ it("stays quiet until opened and saves only a deliberate edit to this part's cle
   data.measurements.push(gap, { ...gap, name: "other" })
   rerender(<FitMeasurements {...props} />)
   expect(screen.queryByRole("textbox")).toBeNull()
-  await userEvent.click(screen.getByRole("button", { name: "MEASUREMENTS" }))
+  await userEvent.click(screen.getByRole("button", { name: "Measurements" }))
   expect(screen.getByText(gap.how)).toBeVisible()
   const input = screen.getByRole("textbox")
   await userEvent.clear(input)

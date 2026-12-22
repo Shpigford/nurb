@@ -88,13 +88,13 @@ export default function ProjectPanel({
               <button
                 type="button"
                 onClick={onClose}
-                className="chrome mono-label flex h-full items-center gap-2 px-4 text-muted transition-colors hover:text-ink"
+                className="chrome text-label flex h-full items-center gap-2 px-4 text-muted transition-colors hover:text-ink"
               >
                 <Icon name="chevron-left" />
                 Back
               </button>
               <HeaderDivider />
-              <HeaderStack label="PROJECT" value={name} />
+              <HeaderStack label="Project" value={name} />
             </>
           }
         />
@@ -110,7 +110,7 @@ export default function ProjectPanel({
           />
           <div className="min-h-0 flex-1 overflow-y-auto">
             {failure ? (
-              <p className="mono-caption border-b border-line-soft bg-fail-wash px-7 py-2.5 text-fail" role="alert">
+              <p className="text-caption border-b border-line-soft bg-fail-wash px-7 py-2.5 text-fail" role="alert">
                 {failure}
               </p>
             ) : null}
@@ -127,8 +127,8 @@ export default function ProjectPanel({
                       key={repeat.parts.join(",") + repeat.statements}
                       className={`flex h-11 items-center gap-3.5 ${index < repeats.length - 1 ? "border-b border-line-soft" : ""}`}
                     >
-                      <span className="mono-id min-w-0 flex-1 truncate text-ink">{repeat.parts.join(" · ")}</span>
-                      <span className="mono-caption w-[72px] shrink-0 text-right uppercase text-muted">
+                      <span className="text-caption min-w-0 flex-1 truncate text-ink">{repeat.parts.join(" · ")}</span>
+                      <span className="text-caption w-[72px] shrink-0 text-right text-muted">
                         {repeat.statements} lines
                       </span>
                       <Button size="md" className="px-3" onClick={() => onAsk(repeat.parts[0], askText(repeat))}>
@@ -166,7 +166,7 @@ export default function ProjectPanel({
                     <button
                       type="button"
                       onClick={() => setAllMeasurements((v) => !v)}
-                      className="mono-label mt-3 self-start text-accent-ink transition-colors hover:text-accent"
+                      className="text-label mt-3 self-start text-accent-ink transition-colors hover:text-accent"
                     >
                       {allMeasurements ? "Show fewer" : `Show all ${measurements.length}`}
                     </button>
@@ -189,9 +189,9 @@ export default function ProjectPanel({
                         key={`${piece.file}.${piece.name}`}
                         className={`flex h-10 items-center gap-3.5 ${index < pieces.length - 1 ? "border-b border-line-soft" : ""}`}
                       >
-                        <span className="mono-id min-w-0 flex-1 truncate text-ink">{piece.name}</span>
-                        <span className="mono-caption w-20 shrink-0 uppercase text-faint">{piece.file}</span>
-                        <span className="mono-caption w-16 shrink-0 text-right uppercase text-muted">
+                        <span className="text-caption min-w-0 flex-1 truncate text-ink">{piece.name}</span>
+                        <span className="text-caption w-20 shrink-0 text-faint">{piece.file}</span>
+                        <span className="text-caption w-16 shrink-0 text-right text-muted">
                           {partsLabel(piece.used_by.length)}
                         </span>
                       </div>
@@ -219,17 +219,17 @@ function MeasurementRow({
   const row = (
     <div className={`flex h-[52px] items-center gap-3.5 ${before ? "" : "border-b border-line-soft"}`}>
       <div className="flex min-w-0 flex-1 flex-col gap-[3px]">
-        <span className="mono-id flex items-center gap-2 text-ink">
+        <span className="text-caption flex items-center gap-2 text-ink">
           {measurement.name}
           {measurement.provisional ? (
-            <span className="mono-caption rounded-[2px] border border-line px-1 uppercase text-faint">Provisional</span>
+            <span className="text-caption rounded-[2px] border border-line px-1 text-faint">Provisional</span>
           ) : null}
         </span>
         <span className="truncate text-xs leading-4 text-muted" title={measurement.how}>
           {measurement.how}
         </span>
       </div>
-      <span className="mono-caption w-16 shrink-0 text-right uppercase text-faint">
+      <span className="text-caption w-16 shrink-0 text-right text-faint">
         {partsLabel(measurement.used_by.length)}
       </span>
       <MeasurementInput measurement={measurement} onValue={onValue} />

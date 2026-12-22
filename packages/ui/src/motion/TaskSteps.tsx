@@ -183,7 +183,7 @@ export default function TaskSteps({
               </AnimatePresence>
             </span>
 
-            <span className={clsx("mono-id min-w-0 flex-1 truncate transition-colors", TONE[row.status])}>
+            <span className={clsx("text-caption min-w-0 flex-1 truncate transition-colors", TONE[row.status])}>
               {row.label}
             </span>
 
@@ -191,7 +191,7 @@ export default function TaskSteps({
               <span
                 aria-hidden={row.status !== "done"}
                 className={clsx(
-                  "mono-caption shrink-0 text-faint transition-opacity",
+                  "text-caption shrink-0 text-faint transition-opacity",
                   row.status === "done" ? "opacity-100" : "opacity-0",
                 )}
               >

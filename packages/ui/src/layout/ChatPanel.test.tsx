@@ -7,7 +7,7 @@ afterEach(cleanup)
 describe("ChatPanel", () => {
   it("is 372 wide, with the strip, a scrolling transcript and a pinned composer", () => {
     const { container } = render(
-      <ChatPanel strip={{ label: "Conversation", trailing: "4 turns · rev 04" }} composer={<div>COMPOSER</div>}>
+      <ChatPanel strip={{ label: "Conversation", trailing: "4 turns · rev 4" }} composer={<div>COMPOSER</div>}>
         <div>TRANSCRIPT</div>
       </ChatPanel>
     )
@@ -15,7 +15,7 @@ describe("ChatPanel", () => {
     expect(panel.className).toContain("w-[372px]")
     expect(panel.className).toContain("panel")
     expect(screen.getByText("Conversation")).toBeTruthy()
-    expect(screen.getByText("4 turns · rev 04")).toBeTruthy()
+    expect(screen.getByText("4 turns · rev 4")).toBeTruthy()
     expect(screen.getByText("TRANSCRIPT").parentElement?.className).toContain("overflow-y-auto")
     expect(screen.getByText("COMPOSER").parentElement?.className).toContain("pt-0")
   })

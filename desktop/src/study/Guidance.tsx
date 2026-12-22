@@ -17,7 +17,7 @@ export function useGuidance() {
       if (category === "thought_level") {
         const key = modelKey(agent, active ?? "");
         if (key && effortLeader(community?.insights.all?.within, key) === value) {
-          return <span className="mono-caption text-accent-ink" title="Leads in direct comparisons for this model">Preferred</span>;
+          return <span className="text-caption text-accent-ink" title="Leads in direct comparisons for this model">Preferred</span>;
         }
       }
       if (category !== "model") return;
@@ -31,7 +31,7 @@ export function useGuidance() {
         tested && `The study used Claude ${tested}. Your plan determines the version.`,
         score && `Blind win rate across ${score.histories} equally weighted histories and ${score.seen} picks.`,
       ].filter(Boolean).join(" ");
-      return <span className="mono-caption flex items-center gap-2" title={title}>
+      return <span className="text-caption flex items-center gap-2" title={title}>
         {badge && <span className="font-medium text-accent-ink">{badge}</span>}
         {tested && <span className="text-muted">{tested.split(" ").pop()} in study</span>}
         {score && <span className="text-muted">{percent(score.rate)}{!badge && ` · ${score.seen} ${score.seen === 1 ? "pick" : "picks"}`}</span>}

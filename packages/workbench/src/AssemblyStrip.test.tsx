@@ -54,7 +54,6 @@ describe("AssemblyStrip", () => {
   it("moves between the assembly and a part", () => {
     const seen: string[] = []
     render(<AssemblyStrip group={assemblyOf(arm, parts)} selected={arm} onSelect={(n) => seen.push(n)} />)
-    expect(screen.getByText("Assembly · 2 parts")).toBeTruthy()
     expect(screen.getByRole("button", { name: /Arm/ }).getAttribute("aria-pressed")).toBe("true")
     fireEvent.click(screen.getByRole("button", { name: /Holder/ }))
     expect(seen).toEqual(["holder"])

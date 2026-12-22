@@ -195,7 +195,7 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
     <fieldset disabled={locked} className="grid min-w-0 text-xs accent-accent sm:grid-cols-[1.1fr_1fr]">
       <section className="flex min-w-0 flex-col gap-3 border-r border-line-soft p-5">
         <div className="flex items-center justify-between">
-          <span className="mono-label text-muted">Parts · {selected.length} of {rows.length}</span>
+          <span className="text-label text-muted">Parts · {selected.length} of {rows.length}</span>
           <button type="button" className="text-accent" onClick={() => setExcluded(selected.length ? rows.map(r => r.key) : [])}>
             {selected.length ? "Clear selection" : "Select all"}
           </button>
@@ -230,7 +230,7 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
       </section>
       <section className="flex min-w-0 flex-col gap-3 p-5">
         <div className="flex items-center justify-between">
-          <span className="mono-label text-muted">{edit ? spokenName(edit) : "Files"}</span>
+          <span className="text-label text-muted">{edit ? spokenName(edit) : "Files"}</span>
           {edit && <button type="button" className="text-accent" onClick={() => setEditing("")}>All parts</button>}
         </div>
         {!edit && <div className="flex gap-2">

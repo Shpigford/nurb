@@ -57,7 +57,7 @@ export default function CanDoDialog({
             aria-label="Search what nurb can do"
             className="text-chat min-w-0 flex-1 bg-transparent text-ink placeholder:text-faint focus:outline-none"
           />
-          <span className="mono-caption shrink-0 text-muted [letter-spacing:0.1em]">
+          <span className="text-caption shrink-0 text-muted">
             {typed ? `${found.length} of ${canDo.items.length}` : `${canDo.items.length} things`}
           </span>
         </label>
@@ -68,7 +68,7 @@ export default function CanDoDialog({
           if (!items.length) return null;
           return (
             <section key={section.id} className="flex flex-col pb-2">
-              <h3 className="mono-caption px-2 pt-2 pb-1.5 text-faint [letter-spacing:0.12em]">{section.name}</h3>
+              <h3 className="text-caption px-2 pt-2 pb-1.5 text-faint">{section.name}</h3>
               {items.map((item) =>
                 item.add ? (
                   <button
@@ -98,7 +98,7 @@ export default function CanDoDialog({
               “{typed}” is not on the list. nurb can probably still make it, so ask for it.
             </p>
             <Button variant="accent" onClick={() => onAsk(typed)}>
-              ask in the chat
+              Ask in the chat
             </Button>
           </div>
         )}

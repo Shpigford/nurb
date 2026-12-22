@@ -38,7 +38,7 @@ function StudyDialog(access: Access) {
         <h1 id="study-title" className="min-w-0 truncate font-display text-[16px] leading-5 font-bold tracking-[-0.02em]">
           Which AI matches your taste?
         </h1>
-        {offline && <span className="mono-caption shrink-0 text-warn">Offline</span>}
+        {offline && <span className="text-caption shrink-0 text-warn">Offline</span>}
         <SegmentedControl
           className="study-tabs ml-auto shrink-0"
           label="Study view"

@@ -24,7 +24,7 @@ export default function DesignsCard({ designs, onChoose }: { designs: DesignOpti
   return (
     <div className="flex flex-col overflow-hidden rounded-[6px] border border-line">
       <div className="chrome flex h-[30px] items-center border-b border-line-soft bg-raised px-3">
-        <span className="mono-label text-ink">{onChoose ? "Choose a design" : "Two designs"}</span>
+        <span className="text-label text-ink">{onChoose ? "Choose a design" : "Two designs"}</span>
       </div>
       <div className="grid grid-cols-2 divide-x divide-line-soft">
         {designs.map((design, i) => (

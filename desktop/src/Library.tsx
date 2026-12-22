@@ -378,7 +378,7 @@ export default function Library({
               placeholder="Search parts"
               value={query}
               onChange={(e) => onQueryChange(e.target.value)}
-              className="mono-label min-w-0 flex-1 bg-transparent text-ink uppercase placeholder:text-faint focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
+              className="text-label min-w-0 flex-1 bg-transparent text-ink placeholder:text-faint focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
             />
           </label>
           {chatOpen ? null : (
@@ -424,10 +424,10 @@ export default function Library({
               !showArchived ? "bg-raised" : "hover:bg-raised/60",
             )}
           >
-            <span className="mono-value min-w-0 flex-1 truncate text-left uppercase text-ink">
+            <span className="text-label min-w-0 flex-1 truncate text-left text-ink">
               Everything
             </span>
-            <span className="mono-caption shrink-0 text-muted">{activeAll.length}</span>
+            <span className="text-caption shrink-0 text-muted">{activeAll.length}</span>
           </button>
           {archivedAll.length > 0 || showArchived ? (
             <button
@@ -440,10 +440,10 @@ export default function Library({
                 showArchived ? "bg-raised" : "hover:bg-raised/60",
               )}
             >
-              <span className="mono-value min-w-0 flex-1 truncate text-left uppercase text-ink">
+              <span className="text-label min-w-0 flex-1 truncate text-left text-ink">
                 Archived
               </span>
-              <span className="mono-caption shrink-0 text-muted">{archivedAll.length}</span>
+              <span className="text-caption shrink-0 text-muted">{archivedAll.length}</span>
             </button>
           ) : null}
           <button
@@ -452,12 +452,12 @@ export default function Library({
             onClick={() => study.open("vote")}
             className="mt-0.5 flex h-[30px] w-full cursor-default items-center justify-between rounded-[3px] px-2.5 hover:bg-raised/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
           >
-            <span className="mono-value uppercase text-ink">Design study</span>
-            <span className="mono-caption text-accent-ink">Vote <span aria-hidden="true">→</span></span>
+            <span className="text-label text-ink">Design study</span>
+            <span className="text-caption text-accent-ink">Vote <span aria-hidden="true">→</span></span>
           </button>
         </div>
         {/* Projects are rare, so the rail only names them once one exists. The empty list stays to hold the settings strip at the bottom. */}
-        {rail.length > 0 || creating ? <PanelStrip label="Projects" inset={16} /> : null}
+        {rail.length > 0 || creating ? <PanelStrip label="Projects" inset={14} /> : null}
         {/* The new-project row trails the list, so a new folder is named where it will appear. */}
         <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
           <ul ref={listRef} role="tree" aria-label="Projects">
@@ -502,15 +502,15 @@ export default function Library({
                           if (e.key === "Enter") endRename(summary, true);
                           else if (e.key === "Escape") endRename(summary, false);
                         }}
-                        className="mono-value h-[22px] min-w-0 flex-1 rounded-[2px] border border-accent bg-ground px-1 uppercase text-ink focus:outline-none"
+                        className="text-label h-[22px] min-w-0 flex-1 rounded-[2px] border border-accent bg-ground px-1 text-ink focus:outline-none"
                       />
                     ) : (
-                      <span className="mono-value min-w-0 flex-1 truncate uppercase text-ink">
+                      <span className="text-label min-w-0 flex-1 truncate text-ink">
                         {summary.name}
                       </span>
                     )}
                     {/* The count gives way to the row's actions, so no column sits empty at rest. An open menu keeps them, or its trigger would vanish under it. */}
-                    <span className="mono-caption shrink-0 text-muted group-hover:hidden group-focus-within:hidden group-has-[[aria-expanded=true]]:hidden">
+                    <span className="text-caption shrink-0 text-muted group-hover:hidden group-focus-within:hidden group-has-[[aria-expanded=true]]:hidden">
                       {summary.parts}
                     </span>
                     <span className="-mr-1 hidden shrink-0 items-center group-hover:flex group-focus-within:flex group-has-[[aria-expanded=true]]:flex">
@@ -548,7 +548,7 @@ export default function Library({
                   if (e.key === "Enter") endCreate(true);
                   else if (e.key === "Escape") endCreate(false);
                 }}
-                className="mono-value h-[22px] min-w-0 flex-1 rounded-[2px] border border-accent bg-ground px-1 uppercase text-ink placeholder:text-faint focus:outline-none"
+                className="text-label h-[22px] min-w-0 flex-1 rounded-[2px] border border-accent bg-ground px-1 text-ink placeholder:text-faint focus:outline-none"
               />
             </div>
           ) : (
@@ -563,12 +563,12 @@ export default function Library({
               )}
             >
               <Icon name="plus" className="shrink-0" />
-              <span className="mono-value min-w-0 flex-1 truncate text-left uppercase">New project</span>
+              <span className="text-label min-w-0 flex-1 truncate text-left">New project</span>
             </button>
           )}
         </div>
         {note ? (
-          <div className="mono-caption shrink-0 px-4 pb-2 text-fail" role="alert">
+          <div className="text-caption shrink-0 px-4 pb-2 text-fail" role="alert">
             {note}
           </div>
         ) : null}
@@ -578,7 +578,7 @@ export default function Library({
             <button
               type="button"
               onClick={onShowUpdate}
-              className="mono-label chrome rounded-[2px] bg-accent-wash px-1.5 py-0.5 text-[9px] leading-3 text-accent-ink"
+              className="text-label chrome rounded-[2px] bg-accent-wash px-1.5 py-0.5 text-accent-ink"
             >
               Update ready
             </button>
@@ -645,7 +645,7 @@ export default function Library({
               </div>
             ) : null}
             <div className="chrome flex h-[30px] shrink-0 items-center justify-between pr-4">
-              <span className="mono-caption text-on-stage-muted">
+              <span className="text-caption text-on-stage-muted">
                 {showArchived
                   ? `${shown.length} archived ${shown.length === 1 ? "part" : "parts"}`
                   : grouped && projectCount
@@ -658,7 +658,7 @@ export default function Library({
                 label="Sort parts"
                 triggerClassName="h-6 rounded-control px-1.5"
                 trigger={() => (
-                  <span className="mono-caption flex items-center gap-1 text-on-stage-muted transition-colors hover:text-ink">
+                  <span className="text-caption flex items-center gap-1 text-on-stage-muted transition-colors hover:text-ink">
                     Sort · {SORTS[sort]}
                     <Icon name="chevron-down" />
                   </span>
@@ -680,7 +680,7 @@ export default function Library({
               )}
             >
               {shown.length === 0 ? (
-                <p className="mono-caption pt-8 text-center text-on-stage-muted">
+                <p className="text-caption pt-8 text-center text-on-stage-muted">
                   Nothing here matches {query.trim()}
                 </p>
               ) : (

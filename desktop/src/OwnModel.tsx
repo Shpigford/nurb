@@ -71,7 +71,7 @@ function tagFor(found: { tested: boolean; blocked?: string | null }) {
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5" role="radiogroup" aria-label={label}>
-      <span className="mono-caption text-muted uppercase">{label}</span>
+      <span className="text-caption text-muted">{label}</span>
       {children}
     </div>
   );
@@ -173,7 +173,7 @@ export default function OwnModel({ onClose }: { onClose: (saved: boolean) => voi
       >
         <PanelStrip
           label="Your own model"
-          inset={16}
+          inset={14}
           trailing={<IconButton icon="xmark" label="Close" onClick={() => onClose(false)} className="-mr-2" />}
         />
         <div className="flex flex-col gap-4 overflow-y-auto px-5 pt-5 pb-5">
@@ -208,7 +208,7 @@ export default function OwnModel({ onClose }: { onClose: (saved: boolean) => voi
           </div>
 
           {!setup ? (
-            <p className="mono-label text-muted" role="status">
+            <p className="text-label text-muted" role="status">
               Looking for models
             </p>
           ) : place === "local" ? (
@@ -269,10 +269,10 @@ export default function OwnModel({ onClose }: { onClose: (saved: boolean) => voi
                   autoComplete="off"
                 />
                 <div className="flex items-center justify-between gap-4">
-                  <span className="mono-caption text-muted">Stored in {credentialStore()}</span>
+                  <span className="text-caption text-muted">Stored in {credentialStore()}</span>
                   <button
                     type="button"
-                    className="chrome mono-caption shrink-0 font-medium text-accent-ink transition-colors hover:text-accent"
+                    className="chrome text-caption shrink-0 font-medium text-accent-ink transition-colors hover:text-accent"
                     onClick={() => openUrl("https://openrouter.ai/settings/keys").catch(() => {})}
                   >
                     Create a key on OpenRouter
@@ -301,7 +301,7 @@ export default function OwnModel({ onClose }: { onClose: (saved: boolean) => voi
                   autoComplete="off"
                 />
                 {other.trim() && !isTested(other) ? (
-                  <span className="mono-caption text-muted">Not tested with nurb. Small models often stop before the part is done.</span>
+                  <span className="text-caption text-muted">Not tested with nurb. Small models often stop before the part is done.</span>
                 ) : null}
               </Group>
             </>

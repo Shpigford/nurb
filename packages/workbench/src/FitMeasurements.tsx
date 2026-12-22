@@ -29,7 +29,7 @@ export function MeasurementInput({
         }}
         className="mono-value w-full min-w-0 bg-transparent text-right text-ink focus:outline-none"
       />
-      <span className="mono-caption text-faint">mm</span>
+      <span className="text-caption text-faint">mm</span>
     </label>
   )
 }
@@ -43,13 +43,13 @@ export function FitMeasurements({ project, part, onError }: {
   const fits = project.measurements.filter((m) => m.fit_family && m.unit === "mm" && part.measures?.includes(m.name))
   if (!fits.length) return null
   return (
-    <RailDisclosure label="MEASUREMENTS" open={open} onToggle={() => setOpen(!open)}>
+    <RailDisclosure label="Measurements" open={open} onToggle={() => setOpen(!open)}>
       {fits.map((m) => (
         <div key={m.name} className="flex flex-col gap-1 border-b border-line-soft px-4 py-2 last:border-0">
           <div className="flex items-center justify-between gap-2">
             <span className="min-w-0 text-[13px] leading-4 text-ink [overflow-wrap:anywhere]">
               {words(m.name)}
-              {m.provisional ? <span className="mono-caption block uppercase text-muted">Provisional</span> : null}
+              {m.provisional ? <span className="text-caption block text-muted">Provisional</span> : null}
             </span>
             <MeasurementInput measurement={m} onValue={(value) => void setMeasurement(project.id, m.name, value).catch(onError)} />
           </div>

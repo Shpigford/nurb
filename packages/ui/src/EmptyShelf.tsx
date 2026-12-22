@@ -27,7 +27,7 @@ export default function EmptyShelf({
         <h2 className="font-display text-[20px] leading-[26px] tracking-[-0.022em] text-balance text-ink">
           Empty shelf. What’s rattling around your bench?
         </h2>
-        <p className="mono-caption text-on-stage-muted [letter-spacing:0.11em]">{caption}</p>
+        <p className="text-caption text-on-stage-muted">{caption}</p>
         {firstRun ? (
           <p className="mt-1 max-w-[42ch] text-center text-[13px] leading-5 text-balance text-on-stage-muted">
             Nothing on the plate yet. Your first part goes here, and the first layer is the one that matters.

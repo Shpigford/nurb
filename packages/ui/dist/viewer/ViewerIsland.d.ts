@@ -1,9 +1,10 @@
-import { JSX, ReactNode } from 'react';
+import { JSX, ReactNode, RefObject } from 'react';
 import { Box3, PerspectiveCamera, Object3D } from 'three';
 import { Playback } from './assemblyMotion';
 import { Sketch } from './sketch';
 import { SizeChange } from './sizeChange';
 import { Finding, SharpEdge, HoleControl, FaceControl, FeatureControl } from '../types';
+import { Piece } from './scene';
 export type Vec3 = [number, number, number];
 /** A point-to-point ruler in the part's own mm: one point while aiming, two once placed. */
 export type MeasurePoints = [Vec3] | [Vec3, Vec3];
@@ -15,8 +16,6 @@ export interface Section {
     axis: "x" | "y" | "z";
     /** 0..1 along the axis; dragging right keeps more material */
     t: number;
-    /** Drawn whole for now, while the cut keeps the side it chose, so the same half survives when it shows again. */
-    hidden?: boolean;
 }
 /** Page content pinned to a spot on the part: it rides along as the camera orbits. */
 export interface ViewerAnchor {
@@ -79,10 +78,22 @@ export interface ViewerIslandProps {
         normal: Vec3;
         on: "part" | "object";
     }) => void) | null;
-    /** An assembly's piece is lit and named under the pointer, and a click on it reports the part it is. */
-    onPiece?: ((part: string) => void) | null;
-    /** How many pieces the model on screen has, each time a model lands: 0 for a part. */
-    onPieces?: (count: number) => void;
+    /** An assembly's piece is lit and named under the pointer. A click on it, with either button, reports it, and a click anywhere else reports null. */
+    onPiece?: ((piece: Piece | null) => void) | null;
+    /** The pieces of the model on screen, each time a model lands: none for a part. */
+    onPieces?: (pieces: Piece[]) => void;
+    /** Pieces that are not drawn, by their number in the set. */
+    hiddenPieces?: readonly number[];
+    /** The piece that was clicked: outlined, with this content standing beside it. */
+    piece?: {
+        index: number;
+        node: ReactNode;
+    } | null;
+    /** The part of the canvas nothing covers, for a viewer that runs on under the panels around it.
+     * The model is centred and framed in it, and moves over when a panel opens or closes. */
+    free?: RefObject<HTMLElement | null>;
+    /** A panel that may stand in the bottom right corner of `free`. What stands beside the part keeps off it. */
+    corner?: RefObject<HTMLElement | null>;
     /** 0 to 1, how far an assembly's pieces are pulled apart. Labels and check markers hide while it is above 0. */
     explode?: number;
     playback?: Playback;

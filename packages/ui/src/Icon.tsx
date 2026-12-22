@@ -9,7 +9,9 @@ import type { ReactNode, SVGProps } from "react"
 // 11810 download · 11809 expand · 12597 eye · 61037 link · 2020 chevron-up
 // 1903 minus · 11742 arrow-up · 61842 media-stop (glyph) · 62372 loader
 // 11984 chat-bubble · 12594 dots · 1897 trash · 12065 ruler · 12602 gear
-// 12383 user · 60577 rect-logout · 1942 box · 12591 copy · 1976 folder · 2012 tag · 1955 pointer · 11854 upload-3 (share) · 1975 file · 1925 microphone · 12623 grid.
+// 12383 user · 60577 rect-logout · 1942 box · 12591 copy · 1976 folder · 2012 tag · 1955 pointer · 11854 upload-3 (share) · 1975 file · 1925 microphone · 12623 grid
+// 12238 adjust-contrast (section) · 12618 layers · 11724 arrow-rotate-clockwise (turn) · 58624 focus
+// 12649 sidebar-left · 2021 chevron-right.
 
 export type IconName =
   | "chevron-left"
@@ -48,8 +50,56 @@ export type IconName =
   | "pegboard"
   | "microphone"
   | "grid"
+  | "section"
+  | "layers"
+  | "turn"
+  | "eye-slash"
+  | "focus"
+  | "sidebar"
+  | "chevron-right"
 
 const PATHS: Record<IconName, ReactNode> = {
+  section: (
+    <>
+      <line x1="6" y1=".75" x2="6" y2="11.25" />
+      <circle cx="6" cy="6" r="5.25" />
+    </>
+  ),
+  layers: (
+    <>
+      <path d="m6.405,1.362l4.087,2.437c.343.205.343.699,0,.904l-4.087,2.437c-.249.149-.561.149-.81,0L1.507,4.702c-.343-.205-.343-.699,0-.904L5.595,1.362c.249-.149.561-.149.81,0Z" />
+      <path d="m10.493,7.298c.343.205.343.699,0,.904l-4.087,2.437c-.249.149-.561.149-.81,0l-4.087-2.437c-.343-.205-.343-.699,0-.904" />
+    </>
+  ),
+  turn: (
+    <>
+      <path d="m10.718,3.694c-.854-1.743-2.646-2.944-4.718-2.944-2.899,0-5.25,2.351-5.25,5.25,0,2.899,2.351,5.25,5.25,5.25,2.34,0,4.322-1.531,5-3.646" />
+      <polyline points="7.75 3.75 10.75 3.75 10.75 .75" />
+    </>
+  ),
+  // The set has no struck-out eye at 12px, so this is its eye with a line through it.
+  "eye-slash": (
+    <>
+      <path d="M5.99997 10.25C8.64947 10.25 10.2021 8.38538 10.9485 7.12628C11.3599 6.43238 11.3599 5.56762 10.9485 4.87372C10.2021 3.61462 8.64937 1.75 5.99997 1.75C3.42267 1.75 1.87667 3.53288 1.10727 4.78918C0.649466 5.53658 0.649466 6.46338 1.10727 7.21088C1.87667 8.46718 3.42267 10.25 5.99997 10.25Z" />
+      <line x1="1.5" y1="10.5" x2="10.5" y2="1.5" />
+    </>
+  ),
+  focus: (
+    <>
+      <circle cx="6" cy="6" r="1.75" />
+      <path d="m1.25,4.25v-1c0-1.105.895-2,2-2h1" />
+      <path d="m7.75,1.25h1c1.105,0,2,.895,2,2v1" />
+      <path d="m10.75,7.75v1c0,1.105-.895,2-2,2h-1" />
+      <path d="m4.25,10.75h-1c-1.105,0-2-.895-2-2v-1" />
+    </>
+  ),
+  sidebar: (
+    <>
+      <line x1="4.75" y1="1.75" x2="4.75" y2="10.25" />
+      <rect x=".75" y="1.75" width="10.5" height="8.5" rx="2" ry="2" />
+    </>
+  ),
+  "chevron-right": <polyline points="4.25 10.25 8.5 6 4.25 1.75" />,
   grid: (
     <>
       <rect x="1.25" y="1.25" width="3.5" height="3.5" rx="1" ry="1" />

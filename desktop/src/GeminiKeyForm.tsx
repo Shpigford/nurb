@@ -31,7 +31,7 @@ export default function GeminiKeyForm({ installed, busy, onSave, onCancel }: Pro
         <label htmlFor="gemini-key" className="text-[13px] font-medium text-ink">Antigravity with a Google AI Studio API key</label>
         <button
           type="button"
-          className="chrome mono-caption text-accent-ink hover:text-accent"
+          className="chrome text-caption text-accent-ink hover:text-accent"
           onClick={() => openUrl("https://aistudio.google.com/apikey").catch(() => {})}
         >
           Get a key
@@ -60,7 +60,7 @@ export default function GeminiKeyForm({ installed, busy, onSave, onCancel }: Pro
         <Button type="submit" variant="accent" disabled={busy || !key.trim()}>{busy ? "Saving" : "Save key"}</Button>
       </div>
       {error ? <p role="alert" className="text-[13px] text-fail">{error}</p> : (
-        <p className="mono-caption text-muted">Stored in {credentialStore()}</p>
+        <p className="text-caption text-muted">Stored in {credentialStore()}</p>
       )}
     </form>
   );

@@ -39,7 +39,7 @@ export default function ApproveBuild({
       {busy ? "Building…" : "Trust and build"}
     </Button>
   )
-  const failed = error ? <p className="mono-caption max-w-sm text-center text-fail">{error}</p> : null
+  const failed = error ? <p className="text-caption max-w-sm text-center text-fail">{error}</p> : null
   if (bare)
     return (
       <>

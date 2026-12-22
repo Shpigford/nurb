@@ -375,15 +375,14 @@ describe("the print plate", () => {
     expect(screen.getByText("Does not fit")).toBeInTheDocument()
   })
 
-  it("opens a part's own plate from its download menu, and keeps copies off the part's panel", async () => {
+  it("opens a part's own plate from the print card, and puts the panels away for it", async () => {
     render(<PartView project={shelf} partName="lid" onSelectPart={() => {}} />)
     expect(screen.queryByText(/Copies/)).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "More download options" }))
-    fireEvent.click(screen.getByRole("menuitem", { name: /Print several copies/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Print several copies" }))
     expect(await screen.findByLabelText("Copies of Lid")).toBeInTheDocument()
-    expect(screen.getByText("Parameters")).not.toBeVisible()
+    expect(screen.queryByRole("button", { name: /^Sizes/ })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Back to Lid" }))
-    expect(screen.getByText("Parameters")).toBeVisible()
+    expect(screen.getByRole("button", { name: /^Sizes/ })).toBeVisible()
   })
 
   it("says what hangs off and holds the export until the set is split or trimmed", async () => {

@@ -7,8 +7,8 @@ afterEach(cleanup)
 describe("BuildFailed", () => {
   it("names the revision that failed and the one on screen", () => {
     const { container } = render(<BuildFailedBanner revision={5} shownRevision={4} />)
-    expect(screen.getByText("REV 05 did not build")).toBeTruthy()
-    expect(screen.getByText("Showing rev 04, the last one that built.")).toBeTruthy()
+    expect(screen.getByText("Rev 5 did not build")).toBeTruthy()
+    expect(screen.getByText("Showing rev 4, the last one that built.")).toBeTruthy()
     expect((container.firstElementChild as HTMLElement).className).toContain("bg-fail-wash")
   })
 
@@ -28,7 +28,7 @@ describe("BuildFailed", () => {
     render(<BuildFailedBanner revision={10} shownRevision={10} changes={changes} onUndo={onUndo} onAsk={onAsk} />)
     expect(screen.getByText("These values don’t build")).toBeTruthy()
     expect(screen.queryByText(/rev 10/i)).toBeNull()
-    expect(screen.getByText("wall thickness")).toBeTruthy()
+    expect(screen.getByText("Wall thickness")).toBeTruthy()
     expect(screen.getByText("3.2 → 0.3")).toBeTruthy()
     expect(screen.getByText("on → off")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Undo" }))
@@ -39,19 +39,17 @@ describe("BuildFailed", () => {
 
   it("goes back up on its own when the error clears", async () => {
     const { rerender } = render(<BuildFailedBanner open revision={5} shownRevision={4} />)
-    expect(screen.getByText("REV 05 did not build")).toBeTruthy()
+    expect(screen.getByText("Rev 5 did not build")).toBeTruthy()
     // The caller keeps it mounted and flips the flag, so the banner owns its exit.
     rerender(<BuildFailedBanner open={false} revision={5} shownRevision={4} />)
-    await waitFor(() => expect(screen.queryByText("REV 05 did not build")).toBeNull())
+    await waitFor(() => expect(screen.queryByText("Rev 5 did not build")).toBeNull())
   })
 
-  it("floats the stage notice over the viewer column", () => {
-    const { container } = render(<StageNotice>Showing rev 04 · rev 05 did not build</StageNotice>)
+  it("says a stage notice in a panel of its own", () => {
+    const { container } = render(<StageNotice>Showing rev 4 · rev 5 did not build</StageNotice>)
     const pill = container.firstElementChild as HTMLElement
     expect(pill.className).toContain("panel")
-    expect(pill.className).toContain("rounded-full")
-    expect(pill.className).toContain("top-4")
-    expect(pill.className).toContain("left-4")
+    expect(pill.textContent).toBe("Showing rev 4 · rev 5 did not build")
   })
 
   it("lists each problem in plain words, marks the picked one, and asks for a fix", () => {

@@ -62,10 +62,10 @@ export default function ProjectPicker({
                 onClick={() => onPick(target.id)}
                 className="flex h-[30px] w-full cursor-default items-center gap-2 rounded-[3px] px-2.5 hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
               >
-                <span className="mono-value min-w-0 flex-1 truncate text-left uppercase text-ink">
+                <span className="text-label min-w-0 flex-1 truncate text-left text-ink">
                   {target.name}
                 </span>
-                <span className="mono-caption shrink-0 text-muted">
+                <span className="text-caption shrink-0 text-muted">
                   {target.parts} {target.parts === 1 ? "part" : "parts"}
                 </span>
               </button>
@@ -80,7 +80,7 @@ export default function ProjectPicker({
           if (name.trim()) onCreate(name.trim());
         }}
       >
-        <label className="mono-label text-muted" htmlFor="picker-new">
+        <label className="text-label text-muted" htmlFor="picker-new">
           New project with this part
         </label>
         <div className="flex gap-1.5">
@@ -91,7 +91,7 @@ export default function ProjectPicker({
             placeholder="Project name"
             maxLength={100}
             onChange={(e) => setName(e.target.value)}
-            className="mono-value h-8 min-w-0 flex-1 rounded-[3px] border border-line bg-ground px-2 uppercase text-ink focus:border-panel-edge focus:outline-none"
+            className="text-label h-8 min-w-0 flex-1 rounded-[3px] border border-line bg-ground px-2 text-ink focus:border-panel-edge focus:outline-none"
           />
           <Button type="submit" variant="accent" disabled={busy || !name.trim()}>
             Create
@@ -99,7 +99,7 @@ export default function ProjectPicker({
         </div>
       </form>
       {error ? (
-        <p className="mono-caption px-4 pb-3 text-fail" role="alert">
+        <p className="text-caption px-4 pb-3 text-fail" role="alert">
           {error}
         </p>
       ) : null}

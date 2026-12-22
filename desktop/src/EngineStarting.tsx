@@ -38,7 +38,7 @@ export default function EngineStarting({
       />
       <div className="panel flex w-[440px] flex-col overflow-hidden">
         <div className="flex h-[30px] shrink-0 items-center border-b border-line-soft px-4">
-          <span className="mono-label chrome text-muted">{error ? "Engine" : "Starting"}</span>
+          <span className="text-label chrome text-muted">{error ? "Engine" : "Starting"}</span>
         </div>
         <div className="flex flex-col p-7">
           <img src={brand.markSmall} alt="" aria-hidden="true" className="size-10 shrink-0" />

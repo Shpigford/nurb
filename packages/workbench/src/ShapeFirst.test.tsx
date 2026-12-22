@@ -27,6 +27,7 @@ let answer: (r: Response) => void
 let sent: Params[]
 
 beforeEach(() => {
+  vi.stubGlobal("localStorage", { getItem: (key: string) => (key === "nurb.sizes-open" ? "true" : null), setItem: () => {} })
   viewer.change = undefined
   sent = []
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
@@ -38,7 +39,7 @@ beforeEach(() => {
 
 it("draws where a size is going until the shape lands, then says it is checking", async () => {
   const { rerender } = render(page(at("b1", 80)))
-  const slider = await screen.findByRole("slider", { name: "width" })
+  const slider = await screen.findByRole("slider", { name: "Width" })
   await act(async () => {})
   expect(viewer.change).toBeNull()
   fireEvent.pointerDown(slider)
@@ -62,7 +63,7 @@ it("draws where a size is going until the shape lands, then says it is checking"
 
 it("builds the way back when the shape it left landed during the drag", async () => {
   const { rerender } = render(page(at("b1", 80)))
-  const slider = await screen.findByRole("slider", { name: "width" })
+  const slider = await screen.findByRole("slider", { name: "Width" })
   await act(async () => {})
   fireEvent.pointerDown(slider)
   fireEvent.change(slider, { target: { value: "90" } })
@@ -88,6 +89,6 @@ it("still builds after a build takes away the tag being dragged", async () => {
   fireEvent(tag, Object.assign(new MouseEvent("pointerdown", { bubbles: true, buttons: 1 }), { pointerId: 3 }))
   rerender(page(lidded("b2", 85)))
   expect(screen.queryByTitle("Drag to change width or tap to type")).toBeNull()
-  await act(async () => void fireEvent.click(screen.getByRole("switch", { name: /lid/ })))
+  await act(async () => void fireEvent.click(screen.getByRole("switch", { name: /lid/i })))
   expect(sent).toEqual([{ lid: true }])
 })

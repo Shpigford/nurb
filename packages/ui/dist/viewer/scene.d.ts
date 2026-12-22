@@ -54,7 +54,7 @@ export declare const PURGE_WIDTH = 1.2;
  * rather than as part of the frame.
  */
 export declare function purgeBead(d: number): Mesh;
-/** v1's fit: iso direction, 2.1 of padding, near and far from the span (v1:1785-1804). */
+/** The whole box in view from the iso direction, as near as leaves room around it for tags and tools. */
 export declare function frameCamera(camera: PerspectiveCamera, controls: OrbitControls, box: Box3): void;
 /** The whole bed from nearly overhead, which is how a plate of copies is read. */
 export declare function frameBed(camera: PerspectiveCamera, controls: OrbitControls, bed: [number, number]): void;
@@ -73,12 +73,21 @@ export declare const notPrinted: (name: string) => boolean;
 export declare function chosenColor(name: string): number | null;
 /** One Mesh per isMesh node, each with its own material, the clip plane and an edge overlay (v1:1908-1928). */
 export declare function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette): Group;
-/** How many pieces are on screen: none for a part, or for an assembly built before pieces had names. */
-export declare function pieceCount(group: Object3D): number;
+/** One piece of an assembly: the part it is, and its own number in the set. */
+export interface Piece {
+    part: string;
+    index: number;
+}
+/** What is on screen piece by piece: none for a part, or for an assembly built before pieces had names. */
+export declare function piecesOf(group: Object3D): Piece[];
+/** Draw every piece but these. */
+export declare function hidePieces(group: Object3D, hidden: readonly number[]): void;
+/** The meshes that are drawn as this piece. */
+export declare const meshesOf: (group: Object3D, index: number) => Mesh[];
 /** Each piece moved apart from the rest by `amount`, 0 to 1; 0 puts them back. */
 export declare function explodePieces(group: Object3D, amount: number, up?: [number, number, number]): void;
-/** The part a ray first meets as a piece, or null over nothing, scenery, or a piece no part placed. */
-export declare function pieceUnder(group: Object3D, ray: Raycaster, plane: Plane, cutting: boolean): string | null;
+/** The piece a ray first meets, or null over nothing, scenery, or a piece no part placed. */
+export declare function pieceUnder(group: Object3D, ray: Raycaster, plane: Plane, cutting: boolean): Piece | null;
 /** Light every piece of `part`, the ones a change to it would change, and only those. */
 export declare function lightPiece(group: Object3D, part: string | null): void;
 /**

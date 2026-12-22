@@ -9,11 +9,11 @@ import { NextSteps, useNextSteps } from "./nextSteps"
 import { part, project } from "./fixtures"
 import { installSocket } from "./socket-stub"
 
-let countPieces: ((n: number) => void) | undefined
+let countPieces: ((pieces: { part: string; index: number }[]) => void) | undefined
 const viewer = vi.hoisted(() => ({ props: {} as Record<string, unknown> }))
 vi.mock("@nurb/ui", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@nurb/ui")>()),
-  ViewerIsland: (props: Record<string, unknown> & { onPieces?: (n: number) => void }) => {
+  ViewerIsland: (props: Record<string, unknown> & { onPieces?: (pieces: { part: string; index: number }[]) => void }) => {
     viewer.props = props
     countPieces = props.onPieces
     return null
@@ -61,7 +61,7 @@ it("pulls apart only a model that has pieces, and leaves out a step it does not 
   show([PRINT, { id: "pull_apart", label: "Pull it apart" }, { id: "from_next_year", label: "Fly it" }])
   expect(screen.queryByRole("button", { name: "Pull it apart" })).toBeNull()
   expect(screen.queryByRole("button", { name: "Fly it" })).toBeNull()
-  act(() => countPieces?.(2))
+  act(() => countPieces?.([{ part: "a", index: 0 }, { part: "b", index: 1 }]))
   await userEvent.click(screen.getByRole("button", { name: "Pull it apart" }))
   expect(viewer.props.explode).toBe(1)
 })

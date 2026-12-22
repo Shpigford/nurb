@@ -23,7 +23,7 @@ const ICON_NAMES: IconName[] = [
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mb-6" data-section={title}>
-      <h2 className="mono-label chrome mb-2 text-muted">{title}</h2>
+      <h2 className="text-label chrome mb-2 text-muted">{title}</h2>
       <div className="panel p-3">{children}</div>
     </section>
   )
@@ -49,7 +49,7 @@ function FindingsViewer() {
               i === highlight ? "bg-accent-wash text-ink" : "text-ink-soft"
             )}
           >
-            <span className="mono-caption w-[90px] shrink-0 text-faint">{f.label || f.rule}</span>
+            <span className="text-caption w-[90px] shrink-0 text-faint">{f.label || f.rule}</span>
             <span>{f.message}</span>
           </button>
         ))}
@@ -113,7 +113,7 @@ function SectionViewer() {
             type="button"
             onClick={() => setCut((c) => ({ ...c, axis }))}
             className={clsx(
-              "mono-caption rounded px-2 py-1",
+              "text-caption rounded px-2 py-1",
               axis === cut.axis ? "bg-accent text-white" : "text-ink-soft"
             )}
           >
@@ -129,7 +129,7 @@ function SectionViewer() {
           onChange={(e) => setCut((c) => ({ ...c, t: Number(e.target.value) }))}
           className="flex-1"
         />
-        <span className="mono-caption w-[36px] text-faint">{cut.t.toFixed(2)}</span>
+        <span className="text-caption w-[36px] text-faint">{cut.t.toFixed(2)}</span>
       </div>
     </div>
   )
@@ -172,7 +172,7 @@ function Gallery() {
             {ICON_NAMES.map((name) => (
               <div key={name} className="flex w-[80px] flex-col items-center gap-1">
                 <Icon name={name} className="text-ink-soft" />
-                <span className="mono-caption w-full truncate text-center text-faint">{name}</span>
+                <span className="text-caption w-full truncate text-center text-faint">{name}</span>
               </div>
             ))}
           </div>
@@ -274,13 +274,13 @@ function Index() {
       <h1 className="font-display chrome mb-6 text-[20px] text-ink">@nurb/ui gallery</h1>
       <ul className="flex flex-col gap-1">
         <li>
-          <a href="#/components" className="mono-label text-accent-ink">
+          <a href="#/components" className="text-label text-accent-ink">
             #/components · the scrolling component gallery
           </a>
         </li>
         {SHEETS.map((sheet) => (
           <li key={sheet.id}>
-            <a href={`#/sheet/${sheet.id}`} className="mono-label text-ink-soft hover:text-ink">
+            <a href={`#/sheet/${sheet.id}`} className="text-label text-ink-soft hover:text-ink">
               #/sheet/{sheet.id} · {sheet.title}
             </a>
           </li>

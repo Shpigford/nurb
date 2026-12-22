@@ -23,7 +23,7 @@ export default function NameField({ name, onDone }: { name: string; onDone: (nam
         if (e.key === "Enter") finish(true)
         else if (e.key === "Escape") finish(false)
       }}
-      className="mono-value -mx-1 h-[18px] w-[180px] rounded-[2px] border border-accent bg-ground px-1 text-ink focus:outline-none"
+      className="text-label -mx-1 h-[18px] w-[180px] rounded-[2px] border border-accent bg-ground px-1 text-ink focus:outline-none"
     />
   )
 }

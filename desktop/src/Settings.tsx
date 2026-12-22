@@ -321,7 +321,7 @@ export default function Settings({
   // A command and the button that copies it: label, raised block, action.
   const commandRow = (label: string, command: string, action?: ReactNode) => (
     <div className="flex flex-col gap-1.5">
-      <div className="mono-label text-muted">{label}</div>
+      <div className="text-label text-muted">{label}</div>
       <div className="flex items-center gap-2.5">
         <code className="grow overflow-hidden rounded-[6px] bg-raised px-3 py-2 font-mono text-[11px] leading-4 break-all text-ink-soft">
           {command}
@@ -350,13 +350,13 @@ export default function Settings({
               <button
                 type="button"
                 onClick={onClose}
-                className="chrome mono-label flex h-full items-center gap-2 px-4 text-muted transition-colors hover:text-ink"
+                className="chrome text-label flex h-full items-center gap-2 px-4 text-muted transition-colors hover:text-ink"
               >
                 <Icon name="chevron-left" />
                 Library
               </button>
               <HeaderDivider />
-              <HeaderStack label="NURB" value="Settings" />
+              <HeaderStack label="nurb" value="Settings" />
             </>
           }
         />
@@ -383,14 +383,14 @@ export default function Settings({
                       selected ? "bg-raised" : "hover:bg-raised/60"
                     }`}
                   >
-                    <span className="mono-value min-w-0 flex-1 truncate text-left text-ink uppercase">
+                    <span className="text-label min-w-0 flex-1 truncate text-left text-ink">
                       {entry.label}
                     </span>
                     {entry.id === "general" && syncStatus?.problems.length ? (
                       <span className="size-1.5 shrink-0 rounded-full bg-fail" aria-label="Sync needs attention" />
                     ) : null}
                     {counts[entry.id] ? (
-                      <span className="mono-caption shrink-0 text-muted">{counts[entry.id]}</span>
+                      <span className="text-caption shrink-0 text-muted">{counts[entry.id]}</span>
                     ) : null}
                   </button>
                 );
@@ -405,12 +405,12 @@ export default function Settings({
                     note="The agent does the modelling. Sign in once; it stays signed in until you sign out."
                   />
                   {agentStatusState === "loading" && (
-                    <p className="mono-label text-muted" role="status">
+                    <p className="text-label text-muted" role="status">
                       Checking agents
                     </p>
                   )}
                   {agentStatusState === "error" && (
-                    <p className="mono-label text-fail" role="alert">
+                    <p className="text-label text-fail" role="alert">
                       Could not check the agents
                     </p>
                   )}
@@ -523,7 +523,7 @@ export default function Settings({
                                       type="button"
                                       disabled={signingIn !== null}
                                       onClick={() => onSignIn("own").catch(() => {})}
-                                      className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-accent-ink uppercase transition-colors hover:text-accent disabled:opacity-50"
+                                      className="chrome text-caption text-accent-ink transition-colors hover:text-accent disabled:opacity-50"
                                     >
                                       Change
                                     </button>
@@ -550,7 +550,7 @@ export default function Settings({
                                           setSigningOut(null);
                                         }
                                       }}
-                                      className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-faint uppercase transition-colors hover:text-fail disabled:opacity-50"
+                                      className="chrome text-caption text-faint transition-colors hover:text-fail disabled:opacity-50"
                                     >
                                       {signingOut === agent.id
                                         ? agent.id === "own" ? "Removing" : "Signing out"
@@ -571,7 +571,7 @@ export default function Settings({
                       </div>
                       <button
                         type="button"
-                        className="chrome mono-label self-start text-accent-ink transition-colors hover:text-accent"
+                        className="chrome text-label self-start text-accent-ink transition-colors hover:text-accent"
                         onClick={onMoreAgents}
                       >
                         + Add an agent
@@ -579,7 +579,7 @@ export default function Settings({
                     </>
                   )}
                   {signInError && (
-                    <p className="mono-label text-fail" role="alert">
+                    <p className="text-label text-fail" role="alert">
                       {signInError}
                     </p>
                   )}
@@ -615,22 +615,22 @@ export default function Settings({
                             <span className="flex items-center gap-2">
                               <span title={name} className="truncate text-[13.5px] font-medium leading-4 text-ink">{name}</span>
                               {printer.custom ? (
-                                <span className="shrink-0 rounded-[2px] border border-line px-1 font-mono text-[8.5px] leading-[14px] tracking-[0.08em] text-muted uppercase">
+                                <span className="shrink-0 rounded-[2px] border border-line px-1 text-caption text-muted">
                                   Custom
                                 </span>
                               ) : printer.customized ? (
-                                <span className="shrink-0 rounded-[2px] border border-line px-1 font-mono text-[8.5px] leading-[14px] tracking-[0.08em] text-muted uppercase">
+                                <span className="shrink-0 rounded-[2px] border border-line px-1 text-caption text-muted">
                                   Customized
                                 </span>
                               ) : null}
                             </span>
-                            <span className="truncate font-mono text-[10px] leading-4 tracking-[0.08em] text-muted uppercase tabular-nums">
+                            <span className="truncate text-caption text-muted tabular-nums">
                               {printer.nozzle && `${printer.nozzle} mm nozzle · `}{name !== printer.label && `${printer.label} · `}{bedLine(printer.bed)} mm{preferred ? ` · ${preferred}` : ""}
                             </span>
                           </div>
                           <div className="flex w-28 shrink-0 justify-end">
                             {printer.default ? (
-                              <span className="flex items-center gap-1 rounded-[2px] border border-line px-1.5 py-0.5 font-mono text-[9px] leading-3 tracking-[0.08em] text-muted uppercase">
+                              <span className="flex items-center gap-1 rounded-[2px] border border-line px-1.5 py-0.5 text-caption text-muted">
                                 <Icon name="check" />
                                 Default
                               </span>
@@ -640,7 +640,7 @@ export default function Settings({
                                 disabled={printerBusy}
                                 aria-label={`Make ${name} default`}
                                 onClick={() => void printerAction(() => setDefaultPrinter(id))}
-                                className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-muted uppercase transition-colors hover:text-ink disabled:opacity-50"
+                                className="chrome text-caption text-muted transition-colors hover:text-ink disabled:opacity-50"
                               >
                                 Make default
                               </button>
@@ -655,7 +655,7 @@ export default function Settings({
                                 setPrinterError(null);
                                 setEditingPrinter(printer);
                               }}
-                              className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-muted uppercase transition-colors hover:text-ink disabled:opacity-50"
+                              className="chrome text-caption text-muted transition-colors hover:text-ink disabled:opacity-50"
                             >
                               Edit
                             </button>
@@ -666,7 +666,7 @@ export default function Settings({
                               disabled={printerBusy}
                               aria-label={`Remove ${name}`}
                               onClick={() => void printerAction(() => removePrinter(id))}
-                              className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-faint uppercase transition-colors hover:text-fail disabled:opacity-50"
+                              className="chrome text-caption text-faint transition-colors hover:text-fail disabled:opacity-50"
                             >
                               Remove
                             </button>
@@ -680,7 +680,7 @@ export default function Settings({
                   </div>
                   <button
                     type="button"
-                    className="chrome mono-label self-start text-accent-ink transition-colors hover:text-accent"
+                    className="chrome text-label self-start text-accent-ink transition-colors hover:text-accent"
                     onClick={() => {
                       setPrinterError(null);
                       setAddingPrinter(true);
@@ -689,7 +689,7 @@ export default function Settings({
                     + Add a printer
                   </button>
                   {printerError && !addingPrinter && !editingPrinter ? (
-                    <p className="mono-label text-fail" role="alert">
+                    <p className="text-label text-fail" role="alert">
                       {printerError}
                     </p>
                   ) : null}
@@ -699,7 +699,7 @@ export default function Settings({
                   <div className="flex flex-col gap-3">
                     <div className="flex items-start justify-between gap-6">
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                        <span className="font-mono text-[10px] leading-4 tracking-[0.08em] text-muted uppercase">
+                        <span className="text-caption text-muted">
                           Slicers
                         </span>
                         {workshop?.slicers.length ? (
@@ -713,7 +713,7 @@ export default function Settings({
                                   {slicerName(found.name, found.label)} · in {folderOf(found.path)}
                                 </span>
                                 {found.custom ? (
-                                  <span className="shrink-0 rounded-[2px] border border-line px-1 font-mono text-[8.5px] leading-[14px] tracking-[0.08em] text-muted uppercase">
+                                  <span className="shrink-0 rounded-[2px] border border-line px-1 text-caption text-muted">
                                     {found.missing ? "Not found" : found.slices ? "Custom" : "Opens 3MF"}
                                   </span>
                                 ) : null}
@@ -731,7 +731,7 @@ export default function Settings({
                                         path: found.path,
                                       });
                                     }}
-                                    className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-muted uppercase transition-colors hover:text-ink disabled:opacity-50"
+                                    className="chrome text-caption text-muted transition-colors hover:text-ink disabled:opacity-50"
                                   >
                                     Edit
                                   </button>
@@ -739,7 +739,7 @@ export default function Settings({
                                     type="button"
                                     disabled={slicerBusy}
                                     onClick={() => void slicerAction(() => removeCustomSlicer(found.name))}
-                                    className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-faint uppercase transition-colors hover:text-fail disabled:opacity-50"
+                                    className="chrome text-caption text-faint transition-colors hover:text-fail disabled:opacity-50"
                                   >
                                     Remove
                                   </button>
@@ -789,7 +789,7 @@ export default function Settings({
                       >
                         <div className="flex flex-wrap items-end gap-2">
                           <label className="flex w-40 shrink-0 flex-col gap-1">
-                            <span className="font-mono text-[10px] leading-3 tracking-[0.08em] text-muted uppercase">
+                            <span className="text-caption text-muted">
                               Name
                             </span>
                             <input
@@ -801,7 +801,7 @@ export default function Settings({
                             />
                           </label>
                           <label className="flex min-w-0 flex-1 flex-col gap-1">
-                            <span className="font-mono text-[10px] leading-3 tracking-[0.08em] text-muted uppercase">
+                            <span className="text-caption text-muted">
                               Application path
                             </span>
                             <div className="flex items-center gap-1.5">
@@ -827,7 +827,7 @@ export default function Settings({
                           <div className="flex shrink-0 items-center gap-2">
                             <button
                               type="button"
-                              className="chrome mono-label h-8 px-2 text-muted transition-colors hover:text-ink"
+                              className="chrome text-label h-8 px-2 text-muted transition-colors hover:text-ink"
                               onClick={() => {
                                 setSlicerForm(null);
                                 setSlicerError(null);
@@ -838,7 +838,7 @@ export default function Settings({
                             <button
                               type="submit"
                               disabled={slicerBusy || !slicerForm.label.trim() || !slicerForm.path.trim()}
-                              className="chrome mono-label h-8 rounded-[3px] bg-accent px-3.5 text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
+                              className="chrome text-label h-8 rounded-[3px] bg-accent px-3.5 text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
                             >
                               {slicerForm.id ? "Save" : "Add"}
                             </button>
@@ -848,7 +848,7 @@ export default function Settings({
                     ) : (
                       <button
                         type="button"
-                        className="chrome mono-label self-start text-accent-ink transition-colors hover:text-accent"
+                        className="chrome text-label self-start text-accent-ink transition-colors hover:text-accent"
                         onClick={() => {
                           setSlicerError(null);
                           setSlicerForm({ id: null, label: "", path: "" });
@@ -858,7 +858,7 @@ export default function Settings({
                       </button>
                     )}
                     {slicerError ? (
-                      <p className="mono-label text-fail" role="alert">
+                      <p className="text-label text-fail" role="alert">
                         {slicerError}
                       </p>
                     ) : null}
@@ -935,7 +935,7 @@ export default function Settings({
                     </div>
                     {soundPrefs.enabled ? (
                       <div className="flex items-center gap-3">
-                        <span className="mono-label w-12 shrink-0 text-muted">Volume</span>
+                        <span className="text-label w-12 shrink-0 text-muted">Volume</span>
                         <input
                           type="range"
                           min={0}
@@ -983,13 +983,13 @@ export default function Settings({
                     note="An agent outside nurb can open and build your parts at this address. Keep nurb open while you use it."
                   />
                   {!connect ? (
-                    <p className="mono-label text-muted">Starting the engine</p>
+                    <p className="text-label text-muted">Starting the engine</p>
                   ) : (
                     <>
                       <div className="flex flex-col gap-3">
                         <div className="flex items-end justify-between gap-4">
                           <div className="flex flex-col gap-[5px] overflow-hidden">
-                            <div className="mono-label text-muted">Address</div>
+                            <div className="text-label text-muted">Address</div>
                             <div className="truncate font-mono text-[12px] leading-4 text-ink">
                               {connect.mcpUrl}
                             </div>
@@ -998,7 +998,7 @@ export default function Settings({
                         </div>
                         <div className="flex items-end justify-between gap-4">
                           <div className="flex flex-col gap-[5px] overflow-hidden">
-                            <div className="mono-label text-muted">Token</div>
+                            <div className="text-label text-muted">Token</div>
                             <div className="truncate font-mono text-[12px] leading-4 text-ink">
                               {revealed ? connect.token : maskToken(connect.token)}
                             </div>

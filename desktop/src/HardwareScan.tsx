@@ -17,7 +17,7 @@ type Props = {
   setBusy: (busy: boolean) => void;
 };
 
-const primary = "chrome mono-label flex h-8 shrink-0 items-center gap-2 rounded bg-accent px-3 text-white hover:bg-accent-hover disabled:opacity-50";
+const primary = "chrome text-label flex h-8 shrink-0 items-center gap-2 rounded bg-accent px-3 text-white hover:bg-accent-hover disabled:opacity-50";
 
 export default function HardwareScan({ agents, checking, onAgents, take, complete, busy, setBusy }: Props) {
   const agent = photoAgent(agents);
@@ -110,7 +110,7 @@ export default function HardwareScan({ agents, checking, onAgents, take, complet
       <div className="flex flex-wrap items-center justify-between gap-3">
         {review.length ? <>
           <h3 className="font-display text-[15px] text-ink">Check the sizes before adding</h3>
-          <span className="mono-label">{review.length} {review.length === 1 ? "size" : "sizes"} found</span>
+          <span className="text-label">{review.length} {review.length === 1 ? "size" : "sizes"} found</span>
         </> : <>
           <div className="min-w-48 flex-1">
             <h3 className="font-display text-[15px] text-ink">Add from photos</h3>
@@ -148,7 +148,7 @@ export default function HardwareScan({ agents, checking, onAgents, take, complet
               <Icon name={more.below ? "chevron-down" : "chevron-up"} /> Scroll for more
             </span>
           )}
-          <button className="chrome mono-label hover:text-ink" disabled={busy} onClick={() => { setReview([]); setQuestions([]); setUnsupported([]); setStatus(""); setError(""); }}>Cancel</button>
+          <button className="chrome text-label hover:text-ink" disabled={busy} onClick={() => { setReview([]); setQuestions([]); setUnsupported([]); setStatus(""); setError(""); }}>Cancel</button>
           <button className={primary} disabled={!selected.length || busy} onClick={save}>Add selected ({selected.length})</button>
         </div>
       </>}
@@ -163,7 +163,7 @@ export default function HardwareScan({ agents, checking, onAgents, take, complet
                     <p className="text-ink">{item.label}</p>
                     <p>{item.reason}</p>
                   </div>
-                  <button type="button" className="chrome mono-label text-accent-ink hover:text-accent" disabled={busy}
+                  <button type="button" className="chrome text-label text-accent-ink hover:text-accent" disabled={busy}
                     onClick={() => complete(item, () => update((rows) => rows.filter((row) => row !== item)))}>{items === questions ? "Add details" : "Add manually"}</button>
                   <button type="button" className="text-muted hover:text-ink" aria-label={`Dismiss ${item.label}`} disabled={busy}
                     onClick={() => update(items.filter((q) => q !== item))}><Icon name="xmark" /></button>

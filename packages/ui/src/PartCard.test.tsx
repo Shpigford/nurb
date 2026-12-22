@@ -17,7 +17,7 @@ describe("PartCard", () => {
   it("shows the revision, the dimensions and opens on click", () => {
     const seen: string[] = []
     render(<PartCard part={built} onOpen={() => seen.push("open")} />)
-    expect(screen.getByText("REV 04")).toBeTruthy()
+    expect(screen.getByText("Rev 4")).toBeTruthy()
     expect(screen.getByText("80 × 40 × 20 mm")).toBeTruthy()
     expect(screen.getByText("Built 2d ago")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Open Shelf bracket" }))
@@ -31,7 +31,7 @@ describe("PartCard", () => {
 
   it("names the project only when it differs from the part", () => {
     render(<PartCard part={{ ...built, folder: "Shelf bracket" }} onOpen={() => {}} />)
-    expect(screen.getByText("REV 04")).toBeTruthy()
+    expect(screen.getByText("Rev 4")).toBeTruthy()
     cleanup()
     render(<PartCard part={{ ...built, folder: "Garage wall" }} onOpen={() => {}} />)
     expect(screen.getByText("Garage wall")).toBeTruthy()

@@ -33,7 +33,7 @@ function UsingAnother({ engine }: { engine: EngineState }) {
       <div className="flex h-12 items-center gap-3 border-y border-line-soft">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate font-mono text-[11px] leading-4 text-ink">{engine.name}</span>
-          <span className="flex items-center gap-1.5 font-mono text-[10px] leading-4 tracking-[0.08em] text-muted uppercase" role="status">
+          <span className="flex items-center gap-1.5 text-caption text-muted" role="status">
             <span className={`size-1.5 shrink-0 rounded-full ${ok ? (engine.link === "online" ? "bg-pass" : "bg-line") : "bg-warn"}`} />
             {ENGINE_LINK[engine.link]}
           </span>
@@ -206,13 +206,13 @@ function OwnDevices({ state }: { state: PhonesState }) {
             <li key={phone.id} className="flex h-12 items-center gap-3 border-b border-line-soft last:border-b-0">
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="truncate font-mono text-[11px] leading-4 text-ink">{phone.name}</span>
-                <span className="font-mono text-[10px] leading-4 tracking-[0.08em] text-muted uppercase">{seen(phone)}</span>
+                <span className="text-caption text-muted">{seen(phone)}</span>
               </div>
               <button
                 type="button"
                 aria-label={`Remove ${phone.name}`}
                 onClick={() => setRemoving(phone)}
-                className="chrome font-mono text-[10px] leading-4 tracking-[0.08em] text-faint uppercase transition-colors hover:text-fail focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                className="chrome text-caption text-faint transition-colors hover:text-fail focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >
                 Remove
               </button>
@@ -253,7 +253,7 @@ function OwnDevices({ state }: { state: PhonesState }) {
                 <path d={squaresPath(code.rows)} fill="#121821" />
               </svg>
             ) : (
-              <span className="mono-label text-[#64707f]" role="status">
+              <span className="text-label text-[#64707f]" role="status">
                 Getting a code
               </span>
             )}
@@ -274,7 +274,7 @@ function OwnDevices({ state }: { state: PhonesState }) {
             <div className="flex items-center gap-2.5">
               <Button onClick={() => run(withdrawCode)}>Cancel</Button>
             </div>
-            <span className="mono-caption text-muted">Works once · {timeLeft(code.expiresAt, now)} left</span>
+            <span className="text-caption text-muted">Works once · {timeLeft(code.expiresAt, now)} left</span>
           </div>
         </div>
       ) : (

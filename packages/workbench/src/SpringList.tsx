@@ -51,7 +51,7 @@ export default function SpringList({ springs }: { springs: SpringRow[] }) {
                   <span className="text-[13px] leading-[18px] text-ink-soft">{title(spring, count)}</span>
                   <span className="text-[12px] leading-4 text-muted">{motion(spring)}</span>
                   {state !== "pass" ? (
-                    <span className={clsx("mono-caption pt-0.5", state === "fail" ? "text-fail" : "text-warn")}>
+                    <span className={clsx("text-caption pt-0.5", state === "fail" ? "text-fail" : "text-warn")}>
                       Bends past what {spring.material} takes
                     </span>
                   ) : null}

@@ -371,11 +371,11 @@ export default function Slice({
   // and stays changeable, and so do the spool and the nozzle the number assumes. An
   // error with no way back out of it is a dead end.
   const selectClass =
-    "mono-value -mr-1 rounded-control bg-transparent px-1 text-right uppercase text-ink hover:bg-raised focus-visible:outline-2 focus-visible:outline-accent"
+    "text-label -mr-1 rounded-control bg-transparent px-1 text-right text-ink hover:bg-raised focus-visible:outline-2 focus-visible:outline-accent"
   const printerLine = chosen ? (
     <>
       <div className="flex items-center justify-between gap-2" title={sliced?.settings}>
-        <span className="mono-value truncate text-ink">{label}</span>
+        <span className="text-label truncate text-ink">{label}</span>
         <button
           ref={triggerRef}
           type="button"
@@ -390,7 +390,7 @@ export default function Slice({
         <>
           <div className="flex flex-col gap-0.5">
             <label className="flex items-center justify-between gap-2">
-              <span className="mono-label text-muted">Material</span>
+              <span className="text-label text-muted">Material</span>
               {/* In a project of several parts the choice names its scope: the whole
                * project, or this part alone, which the bracket in ASA needs. */}
               <select
@@ -446,7 +446,7 @@ export default function Slice({
             ) : null}
           </div>
           <label className="flex items-center justify-between gap-2">
-            <span className="mono-label text-muted">Nozzle</span>
+            <span className="text-label text-muted">Nozzle</span>
             <select
               aria-label="Nozzle"
               value={made.nozzle_override === false ? "" : made.nozzle}
@@ -466,7 +466,7 @@ export default function Slice({
           {/* Only someone who saved presets in their slicer has anything to pick here. */}
           {made.processes?.length || made.process ? (
             <label className="flex items-center justify-between gap-2">
-              <span className="mono-label shrink-0 text-muted">Print preset</span>
+              <span className="text-label shrink-0 text-muted">Print preset</span>
               <select
                 aria-label="Print preset"
                 value={made.process ?? ""}
@@ -484,7 +484,7 @@ export default function Slice({
           ) : null}
           {made.filaments?.length || made.filament ? (
             <label className="flex items-center justify-between gap-2">
-              <span className="mono-label shrink-0 text-muted">Filament preset</span>
+              <span className="text-label shrink-0 text-muted">Filament preset</span>
               <select
                 aria-label="Filament preset"
                 value={made.filament ?? ""}
@@ -538,7 +538,7 @@ export default function Slice({
           <>
             {printerLine}
             {/* Both figures move on their own after every rebuild, so both say which way. */}
-            <span className="mono-value flex items-center gap-1 uppercase text-ink-soft">
+            <span className="text-label flex items-center gap-1 text-ink-soft">
               {sliced.grams ? (
                 <ValueFlash value={sliced.grams} label="Weight" format={(g) => spacedGrams(sliced.weight) ?? `${g} g`} />
               ) : null}
@@ -572,7 +572,7 @@ export default function Slice({
               <Button className="h-7" onClick={() => setAdding(true)}>
                 Add a printer
               </Button>
-              <span className="shrink-0 font-mono text-[10px] leading-4 tracking-[0.08em] text-faint uppercase">
+              <span className="shrink-0 text-caption text-faint">
                 For every part
               </span>
             </div>
@@ -594,7 +594,7 @@ export default function Slice({
         ) : kind === "slicer" ? (
           <>
             {printerLine}
-            <span className="mono-value uppercase text-muted">no slicer found</span>
+            <span className="text-label text-muted">No slicer found</span>
             <span className="text-[12px] leading-[17px] text-ink-soft">
               the 3mf download still works, for whatever you do slice with
             </span>

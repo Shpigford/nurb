@@ -85,7 +85,7 @@ export default function HeaderTabs({ tabs, active, onLibrary, onSelect, onClose,
           active === null ? "text-ink" : "text-muted hover:text-ink",
         )}
       >
-        <span className="mono-label">Library</span>
+        <span className="text-label">Library</span>
         {active === null ? <Rule /> : null}
       </button>
       <HeaderDivider />
@@ -154,7 +154,7 @@ export default function HeaderTabs({ tabs, active, onLibrary, onSelect, onClose,
                   ) : null}
                   <span
                     className={clsx(
-                      "mono-value truncate decoration-line underline-offset-4",
+                      "text-label truncate decoration-line underline-offset-4",
                       selected ? "font-medium" : "font-normal",
                       selected && tab.renamable && "hover:underline",
                     )}
@@ -229,7 +229,7 @@ function RenameInput({ name, onDone }: { name: string; onDone: (name: string | n
         if (e.key === "Enter") e.currentTarget.blur();
         if (e.key === "Escape") finish(null);
       }}
-      className="mono-value my-auto mr-9 ml-3 h-7 w-[180px] rounded-[2px] border border-accent bg-ground px-1 text-ink focus:outline-none"
+      className="text-label my-auto mr-9 ml-3 h-7 w-[180px] rounded-[2px] border border-accent bg-ground px-1 text-ink focus:outline-none"
     />
   );
 }

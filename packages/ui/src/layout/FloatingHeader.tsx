@@ -17,7 +17,7 @@ export interface FloatingHeaderProps {
 export default function FloatingHeader({ start, cells, end, children, dragRegion }: FloatingHeaderProps) {
   return (
     <header
-      className="panel chrome flex h-[52px] shrink-0 items-center overflow-hidden"
+      className="panel chrome z-10 flex h-[52px] shrink-0 items-center overflow-hidden"
       {...(dragRegion ? { "data-tauri-drag-region": true } : {})}
     >
       {start}
@@ -46,8 +46,8 @@ export function HeaderStack({ label, value, className }: { label: string; value:
   return (
     <HeaderCell className={className}>
       <div className="flex flex-col gap-[3px]">
-        <span className="mono-label text-[9px] leading-[10px] text-faint">{label}</span>
-        <span className="mono-value text-ink">{value}</span>
+        <span className="text-caption text-faint">{label}</span>
+        <span className="text-label whitespace-nowrap text-ink">{value}</span>
       </div>
     </HeaderCell>
   )

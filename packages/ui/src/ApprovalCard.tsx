@@ -90,7 +90,7 @@ export default function ApprovalCard({
     <div className={clsx("flex flex-col gap-2.5 rounded-[6px] bg-raised p-3", className)}>
       {total > 1 ? (
         <div className="flex items-center gap-1">
-          <span aria-hidden="true" className="mono-caption flex items-center gap-1 text-faint">
+          <span aria-hidden="true" className="text-caption flex items-center gap-1 text-faint">
             <Roll value={index} />
             of {total}
           </span>
@@ -109,7 +109,7 @@ export default function ApprovalCard({
               className="flex flex-col gap-2.5"
             >
               <p className="text-chat text-ink">{current.title}</p>
-              {current.detail ? <p className="mono-caption text-muted">{current.detail}</p> : null}
+              {current.detail ? <p className="text-caption text-muted">{current.detail}</p> : null}
               <div className="flex flex-wrap gap-1.5">
                 {current.actions.map((action) => (
                   <Button key={action.id} variant={action.variant ?? "outline"} onClick={() => answer(action.id)}>

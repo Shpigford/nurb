@@ -43,7 +43,7 @@ describe("BuildCard", () => {
   it("collapses the steps of a passed build behind one line", () => {
     const { container } = render(<BuildCard build={passed} />)
     expect(screen.getByText("Built")).toBeInTheDocument()
-    expect(screen.getByText(/REV 24/)).toBeInTheDocument()
+    expect(screen.getByText(/Rev 24/)).toBeInTheDocument()
     const summary = screen.getByRole("button", { name: /3 steps/i })
     expect(screen.getAllByRole("button")).toHaveLength(1)
     fireEvent.click(summary)

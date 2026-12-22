@@ -15,7 +15,7 @@ export default function Printers() {
   return (
     <section aria-label="Printers" className="shrink-0 border-t border-line-soft">
       <div className="flex h-[30px] items-center justify-between pr-2 pl-4">
-        <span className="mono-label text-muted">Printers</span>
+        <span className="text-label text-muted">Printers</span>
         <IconButton icon="plus" label="Find printers" className="size-6" aria-haspopup="dialog" onClick={() => setEditing("new")} />
       </div>
       <ul className="flex flex-col px-1.5 pb-1.5">
@@ -29,7 +29,7 @@ export default function Printers() {
               className="flex min-w-0 flex-1 cursor-default flex-col gap-1 rounded-[3px] px-2.5 py-1.5 text-left hover:bg-raised/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
             >
               <span className="flex w-full items-baseline gap-2">
-                <span className="mono-value min-w-0 flex-1 truncate uppercase text-ink">{name}</span>
+                <span className="text-label min-w-0 flex-1 truncate text-ink">{name}</span>
                 {status ? null : <span className="shrink-0 text-[12px] font-medium text-accent-ink">Connect</span>}
               </span>
               {status ? <span className="truncate text-[12px] leading-4 text-ink-soft tabular-nums">{progressText(status)}</span> : null}

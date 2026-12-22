@@ -67,7 +67,7 @@ function Pair({ card, compact = false }: { card: Card; compact?: boolean }) {
         <Button onClick={() => reload(1 - view)}>{card.views[1 - view]}</Button>
         {error
           ? <button className="study-link mr-auto" onClick={() => reload(view)}>The pictures didn’t load. Try again</button>
-          : <span className="mono-caption mr-auto text-muted">Drag to rotate · Click to pick</span>}
+          : <span className="text-caption mr-auto text-muted">Drag to rotate · Click to pick</span>}
         <Button disabled={disabled} onClick={() => void play("neither")}>Neither</Button>
         <Button disabled={busy || offline} onClick={() => void play("skip")}>Skip</Button>
       </div>}
@@ -89,7 +89,7 @@ export function StudyCard() {
         </p>
         <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <Button onClick={() => open("vote")}>Compare in 3D</Button>
-          <span className="mono-caption whitespace-nowrap text-muted">{left} {left === 1 ? "pick" : "picks"} left · Anonymous</span>
+          <span className="text-caption whitespace-nowrap text-muted">{left} {left === 1 ? "pick" : "picks"} left · Anonymous</span>
         </div>
       </div>
       <Pair compact key={card.a + card.b} card={card} />
@@ -121,13 +121,13 @@ export function Vote() {
     <div className="study-vote flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex shrink-0 items-end justify-between gap-8">
         <div className="min-w-0">
-          <p className="mono-caption text-muted">{card.title}</p>
+          <p className="text-caption text-muted">{card.title}</p>
           <h2 className="mt-1 font-display text-[18px] leading-6 font-bold tracking-[-0.02em] text-balance">{card.prompt}</h2>
         </div>
         <div className="flex w-40 shrink-0 flex-col gap-1.5">
           <div className="flex items-baseline justify-between gap-2">
             <span className="mono-value text-ink">{count}{next && " / " + next}</span>
-            <span className="mono-caption text-muted">picks</span>
+            <span className="text-caption text-muted">picks</span>
           </div>
           {next && <div className="study-meter" role="progressbar" aria-label={"Picks until " + unlocks[next]}
             aria-valuemin={0} aria-valuemax={next} aria-valuenow={count}>

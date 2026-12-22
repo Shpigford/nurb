@@ -1,7 +1,7 @@
-// Mono-label formatters. Every figure carries a unit.
+// Formatters for labels and captions. Every figure carries a unit.
 
 export function rev(n: number | null | undefined): string {
-  return `REV ${String(Math.max(0, n ?? 0)).padStart(2, "0")}`
+  return `Rev ${Math.max(0, n ?? 0)}`
 }
 
 // A stack label for a card strip: "fable-5 low", "grok-4.6 low". The

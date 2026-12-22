@@ -35,12 +35,12 @@ export default function MeasurementCard({
   return (
     <div className="flex flex-col overflow-hidden rounded-[6px] border border-line">
       <div className="chrome flex h-[30px] items-center justify-between border-b border-line-soft bg-raised px-3">
-        <span className="mono-label flex items-center gap-2 text-ink">
+        <span className="text-label flex items-center gap-2 text-ink">
           <Icon name="ruler" />
           {changed ? "Measurement changed" : "Measurement recorded"}
         </span>
         {measurement.provisional ? (
-          <span className="mono-caption text-warn [letter-spacing:0.1em]">Provisional</span>
+          <span className="text-caption text-warn">Provisional</span>
         ) : null}
       </div>
       <div className="flex flex-col gap-1.5 px-3 pt-[9px] pb-2.5">
@@ -77,7 +77,7 @@ export default function MeasurementCard({
         {stale.length > 0 ? (
           <div className="mt-1 flex items-center gap-2 rounded-[6px] bg-warn-wash px-2.5 py-1.5">
             <span className="size-1.5 shrink-0 rounded-full bg-warn" />
-            <span className="mono-caption min-w-0 flex-1 truncate text-warn [letter-spacing:0.08em]">
+            <span className="text-caption min-w-0 flex-1 truncate text-warn">
               {stale.length === 1 ? `${stale[0]} is stale` : `${stale.length} parts stale · ${stale.join(", ")}`}
             </span>
             {onRebuild ? (

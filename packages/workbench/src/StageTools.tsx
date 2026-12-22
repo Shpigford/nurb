@@ -1,34 +1,28 @@
-import type { CSSProperties, Ref } from "react"
-import { Icon, Menu, SegmentedControl, type IconName, type MenuItem, type Section } from "@nurb/ui"
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode, type Ref } from "react"
+import { Button, Icon, Menu, SegmentedControl, type IconName, type MenuItem, type Section } from "@nurb/ui"
 
-const tool = "group/tool flex size-10 items-center justify-center rounded-[5px] transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-raised aria-expanded:text-ink aria-pressed:bg-accent aria-pressed:text-white"
+/** What the pointer or the bar is doing to the part. One at a time, and none puts the part back as it was. */
+export type Tool = "measure" | "section" | "apart" | "move" | "hang" | "label" | "point"
 
-function ToolIcon({ icon, label, shortcut }: { icon: IconName; label: string; shortcut?: string }) {
+const TOOLS: { tool: Tool; icon: IconName; label: string; title: string; shortcut?: string }[] = [
+  { tool: "measure", icon: "ruler", label: "Measure", title: "Measure between two spots", shortcut: "M" },
+  { tool: "section", icon: "section", label: "Section", title: "Cut the part open to look inside", shortcut: "S" },
+  { tool: "apart", icon: "layers", label: "Pull apart", title: "Pull the pieces apart to see how they fit" },
+  { tool: "move", icon: "turn", label: "Move", title: "See the pieces move" },
+  { tool: "hang", icon: "pegboard", label: "Hang", title: "Hang on a board" },
+  { tool: "label", icon: "tag", label: "Label", title: "Name a spot on the part", shortcut: "L" },
+  { tool: "point", icon: "pointer", label: "Point", title: "Point at a spot to talk about it", shortcut: "P" },
+]
+
+const cell =
+  "chrome flex h-[46px] w-15 shrink-0 flex-col items-center justify-center gap-[5px] rounded-[6px] text-[11px] leading-[14px] font-medium text-ink-soft transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent aria-expanded:bg-raised aria-expanded:text-ink"
+
+function Face({ icon, label }: { icon: IconName; label: string }) {
   return (
-    <span title="" className="flex size-full items-center justify-center">
-      <Icon name={icon} className="size-4!" />
-      <span
-        aria-hidden="true"
-        className="panel pointer-events-none absolute bottom-full z-10 mb-2 flex items-center gap-2 rounded-[5px] px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-ink opacity-0 group-hover/tool:opacity-100 group-hover/tool:transition-opacity group-[:not(:hover)]/row:group-focus-visible/tool:opacity-100 group-aria-expanded/tool:hidden group-aria-pressed/tool:hidden"
-      >
-        {label}
-        {shortcut && <kbd className="mono-caption text-muted">{shortcut}</kbd>}
-      </span>
+    <span className="flex flex-col items-center gap-[5px]">
+      <Icon name={icon} className="size-4! text-ink" />
+      {label}
     </span>
-  )
-}
-
-function ToolButton({ icon, label, shortcut, active, onClick }: {
-  icon: IconName
-  label: string
-  shortcut?: string
-  active: boolean
-  onClick: () => void
-}) {
-  return (
-    <button type="button" className={tool} aria-label={label} aria-pressed={active} aria-keyshortcuts={shortcut} onClick={onClick}>
-      <ToolIcon icon={icon} label={label} shortcut={shortcut} />
-    </button>
   )
 }
 
@@ -42,7 +36,7 @@ export function Slider({ label, value, onChange }: { label: string; value: numbe
       value={value}
       onChange={(e) => onChange(Number(e.target.value))}
       aria-label={label}
-      className="param-slider min-w-0 flex-1"
+      className="param-slider w-44 min-w-16 shrink"
       style={{ "--pct": value } as CSSProperties}
     />
   )
@@ -51,101 +45,155 @@ export function Slider({ label, value, onChange }: { label: string; value: numbe
 interface StageToolsProps {
   ref: Ref<HTMLDivElement>
   viewItems: MenuItem[]
+  /** The tools this part can use. */
+  tools: Tool[]
+  tool: Tool | null
+  onTool: (tool: Tool | null) => void
   section: Section | null
-  setSection: (section: Section | null) => void
-  apart: number | null
+  setSection: (section: Section) => void
+  apart: number
   setApart: (value: number) => void
-  measuring: boolean
-  measureCount: number
-  toggleMeasuring: () => void
-  labelling: boolean
+  /** How many of the two spots are placed, and how far apart they are once both are. */
+  measured: { spots: number; distance?: string }
+  onMeasureAgain: () => void
+  /** The label waiting for its new spot. */
   moving: string | null
-  toggleLabelling?: () => void
   boards: MenuItem[]
-  stopHanging?: () => void
-  pointing: boolean
-  togglePointing?: () => void
+  /** The print card stands in the corner beside the bar, because the sizes over it are folded. */
+  beside?: boolean
+  /** The motion's own controls, between its name and Done. */
+  motion: ReactNode
 }
 
+/**
+ * The bar under the part: the tools it can use, each with its name. Turning one on puts that
+ * tool's controls in place of the rest, and Done, or Escape, puts them back.
+ */
 export default function StageTools({
-  ref, viewItems, section, setSection, apart, setApart, measuring, measureCount, toggleMeasuring,
-  labelling, moving, toggleLabelling, boards, stopHanging, pointing, togglePointing,
+  ref, viewItems, tools, tool, onTool, section, setSection, apart, setApart, measured, onMeasureAgain, moving, boards, motion, beside,
 }: StageToolsProps) {
-  let prompt = ""
-  if (measuring && measureCount < 2) prompt = measureCount ? "Click second spot" : "Click first spot"
-  if (labelling) prompt = moving ? `Click the new spot for ${moving}` : "Click a spot to name it"
-  if (stopHanging) prompt = "Click the face that goes on the board"
-  if (pointing) prompt = "Click a spot on the part"
+  const bar = useRef<HTMLDivElement>(null)
+  // Swapping the bar takes away the button that was pressed. A keyboard stays in the bar:
+  // on the tool's first control as it opens, and on the tool's own button as it closes.
+  const keyed = useRef(false)
+  const was = useRef(tool)
+  useLayoutEffect(() => {
+    const before = was.current
+    was.current = tool
+    if (before === tool || !keyed.current) return
+    keyed.current = false
+    const next = tool
+      ? bar.current?.querySelector<HTMLElement>("input, select, [role=radio][tabindex='0'], button")
+      : bar.current?.querySelector<HTMLElement>(`button[data-tool=${before}], [data-tool=${before}] button`)
+    next?.focus()
+  }, [tool])
+  const noteKeys = () => {
+    keyed.current = !!bar.current?.querySelector(":focus-visible")
+  }
+  const pick = (next: Tool | null) => {
+    noteKeys()
+    onTool(next)
+  }
+  // Escape is the page's to handle, but the focus it takes away was in here.
+  const onKeyDown = (event: { key: string }) => {
+    if (event.key === "Escape" && tool) keyed.current = true
+  }
 
-  // Center on the part, keeping the leftmost 112px clear for the cube on small stages.
-  return (
-    <div className="chrome pointer-events-none absolute bottom-4 left-[max(7rem,50%-8rem)] z-10 flex w-64 flex-col items-center gap-2 text-ink-soft">
-      {section && (
-        <div role="group" aria-label="Section cut" className="panel pointer-events-auto flex h-10 w-full items-center gap-2.5 rounded-[6px] pr-1.5 pl-1">
-          <SegmentedControl
-            label="Section axis"
-            value={section.axis}
-            onValueChange={(axis) => setSection({ ...section, axis: axis as Section["axis"] })}
-            options={[
-              { value: "x", label: "X" },
-              { value: "y", label: "Y" },
-              { value: "z", label: "Z" },
-            ]}
-          />
-          <Slider label="Section position" value={section.t} onChange={(t) => setSection({ ...section, t })} />
-          <button
-            type="button"
-            onClick={() => setSection(null)}
-            aria-label="Close section cut"
-            title="Close section cut (S)"
-            className="flex size-6 items-center justify-center rounded-[3px] text-muted hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
-          >
-            <Icon name="xmark" />
-          </button>
-        </div>
-      )}
-      {apart !== null && (
-        <label className="panel pointer-events-auto flex h-9 w-full items-center gap-3 rounded-[6px] px-3 hover:text-ink" title="Pull the pieces apart to see how they fit">
-          <span className="btn-label">Pull apart</span>
-          <Slider label="Pull apart" value={apart} onChange={setApart} />
-        </label>
-      )}
-      {prompt && <div role="status" className="panel max-w-full rounded-[6px] px-3 py-2 text-center text-xs font-medium wrap-anywhere text-ink">{prompt}</div>}
-      <div
-        ref={ref}
-        role="group"
-        aria-label="Part tools"
-        className={`panel group/row pointer-events-auto flex items-center gap-2 rounded-[9px] p-1 ${togglePointing ? "w-full justify-between" : ""}`}
-      >
-        {/* Anchor hints above the whole stack, but open menus just above the buttons. */}
-        <Menu
-          label="View"
-          align="left"
-          above
-          trigger={() => <ToolIcon icon="eye" label="View" />}
-          className="static!"
-          menuClassName="bottom-13!"
-          triggerClassName={tool}
-          items={viewItems}
+  const on = TOOLS.find((t) => t.tool === tool)
+  const say = (text: string) => <span role="status" className="text-label min-w-0 font-normal wrap-anywhere text-ink-soft">{text}</span>
+  const controls = {
+    measure: () => measured.distance ? (
+      <>
+        <span role="status" className="mono-value text-ink">{measured.distance}</span>
+        <Button size="sm" className="h-8 text-ink" onClick={onMeasureAgain}>Measure again</Button>
+      </>
+    ) : say(measured.spots ? "Click the second spot" : "Click the first spot"),
+    section: () => section ? (
+      <>
+        <SegmentedControl
+          label="Cut across"
+          value={section.axis}
+          onValueChange={(axis) => setSection({ ...section, axis: axis as Section["axis"] })}
+          options={[{ value: "x", label: "X" }, { value: "y", label: "Y" }, { value: "z", label: "Z" }]}
         />
-        <span className="h-5 w-px bg-line" />
-        <ToolButton icon="ruler" label="Measure" shortcut="M" active={measuring} onClick={toggleMeasuring} />
-        {toggleLabelling && <ToolButton icon="tag" label="Label a spot" shortcut="L" active={labelling} onClick={toggleLabelling} />}
-        {stopHanging ? (
-          <ToolButton icon="pegboard" label="Hang on a board" active onClick={stopHanging} />
-        ) : boards.length > 0 && (
-          <Menu
-            label="Hang on a board"
-            above
-            trigger={() => <ToolIcon icon="pegboard" label="Hang on a board" />}
-            className="static!"
-            menuClassName="bottom-13!"
-            triggerClassName={tool}
-            items={boards}
-          />
+        <Slider label="Section position" value={section.t} onChange={(t) => setSection({ ...section, t })} />
+      </>
+    ) : null,
+    apart: () => <Slider label="Pull apart" value={apart} onChange={setApart} />,
+    move: () => motion,
+    hang: () => say("Click the face that goes on the board"),
+    label: () => say(moving ? `Click the new spot for ${moving}` : "Click a spot to name it"),
+    point: () => say("Click a spot on the part"),
+  }
+
+  return (
+    <div ref={ref} className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex">
+      {/* In the middle, until that would run into the view cube. */}
+      <span className="min-w-24 flex-1" />
+      <div
+        ref={bar}
+        role="group"
+        aria-label={on ? on.label : "Part tools"}
+        onKeyDown={onKeyDown}
+        className={`panel pointer-events-auto flex min-h-14 max-w-full min-w-0 items-center ${on ? "gap-3.5 pr-[11px] pl-4" : "p-1"}`}
+      >
+        {on ? (
+          <>
+            <Icon name={on.icon} className="size-4! text-ink" />
+            {on.tool === "move" ? null : <span className="text-label shrink-0 font-semibold text-ink">{on.tool === "section" ? "Section cut" : on.label}</span>}
+            {controls[on.tool]()}
+            <Button variant="ink" className="ml-3.5 h-8 px-3.5" title="Put the part back and show the tools (Esc)" onClick={() => pick(null)}>
+              Done
+            </Button>
+          </>
+        ) : (
+          <>
+            <Menu
+              label="View"
+              align="left"
+              above
+              trigger={() => <Face icon="eye" label="View" />}
+              menuClassName="mb-2!"
+              triggerClassName={cell}
+              items={viewItems}
+            />
+            <span className="h-7 w-px shrink-0 bg-line" />
+            {TOOLS.filter((t) => tools.includes(t.tool)).map((t) =>
+              t.tool === "hang" ? (
+                <span key={t.tool} data-tool={t.tool} className="contents">
+                  <Menu
+                    label={t.title}
+                    above
+                    trigger={() => <Face icon={t.icon} label={t.label} />}
+                    menuClassName="mb-2!"
+                    triggerClassName={cell}
+                    items={boards.map((board) => ({
+                      ...board,
+                      onSelect: () => {
+                        noteKeys()
+                        board.onSelect()
+                      },
+                    }))}
+                  />
+                </span>
+              ) : (
+                <button
+                  key={t.tool}
+                  type="button"
+                  data-tool={t.tool}
+                  aria-keyshortcuts={t.shortcut}
+                  title={t.shortcut ? `${t.title} (${t.shortcut})` : t.title}
+                  onClick={() => pick(t.tool)}
+                  className={cell}
+                >
+                  <Face icon={t.icon} label={t.label} />
+                </button>
+              )
+            )}
+          </>
         )}
-        {togglePointing && <ToolButton icon="pointer" label="Point at the part" shortcut="P" active={pointing} onClick={togglePointing} />}
       </div>
+      <span className={`flex-1 ${beside ? "min-w-[260px]" : ""}`} />
     </div>
   )
 }

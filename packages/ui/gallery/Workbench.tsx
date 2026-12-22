@@ -53,7 +53,7 @@ function Findings({
 
   if (flaggedFindings.length === 0) {
     return (
-      <p className="mono-caption py-1 text-center text-muted">Nothing to fix. Checks pass at these numbers.</p>
+      <p className="text-caption py-1 text-center text-muted">Nothing to fix. Checks pass at these numbers.</p>
     )
   }
 
@@ -70,7 +70,7 @@ function Findings({
           <span className={severityText(worst)}>
             <Icon name={counts.fail > 0 ? "xmark" : "warning"} />
           </span>
-          <span className="mono-id uppercase text-ink-soft [letter-spacing:0.08em]">
+          <span className="text-caption text-ink-soft">
             {counts.fail} fail · {counts.warn} warn
           </span>
         </span>
@@ -92,7 +92,7 @@ function Findings({
                   i === highlight ? "bg-accent-wash" : "hover:bg-raised"
                 )}
               >
-                <span className={clsx("mono-id shrink-0 uppercase [letter-spacing:0.06em]", severityText(f.severity))}>
+                <span className={clsx("text-caption shrink-0", severityText(f.severity))}>
                   {f.label || f.rule}
                 </span>
                 <span className="text-xs leading-4 text-muted">{f.message}</span>
@@ -132,15 +132,15 @@ export default function Workbench() {
 
   return (
     <section data-section="Workbench" className="mt-10 px-8">
-      <h2 className="mono-label chrome mb-2 text-muted">Workbench</h2>
+      <h2 className="text-label chrome mb-2 text-muted">Workbench</h2>
       <div className="mx-auto flex h-[760px] w-full max-w-[1320px] flex-col gap-4 max-lg:h-auto">
         <header className="panel chrome flex h-[52px] shrink-0 items-center gap-3 px-4">
           <span className={clsx("size-2 shrink-0 rounded-full", WORST === "fail" ? "bg-fail" : WORST === "warn" ? "bg-warn" : "bg-pass")} />
           <span className="mono-value text-ink">shelf_gridfinity</span>
-          <span className="mono-caption text-muted">
+          <span className="text-caption text-muted">
             {WORST === "fail" ? "Checks found something to fix" : "Checks ran at these numbers"}
           </span>
-          <span className="mono-caption ml-auto text-muted">{rev(REVISION)}</span>
+          <span className="text-caption ml-auto text-muted">{rev(REVISION)}</span>
         </header>
 
         <div className="flex min-h-0 flex-1 gap-4 max-lg:flex-col">
@@ -158,7 +158,7 @@ export default function Workbench() {
           </div>
 
           <div className="panel flex w-[288px] shrink-0 flex-col overflow-hidden max-lg:w-full">
-            <h3 className="mono-label chrome px-4 pt-3.5 text-muted">Parameters</h3>
+            <h3 className="text-label chrome px-4 pt-3.5 text-muted">Parameters</h3>
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
               <ParamsPanel
                 params={params}

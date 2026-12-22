@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type ReactNode, type RefObject } from "react"
 import clsx from "clsx"
 import {
   Box3,
@@ -47,8 +47,10 @@ import {
   lightPiece,
   measureMark,
   palette,
-  pieceCount,
+  hidePieces,
+  meshesOf,
   pieceUnder,
+  piecesOf,
   stageColors,
   pinMesh,
   plate,
@@ -57,7 +59,10 @@ import {
   purgeBead,
   saneCamera,
   stencilWriters,
+  type Piece,
 } from "./scene"
+import { PieceOutline } from "./outline"
+import { isDark } from "../theme"
 
 export type Vec3 = [number, number, number]
 
@@ -73,8 +78,6 @@ export interface Section {
   axis: "x" | "y" | "z"
   /** 0..1 along the axis; dragging right keeps more material */
   t: number
-  /** Drawn whole for now, while the cut keeps the side it chose, so the same half survives when it shows again. */
-  hidden?: boolean
 }
 
 /** Page content pinned to a spot on the part: it rides along as the camera orbits. */
@@ -132,10 +135,19 @@ export interface ViewerIslandProps {
   /** While set, a click on the part reports that spot instead, in the part's own mm. */
   /** `on` says whether the spot is on the part or on the object shown beside it. */
   onPick?: ((pick: { point: Vec3; normal: Vec3; on: "part" | "object" }) => void) | null
-  /** An assembly's piece is lit and named under the pointer, and a click on it reports the part it is. */
-  onPiece?: ((part: string) => void) | null
-  /** How many pieces the model on screen has, each time a model lands: 0 for a part. */
-  onPieces?: (count: number) => void
+  /** An assembly's piece is lit and named under the pointer. A click on it, with either button, reports it, and a click anywhere else reports null. */
+  onPiece?: ((piece: Piece | null) => void) | null
+  /** The pieces of the model on screen, each time a model lands: none for a part. */
+  onPieces?: (pieces: Piece[]) => void
+  /** Pieces that are not drawn, by their number in the set. */
+  hiddenPieces?: readonly number[]
+  /** The piece that was clicked: outlined, with this content standing beside it. */
+  piece?: { index: number; node: ReactNode } | null
+  /** The part of the canvas nothing covers, for a viewer that runs on under the panels around it.
+   * The model is centred and framed in it, and moves over when a panel opens or closes. */
+  free?: RefObject<HTMLElement | null>
+  /** A panel that may stand in the bottom right corner of `free`. What stands beside the part keeps off it. */
+  corner?: RefObject<HTMLElement | null>
   /** 0 to 1, how far an assembly's pieces are pulled apart. Labels and check markers hide while it is above 0. */
   explode?: number
   playback?: Playback
@@ -337,6 +349,10 @@ interface Holder {
   lit: string | null
   /** How many pieces the model on screen has; none means there is nothing to light. */
   pieces: number
+  /** The box nothing covers, in the canvas's own pixels. */
+  free: { left: number; top: number; width: number; height: number }
+  freeRaf: number
+  outline: PieceOutline | null
   /** What the camera moved to keep pulled-apart pieces in view, so it can be given back. */
   eased: { shift: Vector3; added: number }
   box: Box3
@@ -344,8 +360,6 @@ interface Holder {
   cutting: boolean
   cutAxis: "x" | "y" | "z"
   cutSign: number
-  /** A hidden section's side is kept for when it shows again. */
-  cutHeld: boolean
   framed: boolean
   generation: number
   /** The generation whose GLB is on screen; findings wait for it to catch up. */
@@ -354,6 +368,11 @@ interface Holder {
   targetGeneration: number
   /** Set while the component itself moves the camera, so onCamera reports only the user's orbits. */
   quiet: boolean
+  /** Whether the person has moved the camera, so a new free box keeps their view. */
+  touched: boolean
+  corner: Corner
+  /** Whether any piece is hidden, which takes the marks that sat on it away too. */
+  hiding: boolean
   lastW: number
   lastH: number
   raf: number
@@ -438,7 +457,7 @@ function pullApart(h: Holder, amount: number, up?: Vec3): void {
   h.explode = h.part && h.pieces ? amount : 0
   if (h.part) explodePieces(h.part, h.explode, up)
   h.previewing = false
-  h.marks.visible = h.explode === 0
+  h.marks.visible = h.explode === 0 && !h.hiding
   showHardware(h)
   keepInView(h)
 }
@@ -447,7 +466,7 @@ function preview(h: Holder, playback?: Playback) {
   if (!h.part || h.explode || (!playback && !h.previewing)) return
   pose(h.part, playback)
   h.previewing = !!playback && playback.track.positions[playback.frame] !== playback.track.at
-  h.marks.visible = !h.previewing
+  h.marks.visible = !h.previewing && !h.hiding
   showHardware(h)
   h.render()
 }
@@ -494,6 +513,13 @@ function keepInView(h: Holder): void {
   h.render()
 }
 
+/** The view a part opens on: all of it, or the whole bed on a print plate. */
+function frameWhole(h: Holder): void {
+  if (!h.controls) return
+  if (h.keptClear && h.plateSize) frameBed(h.camera, h.controls, h.plateSize)
+  else frameCamera(h.camera, h.controls, h.box)
+}
+
 /** Plate the part and decide the camera: keep it when it still sees the part, else restore the caller's, else frame. */
 function settle(h: Holder, wanted: CameraState | null | undefined): void {
   if (!h.part) return
@@ -505,10 +531,7 @@ function settle(h: Holder, wanted: CameraState | null | undefined): void {
   h.size = h.box.getSize(new Vector3()).length()
   h.quiet = true
   const taken = h.framed ? keepCamera(h, h.box) : wanted ? applyCamera(h, wanted, h.box) : false
-  if (!taken && h.controls) {
-    if (h.keptClear && h.plateSize) frameBed(h.camera, h.controls, h.plateSize)
-    else frameCamera(h.camera, h.controls, h.box)
-  }
+  if (!taken) frameWhole(h)
   h.quiet = false
   h.framed = true
 }
@@ -566,6 +589,42 @@ function drawChange(h: Holder, change: SizeChange | null | undefined): void {
   h.change.position.copy(h.part.position)
   h.root.add(h.change)
   showHardware(h)
+}
+
+/** Point the lens so the middle of the view is the middle of the free box, at the scale the box is drawn at. */
+function aim(h: Holder): void {
+  const { left, top, width, height } = h.free
+  if (!width || !height) return
+  h.camera.setViewOffset(width, height, -left, -top, h.lastW, h.lastH)
+  // OrbitControls pans by the canvas's height, and the scale is the box's.
+  if (h.controls) h.controls.panSpeed = h.lastH / height
+}
+
+/** Aim at a new free box, over a moment if the canvas stood still. A view nobody has touched is framed again on the way. */
+function aimAt(h: Holder, to: Holder["free"], touched: boolean, instant: boolean): void {
+  if (h.freeRaf) cancelAnimationFrame(h.freeRaf)
+  h.freeRaf = 0
+  const from = { ...h.free }
+  const set = (p: number) => {
+    const mix = (key: keyof Holder["free"]) => from[key] + (to[key] - from[key]) * p
+    h.free = { left: mix("left"), top: mix("top"), width: mix("width"), height: mix("height") }
+    aim(h)
+    if (!touched && h.part && h.framed && h.controls && !h.explode) {
+      h.quiet = true
+      frameWhole(h)
+      h.quiet = false
+    }
+    h.render()
+  }
+  if (instant || reducedMotion()) return set(1)
+  const start = performance.now()
+  const step = () => {
+    h.freeRaf = 0
+    const p = Math.min(1, (performance.now() - start) / (duration.settle * 1000))
+    set(eased(p, ease.out))
+    if (p < 1) h.freeRaf = requestAnimationFrame(step)
+  }
+  h.freeRaf = requestAnimationFrame(step)
 }
 
 /** From where the camera stood to where it was just put, so the bed does not jump as the first sketch lands. */
@@ -713,7 +772,8 @@ function attachWriters(h: Holder) {
   for (const child of h.part.children) {
     if (!(child as Mesh).isMesh || notPrinted(child.name) || child.name === "target") continue
     for (const writer of stencilWriters(child as Mesh, h.plane)) {
-      writer.visible = h.cutting
+      writer.visible = h.cutting && child.visible
+      writer.userData.of = child
       h.scene.add(writer)
       h.writers.push(writer)
     }
@@ -721,10 +781,9 @@ function attachWriters(h: Holder) {
 }
 
 function applySection(h: Holder, section: Section | null | undefined) {
-  if (!section || section.hidden) {
+  if (!section) {
     h.cutting = false
-    h.cutHeld = !!section
-    if (!section) h.cutSign = 0
+    h.cutSign = 0
     h.cap.visible = false
     for (const writer of h.writers) writer.visible = false
     h.plane.constant = PARKED
@@ -733,12 +792,11 @@ function applySection(h: Holder, section: Section | null | undefined) {
   }
   // The cut side is chosen once, from where the camera stood when the section opened or
   // the axis changed. A side that follows the camera swaps the surviving half mid-orbit (v1:1068-1073).
-  if (!(h.cutting || h.cutHeld) || h.cutAxis !== section.axis) {
+  if (!h.cutting || h.cutAxis !== section.axis) {
     h.cutAxis = section.axis
     h.cutSign = 0
   }
   h.cutting = true
-  h.cutHeld = false
   if (!h.part) {
     h.cap.visible = false
     h.plane.constant = PARKED
@@ -758,7 +816,7 @@ function applySection(h: Holder, section: Section | null | undefined) {
   h.plane.normal.set(-h.cutSign * dir[0], -h.cutSign * dir[1], -h.cutSign * dir[2])
   h.plane.constant = h.cutSign * at
   h.cap.visible = true
-  for (const writer of h.writers) writer.visible = true
+  for (const writer of h.writers) writer.visible = (writer.userData.of as Object3D).visible
   const span = box.getSize(new Vector3()).length()
   h.cap.scale.set(span, span, 1)
   // Centered on the part, not on coplanarPoint, which is where the plane passes the world origin (v1:1084-1088).
@@ -850,8 +908,16 @@ function showScenery(group: Group | null, shown: boolean) {
 // does a mark of what is about to change.
 function showHardware(h: Holder) {
   for (const mark of [h.sketch, h.change]) if (mark) mark.visible = h.explode === 0 && !h.previewing
-  const shown = h.hardware && h.explode === 0 && !h.previewing
+  const shown = h.hardware && h.explode === 0 && !h.previewing && !h.hiding
   for (const child of h.part?.children ?? []) if (isHardware(child.name)) child.visible = shown
+}
+
+/** Hide these pieces. Marks and screws don't say which piece they are on, so they wait until all are back. */
+function hide(h: Holder, part: Group, pieces: readonly number[]) {
+  hidePieces(part, pieces)
+  h.hiding = pieces.length > 0
+  h.marks.visible = !h.hiding && h.explode === 0 && !h.previewing
+  showHardware(h)
 }
 
 /** The printed meshes' box in their own coordinates, which are the part's mm. */
@@ -868,6 +934,18 @@ function localBox(part: Group): Box3 | null {
 
 /** Room between a size tag and the edge it measures, in px. */
 const SIZE_GAP = 10
+
+/** The top left of a panel in the bottom right corner, in the canvas's px. */
+type Corner = [number, number] | null
+
+/** Move a box off the panel in the corner, by the shorter way. */
+function offCorner(corner: Corner, x: number, y: number, w: number, h: number): [number, number] {
+  if (!corner) return [x, y]
+  const over = x + w + 8 - corner[0]
+  const under = y + h + 8 - corner[1]
+  if (over <= 0 || under <= 0) return [x, y]
+  return over < under ? [x - over, y] : [x, y - under]
+}
 
 function featureSpot(mesh: Object3D, feature: FeatureControl, view: PerspectiveCamera, w: number, h: number) {
   const project = (point: Vector3) => mesh.localToWorld(point).project(view)
@@ -962,6 +1040,39 @@ export function sizeSpot(
   }
 }
 
+/** Room between a clicked piece and what stands beside it, in px. */
+const PIECE_GAP = 14
+const SAMPLES = 800
+
+/** Stand the clicked piece's content to its right, or to its left where the free box ends first. */
+function placePiece(h: Holder, index: number | undefined, el: HTMLElement | null): void {
+  if (!el || index === undefined || !h.part) return
+  h.camera.updateMatrixWorld()
+  let [left, right, top, bottom] = [Infinity, -Infinity, Infinity, -Infinity]
+  const point = new Vector3()
+  for (const mesh of meshesOf(h.part, index)) {
+    // Its own points, because a box around a round piece reaches well past it on screen.
+    // A few hundred find the edge to within a pixel or two.
+    const points = mesh.geometry.getAttribute("position")
+    for (let i = 0; i < points.count; i += Math.ceil(points.count / SAMPLES)) {
+      mesh.localToWorld(point.fromBufferAttribute(points, i)).project(h.camera)
+      left = Math.min(left, ((point.x + 1) / 2) * h.lastW)
+      right = Math.max(right, ((point.x + 1) / 2) * h.lastW)
+      top = Math.min(top, ((1 - point.y) / 2) * h.lastH)
+      bottom = Math.max(bottom, ((1 - point.y) / 2) * h.lastH)
+    }
+  }
+  if (left > right) return void (el.style.visibility = "hidden")
+  const { free } = h
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi))
+  const last = free.left + free.width - el.offsetWidth
+  const x = right + PIECE_GAP <= last ? right + PIECE_GAP : left - PIECE_GAP - el.offsetWidth >= free.left ? left - PIECE_GAP - el.offsetWidth : last
+  const y = clamp((top + bottom - el.offsetHeight) / 2, free.top, free.top + free.height - el.offsetHeight)
+  el.style.visibility = "visible"
+  const at = offCorner(h.corner, clamp(x, free.left, last), y, el.offsetWidth, el.offsetHeight)
+  el.style.transform = `translate(${Math.round(at[0])}px, ${Math.round(at[1])}px)`
+}
+
 export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   const { glbUrl, targetUrl, targetOffset, findings, highlight, sharpEdges, measure, bed, up, section, camera, settleKey, purge, explode, className } = props
   const [asked, setAsked] = useState(false)
@@ -979,6 +1090,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   const anchorEls = useRef<(HTMLDivElement | null)[]>([])
   const sizeEls = useRef<(HTMLDivElement | null)[]>([])
   const tagRef = useRef<HTMLDivElement>(null)
+  const pieceEl = useRef<HTMLDivElement>(null)
   const labelEls = useRef<(HTMLDivElement | null)[]>([])
   const labels = useMemo(() => sketchLabels(props.sketch), [props.sketch?.id])
   const labelsRef = useRef(labels)
@@ -1043,17 +1155,22 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       lit: null,
       pieces: 0,
       eased: { shift: new Vector3(), added: 0 },
+      free: { left: 0, top: 0, width: 0, height: 0 },
+      freeRaf: 0,
+      outline: null,
       box: new Box3(),
       size: 0,
       cutting: false,
       cutAxis: "z",
       cutSign: 0,
-      cutHeld: false,
       framed: false,
       generation: 0,
       loaded: 0,
       targetGeneration: 0,
       quiet: false,
+      touched: false,
+      corner: null,
+      hiding: false,
       lastW: 0,
       lastH: 0,
       raf: 0,
@@ -1109,11 +1226,19 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       const moving = h.controls.update()
       if (!moving) h.controls.stopMotion() // the loop parks here, and a rebuild's render must not resume the orbit
       h.renderer.render(scene, view)
+      const chosen = latest.current.piece
+      if (chosen && h.part && h.loaded === h.generation) {
+        h.outline ??= new PieceOutline()
+        h.outline.draw(h.renderer, view, meshesOf(h.part, chosen.index), isDark() ? 0xedf1f6 : 0x121821)
+      }
       if (cubeRef.current) orientCube(cubeRef.current, view)
       h.place()
       if (moving) h.render()
     }
     h.place = () => {
+      const covered = latest.current.corner?.current?.getBoundingClientRect()
+      const ground = covered?.width ? container.getBoundingClientRect() : null
+      h.corner = covered && ground ? [covered.left - ground.left, covered.top - ground.top] : null
       const mesh = h.part?.children.find((o) => (o as Mesh).isMesh && !notPrinted(o.name))
       for (const [i, anchor] of (latest.current.anchors ?? []).entries()) {
         const el = anchorEls.current[i]
@@ -1128,17 +1253,19 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const x = ((at.x + 1) / 2) * h.lastW
         // Near the right edge the content would run off the stage, so it opens leftward
         // from its point; the content reads data-flip to mirror itself.
-        const flip = x > h.lastW - ANCHOR_ROOM
+        const right = h.free.left + h.free.width
+        const flip = x > right - ANCHOR_ROOM
         el.toggleAttribute("data-flip", flip)
         el.style.visibility = "visible"
         const y = ((1 - at.y) / 2) * h.lastH
         if (anchor.keepVisible) {
           // A lost label can be outside the new bounds. Keep Move and Save reachable.
           const origin = x - (flip ? el.offsetWidth : 0)
-          const left = Math.max(10, Math.min(origin, h.lastW - el.offsetWidth - 10))
-          const below = y + el.offsetHeight + 24 < h.lastH
+          const left = Math.max(h.free.left + 10, Math.min(origin, right - el.offsetWidth - 10))
+          const bottom = h.free.top + h.free.height
+          const below = y + el.offsetHeight + 24 < bottom
           const dy = origin === left ? 0 : below ? 20 : -el.offsetHeight - 10
-          const top = Math.max(12, Math.min(y + dy, h.lastH - el.offsetHeight - 10))
+          const top = Math.max(h.free.top + 12, Math.min(y + dy, bottom - el.offsetHeight - 10))
           el.style.setProperty("--pin-x", `${origin - left}px`)
           el.style.setProperty("--pin-y", `${y - top}px`)
           el.style.transform = `translate(${left}px, ${top}px)`
@@ -1169,8 +1296,11 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const reach = SIZE_GAP + Math.min(ox ? hw / Math.abs(ox) : Infinity, oy ? hh / Math.abs(oy) : Infinity)
         const x = spot.edge[0] + ox * reach - hw
         const y = spot.edge[1] + oy * reach - hh
-        el.style.transform = `translate(${Math.max(4, Math.min(x, h.lastW - 2 * hw - 4))}px, ${Math.max(4, Math.min(y, h.lastH - 2 * hh - 4))}px)`
+        const { left, top, width, height } = h.free
+        const at = offCorner(h.corner, Math.max(left + 4, Math.min(x, left + width - 2 * hw - 4)), Math.max(top + 4, Math.min(y, top + height - 2 * hh - 4)), 2 * hw, 2 * hh)
+        el.style.transform = `translate(${at[0]}px, ${at[1]}px)`
       }
+      placePiece(h, latest.current.piece?.index, pieceEl.current)
       // Where two names would cover each other, the first keeps its place.
       const taken: [number, number, number, number][] = []
       for (const [i, label] of labelsRef.current.entries()) {
@@ -1201,9 +1331,19 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       // The third argument is the whole point: `true` writes inline px onto the canvas,
       // and that write-back is what ratchets the observer (v1:926-937).
       h.renderer?.setSize(width, height, false)
-      view.aspect = width / height
-      view.updateProjectionMatrix()
-      h.render()
+      refit(true)
+    }
+    const refit = (instant: boolean) => {
+      const box = latest.current.free?.current?.getBoundingClientRect()
+      const own = container.getBoundingClientRect()
+      const to = box?.width && box.height
+        ? { left: box.left - own.left, top: box.top - own.top, width: box.width, height: box.height }
+        : { left: 0, top: 0, width: h.lastW, height: h.lastH }
+      if (box) {
+        container.style.setProperty("--free-left", `${to.left}px`)
+        container.style.setProperty("--free-bottom", `${h.lastH - to.top - to.height}px`)
+      }
+      aimAt(h, to, !!latest.current.camera || h.touched || !!h.nudgeRaf, instant || !h.free.width)
     }
     const observer = new ResizeObserver((entries) => {
       const rect = entries[entries.length - 1].contentRect
@@ -1211,6 +1351,12 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     })
     observer.observe(container)
     resize(container.clientWidth, container.clientHeight)
+    // A panel opening or closing changes the free box and not the canvas.
+    const free = latest.current.free?.current
+    const freeWatch = free ? new ResizeObserver(() => {
+      if (container.clientWidth === h.lastW && container.clientHeight === h.lastH) refit(false)
+    }) : null
+    if (free) freeWatch?.observe(free)
 
     const reportCamera = () => {
       h.camTimer = null
@@ -1224,6 +1370,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       h.render()
       // A look around the empty bed is not a view of the part.
       if (h.quiet || (!h.part && !h.sketch)) return
+      h.touched = true
       if (h.camTimer) clearTimeout(h.camTimer)
       h.camTimer = setTimeout(reportCamera, 250)
     }
@@ -1242,6 +1389,9 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       themeWatch.disconnect()
       // StrictMode mounts, unmounts and mounts again, so a leaked context here is two contexts.
       observer.disconnect()
+      freeWatch?.disconnect()
+      if (h.freeRaf) cancelAnimationFrame(h.freeRaf)
+      h.outline?.dispose()
       if (h.raf) cancelAnimationFrame(h.raf)
       if (h.nudgeRaf) cancelAnimationFrame(h.nudgeRaf)
       // Opening History can unmount the live view before the last orbit settles.
@@ -1295,7 +1445,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       drawChange(h, null)
       light(h, null)
       h.pieces = 0
-      latest.current.onPieces?.(0)
+      latest.current.onPieces?.([])
       syncPlate(h, latest.current.bed)
       frameEmpty(h)
       clearWriters(h)
@@ -1339,11 +1489,13 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         h.localBox = localBox(part)
         drawChange(h, null)
         light(h, null)
-        h.pieces = pieceCount(part)
+        const pieces = piecesOf(part)
+        h.pieces = pieces.length
+        hide(h, part, latest.current.hiddenPieces ?? [])
         settle(h, latest.current.camera)
         pullApart(h, latest.current.explode ?? 0, latest.current.up)
         preview(h, latest.current.playback)
-        latest.current.onPieces?.(h.pieces)
+        latest.current.onPieces?.(pieces)
         syncPlate(h, latest.current.bed)
         tryPurge(h, latest.current.purge, purged)
         appliedCamera.current = latest.current.camera ?? null
@@ -1574,6 +1726,22 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     pullApart(h, explode ?? 0, latest.current.up)
   }, [explode])
 
+  const hiddenKey = (props.hiddenPieces ?? []).join(",")
+  useEffect(() => {
+    const h = holderRef.current
+    if (!h?.part) return
+    hide(h, h.part, latest.current.hiddenPieces ?? [])
+    applySection(h, latest.current.section)
+  }, [hiddenKey])
+
+  // Before the browser paints, so what stands beside the piece is never seen anywhere else.
+  useLayoutEffect(() => {
+    const h = holderRef.current
+    if (!h) return
+    placePiece(h, props.piece?.index, pieceEl.current)
+    h.render()
+  }, [props.piece])
+
   // A click that marks a spot is not one that opens a piece, so nothing stays lit for it.
   const picking = !!props.onPick
   useEffect(() => {
@@ -1644,7 +1812,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     const tag = tagRef.current
     const rect = containerRef.current?.getBoundingClientRect()
     if (tag && rect && part && at) {
-      tag.textContent = `Open ${words(part)}`
+      tag.textContent = words(part)
       tag.style.transform = `translate(${at.clientX - rect.left + 14}px, ${at.clientY - rect.top + 14}px)`
       tag.style.visibility = "visible"
     } else if (tag) tag.style.visibility = "hidden"
@@ -1719,9 +1887,9 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         if (hit) {
           light(h, hit.piece.part || null, e)
           e.currentTarget.style.cursor = "grab"
-          if (tagRef.current && hit.piece.part) tagRef.current.textContent = `Drag to move · Click to open ${words(hit.piece.part)}`
+          if (tagRef.current && hit.piece.part) tagRef.current.textContent = `${words(hit.piece.part)} · Drag to move`
         } else {
-          light(h, ray && open ? pieceUnder(h.part, ray, h.plane, h.cutting) : null, e)
+          light(h, (ray && open && pieceUnder(h.part, ray, h.plane, h.cutting)?.part) || null, e)
         }
       }}
       onPointerLeave={() => {
@@ -1740,14 +1908,15 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const ray = rayAt(e, h)
         if (!ray) return
         if (pick) {
+          if (e.button !== 0) return
           if (h.loaded !== h.generation) return
           // The part first, then the object shown beside it: a click that misses the part
           // can still mean the drill it holds. Their vertices are the GLB's, so the local
           // hit point is in the part's coordinates in mm.
-          const meshes = (h.part?.children ?? []).filter((o) => (o as Mesh).isMesh)
+          const meshes = (h.part?.children ?? []).filter((o) => (o as Mesh).isMesh && o.visible)
           const visible = (i: { point: Vector3 }) => !h.cutting || h.plane.distanceToPoint(i.point) >= 0
           const onPart = ray.intersectObjects(meshes.filter((o) => !notPrinted(o.name)), false).find(visible)
-          const spot = onPart ?? ray.intersectObjects(meshes.filter((o) => o.name === "context" && o.visible), false).find(visible)
+          const spot = onPart ?? ray.intersectObjects(meshes.filter((o) => o.name === "context"), false).find(visible)
           if (spot?.face) {
             const at = spot.object.worldToLocal(spot.point.clone())
             const n = spot.face.normal
@@ -1770,6 +1939,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           open(piece)
           return
         }
+        open?.(null)
         if (onFeature && (holes?.length || faces?.length) && h.part && h.loadedUrl === glbUrl && h.loaded === h.generation && !h.explode && e.button === 0) {
           const meshes = h.part.children.filter((o) => (o as Mesh).isMesh && o.visible)
           const spot = ray.intersectObjects(meshes, false).find((i) => !h.cutting || h.plane.distanceToPoint(i.point) >= 0)
@@ -1822,6 +1992,17 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           {size.node}
         </div>
       ))}
+      {props.piece ? (
+        <div
+          ref={pieceEl}
+          className="pointer-events-none absolute top-0 left-0 z-20 *:pointer-events-auto"
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerUp={(e) => e.stopPropagation()}
+          onPointerMove={(e) => e.stopPropagation()}
+        >
+          {props.piece.node}
+        </div>
+      ) : null}
       {labels.map(({ text }, i) => (
         <div
           key={text}
@@ -1836,13 +2017,15 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       ))}
       <div
         ref={tagRef}
-        className="mono-caption pointer-events-none absolute top-0 left-0 z-10 rounded-[3px] border border-line bg-ground px-2 py-1 text-ink"
+        className="text-caption pointer-events-none absolute top-0 left-0 z-10 rounded-[3px] border border-line bg-ground px-2 py-1 text-ink"
         style={{ visibility: "hidden" }}
       />
-      <div className="pointer-events-none absolute bottom-4 left-2 z-20 flex flex-col items-center gap-1">
+      <div
+        className={clsx("pointer-events-none absolute z-20 flex flex-col items-center gap-1", props.free ? "bottom-(--free-bottom) left-(--free-left)" : "bottom-4 left-2")}
+      >
         {gridfinity && props.floorGrid !== false && (
-          <div className="mono-caption text-faint [letter-spacing:0.12em]">
-            GRID 42.0 MM
+          <div className="text-caption text-faint">
+            Grid 42 mm
           </div>
         )}
         {props.viewCube && (

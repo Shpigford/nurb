@@ -306,7 +306,7 @@ it("parks the clip plane when the section closes", async () => {
   expect(Math.abs(h.plane.constant)).toBe(1e6)
 })
 
-it("keeps the cut side while a section is hidden, and chooses it again once closed", async () => {
+it("keeps the cut side while a section is open, and chooses it again once closed", async () => {
   const view = render(<ViewerIsland glbUrl="/a.glb" section={{ axis: "z", t: 0.5 }} />)
   await settle()
   const h = viewer(view.container)
@@ -317,12 +317,7 @@ it("keeps the cut side while a section is hidden, and chooses it again once clos
   const at = h.plane.constant
   expect(side).not.toBe(0)
 
-  view.rerender(<ViewerIsland glbUrl="/a.glb" section={{ axis: "z", t: 0.4, hidden: true }} />)
-  await settle()
-  expect(Math.abs(h.plane.constant)).toBe(1e6)
-  expect(h.cap.visible).toBe(false)
-
-  // Orbiting to the other side while it is hidden does not swap the surviving half.
+  // Orbiting to the other side while it is open does not swap the surviving half.
   h.camera.position.z = -500
   view.rerender(<ViewerIsland glbUrl="/a.glb" section={{ axis: "z", t: 0.4 }} />)
   await settle()
@@ -486,26 +481,26 @@ it("shows the gridfinity grid and its label for the length of the event", async 
   await act(async () => {
     await vi.runAllTimersAsync()
   })
-  expect(view.container.textContent).not.toContain("GRID 42.0 MM")
+  expect(view.container.textContent).not.toContain("Grid 42 mm")
   act(() => {
     window.dispatchEvent(new CustomEvent("nurb:gridfinity"))
   })
-  expect(view.container.textContent).toContain("GRID 42.0 MM")
+  expect(view.container.textContent).toContain("Grid 42 mm")
   act(() => {
     vi.advanceTimersByTime(4100)
   })
-  expect(view.container.textContent).not.toContain("GRID 42.0 MM")
+  expect(view.container.textContent).not.toContain("Grid 42 mm")
 })
 
 it("keeps the gridfinity grid while a gridfinity part is shown", async () => {
   const view = render(<ViewerIsland glbUrl="/a.glb" bed={[256, 256]} gridfinity />)
   await settle()
   expect((viewer(view.container) as Holder & { pitch: number }).pitch).toBe(42)
-  expect(view.container.textContent).toContain("GRID 42.0 MM")
+  expect(view.container.textContent).toContain("Grid 42 mm")
   view.rerender(<ViewerIsland glbUrl="/b.glb" bed={[256, 256]} />)
   await settle()
   expect((viewer(view.container) as Holder & { pitch: number }).pitch).toBe(10)
-  expect(view.container.textContent).not.toContain("GRID 42.0 MM")
+  expect(view.container.textContent).not.toContain("Grid 42 mm")
 })
 
 it("nudges the azimuth a notch on a new settleKey and leaves the camera there", async () => {
@@ -546,22 +541,22 @@ it("lays the purge line once the part lands, with no bed set", async () => {
 
 it("says how many pieces landed, and pulls them apart without moving the bed or the markers' part", async () => {
   const counts: number[] = []
-  const view = render(<ViewerIsland glbUrl="/a.glb" findings={findings} onPieces={(n) => counts.push(n)} />)
+  const view = render(<ViewerIsland glbUrl="/a.glb" findings={findings} onPieces={(p) => counts.push(p.length)} />)
   await settle()
-  view.rerender(<ViewerIsland glbUrl="/set.glb" findings={findings} onPieces={(n) => counts.push(n)} />)
+  view.rerender(<ViewerIsland glbUrl="/set.glb" findings={findings} onPieces={(p) => counts.push(p.length)} />)
   await settle()
   expect(counts).toEqual([0, 2])
   const h = viewer(view.container) as Holder & { marks: { visible: boolean } }
   const before = h.box.clone()
   const peg = h.part!.children.find((c) => c.userData.piece?.part === "peg")!
 
-  view.rerender(<ViewerIsland glbUrl="/set.glb" findings={findings} explode={1} onPieces={(n) => counts.push(n)} />)
+  view.rerender(<ViewerIsland glbUrl="/set.glb" findings={findings} explode={1} onPieces={(p) => counts.push(p.length)} />)
   await settle()
   expect(peg.position.z).toBeGreaterThan(0)
   expect(h.marks.visible).toBe(false)
   expect(h.box.equals(before)).toBe(true)
 
-  view.rerender(<ViewerIsland glbUrl="/set.glb" findings={findings} explode={0} onPieces={(n) => counts.push(n)} />)
+  view.rerender(<ViewerIsland glbUrl="/set.glb" findings={findings} explode={0} onPieces={(p) => counts.push(p.length)} />)
   await settle()
   expect(peg.position.z).toBe(0)
   expect(h.marks.visible).toBe(true)
@@ -647,10 +642,10 @@ it("keeps the floor and grid pitch label hidden through bed changes and rebuilds
   view.rerender(<ViewerIsland glbUrl="/b.glb" gridfinity floorGrid={false} bed={[256, 256]} />)
   await settle()
   expect(h.plate).toBeNull()
-  expect(view.container.textContent).not.toContain("GRID 42.0 MM")
+  expect(view.container.textContent).not.toContain("Grid 42 mm")
   view.rerender(<ViewerIsland glbUrl="/b.glb" gridfinity bed={[256, 256]} />)
   expect(h.plate).toBeTruthy()
-  expect(view.container.textContent).toContain("GRID 42.0 MM")
+  expect(view.container.textContent).toContain("Grid 42 mm")
 })
 
 it("stops a drag at the poles, upright, and restores the view", async () => {

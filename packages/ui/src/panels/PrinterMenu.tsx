@@ -74,7 +74,7 @@ export default function PrinterMenu({
       aria-label="Print on"
       className="z-30 overflow-hidden rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]"
     >
-      <div className="flex h-6 items-center justify-between px-3 font-mono text-[9.5px] leading-3 font-medium tracking-[0.12em] text-faint uppercase">
+      <div className="flex h-6 items-center justify-between px-3 text-caption font-medium text-faint">
         <span>Print on</span>
         <span>{folder ? "Whole project" : "This part"}</span>
       </div>
@@ -98,7 +98,7 @@ export default function PrinterMenu({
             </span>
             <span className="min-w-0 flex-1 truncate">{printer.label}</span>
             {printer.name === defaultName ? (
-              <span className="shrink-0 rounded-[2px] border border-line px-1 font-mono text-[9px] leading-[14px] tracking-[0.08em] text-muted uppercase">
+              <span className="shrink-0 rounded-[2px] border border-line px-1 text-caption text-muted">
                 Default
               </span>
             ) : null}
@@ -123,7 +123,7 @@ export default function PrinterMenu({
           type="button"
           role="menuitem"
           onClick={onManage}
-          className="chrome flex w-full items-center gap-2 border-t border-line-soft bg-raised px-3 py-2 text-left font-mono text-[9.5px] leading-3 tracking-[0.08em] text-muted uppercase transition-colors hover:text-ink focus-visible:outline-none"
+          className="chrome flex w-full items-center gap-2 border-t border-line-soft bg-raised px-3 py-2 text-left text-caption text-muted transition-colors hover:text-ink focus-visible:outline-none"
         >
           <span className="min-w-0 flex-1 truncate">Manage printers in Settings</span>
           <span className="shrink-0 rotate-180">

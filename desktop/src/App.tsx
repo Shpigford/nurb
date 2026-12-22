@@ -1204,7 +1204,7 @@ function App() {
             role="alert"
             className="panel fixed top-[76px] left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 px-3 py-2"
           >
-            <span className="mono-label text-fail">{error}</span>
+            <span className="text-label text-fail">{error}</span>
             <button type="button" className="btn-label text-muted hover:text-ink" onClick={() => setError(null)}>
               Dismiss
             </button>
@@ -1214,6 +1214,7 @@ function App() {
           project={project}
           earlierChats={conversation && "history" in conversation ? conversation.history : undefined}
           libraryOpen={screen === "library"}
+          chatReplies={conversation?.messages.filter((m) => m.role !== "user").length}
           chatHidden={partChatHidden}
           onMovePart={project?.folder ? (part) => {
             setMoveError(null);

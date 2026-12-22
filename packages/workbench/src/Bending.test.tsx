@@ -9,7 +9,7 @@ const setup = {
 
 it("summarizes the outcome, keeping the requested load inside the disclosure", () => {
   const view = render(<Bending report={{ message: "Awaiting validation.", setup }} />)
-  const row = screen.getByRole("button", { name: "BENDING Not tested" })
+  const row = screen.getByRole("button", { name: "Bending Not tested" })
   expect(row).toHaveAttribute("aria-expanded", "false")
   fireEvent.click(row)
   expect(screen.getByText("Test setup")).toBeVisible()
@@ -18,7 +18,7 @@ it("summarizes the outcome, keeping the requested load inside the disclosure", (
   expect(screen.queryByText(/walls|infill/)).toBeNull()
 
   view.rerender(<Bending report={{ message: "Agent explanation", setup, deflection_mm: [1.2, 1.8] }} />)
-  expect(screen.getByRole("button", { name: "BENDING 1.20–1.80 mm" })).toBeVisible()
+  expect(screen.getByRole("button", { name: "Bending 1.20–1.80 mm" })).toBeVisible()
   expect(screen.getByText("1.20–1.80 mm after 10 seconds")).toBeVisible()
   expect(screen.getByText("This is not a safe load rating.")).toBeVisible()
   expect(screen.queryByText("Agent explanation")).toBeNull()
@@ -26,7 +26,7 @@ it("summarizes the outcome, keeping the requested load inside the disclosure", (
   view.rerender(<Bending />)
   expect(screen.queryByRole("button")).toBeNull()
   view.rerender(<Bending report={{ message: "Clamp the first 20 mm." }} />)
-  expect(screen.getByRole("button", { name: "BENDING Unsupported" })).toBeVisible()
+  expect(screen.getByRole("button", { name: "Bending Unsupported" })).toBeVisible()
   expect(screen.queryByText(/500 g|On edge|1.20/)).toBeNull()
   expect(screen.getByText(/Clamp/).textContent).toContain("20\u00a0mm")
 })
@@ -35,7 +35,7 @@ it.each(["weight", "load", "support", "use"] as const)("offers a chat draft for 
   const onAsk = vi.fn()
   const report = { question, message: "More details?" }
   const view = render(<Bending report={report} onAsk={onAsk} />)
-  fireEvent.click(screen.getByRole("button", { name: "BENDING Needs input" }))
+  fireEvent.click(screen.getByRole("button", { name: "Bending Needs input" }))
   expect(onAsk).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole("button", { name: "Answer in chat" }))
   expect(onAsk).toHaveBeenCalledWith(expect.stringMatching(/.+ $/))

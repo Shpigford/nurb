@@ -30,7 +30,7 @@ export interface EditPrinterDialogProps {
 
 const fieldClass =
   "h-8 w-full rounded-[3px] border border-line bg-ground px-2.5 text-[13px] text-ink outline-none focus:border-accent"
-const labelClass = "font-mono text-[10px] leading-3 tracking-[0.08em] text-muted uppercase"
+const labelClass = "text-caption text-muted"
 
 // Edit a custom printer's full details, or customize a built-in printer's build volume and slicer.
 export default function EditPrinterDialog({
@@ -98,7 +98,7 @@ export default function EditPrinterDialog({
       >
         <PanelStrip
           label="Edit printer"
-          inset={16}
+          inset={14}
           trailing={<IconButton icon="xmark" label="Close" onClick={onClose} className="-mr-2" />}
         />
 
@@ -140,14 +140,14 @@ export default function EditPrinterDialog({
               <div className="flex items-center justify-between gap-2">
                 <span className={labelClass}>Build volume (mm)</span>
                 {printer.default_bed ? (
-                  <span className="font-mono text-[9.5px] leading-3 tracking-[0.08em] text-faint uppercase tabular-nums">
+                  <span className="text-caption text-faint tabular-nums">
                     Default {bedLine(printer.default_bed)} mm
                   </span>
                 ) : null}
               </div>
               <div className="grid grid-cols-3 gap-2.5">
                 <label className="flex flex-col gap-1">
-                  <span className="font-mono text-[9.5px] leading-3 tracking-[0.08em] text-faint uppercase">Width (X)</span>
+                  <span className="text-caption text-faint">Width (X)</span>
                   <input
                     name="edit-bed-x"
                     inputMode="decimal"
@@ -157,7 +157,7 @@ export default function EditPrinterDialog({
                   />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="font-mono text-[9.5px] leading-3 tracking-[0.08em] text-faint uppercase">Depth (Y)</span>
+                  <span className="text-caption text-faint">Depth (Y)</span>
                   <input
                     name="edit-bed-y"
                     inputMode="decimal"
@@ -167,7 +167,7 @@ export default function EditPrinterDialog({
                   />
                 </label>
                 <label className="flex flex-col gap-1">
-                  <span className="font-mono text-[9.5px] leading-3 tracking-[0.08em] text-faint uppercase">Height (Z)</span>
+                  <span className="text-caption text-faint">Height (Z)</span>
                   <input
                     name="edit-bed-z"
                     inputMode="decimal"
@@ -223,7 +223,7 @@ export default function EditPrinterDialog({
                 type="button"
                 disabled={busy}
                 onClick={onReset}
-                className="chrome mono-label text-muted transition-colors hover:text-ink disabled:opacity-50"
+                className="chrome text-label text-muted transition-colors hover:text-ink disabled:opacity-50"
               >
                 Reset model settings
               </button>

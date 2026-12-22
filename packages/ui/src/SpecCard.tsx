@@ -27,7 +27,7 @@ export function sourceOf(dim: SpecDimension) {
 function Rule({ children }: { children: string }) {
   return (
     <div className="flex items-center gap-2">
-      <span className="mono-caption shrink-0 text-faint [letter-spacing:0.12em]">{children}</span>
+      <span className="text-caption shrink-0 text-faint">{children}</span>
       <span className="h-px flex-1 bg-line-soft" />
     </div>
   )
@@ -38,7 +38,7 @@ export default function SpecCard({ spec }: { spec: Spec; model?: string; effort?
   return (
     <div className="flex flex-col overflow-hidden rounded-[6px] border border-line">
       <div className="chrome flex h-[30px] items-center justify-between border-b border-line-soft bg-raised px-3">
-        <span className="mono-label flex items-center gap-2 text-ink">
+        <span className="text-label flex items-center gap-2 text-ink">
           <Icon name="lock" />
           The plan
         </span>
@@ -58,7 +58,7 @@ export default function SpecCard({ spec }: { spec: Spec; model?: string; effort?
                     <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-control text-xs text-ink-soft hover:bg-raised focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
                       <span className="min-w-0 flex-1 break-words">{words(dim.name)}</span>
                       <span className="mono-value text-ink">{dim.value_mm} mm</span>
-                      <span className="mono-caption flex w-24 shrink-0 items-center justify-end gap-1 text-accent-ink">
+                      <span className="text-caption flex w-24 shrink-0 items-center justify-end gap-1 text-accent-ink">
                         Page {drawing.page}
                         <span aria-hidden="true" className="-rotate-90 group-open:rotate-0"><Icon name="chevron-down" /></span>
                       </span>
@@ -88,7 +88,7 @@ export default function SpecCard({ spec }: { spec: Spec; model?: string; effort?
                   {dim.provisional ? "~" : ""}
                   {dim.value_mm} mm
                 </dd>
-                <dd className={source === "measured" ? "mono-caption w-24 shrink-0 text-right text-accent-ink [letter-spacing:0.06em]" : "mono-caption w-24 shrink-0 text-right text-muted [letter-spacing:0.06em]"}>
+                <dd className={source === "measured" ? "text-caption w-24 shrink-0 text-right text-accent-ink" : "text-caption w-24 shrink-0 text-right text-muted"}>
                   {SOURCE_LABELS[source]}
                 </dd>
               </div>

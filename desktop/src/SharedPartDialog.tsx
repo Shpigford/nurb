@@ -45,11 +45,11 @@ export default function SharedPartDialog({
         {peek ? (
           <img src={peek.picture} alt="" className="size-full object-contain" />
         ) : (
-          <span className="mono-caption text-muted">{error ? "" : "READING THE LINK…"}</span>
+          <span className="text-caption text-muted">{error ? "" : "READING THE LINK…"}</span>
         )}
       </div>
       <div className="flex flex-col gap-1 border-t border-line-soft px-4 pt-3.5 pb-3">
-        <span className="mono-caption text-muted">{peek?.fixed ? "FIXED-SIZE COPY" : "SHARED PART"}</span>
+        <span className="text-caption text-muted">{peek?.fixed ? "Fixed-size copy" : "Shared part"}</span>
         <h2 id="shared-title" className="font-display text-[18px] leading-6 font-bold tracking-[-0.02em] text-ink">
           {title ?? (error ? "This link did not open" : "Opening a shared part")}
         </h2>

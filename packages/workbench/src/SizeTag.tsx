@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
-import { Icon, cue, decimals, rangeFor, tidy, type Param } from "@nurb/ui"
+import { Icon, cue, decimals, rangeFor, tidy, words, type Param } from "@nurb/ui"
 
 /** Travel before a press on the name counts as a drag rather than a click. */
 const DRAG_PX = 3
@@ -128,7 +128,7 @@ export function SizeTag({ param, value, onValue, feature, onDrag }: {
     <div
       role="group"
       aria-label={`${name} size`}
-      className={`mono-caption flex items-stretch whitespace-nowrap rounded-[3px] border border-ink bg-ground text-ink shadow-sm ${feature ? "h-8 pointer-coarse:h-11" : "h-6"}`}
+      className={`text-caption flex items-stretch whitespace-nowrap rounded-[4px] border border-ink bg-ground text-ink shadow-sm ${feature ? "h-8 pointer-coarse:h-11" : "h-[26px]"}`}
     >
       <button type="button" className={`${arrow} border-r border-line`} title={`Make ${name} smaller (shift for ten steps)`} aria-label={`Decrease ${name}`} onClick={(e) => nudge(e.shiftKey ? -10 : -1)}>
         <Icon name="minus" />
@@ -138,14 +138,14 @@ export function SizeTag({ param, value, onValue, feature, onDrag }: {
           type="button"
           title={`Drag to change ${name} or tap to type`}
           onClick={(e) => { if (e.detail === 0) input.current?.focus() }}
-          className="h-full cursor-ew-resize touch-none text-muted uppercase [letter-spacing:0.06em] hover:text-ink"
+          className="h-full cursor-ew-resize touch-none font-medium text-ink-soft hover:text-ink"
           onPointerDown={onDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
           onPointerCancel={(e) => { if (drag.current?.id === e.pointerId) cancel() }}
           onLostPointerCapture={(e) => { if (drag.current?.id === e.pointerId) cancel() }}
         >
-          {feature && <span aria-hidden="true">↔ </span>}{name}
+          {feature && <span aria-hidden="true">↔ </span>}{words(param.name)}
         </button>
         <input
           ref={input}
@@ -162,7 +162,7 @@ export function SizeTag({ param, value, onValue, feature, onDrag }: {
           style={{ width: `${Math.max(shown.length, (text ?? "").length, 3) + 0.5}ch` }}
           className="mono-value h-full rounded-[2px] border-0 bg-transparent p-0 text-right font-medium text-ink focus:bg-raised focus:outline-1 focus:outline-accent"
         />
-        <span className="text-faint">mm</span>
+        <span className="text-muted">mm</span>
       </span>
       <button type="button" className={`${arrow} border-l border-line`} title={`Make ${name} bigger (shift for ten steps)`} aria-label={`Increase ${name}`} onClick={(e) => nudge(e.shiftKey ? 10 : 1)}>
         <Icon name="plus" />

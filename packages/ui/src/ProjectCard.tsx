@@ -92,11 +92,11 @@ export default function ProjectCard({
               {project.name}
             </h2>
           </div>
-          <p className="mono-caption truncate text-muted normal-case [letter-spacing:0.08em]">
+          <p className="text-caption truncate text-muted normal-case">
             {project.parts} {project.parts === 1 ? "part" : "parts"}
           </p>
         </div>
-        <div className="mono-caption flex items-center justify-between border-t border-line-soft px-[13px] py-2 text-muted [letter-spacing:0.08em]">
+        <div className="text-caption flex items-center justify-between border-t border-line-soft px-[13px] py-2 text-muted">
           <span className="flex items-center gap-2">
             {project.designing ? (
               <span aria-hidden="true" className="size-1.5 rounded-full bg-accent motion-safe:animate-pulse" />

@@ -124,7 +124,7 @@ export function Personal(access: Access) {
         Showing saved results for {profile.count} of {count} picks.{" "}
         {!offline && (reportFailed ? <button className="study-link" onClick={refreshReport}>Refresh results</button> : "Updating…")}
       </p>}
-      <p className="mono-caption text-muted">{match ? "Your favorite" : "Your picks"} · {profile.count} blind picks</p>
+      <p className="text-caption text-muted">{match ? "Your favorite" : "Your picks"} · {profile.count} blind picks</p>
       <h2 className="mt-1.5 font-display text-[26px] leading-8 font-bold tracking-[-0.022em]">{match ? models[match] : remaining > 0 ? "Still gathering picks" : "No clear favorite yet"}</h2>
       <p className="mt-0.5 text-ink-soft">
         {best ? `You picked it ${best.wins} out of ${best.seen} times against other models.`
@@ -188,7 +188,7 @@ export function Results() {
           <option value="">All thinking levels</option>
           {Object.entries(levels).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select>
-        <p className="mono-caption ml-auto text-muted">{when ? (offline || stale ? "Saved " : "Updated ") + when : offline || stale ? "No saved community results" : "Updating…"}</p>
+        <p className="text-caption ml-auto text-muted">{when ? (offline || stale ? "Saved " : "Updated ") + when : offline || stale ? "No saved community results" : "Updating…"}</p>
       </div>
       {top && <h3 className={heading + " mt-2"}>{models[top]} leads for {scopes[scope].toLowerCase()}</h3>}
       <table className="study-table">

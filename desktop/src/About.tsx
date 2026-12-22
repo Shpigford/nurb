@@ -28,7 +28,7 @@ function LinkRow({ label, hint, href, last }: { label: string; hint: string; hre
       }`}
     >
       <span className="truncate font-mono text-[11px] text-ink group-hover:text-accent-ink">{label}</span>
-      <span className="mono-label shrink-0 text-muted">{hint}</span>
+      <span className="text-label shrink-0 text-muted">{hint}</span>
     </button>
   );
 }

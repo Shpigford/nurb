@@ -107,7 +107,7 @@ export function VariantNamer({ variants, onSave, onDone }: VariantNamerProps) {
 
   return (
     <form ref={form} className="flex flex-col gap-1.5" onSubmit={(e) => void submit(e)}>
-      <label htmlFor="variant-name" className="mono-caption text-accent-ink [letter-spacing:0.12em]">
+      <label htmlFor="variant-name" className="text-caption text-accent-ink">
         Save these values as
       </label>
       <div className="flex items-center gap-1.5">
@@ -128,7 +128,7 @@ export function VariantNamer({ variants, onSave, onDone }: VariantNamerProps) {
           disabled={!trimmed}
           aria-disabled={saving || undefined}
           aria-busy={saving || undefined}
-          className="mono-label h-[30px] shrink-0 rounded-[3px] bg-ink px-3 text-ground transition-opacity disabled:opacity-40"
+          className="text-label h-[30px] shrink-0 rounded-[3px] bg-ink px-3 text-ground transition-opacity disabled:opacity-40"
         >
           {saving ? "Saving" : replacing ? "Replace" : "Save"}
         </button>
@@ -140,7 +140,7 @@ export function VariantNamer({ variants, onSave, onDone }: VariantNamerProps) {
               ? `${trimmed} gets these values in place of the ones it has.`
               : "Pick it at the top of this panel later. The part's defaults stay as they are.")}
         </p>
-        <button type="button" onClick={onDone} className="mono-label shrink-0 text-ink-soft hover:text-ink">
+        <button type="button" onClick={onDone} className="text-label shrink-0 text-ink-soft hover:text-ink">
           Cancel
         </button>
       </div>

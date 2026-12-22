@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react"
 import clsx from "clsx"
+import { words } from "../format"
 import type { Param } from "../types"
 import { closure, compartments, inside, join, MOST, parse, serialize, split, withCols, withRows, type Grid, type Span } from "./layoutGrid"
 
@@ -47,7 +48,7 @@ export default function LayoutEditor({
     // Written by hand into something the panel cannot draw: say so rather than guess.
     return (
       <div className="flex flex-col gap-1.5 px-4">
-        <span className="mono-caption text-muted">{param.name.replace(/_/g, " ")}</span>
+        <span className="text-caption text-muted">{words(param.name)}</span>
         <p className="text-xs leading-4 text-ink-soft">This layout cannot be drawn. Ask in the chat to fix it, or reset it.</p>
         {reset}
       </div>
@@ -133,15 +134,15 @@ export default function LayoutEditor({
   )
 
   return (
-    <div className="flex flex-col gap-2 px-4" role="group" aria-label={`${param.name.replace(/_/g, " ")}: ${all.length} compartments`}>
+    <div className="flex flex-col gap-2 px-4" role="group" aria-label={`${words(param.name)}: ${all.length} compartments`}>
       <div className="flex items-baseline justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span title={param.description} className={clsx("mono-caption min-w-0 truncate", dirty ? "font-medium text-ink" : "text-muted")}>
-            {param.name.replace(/_/g, " ")}
+          <span title={param.description} className={clsx("text-caption min-w-0 truncate", dirty ? "font-medium text-ink" : "text-muted")}>
+            {words(param.name)}
           </span>
           {reset}
         </div>
-        <span className="mono-caption shrink-0 text-faint tabular-nums">
+        <span className="text-caption shrink-0 text-faint tabular-nums">
           {all.length} {all.length === 1 ? "compartment" : "compartments"}
         </span>
       </div>

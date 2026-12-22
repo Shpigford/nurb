@@ -198,12 +198,12 @@ export default function Menu({
                     }}
                     placeholder={filter}
                     aria-label={filter}
-                    className="mono-id min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-faint"
+                    className="text-caption min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-faint"
                   />
                 </div>
               ) : null}
               {filter && shown.length === 0 ? (
-                <div className="mono-id flex h-7 items-center px-3 text-faint">Nothing matches</div>
+                <div className="text-caption flex h-7 items-center px-3 text-faint">Nothing matches</div>
               ) : null}
               <MenuRows
                 items={shown}
@@ -213,7 +213,7 @@ export default function Menu({
                 }}
               />
               {footer ? (
-                <div className="sticky bottom-0 mt-1 border-t border-line-soft bg-raised px-3 py-2 font-mono text-[9.5px] leading-3 tracking-[0.08em] text-muted uppercase">
+                <div className="sticky bottom-0 mt-1 border-t border-line-soft bg-raised px-3 py-2 text-caption text-muted">
                   {footer}
                 </div>
               ) : null}
@@ -309,7 +309,7 @@ function MenuRows({ items, onPick }: { items: MenuItem[]; onPick: (item: MenuIte
               {index > 0 ? (
                 <div className="my-1 border-t border-line-soft" role="separator" />
               ) : null}
-              <div className="flex h-6 items-center px-3 font-mono text-[9.5px] leading-3 font-medium tracking-[0.12em] text-faint uppercase">
+              <div className="flex h-6 items-center px-3 text-caption font-medium text-faint">
                 {item.section}
               </div>
             </>
@@ -326,7 +326,7 @@ function MenuRows({ items, onPick }: { items: MenuItem[]; onPick: (item: MenuIte
               onPick(item)
             }}
             className={clsx(
-              "chrome mono-id flex h-7 w-full items-center gap-2 px-3 text-left transition-colors focus-visible:bg-raised focus-visible:outline-none disabled:text-faint disabled:hover:bg-transparent",
+              "chrome text-label flex h-[30px] w-full items-center gap-2 px-3 text-left font-normal transition-colors focus-visible:bg-raised focus-visible:outline-none disabled:text-faint disabled:hover:bg-transparent",
               item.separated && "mt-1 border-t border-line-soft pt-px",
               item.tone === "danger"
                 ? "text-fail hover:bg-fail-wash"

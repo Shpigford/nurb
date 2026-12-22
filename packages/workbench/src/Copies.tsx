@@ -340,7 +340,7 @@ function PlateTabs({ copies }: { copies: Laid }) {
         const on = copies.shown === i
         return (
           <button key={i} type="button" role="tab" aria-selected={on} onClick={() => copies.show(i)}
-            className={clsx("mono-label shrink-0 rounded-[3px] px-3 py-1.5 focus-visible:outline-2 focus-visible:outline-accent", on ? "bg-ink text-ground" : "text-ink-soft hover:bg-raised")}>
+            className={clsx("text-label shrink-0 rounded-[3px] px-3 py-1.5 focus-visible:outline-2 focus-visible:outline-accent", on ? "bg-ink text-ground" : "text-ink-soft hover:bg-raised")}>
             {times === 1 ? `Plate ${first}` : `Plates ${first}-${next - 1}`}
           </button>
         )
@@ -371,7 +371,7 @@ function PlateCaption({ copies, printer }: { copies: Laid; printer: string }) {
   const { laid } = copies
   if (!laid || laid.status === "searching") return null
   return (
-    <div className="mono-caption pointer-events-none absolute right-4 bottom-5 left-28 z-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 text-on-stage-muted">
+    <div className="text-caption pointer-events-none absolute right-4 bottom-5 left-28 z-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 text-on-stage-muted">
       <span>{printer} · {laid.bed[0]} × {laid.bed[1]} mm</span>
       {laid.kept_clear.length ? (
         <span className="flex items-center gap-2"><span aria-hidden className="size-3 bg-panel-edge" /> Kept clear for the printer</span>
@@ -475,7 +475,7 @@ export default function CopiesPlate({ ref, part, printer, building, floorGrid, b
       </StageColumn>
 
       <aside aria-label="Print plate" className="panel flex w-[288px] shrink-0 flex-col overflow-hidden">
-        <PanelStrip label="Print plate" inset={16} />
+        <PanelStrip label="Print plate" inset={14} />
         <button type="button" onClick={onBack}
           className="flex h-10 shrink-0 items-center gap-2 border-b border-line-soft px-4 text-left text-[13px] leading-[18px] font-medium text-ink-soft hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
           <Icon name="chevron-left" className="shrink-0" />

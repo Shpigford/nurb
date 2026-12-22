@@ -34,7 +34,7 @@ export default function UpdateCard({
       className={clsx("panel flex w-[260px] flex-col gap-2 p-4", className)}
       role="status"
     >
-      <span className="mono-caption text-muted">Update</span>
+      <span className="text-caption text-muted">Update</span>
       <div className="flex flex-col gap-1">
         <h2 className="font-display text-[15px] leading-5 tracking-[-0.02em] text-ink">nurb {version} is ready</h2>
         <p className="text-[13px] leading-[18px] text-muted">

@@ -21,13 +21,10 @@ export interface ExportMenuProps {
     revision?: number;
     /** The build the prepared file came from; a newer one makes that file stale. */
     runId?: string | null;
-    onComparePrint?: () => void;
-    /** Opens the print plate for several copies of this part. */
-    onCopies?: () => void;
     /** The slicer on this computer, when the host can hand it a file. */
     openIn?: {
         name: string;
         open: () => Promise<void>;
     } | null;
 }
-export default function ExportMenu({ ref, partId, export: runExport, status, revision, runId, openIn, onComparePrint, onCopies }: ExportMenuProps): import("react").JSX.Element;
+export default function ExportMenu({ ref, partId, export: runExport, status, revision, runId, openIn }: ExportMenuProps): import("react").JSX.Element;

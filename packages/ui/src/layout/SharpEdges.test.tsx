@@ -11,7 +11,8 @@ describe("SharpEdges", () => {
     render(<SharpEdges asked={26} kept={23} placed={3} shown={false} onToggle={onToggle} />)
     const row = screen.getByRole("button")
     expect(row.textContent).toContain("3 sharp edges")
-    expect(row.textContent).toContain("23 of 26")
+    // Why they are sharp is for whoever asks to see them.
+    expect(row.textContent).not.toContain("23 of 26")
     expect(row.textContent).toContain("Show")
     expect(row.getAttribute("aria-pressed")).toBe("false")
     await userEvent.click(row)
@@ -27,7 +28,8 @@ describe("SharpEdges", () => {
   })
 
   it("says when some sharp edges moved with the part and cannot be marked", () => {
-    render(<SharpEdges asked={12} kept={8} placed={1} shown={false} onToggle={() => {}} />)
+    render(<SharpEdges asked={12} kept={8} placed={1} shown onToggle={() => {}} />)
+    expect(screen.getByRole("button").textContent).toContain("8 of 12 edges")
     expect(screen.getByRole("button").textContent).toContain("3 of them moved with the part afterwards, so the view can't mark them.")
   })
 

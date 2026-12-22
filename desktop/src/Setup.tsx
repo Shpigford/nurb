@@ -154,7 +154,7 @@ export default function Setup({
           <div className="relative h-[3px] shrink-0 overflow-hidden rounded-full bg-line-soft">
             <div className="animate-slide absolute top-0 left-0 h-[3px] w-24 rounded-full bg-accent" />
           </div>
-          <p className="mt-3 font-mono text-[10.5px] leading-[14px] font-medium tracking-[0.04em] text-muted">
+          <p className="mt-3 font-mono text-[10.5px] leading-[14px] font-medium text-muted">
             {`${STAGE_COPY[stage ?? ""] ?? "Checking what's installed"}…`}
           </p>
           {/* The installer's own output, under the sentence rather than in

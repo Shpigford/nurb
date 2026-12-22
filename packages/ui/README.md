@@ -12,7 +12,7 @@ React 19, React DOM 19 and `three` 0.185 are peer dependencies. The viewer impor
 
 ## Tailwind
 
-The package ships `tokens.css`: the `@theme` block, the utilities (`panel`, `mono-label`, `mono-value`, `btn-label`, and the rest), the streaming caret, and the reduced-motion guard. Import it after Tailwind, and point Tailwind's scanner at the built components so the classes they name survive a production build.
+The package ships `tokens.css`: the `@theme` block, the utilities (`panel`, `text-label`, `text-caption`, `mono-value`, `btn-label`, and the rest), the streaming caret, and the reduced-motion guard. Import it after Tailwind, and point Tailwind's scanner at the built components so the classes they name survive a production build.
 
 ```css
 @import "tailwindcss";

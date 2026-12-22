@@ -21,6 +21,7 @@ import {
   PanelStrip,
   ParamRail,
   ParamsPanel,
+  PartSize,
   RailDisclosure,
   PartCard,
   ProjectCard,
@@ -84,7 +85,7 @@ function SearchBox() {
   return (
     <label className="flex h-7 w-[230px] items-center gap-2 rounded-[3px] border border-line px-2.5 text-faint">
       <Icon name="search" />
-      <span className="mono-id text-faint [letter-spacing:0.06em]">SEARCH PARTS</span>
+      <span className="text-caption text-faint">SEARCH PARTS</span>
     </label>
   )
 }
@@ -132,7 +133,7 @@ function ProjectsPanel({ menuOpen = false }: { menuOpen?: boolean }) {
   ]
   return (
     <aside className="panel flex w-[220px] shrink-0 flex-col overflow-hidden">
-      <PanelStrip label="Projects" inset={16} />
+      <PanelStrip label="Projects" inset={14} />
       <div className="flex flex-col px-2 pt-2">
         {libraryProjects.map((project, index) => (
           <div
@@ -142,18 +143,18 @@ function ProjectsPanel({ menuOpen = false }: { menuOpen?: boolean }) {
               index === 0 ? "bg-raised text-ink" : "text-ink-soft"
             )}
           >
-            <span className="mono-label min-w-0 flex-1 truncate">{project.name}</span>
+            <span className="text-label min-w-0 flex-1 truncate">{project.name}</span>
             {index === 1 && menuOpen ? (
               <OpenMenu label={`More for ${project.name}`} items={rowMenu} />
             ) : (
-              <span className="mono-caption text-muted tabular-nums">{project.count}</span>
+              <span className="text-caption text-muted tabular-nums">{project.count}</span>
             )}
           </div>
         ))}
       </div>
       <div className="mt-auto flex h-10 shrink-0 items-center gap-2 border-t border-line-soft px-3">
-        <span className="mono-caption whitespace-nowrap text-muted">nurb 1.0.0</span>
-        <span className="mono-caption whitespace-nowrap rounded-full bg-accent-wash px-2 py-0.5 text-accent-ink [letter-spacing:0.08em]">
+        <span className="text-caption whitespace-nowrap text-muted">nurb 1.0.0</span>
+        <span className="text-caption whitespace-nowrap rounded-full bg-accent-wash px-2 py-0.5 text-accent-ink">
           UPDATE READY
         </span>
         <span className="ml-auto text-muted">
@@ -184,7 +185,7 @@ function LibraryHeader({ desktop = false }: { desktop?: boolean }) {
             <Lockup />
           </HeaderCell>
           <HeaderDivider />
-          <span className="mono-label flex h-full items-center border-b-2 border-accent px-[15px] text-ink [letter-spacing:0.12em]">
+          <span className="text-label flex h-full items-center border-b-2 border-accent px-[15px] text-ink">
             Library
           </span>
         </>
@@ -216,8 +217,8 @@ function LibrarySheet({ desktop = false, update = false }: { desktop?: boolean; 
       ) : null}
       <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         <div className="chrome flex h-6 shrink-0 items-center justify-between px-1">
-          <p className="mono-label text-on-stage-muted">12 parts · Bench shelf</p>
-          <p className="mono-caption text-on-stage-muted [letter-spacing:0.11em]">Sort ▾ last built</p>
+          <p className="text-label text-on-stage-muted">12 parts · Bench shelf</p>
+          <p className="text-caption text-on-stage-muted">Sort ▾ last built</p>
         </div>
         <div className="grid min-h-0 grid-cols-4 gap-3 overflow-hidden pt-2">
           {/* A project is one card for its parts, among the parts that stand alone. */}
@@ -279,7 +280,7 @@ function WorkspaceHeader({
           <HeaderDivider />
           <HeaderCell className="gap-[7px] text-muted">
             <Icon name="chevron-left" />
-            <span className="mono-value font-normal uppercase [letter-spacing:0.11em]">Library</span>
+            <span className="mono-value font-normal [letter-spacing:0.11em]">Library</span>
           </HeaderCell>
           <HeaderDivider />
           <HeaderStack label="Project" value="Bench shelf" />
@@ -290,13 +291,13 @@ function WorkspaceHeader({
           <HeaderDivider />
           <span className="flex h-[50px] items-center gap-2 px-3.5 text-muted">
             <Icon name="share" />
-            <span className="mono-label">Share</span>
+            <span className="text-label">Share</span>
           </span>
           {tabs ? (
             <>
               <HeaderDivider />
               <span className="flex h-[50px] items-center gap-2 px-3.5 text-muted">
-                <span className="mono-label">History</span>
+                <span className="text-label">History</span>
                 <Icon name="chevron-down" />
               </span>
               <HeaderDivider />
@@ -306,7 +307,7 @@ function WorkspaceHeader({
                 trigger={() => (
                   <span className="flex h-full items-center gap-2 px-3.5 text-muted">
                     <Icon name="folder" />
-                    <span className="mono-label">In Bench shelf</span>
+                    <span className="text-label">In Bench shelf</span>
                     <Icon name="chevron-down" />
                   </span>
                 )}
@@ -329,7 +330,7 @@ function WorkspaceHeader({
             {desktop ? (
               <IconButton icon="gear" label="Settings" />
             ) : (
-              <span className="mono-id flex size-7 items-center justify-center rounded-full bg-raised text-ink-soft">JP</span>
+              <span className="text-caption flex size-7 items-center justify-center rounded-full bg-raised text-ink-soft">JP</span>
             )}
           </HeaderCell>
         </>
@@ -340,7 +341,7 @@ function WorkspaceHeader({
 
 function AgentPicker() {
   return (
-    <span className="mono-id flex h-6 items-center gap-1.5 rounded-[3px] border border-line px-2 text-ink-soft">
+    <span className="text-caption flex h-6 items-center gap-1.5 rounded-[3px] border border-line px-2 text-ink-soft">
       Claude Code
       <Icon name="chevron-down" />
     </span>
@@ -363,7 +364,7 @@ function FirstRunSheet({ desktop = false }: { desktop?: boolean }) {
             Say what the part has to do and it builds on the plate while you watch.
           </p>
           <div className="flex flex-col items-center gap-2">
-            <p className="mono-caption text-faint [letter-spacing:0.12em]">Try one</p>
+            <p className="text-caption text-faint">Try one</p>
             {SUGGESTIONS.map((line) => (
               <button
                 key={line}
@@ -419,11 +420,11 @@ function AutoOpenExport() {
 function SliceRows() {
   return (
     <div className="flex flex-col gap-1.5 px-4 py-2.5">
-      <div className="mono-label flex items-center justify-between text-ink-soft">
+      <div className="text-label flex items-center justify-between text-ink-soft">
         <span>Printer</span>
         <span className="mono-value text-ink">Prusa MK4</span>
       </div>
-      <div className="mono-label flex items-center justify-between text-ink-soft">
+      <div className="text-label flex items-center justify-between text-ink-soft">
         <span>Filament</span>
         <span className="mono-value text-ink">42 g · 1:12</span>
       </div>
@@ -447,11 +448,11 @@ function BuiltSheet({ desktop, dirty, exportOpen, failed, disclosuresOpen }: Bui
         composer={<Composer />}
       >
         <div className="flex flex-col gap-3 p-4">
-          <p className="mono-caption text-faint [letter-spacing:0.12em]">You 01</p>
+          <p className="text-caption text-faint">You 01</p>
           <p className="text-chat ml-8 rounded-content bg-raised px-3 py-2 text-ink">
             I need a bracket that clips onto the shelf rail and carries 2 kg.
           </p>
-          <p className="mono-caption text-faint [letter-spacing:0.12em]">nurb 02</p>
+          <p className="text-caption text-faint">nurb 02</p>
           <div className="text-chat text-ink-soft">
             <AssistantMarkdown content="I measured the **shelf rail** at 25.16 mm across the flat and pinned it, so the seat cannot drift. The hook reaches 12.5 mm over the rail." />
           </div>
@@ -492,9 +493,9 @@ function BuiltSheet({ desktop, dirty, exportOpen, failed, disclosuresOpen }: Bui
             />
           </>
         }
-        readouts={{ grams: 42, seconds: 4320, heightMm: 110 }}
-        disclosures={
+        print={
           <>
+            <PartSize stats={{ size_mm: [92.5, 41.2, 18] }} />
             <RailDisclosure label="Slice" summary="Prusa MK4" open={open.slice} onToggle={() => toggle("slice")}>
               <SliceRows />
             </RailDisclosure>
@@ -554,11 +555,11 @@ function HeroSheet() {
     <>
       <ChatPanel strip={{ label: "Conversation" }} picker={<AgentPicker />} composer={<Composer />}>
         <div className="flex flex-col gap-3 p-4">
-          <p className="mono-caption text-faint [letter-spacing:0.12em]">You 01</p>
+          <p className="text-caption text-faint">You 01</p>
           <p className="text-chat ml-8 rounded-content bg-raised px-3 py-2 text-ink">
             I need a shelf for my tool wall that holds four gridfinity bins, two by two.
           </p>
-          <p className="mono-caption text-faint [letter-spacing:0.12em]">nurb 02</p>
+          <p className="text-caption text-faint">nurb 02</p>
           <div className="text-chat text-ink-soft">
             <AssistantMarkdown content={"Built it. Four bins, two by two, on a shelf 94 mm deep and 100.6 mm wide, hung from four brackets on the rail.\n\nAll checks pass. On your H2C it is 41 g and about 71 minutes. If your bins are taller than 42 mm, drag **item height** and the back grows with them."} />
           </div>
@@ -581,9 +582,9 @@ function HeroSheet() {
             stats={heroBuild.stats}
           />
         }
-        readouts={{ grams: 41, seconds: 4260, heightMm: 42 }}
-        disclosures={
+        print={
           <>
+            <PartSize stats={heroBuild.stats} />
             <RailDisclosure label="Checks" summary="All pass" tone="pass" open={false} onToggle={noop}>
               <></>
             </RailDisclosure>
@@ -611,7 +612,7 @@ function HeroSheet() {
 function Placeholder({ caption }: { caption: string }) {
   return sheetStage(
     <StageEmpty>
-      <p className="mono-label text-on-stage-muted [letter-spacing:0.12em]">{caption}</p>
+      <p className="text-label text-on-stage-muted">{caption}</p>
     </StageEmpty>,
     <FloatingHeader
       start={<TrafficLights />}
