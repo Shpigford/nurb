@@ -379,9 +379,11 @@ def _build(path, overrides, draft):
 
     started = time.perf_counter()
     from .grip import DRAFT
+    from .inplace import JOINTS
 
     token = text.DRAWN.set([])
     drafting = DRAFT.set(draft)
+    hinged = JOINTS.set([])
     try:
         shape = fn(**call)
         if isinstance(shape, sdf.Field):
@@ -411,6 +413,7 @@ def _build(path, overrides, draft):
     finally:
         text.DRAWN.reset(token)
         DRAFT.reset(drafting)
+        JOINTS.reset(hinged)
     steps = STEPPED.get()
     elapsed = (time.perf_counter() - started) * 1000
     if shape is None:
@@ -603,6 +606,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     not an import, so this file stays ignorant of how assemblies work. The node
     names are the contract with every reader: `part`, `text`, and `color-<rrggbb>-<i>`
     for a body in its own color, `body-<i>-<tint>` for one body of a print-in-place part,
+    with `body` in its extras for the page to swing it by,
     `context` for scenery, and `hardware-brass`,
     `hardware-steel`, `hardware-rubber` and `hardware-bulb` for the inserts, screws, O-rings and bulbs placed, which are never printed. An assembly's piece adds
     `@<part>@<i>` to its nodes, the part it is and its place in the scene, which is
@@ -650,9 +654,14 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
         out = trimesh.Scene()
         named = [(node_name(color, i), body) for i, (color, body) in enumerate(split or [(None, shape)])]
         if apart:
-            named = [(f"body-{i}-{tint}", body) for i, (tint, body) in enumerate(apart)]
-        for name, body in named:
-            out.add_geometry(to_mesh(body, tolerance, up), node_name=name, geom_name=name)
+            named = [(f"body-{i}-{tint}", body, i) for i, (tint, body) in enumerate(apart)]
+        elif getattr(shape, "_nurb_hinges", None):
+            named = _by_body(shape, named)
+        for name, body, *of in named:
+            mesh = to_mesh(body, tolerance, up)
+            if of and of[0] is not None:
+                mesh.metadata["body"] = of[0]
+            out.add_geometry(mesh, node_name=name, geom_name=name)
         if shown or board:
             # What show_with() put beside the part is scenery, the same node an obstacle uses.
             context = _merged([_scenery(s, tolerance, up) for s in shown or []] + board)
@@ -692,6 +701,29 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     for name, meshes in hardware_nodes(shape, tolerance, up).items():
         nodes.setdefault(name, []).extend(meshes)
     return _nodes_glb(nodes), None
+
+
+def _by_body(shape, named):
+    """[(node name, solid, body number)]: the colors of a hinged part split by the body they are on, so a body
+    swings in its own colors. The first body of a color keeps the plain name every reader knows."""
+    from build123d import Compound, Vector
+
+    solids = shape.solids()
+    out = []
+    for name, body in named:
+        held = {}
+        for piece in body.solids():
+            # A color is cut from its body, so a point just inside it is in that body and no other.
+            face = max(piece.faces(), key=lambda f: f.area)
+            at = face.position_at(0.5, 0.5)
+            at -= face.normal_at(at) * min(0.05, *(s / 4 for s in piece.bounding_box().size))
+            inside = [i for i, s in enumerate(solids) if s.is_inside(Vector(*at), tolerance=1e-3)]
+            held.setdefault(inside[0] if len(inside) == 1 else None, []).append(piece)
+        for i, pieces in held.items():
+            # A second body of letters has to say the color the first one wears without saying.
+            again = f"{'color-f4f5f7-text' if name == 'text' else name}~{i}"
+            out.append((again if len(held) > 1 and i != next(iter(held)) else name, pieces[0] if len(pieces) == 1 else Compound(children=pieces), i))
+    return out
 
 
 def _tinted(shape):

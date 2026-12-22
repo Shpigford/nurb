@@ -531,6 +531,11 @@ export function buildWithParams(
   return post(partUrl(partId, "params"), { values, expected_revision_id: expected }, signal)
 }
 
+/** A newer size is waiting: the engine stops checking the one before it and gets to this one. */
+export function callOffParams(partId: string): Promise<unknown> {
+  return post(partUrl(partId, "params/call-off"), {})
+}
+
 // A legacy host accepts the same payload on the original paths without checking the size.
 async function checkedSave<T>(partId: string, action: "apply" | "variants", body: unknown): Promise<T> {
   try {

@@ -219,7 +219,7 @@ def test_a_part_outside_everywhere_the_hinge_reaches_is_never_measured(monkeypat
     )
     seen = []
     hits, nears = assembly._hits, assembly._nears
-    monkeypatch.setattr(assembly, "_hits", lambda m, o: seen.extend(x.label for x in o) or hits(m, o))
+    monkeypatch.setattr(assembly, "_hits", lambda m, o, *snaps: seen.extend(x.label for x in o) or hits(m, o, *snaps))
     monkeypatch.setattr(
         assembly,
         "_nears",
@@ -235,7 +235,7 @@ def test_a_drive_pair_whose_swept_boxes_stay_apart_is_dropped_once(project, monk
     asked = []
     hits = assembly._drive_hits
     monkeypatch.setattr(
-        assembly, "_drive_hits", lambda s, pairs, m: asked.append(list(pairs)) or hits(s, pairs, m)
+        assembly, "_drive_hits", lambda s, pairs, m, *snaps: asked.append(list(pairs)) or hits(s, pairs, m, *snaps)
     )
     motion(project, "slide", SLIDE_ASM.replace("Pos(10, 2 + spare, 0)", "Pos(10, 50, 0)"))
     assert asked == []  # the only pair never comes near, so nothing is ever intersected

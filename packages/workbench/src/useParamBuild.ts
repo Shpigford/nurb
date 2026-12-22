@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { Params } from "@nurb/ui"
-import { buildWithParams } from "./api"
+import { buildWithParams, callOffParams } from "./api"
 
 type Edit = { partId: string; values: Params; revision?: string | null }
 
@@ -14,6 +14,7 @@ export function useParamBuild() {
   const held = useRef(false)
   const current = useRef<AbortController | null>(null)
   const queued = useRef<Edit | null>(null)
+  const sent = useRef<string | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const cancelDrag = useCallback(() => {
@@ -31,13 +32,19 @@ export function useParamBuild() {
   const flush = useCallback(async () => {
     if (timer.current !== null) clearTimeout(timer.current)
     timer.current = null
-    if (held.current || current.current || !queued.current) return
+    if (held.current || !queued.current) return
+    if (current.current) {
+      // The shape at the last size is up and its checks can take seconds. Nobody waits for those now.
+      if (queued.current.partId === sent.current) void callOffParams(sent.current).catch(() => {})
+      return
+    }
     const controller = new AbortController()
     current.current = controller
     setBuilding(true)
     while (queued.current && timer.current === null && !held.current) {
       const { partId, values, revision } = queued.current
       queued.current = null
+      sent.current = partId
       try {
         const { build } = await buildWithParams(partId, values, controller.signal, revision)
         if (controller.signal.aborted) return

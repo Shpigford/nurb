@@ -1,6 +1,7 @@
 import { JSX, ReactNode, RefObject } from 'react';
 import { Box3, PerspectiveCamera, Object3D } from 'three';
 import { Playback } from './assemblyMotion';
+import { Feature, Measurement } from './measure';
 import { Sketch } from './sketch';
 import { SizeChange } from './sizeChange';
 import { Finding, SharpEdge, HoleControl, FaceControl, FeatureControl } from '../types';
@@ -10,8 +11,11 @@ import { NamedView } from './views';
 export type Vec3 = [number, number, number];
 export type { Section } from './section';
 export type { NamedView } from './views';
-/** A point-to-point ruler in the part's own mm: one point while aiming, two once placed. */
-export type MeasurePoints = [Vec3] | [Vec3, Vec3];
+/** A feature somebody clicked, and how many like it there are, itself included. */
+export interface Selected extends Feature {
+    id: string;
+    count: number;
+}
 export interface CameraState {
     position: Vec3;
     target: Vec3;
@@ -22,6 +26,8 @@ export interface ViewerAnchor {
     /** In the part's own mm, the same space `onPick` reports. */
     point: Vec3;
     keepVisible?: boolean;
+    /** The point is where things stand now, pieces pulled apart or swung included, so it stays up for those. */
+    asShown?: boolean;
     node: ReactNode;
 }
 /**
@@ -61,8 +67,16 @@ export interface ViewerIslandProps {
     highlight?: number | null;
     /** Edges polish() left sharp, drawn as lines with a dot at each midpoint. */
     sharpEdges?: SharpEdge[] | null;
-    /** A point-to-point measurement drawn over the part in its own mm. */
-    measure?: MeasurePoints | null;
+    /** While true, a click takes the face, edge or hole under it, and a second one measures between the two. */
+    measuring?: boolean;
+    /** The measurement on show, as `onMeasure` gave it. null takes it away. */
+    measurement?: Measurement | null;
+    /** Called with each click's measurement, and with null when what it was between has moved. */
+    onMeasure?: (measurement: Measurement | null) => void;
+    /** The id of the picked feature, lit along with every one like it. */
+    selected?: string | null;
+    /** A click on a face reports what it is, and one on empty ground reports null. */
+    onSelect?: (feature: Selected | null) => void;
     /** Called when the user clicks a finding's glow (index) or empty space (null). */
     onHighlight?: (index: number | null) => void;
     /** A rough shape drawn until there is a model, or over one to mark what is about to change. A model that lands as it goes takes its place. */
@@ -95,6 +109,8 @@ export interface ViewerIslandProps {
     /** 0 to 1, how far an assembly's pieces are pulled apart. Labels and check markers hide while it is above 0. */
     explode?: number;
     playback?: Playback;
+    /** Draw the path what moves takes, before it has moved. */
+    trail?: boolean;
     /** Printer bed [width, depth] in mm; otherwise sized to the part. */
     bed?: [number, number] | null;
     /** The geometry is already where it prints on the bed, and these areas of it, [x0, y0, x1, y1]

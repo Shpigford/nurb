@@ -10,7 +10,7 @@ function Bar({ seen, size = [110, 160, 16] }: { seen: (section: Section) => void
     <StageTools
       ref={createRef()} viewItems={[]} tools={["section"]} tool="section" onTool={() => {}}
       section={section} setSection={(next) => { seen(next); setSection(next) }} size={size}
-      apart={0} setApart={() => {}} measured={{ spots: 0 }} onMeasureAgain={() => {}} moving={null} boards={[]} motion={null}
+      apart={0} setApart={() => {}} measured={{}} onMeasureAgain={() => {}} moving={null} boards={[]} motion={null}
     />
   )
 }

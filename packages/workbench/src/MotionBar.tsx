@@ -72,10 +72,14 @@ export function MotionControls({ playback }: { playback: Playback }) {
   const suffix = unit === "mm" ? " mm" : "°"
   const value = Number(positions[frame].toPrecision(10))
   const clear = state === "clear" || state === "joint"
+  const resting = state === "contact"
   const jam = state === "overlap"
+  const mark = (track.marks ?? []).find((m) => (jam ? m.kind === "jam" : state === "catch" && m.kind === "catch"))
   const status = {
     overlap: `Jams at ${value}${suffix}`,
-    contact: "Joint or stop contact",
+    // The overlap is measured. That the plastic gives way is only known where a snap was asked for.
+    catch: mark?.snap ? "Snap bends to pass" : `Pushes past ${mark?.depth ?? ""} mm`.replace("  ", " "),
+    contact: "Pieces rest here",
     touch: "Parts touch here",
     near: "May rub here",
     joint: "Moves freely",
@@ -107,11 +111,14 @@ export function MotionControls({ playback }: { playback: Playback }) {
           className="param-slider w-full pointer-coarse:min-h-11" style={{ "--pct": frame / (last || 1) } as CSSProperties} />
         <span aria-hidden="true" className="pointer-events-none absolute inset-x-[6px] top-[calc(50%+5px)]">
           <span className="absolute h-1.5 w-0.5 -translate-x-1/2 rounded bg-ink-soft" style={{ left: built / (last || 1) * 100 + "%" }} />
+          {states.map((s, i) => (s === "catch" && states[i - 1] !== "catch") || s === "overlap" ? (
+            <span key={i} data-testid="meets" className={`absolute h-1.5 w-1 -translate-x-1/2 rounded ${s === "catch" ? "bg-warn" : "bg-fail"}`} style={{ left: i / (last || 1) * 100 + "%" }} />
+          ) : null)}
         </span>
       </div>
       <label className="mono-value flex shrink-0 items-center gap-0.5 rounded-[4px] text-ink focus-within:bg-raised">
         <input type="text" inputMode="decimal" aria-label={label(track) + " position in " + (unit === "°" ? "degrees" : "millimetres")} title="Type a position. It goes to the nearest one that was checked."
-          className="w-9 bg-transparent py-1 text-right outline-none pointer-coarse:min-h-11 pointer-coarse:text-base"
+          className="w-12 bg-transparent py-1 text-right outline-none pointer-coarse:min-h-11 pointer-coarse:text-base"
           value={draft ?? value} onChange={(e) => edit(e.target.value)} onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === "Enter") e.currentTarget.blur()
@@ -120,10 +127,12 @@ export function MotionControls({ playback }: { playback: Playback }) {
       </label>
       <span
         role="status"
-        title={clear ? `Checked at ${positions.length} positions. A jam can fall between them.` : undefined}
-        className="text-label flex min-w-0 items-center gap-[7px] font-normal text-ink-soft"
+        title={clear ? `Checked at ${positions.length} positions. A jam can fall between them.`
+          : state === "catch" ? `The pieces overlap by up to ${mark?.depth ?? "a little"} mm here and are clear again after. A snap latch does this on purpose. Anything else will catch. How hard it has to be pushed is not worked out.`
+          : undefined}
+        className="text-label flex w-36 min-w-0 items-center gap-[7px] font-normal text-ink-soft"
       >
-        <Icon name={jam ? "xmark" : clear ? "check" : "warning"} className={jam ? "text-fail" : clear ? "text-pass" : "text-warn"} />
+        <Icon name={jam ? "xmark" : clear || resting ? "check" : "warning"} className={jam ? "text-fail" : clear || resting ? "text-pass" : "text-warn"} />
         <span className="truncate">{status}</span>
       </span>
       {states.map((s, i) => s === "overlap" && i !== frame && (

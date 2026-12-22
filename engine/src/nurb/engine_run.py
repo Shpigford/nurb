@@ -291,6 +291,7 @@ def _build_in_process(
         result["traceback"] = _user_traceback(exc, path)
         return result
     from . import features
+    from .assembly import Interrupted
 
     # Unsupported topology must never block an otherwise printable build.
     flats = []
@@ -332,10 +333,11 @@ def _build_in_process(
     # same faces, so they share one memo for this unchanged shape.
     with checks.shared_spans():
         try:
-            found = checks.run(shape, ctx, triangles=triangles)
+            found = checks.run(shape, ctx, stop=_unwanted if early else None, triangles=triangles)
             scene = getattr(shape, "_nurb_scene", None)
-            if scene and scene.tracks:
-                stats["_motion"] = scene.tracks
+            tracks = scene.tracks if scene else getattr(shape, "_nurb_tracks", None)
+            if tracks:
+                stats["_motion"] = tracks
             del triangles
             fit = getattr(shape, "_nurb_fit", None)
             scan = any(isinstance(item, Scan) and item.exact is None for item in getattr(shape, "_nurb_shown", None) or [])
@@ -369,8 +371,14 @@ def _build_in_process(
             ]
             try:
                 result["inspect"] = probe.report(part_name, shape, ctx, found, limit=12)
+                if tracks:
+                    from .motion import said
+
+                    result["inspect"] += ["", *(line for track in tracks for line in said(track))]
             except Exception as exc:  # a measuring failure must not hide the build
                 result["inspect"] = [f"  inspect failed: {type(exc).__name__}: {exc}"]
+        except Interrupted:
+            return {**_empty_result(UNWANTED), "unwanted": True}
         except Exception as exc:
             result["findings"] = [
                 {
@@ -975,6 +983,16 @@ OPS = {"project_file": _project_file, "build": _build_in_process, "export": _exp
 # In the worker, the way to hand over a shape whose checks have not run yet.
 _say_early = None
 
+# In the worker, whether somebody has moved on from the shape being checked. The motion
+# check asks it between positions, because it is the one check that can run for seconds.
+_unwanted = None
+
+UNWANTED = "a newer size took this one's place"
+
+
+class Unwanted(ValueError):
+    """The checks were called off because a newer size is waiting. Nothing was recorded."""
+
 
 def _worker_main(connection, walls=None):
     """Keep OCCT warm while containing user exits, hangs and kernel crashes.
@@ -982,8 +1000,16 @@ def _worker_main(connection, walls=None):
     On macOS, Seatbelt is applied before the first part runs. Other platforms report
     their process-only isolation through the serve's health response.
     """
-    global _say_early
+    global _say_early, _unwanted
     _say_early = lambda shape: connection.send({"early": shape})  # noqa: E731
+    called_off = None
+
+    def _unwanted():
+        nonlocal called_off
+        while connection.poll():  # nothing else is sent while a build runs
+            called_off = connection.recv()["call_off"]
+        return called_off == ticket
+
     from . import measurements
 
     refused = None
@@ -1009,6 +1035,9 @@ def _worker_main(connection, walls=None):
             request = connection.recv()
         except EOFError:
             return
+        if "call_off" in request:
+            continue  # the build it was about had already finished
+        ticket = request.pop("ticket", None)
         op = request.pop("op", "build")
         try:
             if refused:
@@ -1045,6 +1074,19 @@ class _EngineWorker:
         self.scratch = scratch
         self.connection = None
         self.process = None
+        # Which part's trial size is on the worker, and the ticket that names that run.
+        self.trying = (None, 0)
+        self.talking = threading.Lock()
+
+    def call_off(self, part_id):
+        """Tell the worker that the size it is checking for this part is no longer wanted."""
+        with self.talking:
+            part, ticket = self.trying
+            if part != part_id:
+                return False
+            with contextlib.suppress(OSError):
+                self.connection.send({"call_off": ticket})
+            return True
 
     def _start(self):
         context = multiprocessing.get_context("spawn")
@@ -1075,6 +1117,7 @@ class _EngineWorker:
         # connection. OS restrictions on part code are reported by sandbox.capabilities.
         revision_id = request.pop("revision_id", None)
         on_shape = request.pop("on_shape", None)
+        trying = request.pop("trying", None)
         if request.get("database_path") is not None:
             try:
                 request["scratch_root"] = str(
@@ -1090,7 +1133,9 @@ class _EngineWorker:
             self._stop()
             self._start()
         try:
-            self.connection.send(request)
+            with self.talking:
+                self.trying = (trying, self.trying[1] + 1)
+                self.connection.send({**request, "ticket": self.trying[1]})
             deadline = time.monotonic() + timeout
             while True:
                 if not self.connection.poll(max(0, deadline - time.monotonic())):
@@ -1119,6 +1164,9 @@ class _EngineWorker:
                 dump = ""
             reports.worker_crashed(dump, exitcode, scratch)
             return _empty_result(f"the CAD engine stopped during the build (exit code {exitcode})")
+        finally:
+            with self.talking:
+                self.trying = (None, self.trying[1])
 
 
 _WORKER = _EngineWorker()
@@ -1229,6 +1277,12 @@ def _on_worker(request, timeout):
     _check_approved(request)
     with store_released(), _WORKER_LOCK:
         return _WORKER.run(request, timeout)
+
+
+def call_off(part_id):
+    """A newer size of this part is waiting, so stop checking the one before it. Its shape is
+    already on the page; only the checks are dropped. A build of the part as saved goes on."""
+    return _WORKER.call_off(part_id)
 
 
 def trial_build(root, name, values, measure, deadline, cancelled, *, check_mates=False, comparison=False):
@@ -1518,7 +1572,7 @@ def export_part(conn, part_id, fmt, overrides=None, profile=None, timeout=BUILD_
     )
 
 
-def _build_project(database_path, project_id, part_name, overrides, profile, timeout, revision_id=None, measure=False, on_shape=None):
+def _build_project(database_path, project_id, part_name, overrides, profile, timeout, revision_id=None, measure=False, on_shape=None, trying=None):
     request = {
         "op": "build",
         "scratch_root": None,
@@ -1535,6 +1589,7 @@ def _build_project(database_path, project_id, part_name, overrides, profile, tim
         "tolerance": 0.1,
         "early": on_shape is not None,
         "on_shape": on_shape,
+        "trying": trying,
     }
     return _on_worker(request, timeout)
 
@@ -1641,6 +1696,15 @@ def _result_of(row):
 SHAPES = {}
 
 
+# How long a shape whose checks were called off stays, for the newer size to take its place.
+LINGER = 10
+
+
+def _drop(run_id, project_id):
+    if SHAPES.pop(run_id, None):
+        db.changed("shape", run_id, project_id)
+
+
 def _announce(run_id, row, started, overrides, result):
     """Put a shape on the page before its run is stored."""
     stats = {k: v for k, v in result["stats"].items() if not k.startswith("_")}
@@ -1700,7 +1764,7 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, in
     key = _build_key(conn, row, overrides, profile, plan, inputs)
     stored = _stored(conn, row["current_revision_id"], key)
     announce = functools.partial(_announce, run_id, row, started, overrides)
-    recorded = False
+    recorded = kept = False
     try:
         if stored is not None:
             result = _result_of(stored)
@@ -1724,7 +1788,12 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, in
                 row["current_revision_id"],
                 measure=bool(plan and "revision" in plan),
                 on_shape=announce,
+                trying=row["id"] if overrides else None,
             )
+            if result.get("unwanted"):
+                kept = True
+                threading.Timer(LINGER, _drop, (run_id, row["project_id"])).start()
+                raise Unwanted(UNWANTED)
             # The store was free while this built. Whatever moved in it may have reached the build.
             whole = result["glb_bytes"] is not None and not any(f["rule"] == "check" for f in result["findings"])
             whole = whole and not result.get("outside") and not _imports_cad(conn, row["project_id"])
@@ -1734,7 +1803,7 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, in
         record_build(conn, row, result, started, overrides, tracked, plan, inputs, run_id=run_id)
         recorded = True
     finally:
-        if SHAPES.pop(run_id, None) and not recorded:
+        if not kept and SHAPES.pop(run_id, None) and not recorded:
             db.changed("shape", run_id, row["project_id"])  # nothing is coming after it
     if not overrides:
         _rebuild_cut_from(conn, row)

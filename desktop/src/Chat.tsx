@@ -48,7 +48,7 @@ import {
   type SizeAnswer,
   settledDesigns,
 } from "@nurb/ui";
-import { joinSpots, splitSpots, spotPlace } from "@nurb/workbench/spot";
+import { featureChip, joinSpots, splitSpots, spotPlace } from "@nurb/workbench/spot";
 import { restoreToMessage } from "@nurb/workbench/api";
 import { NextSteps, useNextSteps } from "@nurb/workbench/nextSteps";
 import {
@@ -278,21 +278,22 @@ function PartLink({ name, thumbnail, onOpen }: { name: string; thumbnail: string
   );
 }
 
-// A spot clicked on the part, attached to a message rather than written into it.
+// A spot or a feature clicked on the part, attached to a message rather than written into it.
 function SpotChip({ sentence, onRemove }: { sentence: string; onRemove?: () => void }) {
+  const feature = featureChip(sentence);
   return (
     <span
       title={sentence}
       className="inline-flex h-6 items-center gap-1.5 self-start rounded-[4px] bg-accent-wash pr-1.5 pl-1.5 text-[12px] leading-none text-accent-ink"
     >
       <Icon name="pointer" className="size-3.5" />
-      <span className="font-medium">Spot</span>
-      <span className="tabular-nums opacity-75">{spotPlace(sentence)} mm</span>
+      <span className="font-medium">{feature?.name ?? "Spot"}</span>
+      <span className="tabular-nums opacity-75">{feature?.detail ?? `${spotPlace(sentence)} mm`}</span>
       {onRemove && (
         <button
           type="button"
           className="ml-0.5 grid size-4 place-items-center rounded-[3px] opacity-60 hover:opacity-100"
-          aria-label="Remove spot"
+          aria-label={feature ? `Remove ${feature.name.toLowerCase()}` : "Remove spot"}
           onClick={onRemove}
         >
           <Icon name="xmark" className="size-2.5" />
@@ -402,6 +403,8 @@ function Chat({
   hidden,
   seed,
   onSeed,
+  feature,
+  onFeatureDone,
   onAgent,
   onSignIn,
   parts,
@@ -433,6 +436,10 @@ function Chat({
   // is visible, never sent; onSeed reports it landed so the owner clears it.
   seed?: string | null;
   onSeed?: () => void;
+  /** The feature picked on the part, as a sentence. It goes with the next message, and another pick replaces it. */
+  feature?: string | null;
+  /** That message went, or the person took the feature off. */
+  onFeatureDone?: () => void;
   // Picking an agent before anything is said makes it the new default.
   onAgent: (id: string) => void;
   onSignIn: (agent: string) => Promise<boolean>;
@@ -796,9 +803,12 @@ function Chat({
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const box = inputRef.current;
-    const text = joinSpots(spots, box?.value.trim() ?? "");
-    // A photo alone is a legitimate message ("model this"), so attachments count.
-    if (!text && !attachmentDraft.hasContent) return;
+    const said = joinSpots(spots, box?.value.trim() ?? "");
+    // A photo alone is a legitimate message ("model this"), so attachments count. A picked
+    // feature is only what the words are about.
+    if (!said && !attachmentDraft.hasContent) return;
+    const text = feature ? joinSpots([feature], said) : said;
+    if (feature) onFeatureDone?.();
     dictation.drop();
     setSpots([]);
     setNote(null);
@@ -1320,8 +1330,9 @@ function Chat({
               ))}
             </ol>
           )}
-          {attachments.length + spots.length > 0 && (
+          {(attachments.length + spots.length > 0 || feature) && (
             <div className="flex flex-wrap items-start gap-1.5">
+              {feature && <SpotChip sentence={feature} onRemove={onFeatureDone} />}
               {spots.map((spot) => (
                 <SpotChip
                   key={spot}

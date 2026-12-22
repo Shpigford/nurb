@@ -1,3 +1,5 @@
+import type { Feature, Measurement, Selected } from "@nurb/ui"
+
 type Vec3 = [number, number, number]
 
 const mm = (v: number) => String(Math.round(v * 10) / 10)
@@ -27,7 +29,7 @@ export function spotPlace(line: string): string | null {
 export function splitSpots(text: string): { spots: string[]; rest: string } {
   const spots: string[] = []
   const rest: string[] = []
-  for (const line of text.split("\n")) (spotPlace(line) ? spots : rest).push(line)
+  for (const line of text.split("\n")) (spotPlace(line) || featureChip(line) ? spots : rest).push(line)
   return { spots: spots.map((line) => line.trim()), rest: rest.join("\n").trim() }
 }
 
@@ -36,30 +38,66 @@ export function joinSpots(spots: string[], text: string): string {
   return [...spots, text].filter(Boolean).join("\n")
 }
 
-export interface MeasureReadout {
-  distance: string
-  dx: string
-  dy: string
-  dz: string
-  midpoint: Vec3
+/** To a hundredth, because a tenth is what decides whether two printed parts fit. */
+const fine = (v: number) => String(Math.round(v * 100) / 100)
+
+const NAMES: Record<Feature["kind"], string> = {
+  hole: "hole", groove: "round groove", post: "round post", round: "rounded side", face: "flat face", curved: "curved face",
+  edge: "straight edge", rim: "round edge", arc: "curved edge", corner: "corner", spot: "spot",
 }
 
-/** Euclidean distance, axis deltas and midpoint between two picked spots, in mm. */
-export function measureReadout(a: Vec3, b: Vec3): MeasureReadout {
-  const dx = Math.abs(b[0] - a[0])
-  const dy = Math.abs(b[1] - a[1])
-  const dz = Math.abs(b[2] - a[2])
-  return {
-    distance: mm(Math.hypot(dx, dy, dz)),
-    dx: mm(dx),
-    dy: mm(dy),
-    dz: mm(dz),
-    midpoint: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2],
-  }
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** What a feature is and the one number it has, such as "hole, 5.2 mm across". */
+function described({ kind, across, length }: Feature): string {
+  if (across !== undefined) return `${NAMES[kind]}, ${fine(across)} mm across`
+  return length !== undefined ? `${NAMES[kind]}, ${fine(length)} mm long` : NAMES[kind]
 }
+
+export interface MeasureReadout {
+  /** The answer. */
+  main: string
+  /** What else is worth knowing, and how far to trust the answer. */
+  more: string[]
+}
+
+/** A measurement in words. `where` says what became of the pieces: "pulled apart", or "at 90°". */
+export function measureReadout({ first, second, gap, centers, spots, moved }: Measurement, where?: string): MeasureReadout {
+  if (!second || !gap) return { main: capital(described(first)), more: [] }
+  const plain = (kind: Feature["kind"]) => kind === "spot" || kind === "corner"
+  // The same face twice, or two spots: only the spots are left to measure between.
+  const between = (plain(first.kind) && plain(second.kind)) || gap.mm === spots
+  const touching = gap.mm < 0.005 && !between
+  const main = touching ? "These touch" : `${between ? "Distance" : "Gap"} ${gap.about ? "about " : ""}${gap.about ? mm(gap.mm) : fine(gap.mm)} mm`
+  const more = []
+  if (centers !== undefined && centers > 0.005) more.push(`Centers ${fine(centers)} mm apart`)
+  if (!between && spots !== undefined && centers === undefined) more.push(`${mm(spots)} mm between the spots you clicked`)
+  if (moved) more.push(where ? `With the pieces ${where}` : "The pieces are not where they were built")
+  return { main, more }
+}
+
+const at = (p: Vec3) => `(${p.map(mm).join(", ")})`
 
 /** A plain-English measurement sentence ready to drop into the chat composer. */
-export function measureText(a: Vec3, b: Vec3): string {
-  const { distance, dx, dy, dz } = measureReadout(a, b)
-  return `Measured ${distance} mm between (${a.map(mm).join(", ")}) and (${b.map(mm).join(", ")}) mm (X ${dx}, Y ${dy}, Z ${dz} mm).`
+export function measureText(measurement: Measurement, where?: string): string {
+  const { first, second } = measurement
+  const { main, more } = measureReadout(measurement, where)
+  if (!second) return `Measured a ${described(first)}, at ${at(first.at)} mm.`
+  const said = main === "These touch" ? "They touch" : `Measured ${main.charAt(0).toLowerCase()}${main.slice(1)}`
+  return `${said} between the ${described(first)} at ${at(first.at)} and the ${described(second)} at ${at(second.at)} mm.${more.map((line) => ` ${line}.`).join("")}`
+}
+
+/** The sentence a picked feature puts ahead of the next message. `param` is the setting that drives it, when the build knows. */
+export function featureText({ kind, across, length, count, at: spot, normal, on }: Selected, param?: string): string {
+  const round = across === undefined ? facing(normal).replace(/^a (?:side )?face |^a /, "") : `${fine(across)} mm across${length ? `, ${fine(length)} mm long` : ""}`
+  const more = [round, count > 1 ? `${count} alike` : ""].filter(Boolean).join(", ")
+  return `This feature on the ${on}: ${NAMES[kind]}, ${more}, at ${spot.map(mm).join(", ")} mm.${param ? ` The setting ${param} drives it.` : ""}`
+}
+
+const FEATURE_LINE = /^This feature on the (?:part|object): ([^,]+), (.+), at [-\d., ]+ mm\.(?: The setting \w+ drives it\.)?$/
+
+/** A picked feature as its chip shows it, or null for any other line. */
+export function featureChip(line: string): { name: string; detail: string } | null {
+  const found = FEATURE_LINE.exec(line.trim())
+  return found ? { name: capital(found[1]), detail: found[2].replace(/, [\d.]+ mm long/, "") } : null
 }

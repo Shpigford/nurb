@@ -333,6 +333,8 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
     src.updateWorldMatrix(true, false)
     mesh.applyMatrix4(src.matrixWorld)
     if (piece) mesh.userData.piece = piece
+    // Which body of a hinged part it is, for its motion to move.
+    if (typeof src.userData.body === "number") mesh.userData.body = src.userData.body
     group.add(mesh)
     const outline = (color: Color) => {
       if (!outlines.has(geometry)) outlines.set(geometry, outlineOf(geometry))
@@ -555,10 +557,11 @@ export function plateGroup(group: Group, placed = false): Box3 {
   return all.translate(shift)
 }
 
-/** The bounds the section slider spans: the printed children only, in world space (v1:1063-1066). */
-export function printedBox(group: Group): Box3 {
+/** The bounds the section slider spans: the printed children only, in world space (v1:1063-1066).
+ * `exact` reads every corner, because a box round a piece that is turned reaches well past the piece. */
+export function printedBox(group: Group, exact = false): Box3 {
   const box = new Box3()
-  for (const child of printed(group)) box.expandByObject(child)
+  for (const child of printed(group)) box.expandByObject(child, exact)
   return box
 }
 
@@ -649,6 +652,54 @@ export function sharpEdgeMark(line: number[], at: [number, number, number], scal
   dot.scale.setScalar(scale * 0.8)
   dot.renderOrder = 999
   mark.add(seen, hidden, dot)
+  return mark
+}
+
+/** The cool blue of everything a person picked out themselves. It reads on the part and on both stage grounds. */
+const picked = { color: palette.sharp, transparent: true, depthWrite: false, toneMapped: false } as const
+
+/** A face, an edge or a corner somebody picked, in the coordinates of the mesh it is on. */
+export function pickMark(shape: Float32Array, kind: string, scale: number, plane: Plane, faint = false): Object3D {
+  const opacity = faint ? 0.3 : 0.55
+  if (kind === "spot" || kind === "corner") {
+    const dot = new Mesh(new SphereGeometry(1, 12, 8), new MeshBasicMaterial({ ...picked, opacity: faint ? 0.6 : 1, depthTest: false }))
+    dot.position.set(shape[0], shape[1], shape[2])
+    dot.scale.setScalar(scale * 0.8)
+    dot.renderOrder = 999
+    return dot
+  }
+  if (kind === "edge" || kind === "rim" || kind === "arc") {
+    const lines: number[] = []
+    for (let i = 0; i < shape.length; i += 9) lines.push(...shape.subarray(i, i + 6))
+    const line = new LineSegments2(new LineSegmentsGeometry().setPositions(lines), new LineMaterial({ ...picked, opacity: faint ? 0.6 : 1, linewidth: 4, clippingPlanes: [plane], polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }))
+    line.renderOrder = 4
+    return line
+  }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute("position", new BufferAttribute(shape.slice(), 3))
+  const face = new Mesh(geometry, new MeshBasicMaterial({ ...picked, opacity, side: DoubleSide, clippingPlanes: [plane], polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }))
+  face.renderOrder = 4
+  return face
+}
+
+/** The path a moving piece's edge takes: thin where it runs free, heavy where it is pushed past something, and a dot where it stops. */
+export function trailMark(path: Vector3[], states: string[], scale: number): Group {
+  const mark = new Group()
+  const line = (points: number[], color: number, linewidth: number, opacity: number) => {
+    if (!points.length) return
+    const drawn = new LineSegments2(new LineSegmentsGeometry().setPositions(points), new LineMaterial({ color, linewidth, opacity, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }))
+    drawn.renderOrder = 996
+    mark.add(drawn)
+  }
+  const free: number[] = []
+  const pushed: number[] = []
+  for (let i = 1; i < path.length; i++) {
+    const both = states[i] === "catch" || states[i - 1] === "catch"
+    ;(both ? pushed : free).push(...path[i - 1].toArray(), ...path[i].toArray())
+  }
+  line(free, isDark() ? 0x9aa6b5 : 0x4a5563, 1.75, 1)
+  line(pushed, palette.warn, 5, 1)
+  for (const i of [0, path.length - 1]) if (states[i] === "overlap") mark.add(pinMesh(path[i].toArray(), "fail", scale, palette))
   return mark
 }
 

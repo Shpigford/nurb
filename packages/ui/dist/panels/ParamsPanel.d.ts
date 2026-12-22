@@ -76,10 +76,17 @@ export declare const FILAMENTS: {
 }[];
 export default function ParamsPanel({ holes, revealSize, onSizeHighlight, params, open, onOpen, top, details, values, onChange, onHold, onApply, stats, error, note, artwork, onSuggestColors, variants, onSaveVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;
 /** How big the part prints, and in how many pieces. */
-export declare function PartSize({ stats, building, onChooseJoint }: {
+export declare function PartSize({ stats, building, now, room, onChooseJoint }: {
     stats?: BuildStats | null;
     /** A rebuild is on its way, so these are the numbers of the shape still on the stage. */
     building?: boolean;
+    /** Its size with the pieces where a motion has put them. */
+    now?: [number, number, number];
+    /** What it needs around it to move. */
+    room?: {
+        text: string;
+        title: string;
+    };
     /** Writes a request in the chat to offer the joint between a split part's pieces as a choice. */
     onChooseJoint?: () => void;
 }): import("react").JSX.Element | null;

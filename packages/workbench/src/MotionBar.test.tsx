@@ -18,7 +18,7 @@ it("jumps in either direction, snaps to a checked pose and forgets it on rebuild
   const user = userEvent.setup()
   const view = render(<Preview run="a" />)
   const position = () => screen.getByRole<HTMLInputElement>("textbox").value
-  expect(screen.getByRole("status").textContent).toContain("contact")
+  expect(screen.getByRole("status").textContent).toContain("rest here")
   await user.pointer([{ keys: "[TouchA]", target: screen.getByRole("button", { name: /Jam at 3/ }) }])
   expect(position()).toBe("3.0625")
   expect(screen.getByRole("status").textContent).toContain("Jams at 3.0625°")

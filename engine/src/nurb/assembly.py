@@ -719,9 +719,15 @@ def _graze_finding(g, solids, names, unit, pose):
     )
 
 
-def _hits(moved, others):
-    """The overlap volume and where it is, or (0, None)."""
+def _hits(moved, others, snaps=None):
+    """The overlap volume and where it is, or (0, None).
+
+    A snap overlaps its catch on the way past, on purpose. With `snaps`, a list, an overlap
+    on a snap either of them carries is added there and is not a hit."""
+    from .motion import CATCH, snap_spots
+
     worst, where = 0.0, None
+    clicks = snap_spots([moved, *others]) if snaps is not None else []
     box = moved.bounding_box()
     for other in others:
         # Disjoint boxes cannot intersect, and this reject is what keeps a clean
@@ -747,17 +753,26 @@ def _hits(moved, others):
                     f"intersecting with {label} returned geometry outside it "
                     f"({vol:.0f}mm3) -- that solid is likely degenerate"
                 )
-            worst = vol
-            where = (
-                (bb.min.X + bb.max.X) / 2,
-                (bb.min.Y + bb.max.Y) / 2,
-                (bb.min.Z + bb.max.Z) / 2,
-                label,
-            )
+            for piece in common.solids() if clicks else [common]:
+                size, spot = piece.bounding_box().size, piece.bounding_box().center()
+                if any(on(tuple(spot)) for on in clicks) and min(size) <= CATCH:
+                    snaps.append(dict(depth=round(min(size), 2), where=[round(v, 2) for v in spot]))
+                elif piece.volume > max(_EPS, worst):
+                    worst, where = piece.volume, (*spot, label)
     return worst, where
 
 
-def _limit(h, others, direction, stop=None, near=None):
+def _clicked(marks, at, snaps):
+    """Keep the deepest place along the travel where a snap pushes past, once."""
+    for snap in snaps:
+        same = next((m for m in marks if m["kind"] == "catch"), None)
+        if same is None:
+            marks.append(dict(kind="catch", snap=True, at=at, **snap))
+        elif snap["depth"] > same["depth"]:
+            same.update(at=at, **snap)
+
+
+def _limit(h, others, direction, stop=None, near=None, marks=None):
     """The last clear angle sweeping from the pose toward one end of the range.
 
     Coarse steps find the first collision, bisection then pins the boundary to under
@@ -779,11 +794,14 @@ def _limit(h, others, direction, stop=None, near=None):
             raise Interrupted
         t = h.at + direction * min(i * h.step, span)
         moved = h.solid.rotate(h.axis, t - h.at)
-        vol, where = _hits(moved, others)
+        snaps = [] if marks is not None else None
+        vol, where = _hits(moved, others, snaps)
         if vol:
             hit, contact = t, where
             break
         clear = t
+        if snaps:
+            _clicked(marks, t, snaps)
         if near:
             walk.append((t, near(t)))
     if hit is None:
@@ -793,7 +811,7 @@ def _limit(h, others, direction, stop=None, near=None):
             raise Interrupted
         mid = (hit + clear) / 2
         moved = h.solid.rotate(h.axis, mid - h.at)
-        vol, where = _hits(moved, others)
+        vol, where = _hits(moved, others, [] if marks is not None else None)
         if vol:
             hit, contact = mid, where
         else:
@@ -828,9 +846,9 @@ def sweep(scene, stop=None):
         others = [o for o in others if not _apart(reach, o.bounding_box(), MOVING)]
         if not others:
             if h.step > 0 and (h.hi - h.lo) / h.step <= 4096:
-                scene.tracks.append(hinge_track(index, h))
+                scene.tracks.append(hinge_track(index, h, scene=scene, meshes=meshes))
             continue
-        vol, where = _hits(h.solid, others)
+        vol, where = _hits(h.solid, others, [])
         if vol:
             found.append(
                 Finding(
@@ -853,14 +871,15 @@ def sweep(scene, stop=None):
         def near_at(t, which, placed=placed):
             return _nears(which, placed(t).__getitem__, meshes, MOVING)
 
-        walks, hits = {}, []
+        walks, hits, marks = {}, [], []
         for direction in (+1, -1):
             reached, contact, walks[direction], hit = _limit(
-                h, others, direction, stop, lambda t, near_at=near_at, pairs=pairs: near_at(t, pairs)
+                h, others, direction, stop, lambda t, near_at=near_at, pairs=pairs: near_at(t, pairs), marks
             )
             if contact is None:
                 continue
             hits.append(hit)
+            marks.append(dict(kind="jam", at=hit, where=[round(v, 2) for v in contact[:3]]))
             found.append(
                 Finding(
                     RULE,
@@ -872,7 +891,7 @@ def sweep(scene, stop=None):
                 )
             )
         walk = [*reversed(walks[-1]), (h.at, near_at(h.at, pairs)), *walks[+1]]
-        scene.tracks.append(hinge_track(index, h, walk, hits))
+        scene.tracks.append(hinge_track(index, h, walk, hits, marks, scene=scene, meshes=meshes))
         for g in _grazes(walk, near_at, 0.1, stop):
             graze = _graze_finding(g, placed(g.at), names, " deg", "")
             if graze is not None:
@@ -972,9 +991,12 @@ def _moved_pairs(rest, poses):
     return sorted(pairs)
 
 
-def _drive_hits(solids, pairs, meshes):
-    """The worst overlap among `pairs` at one pose: (volume, where, a, b) or None."""
+def _drive_hits(solids, pairs, meshes, snaps=None):
+    """The worst overlap among `pairs` at one pose: (volume, where, a, b) or None. `snaps` as in _hits."""
+    from .motion import CATCH, snap_spots
+
     placed = {}
+    clicks = snap_spots(solids) if snaps is not None else []
 
     def mesh(i):
         if i not in placed:
@@ -986,12 +1008,18 @@ def _drive_hits(solids, pairs, meshes):
         a, b = mesh(i).bounding_box(), mesh(j).bounding_box()
         if any(a[k + 3] < b[k] or b[k + 3] < a[k] for k in range(3)):
             continue
-        common = mesh(i) ^ mesh(j)
-        vol = common.volume()
-        if vol > _MESH_EPS and (worst is None or vol > worst[0]):
+        whole = mesh(i) ^ mesh(j)
+        for common in whole.decompose() if clicks else [whole]:
+            vol = common.volume()
+            if vol <= _MESH_EPS:
+                continue
             lo, hi = common.bounding_box()[:3], common.bounding_box()[3:]
             where = tuple(round((a + b) / 2, 2) for a, b in zip(lo, hi))
-            worst = (vol, where, _label(solids[i], i), _label(solids[j], j))
+            thin = min(b - a for a, b in zip(lo, hi))
+            if thin <= CATCH and any(on(where) for on in clicks):
+                snaps.append(dict(depth=round(thin, 2), where=list(where)))
+            elif worst is None or vol > worst[0]:
+                worst = (vol, where, _label(solids[i], i), _label(solids[j], j))
     return worst
 
 
@@ -1009,7 +1037,7 @@ def _swept_boxes(poses, meshes):
     return out
 
 
-def _drive_limit(d, pairs, meshes, direction, stop, near=None):
+def _drive_limit(d, pairs, meshes, direction, stop, near=None, marks=None):
     """The last clear value walking from the declared pose toward one end.
 
     Returns it with the contact that stopped the walk, or None, and, with
@@ -1026,11 +1054,14 @@ def _drive_limit(d, pairs, meshes, direction, stop, near=None):
             raise Interrupted
         t = d.at + direction * min(i * d.step, span)
         solids = d.repose(t)
-        found = _drive_hits(solids, pairs, meshes)
+        snaps = []
+        found = _drive_hits(solids, pairs, meshes, snaps)
         if found:
             hit, contact = t, found
             break
         clear = t
+        if marks is not None:
+            _clicked(marks, t, snaps)
         if near:
             walk.append((t, near(solids)))
     if hit is None:
@@ -1040,7 +1071,7 @@ def _drive_limit(d, pairs, meshes, direction, stop, near=None):
         if stop and stop():
             raise Interrupted
         mid = (hit + clear) / 2
-        found = _drive_hits(d.repose(mid), pairs, meshes)
+        found = _drive_hits(d.repose(mid), pairs, meshes, [])
         if found:
             hit, contact = mid, found
         else:
@@ -1055,16 +1086,16 @@ def drive_sweep(d, stop=None, scene=None):
     # The walk checks the very poses used to find moving pairs and their
     # swept boxes. Keep them for this sweep only, never across rebuilds.
     d = replace(d, repose=functools.cache(d.repose))
-    walk, hits = [], []
-    found = _drive_findings(d, stop, walk, hits)
+    walk, hits, marks = [], [], []
+    found = _drive_findings(d, stop, walk, hits, marks)
     if scene is not None and d.at not in hits:
-        track = drive_track(scene, d, walk, hits)
+        track = drive_track(scene, d, walk, hits, marks)
         if track:
             scene.tracks.append(track)
     return found
 
 
-def _drive_findings(d, stop, walk, hits):
+def _drive_findings(d, stop, walk, hits, marks):
     from .checks import FAIL, Finding
     from .motion import samples
 
@@ -1085,7 +1116,7 @@ def _drive_findings(d, stop, walk, hits):
     ]
     if not pairs:
         return []
-    found = _drive_hits(d.rest, pairs, meshes)
+    found = _drive_hits(d.rest, pairs, meshes, [])
     if found:
         _, where, a, b = found
         hits.append(d.at)
@@ -1107,11 +1138,12 @@ def _drive_findings(d, stop, walk, hits):
 
     out, walks = [], {}
     for direction in (+1, -1):
-        reached, contact, walks[direction], hit = _drive_limit(d, pairs, meshes, direction, stop, near)
+        reached, contact, walks[direction], hit = _drive_limit(d, pairs, meshes, direction, stop, near, marks)
         if contact is None:
             continue
         hits.append(hit)
         _, where, a, b = contact
+        marks.append(dict(kind="jam", at=hit, where=list(where)))
         out.append(
             Finding(
                 RULE,

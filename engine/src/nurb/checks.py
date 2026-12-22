@@ -265,12 +265,17 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
         from .inplace import findings as in_place
 
         found = in_place(shape, ctx) if not only or "in_place" in only else []
+        if not only or "motion" in only:
+            from .motion import swing
+
+            shape._nurb_tracks = swing(shape, stop)
+            found.extend(jams(shape._nurb_tracks))
         # All bodies share the bed and the same pause schedule.
         whole = ("build_volume", "object", "sealed_cavity")
         for name in whole:
             if not only or name in only:
                 found.extend(RULES[name](shape, ctx))
-        per_body = [r for r in (only or RULES) if r not in whole and r != "in_place"]
+        per_body = [r for r in (only or RULES) if r not in whole and r not in ("in_place", "motion")]
         if per_body:
             for i, f in checked_bodies(shape, lambda body: run(body, ctx, per_body, stop)):
                 found.append(replace(f, message=f"body {i}: {f.message}", plain=f"piece {i}: {f.said}"))
@@ -352,6 +357,23 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
 # What an assembly repeats about each part it prints: whether that part needs support
 # where it lies. Each part's own build has the rest of its findings.
 PRINTS = ("overhang", "floating", "stability", "orientation")
+
+
+def jams(tracks):
+    """A hinge that cannot get through the travel it was drawn for. A warning, because nobody
+    has said yet that the part needs all of it."""
+    return [
+        Finding(
+            "motion",
+            WARN,
+            f"the {t['name'].replace('_', ' ')} was drawn to turn through ({t['through'][0]:g}, {t['through'][1]:g}) degrees and the "
+            f"bodies run into each other at {m['at']:g}. Cut the body back there, or give add_hinge the travel the part really has",
+            plain=f"the hinge stops at {m['at']:g} degrees, where the pieces run into each other",
+            value=m["at"],
+            where=tuple(m["where"]),
+        )
+        for t in tracks for m in t["marks"] if m["kind"] == "jam"
+    ]
 
 
 def _pieces_print(scene, only):
