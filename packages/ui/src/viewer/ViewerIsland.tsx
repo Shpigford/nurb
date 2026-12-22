@@ -541,6 +541,13 @@ function standSketch(h: Holder, wanted: CameraState | null | undefined): void {
   if (first && !taken) glide(h, from)
 }
 
+/** Hang this sketch in place of the one that was, which the caller takes away. */
+function drawSketch(h: Holder, sketch: Sketch | null | undefined, wanted: CameraState | null | undefined): void {
+  h.sketch = sketch ? sketchGroup(sketch, !!h.part) : null
+  if (h.sketch) h.root.add(h.sketch)
+  standSketch(h, wanted)
+}
+
 /** From where the camera stood to where it was just put, so the bed does not jump as the first sketch lands. */
 function glide(h: Holder, from: { position: Vector3; target: Vector3 }): void {
   const controls = h.controls
@@ -1319,10 +1326,10 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         applySection(h, latest.current.section)
         showRims(h, latest.current)
         rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight, latest.current.sharpEdges, latest.current.measure)
-        // The sketch this model is the answer to goes with whatever it was drawn on.
-        const answered = latest.current.sketch ? null : h.sketch
-        if (answered) h.sketch = null
-        else standSketch(h, null)
+        // The sketch this model is the answer to goes with whatever it was drawn on. One
+        // that is still meant marks this model.
+        const answered = h.sketch
+        drawSketch(h, latest.current.sketch, null)
         const leaving = previous && answered ? new Group().add(previous, answered) : previous ?? answered
         if (leaving) {
           h.root.add(leaving)
@@ -1333,12 +1340,10 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       .catch((error: unknown) => {
         if (generation !== h.generation) return
         latest.current.comparison?.failed()
-        if (!latest.current.sketch && h.sketch) {
-          h.root.remove(h.sketch)
-          disposeGroup(h.sketch)
-          h.sketch = null
-          h.render()
-        }
+        const answered = h.sketch
+        drawSketch(h, latest.current.sketch, null)
+        dissolve(h, answered, h.sketch, true)
+        h.render()
         console.warn(`ViewerIsland: could not load ${glbUrl}`, error)
       })
   }, [glbUrl, props.comparison?.glb])
@@ -1354,14 +1359,12 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     const h = holderRef.current
     if (!h) return
     const { sketch } = latest.current
-    // A model on its way takes the sketch's place itself, so the stage is never bare between them.
-    if (!sketch && glbUrl && h.loaded !== h.generation) return
+    // A model on its way sees to the sketch as it lands, so the stage is never bare between them.
+    if (glbUrl && h.loaded !== h.generation) return
     if (!sketch && !h.sketch) return
     finishFade(h)
     const previous = h.sketch
-    h.sketch = sketch ? sketchGroup(sketch) : null
-    if (h.sketch) h.root.add(h.sketch)
-    standSketch(h, latest.current.camera)
+    drawSketch(h, sketch, latest.current.camera)
     if (!h.part) syncPlate(h, latest.current.bed)
     dissolve(h, previous, h.sketch, false)
     h.render()
@@ -1543,9 +1546,11 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
 
   useEffect(() => {
     const h = holderRef.current
-    if (!h || !h.part || !camera) return
+    if (!h || !(h.part || h.sketch) || !camera) return
     if (sameCamera(camera, appliedCamera.current)) return
     appliedCamera.current = camera
+    if (h.nudgeRaf) cancelAnimationFrame(h.nudgeRaf)
+    h.nudgeRaf = 0
     h.quiet = true
     const taken = applyCamera(h, camera, h.box)
     h.quiet = false

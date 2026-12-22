@@ -89,6 +89,9 @@ it("keeps the sketch for a question, and drops it when the turn breaks off", () 
   expect(screen.getByText("Stopped before the first version")).toBeInTheDocument()
   rerender(view({ sketch }, { turnEnded: "failed" }))
   expect(screen.getByText("The first version didn’t get made")).toBeInTheDocument()
+  // Somebody else picks the part up, and the old stop has nothing to say about that.
+  rerender(view({ sketch: { ...sketch, id: "sketch-2" } }, { turnEnded: "failed" }))
+  expect((drawn.props as ViewerIslandProps | null)?.sketch?.id).toBe("sketch-2")
 })
 
 it("outlines a change on the part it is about", () => {

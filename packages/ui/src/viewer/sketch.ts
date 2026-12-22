@@ -6,8 +6,6 @@ import {
   Euler,
   Group,
   LatheGeometry,
-  LineBasicMaterial,
-  LineSegments,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
@@ -17,6 +15,9 @@ import {
   Vector3,
 } from "three"
 import type { BufferGeometry, Object3D } from "three"
+import { LineMaterial } from "three/addons/lines/LineMaterial.js"
+import { LineSegments2 } from "three/addons/lines/LineSegments2.js"
+import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js"
 import { isDark } from "../theme"
 
 type Triple = [number, number, number]
@@ -51,7 +52,11 @@ export interface Sketch {
 // Blue is what is planned and the accent is what is made. The engine draws a phone's
 // picture in the same colors.
 const FILL = 0x4da3ff
-const line = () => (isDark() ? 0x6db3ff : 0x1c5fb0)
+const line = () => (isDark() ? 0x6db3ff : 0x2b74c9)
+// Over a part, in either theme: the dark blue would sink into the red.
+const OVER = 0x8cc8ff
+// WebGL draws its own lines one device pixel wide, which is a hair on a good screen.
+const WIDTH = 1.5
 const RAD = Math.PI / 180
 const UNIT = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] } as const
 
@@ -75,14 +80,14 @@ export function repeats(shape: SketchShape): Vector3[] {
   return places
 }
 
-/** The sketch as see-through solids with outlines, seen through each other and through a part. */
-export function sketchGroup(sketch: Sketch): Group {
+/** The sketch as see-through solids with outlines, seen through each other and through the part when it is `over` one. */
+export function sketchGroup(sketch: Sketch, over = false): Group {
   const group = new Group()
   const rest = new Group()
   const see = { transparent: true, depthTest: false, depthWrite: false }
-  const fill = new MeshBasicMaterial({ color: FILL, opacity: 0.12, ...see })
-  const outline = new LineBasicMaterial({ color: line(), ...see })
-  const later = new LineBasicMaterial({ color: line(), ...see, opacity: 0.4 })
+  const fill = new MeshBasicMaterial({ color: FILL, opacity: over ? 0.35 : 0.12, ...see })
+  const outline = new LineMaterial({ color: over ? OVER : line(), linewidth: WIDTH, ...see })
+  const later = new LineMaterial({ color: over ? OVER : line(), linewidth: WIDTH, ...see, opacity: 0.4 })
   const { motion } = sketch
   // What moves, once more where it ends up, in lines alone.
   const moved = new Group()
@@ -100,17 +105,17 @@ export function sketchGroup(sketch: Sketch): Group {
       .multiply(new Matrix4().makeRotationFromEuler(new Euler(lay[0] * RAD, lay[1] * RAD, lay[2] * RAD)))
       .setPosition(...shape.at)
     const geometry = geometryOf(shape).applyMatrix4(place)
-    const edges = new EdgesGeometry(geometry, 25)
+    const edges = new LineSegmentsGeometry().fromEdgesGeometry(new EdgesGeometry(geometry, 25))
     for (const at of repeats(shape)) {
       const solid = new Mesh(geometry, fill)
-      const lines = new LineSegments(edges, outline)
+      const lines = new LineSegments2(edges, outline)
       solid.position.copy(at)
       lines.position.copy(at)
       solid.renderOrder = 3
       lines.renderOrder = 4
       rest.add(solid, lines)
       if (motion?.moves.includes(shape.label)) {
-        const end = new LineSegments(edges, later)
+        const end = new LineSegments2(edges, later)
         end.position.copy(at)
         end.renderOrder = 4
         moved.add(end)
@@ -130,7 +135,7 @@ export function sketchBox(group: Group): Box3 {
 /** The outlines in the theme's own blue. */
 export function tintSketch(group: Object3D): void {
   group.traverse((o) => {
-    if ((o as LineSegments).isLineSegments) ((o as LineSegments).material as LineBasicMaterial).color.setHex(line())
+    if (o instanceof LineSegments2 && o.material.color.getHex() !== OVER) o.material.color.setHex(line())
   })
 }
 

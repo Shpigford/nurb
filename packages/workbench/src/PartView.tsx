@@ -360,7 +360,8 @@ export default function PartView({
     return () => clearTimeout(timer)
   }, [stageError])
   const stageFail = (e: unknown) => setStageError(e instanceof Error ? e.message : String(e))
-  const [camera, setCamera] = useState<CameraState | null>(null)
+  // Kept with its part: the first render of another part must not see this one's view.
+  const [view, setView] = useState<{ part: string; camera: CameraState | null } | null>(null)
 
   const [values, setValues] = useState<Params>({})
   const { building, setBuilding, buildError, setBuildError, sendParams, cancelDrag, flush, pending } = useParamBuild()
@@ -403,6 +404,7 @@ export default function PartView({
     (partName ? parts.find((p) => p.id === shownId.current) : undefined) ??
     (inFolder ? null : activeParts.find((p) => !p.assembly) ?? activeParts[0] ?? parts[0] ?? null)
   shownId.current = part?.id ?? null
+  const camera = view && view.part === part?.id ? view.camera : null
   // Asked only once a part has a choice, since only a choice can be a font picker.
   const [fonts, setFonts] = useState<FontChoice[]>([])
   const hasChoice = Boolean(part?.params?.some((p) => p.kind === "choice"))
@@ -507,9 +509,12 @@ export default function PartView({
   const checkingSizes = !!part?.checking_sizes
   // Described and not written yet: the person's words are all there is.
   const noDesign = part != null && part.source == null
-  // A turn that broke off takes its sketch along, without waiting for the engine to say so.
+  // A turn that broke off takes its sketch along, without waiting for the engine to say
+  // so. One that came after it is somebody else's.
   const brokeOff = !designer && (turnEnded === "stopped" || turnEnded === "failed")
-  const sketch = viewing || brokeOff ? null : part?.sketch ?? null
+  const during = useRef<string | undefined>(undefined)
+  if (designer) during.current = part?.sketch?.id
+  const sketch = viewing || (brokeOff && part?.sketch?.id === during.current) ? null : part?.sketch ?? null
   // No shape yet, and somebody is on it: the stage is a bed, with the agent's sketch once there is one.
   const drawing = !!part && !viewing && !glbUrl && !!(designer || sketch) && !project?.needs_approval
   const doing = glbUrl
@@ -570,10 +575,10 @@ export default function PartView({
   // The stored view is the proof a rebuild did not move the camera.
   useEffect(() => {
     if (!projectId || !part) {
-      setCamera(null)
+      setView(null)
       return
     }
-    setCamera(loadCamera(part.id, projectId, part.name))
+    setView({ part: part.id, camera: loadCamera(part.id, projectId, part.name) })
     setHighlight(null)
     setSharpShown(false)
   }, [part?.id])
@@ -1051,8 +1056,9 @@ export default function PartView({
 
   const onCamera = useCallback(
     (state: CameraState) => {
-      if (part) saveCamera(part.id, state)
-      setCamera(state)
+      if (!part) return
+      saveCamera(part.id, state)
+      setView({ part: part.id, camera: state })
     },
     [part?.id]
   )

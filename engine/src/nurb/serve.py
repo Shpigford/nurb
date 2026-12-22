@@ -1653,13 +1653,16 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def project_turn_ended(request):
         """The desktop's agent stopped working here, so its sketches are no longer about to be."""
         sent = await body_of(request)
-        library = word(sent, "library", "library must name the chat") or None
+        turn = word(sent, "turn", "turn must name the message")
+        chat = word(sent, "chat_id", "chat_id must name the conversation")
         completed = sent.get("completed") is True
 
         def work(conn):
-            project_id = request.path_params["project_id"]
-            parts = None if library else {row["id"] for row in db.parts_of(conn, project_id)}
-            for part_id in sketch.end_turn(parts, library, completed):
+            # A part on its own shares its project's one conversation, and a part in a
+            # project has a conversation under its own id.
+            parts = {chat} if chat else {row["id"] for row in db.parts_of(conn, request.path_params["project_id"])}
+            unwritten = [row["id"] for row in conn.execute("SELECT id FROM parts WHERE current_revision_id IS NULL")]
+            for part_id in sketch.end_turn(turn, parts, unwritten if completed else ()):
                 if row := conn.execute("SELECT project_id FROM parts WHERE id = ?", (part_id,)).fetchone():
                     db.changed("sketch", part_id, row["project_id"])
             return {"ok": True}

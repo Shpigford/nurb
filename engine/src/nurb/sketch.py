@@ -10,6 +10,7 @@ import io
 import itertools
 import math
 import threading
+import time
 
 from . import db
 
@@ -30,6 +31,8 @@ class Refused(ValueError):
 _held = {}
 _lock = threading.Lock()
 KEEP = 50
+# How long an outline stays on a finished part when no turn is known to end.
+MARK_SECONDS = 15 * 60
 
 
 def checked(shapes, motion=None):
@@ -47,6 +50,8 @@ def checked(shapes, motion=None):
     if drawn > MAX_DRAWN:
         raise Refused(f"The repeats come to {drawn} shapes, and a sketch draws up to {MAX_DRAWN}. Lower the counts.")
     sketch = {"shapes": out, "motion": _motion(motion, {shape["label"] for shape in out}) if motion else None}
+    if not _finite(sketch):
+        raise Refused("Every number in a sketch has to be a real size or place, in millimeters.")
     lo, hi = bounds(sketch)
     span = max(h - l for l, h in zip(lo, hi))
     if span > MAX_MM:
@@ -100,13 +105,13 @@ def _motion(motion, labels):
     return {"kind": "slide", "moves": motion["moves"], "travel": motion["travel"]}
 
 
-def put(part_id, sketch, over=None, library=None):
+def put(part_id, sketch, over=None, turn=None):
     """`over` is the revision whose shape is on screen, or None while there is none.
-    `library` is the library chat that drew it, whose turn ends for every part it made."""
+    `turn` is the message its agent is answering."""
     sketch = {"id": f"sketch-{db.new_id()}", **sketch}
     with _lock:
         _held.pop(part_id, None)
-        _held[part_id] = {"sketch": sketch, "over": over, "library": library, "pictures": {}}
+        _held[part_id] = {"sketch": sketch, "over": over, "turn": turn, "at": time.monotonic(), "pictures": {}}
         while len(_held) > KEEP:
             _held.pop(next(iter(_held)))
     return sketch
@@ -115,19 +120,23 @@ def put(part_id, sketch, over=None, library=None):
 def of(part_id, over=None):
     """The part's sketch, until a build of another revision puts a new shape on screen."""
     held = _held.get(part_id)
-    return held["sketch"] if held and held["over"] == over else None
+    if held is None or held["over"] != over:
+        return None
+    # An agent outside the app never says that it gave up on a change.
+    if over is not None and time.monotonic() - held["at"] > MARK_SECONDS:
+        return None
+    return held["sketch"]
 
 
-def end_turn(part_ids, library, completed):
-    """A turn is over, so what it was about to do is not. A turn that finished with only
-    a sketch has asked something about it, and that one stays for the answer. Returns the
-    parts that lost theirs. `library` names the library chat when it was its turn, which
-    is about whatever it drew; any other turn is about the parts of its project."""
+def end_turn(turn, part_ids, asking):
+    """A turn is over, so what it was about to do is not. It ends what it drew, and what
+    was still up on the parts it was about. `asking` are the parts nobody has written yet
+    when the turn finished: it has asked something about their sketches, which stay for
+    the answer. Returns the parts that lost theirs."""
     with _lock:
         gone = [
             part_id for part_id, held in _held.items()
-            if (held["library"] == library if library else part_id in part_ids)
-            and not (completed and held["over"] is None)
+            if (part_id in part_ids or (turn and held["turn"] == turn)) and part_id not in asking
         ]
         for part_id in gone:
             del _held[part_id]
@@ -203,6 +212,13 @@ def _moved(points, motion):
     return (points - pin) @ _rotation(AXES[motion["axis"]], motion["angle"]).T + pin
 
 
+def _finite(sketch):
+    import numpy as np
+
+    rest, moved = _drawn(sketch)
+    return all(np.isfinite(line).all() for solid in rest + moved for line in solid)
+
+
 def bounds(sketch):
     """The box of the shapes at rest, which is what stands on the bed."""
     import numpy as np
@@ -213,7 +229,7 @@ def bounds(sketch):
 
 # The viewer's `sketch` colors, by theme: what is planned is blue, what is made is orange.
 FILL = (0x4D, 0xA3, 0xFF, 30)
-LINE = {False: (0x1C, 0x5F, 0xB0), True: (0x6D, 0xB3, 0xFF)}
+LINE = {False: (0x2B, 0x74, 0xC9), True: (0x6D, 0xB3, 0xFF)}
 
 
 def picture(sketch_id, dark=False, width=640, height=480):

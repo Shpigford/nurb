@@ -1513,7 +1513,9 @@ def sketch_part(conn, args, base_url):
         raise Refused(str(refused)) from None
     row = _to_sketch(conn, project, args.get("part_name"))
     shown = db.latest_ok_run(conn, row["id"])
-    sketch.put(row["id"], drawn, over=shown["revision_id"] if shown else None, library=db.library_call.get())
+    # The running turn, which the app names again when it is over.
+    asked = db.asked(conn, db.LIBRARY_CHAT if db.library_call.get() else project["id"])
+    sketch.put(row["id"], drawn, over=shown["revision_id"] if shown else None, turn=asked["id"] if asked else None)
     db.changed("sketch", row["id"], project["id"])
     low, high = sketch.bounds(drawn)
     return _ok({
@@ -3151,7 +3153,7 @@ def make_server(conn, base_url, lock=None, lent=None):
                         # Before the write, so the history has the request ahead of what it changed.
                         library_story.keep(conn, sent.get("project_id"), sent.get("part_name"))
                     began = db.now()
-                    db.library_call.set(origin)
+                    db.library_call.set(bool(origin))
                     result = dispatch(
                         conn,
                         params.name,

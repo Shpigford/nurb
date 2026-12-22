@@ -57,6 +57,8 @@ def test_a_turned_shape_stands_where_build123d_would_put_it():
         ([LID], {"kind": "hinge", "moves": ["Door"], "at": [0, 0, 0], "axis": "x"}, "The labels are: Lid"),
         ([LID], {"kind": "hinge", "moves": ["Lid"]}, "a point on its pin"),
         ([LID], {"kind": "slide", "moves": ["Lid"]}, "needs travel"),
+        ([{**LID, "at": [float("inf"), 0, 0]}], None, "Every number"),
+        ([LID], {"kind": "slide", "moves": ["Lid"], "travel": [float("nan"), 0, 0]}, "Every number"),
     ],
 )
 def test_a_bad_list_is_refused_in_words_to_act_on(shapes, motion, said):
@@ -76,25 +78,25 @@ def test_a_phone_gets_a_picture_with_nothing_behind_it():
     assert sketch.picture(drawn["id"]) is None
 
 
-def test_a_sketch_ends_with_its_turn_unless_it_waits_for_an_answer():
+def test_a_sketch_ends_with_its_turn_unless_it_waits_for_an_answer(monkeypatch):
     lid = sketch.checked([LID])
 
-    def left(completed, **held):
-        sketch.put("p", lid, **held)
-        sketch.end_turn({"p"}, None, completed)
-        return sketch.of("p", held.get("over")) is not None
+    def left(turn, parts=(), asking=(), over=None):
+        sketch.put("p", lid, over=over, turn="t1")
+        sketch.end_turn(turn, set(parts), asking)
+        return sketch.of("p", over) is not None
 
     # Stopped or failed.
-    assert not left(False)
-    # Finished with a question about the shape on the stage.
-    assert left(True)
-    # A mark on a part says what is about to change, and nothing is any more.
-    assert not left(True, over="rev")
-    # What the library drew goes with the library's turn, or with the part's own after it.
-    sketch.put("p", lid, library="chat")
-    assert sketch.end_turn(None, "other", False) == []
-    assert sketch.end_turn(None, "chat", False) == ["p"]
-    assert not left(False, library="chat")
+    assert not left("t1")
+    # Finished with a question about a part nobody has written.
+    assert left("t1", asking=["p"])
+    # A later turn about the same part ends it too, and one about another part does not.
+    assert not left("t2", parts=["p"])
+    assert left("t2", parts=["q"])
+    # A mark says what is about to change, and nobody may be there to take it back.
+    sketch.put("p", lid, over="rev")
+    monkeypatch.setattr(sketch.time, "monotonic", lambda: 1e9)
+    assert sketch.of("p", "rev") is None
 
 
 def test_the_stage_gets_the_sketch_until_a_build_takes_its_place(home):  # noqa: F811
@@ -130,6 +132,9 @@ def test_the_stage_gets_the_sketch_until_a_build_takes_its_place(home):  # noqa:
         broken = SLAB.replace("return ", "return nothing + ")
         call_mcp(url, home, "write_part_source", {"project_id": project, "part_name": "slab", "source": broken})
         assert read()["id"] == part["id"] and read()["sketch"], "no shape has taken its place yet"
+        # A turn that finishes on a build that failed leaves the person that, not a sketch.
+        post(f"{url}/api/projects/{project}/turn-ended", {"completed": True})
+        assert read()["sketch"] is None
         call_mcp(url, home, "write_part_source", {"project_id": project, "part_name": "slab", "source": SLAB})
         built = read()
         assert built["build"]["glb_url"] and built["sketch"] is None
@@ -151,16 +156,18 @@ def test_the_librarys_sketch_lands_on_the_part_it_started(home):  # noqa: F811
         return json.loads(post_mcp(url, call, state_of(home)["token"], f"?library={'1' * 32}")[1]["result"]["content"][0]["text"])
 
     with serving(home, free_port()) as url:
-        post(f"{url}/api/projects/library/messages", {"role": "user", "content": "Make a cable clip"})
+        post(f"{url}/api/projects/library/messages", {"role": "user", "content": "Make a cable clip", "id": "a" * 32})
         project = mcp("create_project")["id"]
         mcp("sketch_part", project_id=project, shapes=[LID])
         read = lambda: json.loads(get(f"{url}/api/projects/{project}")[2])["parts"]  # noqa: E731
         (part,) = read()
         assert part["title"] == "Make a cable clip" and part["sketch"]
-        # Another window's library is not this one's.
-        post(f"{url}/api/projects/library/turn-ended", {"completed": False, "library": "2" * 32})
-        assert read()[0]["sketch"]
-        post(f"{url}/api/projects/library/turn-ended", {"completed": False, "library": "1" * 32})
+        ended = lambda **said: post(f"{url}/api/projects/library/turn-ended", said)  # noqa: E731
+        ended(turn="b" * 32, completed=False)
+        assert read()[0]["sketch"], "a later request about something else"
+        ended(turn="a" * 32, completed=True)
+        assert read()[0]["sketch"], "it asked something first"
+        ended(turn="a" * 32, completed=False)
         assert read()[0]["sketch"] is None
 
 

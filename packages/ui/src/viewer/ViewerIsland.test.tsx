@@ -980,7 +980,7 @@ it("draws a sketch with every repeat, standing in the middle of the bed", async 
   await faded()
   const h = viewer(view.container)
   const rest = h.sketch!.children[0]
-  expect(rest.children.filter((o) => (o as Mesh).isMesh)).toHaveLength(10)
+  expect(rest.children.filter((o) => (o as Mesh).geometry.type !== "LineSegmentsGeometry")).toHaveLength(10)
   expect(h.box.min.z).toBeCloseTo(0)
   expect(h.box.getCenter(new Vector3()).x).toBeCloseTo(0)
   const said = [...view.container.querySelectorAll("div")].map((el) => el.textContent)
@@ -1028,6 +1028,17 @@ it("marks a part in its own coordinates, and lets the mark go with it", async ()
   await faded()
   expect(h.sketch).toBeNull()
   expect(h.part).toBeTruthy()
+})
+
+it("waits for the part before it marks it, and keeps the view the person left", async () => {
+  const camera = { position: [60, 70, 80] as [number, number, number], target: [0, 0, 10] as [number, number, number] }
+  const view = render(<ViewerIsland glbUrl="/a.glb" sketch={{ ...cells, motion: null }} camera={camera} />)
+  const h = viewer(view.container)
+  expect(h.sketch).toBeNull()
+  await faded()
+  expect(h.sketch).toBeTruthy()
+  expect(h.camera.position.x).toBeCloseTo(60)
+  expect(h.camera.position.z).toBeCloseTo(80)
 })
 
 it("moves nothing for someone who asked for less motion", async () => {

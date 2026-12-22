@@ -979,7 +979,7 @@ def title_draft(conn, project_id, part, title):
 
 # Set while the library's agent has a call running. Its turn is a copy in the chat of the
 # part it is about, and the turn of an agent in the project itself never is.
-library_call = contextvars.ContextVar("library_call", default=None)
+library_call = contextvars.ContextVar("library_call", default=False)
 
 
 def asked(conn, project_id):
@@ -988,7 +988,7 @@ def asked(conn, project_id):
         "SELECT *, json_extract(payload, '$.scoped') AS scoped FROM messages"
         " WHERE project_id = ? AND role = 'user' AND (? OR json_extract(payload, '$.from_library') IS NULL)"
         " ORDER BY sequence_number DESC LIMIT 1",
-        (project_id, bool(library_call.get())),
+        (project_id, library_call.get()),
     ).fetchone()
 
 

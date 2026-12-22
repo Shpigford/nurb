@@ -195,7 +195,7 @@ pub(crate) type Watcher = Box<dyn Fn(Update) + Send + Sync>;
 enum Job {
     Post { path: String, body: Value },
     /// The agent stopped working, so what it sketched is no longer about to be.
-    Ended { completed: bool },
+    Ended(Value),
     Flush(oneshot::Sender<()>),
 }
 
@@ -752,7 +752,8 @@ impl Project {
             let completed = matches!(end, End::Done);
             // One that never reached the agent leaves what the library's is drawing alone.
             if matches!(end, End::Done | End::Failed(_)) && live.turn_id.as_ref() == Some(&message.id) {
-                let _ = self.jobs.send(Job::Ended { completed });
+                let said = json!({ "turn": message.id, "chat_id": live.status.chat_id, "completed": completed });
+                let _ = self.jobs.send(Job::Ended(said));
             }
             let clear = completed || matches!(end, End::Repeated);
             let failed = !clear && !live.stopped;
@@ -788,6 +789,7 @@ impl Project {
                     self.report(true, false);
                 } else if live.status.chat_id != message.chat_id {
                     drop(live);
+                    self.report(false, completed);
                     self.focus(message.chat_id.as_deref(), true);
                     self.report(true, false);
                 }
@@ -1452,9 +1454,8 @@ async fn write_down(project: Weak<Project>, mut waiting: mpsc::UnboundedReceiver
                 }
             }
             // An engine on another computer may be older and have no sketches to end.
-            Job::Ended { completed } => {
-                let library = (project.id == LIBRARY).then(library_origin);
-                let _ = project.host.post(project.path("turn-ended"), json!({ "completed": completed, "library": library })).await;
+            Job::Ended(body) => {
+                let _ = project.host.post(project.path("turn-ended"), body).await;
             }
             Job::Flush(done) => {
                 let _ = done.send(());
