@@ -21,6 +21,7 @@ import {
   MeshStandardMaterial,
   PlaneGeometry,
   Quaternion,
+  SRGBColorSpace,
   SphereGeometry,
   Vector3,
 } from "three"
@@ -282,11 +283,14 @@ export function bodyTints(nodes: { paint: string; piece?: Piece }[]): (number | 
 const EDGE_WIDTH = 1.15
 const outlineOf = (geometry: BufferGeometry) => new LineSegmentsGeometry().fromEdgesGeometry(new EdgesGeometry(geometry, EDGE_ANGLE))
 
+/** Whether a color is so dark that a darker line on it would not be seen. */
+export const nearBlack = (color: Color) => color.getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace).l < 0.2
+
 // The outline in the body's own color, darker. A material too dark to go darker goes lighter.
 const EDGE_SHADE = 0.42
 export function edgeOf(hex: number, shade = EDGE_SHADE): Color {
   const color = new Color(hex)
-  return color.getHSL({ h: 0, s: 0, l: 0 }).l < 0.12 ? color.lerp(new Color(0xffffff), shade / 3) : color.multiplyScalar(1 - shade)
+  return nearBlack(color) ? color.lerp(new Color(0xffffff), shade / 3) : color.multiplyScalar(1 - shade)
 }
 
 /** One Mesh per isMesh node, each with its own material, the clip plane and an edge overlay (v1:1908-1928). */

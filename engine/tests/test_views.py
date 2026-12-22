@@ -1,5 +1,6 @@
 """Saved views: a camera view kept with a part under a name, by the agent or the person."""
 
+import json
 import threading
 
 import pytest
@@ -32,16 +33,16 @@ def call(conn, tool, project, **args):
 
 
 def views(conn, project):
-    return db.views_of(db.parts_of(conn, project)[0])
+    return db.views_of(conn, db.parts_of(conn, project)[0]["id"])
 
 
 def test_the_agent_saves_moves_and_removes_a_view(conn, part):
     project, _ = part
     assert not call(conn, "save_view", project, name="Latch", **LATCH).is_error
-    assert not call(conn, "save_view", project, name="latch", **{**LATCH, "across": 25}).is_error
+    assert not call(conn, "save_view", project, name=" Latch ", **{**LATCH, "across": 25}).is_error
     [view] = views(conn, project)
-    assert (view["name"], view["at"], view["from"], view["across"], view["by"]) == ("latch", [0, -10, 0], [1, -1, 0.8], 25, "agent")
-    assert not call(conn, "delete_view", project, name="latch").is_error
+    assert (view["name"], view["at"], view["from"], view["across"], view["by"]) == ("Latch", [0, -10, 0], [1, -1, 0.8], 25, "agent")
+    assert not call(conn, "delete_view", project, name="Latch").is_error
     assert views(conn, project) == []
 
 
@@ -81,3 +82,19 @@ def test_the_page_saves_reads_and_removes_a_view(conn, part):
     assert client.post(f"/api/parts/{part_id}/views", json={"name": "Half"}).status_code == 400
     assert client.delete(f"/api/parts/{part_id}/views/Back%20%2F%20left").status_code == 200
     assert client.get(f"/api/projects/{project}").json()["parts"][0]["views"] == []
+
+
+def test_a_build_with_moving_bodies_asks_for_a_view_until_there_is_one(conn, part):
+    project, _ = part
+
+    def note():
+        said = call(conn, "run_build", project)
+        assert not said.is_error, said.content[0].text
+        return json.loads(said.content[0].text).get("save_view_note")
+
+    assert note() is None  # a cube has nothing to find
+    source = CUBE.replace("return Box(width, width, width)", "return print_in_place(Box(width, width, 9), Pos(30, 0, 0) * Box(9, width, 9))")
+    call(conn, "write_part_source", project, source=source)
+    assert "call save_view" in note()
+    call(conn, "save_view", project, name="Hinge", **LATCH)
+    assert "Hinge" in note()

@@ -5,6 +5,7 @@ import {
   Color,
   DoubleSide,
   Group,
+  MathUtils,
   Mesh,
   MeshStandardMaterial,
   PerspectiveCamera,
@@ -635,20 +636,36 @@ function aimAt(h: Holder, to: Holder["free"], touched: boolean, instant: boolean
   h.freeRaf = requestAnimationFrame(step)
 }
 
-/** From where the camera stood to where it was just put, so the bed does not jump as the first sketch lands. */
+/** A camera's place around what it looks at: heading, height angle and distance. */
+const around = (position: Vector3, target: Vector3) => {
+  const { x, y, z } = position.clone().sub(target)
+  return { turn: Math.atan2(y, x), tilt: Math.atan2(z, Math.hypot(x, y)), away: Math.hypot(x, y, z) }
+}
+
+/** From where the camera stood to where it was just put, around the part and never through it. */
 function glide(h: Holder, from: { position: Vector3; target: Vector3 }, landed?: () => void): void {
   const controls = h.controls
   if (!controls || reducedMotion()) return landed?.()
   if (h.nudgeRaf) cancelAnimationFrame(h.nudgeRaf)
   const to = { position: h.camera.position.clone(), target: controls.target.clone() }
+  const a = around(from.position, from.target)
+  const b = around(to.position, to.target)
+  // The short way round.
+  const swing = MathUtils.euclideanModulo(b.turn - a.turn + Math.PI, 2 * Math.PI) - Math.PI
   const start = performance.now()
   h.quiet = true
   const step = () => {
     h.nudgeRaf = 0
     const p = Math.min(1, (performance.now() - start) / (duration.arrive * 1000))
     const at = eased(p, ease.out)
-    h.camera.position.lerpVectors(from.position, to.position, at)
     controls.target.lerpVectors(from.target, to.target, at)
+    if (p >= 1) h.camera.position.copy(to.position)
+    else {
+      const turn = a.turn + swing * at
+      const tilt = MathUtils.lerp(a.tilt, b.tilt, at)
+      const way = new Vector3(Math.cos(turn) * Math.cos(tilt), Math.sin(turn) * Math.cos(tilt), Math.sin(tilt))
+      h.camera.position.copy(controls.target).addScaledVector(way, MathUtils.lerp(a.away, b.away, at))
+    }
     controls.update()
     if (p >= 1) h.quiet = false
     h.render(true)
@@ -1360,6 +1377,14 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       h.camTimer = setTimeout(reportCamera, 250)
     }
     h.controls?.addEventListener("change", onChange)
+    // A hand on the part ends any move the page was making, where it had got to.
+    const onStart = () => {
+      if (!h.nudgeRaf) return
+      cancelAnimationFrame(h.nudgeRaf)
+      h.nudgeRaf = 0
+      h.quiet = false
+    }
+    h.controls?.addEventListener("start", onStart)
 
     // A theme switch repaints the stage and redraws the bed in place; the part keeps its colour.
     const themeWatch = new MutationObserver(() => {
@@ -1389,6 +1414,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       h.targetGeneration++
       disposeGroup(h.rims)
       h.controls?.removeEventListener("change", onChange)
+      h.controls?.removeEventListener("start", onStart)
       unbindTouch?.()
       h.controls?.dispose()
       cut.dispose()
@@ -1710,17 +1736,18 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     h.render()
   }, [upKey])
 
-  useEffect(() => {
-    const h = holderRef.current
-    if (!h) return
-    applySection(h, section)
-  }, [section])
-
+  // Before the cut, which is measured on the pieces where they stand.
   useEffect(() => {
     const h = holderRef.current
     if (!h) return
     pullApart(h, explode ?? 0, latest.current.up)
   }, [explode])
+
+  useEffect(() => {
+    const h = holderRef.current
+    if (!h) return
+    applySection(h, section)
+  }, [section])
 
   const hiddenKey = (props.hiddenPieces ?? []).join(",")
   useEffect(() => {

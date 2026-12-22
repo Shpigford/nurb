@@ -260,17 +260,17 @@ You can see the shape, look inside it, and tell its pieces apart.
 Today there is one hard light, no shadows, a flat purple cut, and one orange for every body.
 
 ### Tasks
-- [ ] Soft room light with `RoomEnvironment`, a gentle tone curve, and a soft shadow on the bed. Use `PCFShadowMap`.
-- [ ] Keep a chosen filament color true to its swatch under the new light.
-- [ ] Crisp edge lines on high-density screens.
-- [ ] Section cut: hatching in the part's color, a ghost of the removed half, the position in mm, flip, and an arrow to drag on the model.
-- [ ] A see-through view.
-- [ ] Give each body of an assembly or print-in-place part its own color when the person has not chosen any.
-- [ ] Show the thing a part holds in its own muted color.
-- [ ] Let the agent save up to three named views with a part, such as "Latch". Show them in the camera menu.
-- [ ] Let the person save a view too.
-- [ ] Profile a large assembly and a dense scan in the app. Lower the picture quality while moving only if frames are missed.
-- [ ] Share page: the same light and body colors.
+- [x] Soft room light with `RoomEnvironment`, a gentle tone curve, and a soft shadow on the bed. Use `PCFShadowMap`.
+- [x] Keep a chosen filament color true to its swatch under the new light.
+- [x] Crisp edge lines on high-density screens.
+- [x] Section cut: hatching in the part's color, a ghost of the removed half, the position in mm, flip, and an arrow to drag on the model.
+- [x] A see-through view.
+- [x] Give each body of an assembly or print-in-place part its own color when the person has not chosen any.
+- [x] Show the thing a part holds in its own muted color.
+- [x] Let the agent save up to three named views with a part, such as "Latch". Show them in the camera menu.
+- [x] Let the person save a view too.
+- [x] Profile a large assembly and a dense scan in the app. Lower the picture quality while moving only if frames are missed.
+- [x] Share page: the same light and body colors.
 
 ### Success Criteria
 - The battery box draws its two halves in different colors.

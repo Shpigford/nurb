@@ -18,7 +18,7 @@ import {
 import { LineMaterial } from "three/addons/lines/LineMaterial.js"
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js"
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js"
-import { bodyColor, stencilWriters } from "./scene"
+import { bodyColor, nearBlack, stencilWriters } from "./scene"
 
 export interface Section {
   axis: "x" | "y" | "z"
@@ -41,7 +41,7 @@ type Cap = Mesh<PlaneGeometry, ShaderMaterial>
 /** The cut faces of one color, hatched the way a drawing marks cut material. Painted only where the stencil says there is some. */
 function hatchedCap(color: number, order: number, turn: number): Cap {
   const base = new Color(color)
-  const dark = base.getHSL({ h: 0, s: 0, l: 0 }).l < 0.12
+  const dark = nearBlack(base)
   const cap = new Mesh(
     new PlaneGeometry(1, 1),
     new ShaderMaterial({

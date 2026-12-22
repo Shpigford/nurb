@@ -1135,7 +1135,7 @@ def _project(conn, project_id, part=None):
             ) if coupon else None,
             # A stepped fit test's printed values, which the page offers as "Which one fit?".
             "fit_steps": _fit_steps(run),
-            "views": db.views_of(entry),
+            "views": db.views_of(conn, entry["id"]),
             # Only the part page draws labels, so the library's read never measures them.
             # Against the geometry on screen, the same run the build's glb_url names.
             "labels": labels.placed(

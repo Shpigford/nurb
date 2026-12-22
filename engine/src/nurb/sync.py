@@ -46,6 +46,7 @@ NATURAL_KEYS = {
     "project_files": ("project_id", "path"),
     "attachments": ("project_id", "name"),
     "labels": ("part_id", "name"),
+    "views": ("part_id", "name"),
 }
 
 # Per home: what the last sync found in each other computer's snapshot, by file name,

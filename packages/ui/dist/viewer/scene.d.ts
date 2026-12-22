@@ -73,6 +73,8 @@ export declare function bodyTints(nodes: {
     paint: string;
     piece?: Piece;
 }[]): (number | null)[];
+/** Whether a color is so dark that a darker line on it would not be seen. */
+export declare const nearBlack: (color: Color) => boolean;
 export declare function edgeOf(hex: number, shade?: number): Color;
 /** One Mesh per isMesh node, each with its own material, the clip plane and an edge overlay (v1:1908-1928). */
 export declare function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette): Group;

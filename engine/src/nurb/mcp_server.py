@@ -407,6 +407,8 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
         payload.update(_labels_of(conn, part_row["id"], {"id": run_id, "glb": result["glb_bytes"], "stats": result["stats"]}))
         payload["views"] = raster.CAPTIONS
         payload["look_note"] = raster.LOOK_NOTE
+        if payload["passed"]:
+            payload["save_view_note"] = _view_note(conn, part_row["id"], result)
         links.append(_render_link(project_id, part_row["name"]))
         if result.get("render") is not None:
             image = _image(result["render"])
@@ -416,6 +418,21 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
         links,
         image,
         bool(result.get("timed_out")),
+    )
+
+
+def _view_note(conn, part_id, result):
+    """What to do about saved views: a reminder while a part with a latch or moving bodies
+    has none, and which ones to look at again once the agent has saved some."""
+    saved = db.views_of(conn, part_id)
+    if mine := [v["name"] for v in saved if v["by"] == "agent"]:
+        return f"You saved these views: {', '.join(mine)}. If this edit moved what one shows, save it again."
+    # Bodies of a print-in-place part are named in the GLB (see builder.to_glb).
+    if saved or not ((result["stats"] or {}).get("snaps") or b"body-1-" in result["glb_bytes"]):
+        return None
+    return (
+        "The person cannot find this part's latch or hinge from the default view. Once the design is final and before "
+        "you report, call save_view for the one or two details that matter most and name them in your answer."
     )
 
 
@@ -690,7 +707,7 @@ def _view_tool(conn, args, tool, work, said):
     except ValueError as exc:
         raise Refused(str(exc)) from None
     _record(conn, project["id"], tool, args.get("note"), f"{said} {args['name'].strip()} on {row['name']}", {"part_name": row["name"]})
-    return _ok({"views": [v["name"] for v in db.views_of(_part(conn, project["id"], row["name"]))]})
+    return _ok({"views": [v["name"] for v in db.views_of(conn, row["id"])]})
 
 
 def save_view(conn, args, base_url):
@@ -3137,6 +3154,8 @@ INSTRUCTIONS = (
     "build result carries one composite picture of the part, so look at the picture "
     "before you report. The user is watching the workbench at {base_url}, so after a "
     "build name the part and say what changed rather than describing the geometry. "
+    "When a part has a latch, a hinge or another detail the person has to look at closely, call "
+    "save_view on it once the design is final, and name the view in your answer. "
     "For requests to keep features centered, equally spaced or a fixed distance apart, read_guide "
     "with topic feature-labels. Derive positions in the part function and pin the relationship. "
     "Never relax a lock or relationship to make an edit pass. Explain the conflict and ask which can change. "

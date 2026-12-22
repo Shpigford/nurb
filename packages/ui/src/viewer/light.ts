@@ -24,7 +24,11 @@ const LAMP_FROM = new Vector3(0.4, -0.9, 2.9).normalize()
 /** The room a part is seen in: soft light from all around, one lamp overhead, and the shadow it leaves on the bed. */
 export class Studio {
   private lamp = new DirectionalLight(0xffffff, LAMP)
-  private ground = new Mesh(new PlaneGeometry(1, 1), new ShadowMaterial({ depthWrite: false, toneMapped: false }))
+  // Pushed back in depth, so it never speckles the edges that lie on the bed.
+  private ground = new Mesh(
+    new PlaneGeometry(1, 1),
+    new ShadowMaterial({ depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 40 })
+  )
   private room: WebGLRenderTarget | null = null
 
   constructor(private scene: Scene) {

@@ -315,7 +315,7 @@ function page(id, meta, sharedAt, origin) {
       node.castShadow = node.receiveShadow = !bulb;
       if (node.userData.sculpted) continue;
       const edge = new THREE.Color(hex);
-      if (edge.getHSL({}).l < 0.12) edge.lerp(new THREE.Color(0xffffff), 0.14);
+      if (edge.getHSL({}, THREE.SRGBColorSpace).l < 0.2) edge.lerp(new THREE.Color(0xffffff), 0.14);
       else edge.multiplyScalar(0.58);
       const lines = new LineSegmentsGeometry().fromEdgesGeometry(new THREE.EdgesGeometry(node.geometry, 25));
       node.add(new LineSegments2(lines, new LineMaterial({ color: edge, linewidth: 1.15, toneMapped: false })));

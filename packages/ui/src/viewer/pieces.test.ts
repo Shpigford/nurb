@@ -1,6 +1,6 @@
-import { BoxGeometry, Box3, Group, Mesh, MeshStandardMaterial, Plane, Raycaster, Vector3 } from "three"
+import { BoxGeometry, Box3, Color, Group, Mesh, MeshStandardMaterial, Plane, Raycaster, Vector3 } from "three"
 import { expect, it } from "vitest"
-import { BODIES, bodyColor, buildPartGroup, explodePieces, lightPiece, seeThrough, palette, hidePieces, piecesOf, pieceUnder, plateGroup } from "./scene"
+import { BODIES, bodyColor, edgeOf, buildPartGroup, explodePieces, lightPiece, seeThrough, palette, hidePieces, piecesOf, pieceUnder, plateGroup } from "./scene"
 
 // Pieces from boxes: [node name, size, center].
 function set(pieces: [string, [number, number, number], [number, number, number]][]) {
@@ -187,4 +187,11 @@ it("makes only the part see-through, and solid again as it was", () => {
   expect(held.opacity).toBe(before)
   seeThrough(group, false)
   expect([part.transparent, part.opacity, part.depthWrite]).toEqual([false, 1, true])
+})
+
+it("outlines a body darker than it is, and only a near-black one lighter", () => {
+  const light = (hex: number) => { const { r, g, b } = new Color(hex); return r + g + b }
+  const edge = (hex: number) => { const { r, g, b } = edgeOf(hex); return r + g + b }
+  for (const hex of [...BODIES, 0x2e7d6b, palette.brass, palette.steel]) expect(edge(hex)).toBeLessThan(light(hex))
+  for (const hex of [0x1a1a1a, 0x000000]) expect(edge(hex)).toBeGreaterThan(light(hex))
 })

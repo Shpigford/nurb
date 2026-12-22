@@ -298,7 +298,7 @@ MIGRATIONS = [
         presets INTEGER NOT NULL
     );
     """,
-    # Named camera views saved with a part ("Latch"), as a JSON list.
+    # Named camera views saved with a part ("Latch").
     lambda conn: _add_views(conn),
 ]
 
@@ -317,6 +317,7 @@ SYNCED = {
     "attachments": ("id", ("projects", "project_id")),
     "labels": ("id", ("parts", "part_id")),
     "shares": ("part_id", ("parts", "part_id")),
+    "views": ("id", ("parts", "part_id")),
 }
 
 # One format for every stamp, so comparing two of them as strings compares the times.
@@ -349,34 +350,42 @@ def _stamp_tables(conn):
     conn.execute("CREATE TABLE syncing (since TEXT)")
     conn.execute("CREATE TABLE changes (n INTEGER NOT NULL)")
     conn.execute("INSERT INTO changes VALUES (0)")
+    # A table that a later migration adds is stamped there, once it exists.
+    for table in SYNCED:
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone():
+            _stamp_table(conn, table)
+
+
+def _stamp_table(conn, table):
+    key, parent = SYNCED[table]
     local = "NOT EXISTS (SELECT 1 FROM syncing)"
     count = " UPDATE changes SET n = n + 1;"
-    for table, (key, parent) in SYNCED.items():
-        # updated_at: when this row's own fields last changed. touched_at: when anything
-        # in it, or under it, last did.
-        conn.execute(f"ALTER TABLE {table} ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''")
-        conn.execute(f"ALTER TABLE {table} ADD COLUMN touched_at TEXT NOT NULL DEFAULT ''")
-        # Pre-existing rows take epoch rather than now, so upgrading a second computer
-        # later cannot make its unedited rows beat real edits made after the first upgraded.
-        conn.execute(
-            f"UPDATE {table} SET updated_at = '1970-01-01T00:00:00.000Z', touched_at = '1970-01-01T00:00:00.000Z'"
-        )
-        stamp = f" UPDATE {table} SET updated_at = {STAMP}, touched_at = {STAMP} WHERE {key} = NEW.{key};"
-        conn.execute(
-            f"CREATE TRIGGER {table}_inserted AFTER INSERT ON {table} WHEN {local} BEGIN"
-            f" DELETE FROM deleted WHERE tbl = '{table}' AND id = NEW.{key};"
-            f"{stamp}{_touch(parent, 'NEW')}{count} END"
-        )
-        _updated_trigger(conn, table)
-        # A row whose parent is already gone went with it in a cascade. The parent's
-        # note covers it, and a note of its own would outlive an edit that brings the
-        # parent back, taking the part's history with it.
-        alive = f" AND EXISTS (SELECT 1 FROM {parent[0]} WHERE id = OLD.{parent[1]})" if parent else ""
-        conn.execute(
-            f"CREATE TRIGGER {table}_deleted AFTER DELETE ON {table} WHEN {local}{alive} BEGIN"
-            f" INSERT OR REPLACE INTO deleted (tbl, id, at) VALUES ('{table}', OLD.{key}, {STAMP});"
-            f"{_touch(parent, 'OLD')}{count} END"
-        )
+    # updated_at: when this row's own fields last changed. touched_at: when anything
+    # in it, or under it, last did.
+    conn.execute(f"ALTER TABLE {table} ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''")
+    conn.execute(f"ALTER TABLE {table} ADD COLUMN touched_at TEXT NOT NULL DEFAULT ''")
+    # Pre-existing rows take epoch rather than now, so upgrading a second computer
+    # later cannot make its unedited rows beat real edits made after the first upgraded.
+    conn.execute(
+        f"UPDATE {table} SET updated_at = '1970-01-01T00:00:00.000Z', touched_at = '1970-01-01T00:00:00.000Z'"
+    )
+    stamp = f" UPDATE {table} SET updated_at = {STAMP}, touched_at = {STAMP} WHERE {key} = NEW.{key};"
+    conn.execute(
+        f"CREATE TRIGGER {table}_inserted AFTER INSERT ON {table} WHEN {local} BEGIN"
+        f" DELETE FROM deleted WHERE tbl = '{table}' AND id = NEW.{key};"
+        f"{stamp}{_touch(parent, 'NEW')}{count} END"
+    )
+    _updated_trigger(conn, table)
+    # A row whose parent is already gone went with it in a cascade. The parent's
+    # note covers it, and a note of its own would outlive an edit that brings the
+    # parent back, taking the part's history with it.
+    alive = f" AND EXISTS (SELECT 1 FROM {parent[0]} WHERE id = OLD.{parent[1]})" if parent else ""
+    conn.execute(
+        f"CREATE TRIGGER {table}_deleted AFTER DELETE ON {table} WHEN {local}{alive} BEGIN"
+        f" INSERT OR REPLACE INTO deleted (tbl, id, at) VALUES ('{table}', OLD.{key}, {STAMP});"
+        f"{_touch(parent, 'OLD')}{count} END"
+    )
+
 
 def _updated_trigger(conn, table):
     """Only writes to the row's own fields stamp it: a child marking its part as worked
@@ -429,8 +438,22 @@ def _add_fit_history(conn):
 
 
 def _add_views(conn):
-    conn.execute("ALTER TABLE parts ADD COLUMN views TEXT")
-    _updated_trigger(conn, "parts")
+    # The spot looked at and the way from it to the camera, in the part's own coordinates,
+    # and how many mm the picture spans. `by` is who saved it, "agent" or "person".
+    conn.execute("""
+        CREATE TABLE views (
+            id TEXT PRIMARY KEY,
+            part_id TEXT NOT NULL REFERENCES parts(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL,
+            dx REAL NOT NULL, dy REAL NOT NULL, dz REAL NOT NULL,
+            across REAL NOT NULL,
+            by TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE (part_id, name)
+        )
+    """)
+    _stamp_table(conn, "views")
 
 
 def _add_archived(conn):
@@ -1425,17 +1448,12 @@ AGENT_VIEWS = 3
 VIEWS = 12
 
 
-def views_of(part):
-    """A part's saved views, oldest first: name, the spot looked at and the way from it to
-    the camera, both in the part's own coordinates, and how many mm the picture spans."""
-    return json.loads(part["views"] or "[]")
-
-
-def _part_views(conn, part_id):
-    part = conn.execute("SELECT project_id, views FROM parts WHERE id = ?", (part_id,)).fetchone()
-    if part is None:
-        raise ValueError(f"no part {part_id!r}")
-    return part["project_id"], views_of(part)
+def views_of(conn, part_id):
+    """A part's saved views, oldest first."""
+    return [
+        {"name": r["name"], "at": [r["x"], r["y"], r["z"]], "from": [r["dx"], r["dy"], r["dz"]], "across": r["across"], "by": r["by"]}
+        for r in conn.execute("SELECT * FROM views WHERE part_id = ? ORDER BY created_at, name", (part_id,))
+    ]
 
 
 def save_view(conn, part_id, name, at, way, across, by):
@@ -1453,36 +1471,41 @@ def save_view(conn, part_id, name, at, way, across, by):
         raise ValueError("the direction to the camera cannot be zero")
     if not 1 <= across <= 5000:
         raise ValueError("a view spans 1 to 5000 mm")
-    view = {"name": name, "at": at, "from": way, "across": across, "by": by}
     with transaction(conn):
-        project_id, views = _part_views(conn, part_id)
-        place = next((i for i, v in enumerate(views) if v["name"].casefold() == name.casefold()), None)
-        if by == "agent" and place is not None and views[place]["by"] != "agent":
-            raise ValueError(f"the person saved a view called {views[place]['name']}; give yours another name")
-        if place is not None:
-            views[place] = view
-        elif by == "agent" and sum(v["by"] == "agent" for v in views) >= AGENT_VIEWS:
+        part = conn.execute("SELECT project_id FROM parts WHERE id = ?", (part_id,)).fetchone()
+        if part is None:
+            raise ValueError(f"no part {part_id!r}")
+        views = views_of(conn, part_id)
+        was = next((v for v in views if v["name"] == name), None)
+        if by == "agent" and was and was["by"] != "agent":
+            raise ValueError(f"the person saved a view called {name}; give yours another name")
+        if not was and by == "agent" and sum(v["by"] == "agent" for v in views) >= AGENT_VIEWS:
             raise ValueError(f"you can keep {AGENT_VIEWS} views on a part; delete one first or reuse its name")
-        elif len(views) >= VIEWS:
+        if not was and len(views) >= VIEWS:
             raise ValueError(f"a part holds {VIEWS} views; remove one first")
-        else:
-            views.append(view)
-        conn.execute("UPDATE parts SET views = ? WHERE id = ?", (json.dumps(views), part_id))
-    changed("part", part_id, project_id)
-    return name
+        conn.execute(
+            "INSERT INTO views (id, part_id, name, x, y, z, dx, dy, dz, across, by, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT (part_id, name) DO UPDATE SET"
+            " x = excluded.x, y = excluded.y, z = excluded.z, dx = excluded.dx, dy = excluded.dy, dz = excluded.dz,"
+            " across = excluded.across, by = excluded.by",
+            (new_id(), part_id, name, *at, *way, across, by, now()),
+        )
+    changed("part", part_id, part["project_id"])
 
 
 def delete_view(conn, part_id, name, by):
     with transaction(conn):
-        project_id, views = _part_views(conn, part_id)
-        found = next((v for v in views if v["name"] == name), None)
+        found = conn.execute(
+            "SELECT views.by, parts.project_id FROM views JOIN parts ON parts.id = part_id WHERE part_id = ? AND views.name = ?",
+            (part_id, name),
+        ).fetchone()
         if found is None:
             raise ValueError(f"no view called {name}")
         if by == "agent" and found["by"] != "agent":
             raise ValueError(f"the person saved {name}, so only they can remove it")
-        views.remove(found)
-        conn.execute("UPDATE parts SET views = ? WHERE id = ?", (json.dumps(views) if views else None, part_id))
-    changed("part", part_id, project_id)
+        conn.execute("DELETE FROM views WHERE part_id = ? AND name = ?", (part_id, name))
+    changed("part", part_id, found["project_id"])
 
 
 def approve_project(conn, project_id):
