@@ -1579,10 +1579,11 @@ export default function PartView({
             <button
               type="button"
               onClick={onAddToProject}
+              title="Add to project"
               className="chrome flex h-[50px] items-center gap-2 border-l border-line px-3.5 text-muted transition-colors hover:text-ink"
             >
               <Icon name="folder" />
-              <span className="text-label">Add to project</span>
+              <span className="text-label whitespace-nowrap max-[1360px]:sr-only">Add to project</span>
             </button>
           ) : null}
           {folderBoard && !libraryOpen && earlierChats ? <EarlierChats key={projectId} messages={earlierChats} /> : null}

@@ -44,6 +44,10 @@ export default function HeaderTabs({ tabs, active, onLibrary, onSelect, onClose,
   const [more, setMore] = useState({ before: false, after: false });
 
   // Which ends have tabs out of sight, rechecked on scroll, on resize and as tabs come and go.
+  const showActive = useRef(() => {});
+  showActive.current = () => {
+    if (active !== null) strip.current?.children[active]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  };
   const measure = () => {
     const el = strip.current;
     if (!el) return;
@@ -54,17 +58,18 @@ export default function HeaderTabs({ tabs, active, onLibrary, onSelect, onClose,
   useEffect(() => {
     const el = strip.current;
     if (!el) return;
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => {
+      // Buttons that come to the right of the tabs take their room, and the open one is the last to give it up.
+      showActive.current();
+      measure();
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
   useEffect(measure, [tabs.length]);
 
   // The tab on screen is never the one scrolled out of sight.
-  useEffect(() => {
-    if (active === null) return;
-    strip.current?.children[active]?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [active, tabs.length]);
+  useEffect(() => showActive.current(), [active, tabs.length]);
 
   const fade = (edge: string) => `transparent, black ${edge}`;
   const mask =

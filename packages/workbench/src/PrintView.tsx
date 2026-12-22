@@ -217,6 +217,8 @@ export default function PrintView({
         ? { state: "queued" }
         : colors.said?.kind === "slice"
           ? { state: "succeeded", grams: colors.said.grams, seconds: colors.said.seconds, slicer: colors.said.slicer }
+          // No slicer, or no printer yet, is said once, over the printer's row.
+          : colors.said?.kind === "slicer" || colors.said?.kind === "choose" ? null
           : { state: "failed", error: colors.error ?? colors.said?.error }
       : sliceStatus
   const priced = status?.state === "succeeded" ? status : null

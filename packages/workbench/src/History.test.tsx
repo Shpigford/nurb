@@ -177,6 +177,18 @@ describe("history", { timeout: 15000 }, () => {
     expect(calls.filter((c) => c.url.endsWith("/slice"))).toHaveLength(1)
   })
 
+  it("goes back to Print when the look at an old revision began there", async () => {
+    install(history)
+    render(<App />)
+    await userEvent.click(await screen.findByRole("radio", { name: "Print" }))
+    await openRevision(/Rev 1/)
+    await waitFor(() => expect(banner()).toHaveTextContent(/Viewing rev 1/))
+    // An old revision has no bed of its own.
+    expect(screen.queryByRole("radio", { name: "Print" })).toBeNull()
+    await userEvent.click(within(banner()).getByRole("button", { name: "Back to rev 3" }))
+    expect(await screen.findByRole("complementary", { name: "Print" })).toBeInTheDocument()
+  })
+
   it("restores as a new revision, naming the one it saw as current", async () => {
     install({
       ...history,
