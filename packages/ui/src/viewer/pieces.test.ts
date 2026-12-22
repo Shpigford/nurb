@@ -1,6 +1,6 @@
 import { BoxGeometry, Box3, Group, Mesh, MeshStandardMaterial, Plane, Raycaster, Vector3 } from "three"
 import { expect, it } from "vitest"
-import { buildPartGroup, explodePieces, lightPiece, palette, hidePieces, piecesOf, pieceUnder, plateGroup } from "./scene"
+import { BODIES, bodyColor, buildPartGroup, explodePieces, lightPiece, seeThrough, palette, hidePieces, piecesOf, pieceUnder, plateGroup } from "./scene"
 
 // Pieces from boxes: [node name, size, center].
 function set(pieces: [string, [number, number, number], [number, number, number]][]) {
@@ -143,4 +143,48 @@ it("draws a plate of copies where each one was laid, sharing one mesh and one ou
   expect([turned.min.x, turned.max.x]).toEqual([expect.closeTo(28), expect.closeTo(32)])
   expect(extent(first).min.x).toBeCloseTo(-45)
   expect(extent(first).min.z).toBeCloseTo(0)
+})
+
+const colors = (group: Group) => group.children.map((mesh) => (bodyColor(mesh) === undefined ? null : bodyColor(mesh)))
+
+it("gives each different piece its own color, and copies of one part the same", () => {
+  const box: [number, number, number] = [4, 4, 4]
+  const group = set([
+    ["part@sun@0", box, [0, 0, 0]],
+    ["part@ring@1", box, [9, 0, 0]],
+    ["part@planet@2", box, [18, 0, 0]],
+    ["part@planet@3", box, [27, 0, 0]],
+    ["context", box, [36, 0, 0]],
+    ["hardware-steel", box, [45, 0, 0]],
+  ])
+  expect(colors(group)).toEqual([BODIES[0], BODIES[1], BODIES[2], BODIES[2], null, null])
+})
+
+it("takes turns where every piece is a copy, and colors a print-in-place part by its bodies", () => {
+  const box: [number, number, number] = [4, 4, 4]
+  expect(colors(set([["part@link@0", box, [0, 0, 0]], ["part@link@1", box, [9, 0, 0]], ["part@link@2", box, [18, 0, 0]]]))).toEqual([BODIES[0], BODIES[1], BODIES[0]])
+  expect(colors(set([["body-0-0", box, [0, 0, 0]], ["body-1-1", box, [9, 0, 0]], ["body-2-0", box, [18, 0, 0]]]))).toEqual([BODIES[0], BODIES[1], BODIES[0]])
+})
+
+it("leaves a set alone once somebody chose a color in it", () => {
+  // The token is red on purpose, so nothing else may look as if it was chosen too.
+  expect(colors(chart())).toEqual([palette.part, 0xff0000, palette.part, palette.text])
+})
+
+it("shows a chosen color as it was chosen, with nothing taken off for the light", () => {
+  const [mesh] = set([["color-2e7d6b-0", [4, 4, 4], [0, 0, 0]]]).children as Mesh[]
+  expect((mesh.material as MeshStandardMaterial).color.getHexString()).toBe("2e7d6b")
+})
+
+it("makes only the part see-through, and solid again as it was", () => {
+  const group = set([["part", [4, 4, 4], [0, 0, 0]], ["context", [4, 4, 4], [9, 0, 0]]])
+  const [part, held] = (group.children as Mesh[]).map((mesh) => mesh.material as MeshStandardMaterial)
+  const before = held.opacity
+  seeThrough(group, true)
+  expect(part.transparent).toBe(true)
+  expect(part.opacity).toBeLessThan(0.3)
+  expect(part.depthWrite).toBe(false)
+  expect(held.opacity).toBe(before)
+  seeThrough(group, false)
+  expect([part.transparent, part.opacity, part.depthWrite]).toEqual([false, 1, true])
 })

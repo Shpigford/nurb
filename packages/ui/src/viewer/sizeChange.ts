@@ -77,7 +77,7 @@ export function changeGroup(change: SizeChange, part: Group, box: Box3 | null): 
     sketchGroup({ id: "", shapes: outline, motion: null }, false, FILL),
     sketchGroup({ id: "", shapes, motion: null }, true)
   )
-  const see = { transparent: true, depthTest: false, depthWrite: false }
+  const see = { transparent: true, depthTest: false, depthWrite: false, toneMapped: false }
   for (const { face, by } of change.sides ?? []) {
     const geometry = sideOf(part, face)
     if (!geometry) continue

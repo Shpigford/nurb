@@ -5,17 +5,16 @@ import { Sketch } from './sketch';
 import { SizeChange } from './sizeChange';
 import { Finding, SharpEdge, HoleControl, FaceControl, FeatureControl } from '../types';
 import { Piece } from './scene';
+import { Section } from './section';
+import { NamedView } from './views';
 export type Vec3 = [number, number, number];
+export type { Section } from './section';
+export type { NamedView } from './views';
 /** A point-to-point ruler in the part's own mm: one point while aiming, two once placed. */
 export type MeasurePoints = [Vec3] | [Vec3, Vec3];
 export interface CameraState {
     position: Vec3;
     target: Vec3;
-}
-export interface Section {
-    axis: "x" | "y" | "z";
-    /** 0..1 along the axis; dragging right keeps more material */
-    t: number;
 }
 /** Page content pinned to a spot on the part: it rides along as the camera orbits. */
 export interface ViewerAnchor {
@@ -107,6 +106,15 @@ export interface ViewerIslandProps {
     /** Print-up axis of the part's coordinates. Default [0,0,1]. */
     up?: Vec3;
     section?: Section | null;
+    /** The cut's own handle on the model was dragged. Without this there is no handle. */
+    onSection?: (section: Section) => void;
+    /** Draw the part so what is inside it shows. */
+    seeThrough?: boolean;
+    /** Views saved with the part, which the camera menu lists. */
+    views?: NamedView[];
+    /** Keeps the view on screen under a name. The menu offers it when this is given. */
+    onSaveView?: (view: NamedView) => Promise<void>;
+    onRemoveView?: (name: string) => Promise<void>;
     /** Drawn over the canvas, each with its top-left corner on its point. */
     anchors?: ViewerAnchor[];
     /** Drawn on the edges of the part's box, one per axis. */

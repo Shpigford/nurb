@@ -32,8 +32,6 @@ import {
   HIGHLIGHT_OPACITY,
   buildPartGroup,
   cameraSeesBox,
-  capMesh,
-  createLights,
   disposeGroup,
   explodePieces,
   frameBed,
@@ -55,16 +53,23 @@ import {
   pinMesh,
   plate,
   plateGroup,
+  printed,
   printedBox,
   purgeBead,
   saneCamera,
-  stencilWriters,
+  seeThrough,
   type Piece,
 } from "./scene"
 import { PieceOutline } from "./outline"
+import { Studio } from "./light"
+import { SectionCut, type Section } from "./section"
+import CutHandle from "./CutHandle"
+import { cameraOf, viewOf, type NamedView } from "./views"
 import { isDark } from "../theme"
 
 export type Vec3 = [number, number, number]
+export type { Section } from "./section"
+export type { NamedView } from "./views"
 
 /** A point-to-point ruler in the part's own mm: one point while aiming, two once placed. */
 export type MeasurePoints = [Vec3] | [Vec3, Vec3]
@@ -72,12 +77,6 @@ export type MeasurePoints = [Vec3] | [Vec3, Vec3]
 export interface CameraState {
   position: Vec3
   target: Vec3
-}
-
-export interface Section {
-  axis: "x" | "y" | "z"
-  /** 0..1 along the axis; dragging right keeps more material */
-  t: number
 }
 
 /** Page content pinned to a spot on the part: it rides along as the camera orbits. */
@@ -161,6 +160,15 @@ export interface ViewerIslandProps {
   /** Print-up axis of the part's coordinates. Default [0,0,1]. */
   up?: Vec3
   section?: Section | null
+  /** The cut's own handle on the model was dragged. Without this there is no handle. */
+  onSection?: (section: Section) => void
+  /** Draw the part so what is inside it shows. */
+  seeThrough?: boolean
+  /** Views saved with the part, which the camera menu lists. */
+  views?: NamedView[]
+  /** Keeps the view on screen under a name. The menu offers it when this is given. */
+  onSaveView?: (view: NamedView) => Promise<void>
+  onRemoveView?: (name: string) => Promise<void>
   /** Drawn over the canvas, each with its top-left corner on its point. */
   anchors?: ViewerAnchor[]
   /** Drawn on the edges of the part's box, one per axis. */
@@ -182,8 +190,6 @@ export interface ViewerIslandProps {
 
 /** "off", without changing the clipping array's length and recompiling shaders (v1:960). */
 const PARKED = 1e6
-
-const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] } as const
 
 /** The plate's normal minor spacing, in mm. */
 const MM = 10
@@ -319,10 +325,13 @@ interface Holder {
   camera: PerspectiveCamera
   controls: PartControls | null
   plane: Plane
+  studio: Studio
+  cut: SectionCut
+  /** The shadow no longer matches what stands on the bed. */
+  shade: boolean
   root: Group
   rims: Group
   marks: Group
-  cap: Mesh
   part: Group | null
   /** The previous part, still drawn while it dissolves into the new one. */
   fading: { group: Group; cancel: () => void } | null
@@ -338,7 +347,6 @@ interface Holder {
   /** The plate's minor spacing in mm, normally MM and GRIDFINITY_PITCH while the app asks. */
   pitch: number
   purge: Mesh | null
-  writers: Mesh[]
   glows: Mesh[]
   /** How far the pieces are pulled apart right now, so plating can put them back first. */
   previewing: boolean
@@ -357,9 +365,6 @@ interface Holder {
   eased: { shift: Vector3; added: number }
   box: Box3
   size: number
-  cutting: boolean
-  cutAxis: "x" | "y" | "z"
-  cutSign: number
   framed: boolean
   generation: number
   /** The generation whose GLB is on screen; findings wait for it to catch up. */
@@ -379,7 +384,10 @@ interface Holder {
   nudgeRaf: number
   purgeRaf: number
   camTimer: ReturnType<typeof setTimeout> | null
-  render: () => void
+  /** Draws the stage again. `turned` says only the camera moved, so the shadow still holds. */
+  render: (turned?: boolean) => void
+  /** Tells the page where the camera came to rest. */
+  report: () => void
   /** Moves each anchor's element to where its point lands on screen. */
   place: () => void
   /** The printed meshes' box in the part's own mm, where the size tags stand. */
@@ -628,9 +636,9 @@ function aimAt(h: Holder, to: Holder["free"], touched: boolean, instant: boolean
 }
 
 /** From where the camera stood to where it was just put, so the bed does not jump as the first sketch lands. */
-function glide(h: Holder, from: { position: Vector3; target: Vector3 }): void {
+function glide(h: Holder, from: { position: Vector3; target: Vector3 }, landed?: () => void): void {
   const controls = h.controls
-  if (!controls || reducedMotion()) return
+  if (!controls || reducedMotion()) return landed?.()
   if (h.nudgeRaf) cancelAnimationFrame(h.nudgeRaf)
   const to = { position: h.camera.position.clone(), target: controls.target.clone() }
   const start = performance.now()
@@ -643,8 +651,9 @@ function glide(h: Holder, from: { position: Vector3; target: Vector3 }): void {
     controls.target.lerpVectors(from.target, to.target, at)
     controls.update()
     if (p >= 1) h.quiet = false
-    h.render()
+    h.render(true)
     if (p < 1) h.nudgeRaf = requestAnimationFrame(step)
+    else landed?.()
   }
   step()
 }
@@ -757,75 +766,14 @@ function tryPurge(h: Holder, wanted: boolean | undefined, done: { current: boole
   done.current = runPurge(h)
 }
 
-function clearWriters(h: Holder) {
-  for (const writer of h.writers) {
-    h.scene.remove(writer)
-    ;(writer.material as Material).dispose() // the geometry belongs to the part
-  }
-  h.writers = []
-}
-
-function attachWriters(h: Holder) {
-  clearWriters(h)
-  if (!h.part) return
-  h.part.updateMatrixWorld(true)
-  for (const child of h.part.children) {
-    if (!(child as Mesh).isMesh || notPrinted(child.name) || child.name === "target") continue
-    for (const writer of stencilWriters(child as Mesh, h.plane)) {
-      writer.visible = h.cutting && child.visible
-      writer.userData.of = child
-      h.scene.add(writer)
-      h.writers.push(writer)
-    }
-  }
-}
-
 function applySection(h: Holder, section: Section | null | undefined) {
-  if (!section) {
-    h.cutting = false
-    h.cutSign = 0
-    h.cap.visible = false
-    for (const writer of h.writers) writer.visible = false
-    h.plane.constant = PARKED
-    h.render()
-    return
-  }
-  // The cut side is chosen once, from where the camera stood when the section opened or
-  // the axis changed. A side that follows the camera swaps the surviving half mid-orbit (v1:1068-1073).
-  if (!h.cutting || h.cutAxis !== section.axis) {
-    h.cutAxis = section.axis
-    h.cutSign = 0
-  }
-  h.cutting = true
-  if (!h.part) {
-    h.cap.visible = false
-    h.plane.constant = PARKED
-    h.render()
-    return
-  }
-  if (!h.writers.length) attachWriters(h)
-  const box = printedBox(h.part)
-  const axis = section.axis
-  const lo = box.min[axis]
-  const hi = box.max[axis]
-  if (!h.cutSign) h.cutSign = h.camera.position[axis] >= (lo + hi) / 2 ? 1 : -1
-  const t = h.cutSign === 1 ? section.t : 1 - section.t
-  // A hair inside the bounds at each end, so neither extreme is a cut through nothing (v1:1081).
-  const at = lo + (hi - lo) * (0.02 + 0.96 * t)
-  const dir = AXES[axis]
-  h.plane.normal.set(-h.cutSign * dir[0], -h.cutSign * dir[1], -h.cutSign * dir[2])
-  h.plane.constant = h.cutSign * at
-  h.cap.visible = true
-  for (const writer of h.writers) writer.visible = (writer.userData.of as Object3D).visible
-  const span = box.getSize(new Vector3()).length()
-  h.cap.scale.set(span, span, 1)
-  // Centered on the part, not on coplanarPoint, which is where the plane passes the world origin (v1:1084-1088).
-  h.plane.projectPoint(box.getCenter(new Vector3()), h.cap.position)
-  h.cap.lookAt(
-    h.cap.position.x - h.plane.normal.x,
-    h.cap.position.y - h.plane.normal.y,
-    h.cap.position.z - h.plane.normal.z
-  )
+  if (section && h.part) {
+    if (!h.cut.attached) {
+      h.part.updateMatrixWorld(true)
+      h.cut.attach(printed(h.part) as Mesh[])
+    }
+    h.cut.apply(section, printedBox(h.part), h.camera)
+  } else h.cut.park(PARKED)
   h.render()
 }
 
@@ -1073,6 +1021,25 @@ function placePiece(h: Holder, index: number | undefined, el: HTMLElement | null
   el.style.transform = `translate(${Math.round(at[0])}px, ${Math.round(at[1])}px)`
 }
 
+/** Everything on the bed that has a shadow: the part as it is posed, and what it is shown with. */
+function standing(h: Holder): Box3 {
+  const box = new Box3()
+  for (const child of h.part?.children ?? []) if (child.visible && child.name !== "target") box.expandByObject(child)
+  return box
+}
+
+/** Put the cut's handle on the edge of the cut, turned the way it drags, inside the free box and off the print card. */
+function placeHandle(h: Holder, el: HTMLElement | null): void {
+  if (!el) return
+  const spot = h.cut.handle(h.camera, h.lastW, h.lastH)
+  el.style.visibility = spot ? "visible" : "hidden"
+  if (!spot) return
+  const { left, top, width, height } = h.free
+  const [w, ht] = [el.offsetWidth, el.offsetHeight]
+  const at = offCorner(h.corner, Math.max(left, Math.min(spot.x - w / 2, left + width - w)), Math.max(top, Math.min(spot.y - ht / 2, top + height - ht)), w, ht)
+  el.style.transform = `translate(${at[0]}px, ${at[1]}px) rotate(${Math.atan2(spot.dir[1], spot.dir[0])}rad)`
+}
+
 export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   const { glbUrl, targetUrl, targetOffset, findings, highlight, sharpEdges, measure, bed, up, section, camera, settleKey, purge, explode, className } = props
   const [asked, setAsked] = useState(false)
@@ -1091,6 +1058,9 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   const sizeEls = useRef<(HTMLDivElement | null)[]>([])
   const tagRef = useRef<HTMLDivElement>(null)
   const pieceEl = useRef<HTMLDivElement>(null)
+  const handleEl = useRef<HTMLButtonElement>(null)
+  /** The saved view the camera is at, until it is turned away from it. */
+  const [atView, setAtView] = useState<string | null>(null)
   const labelEls = useRef<(HTMLDivElement | null)[]>([])
   const labels = useMemo(() => sketchLabels(props.sketch), [props.sketch?.id])
   const labelsRef = useRef(labels)
@@ -1121,20 +1091,23 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     const marks = new Group()
     root.add(marks)
     scene.add(root)
-    for (const light of createLights()) scene.add(light)
-    const cap = capMesh()
-    scene.add(cap)
+    const plane = new Plane(new Vector3(0, 0, -1), PARKED)
+    const cut = new SectionCut(plane)
+    scene.add(cut.group)
+    const studio = new Studio(scene)
 
     const h: Holder = {
       renderer: null,
       scene,
       camera: view,
       controls: null,
-      plane: new Plane(new Vector3(0, 0, -1), PARKED),
+      plane,
+      studio,
+      cut,
+      shade: true,
       root,
       rims: new Group(),
       marks,
-      cap,
       part: null,
       fading: null,
       ghost: null,
@@ -1147,7 +1120,6 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       plateSize: null,
       pitch: MM,
       purge: null,
-      writers: [],
       glows: [],
       previewing: false,
       explode: 0,
@@ -1160,9 +1132,6 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       outline: null,
       box: new Box3(),
       size: 0,
-      cutting: false,
-      cutAxis: "z",
-      cutSign: 0,
       framed: false,
       generation: 0,
       loaded: 0,
@@ -1178,6 +1147,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       purgeRaf: 0,
       camTimer: null,
       render: () => {},
+      report: () => {},
       place: () => {},
       localBox: null,
     }
@@ -1213,6 +1183,14 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       // cleanup below loses its context, and a lost context cannot be reacquired on the
       // same element, which is what StrictMode's second mount would ask for.
       canvas.className = "block h-full w-full"
+      const { renderer } = h
+      studio.furnish(renderer)
+      // The room is a picture the graphics chip drew once, so a restored chip has to draw it again.
+      // This runs after three's own handler, which the listener above can call off.
+      canvas.addEventListener("webglcontextrestored", () => {
+        studio.furnish(renderer)
+        h.render()
+      })
       container.appendChild(canvas)
       h.controls = new PartControls(view, canvas)
       unbindTouch = bindTouch(canvas, h.controls, () => { scrub.current = downRef.current = null })
@@ -1225,6 +1203,10 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       if (!h.renderer || !h.controls) return
       const moving = h.controls.update()
       if (!moving) h.controls.stopMotion() // the loop parks here, and a rebuild's render must not resume the orbit
+      if (h.shade) {
+        h.shade = false
+        studio.cast(h.renderer, standing(h))
+      }
       h.renderer.render(scene, view)
       const chosen = latest.current.piece
       if (chosen && h.part && h.loaded === h.generation) {
@@ -1233,7 +1215,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       }
       if (cubeRef.current) orientCube(cubeRef.current, view)
       h.place()
-      if (moving) h.render()
+      if (moving) h.render(true)
     }
     h.place = () => {
       const covered = latest.current.corner?.current?.getBoundingClientRect()
@@ -1301,6 +1283,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         el.style.transform = `translate(${at[0]}px, ${at[1]}px)`
       }
       placePiece(h, latest.current.piece?.index, pieceEl.current)
+      placeHandle(h, handleEl.current)
       // Where two names would cover each other, the first keeps its place.
       const taken: [number, number, number, number][] = []
       for (const [i, label] of labelsRef.current.entries()) {
@@ -1317,7 +1300,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         taken.push([x - 4, y - 4, x + w + 4, y + ht + 4])
       }
     }
-    h.render = () => {
+    h.render = (turned) => {
+      if (!turned) h.shade = true
       if (!h.renderer || h.raf) return
       h.raf = requestAnimationFrame(frame)
     }
@@ -1358,7 +1342,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     }) : null
     if (free) freeWatch?.observe(free)
 
-    const reportCamera = () => {
+    const reportCamera = h.report = () => {
       h.camTimer = null
       if (!h.controls) return
       latest.current.onCamera?.({
@@ -1367,10 +1351,11 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       })
     }
     const onChange = () => {
-      h.render()
+      h.render(true)
       // A look around the empty bed is not a view of the part.
       if (h.quiet || (!h.part && !h.sketch)) return
       h.touched = true
+      setAtView(null)
       if (h.camTimer) clearTimeout(h.camTimer)
       h.camTimer = setTimeout(reportCamera, 250)
     }
@@ -1381,6 +1366,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       scene.background = new Color(stageColors().stage)
       if (h.plateSize) syncPlate(h, h.plateSize)
       if (h.sketch) tintSketch(h.sketch)
+      studio.tint()
       h.render()
     })
     themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] })
@@ -1405,7 +1391,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       h.controls?.removeEventListener("change", onChange)
       unbindTouch?.()
       h.controls?.dispose()
-      clearWriters(h)
+      cut.dispose()
+      studio.dispose()
       dropPurge(h)
       for (const child of marks.children) disposeGroup(child)
       finishFade(h) // a group still dissolving is still geometry to give back
@@ -1417,7 +1404,6 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         ;(h.ghost.material as Material).dispose()
       }
       if (h.plate) disposeGroup(h.plate)
-      disposeGroup(cap)
       h.renderer?.setAnimationLoop(null)
       h.renderer?.forceContextLoss()
       h.renderer?.dispose()
@@ -1448,7 +1434,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       latest.current.onPieces?.([])
       syncPlate(h, latest.current.bed)
       frameEmpty(h)
-      clearWriters(h)
+      h.cut.detach()
       rebuildMarks(h, [], null, null)
       applySection(h, latest.current.section)
       return
@@ -1471,7 +1457,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           // A GLB with no mesh would plate to NaN and blank the viewer for good.
           drop()
           disposeGroup(part)
-          clearWriters(h)
+          h.cut.detach()
           rebuildMarks(h, [], null, null)
           applySection(h, latest.current.section)
           return
@@ -1484,6 +1470,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         showScenery(part, latest.current.scenery ?? true)
         if (latest.current.comparison) showComparison(part, latest.current.comparison.layer)
         h.hardware = latest.current.hardware ?? true
+        if (latest.current.seeThrough) seeThrough(part, true)
         h.root.add(part, h.rims)
         h.part = part
         h.localBox = localBox(part)
@@ -1500,7 +1487,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         tryPurge(h, latest.current.purge, purged)
         appliedCamera.current = latest.current.camera ?? null
         drawChange(h, latest.current.change)
-        clearWriters(h)
+        h.cut.detach()
         applySection(h, latest.current.section)
         showRims(h, latest.current)
         rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight, latest.current.sharpEdges, latest.current.measure)
@@ -1657,6 +1644,15 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     h.render()
   }, [bed?.[0], bed?.[1], !bed, props.floorGrid, JSON.stringify(props.keptClear)])
 
+  const through = !!props.seeThrough
+  useEffect(() => {
+    const h = holderRef.current
+    if (!h?.part) return
+    finishFade(h) // it holds what the materials were, and would put that back
+    seeThrough(h.part, through)
+    h.render()
+  }, [through])
+
   const nudgedFrom = useRef(settleKey)
   useEffect(() => {
     const h = holderRef.current
@@ -1784,6 +1780,27 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     keepInView(h)
   }
 
+  /** Move to a saved view, from wherever the camera stands. */
+  function look(view: NamedView) {
+    const h = holderRef.current
+    if (!h?.controls || !h.part) return
+    const from = { position: h.camera.position.clone(), target: h.controls.target.clone() }
+    h.controls.stopMotion()
+    unease(h)
+    const { position, target } = cameraOf(view, h.part, h.camera)
+    h.quiet = true
+    h.camera.position.copy(position)
+    h.controls.target.copy(target)
+    h.controls.update()
+    h.quiet = false
+    h.touched = true
+    glide(h, from, () => {
+      setAtView(view.name)
+      h.report()
+    })
+    h.render(true)
+  }
+
   /** The ray under the pointer, or null when the stage has no size to aim in. */
   const rayAt = (e: { clientX: number; clientY: number }, h: Holder): Raycaster | null => {
     const rect = containerRef.current?.getBoundingClientRect()
@@ -1800,7 +1817,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     const play = latest.current.playback
     if (!play || !ray || !h.part || h.loadedUrl !== glbUrl || h.loaded !== h.generation) return
     const hit = ray.intersectObjects(h.part.children.filter((c) => c.visible && (c as Mesh).isMesh), false)
-      .find((i) => !h.cutting || h.plane.distanceToPoint(i.point) >= 0)
+      .find((i) => !h.cut.on || h.plane.distanceToPoint(i.point) >= 0)
     const piece = hit?.object.userData.piece
     if (!hit || !piece) return
     const index = play.tracks.findIndex((t) => t.pieces.includes(piece.index))
@@ -1889,7 +1906,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           e.currentTarget.style.cursor = "grab"
           if (tagRef.current && hit.piece.part) tagRef.current.textContent = `${words(hit.piece.part)} · Drag to move`
         } else {
-          light(h, (ray && open && pieceUnder(h.part, ray, h.plane, h.cutting)?.part) || null, e)
+          light(h, (ray && open && pieceUnder(h.part, ray, h.plane, h.cut.on)?.part) || null, e)
         }
       }}
       onPointerLeave={() => {
@@ -1914,7 +1931,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           // can still mean the drill it holds. Their vertices are the GLB's, so the local
           // hit point is in the part's coordinates in mm.
           const meshes = (h.part?.children ?? []).filter((o) => (o as Mesh).isMesh && o.visible)
-          const visible = (i: { point: Vector3 }) => !h.cutting || h.plane.distanceToPoint(i.point) >= 0
+          const visible = (i: { point: Vector3 }) => !h.cut.on || h.plane.distanceToPoint(i.point) >= 0
           const onPart = ray.intersectObjects(meshes.filter((o) => !notPrinted(o.name)), false).find(visible)
           const spot = onPart ?? ray.intersectObjects(meshes.filter((o) => o.name === "context"), false).find(visible)
           if (spot?.face) {
@@ -1927,13 +1944,13 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         // A check's glow is over the piece it is on, so it answers first. Hidden while the
         // pieces are apart, and a hidden glow still meets a ray.
         const hit = h.marks.visible
-          ? ray.intersectObjects(h.glows, false).find((i) => !h.cutting || h.plane.distanceToPoint(i.point) >= 0)
+          ? ray.intersectObjects(h.glows, false).find((i) => !h.cut.on || h.plane.distanceToPoint(i.point) >= 0)
           : undefined
         if (hit) {
           report?.(hit.object.userData.finding as number)
           return
         }
-        const piece = open && h.part ? pieceUnder(h.part, ray, h.plane, h.cutting) : null
+        const piece = open && h.part ? pieceUnder(h.part, ray, h.plane, h.cut.on) : null
         if (piece && open) {
           light(h, null)
           open(piece)
@@ -1942,7 +1959,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         open?.(null)
         if (onFeature && (holes?.length || faces?.length) && h.part && h.loadedUrl === glbUrl && h.loaded === h.generation && !h.explode && e.button === 0) {
           const meshes = h.part.children.filter((o) => (o as Mesh).isMesh && o.visible)
-          const spot = ray.intersectObjects(meshes, false).find((i) => !h.cutting || h.plane.distanceToPoint(i.point) >= 0)
+          const spot = ray.intersectObjects(meshes, false).find((i) => !h.cut.on || h.plane.distanceToPoint(i.point) >= 0)
           if (spot?.face && !notPrinted(spot.object.name)) {
             const point = spot.object.worldToLocal(spot.point.clone())
             const normal = spot.face.normal
@@ -2015,6 +2032,17 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           {text}
         </div>
       ))}
+      {section && props.onSection ? (
+        <CutHandle
+          ref={handleEl}
+          section={section}
+          onSection={props.onSection}
+          spot={() => {
+            const h = holderRef.current
+            return h ? h.cut.handle(h.camera, h.lastW, h.lastH) : null
+          }}
+        />
+      ) : null}
       <div
         ref={tagRef}
         className="text-caption pointer-events-none absolute top-0 left-0 z-10 rounded-[3px] border border-line bg-ground px-2 py-1 text-ink"
@@ -2033,7 +2061,25 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
             Two-finger pan<br />Pinch to zoom
           </div>
         )}
-        {props.viewCube && <ViewCube cube={cubeRef} snap={snap} />}
+        {props.viewCube && (
+          <ViewCube
+            cube={cubeRef}
+            snap={snap}
+            views={props.views}
+            at={atView}
+            onView={look}
+            onSave={props.onSaveView && glbUrl ? async (name) => {
+              const h = holderRef.current
+              if (!h?.controls || !h.part) return
+              await props.onSaveView?.(viewOf(name, h.part, h.camera, h.controls.target))
+              setAtView(name)
+            } : undefined}
+            onRemove={props.onRemoveView && (async (name) => {
+              await props.onRemoveView?.(name)
+              setAtView(null)
+            })}
+          />
+        )}
       </div>
     </div>
   )

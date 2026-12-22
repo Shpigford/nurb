@@ -679,6 +679,34 @@ def delete_label(conn, args, base_url):
     return _ok({"deleted": args["name"]})
 
 
+def _view_tool(conn, args, tool, work, said):
+    """Run one of the view tools on the named part, and note it in the transcript."""
+    project = _project(conn, args["project_id"])
+    row = _part(conn, project["id"], args["part_name"])
+    if row is None:
+        raise Refused(f"no part called {args['part_name']} in this project")
+    try:
+        work(row["id"])
+    except ValueError as exc:
+        raise Refused(str(exc)) from None
+    _record(conn, project["id"], tool, args.get("note"), f"{said} {args['name'].strip()} on {row['name']}", {"part_name": row["name"]})
+    return _ok({"views": [v["name"] for v in db.views_of(_part(conn, project["id"], row["name"]))]})
+
+
+def save_view(conn, args, base_url):
+    return _view_tool(
+        conn, args, "save_view",
+        lambda part_id: db.save_view(conn, part_id, args["name"], args["at"], args["from"], args["across"], "agent"),
+        "saved the view",
+    )
+
+
+def delete_view(conn, args, base_url):
+    return _view_tool(
+        conn, args, "delete_view", lambda part_id: db.delete_view(conn, part_id, args["name"], "agent"), "removed the view"
+    )
+
+
 def _variant_part(conn, args):
     """(project, part row, parameter rows) for a variant tool. A part with no build
     yet has no parameters to save, so it is refused with what to do first."""
@@ -3004,6 +3032,8 @@ HANDLERS = {
     "profile_object": profile_object,
     "measure_object": measure_object,
     "delete_label": delete_label,
+    "save_view": save_view,
+    "delete_view": delete_view,
     "slice_part": slice_part,
     "export_part": export_part,
     "propose_export": propose_export,

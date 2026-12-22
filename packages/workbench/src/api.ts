@@ -1,4 +1,4 @@
-import type { MotionTrack, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, Message, Param, Params, FontChoice, Sketch, Spec, ValueChange, Variant } from "@nurb/ui"
+import type { MotionTrack, NamedView, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, Message, Param, Params, FontChoice, Sketch, Spec, ValueChange, Variant } from "@nurb/ui"
 
 export interface ProjectSummary {
   id: string
@@ -130,6 +130,8 @@ export interface Part {
   /** The slicer's price for the current revision at its defaults, which is how the plate prints it. */
   default_slice?: SliceResult | null
   labels?: PartLabel[]
+  /** Camera views saved with the part, by the agent or the person. Older engines send none. */
+  views?: NamedView[]
   /** The sibling parts this assembly places; empty for a plain part. */
   uses?: string[]
   /** The assembly this part is inside, which the library shows in its place. */
@@ -1302,6 +1304,22 @@ export async function renameLabel(partId: string, name: string, to: string): Pro
 
 export async function deleteLabel(partId: string, name: string): Promise<void> {
   const url = `/api/parts/${encodeURIComponent(partId)}/labels/${encodeURIComponent(name)}`
+  const res = await fetch(base + url, { method: "DELETE" })
+  if (!res.ok) throw await refusal(res, `${url} answered ${res.status}`)
+}
+
+export async function saveView(partId: string, view: NamedView): Promise<void> {
+  const url = `/api/parts/${encodeURIComponent(partId)}/views`
+  const res = await fetch(base + url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(view),
+  })
+  if (!res.ok) throw await refusal(res, `${url} answered ${res.status}`)
+}
+
+export async function deleteView(partId: string, name: string): Promise<void> {
+  const url = `/api/parts/${encodeURIComponent(partId)}/views/${encodeURIComponent(name)}`
   const res = await fetch(base + url, { method: "DELETE" })
   if (!res.ok) throw await refusal(res, `${url} answered ${res.status}`)
 }

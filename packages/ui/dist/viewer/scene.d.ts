@@ -1,29 +1,27 @@
-import { Box3, Group, LineSegments, Mesh, Vector3, Light, Object3D, PerspectiveCamera, Plane, Raycaster } from 'three';
+import { Box3, Color, Group, LineSegments, Mesh, Vector3, Object3D, PerspectiveCamera, Plane, Raycaster } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Severity } from '../types';
 export declare const palette: {
     readonly stage: 15069435;
     readonly part: 16732720;
-    readonly context: 7897485;
-    readonly text: 14278116;
-    readonly textEdge: 9147814;
-    readonly edge: 10691593;
+    readonly context: 11121826;
+    readonly text: 16053751;
     readonly gridMinor: 13623537;
     readonly gridMajor: 12374760;
     readonly gridBorder: 10467021;
     readonly accent: 16732720;
     readonly fail: 13570600;
     readonly warn: 14714624;
-    readonly ghost: 8608554;
-    readonly cap: 7169436;
-    readonly pieceAlt: 9382418;
+    readonly ghost: 12158274;
+    readonly pieceAlt: 12139038;
     readonly sharp: 5088255;
-    readonly brass: 10120994;
-    readonly steel: 4146252;
-    readonly rubber: 1842465;
+    readonly brass: 11897147;
+    readonly steel: 5988458;
+    readonly rubber: 2631724;
     readonly bulb: 15777109;
 };
 export type Palette = typeof palette;
+export declare const BODIES: readonly [16732720, 15131096, 5212803, 9202334, 5991296, 12159594];
 export declare const stageColors: () => {
     stage: number;
     gridMinor: number;
@@ -31,13 +29,6 @@ export declare const stageColors: () => {
     gridBorder: number;
 };
 export declare const HIGHLIGHT_OPACITY = 0.62;
-/**
- * One bright key, a little ambient. The key is steep and strong on purpose: the part's own
- * color is the accent, and only an exposure that clips its red lifts the top face to the
- * design's #ff7050 while the side falls to #c42d12. The hemisphere is moved to Z, which is
- * up in this scene, so that gradient runs top to bottom rather than front to back.
- */
-export declare function createLights(): Light[];
 /**
  * The build plate at the printer's bed size. A bed is a rectangle, which is why this is not
  * a GridHelper (v1:744-768). `pitch` is the minor spacing in mm, every fifth line heavier,
@@ -71,8 +62,22 @@ export declare const isHardware: (name: string) => boolean;
 export declare const notPrinted: (name: string) => boolean;
 /** The color a node's name carries, or null for the part's own and the text's. */
 export declare function chosenColor(name: string): number | null;
+/** The color a mesh of the part is drawn in. */
+export declare const bodyColor: (mesh: Object3D) => number;
+/**
+ * Which of BODIES each piece wears, in the order the meshes come, or null for a part in one
+ * piece and for one whose colors somebody chose. Copies of one part are alike, and a set of
+ * nothing but copies takes turns.
+ */
+export declare function bodyTints(nodes: {
+    paint: string;
+    piece?: Piece;
+}[]): (number | null)[];
+export declare function edgeOf(hex: number, shade?: number): Color;
 /** One Mesh per isMesh node, each with its own material, the clip plane and an edge overlay (v1:1908-1928). */
 export declare function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette): Group;
+/** Draw the part so what is inside it shows, or solid again. */
+export declare function seeThrough(group: Object3D, on: boolean): void;
 /** One piece of an assembly: the part it is, and its own number in the set. */
 export interface Piece {
     part: string;
@@ -90,6 +95,7 @@ export declare function explodePieces(group: Object3D, amount: number, up?: [num
 export declare function pieceUnder(group: Object3D, ray: Raycaster, plane: Plane, cutting: boolean): Piece | null;
 /** Light every piece of `part`, the ones a change to it would change, and only those. */
 export declare function lightPiece(group: Object3D, part: string | null): void;
+export declare const printed: (group: Group) => Object3D<import('three').Object3DEventMap>[];
 /**
  * A part sits on the plate, centered, the way a slicer plates it. Where its own origin
  * falls is a modeling datum and nothing to do with printing (v1:1950-1960). Returns the
@@ -98,12 +104,8 @@ export declare function lightPiece(group: Object3D, part: string | null): void;
 export declare function plateGroup(group: Group, placed?: boolean): Box3;
 /** The bounds the section slider spans: the printed children only, in world space (v1:1063-1066). */
 export declare function printedBox(group: Group): Box3;
-/** Back writers increment, front writers decrement; both share the child's world matrix so a posed joint drags them (v1:1044-1060). */
+/** Back writers increment, front writers decrement, so what is left over is where the plane passes through material. */
 export declare function stencilWriters(child: Mesh, plane: Plane): Mesh[];
-/** The cut is painted only where the stencil says material passes the plane (v1:1013-1034). */
-export declare function capMesh(): Mesh;
-/** Places the cap over the cut: the part's center projected onto the plane, not coplanarPoint (v1:1084-1090). */
-export declare function placeCap(cap: Mesh, plane: Plane, box: Box3): void;
 /**
  * The face a rule fired on, painted onto the solid. Depth-tested, unlike the pins: a glow
  * seen through a wall would accuse the wrong face (v1:1000-1010).

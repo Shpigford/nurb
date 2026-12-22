@@ -14,12 +14,22 @@ const gl = vi.hoisted(() => ({
   instances: [] as { setSize: (w: number, h: number, u?: boolean) => void }[],
   lost: false,
   reinits: 0,
+  rooms: 0,
 }))
 
 vi.mock(import("three"), async (importOriginal) => {
   const actual = await importOriginal()
+  // The room's light is drawn by the graphics chip, which jsdom does not have.
+  class PMREMGenerator {
+    fromScene() {
+      gl.rooms++
+      return { texture: new actual.Texture(), dispose() {} }
+    }
+    dispose() {}
+  }
   class WebGLRenderer {
     domElement: HTMLCanvasElement
+    shadowMap = { needsUpdate: false }
     localClippingEnabled = false
     constructor(parameters: { canvas?: HTMLCanvasElement } = {}) {
       this.domElement = parameters.canvas ?? document.createElement("canvas")
@@ -51,7 +61,7 @@ vi.mock(import("three"), async (importOriginal) => {
     dispose() {}
     forceContextLoss() {}
   }
-  return { ...actual, WebGLRenderer: WebGLRenderer as unknown as typeof actual.WebGLRenderer }
+  return { ...actual, PMREMGenerator: PMREMGenerator as unknown as typeof actual.PMREMGenerator, WebGLRenderer: WebGLRenderer as unknown as typeof actual.WebGLRenderer }
 })
 
 const loads = vi.hoisted(() => ({ disposed: [] as string[], hold: false }))
@@ -148,8 +158,9 @@ type Holder = {
   }
   controls: { dispatchEvent: (e: { type: string }) => void; target: { set: (x: number, y: number, z: number) => void }; update: () => boolean }
   plane: { constant: number; normal: Vector3 }
-  writers: Object3D[]
-  cap: { visible: boolean }
+  cut: { attached: boolean; on: boolean; group: Group; handle: (camera: PerspectiveCamera, w: number, h: number) => { x: number; y: number; dir: [number, number]; perPx: number } | null }
+  studio: { cast: (...at: unknown[]) => void }
+  shade: boolean
   root: { children: Object3D[] }
   sketch: Group | null
   part: { getWorldPosition: (v: Vector3) => Vector3; children: Object3D[] } | null
@@ -180,15 +191,15 @@ it("swaps slider runs immediately and creates stencil meshes only when cutting",
   const view = render(<ViewerIsland glbUrl="/a.glb" />)
   await settle()
   const h = viewer(view.container)
-  expect(h.writers).toHaveLength(0)
+  expect(h.cut.attached).toBe(false)
   view.rerender(<ViewerIsland glbUrl="/b.glb" instantSwap />)
   await settle()
   expect(loads.disposed).toContain("/a.glb")
-  expect(h.writers).toHaveLength(0)
+  expect(h.cut.attached).toBe(false)
   view.rerender(<ViewerIsland glbUrl="/b.glb" section={{ axis: "z", t: 0.5 }} />)
   await settle()
-  expect(h.writers.length).toBeGreaterThan(0)
-  expect(h.writers.every((writer) => writer.visible)).toBe(true)
+  expect(h.cut.attached).toBe(true)
+  expect(h.cut.group.visible).toBe(true)
 })
 
 it("keeps the camera when a rebuild swaps in the same shape", async () => {

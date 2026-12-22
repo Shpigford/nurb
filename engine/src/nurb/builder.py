@@ -602,7 +602,8 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     The scene rides on the compound the same way checks.run reads it: an attribute,
     not an import, so this file stays ignorant of how assemblies work. The node
     names are the contract with every reader: `part`, `text`, and `color-<rrggbb>-<i>`
-    for a body in its own color, `context` for scenery, and `hardware-brass`,
+    for a body in its own color, `body-<i>-<tint>` for one body of a print-in-place part,
+    `context` for scenery, and `hardware-brass`,
     `hardware-steel`, `hardware-rubber` and `hardware-bulb` for the inserts, screws, O-rings and bulbs placed, which are never printed. An assembly's piece adds
     `@<part>@<i>` to its nodes, the part it is and its place in the scene, which is
     what lets the viewer open a piece when it is clicked and pull the pieces apart.
@@ -633,7 +634,8 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
 
         # Where the face had room for another peg: drawn faintly, never printed.
         board += [to_mesh(g, tolerance, up) for g in ghosts(shape)]
-        if split is None and not shown and not metal and not board:
+        apart = _tinted(shape) if split is None and getattr(shape, "_nurb_in_place", None) else None
+        if split is None and not shown and not metal and not board and not apart:
             from .meshpart import Mesh
 
             mesh = to_mesh(shape, tolerance, up)
@@ -646,8 +648,10 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
         # Each filament is its own node, so the viewer paints it. The meshes together
         # are the part: the base with its pockets, and what fills or stands on them.
         out = trimesh.Scene()
-        for i, (color, body) in enumerate(split or [(None, shape)]):
-            name = node_name(color, i)
+        named = [(node_name(color, i), body) for i, (color, body) in enumerate(split or [(None, shape)])]
+        if apart:
+            named = [(f"body-{i}-{tint}", body) for i, (tint, body) in enumerate(apart)]
+        for name, body in named:
             out.add_geometry(to_mesh(body, tolerance, up), node_name=name, geom_name=name)
         if shown or board:
             # What show_with() put beside the part is scenery, the same node an obstacle uses.
@@ -688,6 +692,17 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     for name, meshes in hardware_nodes(shape, tolerance, up).items():
         nodes.setdefault(name, []).extend(meshes)
     return _nodes_glb(nodes), None
+
+
+def _tinted(shape):
+    """A print-in-place part's bodies as [(tint, body)], so the viewer can tell them
+    apart. Bodies made alike share a tint, and a set of nothing but copies alternates two."""
+    solids = shape.solids()
+    kinds = {}
+    tints = [kinds.setdefault((round(s.volume, 1), round(s.area, 1)), len(kinds)) for s in solids]
+    if len(kinds) == 1:
+        tints = [i % 2 for i in range(len(solids))]
+    return list(zip(tints, solids))
 
 
 def _scenery(item, tolerance, up):

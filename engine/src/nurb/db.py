@@ -298,6 +298,8 @@ MIGRATIONS = [
         presets INTEGER NOT NULL
     );
     """,
+    # Named camera views saved with a part ("Latch"), as a JSON list.
+    lambda conn: _add_views(conn),
 ]
 
 # The tables a library is made of, parents before children so a merged row finds its
@@ -424,6 +426,11 @@ def _add_fit_history(conn):
             stepped INTEGER NOT NULL, reported_at TEXT NOT NULL
         )
     """)
+
+
+def _add_views(conn):
+    conn.execute("ALTER TABLE parts ADD COLUMN views TEXT")
+    _updated_trigger(conn, "parts")
 
 
 def _add_archived(conn):
@@ -1411,6 +1418,71 @@ def labels_of(conn, part_id):
     return conn.execute(
         "SELECT * FROM labels WHERE part_id = ? ORDER BY created_at, name", (part_id,)
     ).fetchall()
+
+
+# How many views an agent may keep on one part, and how many a part holds in all.
+AGENT_VIEWS = 3
+VIEWS = 12
+
+
+def views_of(part):
+    """A part's saved views, oldest first: name, the spot looked at and the way from it to
+    the camera, both in the part's own coordinates, and how many mm the picture spans."""
+    return json.loads(part["views"] or "[]")
+
+
+def _part_views(conn, part_id):
+    part = conn.execute("SELECT project_id, views FROM parts WHERE id = ?", (part_id,)).fetchone()
+    if part is None:
+        raise ValueError(f"no part {part_id!r}")
+    return part["project_id"], views_of(part)
+
+
+def save_view(conn, part_id, name, at, way, across, by):
+    """Keep a camera view under a name, or point the view of that name somewhere else.
+    `by` is "agent" or "person". An agent never changes a view a person saved."""
+    name = (name or "").strip()
+    if not name:
+        raise ValueError("a view needs a name")
+    if len(name) > NAME_LIMIT:
+        raise ValueError(f"a view's name is at most {NAME_LIMIT} characters")
+    at, way, across = [float(v) for v in at], [float(v) for v in way], float(across)
+    if len(at) != 3 or len(way) != 3 or not all(math.isfinite(v) for v in (*at, *way, across)):
+        raise ValueError("a view needs a spot and a direction, three finite numbers each")
+    if math.hypot(*way) < 1e-6:
+        raise ValueError("the direction to the camera cannot be zero")
+    if not 1 <= across <= 5000:
+        raise ValueError("a view spans 1 to 5000 mm")
+    view = {"name": name, "at": at, "from": way, "across": across, "by": by}
+    with transaction(conn):
+        project_id, views = _part_views(conn, part_id)
+        place = next((i for i, v in enumerate(views) if v["name"].casefold() == name.casefold()), None)
+        if by == "agent" and place is not None and views[place]["by"] != "agent":
+            raise ValueError(f"the person saved a view called {views[place]['name']}; give yours another name")
+        if place is not None:
+            views[place] = view
+        elif by == "agent" and sum(v["by"] == "agent" for v in views) >= AGENT_VIEWS:
+            raise ValueError(f"you can keep {AGENT_VIEWS} views on a part; delete one first or reuse its name")
+        elif len(views) >= VIEWS:
+            raise ValueError(f"a part holds {VIEWS} views; remove one first")
+        else:
+            views.append(view)
+        conn.execute("UPDATE parts SET views = ? WHERE id = ?", (json.dumps(views), part_id))
+    changed("part", part_id, project_id)
+    return name
+
+
+def delete_view(conn, part_id, name, by):
+    with transaction(conn):
+        project_id, views = _part_views(conn, part_id)
+        found = next((v for v in views if v["name"] == name), None)
+        if found is None:
+            raise ValueError(f"no view called {name}")
+        if by == "agent" and found["by"] != "agent":
+            raise ValueError(f"the person saved {name}, so only they can remove it")
+        views.remove(found)
+        conn.execute("UPDATE parts SET views = ? WHERE id = ?", (json.dumps(views) if views else None, part_id))
+    changed("part", part_id, project_id)
 
 
 def approve_project(conn, project_id):
