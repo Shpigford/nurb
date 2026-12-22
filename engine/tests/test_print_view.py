@@ -241,3 +241,61 @@ def test_a_side_that_is_not_one_is_refused(conn, client):
     tee = make(conn, tee=TEE)["tee"]
     for bad in ({"normal": [0, 0]}, {"normal": [0, 0, 0]}, {"normal": "up"}, {"normal": [0, 0, 1], "up": [0, 0, 0]}, {"normal": [0, None, 1]}):
         assert client.post(f"/api/parts/{tee}/side", json=bad).status_code == 400, bad
+
+
+def turn(client, part, *normal):
+    answer = client.post(f"/api/parts/{part}/side", json={"normal": normal, "up": [0, 0, 1]})
+    assert answer.status_code == 200, answer.text
+
+
+def test_a_mesh_part_has_a_bed_and_gets_its_supports(conn, client):
+    mesh = TEE.replace("return ", "return Mesh(").rstrip() + ")\n"
+    part = make(conn, tee=mesh)["tee"]
+    piece = view(client, part)["pieces"][0]
+    assert piece["supports"] is None and piece["grams"] > 0
+    turn(client, part, 0, 1, 0)
+    assert view(client, part)["pieces"][0]["supports"] == "on"
+    assert "tree supports" in printed(client, part)[1]
+
+
+def test_a_plate_lying_on_its_letters_needs_supports_and_no_swap(conn, client):
+    text = "from nurb import *\n\n\n@part\ndef sign():\n    return add_text(Box(100, 60, 4), 'HI', size=12, depth=3, style='raised')\n"
+    part = make(conn, sign=text)["sign"]
+    assert "swap" in printed(client, part)[1]
+    turn(client, part, 0, 0, 1)
+    assert view(client, part)["pieces"][0]["supports"] == "on"
+    assert "swap" not in printed(client, part)[1]
+
+
+def test_turning_a_part_keeps_the_sizes_on_the_page(conn, client):
+    part = make(conn, tee=TEE)["tee"]
+    client.post(f"/api/parts/{part}/params", json={"values": {"height": 60.0}})
+    turn(client, part, 0, 1, 0)
+    assert json.loads(db.latest_run(conn, part)["overrides"]) == {"height": 60.0}
+    assert view(client, part, values={"height": 60.0})["pieces"][0]["size"] == [40, 60, 30]
+
+
+def test_every_assembly_a_piece_is_in_builds_again(conn, client):
+    parts = make(conn, lid=LID, body=BODY, box=BOX, pair="from nurb import *\n\n\n@assembly\ndef pair():\n    return use(\"box\"), Pos(80, 0, 0) * use(\"box\")\n")
+    while engine_run.take_rebuild():
+        pass
+    turn(client, parts["lid"], 1, 0, 0)
+    queued = set()
+    while (part := engine_run.take_rebuild()):
+        queued.add(part)
+    assert queued == {parts["box"], parts["pair"]}
+
+
+def test_a_piece_in_two_colors_cannot_have_a_plate_for_each(conn, client):
+    lid = LID.replace('"#1a1a1a")', '"#1a1a1a", None)').replace("return add_color(Box(40, 30, 3), \"#1a1a1a\", None)", "return add_color(add_color(Box(40, 30, 3), \"#1a1a1a\"), \"#ffffff\", Pos(0, 0, 1) * Box(10, 10, 1))")
+    parts = make(conn, lid=lid, body=BODY, box=BOX)
+    assert view(client, parts["box"])["colors"] == 1
+
+
+def test_a_bad_side_in_a_card_is_said_in_words(conn, client):
+    part = make(conn, tee=TEE)["tee"]
+    for bad in ("5", "[0, 0, 0]"):
+        db.edit_card(conn, part, lambda _: f"```toml\n[part]\nup = {bad}\n```\n")
+        assert mcp_server.card_side(db.parts_of(conn, db.get_project(conn, conn.execute("SELECT project_id FROM parts").fetchone()[0])["id"])[0]["card_md"]) is None
+        with pytest.raises(ValueError, match="up must be three numbers"):
+            checks._apply(checks.Context(), checks.settings_of(f"```toml\n[part]\nup = {bad}\n```"), "tee.md")

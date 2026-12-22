@@ -419,6 +419,8 @@ export default function PartView({
   // Where the printer's row is drawn: in the Print view, and nowhere while the design is on
   // the stage. It is mounted all along, because it is also what prices each build.
   const [sliceHost] = useState(() => document.createElement("div"))
+  // One ref for good: a new one each render would take the row out and back, and the keyboard's place with it.
+  const sliceSlot = useCallback((el: HTMLDivElement | null) => void el?.append(sliceHost), [sliceHost])
   const [snapsOpen, setSnapsOpen] = useState(false)
   const [springsOpen, setSpringsOpen] = useState(false)
   const [pegboardOpen, setPegboardOpen] = useState(true)
@@ -851,6 +853,10 @@ export default function PartView({
   // A part that has never been built has nothing to lay on a bed.
   const canPrint = !!part && !viewing && !noDesign && !!build?.glb_url
   const onPrint = printOpen && canPrint
+  // Asked for once: coming back to the part later keeps the count it was left at.
+  useEffect(() => {
+    if (onPrint && fillFor === part?.id) setFillFor(null)
+  }, [onPrint, fillFor, part?.id])
   // The stage's keys, shown beside the controls they press. Typing in a field
   // or a dialog never reaches them, and a key held with Cmd or Ctrl belongs to
   // the browser or the app, except Cmd+\, which hides the conversation.
@@ -1667,7 +1673,7 @@ export default function PartView({
           values={values}
           building={building}
           printer={copiesPrinter}
-          slice={<div ref={(el) => { el?.append(sliceHost) }} />}
+          slice={<div ref={sliceSlot} />}
           sliceStatus={sliceStatus}
           hardware={hardware}
           savedHardware={savedHardware}

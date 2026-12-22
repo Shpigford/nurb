@@ -2601,7 +2601,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
             except mcp_server.Refused as exc:
                 raise _Refused(400, str(exc)) from None
             if revision_id is not None:
-                engine_run.run_build(conn, part["id"])
+                # At the sizes on the page, saved or not: turning a part over changes none of them.
+                was = db.latest_run(conn, part["id"], summary=True)
+                engine_run.run_build(conn, part["id"], overrides=json.loads(was["overrides"] or "null") if was else None)
             return {"side": mcp_server.card_side(mcp_server._part(conn, row["project_id"], row["name"])["card_md"])}
 
         return await acted(work)
@@ -3419,8 +3421,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         run = db.latest_ok_run(conn, part["id"])
         printer = db.get_project(conn, part["project_id"])["printer_toml"]
         profile = mcp_server._printer_summary(printer).get("profile")
-        # An assembly's pieces each lie on the side their own card names.
-        sides = [mcp_server.card_side(p["card_md"]) for p in db.parts_of(conn, part["project_id"])]
+        # An assembly's pieces each lie on the side, and weigh what the plastic does, that their own cards name.
+        sides = [(mcp_server.card_side(p["card_md"]), mcp_server.card_material(p["card_md"])) for p in db.parts_of(conn, part["project_id"])]
         return json.dumps([run and run["id"], values, printer, checks.profiles().get(profile), gap, sides], sort_keys=True, default=str)
 
     async def fill_of(request):

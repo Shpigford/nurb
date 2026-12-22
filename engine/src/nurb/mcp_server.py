@@ -8,6 +8,7 @@ and an HTTP mount without knowing which it is.
 import ast
 import base64
 import collections
+import contextlib
 import functools
 import hashlib
 import io
@@ -1060,7 +1061,7 @@ def card_side(card_md):
     except ValueError:
         return None
     up = {**block.get("printer", {}), **block.get("part", {})}.get("up")
-    return tuple(up) if up else None
+    return tuple(up) if checks.is_direction(up) else None
 
 
 def choose_side(conn, part_row, up):
@@ -1068,10 +1069,10 @@ def choose_side(conn, part_row, up):
     new revision of its card, which the checks and every print file read. `up` is what
     points at the ceiling then, in the part's own axes. Returns the revision id, or None
     when it already lies that way."""
-    from . import card, shared, sides
+    from . import card, checks, shared, sides
 
     if up is not None:
-        if not isinstance(up, (list, tuple)) or len(up) != 3 or not all(isinstance(v, (int, float)) and math.isfinite(v) for v in up) or not any(up):
+        if not checks.is_direction(up):
             raise Refused("up must be three numbers, the direction that points up when it prints")
         up = tuple(round(v, 6) + 0.0 for v in sides.unit(up))
         if math.dist(up, sides.Z_UP) < 1e-4:
@@ -1080,17 +1081,24 @@ def choose_side(conn, part_row, up):
         raise Refused(f"{part_row['name']} has no design yet, so there is nothing to lay down")
     if card_side(part_row["card_md"]) == up:
         return None
+    with contextlib.suppress(ValueError):
+        for name, variant in checks.settings_of(part_row["card_md"] or "").get("variants", {}).items():
+            if "up" in {**variant.get("printer", {}), **variant.get("part", {})}:
+                raise Refused(f"The variant {name} says which side it prints on, so the side is set in the part's card. Ask for it in the chat.")
     try:
         card_md = card.with_side(part_row["card_md"], up)
     except ValueError as exc:
         raise Refused(f"{part_row['name']}: {exc}") from None
     note = "Prints on another side" if up else "Prints the way it was designed"
     revision = db.add_revision(conn, part_row["id"], part_row["source"], card_md=card_md, note=note)
-    # An assembly prints its pieces, so it says again which of them need supports.
-    engine_run.want_rebuild(
-        [r["id"] for r in db.parts_of(conn, part_row["project_id"]) if r["kind"] == "part" and not r["archived"] and part_row["name"] in shared.placed(r["source"] or "")],
-        part_row["project_id"],
-    )
+    # An assembly prints its pieces, and those of the assemblies in it, so each says again
+    # which of them need supports and what they cost.
+    places = {r["name"]: (r["id"], shared.placed(r["source"] or "")) for r in db.parts_of(conn, part_row["project_id"]) if r["kind"] == "part" and not r["archived"]}
+    turned, users = {part_row["name"]}, []
+    while found := [name for name, (_, placed) in places.items() if name not in turned and turned & set(placed)]:
+        turned.update(found)
+        users += [places[name][0] for name in found]
+    engine_run.want_rebuild(users, part_row["project_id"])
     return revision
 
 

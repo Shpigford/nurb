@@ -2226,6 +2226,12 @@ def settings_of(text, where="the card"):
         raise ValueError(f"{where}: settings block is not valid TOML ({exc})") from exc
 
 
+def is_direction(up):
+    return isinstance(up, (list, tuple)) and len(up) == 3 and any(up) and all(
+        isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e9 for v in up
+    )
+
+
 def _apply(ctx, block, where):
     ctx.accepted = {**ctx.accepted, **block.get("accepted", {})}
     tunables = {**block.get("printer", {}), **block.get("part", {})}
@@ -2236,6 +2242,8 @@ def _apply(ctx, block, where):
                 f"have: {', '.join(sorted(vars(Context())))}"
             )
         setattr(ctx, field_name, tuple(value) if isinstance(value, list) else value)
+    if "up" in tunables and not is_direction(ctx.up):
+        raise ValueError(f"{where}: up must be three numbers, the direction that points up when it prints, not {ctx.up!r}")
     if ctx.material is not None:
         ctx.material = str(ctx.material).lower()
         if ctx.material not in SHRINK:

@@ -145,8 +145,18 @@ def laid(shape, ctx):
 def needs_support(shape, ctx):
     """Whether part of this would print over nothing, with `ctx.up` as the build direction."""
     from . import checks
+    from .meshpart import Mesh
+    from .text import lettering
 
-    return any(f.severity == FAIL for f in checks.run(shape, ctx, only=("overhang", "floating")))
+    lettered = lettering(shape)
+    if lettered is not None and lettered.blank is not None:
+        # The rules leave letters out, so a plate lying on its raised letters looks grounded to them.
+        up = Vector(*ctx.up).normalized()
+        if checks._span(lettered.blank, up)[0] > checks._span(shape, up)[0] + 0.05:
+            return True
+    # A mesh's overhangs are only ever warnings, because nothing tells its curves from its flats.
+    found = checks.run(shape, ctx, only=("overhang", "floating"))
+    return any(f.severity == FAIL or isinstance(shape, Mesh) for f in found)
 
 
 def _underside(seated, s, z):

@@ -597,7 +597,8 @@ def _export_in_process(
             builder.write_3mf(plate_by_filament, target, colors, heights)
             if for_slice:
                 return {"bytes": target.read_bytes(), "filename": target.name, "colors": colors, "tuned": tuned}
-            lettered = lettering(shape)
+            # Off the part as it lies: on another side the letters are not the last layers.
+            lettered = lettering(plate[0] if len(plate) == 1 else shape)
             text_note = None
             if colors and len(colors) > 1:
                 assignments = [
@@ -991,11 +992,12 @@ def _rough_grams(solid, material, nozzle):
     from . import slicing
     from .printsettings import carried
 
+    area = solid.trimesh.area if hasattr(solid, "trimesh") else solid.area
     if getattr(carried(solid), "vase", False):
-        filled = solid.area / 2 * nozzle
+        filled = area / 2 * nozzle
     else:
         # Walls, top and bottom come to about three lines of plastic round the outside.
-        skin = min(solid.volume, solid.area * int(slicing.TUNED["wall_loops"]) * nozzle * 0.9)
+        skin = min(solid.volume, area * int(slicing.TUNED["wall_loops"]) * nozzle * 0.9)
         filled = skin + (solid.volume - skin) * float(slicing.TUNED["sparse_infill_density"].rstrip("%")) / 100
     return filled / 1000 * DENSITY.get(material or "pla", 1.24)
 
@@ -1092,8 +1094,9 @@ def _print_in_process(
             "arranger": slicing.label(kit[3]) if kit else None,
             "pieces": [row for _, row in rows],
             "beside": beside,
-            # How many sets of plates one color each would give: 1 is nothing to split.
-            "colors": len(groups),
+            # How many sets of plates one color each would give: 1 is nothing to split. A piece in
+            # two colors needs both on its plate, so a part with one cannot be split at all.
+            "colors": len(groups) if all(len(used) == 1 for used in groups) else 1,
             "plates": [
                 {
                     "pieces": [i for i, _ in placed],
