@@ -2676,6 +2676,110 @@
   }
  },
  {
+  "name": "show",
+  "title": "Show the person on the part",
+  "description": "Point at a place on the part on the person's screen, with one short sentence. The camera moves there, and can cut the part open or put a hinge or slide at a position that was checked. Use it for what you really checked on this build, with the result you got: where a latch catches, the wall you measured, the gap inside. Use it too when the person asks where something is or how it works. Never use it as decoration or before you have the result. Two or three in a turn are plenty. The person can stop following, so say what matters in your answer as well. Nothing is changed or saved, and the view goes back when your turn ends.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name",
+    "say"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore."
+    },
+    "say": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 120,
+     "description": "What the person is looking at, in plain words, up to 120 characters: The latch clicks over this lip as the lid shuts."
+    },
+    "at": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 3,
+     "maxItems": 3,
+     "description": "The spot to point at, [x, y, z] in the part's own mm, on or near a surface. With motion, where the spot is once things have moved. Leave it out with motion to point where the pieces catch or jam."
+    },
+    "piece": {
+     "type": "string",
+     "description": "In an assembly, the part to outline, by its name."
+    },
+    "cut": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "axis"
+     ],
+     "description": "Cut the part open to look inside. The half nearer the camera is taken away.",
+     "properties": {
+      "axis": {
+       "type": "string",
+       "enum": [
+        "x",
+        "y",
+        "z"
+       ],
+       "description": "The direction the cut is across. z shows a floor plan."
+      },
+      "position": {
+       "type": "number",
+       "description": "Where along that axis, in the part's own mm. Leave it out to cut through the spot."
+      }
+     }
+    },
+    "motion": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "position"
+     ],
+     "description": "Put what moves at a position its check reached. The motion lines of a build say which those are.",
+     "properties": {
+      "position": {
+       "type": "number",
+       "description": "Degrees for a hinge, mm for a slide, as the build reports them."
+      },
+      "name": {
+       "type": "string",
+       "description": "Which one, when more than one thing moves."
+      }
+     }
+    },
+    "from": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 3,
+     "maxItems": 3,
+     "description": "The way from the spot to the camera, [x, y, z]. [1, -1, 0.8] looks from the front right, above. Leave it out and nurb picks a side."
+    },
+    "across": {
+     "type": "number",
+     "minimum": 1,
+     "maximum": 5000,
+     "description": "How many mm the picture spans. Leave it out for a close look with some room around it."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
   "name": "save_view",
   "title": "Save a view of the part",
   "description": "Save a named camera view with the part, so the person can jump to the detail you mean from the camera menu. Use it once a build passes and the part has a detail worth a close look, such as a latch, a hinge or a cable exit. A plain part needs none. Up to 3 of yours per part. An existing name of yours is moved. After an edit moves the detail, save the view again at its new place.",

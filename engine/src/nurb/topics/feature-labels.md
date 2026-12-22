@@ -1,5 +1,5 @@
 functions:
-covers: following a hole, flat face or slot through edits, checking hole size, count and spacing, resizing holes and flats on the part, and saving a camera view of a detail
+covers: following a hole, flat face or slot through edits, checking hole size, count and spacing, resizing holes and flats on the part, saving a camera view of a detail, and pointing at a spot on the person's screen
 
 ## Follow a feature
 
@@ -44,3 +44,17 @@ Call `save_view` after a build passes, with the detail's middle as `at`, in the 
 You can keep three views on a part. Saving under a name you used before moves that view, so save again after an edit that moves the detail. Delete a view with `delete_view` when its detail is gone. A view the person saved is theirs: you cannot move or delete it.
 
 Say the view's name in your answer, so the person knows it is there.
+
+## Show what you checked
+
+`show` points at a place on the part on the person's screen, with one sentence of yours beside it. Call it after the check, never before: the build is done, you read a number or a finding, and this is where it is. The sentence says what was found in the person's words: "This wall is 2.4 mm, the same as the rest." A place you have no result for is not worth a pointer, and neither is a tour of the part.
+
+- **A measured spot:** `at`, a point on the surface from the inspect lines or the source.
+- **Something inside:** add `cut` with an axis. Without a position it cuts through the spot, so the spot is on the cut face.
+- **A hinge, latch or slide:** `motion` with a position from the build's motion lines. Leave out `at` and the pointer stands where the pieces catch or jam, or in the middle of what moves when they do neither. A position the check never reached is refused.
+- **One part of an assembly:** `piece` with its name, which outlines it.
+- **The whole part from one side:** `from` alone.
+
+The result's `build_found` is what the build found at that position. If your sentence says something else, your sentence is wrong.
+
+When the person asks where something is or how it works, answer with `show` first and words after: the place, then the cut or the position that explains it. Two or three in a turn are plenty, because each stays up long enough to be read.

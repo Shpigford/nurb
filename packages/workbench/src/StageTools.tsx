@@ -97,6 +97,8 @@ interface StageToolsProps {
   beside?: boolean
   /** The motion's own controls, between its name and Done. */
   motion: ReactNode
+  /** An agent is showing something, which takes the bar until it is done or stopped: who has the view, what the build found there, and the way out. */
+  shown?: { title: string; found?: string; action: string; hint: string; onAction: () => void } | null
 }
 
 /**
@@ -104,7 +106,7 @@ interface StageToolsProps {
  * tool's controls in place of the rest, and Done, or Escape, puts them back.
  */
 export default function StageTools({
-  ref, viewItems, tools, tool, onTool, section, setSection, size, apart, setApart, measured, onMeasureAgain, measuring, onMeasuring, moving, boards, motion, beside,
+  ref, viewItems, tools, tool, onTool, section, setSection, size, apart, setApart, measured, onMeasureAgain, measuring, onMeasuring, moving, boards, motion, beside, shown,
 }: StageToolsProps) {
   const bar = useRef<HTMLDivElement>(null)
   // Swapping the bar takes away the button that was pressed. A keyboard stays in the bar:
@@ -172,11 +174,20 @@ export default function StageTools({
       <div
         ref={bar}
         role="group"
-        aria-label={on ? on.label : "Part tools"}
+        aria-label={shown ? shown.title : on ? on.label : "Part tools"}
         onKeyDown={onKeyDown}
-        className={`panel pointer-events-auto flex min-h-14 max-w-full min-w-0 items-center ${on ? "gap-3.5 pr-[11px] pl-4" : "p-1"} ${tool === "section" ? "max-[1360px]:gap-2" : ""}`}
+        className={`panel pointer-events-auto flex min-h-14 max-w-full min-w-0 items-center ${shown ? "gap-3 pr-[11px] pl-4" : on ? "gap-3.5 pr-[11px] pl-4" : "p-1"} ${tool === "section" && !shown ? "max-[1360px]:gap-2" : ""}`}
       >
-        {on ? (
+        {shown ? (
+          <>
+            <Icon name="pointer" className="size-4! shrink-0 text-ink" />
+            <span role="status" className="text-label shrink-0 font-semibold text-ink">{shown.title}</span>
+            {shown.found ? <span className="text-label min-w-0 truncate font-normal text-ink-soft" title={`${shown.found}. From the build’s own check.`}>{shown.found}</span> : null}
+            <Button variant="ink" className="h-8 shrink-0 px-3.5" title={shown.hint} onClick={shown.onAction}>
+              {shown.action}
+            </Button>
+          </>
+        ) : on ? (
           <>
             <Icon name={on.icon} className="size-4! text-ink" />
             {on.tool === "move" ? null : <span className={`text-label shrink-0 font-semibold text-ink ${on.tool === "section" ? "max-[1360px]:sr-only" : ""}`}>{on.tool === "section" ? "Section cut" : on.label}</span>}

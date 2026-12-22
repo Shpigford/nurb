@@ -89,6 +89,8 @@ export function useProject(projectId: string | null): {
       if (shape) return setEarly((was) => ({ ...was, [shape.part_id]: { id, shape } }))
       setEarly((was) => Object.fromEntries(Object.entries(was).filter(([, sent]) => sent.id !== id)))
     }
+    // What an agent points at changes nothing about the project.
+    if (event.kind.startsWith("show")) return
     // An engine that came back has forgotten what it was checking. A bench change has no project either.
     if (!event.project_id && event.kind !== "workshop") setEarly({})
     // A reconnect arrives with no project, so it refetches too. So does a bench

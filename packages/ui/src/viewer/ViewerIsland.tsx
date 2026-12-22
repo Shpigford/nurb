@@ -188,6 +188,12 @@ export interface ViewerIslandProps {
   /** Keeps the view on screen under a name. The menu offers it when this is given. */
   onSaveView?: (view: NamedView) => Promise<void>
   onRemoveView?: (name: string) => Promise<void>
+  /** A view to go to and stay at while it is set, by somebody other than the person. Once it is gone the camera
+   * goes back to where they had it, unless they moved it themselves, which `onTurned` says. */
+  follow?: (Omit<NamedView, "name"> & { id: string }) | null
+  onTurned?: () => void
+  /** Names whoever set the cut and the pose, so taking those over never shifts the person's own cut. */
+  posedBy?: string
   /** Drawn over the canvas, each with its top-left corner on its point. */
   anchors?: ViewerAnchor[]
   /** Drawn on the edges of the part's box, one per axis. */
@@ -418,6 +424,14 @@ interface Holder {
   camTimer: ReturnType<typeof setTimeout> | null
   /** Draws the stage again. `turned` says only the camera moved, so the shadow still holds. */
   render: (turned?: boolean) => void
+  /** What the person was looking at before somebody else took the camera. */
+  before: { position: Vector3; target: Vector3; eased: Holder["eased"]; touched: boolean } | null
+  /** Gives the person's own cut its side back. */
+  recut: (() => void) | null
+  /** Where the camera stood as what it follows changed. */
+  leaving: { position: Vector3; target: Vector3 } | null
+  /** A hand is on the view right now. */
+  hand: boolean
   /** Tells the page where the camera came to rest. */
   report: () => void
   /** Moves each anchor's element to where its point lands on screen. */
@@ -515,7 +529,7 @@ function preview(h: Holder, playback: Playback | undefined, props: ViewerIslandP
     h.posed = now
     if (h.measured.length) props.onMeasure?.(null)
     // The cut stays where it stands while the pieces move through it, so its share of a size that changed does too.
-    if (was && props.section) {
+    if (was && props.section && props.section.mm === undefined) {
       const { axis } = props.section
       const box = printedBox(h.part, h.previewing)
       const at = was.min[axis] + (was.max[axis] - was.min[axis]) * props.section.t
@@ -562,6 +576,45 @@ function pathOnScreen(h: Holder, track: MotionTrack): { x: number; y: number }[]
     const at = h.part!.localToWorld(p.clone()).project(h.camera)
     return { x: ((at.x + 1) / 2) * h.lastW, y: ((1 - at.y) / 2) * h.lastH }
   })
+}
+
+const standsAt = (h: Holder) => ({ position: h.camera.position.clone(), target: h.controls!.target.clone() })
+
+/** Keep what the person was looking at, before anything on the stage changes for what is shown. */
+function beforeFollow(h: Holder, following: boolean): void {
+  if (!h.controls || !h.part) return
+  h.leaving = standsAt(h)
+  if (!following || h.before || h.hand) return
+  // A view that is still settling is theirs, and is told before the camera leaves it.
+  if (h.camTimer) {
+    clearTimeout(h.camTimer)
+    h.report()
+  }
+  h.before = { ...standsAt(h), eased: { shift: h.eased.shift.clone(), added: h.eased.added }, touched: h.touched }
+}
+
+/** Move the camera to what is shown, or back to where the person had it. */
+function followTo(h: Holder, view: ViewerIslandProps["follow"], taken?: () => void): void {
+  if (!h.controls || !h.part) return
+  if (view && !h.before) return taken?.() // their hand was on it already
+  const { before } = h
+  if (!before) return
+  const from = h.leaving ?? standsAt(h)
+  h.controls.stopMotion()
+  h.quiet = true
+  const to = view ? cameraOf(view, h.part, h.camera) : before
+  h.camera.position.copy(to.position)
+  h.controls.target.copy(to.target)
+  h.controls.update()
+  h.quiet = false
+  if (view) h.eased = { shift: new Vector3(), added: 0 }
+  else {
+    h.eased = before.eased
+    h.touched = before.touched
+  }
+  // Theirs until the camera is there: something else shown on the way back returns to the same view.
+  glide(h, from, view ? undefined : () => { h.before = null })
+  h.render(true)
 }
 
 const pinned = (h: Holder, { mesh, shape, feature }: Found, faint = false) => {
@@ -928,13 +981,20 @@ function tryPurge(h: Holder, wanted: boolean | undefined, done: { current: boole
   done.current = runPurge(h)
 }
 
+/** A place in the part's own mm as a share of the box that is cut. */
+function shareAt(part: Group, box: Box3, axis: Section["axis"], mm: number): number {
+  const at = part.localToWorld(new Vector3().setComponent("xyz".indexOf(axis), mm))[axis]
+  return (at - box.min[axis]) / (box.max[axis] - box.min[axis] || 1)
+}
+
 function applySection(h: Holder, section: Section | null | undefined) {
   if (section && h.part) {
     if (!h.cut.attached) {
       h.part.updateMatrixWorld(true)
       h.cut.attach(printed(h.part) as Mesh[])
     }
-    h.cut.apply(section, printedBox(h.part, h.previewing), h.camera)
+    const box = printedBox(h.part, h.previewing)
+    h.cut.apply(section.mm === undefined ? section : { ...section, t: shareAt(h.part, box, section.axis, section.mm) }, box, h.camera)
   } else h.cut.park(PARKED)
   h.render()
 }
@@ -1179,7 +1239,7 @@ function placeHandle(h: Holder, el: HTMLElement | null): void {
 }
 
 /** Put each motion's handle on the edge of what it moves, inside the free box and off the panels, with its number above it. */
-function placeMotion(h: Holder, playback: Playback | undefined, els: (HandleEls | null)[], cut: HTMLElement | null): void {
+function placeMotion(h: Holder, playback: Playback | undefined, els: (HandleEls | null)[], cut: HTMLElement | null, marked: [number, number] | null): void {
   const taken: [number, number][] = []
   // The cut's own handle can stand on the same edge, and it was there first.
   const put = cut?.style.visibility === "visible" ? /translate\(([-\d.]+)px, ([-\d.]+)px/.exec(cut.style.transform) : null
@@ -1197,6 +1257,8 @@ function placeMotion(h: Holder, playback: Playback | undefined, els: (HandleEls 
       offPanels(h.covers, Math.max(left, Math.min(x, left + width - w)), Math.max(top, Math.min(y, top + height - ht)), w, ht)
     const size = el.handle.offsetWidth
     let [x, y] = inside(at.x - size / 2, at.y - size / 2, size, size)
+    // What somebody points at stays in sight, and its words open to the right of it.
+    if (marked && Math.hypot(x + size / 2 - marked[0], y + size / 2 - marked[1]) < size / 2 + 12) x = marked[0] - size - 14
     // Two on one spot: the second steps aside.
     for (let tries = 0; tries < 6 && taken.some(([a, b]) => Math.hypot(a - x, b - y) < size + 4); tries++) x += 12
     taken.push([x, y])
@@ -1329,6 +1391,10 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       nudgeRaf: 0,
       purgeRaf: 0,
       camTimer: null,
+      before: null,
+      recut: null,
+      leaving: null,
+      hand: false,
       render: () => {},
       report: () => {},
       place: () => {},
@@ -1407,6 +1473,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         return box?.width ? [[box.left - ground.left, box.top - ground.top, box.bottom - ground.top] satisfies Cover] : []
       })
       const mesh = h.part?.children.find((o) => (o as Mesh).isMesh && !notPrinted(o.name))
+      let marked: [number, number] | null = null
       for (const [i, anchor] of (latest.current.anchors ?? []).entries()) {
         const el = anchorEls.current[i]
         if (!el) continue
@@ -1426,6 +1493,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         el.toggleAttribute("data-flip", flip)
         el.style.visibility = "visible"
         const y = ((1 - at.y) / 2) * h.lastH
+        if (anchor.asShown) marked = [x, y]
         if (anchor.keepVisible) {
           // A lost label can be outside the new bounds. Keep Move and Save reachable.
           const origin = x - (flip ? el.offsetWidth : 0)
@@ -1469,7 +1537,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       }
       placePiece(h, latest.current.piece?.index, pieceEl.current)
       placeHandle(h, handleEl.current)
-      placeMotion(h, latest.current.playback, motionEls.current, handleEl.current)
+      placeMotion(h, latest.current.playback, motionEls.current, handleEl.current, marked)
       // Where two names would cover each other, the first keeps its place.
       const taken: [number, number, number, number][] = []
       for (const [i, label] of labelsRef.current.entries()) {
@@ -1513,7 +1581,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         container.style.setProperty("--free-left", `${to.left}px`)
         container.style.setProperty("--free-bottom", `${h.lastH - to.top - to.height}px`)
       }
-      aimAt(h, to, !!latest.current.camera || h.touched || !!h.nudgeRaf, instant || !h.free.width)
+      aimAt(h, to, !!latest.current.camera || h.touched || !!h.nudgeRaf || !!h.before, instant || !h.free.width)
     }
     const observer = new ResizeObserver((entries) => {
       const rect = entries[entries.length - 1].contentRect
@@ -1536,24 +1604,35 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         target: h.controls.target.toArray() as Vec3,
       })
     }
+    // The person turned the view, so it is theirs from here on.
+    const letGo = () => {
+      if (!h.before) return
+      h.before = null
+      latest.current.onTurned?.()
+    }
     const onChange = () => {
       h.render(true)
       // A look around the empty bed is not a view of the part.
       if (h.quiet || (!h.part && !h.sketch)) return
       h.touched = true
       setAtView(null)
+      letGo()
       if (h.camTimer) clearTimeout(h.camTimer)
       h.camTimer = setTimeout(reportCamera, 250)
     }
     h.controls?.addEventListener("change", onChange)
     // A hand on the part ends any move the page was making, where it had got to.
     const onStart = () => {
+      h.hand = true
       if (!h.nudgeRaf) return
       cancelAnimationFrame(h.nudgeRaf)
       h.nudgeRaf = 0
       h.quiet = false
+      letGo()
     }
+    const onEnd = () => { h.hand = false }
     h.controls?.addEventListener("start", onStart)
+    h.controls?.addEventListener("end", onEnd)
 
     // A theme switch repaints the stage and redraws the bed in place; the part keeps its colour.
     const themeWatch = new MutationObserver(() => {
@@ -1585,6 +1664,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       for (const group of [h.rims, h.ruler, h.picks, h.hover, h.trail]) disposeGroup(group)
       h.controls?.removeEventListener("change", onChange)
       h.controls?.removeEventListener("start", onStart)
+      h.controls?.removeEventListener("end", onEnd)
       unbindTouch?.()
       h.controls?.dispose()
       cut.dispose()
@@ -1700,6 +1780,10 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           h.root.add(leaving)
           dissolve(h, leaving, part, !!latest.current.instantSwap)
         }
+        if (latest.current.follow) {
+          beforeFollow(h, true)
+          followTo(h, latest.current.follow, latest.current.onTurned)
+        }
         h.render()
       })
       .catch((error: unknown) => {
@@ -1807,13 +1891,29 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     if (containerRef.current) containerRef.current.style.cursor = ""
   }, [glbUrl, !!props.playback])
 
+  // First of all that changes with it, while the stage is still the person's.
+  const following = props.follow?.id
+  useLayoutEffect(() => {
+    const h = holderRef.current
+    if (h) beforeFollow(h, !!following)
+  }, [following])
+
+  const poser = useRef(props.posedBy)
   useLayoutEffect(() => {
     const h = holderRef.current
     if (!h) return
     const playback = h.loadedUrl === glbUrl ? props.playback : undefined
-    preview(h, playback, latest.current)
+    const other = poser.current !== props.posedBy
+    if (other && !poser.current) h.recut = h.cut.keep()
+    if (other && !props.posedBy) {
+      h.recut?.()
+      h.recut = null
+    }
+    poser.current = props.posedBy
+    // A cut moves along with a pose only when one hand made both.
+    preview(h, playback, other ? { ...latest.current, section: null } : latest.current)
     drawTrail(h, playback, props.trail)
-  }, [props.playback?.track, props.playback?.frame, props.trail, glbUrl])
+  }, [props.playback?.track, props.playback?.frame, props.trail, props.posedBy, glbUrl])
 
   useLayoutEffect(() => {
     const h = holderRef.current
@@ -1877,7 +1977,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     const previous = nudgedFrom.current
     nudgedFrom.current = settleKey
     // The value the component mounted with is the starting pose, not a request to move.
-    if (!h || settleKey === undefined || settleKey === previous) return
+    if (!h || settleKey === undefined || settleKey === previous || h.before) return
     nudgeAzimuth(h)
   }, [settleKey])
 
@@ -1934,6 +2034,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     if (!h) return
     if (h.measured.length && h.explode !== (explode ?? 0)) latest.current.onMeasure?.(null)
     pullApart(h, explode ?? 0, latest.current.up)
+    // Pieces that were apart could not take a pose until now.
+    if (!explode && h.loadedUrl === glbUrl) preview(h, latest.current.playback, { ...latest.current, section: null })
     for (const mark of h.picks.children) mark.matrixWorldNeedsUpdate = true
   }, [explode])
 
@@ -1950,6 +2052,12 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     hide(h, h.part, latest.current.hiddenPieces ?? [])
     applySection(h, latest.current.section)
   }, [hiddenKey])
+
+  // After the pieces and the cut, which move the camera themselves when pieces come apart.
+  useEffect(() => {
+    const h = holderRef.current
+    if (h) followTo(h, latest.current.follow, latest.current.onTurned)
+  }, [following])
 
   // Before the browser paints, so what stands beside the piece is never seen anywhere else.
   useLayoutEffect(() => {
@@ -1971,6 +2079,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     if (!h || !(h.part || h.sketch) || !camera) return
     if (sameCamera(camera, appliedCamera.current)) return
     appliedCamera.current = camera
+    if (h.before) return // their own view, told as something else took the camera
     if (h.nudgeRaf) cancelAnimationFrame(h.nudgeRaf)
     h.nudgeRaf = 0
     h.quiet = true
@@ -2015,11 +2124,26 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     h.controls.update()
     h.quiet = false
     h.touched = true
+    if (h.before) {
+      h.before = null
+      latest.current.onTurned?.()
+    }
     glide(h, from, () => {
       setAtView(view.name)
       h.report()
     })
     h.render(true)
+  }
+
+  /** A hand on a piece that moves takes over from what is shown, and the camera stays under it. */
+  function takeHold() {
+    const h = holderRef.current
+    if (!h?.before) return
+    if (h.nudgeRaf) cancelAnimationFrame(h.nudgeRaf)
+    h.nudgeRaf = 0
+    h.quiet = false
+    h.before = null
+    latest.current.onTurned?.()
   }
 
   /** The ray under the pointer, or null when the stage has no size to aim in. */
@@ -2135,6 +2259,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           const track = playback.tracks[drag.index]
           const last = track.positions.length - 1
           const step = Math.round(delta.dot(drag.path) / drag.path.lengthSq() * last)
+          takeHold()
           playback.seek(track, Math.max(0, Math.min(last, drag.start + step)), true)
           return
         }
@@ -2308,7 +2433,10 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           track={track}
           frame={track === props.playback!.track ? props.playback!.frame : track.positions.indexOf(track.at)}
           path={() => (holderRef.current ? pathOnScreen(holderRef.current, track) : [])}
-          onSeek={(frame) => latest.current.playback?.seek(track, frame, true)}
+          onSeek={(frame) => {
+            takeHold()
+            latest.current.playback?.seek(track, frame, true)
+          }}
         />
       ))}
       {section && props.onSection ? (

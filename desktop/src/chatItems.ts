@@ -86,6 +86,7 @@ const ACTIVITY: [RegExp, string][] = [
   [/^read_project_chat$/, "checking earlier chats"],
   [/^(pin|amend)_spec$/, "planning the part"],
   [/^sketch_part$/, "sketching the part"],
+  [/^show$/, "pointing at the part"],
   [/^record_measurement$/, "noting the sizes"],
   [/^profile_object$/, "checking the scan"],
   [/^ask_measurement$/, "asking for a size"],

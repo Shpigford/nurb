@@ -95,6 +95,7 @@ import { RevisionCompare } from "./RevisionCompare"
 import { HistoryMenu, RevisionBanner, RevisionParams, useRevisionHistory } from "./History"
 import { ShareMenu } from "./Share"
 import { useLive } from "./live"
+import { ShowPointer, foundThere, useFollowing, useShownFrame } from "./following"
 import { activity } from "./activity"
 import { loadCamera, saveCamera } from "./camera"
 import { LabelEditor, LabelTag } from "./Labels"
@@ -1153,6 +1154,31 @@ export default function PartView({
     if (at[2] && tool !== "section") setTool("move")
     played.seek(...at)
   } }
+  // What an agent is showing stands in for the person's own cut, pose and camera, which stay as they are underneath.
+  const { show, held: theirs, stop: stopShowing, turned: onTurned } = useFollowing({
+    partId: part?.id,
+    runId: currentBuild && !checking && !onCopies ? runId : null,
+    working: !!designer,
+    busy: picking || !!draft || holding,
+  })
+  // Its last pointer can outlast the turn, so the name is kept with the turn.
+  const shower = useRef<{ turn: string | null; who: string } | null>(null)
+  if (show && designer) shower.current = { turn: show.turn, who: designer }
+  const agent = show && shower.current?.turn === show.turn ? shower.current.who : null
+  const shownFrame = useShownFrame(show, motion)
+  const shownTrack = show?.motion && motion ? motion[show.motion.track] : undefined
+  const stagePlayback = !show ? playback : shownTrack && motion && shownFrame !== undefined
+    ? {
+        tracks: motion, track: shownTrack, frame: shownFrame,
+        // A hand on the handle takes over from where it is.
+        seek: (...at: Parameters<NonNullable<typeof playback>["seek"]>) => {
+          stopShowing()
+          if (tool === "apart") return pickTool("move")
+          played?.seek(...at)
+          if (tool !== "section") setTool("move")
+        },
+      }
+    : undefined
   const position = playback && playback.track.positions[playback.frame] !== playback.track.at
     ? `at ${Number(playback.track.positions[playback.frame].toFixed(1))}${motionUnit(playback.track) === "mm" ? " mm" : "°"}` : undefined
   if (position !== posedAt) setPosedAt(position)
@@ -1169,6 +1195,7 @@ export default function PartView({
     ...(onPointAt ? ["point" as const] : []),
   ]
   const startTool = (next: Tool | null) => {
+    stopShowing()
     pickTool(next)
     // Pressing Move shows what moves, once, and leaves it where it was.
     if (next === "move") setTimeout(() => sweepNow.current(), 50)
@@ -1202,6 +1229,8 @@ export default function PartView({
       else if (event.key === "Escape" && tool) pickTool(null)
       else if (event.key === "Escape") history.back()
       else return
+    } else if (event.key === "Escape" && show) {
+      stopShowing()
     } else if (event.key === "Escape" && clicked) {
       setChosen(null)
     } else if (event.key === "Escape" && tool && !draft) {
@@ -1211,6 +1240,7 @@ export default function PartView({
     } else {
       const wanted = usable.find((t) => TOOL_KEYS[t] === event.key.toLowerCase())
       if (!wanted) return
+      stopShowing()
       // Measuring goes over a cut, a swing or pieces pulled apart, and leaves them as they are.
       if (wanted === "measure" && (tool === "section" || tool === "apart" || tool === "move")) {
         setOver(!over)
@@ -1364,6 +1394,16 @@ export default function PartView({
         ),
       }
     : null
+
+  const shownCut = useMemo<Section | null>(
+    () => (show?.cut ? { axis: show.cut.axis, t: 0.5, mm: show.cut.mm, away: show.cut.away } : null),
+    [show]
+  )
+  const shownPiece = useMemo(() => (show && show.piece !== null ? { index: show.piece, node: null } : null), [show])
+  const shownAnchors = useMemo<ViewerAnchor[]>(
+    () => (show ? [...anchors.filter((a) => !a.asShown), { key: `show:${show.id}`, point: show.at, asShown: true, node: <ShowPointer say={show.say} /> }] : anchors),
+    [show, anchors]
+  )
 
   const headerEl = (
     <FloatingHeader
@@ -1680,26 +1720,29 @@ export default function PartView({
             measurement={measurement}
             onMeasure={setMeasurement}
             selected={selected?.id ?? null}
-            onSelect={viewing || picking || part?.archived ? undefined : (feature) => pickFeature(feature, feature ? drivenBy(feature, stats) : undefined)}
+            onSelect={viewing || picking || show || part?.archived ? undefined : (feature) => pickFeature(feature, feature ? drivenBy(feature, stats) : undefined)}
             // With one marker shown, its index in the viewer is 0, not its index in the rail.
             onHighlight={markersHidden ? (index) => index == null && setHighlight(null) : setHighlight}
             onPick={pointing || labelling || hanging ? onPick : null}
-            onPiece={onSelectPart && !viewing && !picking && (tool === null || tool === "apart") ? (piece) => setChosen(piece?.index ?? null) : null}
-            piece={pieceMenu}
-            hiddenPieces={viewing ? undefined : hidden}
+            onPiece={onSelectPart && !viewing && !picking && !show && (tool === null || tool === "apart") ? (piece) => setChosen(piece?.index ?? null) : null}
+            piece={show ? shownPiece : pieceMenu}
+            hiddenPieces={viewing || show ? undefined : hidden}
             onPieces={onPieces}
             // A past revision shows assembled, with no slider to pull it apart.
-            explode={viewing ? 0 : apart}
-            section={section}
-            onSection={setSection}
+            explode={viewing || show ? 0 : apart}
+            section={show ? shownCut : section}
+            onSection={show ? undefined : setSection}
+            follow={show && !theirs ? show : null}
+            onTurned={onTurned}
+            posedBy={show?.id}
             seeThrough={through === part?.id}
             views={viewing ? undefined : part?.views}
             onSaveView={part && !viewing ? (view) => saveView(part.id, view) : undefined}
             onRemoveView={part && !viewing ? (name) => deleteView(part.id, name).catch(stageFail) : undefined}
-            playback={playback}
-            trail={tool === "move"}
-            anchors={anchors}
-            sizes={previewing ? [] : sizes}
+            playback={stagePlayback}
+            trail={show ? !!show.motion : tool === "move"}
+            anchors={shownAnchors}
+            sizes={previewing || show ? [] : sizes}
             scenery={!sceneryHidden}
             hardware={!hardwareHidden}
             bed={bedOf(project) ?? (glbUrl || sketch ? null : [200, 200])}
@@ -1836,9 +1879,16 @@ export default function PartView({
               },
             }))}
             motion={playback ? <MotionControls playback={playback} /> : null}
+            shown={show ? {
+              title: theirs ? "You turned the view" : `Following ${agent ?? "the agent"}`,
+              found: foundThere(show, motion),
+              action: theirs ? "Put it back" : "Stop following",
+              hint: theirs ? "Put the part back the way it was (Esc)" : `Go back to your own view. ${agent ?? "The agent"} keeps working. (Esc)`,
+              onAction: stopShowing,
+            } : null}
           />
         ) : null}
-        {glbUrl && hidden.length > 0 && !viewing ? (
+        {glbUrl && hidden.length > 0 && !viewing && !show ? (
           <div className="pointer-events-none absolute inset-x-0 bottom-16 z-10 flex">
             <span className="min-w-24 flex-1" />
             <div role="status" className="panel chrome pointer-events-auto flex h-9 max-w-full items-center gap-[9px] rounded-[8px] pr-1 pl-3">
@@ -1895,7 +1945,7 @@ export default function PartView({
             <StageWorking
               key={`working:${part.id}`}
               who={designer}
-              doing={doing}
+              doing={show && !theirs ? "Pointing at the part" : doing}
               // A turn that left no shape has asked something, and the chat has it.
               finished={turnEnded === "finished" && !!glbUrl}
               onStop={onStopDesigner}

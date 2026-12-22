@@ -13,7 +13,9 @@ export interface NamedView {
 /** What the camera shows of `part` right now, under a name. */
 export declare function viewOf(name: string, part: Object3D, camera: PerspectiveCamera, target: Vector3): NamedView;
 /** Where the camera stands for a view, and what it looks at. */
-export declare function cameraOf(view: NamedView, part: Object3D, camera: PerspectiveCamera): {
+export declare function cameraOf(view: Omit<NamedView, "name"> & {
+    name?: string;
+}, part: Object3D, camera: PerspectiveCamera): {
     position: Vector3;
     target: Vector3;
 };

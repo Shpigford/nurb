@@ -5,6 +5,10 @@ export interface Section {
     t: number;
     /** Keep the other half. Without it, the half that faced the camera as the cut opened is taken away. */
     flip?: boolean;
+    /** A cut at a place somebody named, in the part's own mm, which is then what counts and not `t`. */
+    mm?: number;
+    /** Take away the half on this side, wherever the camera is: 1 is the high end. */
+    away?: 1 | -1;
 }
 /** The section cut: the plane that clips the part, the hatched faces it opens, and the half it took away, faintly. */
 export declare class SectionCut {
@@ -31,6 +35,8 @@ export declare class SectionCut {
     /** Cut `box` at `section`. The half that goes is chosen once, from where the camera stood as the cut opened or
      * turned to another axis: one that followed the camera would swap halves in the middle of an orbit (v1:1068-1073). */
     apply(section: Section, box: Box3, camera: PerspectiveCamera): void;
+    /** Which half a cut takes away, to give back once another cut has stood in for it. */
+    keep(): (() => void) | null;
     /** Put the plane where it cuts nothing, without changing the clipping array's length and recompiling shaders (v1:960). */
     park(constant: number): void;
     /** The cut plane as a rectangle, a little larger than the part. */

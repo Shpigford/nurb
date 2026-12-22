@@ -1,14 +1,17 @@
 import { useEffect, useRef } from "react"
 import { apiBase, resolveBase, type EarlyShape, type PrinterStatus } from "./api"
+import type { Show } from "./following"
 
 export interface LiveEvent {
   /** "workshop" is the bench itself: a printer added, removed or made the default. */
-  kind: "project" | "part" | "build" | "message" | "workshop" | "library_project" | "sketch" | "shape"
+  kind: "project" | "part" | "build" | "message" | "workshop" | "library_project" | "sketch" | "shape" | "show" | "show_over" | "show_stopped"
   id: string
   status?: PrinterStatus | null
   project_id: string
   /** With "shape": geometry whose checks are still running, or null when its build ended without a result. */
   shape?: EarlyShape | null
+  /** With "show": what an agent points at. The turn it belongs to ends with "show_over", or "show_stopped" when it broke off, whose id is the turn's. */
+  show?: Show | null
 }
 
 type Listener = (event: LiveEvent) => void

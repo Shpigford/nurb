@@ -1,6 +1,6 @@
 # Show the Work Progress
 
-## Status: Phase 7 - Completed. Next: the Try it checkpoint, then Phase 8
+## Status: Phase 8 - Completed. Next: Phase 9. The plan ends at Phase 10
 
 ## Quick Reference
 - Research: `docs/show-the-work/RESEARCH.md`
@@ -456,28 +456,58 @@ The trial scripts are not in the repo.
 ---
 
 ### Checkpoint: is Try it still worth it?
-**Status:** Not Started, asked after Phase 7 is released
-
-#### What people said
-- (none yet)
+**Status:** Decided on 2026-12-22, left out for now. See Phase 11.
 
 ---
 
 ### Phase 8: The agent shows its checks
-**Status:** Not Started
-**Verified:** No
+**Status:** Completed
+**Verified:** Yes
 
 #### Tasks Completed
-- (none yet)
+- [x] `show`: one sentence of up to 120 characters, plus a spot, a piece, a cut, a position of something that moves, or a camera view. `showing.py` holds it against the build on screen first.
+- [x] A mark on the spot with the sentence beside it. The camera glides there, a hinge swings there through the positions that were checked, and a cut opens toward the camera.
+- [x] "Following Claude" with Stop following takes the place of the tools. Beside it is what the build itself found there, such as "Pushes past 0.77 mm at 179.3°", so a wrong sentence can be seen to be wrong.
+- [x] Turning the view stops it for the rest of the turn. What was cut or swung stays until the person presses Put it back or the turn ends.
+- [x] The agent hears about it when it connects, in the tool, in the feature-labels guide and in the result of a build with something that moves.
+- [x] The same tool answers "where" and "how does it work".
+- [x] The person's own camera, cut, swing, pulled-apart and hidden pieces are never touched. What is shown stands in for them and is taken away.
 
 #### Evidence
-- (none yet)
+Real turns in the app, on scratch data, none of them told to point at anything:
+
+| Asked | Agent | What it showed |
+|---|---|---|
+| "Where does the latch catch when I close the lid, and does the lid clear the batteries?" | ChatGPT | two pointers: the latch, cut open with the lid shut, then the 0.8 mm over a battery ([picture](screenshots/phase-8-question.jpg)) |
+| "Make the latch catch 0.1 mm deeper" | Claude | after the build, the latch at 179.3 degrees: "pushing 0.77 mm. Before, it was 0.67 mm." The build found 0.77 ([picture](screenshots/phase-8-edit-and-drag.jpg)) |
+| "How does this gearbox work? Where does the drive go in?" | ChatGPT | the hex socket in the sun gear ([picture](screenshots/phase-8-gearbox-dark.jpg)) |
+
+- Before the first turn a section cut was on, and before the third the pieces were pulled apart. After each, the camera, the cut plane and the pieces were back at the same numbers.
+- In the second the model was dragged mid-turn: the camera stayed where the drag left it and Claude worked on. In the third Stop following was pressed: the view went back and ChatGPT finished its answer.
+- The camera passed 23 places on its way to a spot, and with reduced motion on it jumped in one.
+- Light and dark, and [the smallest window](screenshots/phase-8-smallest.jpg).
+- A second agent with no context checked the criteria in a browser, all but the real turn, and they passed. It found six faults, all fixed with tests: a hinge that swung again each time the project was read, cuts refused because of a spot nobody had named, the camera moving under a hand that took the hinge, a view lost when more was shown on the way back to it, "You turned the view" ending by itself for an agent outside the app, and spots judged against the part as built and not as swung. The first and third were then tried again in the app.
+
+#### Design
+- Reference: [Zoom's whiteboard](https://mobbin.com/screens/5002c537-d98e-4596-a6f5-cfa3ee5c3919), a frame round the canvas and one line that says who is followed, with Stop beside it. Nothing on Mobbin points at a spot on a 3D part.
+- Paper, nurb product design, page "82 · Show the work, phase 8: the agent shows its checks" ([mockup](screenshots/phase-8-mock.jpg)).
 
 #### Decisions Made
-- (none yet)
+- nurb refuses a pointer it can't stand behind: a spot more than 3 mm off the surface, a swing position the check never reached, a build that failed or is not of the part as it is now.
+- nurb does not judge the sentence. It gives the agent what the build found, and shows the person the same.
+- Each pointer stays up long enough to read, about 2.5 s plus 55 ms a letter. The last one finishes its time even when the answer is already there, so "after the turn" can be a few seconds late. A turn that is stopped takes its pointers along at once.
+- A person who is measuring, labeling or dragging a size is not interrupted. The pointer waits until they are done.
+- A pointer is about one build. Another build takes it away.
+- Nothing is stored. A page that opens later has missed it, and the answer in the chat says the same thing.
+- The how-to is in the feature-labels guide, because a guide of its own needs a line on nurb.app/can-do and would announce the feature early.
+
+#### Known gaps
+- An agent outside the app never says that its turn is over, so its pointers go when they have been read.
+- A sentence about something nurb did not measure is the agent's word. The bar then shows only where the cut is, or nothing.
+- A pointer to something on the far side of a wall can be hidden behind it when the agent picks a bad direction. The mark is drawn over the part, so it is still seen.
 
 #### Blockers
-- Needs Phases 6 and 7
+- (none)
 
 ---
 
@@ -519,24 +549,30 @@ The trial scripts are not in the repo.
 ---
 
 ### Phase 11: Try it
-**Status:** Not Started
-**Verified:** No
-
-#### Tasks Completed
-- (none yet)
-
-#### Evidence
-- (none yet)
+**Status:** Left out for now
+**Verified:** No, nothing was built
 
 #### Decisions Made
-- (none yet)
-
-#### Blockers
-- Needs a yes at the checkpoint after Phase 7
+- The user decided on 2026-12-22 to leave this phase out for now. The plan ends at Phase 10. The reasons:
+  - Phase 7 already shows whether a lid closes, where it catches and the room it needs.
+  - nurb can't honestly say whether a snap latch holds in a drop.
+  - It adds a 13 MB physics engine.
+- Revisit it only if people ask for it after a release, and consider a small latch and hinge test print first.
 
 ---
 
 ## Session Log
+
+### 2026-12-22, Try it decision
+- The user left Try it out for now, so the plan ends at Phase 10. The reasons are in the Phase 11 block.
+
+### 2026-12-22, Phase 8
+- Built and verified Phase 8.
+- For Phase 9: `show` in `useFollowing` ends when the stage is not the part's own page, so a Print view gets no pointers. Give `busy` the Print view, or teach `showing.resolve` about the plate, if an agent should point there.
+- For Phase 9: `Section` takes `mm`, a place in the part's own coordinates, and `away`, the half to remove. Lay on this side can cut at a face with it.
+- For Phase 10: `follow`, `onTurned` and `posedBy` on `ViewerIsland` put something else on the stage and give the person's own view back. A new edit can be shown to them the same way, before Undo.
+- For Phase 10: the engine's `labels._nearest` finds the surface, its normal and the distance from a point, which is what `show` checks a spot with.
+- For any test by hand: a person who stopped or dragged sees nothing more of that turn, and a turn is the last message the person sent. Post a new message before the next `show`.
 
 ### 2026-12-22, Phase 7
 - Built and verified Phase 7.
@@ -617,6 +653,8 @@ Phase 6: `packages/ui/src/viewer/` `light.ts`, `section.ts`, `views.ts`, `CutHan
 
 Phase 7: `engine/src/nurb/` `motion.py`, `inplace.py`, `hinges.py`, `assembly.py`, `checks.py`, `builder.py`, `engine_run.py`, `serve.py`, `topics/hinges.md`, `topics/assemblies.md`; `packages/ui/src/` `viewer/measure.ts`, `viewer/MotionHandle.tsx`, `viewer/assemblyMotion.ts`, `viewer/ViewerIsland.tsx`, `viewer/scene.ts`, `panels/ParamsPanel.tsx`; `packages/workbench/src/` `PartView.tsx`, `MotionBar.tsx`, `StageTools.tsx`, `spot.ts`, `useParamBuild.ts`, `api.ts`; `desktop/src/` `App.tsx`, `Chat.tsx`.
 
+Phase 8: `engine/src/nurb/` `showing.py`, `mcp_server.py`, `serve.py`, `tools.json`, `topics/feature-labels.md`; `packages/workbench/src/` `following.tsx`, `PartView.tsx`, `StageTools.tsx`, `live.ts`, `useProject.ts`; `packages/ui/src/viewer/` `ViewerIsland.tsx`, `section.ts`, `views.ts`; `desktop/src/chatItems.ts`, `desktop/src-tauri/src/phone/chat.rs`.
+
 ## Architectural Decisions
 - A stored build is keyed by contents, and by nurb's own source, so an update never shows what the last version built.
 - A run has its id before it is built. The early shape and the finished build have one address, so the page loads the geometry once.
@@ -625,6 +663,9 @@ Phase 7: `engine/src/nurb/` `motion.py`, `inplace.py`, `hinges.py`, `assembly.py
 - A timeout saves and says so. Only a real failure refuses.
 
 ## Lessons Learned
+- **Stand in for the person's state, don't change it.** Phase 8 passes another cut, pose and camera to the viewer and leaves theirs alone, so there is nothing to put back wrong.
+- **Compare by name, not by object, after a reload.** The page reads the project on every message, and each read brings new objects. A hinge that was only being held swung again each time.
+- **Say what the build found next to what the agent says.** It costs one line, and it is the only check on a sentence.
 - **Rebuild `packages/ui/dist` after every merge.** Git merges the built file as text without a conflict, and the app opened to a blank window. The build of the app does not rebuild it.
 - **A box that reads "every corner" also reads the outline's.** three.js draws thick lines from a small template, and its corners counted as the part's. A test with exact numbers found it.
 - **Read the pixel, not the picture.** The first light looked good and was 0.08 off the green swatch. A script that compared rendered pixels with the chosen color settled it in one run.

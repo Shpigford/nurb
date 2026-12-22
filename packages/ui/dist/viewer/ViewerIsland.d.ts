@@ -130,6 +130,14 @@ export interface ViewerIslandProps {
     /** Keeps the view on screen under a name. The menu offers it when this is given. */
     onSaveView?: (view: NamedView) => Promise<void>;
     onRemoveView?: (name: string) => Promise<void>;
+    /** A view to go to and stay at while it is set, by somebody other than the person. Once it is gone the camera
+     * goes back to where they had it, unless they moved it themselves, which `onTurned` says. */
+    follow?: (Omit<NamedView, "name"> & {
+        id: string;
+    }) | null;
+    onTurned?: () => void;
+    /** Names whoever set the cut and the pose, so taking those over never shifts the person's own cut. */
+    posedBy?: string;
     /** Drawn over the canvas, each with its top-left corner on its point. */
     anchors?: ViewerAnchor[];
     /** Drawn on the edges of the part's box, one per axis. */

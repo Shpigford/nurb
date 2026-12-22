@@ -26,6 +26,10 @@ export interface Section {
   t: number
   /** Keep the other half. Without it, the half that faced the camera as the cut opened is taken away. */
   flip?: boolean
+  /** A cut at a place somebody named, in the part's own mm, which is then what counts and not `t`. */
+  mm?: number
+  /** Take away the half on this side, wherever the camera is: 1 is the high end. */
+  away?: 1 | -1
 }
 
 const AXES = { x: new Vector3(1, 0, 0), y: new Vector3(0, 1, 0), z: new Vector3(0, 0, 1) }
@@ -162,7 +166,7 @@ export class SectionCut {
     this.axis = axis
     this.box = box
     this.at = lo + size * Math.min(1 - INSIDE, Math.max(INSIDE, section.t))
-    const side = section.flip ? -this.side : this.side
+    const side = section.away ?? (section.flip ? -this.side : this.side)
     this.plane.normal.copy(AXES[axis]).multiplyScalar(-side)
     this.plane.constant = side * this.at
     this.away.copy(this.plane).negate()
@@ -180,6 +184,17 @@ export class SectionCut {
     const corners = this.corners()
     this.frame.geometry.dispose()
     this.frame.geometry = new LineSegmentsGeometry().setPositions(corners.flatMap((p, i) => [...p.toArray(), ...corners[(i + 1) % 4].toArray()]))
+  }
+
+  /** Which half a cut takes away, to give back once another cut has stood in for it. */
+  keep(): (() => void) | null {
+    if (!this.on) return null
+    const { side, axis } = this
+    return () => {
+      this.on = true
+      this.side = side
+      this.axis = axis
+    }
   }
 
   /** Put the plane where it cuts nothing, without changing the clipping array's length and recompiling shaders (v1:960). */
