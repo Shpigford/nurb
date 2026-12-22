@@ -316,7 +316,7 @@ The trial scripts are not in the repo.
 
 #### Known gaps
 - Hide and Show only this need a pointer. No key picks a piece.
-- The window no longer drags by the ground between panels where the 3D view fills it. The header still drags it.
+- The window no longer drags by the ground between panels where the 3D view fills it. The header and the air around it drag it.
 - The words the print card adds after a failed build are covered by a test and were not seen in the app.
 
 #### Blockers

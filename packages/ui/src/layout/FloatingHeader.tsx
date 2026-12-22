@@ -9,7 +9,7 @@ export interface FloatingHeaderProps {
   /** Tabs, icons and the avatar, pushed right. */
   end?: ReactNode
   children?: ReactNode
-  /** The desktop drags its window by the header bar itself, not by its cells. */
+  /** The desktop drags its window by everything in the header that is not a control. */
   dragRegion?: boolean
 }
 
@@ -18,7 +18,7 @@ export default function FloatingHeader({ start, cells, end, children, dragRegion
   return (
     <header
       className="panel chrome z-10 flex h-[52px] shrink-0 items-center overflow-hidden"
-      {...(dragRegion ? { "data-tauri-drag-region": true } : {})}
+      {...(dragRegion ? { "data-tauri-drag-region": "deep" } : {})}
     >
       {start}
       {cells}
