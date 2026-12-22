@@ -2633,7 +2633,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 return moved
             where = done["where"]
             hole = made["kind"] == "hole"
-            note = f"{size:g} mm hole by hand" if hole else f"{size:g} mm rounded edge by hand"
+            note = f"{size:g} mm hole by hand" if hole else f"Rounded {size:g} mm by hand"
             saved = db.add_revision(conn, part_id, done["source"], card_md=part["card_md"], note=note)
             if late:
                 trials.unfinished(conn, [part_id])
